@@ -14459,4 +14459,169 @@ test("action edit: cursor field mappings, reserved icons and page handoff",funct
     T.eq(GamepadPersistentInputLegend.refreshes,2)
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local function setup(method)
+        trackingClient(client)
+        local fn=MapCanvasMixin[method]
+        for i=1,debug.getinfo(fn,"u").nups do
+            local key,inner=debug.getupvalue(fn,i)
+            if key=="inner" then return getfenv(inner) end
+        end
+        return _G
+    end
+    test("canvas detail: "..client.." art refresh, loading and navigation",function()
+        local env=setup("SetMapID")
+        local map=Mixin(CreateFrame("Frame"),MapCanvasMixin)
+        local layer=Mixin(CreateFrame("Frame"),MapCanvasDetailLayerMixin)
+        local art,tiles=18,{}
+        H.stub(env,"C_Map",{
+            GetMapArtID=function() return art end,
+            GetMapArtLayers=function() return {{layerWidth=20,layerHeight=20,tileHeight=10,tileWidth=10}} end,
+            GetMapArtLayerTextures=function() return {21,22,23,24} end,
+            GetMapInfo=function() return {parentMapID=1} end,
+            GetMapInfoAtPosition=function(id,x,y,ignore)
+                T.eq(id,1); T.eq(x,.5); T.eq(y,.2)
+                if era then T.eq(ignore,nil) else T.eq(ignore,true) end
+                return {mapID=2}
+            end,
+        })
+        map.ScrollContainer={SetMapID=function(s,id) s.id=id end}
+        function map:OnMapChanged() self.changed=(self.changed or 0)+1 end
+        function map:GetNormalizedCursorPosition() return .5,.2 end
+        map.GetNormalizedGamepadCursorPosition=map.GetNormalizedCursorPosition
+        function map:RefreshDetailLayers() layer:SetMapAndLayer(self.mapID,1,self) end
+        function map:AddMaskableTexture(tile) table.insert(tiles,tile) end
+        layer:OnLoad()
+        layer:SetGlobalAlpha(.5)
+        layer:SetLayerAlpha(.4)
+        T.eq(layer:GetAlpha(),.2)
+        map:SetMapID(1)
+        T.eq(layer:GetLayerIndex(),1)
+        T.eq(layer:GetAlpha(),0)
+        T.eq(layer.detailTilePool:GetNumActive(),4)
+        if not era then T.eq(tiles[2]:GetTexture(),23); T.eq(tiles[3]:GetTexture(),22) end
+        layer:OnUpdate()
+        T.eq(layer:IsFullyLoaded(),true)
+        T.eq(layer:GetAlpha(),.2)
+        map:SetMapID(1)
+        T.eq(map.changed,1)
+        art=19
+        map:SetMapID(1)
+        T.eq(layer.mapArtID,19)
+        T.eq(map.changed,2)
+        local result=map:NavigateToCursor(true)
+        if era then T.eq(result,nil) else T.eq(result,true) end
+        T.eq(map.ScrollContainer.id,2)
+        map:NavigateToParentMap()
+        T.eq(map.mapID,1)
+        if not era then T.eq(map:NavigateToGamepadCursor(true),true) end
+    end)
+    test("canvas detail: "..client.." pins, lifecycle and overlap",function()
+        local env=setup("OnUpdate")
+        local map=Mixin(CreateFrame("Frame"),MapCanvasMixin)
+        local pin=CreateFrame("Button")
+        local source={GetPosition=function() return .25,0 end,IgnoresNudging=function() return false end,
+            GetNudgeSourceRadius=function() return .5 end,GetNudgeSourceZoomedOutMagnitude=function() return 4 end,
+            GetNudgeSourceZoomedInMagnitude=function() return 8 end}
+        local provider={OnShow=function(s) s.visible=true end,OnHide=function(s) s.visible=false end}
+        map.dataProviders={[provider]=true}
+        map.ScrollContainer={Child=CreateFrame("Frame"),MarkCanvasDirty=function(s) s.dirty=true end,
+            GetGamepadCursorPosition=function() return 10,10 end,CheckForEdgePan=function(s) s.pan=true end}
+        map.ScrollContainer.Child:SetSize(100,100)
+        map.currentPoIPins,map.pinSuppressors={},{}
+        map.pinPools={test={Acquire=function() return pin,true end,EnumerateActive=function() return pairs({[pin]=true}) end}}
+        function pin:SetOwningMap(m) self.owningMap=m end
+        function pin:GetMap() return self.owningMap end
+        function pin:IsMouseMotionEnabled() return false end
+        function pin:IsMouseClickEnabled() return true end
+        function pin:OnLoad() self.loaded=true end
+        function pin:OnAcquired(id) self.id=id end
+        function pin:OnMouseUp(button) self.up=button end
+        function pin:OnClick(button) self.click=button end
+        function pin:CheckMouseButtonPassthrough(button) self.pass=button end
+        function pin:IsPinSuppressor() return true end
+        function pin:GetPosition() return .5,0 end
+        function pin:IgnoresNudging() return false end
+        function pin:GetNudgeTargetFactor() return 1 end
+        function pin:SetNudgeVector(...) self.vector={...} end
+        function pin:SetNudgeFactor(f) self.factor=f end
+        function map:RefreshAll(show) self.refresh=show end
+        function map:RunDataProviderOnUpdate() self.updated=true end
+        function map:ProcessCursorHandlers() self.cursor=true end
+        if not era then
+            H.stub(env,"InputUtil",{IsGamepadUIEnabled=function() return false end})
+            H.stub(env,"ClearCachedActivitiesForPlayer",function() map.cleared=true end)
+        end
+        map:OnShow()
+        T.eq(provider.visible,true)
+        T.eq(map.refresh,true)
+        T.eq(map:AcquirePin("test",123),pin)
+        T.eq(pin.loaded,true)
+        T.eq(pin.id,123)
+        T.eq(pin.owningMap,map)
+        pin:GetScript("OnMouseUp")(pin,"RightButton",true)
+        T.eq(pin.up,"RightButton")
+        T.eq(pin.click,"RightButton")
+        function map:EnumerateAllPins() return pairs({[source]=true}) end
+        function map:EnumeratePinsToNudge() return pairs({[pin]=true}) end
+        function map:ExecuteOnAllPins(fn,...) fn(source,...) end
+        function source:IsSuppressed() return false end
+        function source:SetSuppressed(p) self.by=p end
+        function pin:ResetSuppression() self.reset=true end
+        function pin:ShouldSuppressPin(target) return target==source end
+        function pin:TrackSuppressedPin(target) self.tracked=target end
+        function pin:FinalizeSuppression() self.done=true end
+        map.pinsToNudge={pin}
+        map:OnUpdate()
+        T.same(pin.vector,{4,8,1,0})
+        T.eq(pin.factor,.5)
+        T.eq(map:IsPinNudgingDirty(),false)
+        map.activeAreaTriggers={test={[{GetLeft=function() return .1 end,GetRight=function() return .3 end,
+            GetTop=function() return .2 end,GetBottom=function() return .4 end}]=true}}
+        map:RefreshDebugAreaTriggers()
+        T.eq(map.debugAreaTriggerPool:GetNumActive(),1)
+        T.eq(map.debugAreaTriggerColors.test[4],.45)
+        if not era then
+            T.eq(pin.pass,"RightButton")
+            T.eq(map.updated and map.cursor and map.cleared,true)
+            T.eq(pin.reset and pin.done,true)
+            T.eq(pin.tracked,source)
+            T.eq(source.by,pin)
+            T.eq(map:IsPinSuppressionDirty(),false)
+            function pin:StartGlow(n) self.glow=n end
+            function pin:StopGlow() self.glow=false end
+            map:SetAllPinsByTemplateGlowing("test",true,3)
+            T.eq(pin.glow,3)
+            map:SetAllPinsByTemplateGlowing("test",false)
+            T.eq(pin.glow,false)
+            function map:ExecuteOnAllPins(fn) fn(pin) end
+            function pin:GetCenter() return self.x,10 end
+            function pin:SetHighlightLocked(b) self.locked=b end
+            function pin:OnMouseEnter() self.entered=true end
+            function pin:OnMouseLeave() self.entered=false end
+            pin.x=22
+            T.eq(map:IsCanvasGamepadFocus(),false)
+            map:UpdateGamepadCursor()
+            T.eq(map:GetHoveredPin(),pin)
+            T.eq(pin.locked and pin.entered,true)
+            T.eq(map:ClickHoveredPins(),true)
+            T.eq(pin.click,"LeftButton")
+            pin.x=23
+            map:UpdateGamepadCursor()
+            T.eq(pin.entered,false)
+            T.eq(map:ClickHoveredPins(),false)
+            T.eq(map.ScrollContainer.pan,true)
+            map:UnregisterPin(pin)
+            T.eq(#map.pinSuppressors,0)
+            T.eq(map:IsPinSuppressionDirty(),true)
+            map:CallMethodOnDataProviders("OnHide")
+            T.eq(provider.visible,false)
+            provider.visible=true
+        end
+        map:OnHide()
+        T.eq(provider.visible,false)
+    end)
+end
+
 W.finish()

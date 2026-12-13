@@ -5,6 +5,79 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
 for _,client in ipairs({"era","forever"}) do
+    test("slice controls: "..client.." cropping, disabled tooltip, bullet height and dialog close",function()
+        T.finally(H.snapshot())
+        local dir,envs=H.uiSourceDir(client),{}
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=dir,inspectUISource=dir and function(_,env) envs[#envs+1]=env end})
+        st.onUIFailure=function(path) error(path) end
+        local function set(k,v)
+            H.stub(_G,k,v)
+            for _,env in ipairs(envs) do H.stub(env,k,v) end
+        end
+        set("C_Texture",{GetAtlasInfo=function(name) return {width=name=="Tab-Left" and 30 or 10,height=20} end})
+        local b=Mixin(CreateFrame("Button"),ThreeSliceButtonMixin,DisabledTooltipButtonMixin)
+        b.Left,b.Right,b.Center=b:CreateTexture(),b:CreateTexture(),b:CreateTexture()
+        b.atlasName="Tab"
+        b.SetHighlightAtlas=function(self,name) self.highlight=name end
+        b:InitButton()
+        assert(b.highlight=="Tab-Highlight")
+        b:SetSize(50,40)
+        b:OnMouseDown()
+        assert(b.Left:GetWidth()==15 and b.Right:GetWidth()==10 and b.Center:GetAtlas()=="_Tab-Center-Pressed")
+        b:SetWidth(24)
+        b:OnMouseUp()
+        assert(b.Left:GetWidth()==6 and b.Right:GetWidth()==6)
+        b:SetWidth(100)
+        local tip=CreateFrame("Frame")
+        set("GetAppropriateTooltip",function() return tip end)
+        set("GameTooltip_ShowDisabledTooltip",function(t,owner,text,anchor)
+            assert(t==tip and owner==b and anchor=="ANCHOR_LEFT")
+            t.message=text
+        end)
+        b:SetDisabledState(true,"Locked","ANCHOR_LEFT")
+        b:UpdateButton("PUSHED")
+        assert(b.Left:GetWidth()==30 and b.Right:GetAtlas()=="Tab-Right-Disabled")
+        DisabledTooltipButtonMixin.OnEnter(b)
+        assert(tip.message=="Locked")
+        DisabledTooltipButtonMixin.OnLeave(b)
+        assert(not tip:IsShown())
+
+        local row=Mixin(CreateFrame("Frame",nil,b),BulletPointWithTextureMixin)
+        b.MarkDirty=function(self) self.invalid=true end
+        row.Texture,row.Text,row.bulletPointTextureOffset=row:CreateTexture(),row:CreateFontString(),3
+        row.Texture:SetHeight(32)
+        row.Text:SetHeight(12)
+        row.Text.IsRectValid=function() return true end
+        row.IsRectValid=row.Text.IsRectValid
+        row:OnLoad()
+        row:SetContent("Hint")
+        assert(b.invalid and row:IsDirty() and row:GetHeight()==32)
+        row:OnUpdate()
+        assert(not row:IsDirty() and row.Text:GetNumPoints()==2)
+
+        local d=Mixin(CreateFrame("Frame"),BaseNineSliceDialogMixin)
+        d.Contents={Title=d:CreateFontString(),Description=d:CreateFontString(),DescriptionDuplicate=d:CreateFontString(),
+            ParchmentTop=d:CreateTexture(),ParchmentBottom=d:CreateTexture()}
+        d.topYOffset,d.parchmentXOffset,d.parchmentYPaddingTop,d.parchmentYPaddingBottom=0,1,2,3
+        d.CenterBackground,d.Underlay,d.showUnderlay=d:CreateTexture(),CreateFrame("Frame"),true
+        set("NineSliceUtil",{ApplyUniqueCornersLayout=function() end})
+        set("SetupTextureKitsFromRegionInfo",function(_,_,info) assert(info.ParchmentMiddle.useAtlasSize==false) end)
+        set("GetAppropriateTopLevelParent",function() return UIParent end)
+        local saved
+        set("SetCVar",function(key,value) saved=key..value end)
+        set("PlaySound",function() end)
+        d:SetFrameLevel(6)
+        d:OnLoad()
+        d:Display("Title","Details","seen")
+        d:OnShow()
+        assert(d.Contents.Title:GetText()=="TITLE" and d.Contents.DescriptionDuplicate:GetText()=="Details")
+        assert(not d.CenterBackground:IsShown() and d.Underlay:GetFrameLevel()==5)
+        BaseNineSliceDialog_OnCloseClick(CreateFrame("Button",nil,CreateFrame("Frame",nil,d)))
+        assert(saved=="seen1" and not d:IsShown())
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
     local function check(name,fn)
         test("unit indicators: "..client.." "..name,function()
             T.finally(H.snapshot())

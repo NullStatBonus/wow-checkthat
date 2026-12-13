@@ -616,4 +616,77 @@ test("#419: harvested Forever item bindType answers as GetItemInfo return 14", f
     end, FOREVER), "returned [1, 0, 1]")
 end)
 
+for _, client in ipairs({"era", "forever"}) do
+    local function scrollClient()
+        T.finally(H.snapshot())
+        return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+            level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+    end
+    test("list extent: " .. client .. " abstract views require layout and extent implementations", function()
+        local st = scrollClient()
+        local function check(name, keys, suffix)
+            local view = _G[name]
+            for _, key in ipairs(keys) do
+                local path = name .. "." .. key
+                -- Late UI source reports errors by path and suppresses their text.
+                local failed
+                st.onUIFailure = function(method) failed = method end
+                local success, message = pcall(view[key], view)
+                if failed then
+                    T.eq(st.installedFrom[path], "blizzard-ui")
+                    T.eq(failed, path)
+                else
+                    local expected = key .. " implementation required" .. (suffix or "")
+                    T.ok(not success and tostring(message):sub(-#expected) == expected, path .. " got " .. tostring(message))
+                end
+            end
+        end
+        check("ScrollBoxListStrideMixin", {"GetStride", "HasIdenticalStrideExtent", "GetIdenticalStrideExtent"}, ".")
+        check("ScrollBoxViewMixin", {"HasBiaxalLayout"}, ".")
+        check("ScrollBoxListViewMixin", {"HasBiaxalLayout"}, ".")
+        check("ScrollBoxListViewMixin", {"CalculateFrameExtent", "ClearCachedData", "GetElementExtent",
+            "GetExtentSpacing", "HasAnyExtentOrSizeCalculator", "RecalculateExtent"})
+        local indices = {"CalculateDataIndices", "GetExtentTo", "GetExtentUntil"}
+        check("ScrollBoxListViewMixin", indices)
+        check("ScrollBoxListBiaxalViewMixin", indices)
+        T.eq(ScrollBoxListLinearViewMixin:HasBiaxalLayout(), false)
+        T.eq(ScrollBoxListBiaxalViewMixin:HasBiaxalLayout(), true)
+    end)
+    test("list extent: " .. client .. " layout and resize update scrollbar anchors only on visibility changes", function()
+        local st = scrollClient()
+        st.onUIFailure = function(path) error(path) end
+        local box, bar = CreateFromMixins(CallbackRegistryMixin), CreateFrame("Frame")
+        box:GenerateCallbackEvents({"OnLayout", "OnSizeChanged"})
+        box:OnLoad()
+        local visible, cleared, anchors, events = true, 0, "", ""
+        function box:HasScrollableExtent() return visible end
+        function box:ClearAllPoints() cleared = cleared + 1 end
+        local function anchor(label)
+            return { SetPoint = function(_, target, clear)
+                T.eq(target, box)
+                T.eq(clear, false)
+                anchors = anchors .. label
+            end }
+        end
+        local behavior = CreateFromMixins(ManagedScrollBarVisibilityBehaviorMixin)
+        behavior:Init(box, bar, {anchor("a"), anchor("b")}, {anchor("c")})
+        T.eq(behavior:GetScrollBox(), box)
+        T.eq(behavior:GetScrollBar(), bar)
+        T.eq(anchors, "ab")
+        behavior:RegisterCallback(behavior.Event.OnVisibilityChanged, function(_, shown)
+            events = events .. (shown and "+" or "-")
+        end, box)
+        visible = false
+        box:TriggerEvent("OnLayout")
+        T.eq(bar:IsShown(), false)
+        behavior:EvaluateVisibility(true)
+        visible = true
+        box:TriggerEvent("OnSizeChanged", 20, 40, .5)
+        T.eq(bar:IsShown(), true)
+        T.eq(cleared, 3)
+        T.eq(anchors, "abcab")
+        T.eq(events, "-+")
+    end)
+end
+
 W.finish()

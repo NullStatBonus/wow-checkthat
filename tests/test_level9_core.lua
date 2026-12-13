@@ -11,8 +11,8 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
-    local function talentDisplay(name,fn)
-        test("talent display: "..name.." "..client,function()
+    local function utilityTest(name,fn)
+        test(name.." "..client,function()
             local source
             local st=utilityClient(H.uiSourceDir(client) and function(_,env) source=env end)
             st.onUIFailure=function(path) error(path) end
@@ -23,6 +23,98 @@ for _, client in ipairs({ "era", "forever" }) do
             end)
         end)
     end
+    utilityTest("widget actions: button cooldown and spell",function(stub)
+        local b=Mixin(CreateFrame("Button"),UIWidgetTemplateTooltipFrameMixin,UIWidgetBaseButtonTemplateMixin)
+        b.Icon=b:CreateTexture()
+        b.cooldown=CreateFrame("Cooldown",nil,b)
+        local cast,updates,tip=nil,0
+        stub("_G","CastSpellByID",function(...) cast={...} end)
+        stub("_G","ActionButton_UpdateCooldown",function(self) updates=updates+1; self.cooldown:Show() end)
+        stub("_G","EmbeddedItemTooltip",{SetOwner=function() end,Show=function() end,SetSpellByID=function(_,...) tip={...} end})
+        T.eq(b:GetIconAtlasName({}),"common-icon-checkmark")
+        b:Setup({},{spellID=45,tooltip="",icon=Enum.UIWidgetButtonIconType.RedX,
+            enabledState=Enum.UIWidgetButtonEnabledState.Enabled,
+            cooldownType=Enum.UIWidgetSpellButtonCooldownType.ShowCooldownAndDisableOnCooldown})
+        T.eq(b.Icon:GetAtlas(),"common-icon-redx")
+        T.eq(b:IsEnabled(),false)
+        b:OnEnter()
+        T.same(tip,{45,false,true})
+        T.eq(b.UpdateTooltip,b.OnEnter)
+        b:OnEvent("SPELL_UPDATE_COOLDOWN",46,47)
+        T.eq(updates,1)
+        b:OnEvent("SPELL_UPDATE_COOLDOWN",46,45)
+        T.eq(updates,2)
+        b.cooldown:GetScript("OnCooldownDone")()
+        T.eq(b:IsEnabled(),true)
+        T.eq(b.cooldown:GetScript("OnCooldownDone"),nil)
+        b:OnClick()
+        T.same(cast,{45,nil,true})
+        b:Hide()
+        b:OnHide()
+        T.eq(b.registered,false)
+        b:Show()
+        b:OnShow()
+        T.eq(b.registered,true)
+    end)
+    utilityTest("widget actions: spell layout and pool reset",function(stub)
+        local f=Mixin(CreateFrame("Frame",nil,CreateFrame("Frame")),UIWidgetBaseSpellTemplateMixin)
+        for key in ("Icon Border AmountBorder DebuffBorder IconMask CircleMask EarnedCheck"):gmatch("%S+") do f[key]=f:CreateTexture() end
+        f.Text=f:CreateFontString()
+        f.StackCount=f:CreateFontString()
+        stub("C_Spell","GetSpellInfo",function() return {iconID=432,name="Test"} end)
+        stub("ColorManager","GetAtlasDataForSpellDisplayColor",function() return {} end)
+        f:Setup({},{spellID=42,stackDisplay=3,tooltip="",iconDisplayType=Enum.SpellDisplayIconDisplayType.Circular,
+            iconSizeType=Enum.WidgetIconSizeType.Medium,borderColor=Enum.SpellDisplayBorderColor.Red,
+            tint=Enum.SpellDisplayTint.Red,enabledState=Enum.WidgetEnabledState.Disabled},80)
+        T.eq(f.Icon:GetTexture(),432)
+        T.eq(f.Icon:GetWidth(),30)
+        T.eq(f.Text:GetWidth(),50)
+        T.eq(f.CircleMask:IsShown(),true)
+        T.eq(f.IconMask:IsShown(),false)
+        T.eq(tonumber(f.StackCount:GetText()),3)
+        f:OnEvent("PLAYER_EQUIPED_SPELLS_CHANGED")
+        f:OnUpdate(.25)
+        T.eq(f:ShouldContinueOnUpdate(),true)
+        f:OnUpdate(.75)
+        T.eq(f:GetScript("OnUpdate"),nil)
+        local released,cancelled
+        f.effectController={CancelEffect=function() cancelled=true end}
+        UIWidgetBaseSpellPoolOnReset({EnumerateActive=function() return pairs({[f]=true}) end,Release=function(_,v) released=v end})
+        T.eq(released,f)
+        T.eq(cancelled,true)
+        T.eq(f.effectController,nil)
+    end)
+    utilityTest("widget actions: loot icons and tooltip fallback",function(stub)
+        local parent=CreateFrame("Frame")
+        parent.attachedUnit="target"
+        local f=Mixin(CreateFrame("Frame",nil,parent),UIWidgetBaseSpellTemplateMixin)
+        local info={inventoryType=Enum.InventoryType.IndexNonEquipType}
+        stub("_G","C_WorldLootObject",{IsWorldLootObject=function() return true end,GetWorldLootObjectInfo=function() return info end})
+        local owners,id,amount=0
+        f.DesaturateHierarchy=function(_,value) amount=value end
+        f.spellID=81
+        f.SetTooltipOwner=function() owners=owners+1 end
+        stub("_G","EmbeddedItemTooltip",{SetWorldLootObject=function() return false end,Show=function() end,
+            SetSpellByID=function(_,spellID) id=spellID end})
+        f:OnEnter()
+        T.eq(owners,2)
+        T.eq(id,81)
+        f:OnEvent("WORLD_LOOT_OBJECT_INFO_UPDATED")
+        T.eq(f.TypeIcon:GetAtlas(),"plunderstorm-icon-item")
+        local old=f.TypeIcon
+        info.inventoryType=Enum.InventoryType.IndexEquipablespellUtilityType
+        info.atMaxQuality=true
+        f:UpdateTypeIcon()
+        T.eq(old:IsShown(),false)
+        T.eq(f.TypeIcon:GetAtlas(),"plunderstorm-icon-fullyupgraded")
+        T.eq(amount,1)
+        T.eq(f:IsEventRegistered("PLAYER_EQUIPED_SPELLS_CHANGED"),true)
+        parent.attachedUnit=nil
+        f:UpdateTypeIcon()
+        T.eq(f.TypeIcon:IsShown(),false)
+        T.eq(f:IsEventRegistered("PLAYER_EQUIPED_SPELLS_CHANGED"),false)
+    end)
+    local function talentDisplay(name,fn) utilityTest("talent display: "..name,fn) end
     talentDisplay("circle template resolves border art",function()
         local b=CreateFrame("Button",nil,UIParent,"TalentButtonCircleTemplate")
         T.eq(b.artSet.normal,"talents-node-circle-yellow")
