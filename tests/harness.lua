@@ -5234,6 +5234,17 @@ function H.level8(st, env)
             end
         end
     end
+    -- ChatFrameEditBox.xml gives the named FontString a parent key before voice chat initializes.
+    if st.level9 then
+        for i = 1, 10 do
+            local name = "ChatFrame" .. i .. "EditBox"
+            local box, prompt = rawget(_G, name), _G[name .. "Prompt"]
+            if box and prompt and not box.prompt then
+                box.prompt = prompt
+                prompt:Hide()
+            end
+        end
+    end
     -- Level 9, late pass: Blizzard's Lua of the addons a flavored TOC names (Classic Era's Blizzard_SharedXML_Vanilla.toc), for the names the hand
     -- ports above left census stubs.
     if st.level9 and env.uiSource then

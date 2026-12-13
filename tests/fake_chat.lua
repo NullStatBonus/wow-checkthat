@@ -3,6 +3,13 @@
 local st, installed, era = ...
 local g, u = _G, {}
 if not g.ChatFrameUtil or not g.CHAT_FRAMES or not g.ChatFrame1EditBox then return end
+-- ChatFrame.xml routes the transcription window's registered events through ChatFrameMixin.
+if st.installedFrom.VoiceTranscriptionFrame_Init == "blizzard-ui" then
+    local voice = g.ChatFrame3
+    if voice and voice.customEventHandler and not voice:GetScript("OnEvent") then
+        voice:SetScript("OnEvent",voice.OnEvent)
+    end
+end
 -- The census can contain a window alias from the recording session.
 g.ACTIVE_CHAT_EDIT_BOX, g.LAST_ACTIVE_CHAT_EDIT_BOX = nil,nil
 g.CHAT_FOCUS_OVERRIDE, g.CHAT_SHOW_IME = nil,false

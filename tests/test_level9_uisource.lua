@@ -78,6 +78,41 @@ end
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        test("transcription source: "..client.." initializes the named prompt and handles mute changes",function()
+            withRealData()
+            local st=uisClient(client,H.uiSourceDir(client))
+            local frame,box=ChatFrame3,ChatFrame3EditBox
+            T.eq(st.uiSource.late.skipped["Blizzard_ChatFrame/Shared/VoiceChatTranscriptionFrame.lua"],nil)
+            T.eq(st.installedFrom.VoiceTranscriptionFrame_Init,"blizzard-ui")
+            T.eq(st.installedFrom.VoiceTranscriptionFrame_CustomEventHandler,"blizzard-ui")
+            T.eq(box.prompt,ChatFrame3EditBoxPrompt)
+            T.eq(box.prompt:GetParent(),box)
+            T.eq(box.prompt:GetObjectType(),"FontString")
+            T.eq(box:GetMaxLetters(),100)
+            T.eq(VOICE_WINDOW_ID,frame:GetID())
+            T.ok(frame:IsEventRegistered("VOICE_CHAT_MUTED_CHANGED"))
+            local muted=true
+            H.stub(C_VoiceChat,"IsMuted",function() return muted end)
+            H.stub(C_VoiceChat,"IsSpeakForMeActive",function() return true end)
+            T.eq(frame:customEventHandler("VOICE_CHAT_MUTED_CHANGED"),false)
+            T.eq(box.prompt:GetText(),VOICE_TRANSCRIPTION_MUTED)
+            T.ok(box.disableActivate)
+            muted=false
+            T.eq(frame:customEventHandler("VOICE_CHAT_MUTED_CHANGED"),false)
+            T.eq(box.prompt:GetText(),REMOTE_TEXT_TO_SPEECH)
+            T.eq(box.disableActivate,false)
+        end)
+        test("transcription source: "..client.." runner delivers registered voice events",function()
+            T.eq(ok(9,function(ctx)
+                local box=ChatFrame3.editBox
+                ctx.state({voice={muted=true,speakForMe=true}})
+                ctx.fire("VOICE_CHAT_MUTED_CHANGED",true)
+                local muted=box.disableActivate and box.prompt:GetText()==VOICE_TRANSCRIPTION_MUTED
+                ctx.state({voice={muted=false,speakForMe=true}})
+                ctx.fire("VOICE_CHAT_MUTED_CHANGED",false)
+                return muted,box.disableActivate,box.prompt:GetText()==REMOTE_TEXT_TO_SPEECH
+            end,client=="era" and ERA or FOREVER),"returned [true, false, true]")
+        end)
         test("async request source: "..client.." response, timeout, cancellation and reuse",function()
             T.eq(ok(9,function(ctx)
                 local calls={}
@@ -2211,6 +2246,7 @@ for _, client in ipairs({ "era", "forever" }) do
     test("chat frame gaps: " .. client .. " built-in window uses the edit box and scroll controls", function()
         local st = uisClient(client, H.uiSourceDir(client))
         local f, box = ChatFrame1, ChatFrame1EditBox
+        T.eq(box.prompt,ChatFrame1EditBoxPrompt)
         f:OnLoad()
         f:OnUpdate(.1)
         f:ConfigEventHandler("PLAYER_ENTERING_WORLD", false, true)
