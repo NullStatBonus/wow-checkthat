@@ -1,9 +1,9 @@
 -- Forever middleclass and Blizzard_TutorialManager/Blizzard_TutorialBase.lua.
 local st,installed,era,_,here,loadfile=...
 if era or not st.generated.class or not rawget(_G,"Class_TutorialBase") then return end
-local function record(path)
+local function record(path,source)
     if st.generated[path] then
-        st.generated[path],st.installedFrom[path]=nil,"fake_tutorialbase.lua"
+        st.generated[path],st.installedFrom[path]=nil,source or "fake_tutorialbase.lua"
         installed[#installed+1]=path
     end
 end
@@ -192,5 +192,13 @@ for name,c in pairs({Object=Object,Class_TutorialBase=base}) do
         for key,fn in pairs(c[part]) do
             if type(fn)=="function" then record(name.."."..part.."."..key) end
         end
+    end
+end
+
+function st.installTutorialClass(c,source)
+    local name="Class_"..c.name
+    _G[name]=c
+    for key,fn in pairs(c.__instanceDict) do
+        if type(fn)=="function" then record(name..".__instanceDict."..key,source) end
     end
 end

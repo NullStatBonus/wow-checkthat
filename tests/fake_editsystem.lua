@@ -759,8 +759,7 @@ function mgr:ShowRevertWarningDialog(index)
 end
 install("EditModeManagerFrameMixin",mgr,manager)
 
--- EditModeDialogs.lua. Preserve selection and button state without building
--- the dropdown, checkbox and slider pools.
+-- EditModeDialogs.lua. Control pools and refresh live in fake_editdialogs.
 local dlg={}
 function dlg:OnHide()
     if self.attachedToSystem then self.attachedToSystem:ClearDownKeys() end
@@ -779,13 +778,6 @@ end
 install("EditModeSystemSettingsDialogMixin",dlg,dialog)
 dialog:SetScript("OnHide",dialog.OnHide)
 dialog:Hide()
-function dialog:UpdateDialog(frame)
-    self:UpdateButtons(frame)
-    if self.attachedToSystem==frame and self.resetDialogAnchors then
-        frame:GetSettingsDialogAnchor():SetPoint(self,true)
-        self.resetDialogAnchors=false
-    end
-end
 
 local S={OnUpdateSystem=hook,OnAnyEditModeSystemAnchorChanged=hook}
 function S:OnSystemLoad()

@@ -13945,4 +13945,127 @@ test("book controls: era clears hidden spells and restores passive display",func
     T.eq(BookRowIconTexture:GetVertexColor(),.4)
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    local dir=H.uiSourceDir(client)
+    local label="edit dialogs: "..client..(dir and " local " or " packaged ")
+    local function setup()
+        T.finally(H.snapshot())
+        local g=_G
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=dir,inspectUISource=dir and function(_,env) g=env end})
+        if dir then T.ok(st.uiSource and not st.uiSource.error) end
+        st.onUIFailure=function(path) error(path) end
+        return EditModeSystemSettingsDialog,EditModeManagerFrame,g
+    end
+    test(label.."pooled controls, selection and revert",function()
+        local d,m=setup()
+        local k,t=Enum.EditModeActionBarSetting,Enum.EditModeSettingDisplayType
+        local values={[k.Orientation]=0,[k.NumRows]=2,[k.HideBarArt]=1}
+        local f={system=Enum.EditModeSystem.ActionBar,settingDisplayInfoMap={[k.NumRows]={hideSystemSelectionOnInteract=true}}}
+        function f:ShouldShowSetting(key) return values[key]~=nil end
+        function f:UseSettingAltName() return true end
+        function f:UpdateDisplayInfoOptions(info) return info end
+        function f:GetSettingValue(key) return values[key] end
+        function f:SetSelectionShown(show) self.selected=show end
+        function f:HasActiveChanges() return true end
+        function f:AddExtraButtons(pool) self.extra=pool:Acquire(); self.extra:Show(); return true end
+        function f:ClearDownKeys() self.cleared=true end
+        function f:OnKeyDown(key) self.key=key end
+        function f:OnKeyUp(key) if self.key==key then self.key=nil end end
+        function m:OnSystemSettingChange(frame,key,value) T.eq(frame,f); values[key]=value end
+        function m:RevertSystemChanges(frame) self.reverted=frame end
+        d.attachedToSystem=f
+        d:Show()
+        d:UpdateDialog(f)
+        T.ok(d.Settings:IsShown() and d.Buttons.Divider:IsShown() and f.extra:IsShown())
+        local function active(kind) for row in d:GetSettingPool(kind):EnumerateActive() do return row end end
+        local slider,check,drop=active(t.Slider),active(t.Checkbox),active(t.Dropdown)
+        T.eq(slider.Label:GetText(),HUD_EDIT_MODE_SETTING_ACTION_BAR_NUM_COLUMNS)
+        T.eq(slider.Slider.Slider:GetValue(),2)
+        slider.Slider:SetInteractionFlag(1)
+        T.eq(f.selected,false)
+        slider.Slider:SetValue(3)
+        T.eq(values[k.NumRows],3)
+        slider.Slider:ClearInteractionFlag(1)
+        T.eq(f.selected,true)
+        local dragging=true
+        H.stub(slider.Slider.Slider,"IsDraggingThumb",function() return dragging end)
+        T.eq(d:ReleaseNonDraggingSliders(),slider)
+        T.ok(check.Button:GetChecked())
+        check.Button:Click()
+        T.eq(values[k.HideBarArt],0)
+        check:SetupSetting({displayInfo={setting=k.HideBarArt,disabled=true,disabledTooltipText="Unavailable"},
+            currentValue=0,settingName="Art"})
+        check:OnEnter()
+        T.ok(GetAppropriateTooltip():IsOwned(check.Button))
+        check:OnLeave()
+        T.ok(not GetAppropriateTooltip():IsShown())
+        T.eq(drop.Dropdown:GetWidth(),225)
+        f.settingDisplayInfoMap[k.Orientation]={hideSystemSelectionOnInteract=true}
+        drop:EditModeSettingDropdown_OnEnter()
+        T.eq(f.selected,false)
+        drop:EditModeSettingDropdown_OnLeave()
+        T.eq(f.selected,true)
+        drop.Dropdown:Pick(2)
+        T.eq(values[k.Orientation],Enum.ActionBarOrientation.Vertical)
+        d.Buttons.RevertChangesButton:Click()
+        T.eq(m.reverted,f)
+        d:OnKeyDown("LEFT")
+        T.eq(f.key,"LEFT")
+        d:OnKeyUp("LEFT")
+        T.eq(f.key,nil)
+        values={}
+        dragging=false
+        d:UpdateDialog(f)
+        T.ok(not d.Settings:IsShown() and not check:IsShown() and not slider:IsShown())
+        d:OnKeyDown("ESCAPE")
+        T.ok(f.cleared and not d:IsShown())
+    end)
+    test(label.."anchor updates draw and release snap lines",function()
+        local _,m,g=setup()
+        local frame={OnAnyEditModeSystemAnchorChanged=function(self) self.changed=true end}
+        local magnet=g.EditModeMagnetismManager
+        if client=="era" then magnet:UpdateUIParentPoints() else magnet:UpdateTopLevelParentPoints() end
+        H.stub(g.EditModeMagnetismManager,"GetMagneticFrameInfos",function(_,target)
+            T.eq(target,frame)
+            return {{frame=UIParent,relativePoint="TOPRIGHT",offset=-10}}
+        end)
+        m.registeredSystemFrames={frame}
+        m:OnEditModeSystemAnchorChanged()
+        m:SetSnapPreviewFrame(frame)
+        m.snapEnabled=true
+        m:OnUpdate()
+        T.ok(frame.changed)
+        local pool=m.magnetismPreviewLinePool
+        T.eq(pool:GetNumActive(),2)
+        local starts={}
+        for line in pool:EnumerateActive() do
+            local point,parent,x,y=line:GetStartPoint()
+            T.ok(line:IsShown() and parent==UIParent)
+            starts[point]={x,y}
+        end
+        local cx,cy=UIParent:GetCenter()
+        T.same(starts,{LEFT={0,UIParent:GetHeight()-10-cy},TOP={UIParent:GetWidth()-10-cx,0}})
+        m.snapEnabled=false
+        m:OnUpdate()
+        T.eq(pool:GetNumActive(),0)
+    end)
+    test(label.."manager glow and copied layout",function()
+        local _,m,g=setup()
+        m:SetHasActiveChanges(false)
+        T.eq(m:TryShowUnsavedChangesGlow(),nil)
+        m:SetHasActiveChanges(true)
+        T.ok(m:TryShowUnsavedChangesGlow())
+        m:ClearUnsavedChangesGlow()
+        local copied,notice
+        m.overrideLayoutInfo={layoutName="Custom"}
+        H.stub(C_EditMode,"ConvertLayoutInfoToString",function(info) T.eq(info,m.overrideLayoutInfo); return "layout" end)
+        H.stub(_G,"CopyToClipboard",function(s) copied=s end)
+        H.stub(g.ChatFrameUtil,"DisplaySystemMessageInPrimary",function(s) notice=s end)
+        m:CopyActiveLayoutToClipboard()
+        T.eq(copied,"layout")
+        T.ok(notice:find("Custom"))
+    end)
+end
+
 W.finish()

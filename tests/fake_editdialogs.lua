@@ -427,6 +427,58 @@ function manager:UpdateDropdownOptions()
         end)
     end)
 end
+local magnet=EditModeMagnetismManager
+local prefix=era and "uiParent" or "topLevelParent"
+local function setupLine(self,info,anchor)
+    local horizontal=anchor=="Top" or anchor=="Bottom" or anchor=="CenterHorizontal"
+    local x,y=0,0
+    local cx,cy=magnet[prefix.."CenterX"],magnet[prefix.."CenterY"]
+    if info.frame==UIParent then
+        if anchor=="CenterHorizontal" then y=info.offset
+        elseif anchor=="CenterVertical" then x=info.offset
+        elseif horizontal then y=(anchor=="Top" and magnet[prefix.."Height"] or 0)+info.offset-cy
+        else x=(anchor=="Right" and magnet[prefix.."Width"] or 0)+info.offset-cx end
+    else
+        local left,right,bottom,top=info.frame:GetScaledSelectionSides()
+        local mx,my=info.frame:GetScaledSelectionCenter()
+        if horizontal then y=(anchor=="Top" and top or anchor=="Bottom" and bottom or my)-cy
+        else x=(anchor=="Left" and left or anchor=="Right" and right or mx)-cx end
+    end
+    self:SetStartPoint(horizontal and "LEFT" or "TOP",UIParent,x,y)
+    self:SetEndPoint(horizontal and "RIGHT" or "BOTTOM",UIParent,x,y)
+    self:SetThickness(PixelUtil.GetNearestPixelSize(1.5,self:GetEffectiveScale(),1.5))
+    self:Show()
+end
+bind("MagnetismPreviewLineMixin",{Setup=setupLine})
+function manager:RefreshSnapPreviewLines()
+    self:HideSnapPreviewLines()
+    if not self:ShouldShowSnapPreviewLines() then return end
+    if not self.magnetismPreviewLinePool then
+        self.magnetismPreviewLinePool=EditModeUtil.CreateLinePool(self.MagnetismPreviewLinesContainer,"MagnetismPreviewLineTemplate")
+    end
+    for _,info in ipairs(magnet:GetMagneticFrameInfos(self.snapPreviewFrame) or {}) do
+        for _,anchor in ipairs(magnet:GetPreviewLineAnchors(info)) do
+            local line=self.magnetismPreviewLinePool:Acquire()
+            line:Setup(info,anchor)
+        end
+    end
+end
+function manager:OnUpdate()
+    self:InvokeOnAnyEditModeSystemAnchorChanged()
+    self:RefreshSnapPreviewLines()
+end
+function manager:TryShowUnsavedChangesGlow()
+    if self:HasActiveChanges() then
+        GlowEmitterFactory:Show(self.SaveChangesButton,GlowEmitterMixin.Anims.NPE_RedButton_GreenGlow)
+        return true
+    end
+end
+function manager:ClearUnsavedChangesGlow() GlowEmitterFactory:Hide(self.SaveChangesButton) end
+function manager:CopyActiveLayoutToClipboard()
+    local info=self:GetActiveLayoutInfo()
+    CopyToClipboard(C_EditMode.ConvertLayoutInfoToString(info))
+    ChatFrameUtil.DisplaySystemMessageInPrimary(HUD_EDIT_MODE_COPY_TO_CLIPBOARD_NOTICE:format(info.layoutName))
+end
 local m=EditModeManagerFrame
 bind("EditModeManagerFrameMixin",manager,m)
 -- UPDATE_LAYOUTS normally supplies counts before the first menu opens.
@@ -460,3 +512,195 @@ for _,name in ipairs({"EditModeLayoutDialog","EditModeImportLayoutDialog","EditM
     end
 end
 m:SetupEditModeDialogs()
+
+-- EditModeTemplates.lua. Dropdown and slider scripts come from XML. The
+-- checkbox uses inline XML scripts, which the template reader skips.
+local d=EditModeSystemSettingsDialog
+local function enter(self) d:OnSettingInteractStart(self.setting) end
+local function leave(self) d:OnSettingInteractEnd(self.setting) end
+local function setup(self,data)
+    self.setting=data.displayInfo.setting
+    self.Label:SetText(data.settingName)
+    return data.displayInfo
+end
+bind("EditModeSettingDropdownMixin",{
+    OnLoad=function(self) self.Dropdown:SetWidth(225) end,
+    EditModeSettingDropdown_OnEnter=enter,EditModeSettingDropdown_OnLeave=leave,
+    SetupSetting=function(self,data)
+        local info=setup(self,data)
+        local function selected(value) return data.currentValue==value end
+        local function select(value) d:OnSettingValueChanged(self.setting,value) end
+        local function start() enter(self) end
+        local function stop() leave(self) end
+        self.Dropdown:SetScript("OnEnter",start)
+        self.Dropdown:SetScript("OnLeave",stop)
+        self.Dropdown:SetupMenu(function(_,root)
+            for _,option in ipairs(info.options) do
+                local row=root:CreateRadio(option.text,selected,select,option.value)
+                row:SetOnEnter(start)
+                row:SetOnLeave(stop)
+            end
+        end)
+    end,
+})
+local slider={OnSliderInteractStart=enter,OnSliderInteractEnd=leave}
+function slider:OnLoad()
+    CallbackRegistryMixin.OnLoad(self)
+    self.cbrHandles=EventUtil.CreateCallbackHandleContainer()
+    for _,event in ipairs({"ValueChanged","InteractStart","InteractEnd"}) do
+        self.cbrHandles:RegisterCallback(self.Slider,MinimalSliderWithSteppersMixin.Event["On"..event],self["OnSlider"..event],self)
+    end
+end
+function slider:SetupSetting(data)
+    self.initInProgress=true
+    local info=setup(self,data)
+    self.formatters={}
+    local right=MinimalSliderWithSteppersMixin.Label.Right
+    if not info.hideValue then self.formatters[right]=CreateMinimalSliderFormatter(right,info.formatter) end
+    self.Slider:SetWidth(info.hideValue and 230 or 200)
+    local labels=info.minText or info.maxText
+    self:SetHeight(labels and 38 or 32)
+    self.Label:SetPoint("LEFT",self,"LEFT",0,labels and 3 or 0)
+    for _,key in ipairs({"min","max"}) do
+        local text=info[key.."Text"]
+        local label=self.Slider[key=="min" and "MinText" or "MaxText"]
+        if text then label:SetText(text) end
+        label:SetShown(text~=nil)
+    end
+    local steps=(info.maxValue-info.minValue)/(info.stepSize or 1)
+    self.Slider:Init(data.currentValue,info.minValue,info.maxValue,steps,self.formatters)
+    self.initInProgress=false
+end
+function slider:OnSliderValueChanged(value)
+    if not self.initInProgress then d:OnSettingValueChanged(self.setting,value) end
+end
+bind("EditModeSettingSliderMixin",slider)
+local checkbox={}
+function checkbox:SetupSetting(data)
+    local info=setup(self,data)
+    self.checked=data.currentValue==1
+    self.disabledTooltipText=info.disabledTooltipText
+    self.Label:SetFontObject(info.disabled and "GameFontDisableMed2" or "GameFontHighlightMedium")
+    self.Button:SetChecked(self.checked)
+    self.Button:SetEnabled(not info.disabled)
+end
+function checkbox:OnEnter()
+    if self.disabledTooltipText and not self.Button:IsEnabled() then
+        local tip=GetAppropriateTooltip()
+        tip:SetOwner(self.Button,"ANCHOR_RIGHT")
+        GameTooltip_AddNormalLine(tip,self.disabledTooltipText)
+        tip:Show()
+    end
+end
+function checkbox:OnLeave()
+    local tip=GetAppropriateTooltip()
+    if tip:GetOwner()==self.Button then tip:Hide() end
+end
+function checkbox:OnCheckButtonClick()
+    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    self.checked=not self.checked
+    d:OnSettingValueChanged(self.setting,self.checked and 1 or 0)
+end
+bind("EditModeSettingCheckboxMixin",checkbox)
+
+local settings={}
+local types=Enum.EditModeSettingDisplayType
+local templates={[types.Dropdown]="EditModeSettingDropdownTemplate",[types.Slider]="EditModeSettingSliderTemplate",
+    [Enum.ChrCustomizationOptionType.Checkbox]="EditModeSettingCheckboxTemplate"}
+local extra="EditModeSystemSettingsDialogExtraButtonTemplate"
+function settings:OnLoad()
+    self.onCloseCallback=function() m:ClearSelectedSystem() end
+    self.Buttons.RevertChangesButton:SetOnClickHandler(GenerateClosure(self.RevertChanges,self))
+    self.pools=CreateFramePoolCollection()
+    for _,name in pairs(templates) do self.pools:CreatePool("FRAME",self.Settings,name) end
+    self.pools:CreatePool("BUTTON",self.Buttons,extra,function(pool,b)
+        Pool_HideAndClearAnchors(pool,b)
+        b:Enable()
+        if not era then b:SetNewTagID(nil) end
+    end)
+end
+function settings:OnKeyDown(key)
+    if not self.attachedToSystem then return end
+    if key=="PRINTSCREEN" then Screenshot()
+    elseif key=="ESCAPE" then self.CloseButton:Click()
+    else self.attachedToSystem:OnKeyDown(key) end
+end
+function settings:OnKeyUp(key) if self.attachedToSystem then self.attachedToSystem:OnKeyUp(key) end end
+function settings:OnDragStart() self:StartMoving() end
+function settings:OnDragStop() self:StopMovingOrSizing() end
+function settings:GetSettingPool(kind)
+    if templates[kind] then return self.pools:GetPool(templates[kind]) end
+end
+function settings:ReleaseAllNonSliders()
+    self.pools:ReleaseAllByTemplate(templates[types.Dropdown])
+    self.pools:ReleaseAllByTemplate(templates[types.Checkbox])
+end
+function settings:ReleaseNonDraggingSliders()
+    local release,dragging={}
+    for row in self.pools:EnumerateActiveByTemplate(templates[types.Slider]) do
+        if row.Slider.Slider:IsDraggingThumb() then dragging=row else release[#release+1]=row end
+    end
+    for _,row in ipairs(release) do row.Slider:Release(); self.pools:Release(row) end
+    return dragging
+end
+function settings:UpdateSettings(f)
+    if f~=self.attachedToSystem then return end
+    self:ReleaseAllNonSliders()
+    local dragging=self:ReleaseNonDraggingSliders()
+    local pending={}
+    for i,info in ipairs(EditModeSettingDisplayInfoManager:GetSystemSettingDisplayInfo(f.system) or {}) do
+        local pool=f:ShouldShowSetting(info.setting) and self:GetSettingPool(info.type)
+        if pool then
+            local row=dragging and dragging.setting==info.setting and dragging or pool:Acquire()
+            row:SetPoint("TOPLEFT")
+            row.layoutIndex=i
+            local name=f:UseSettingAltName(info.setting) and info.altName or info.name
+            local updated=f:UpdateDisplayInfoOptions(info)
+            pending[row]={displayInfo=updated,currentValue=f:GetSettingValue(updated.setting),settingName=name}
+            row:Show()
+        end
+    end
+    self.Buttons:ClearAllPoints()
+    self.Settings:SetShown(next(pending)~=nil)
+    if next(pending) then
+        self.Settings:Layout()
+        for row,data in pairs(pending) do row:SetupSetting(data) end
+        self.Buttons:SetPoint("TOPLEFT",self.Settings,"BOTTOMLEFT",0,-12)
+    else self.Buttons:SetPoint("TOP",self.Title,"BOTTOM",0,-12) end
+end
+function settings:UpdateExtraButtons(f)
+    if f~=self.attachedToSystem then return end
+    self.pools:ReleaseAllByTemplate(extra)
+    self.Buttons.Divider:SetShown(f:AddExtraButtons(self.pools:GetPool(extra)))
+end
+function settings:UpdateSizeAndAnchors(f)
+    if f~=self.attachedToSystem then return end
+    if self.resetDialogAnchors then
+        f:GetSettingsDialogAnchor():SetPoint(self,true)
+        self.resetDialogAnchors=false
+    end
+    self:Layout()
+end
+function settings:UpdateDialog(f)
+    self:UpdateSettings(f)
+    self:UpdateButtons(f)
+    self:UpdateExtraButtons(f)
+    self:UpdateSizeAndAnchors(f)
+end
+function settings:OnSettingValueChanged(key,value)
+    if self.attachedToSystem then m:OnSystemSettingChange(self.attachedToSystem,key,value) end
+end
+local function interaction(f,key,show)
+    local info=f and f.settingDisplayInfoMap[key]
+    if info and info.hideSystemSelectionOnInteract then f:SetSelectionShown(show) end
+end
+function settings:OnSettingInteractStart(key) interaction(self.attachedToSystem,key,false) end
+function settings:OnSettingInteractEnd(key) interaction(self.attachedToSystem,key,true) end
+function settings:RevertChanges() if self.attachedToSystem then m:RevertSystemChanges(self.attachedToSystem) end end
+bind("EditModeSystemSettingsDialogMixin",settings,d)
+Mixin(d,ResizeLayoutMixin)
+Mixin(d.Settings,VerticalLayoutMixin)
+st.applyTemplate(d.Buttons.RevertChangesButton,"EditModeSystemSettingsDialogButtonTemplate")
+d:OnLoad()
+d.CloseButton:SetScript("OnClick",d.onCloseCallback)
+for _,event in ipairs({"OnDragStart","OnDragStop","OnKeyDown","OnKeyUp"}) do d:SetScript(event,d[event]) end

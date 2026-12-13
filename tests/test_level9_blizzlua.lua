@@ -5,6 +5,163 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
 do
+    local function tutorial(name,fn)
+        test("bag tutorials: "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+                level8=true,level9=true,clock={start=1},uiSource=H.uiSourceDir("forever")})
+            st.onUIFailure=function(path) error(path) end
+            fn(st)
+        end)
+    end
+    tutorial("profession acquired, dismissed and acknowledged",function(st)
+        st.variablesLoaded()
+        local learned,queued,finished,tip=false
+        H.stub(_G,"GetProfessions",function() if learned then return 3 end end)
+        H.stub(TutorialManager,"Queue",function(_,key) queued=key end)
+        H.stub(TutorialManager,"Finished",function(_,key) finished=key end)
+        H.stub(_G,"MicroButtonPulse",function() end)
+        H.stub(_G,"ProfessionMicroButton",CreateFrame("Button"))
+        H.stub(_G,"PrimaryProfession1SpellButtonBottom",CreateFrame("Button"))
+        H.stub(_G,"ProfessionsBookFrame",nil)
+        H.stub(HelpTip,"Show",function(_,parent,info,button) tip={info,button} end)
+        H.stub(HelpTip,"HideAllSystem",function() tip=nil end)
+        local w=Class_FirstProfessionWatcher:new()
+        local t=Class_FirstProfessionTutorial:new()
+        T.ok(H.emptyBody(w.OnBegin) and H.emptyBody(t.OnInitialize))
+        w:SKILL_LINES_CHANGED()
+        T.eq(queued,nil)
+        learned=true
+        w:SKILL_LINES_CHANGED()
+        T.eq(queued,t:Name())
+        T.ok(t:CanBegin())
+        t:Begin()
+        T.eq(tip[1].system,"First Time Profession")
+        T.eq(tip[2],ProfessionMicroButton)
+        H.stub(_G,"ProfessionsBookFrame",{IsVisible=function() return true end})
+        EventRegistry:TriggerEvent("ProfessionsBookFrame.Show")
+        T.eq(tip[2],PrimaryProfession1SpellButtonBottom)
+        learned=false
+        t:SKILL_LINES_CHANGED()
+        T.eq(finished,t:Name())
+        t:Complete()
+        learned=true
+        T.ok(t:CanBegin())
+        t:Begin()
+        tip[1].onAcknowledgeCallback()
+        t:Complete()
+        T.eq(tip,nil)
+        T.eq(t:CanBegin(),false)
+    end)
+    tutorial("inventory watcher stops once both gear examples were shown",function()
+        local queued,stopped
+        H.stub(TutorialManager,"Queue",function(_,key) queued=key end)
+        H.stub(TutorialManager,"StopWatcher",function(_,key,remove) stopped={key,remove} end)
+        SetCVar("professionToolSlotsExampleShown",0)
+        SetCVar("professionAccessorySlotsExampleShown",1)
+        local w=Class_ProfessionInventoryWatcher:new()
+        T.ok(H.emptyBody(w.OnBegin))
+        w:Begin()
+        w:StartWatching()
+        w:BAG_UPDATE_DELAYED()
+        T.eq(queued,Class_ProfessionGearCheckingService.name)
+        SetCVar("professionToolSlotsExampleShown",1)
+        w:SKILL_LINES_CHANGED()
+        T.same(stopped,{w:Name(),true})
+        w:Interrupt()
+        T.eq(w.IsActive,false)
+    end)
+    tutorial("leave runs before transition and unknown states deactivate",function()
+        local m=CreateFromMixins(TutorialStateMachineMixin)
+        local trace={}
+        function m:Enter(x)
+            T.eq(self:GetActiveStateName(),nil)
+            trace[#trace+1]=x
+        end
+        function m:Leave()
+            T.eq(self:GetActiveStateName(),nil)
+            trace[#trace+1]="end"
+        end
+        m:AddState("one","Enter","Leave")
+        m:BeginState("one",1)
+        T.eq(m:GetActiveStateName(),"one")
+        m:BeginState("one",2)
+        m:BeginState("missing")
+        T.eq(m:GetActiveStateName(),nil)
+        T.same(trace,{1,"end",2,"end"})
+    end)
+    tutorial("generated help phases preserve overrides and completion bits",function(st)
+        local m=CreateFromMixins(HelpTipStateMachineBasedTutorialMixin)
+        local trace={}
+        H.stub(_G,"HelpTip",{
+            Show=function(_,parent,info,region) trace[#trace+1]=parent..info.text..region end,
+            Hide=function(_,parent,text) trace[#trace+1]=parent..text end,
+            HideAllSystem=function(_,system) trace[#trace+1]=system end,
+            IsShowingAnyInSystem=function(_,system) return system=="Hints" end,
+        })
+        function m:StartPhase_B() trace[#trace+1]="override" end
+        function m:StopPhase_B() trace[#trace+1]="stop" end
+        m:Init({A={parent="p",text="a",relativeRegion="r"}},"Hints",{"A","B"},"A","closedInfoFrames",7)
+        SetCVarBitfield("closedInfoFrames",7,false)
+        m:BeginInitialState()
+        m:CheckComplete()
+        T.eq(m:GetActiveStateName(),"A")
+        m:BeginState("B")
+        m:AcknowledgeTutorial()
+        st.cvarsLoaded=false
+        T.eq(m:IsComplete(),false)
+        st.variablesLoaded()
+        T.eq(m:IsComplete(),true)
+        T.eq(m:GetActiveStateName(),nil)
+        T.same(trace,{"par","pa","override","Hints","stop"})
+    end)
+    tutorial("bag changes, item lock and completion advance the waiting tutorial",function(st)
+        st.variablesLoaded()
+        local shown,open={},false
+        H.stub(_G,"HelpTip",{Show=function(_,parent,info,anchor) shown[#shown+1]={info.text,anchor} end,
+            HideAllSystem=function() end})
+        H.stub(_G,"IsAnyStandardHeldBagOpen",function() return open end)
+        H.stub(_G,"ContainerFrameUtil_GetItemButtonAndContainer",function(b,s) return b.."/"..s end)
+        local function new(flag)
+            local t=CreateFromMixins(BagTutorialBaseMixin)
+            t:Init({OpenBagsInfo={text="open"},ItemInfo={text="use"}},"Bags","closedInfoFrames",flag)
+            function t:IsValidItem(link) return link=="item:5512" end
+            t:BeginInitialState()
+            return t
+        end
+        local a,b=new(9),new(10)
+        T.eq(BagTutorialQueue.GetQueueFront(),a)
+        T.eq(b:GetActiveStateName(),nil)
+        st.character.set({bags={[0]={size=3,slots={{id=1,link="item:1"},{id=5512,link="item:5512"}}}}})
+        a:OnBagUpdate()
+        a:OnBagUpdate()
+        T.eq(a:GetActiveStateName(),"TellPlayerToOpenBags")
+        T.eq(#shown,1)
+        open=true
+        EventRegistry:TriggerEvent("ContainerFrame.OpenBag")
+        T.same(shown[2],{"use","0/2"})
+        open=false
+        EventRegistry:TriggerEvent("ContainerFrame.CloseAllBags")
+        T.eq(a:GetActiveStateName(),"TellPlayerToOpenBags")
+        open=true
+        EventRegistry:TriggerEvent("ContainerFrame.OpenBag")
+        T.same(shown[4],{"use","0/2"})
+        EventRegistry:TriggerEvent("ITEM_LOCKED",0,1)
+        T.eq(a:GetActiveStateName(),"PointAtItem")
+        EventRegistry:TriggerEvent("ITEM_LOCKED",0,2)
+        T.eq(a:GetActiveStateName(),"ListenForBagUpdate")
+        T.eq(#BagTutorialQueue.queue,2)
+        function a:IsComplete() return true end
+        EventRegistry:TriggerEvent("BAG_CONTAINER_UPDATE")
+        T.eq(BagTutorialQueue.GetQueueFront(),b)
+        T.eq(a:GetActiveStateName(),nil)
+        T.eq(b:GetActiveStateName(),"ListenForBagUpdate")
+        T.eq(a:IsTutorialFlagSet(),true)
+        b:AcknowledgeTutorial()
+        T.eq(BagTutorialQueue.GetQueueFront(),nil)
+    end)
+end
+do
     for _,client in ipairs({"era","forever"}) do
         local function check(name,fn)
             test("map vignettes: "..client.." "..name,function()

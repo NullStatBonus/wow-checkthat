@@ -570,6 +570,7 @@ global("CanShowProfessionEquipmentTutorial",function()
     return not GetCVarBool("professionToolSlotsExampleShown") or not GetCVarBool("professionAccessorySlotsExampleShown")
 end)
 global("PlayerHasPrimaryProfession",function() local a,b=GetProfessions(); return a or b end)
+-- Blizzard_Tutorials.toc loads Camelot/Blizzard_TutorialsOverrides.lua last.
 global("IsTalentTutorialEnabled",function() return false end)
 global("IsStarterTalentTutorialEnabled",function() return false end)
 global("GetTalentMicroButton",function() return TalentMicroButton end)

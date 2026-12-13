@@ -12029,6 +12029,9 @@ return function(env)
         index = tonumber(index)
         if not set or not index then return false end
         local raw = get and get(name)
+        -- A fresh closedInfoFrames has no payload. Start a packed field on
+        -- its first set bit, keeping an untouched empty value on a clear.
+        if raw == "" and type(name) == "string" and BITFIELD[name:lower()] then raw = string.char(2) end
         local pos, mask = packedPosition(raw, index)
         if pos == false then return false end
         if pos then

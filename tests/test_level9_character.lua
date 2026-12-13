@@ -19564,4 +19564,115 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(frame:IsShown(),false)
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    local function consoleTest(label,fn)
+        test("console controls: "..client.." "..label,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client),clock={start=1}})
+            st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+            H.stub(_G,"Blizzard_Console_SavedVars",nil)
+            local c=Mixin(CreateFrame("Frame"),DeveloperConsoleMixin)
+            c.EditBox=CreateFrame("EditBox",nil,c)
+            c.MessageFrame=CreateFrame("ScrollingMessageFrame",nil,c)
+            c.AutoComplete={OnAvailableHeightChanged=function() c.changed=true end}
+            c.Filters={EditBox=CreateFrame("EditBox",nil,c)}
+            c.ScrollBar=CreateFrame("Frame")
+            H.stub(ScrollUtil,"InitScrollingMessageFrameWithScrollBar",function(frame,bar) frame.scrollBar=bar end)
+            c:OnLoad()
+            T.eq(c.MessageFrame.scrollBar,c.ScrollBar)
+            c:OnEvent("ADDON_LOADED","Blizzard_Console")
+            fn(c,st)
+        end)
+    end
+    consoleTest("load, replay, recolor and clear history",function(c)
+        T.eq(c.savedVars.version,3)
+        T.eq(c:GetHeight(),300)
+        T.eq(c.changed,true)
+        T.eq(c:IsEventRegistered("CONSOLE_MESSAGE"),true)
+        local m=c.MessageFrame
+        c:OnEvent("CONSOLE_MESSAGE","a\r\nb")
+        c:OnEvent("SPELL_SCRIPT_ERROR",1,2,"","bad")
+        T.same(c.savedVars.messageHistory,{{"a\r\nb",0},{"bad",3}})
+        T.eq(m:GetNumMessages(),3)
+        H.stub(_G,"ConsoleGetColorFromType",function() return CreateColor(.5,.2,.4) end)
+        c:OnEvent("CONSOLE_COLORS_CHANGED")
+        T.eq(select(2,m:GetMessageInfo(2)),.5)
+        c:OnEvent("CONSOLE_CLEAR")
+        T.eq(m:GetNumMessages(),0)
+        T.eq(#c.savedVars.messageHistory,0)
+        for i=1,1001 do c.savedVars.messageHistory[i]={tostring(i),0} end
+        c:RestoreMessageHistory()
+        T.eq(c.savedVars.messageHistory[1][1],"2")
+        T.ok(c.savedVars.messageHistory[1001][1]:find("Previous Session"))
+        H.stub(_G,"ConsoleGetFontHeight",function() return 18 end)
+        c:OnEvent("CONSOLE_FONT_SIZE_CHANGED")
+        T.eq(c.savedVars.fontHeight,18)
+        T.eq(select(2,m:GetFont()),16)
+    end)
+    consoleTest("filter resumes and rejects invalid patterns",function(c)
+        local p={FadeAnim={Play=function(self,done) self.done=done end}}
+        function p:SetMinMaxSmoothedValue(_,n) self.n=n end
+        function p:ResetSmoothedValue(i) self.i=i end
+        function p:SetSmoothedValue(i) self.i=i end
+        c.Filters.ProgressBar=p
+        for _,s in ipairs({"ABC","xxx","abc2"}) do c:AddMessage(s) end
+        local now=0
+        H.stub(_G,"GetTimePreciseSec",function() now=now+.1 return now end)
+        c:OnFilterEditBoxTextChanged("^Ab")
+        T.eq(p.n,3)
+        T.eq(p.i,0)
+        for i=1,3 do c:OnUpdate() end
+        T.eq(p.FadeAnim.done,true)
+        T.eq(c.MessageFrame:GetMessageInfo(1),"ABC")
+        T.eq(c.MessageFrame:GetMessageInfo(2),"abc2")
+        c:OnFilterEditBoxTextChanged("[")
+        for i=1,3 do c:OnUpdate() end
+        T.eq(c.MessageFrame:GetNumMessages(),0)
+    end)
+    consoleTest("override, safe command dispatch and links",function(c,st)
+        T.raises(function() c:SetExecuteCommandOverrideFunction(1) end,"function")
+        c:SetExecuteCommandOverrideFunction(function(text) return text=="x\ny",false end)
+        c:ExecuteCommand("x\ny")
+        T.same(c.savedVars.messageHistory[1],{"> x > y",1})
+        T.eq(DeveloperConsole_GetLastCommand(),nil)
+        c:SetExecuteCommandOverrideFunction(nil)
+        SetCVar("CAAPlayerHealthPercent",3)
+        local cmd="CAAPlayerHealthPercent 2"
+        c:ExecuteCommand(cmd)
+        T.eq(st.consoleHistory[1],cmd)
+        T.eq(DeveloperConsole_GetLastCommand(),cmd)
+        SlashCmdList.CONSOLE("CAAPlayerHealthPercent 1")
+        T.eq(GetCVar("CAAPlayerHealthPercent"),"1")
+        DeveloperConsole_RepeatLastCommand()
+        T.eq(GetCVar("CAAPlayerHealthPercent"),"2")
+        BlizzardConsoleMessageFrame_OnHyperlinkClick(c.MessageFrame,"!hello","","RightButton")
+        T.eq(DeveloperConsole_GetLastCommand(),"hello")
+        H.stub(_G,"IsShiftKeyDown",function() return true end)
+        BlizzardConsoleMessageFrame_OnHyperlinkClick(c.MessageFrame,"!test","","LeftButton")
+        T.eq(c.EditBox:GetText(),"test")
+    end)
+    consoleTest("focus guards and drag release",function(c)
+        T.eq(c:ShouldEditBoxTakeFocus(),false)
+        c.savedVars.isShown=true
+        H.stub(_G,"ScriptErrorsFrame",{GetEditBox=function() return c.Filters.EditBox end})
+        c.Filters.EditBox:SetFocus()
+        T.eq(c:ShouldEditBoxTakeFocus(),false)
+        c.Filters.EditBox:ClearFocus()
+        c:OnEditBoxUpdate()
+        T.ok(c.EditBox:HasFocus())
+        local y,tick,cancel=50
+        H.stub(_G,"GetCursorPosition",function() return 0,y end)
+        H.stub(_G,"IsMouseButtonDown",function() return false end)
+        H.stub(C_Timer,"NewTicker",function(_,fn) tick=fn return {Cancel=function() cancel=true end} end)
+        c:StartDragResizing()
+        y=30
+        tick()
+        T.eq(c.savedVars.height,320)
+        T.eq(cancel,true)
+        T.eq(c.resizingTicker,nil)
+        c:OnEvent("ADDONS_UNLOADING",true)
+        T.eq(c.savedVars.isShown,false)
+    end)
+end
 W.finish()
