@@ -5385,6 +5385,21 @@ return function(env)
     d.UnmuteSoundFile = function(f) if S.player.mutedSounds then S.player.mutedSounds[f] = nil end end
     d.StopMusic = function() S.player.music = nil end
     d.SetChatColorNameByClass = function(kind, on) S.player.chatColorByClass = S.player.chatColorByClass or {}; S.player.chatColorByClass[kind] = on and true or false end
+    -- TutorialFrame flags a tutorial when displayed. Triggering only requests
+    -- display. Clear suppresses all alerts until the settings reset.
+    do
+        local flagged, cleared = {}, false
+        d.GetTutorialsEnabled = function() return _G.GetCVarBool("showTutorials") end
+        d.IsTutorialFlagged = function(id) return cleared or flagged[id] == true end
+        d.FlagTutorial = function(id) flagged[id] = true end
+        d.ClearTutorials = function() cleared = true end
+        d.ResetTutorials = function() flagged, cleared = {}, false end
+        d.TriggerTutorial = function(id)
+            if d.GetTutorialsEnabled() and not d.IsTutorialFlagged(id) then
+                fire("TUTORIAL_TRIGGER", id, false)
+            end
+        end
+    end
     -- Both UIParent and GameEvent use the offerer's truthiness. An empty
     -- string would block release and display a request when none is pending.
     do
@@ -5395,29 +5410,61 @@ return function(env)
         d.ResurrectGetOfferer = function() return (offer() or {}).name end
         d.ResurrectHasTimer = function() return (offer() or {}).timer == true end
         d.ResurrectHasSickness = function() return (offer() or {}).sickness == true end
-    end
-    -- GameDialogDefsUtil rechecks the complete choice just before use.
-    d["C_DeathInfo.GetSelfResurrectOptions"] = function()
-        local p = S.player
-        if p.dead and not p.ghost and p.selfResurrectOptions and #p.selfResurrectOptions > 0 then
-            return copy(p.selfResurrectOptions)
+        d.GetReleaseTimeRemaining = function()
+            local p = S.player
+            if not p.dead or p.ghost then return 0 end
+            return p.releaseAt and math.max(0, p.releaseAt - now()) or -1
         end
-    end
-    d["C_DeathInfo.UseSelfResurrectOption"] = function(kind, id)
-        local p = S.player
-        for _, row in ipairs(d["C_DeathInfo.GetSelfResurrectOptions"]() or {}) do
-            if row.optionType == kind and row.id == id and row.canUse then
-                p.dead, p.selfResurrectOptions, p.resurrectOffer = false, nil, nil
-                p.health = math.min(p.maxHealth or 100, math.max(1, row.health or 1))
-                fire("PLAYER_ALIVE")
-                fire("UNIT_HEALTH", "player")
-                fire("SELF_RES_SPELL_CHANGED")
-                return
+        d.HasNoReleaseAura = function()
+            local p = S.player
+            if not p.dead or p.ghost then return false, 0, false end
+            local left = p.noReleaseUntil and math.max(0, p.noReleaseUntil - now()) or 0
+            local indefinite = p.noReleaseUntilCancelled == true
+            return indefinite or left > 0, left, indefinite
+        end
+        d.CannotBeResurrected = function() return S.player.cannotBeResurrected == true end
+        local function revive(health)
+            local p = S.player
+            if d.CannotBeResurrected() then return end
+            local ghost, choices = p.ghost, p.selfResurrectOptions
+            p.dead, p.ghost, p.selfResurrectOptions, p.resurrectOffer = false, false, nil, nil
+            p.health = math.min(p.maxHealth or 100, math.max(1, health or 1))
+            loc().corpse, loc().deathRelease = nil, nil
+            fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
+            fire("UNIT_HEALTH", "player")
+            if choices then fire("SELF_RES_SPELL_CHANGED") end
+        end
+        d.DeclineResurrect = function()
+            if offer() then S.player.resurrectOffer = nil end
+        end
+        d.TimeoutResurrect = d.DeclineResurrect
+        d.AcceptResurrect = function()
+            local row = offer()
+            if row and (not (row.timer or row.sickness) or d.GetCorpseRecoveryDelay() == 0) then revive() end
+        end
+        d.RetrieveCorpse = function()
+            if S.player.ghost and loc().corpse and d.GetCorpseRecoveryDelay() == 0 then revive() end
+        end
+        -- GameDialogDefsUtil rechecks the complete choice just before use.
+        d["C_DeathInfo.GetSelfResurrectOptions"] = function()
+            local p = S.player
+            if p.dead and not p.ghost and p.selfResurrectOptions and #p.selfResurrectOptions > 0 then
+                return copy(p.selfResurrectOptions)
+            end
+        end
+        d["C_DeathInfo.UseSelfResurrectOption"] = function(kind, id)
+            for _, row in ipairs(d["C_DeathInfo.GetSelfResurrectOptions"]() or {}) do
+                if row.optionType == kind and row.id == id and row.canUse then
+                    return revive(row.health)
+                end
             end
         end
     end
     d.RepopMe = function()
-        if S.player.dead then S.player.dead = false; S.player.ghost = true; fire("PLAYER_ALIVE") end -- Release Spirit fires PLAYER_ALIVE
+        if not S.player.dead or d.HasNoReleaseAura() then return end
+        if _G.C_InstanceEncounter.IsEncounterSuppressingRelease() then return end
+        S.player.dead, S.player.ghost = false, true
+        fire("PLAYER_ALIVE") -- Release Spirit fires PLAYER_ALIVE
     end
     d.IsGuildMember = function(g) for _, m in ipairs(members()) do if m.guid == g then return true end end; return false end
     -- fix/final-regress: the number of items the open vendor lists; 0 with no vendor open (wiki: API GetMerchantNumItems). The merchant
@@ -5603,6 +5650,11 @@ return function(env)
         purchase.buy(c.id, c.row.quantity, bag, slot, c)
     end
     d.CanMerchantRepair = function() return S.merchant ~= nil and S.merchant.canRepair and true or false end
+    -- MerchantFrame_OnUpdate sets the hover cursor before checking repair mode.
+    -- Keep the mode on the open merchant so hover changes leave it alone.
+    d.ShowRepairCursor = function() if d.CanMerchantRepair() then S.merchant.repairMode = 1 end end
+    d.HideRepairCursor = function() if S.merchant then S.merchant.repairMode = nil end end
+    d.InRepairMode = function() return S.merchant and S.merchant.repairMode end
     do
         local function transfer(action, amount)
             if not copper(amount) or amount == 0 or not d["C_GuildBank.IsGuildBankEnabled"]() then return false end
@@ -12602,6 +12654,16 @@ return function(env)
             need(e.SeasonID[v.season] ~= nil, "player.season " .. v.season .. " is not in Enum.SeasonID")
         end
         local out = copy(v)
+        for _, key in ipairs({"releaseTime", "noReleaseDuration"}) do
+            local seconds = out[key]
+            need(seconds == nil or type(seconds) == "number" and seconds >= 0 and seconds < math.huge,
+                "player."..key.." needs nonnegative seconds")
+        end
+        for _, key in ipairs({"noReleaseUntilCancelled", "cannotBeResurrected"}) do
+            need(out[key] == nil or type(out[key]) == "boolean", "player."..key.." needs a boolean")
+        end
+        out.releaseAt = out.releaseTime and now() + out.releaseTime
+        out.noReleaseUntil = out.noReleaseDuration and now() + out.noReleaseDuration
         if out.spellConfirmations ~= nil then
             local rows, seen, count = out.spellConfirmations, {}, 0
             local key = "player.spellConfirmations"

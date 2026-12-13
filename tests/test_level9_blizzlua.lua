@@ -4,6 +4,38 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
+for _,toc in ipairs({ERA,FOREVER}) do
+    test("tutorial engine: flags and trigger delivery "..toc,function()
+        local result=ok(9,function(ctx)
+            local seen={}
+            local f=CreateFrame("Frame")
+            f:RegisterEvent("TUTORIAL_TRIGGER")
+            f:SetScript("OnEvent",function(_,_,id,force)
+                assert(force==false)
+                seen[#seen+1]=id
+                FlagTutorial(id)
+            end)
+            SetCVar("showTutorials","0")
+            assert(GetTutorialsEnabled()==false)
+            TriggerTutorial(2)
+            assert(not IsTutorialFlagged(2) and #seen==0)
+            SetCVar("showTutorials","1")
+            assert(GetTutorialsEnabled()==true)
+            TriggerTutorial(2)
+            assert(IsTutorialFlagged(2) and not IsTutorialFlagged(10))
+            TriggerTutorial(2)
+            ClearTutorials()
+            assert(IsTutorialFlagged(10))
+            TriggerTutorial(10)
+            ResetTutorials()
+            assert(not IsTutorialFlagged(2) and not IsTutorialFlagged(10))
+            TriggerTutorial(10)
+            return table.concat(seen,",")
+        end,toc)
+        T.eq(result,"returned [2,10]")
+    end)
+end
+
 for _,client in ipairs({"era","forever"}) do
     local function check(name,fn)
         if not H.uiSourceDir(client) then return end
@@ -8428,6 +8460,23 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(MainMenuBarPerformanceBarFrame_UseDetailedTooltip(),false)
         end)
         if client=="forever" then
+            test("display source: Escape uses priority and stops at the first claim",function()
+                local from=alertClient()
+                T.eq(from.RegisterGameMenuEscHandler,"blizzard-ui")
+                T.eq(from.ToggleGameMenu,"blizzard-ui")
+                local calls={}
+                local function register(priority,n,claim)
+                    RegisterGameMenuEscHandler(priority,function()
+                        calls[#calls+1]=n
+                        return claim
+                    end)
+                end
+                register(GameMenuEscPriority.World,3,true)
+                register(GameMenuEscPriority.Dialog,1,false)
+                register(GameMenuEscPriority.Menu,2,true)
+                ToggleGameMenu()
+                T.same(calls,{1,2})
+            end)
             test("display source: stacked UI modes combine filters and clear on last exit",function()
                 local from=alertClient()
                 T.eq(from["UIModeUtil.SetModeActive"],"blizzard-ui")

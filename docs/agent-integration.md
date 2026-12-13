@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 26
+doc: 27
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -349,6 +349,8 @@ For a second resource, set `powerByType={[10]={power=2,maxPower=8}}` on the play
 
 Use `player.summon={timeLeft=5, reason=1, areaName="Hall", summoner="Friend"}` in a character fixture for a pending summon. To offer a resurrection to a dead player or ghost, use `player.resurrectOffer={name="Guide",timer=true,sickness=false}`. The name must contain a non-space character. Both flags are optional booleans. For a dead player, set `player.selfResurrectOptions` to a list of records with `optionType`, `id`, `canUse` and optional `health`. Put graveyard records in `location.maps[mapID].graveyards` and the release point in `location.deathRelease`.
 
+For a dead player, set `player.releaseTime` in seconds to count down the release timer. Omit it for an untimed release. Set `player.noReleaseDuration` in seconds or `player.noReleaseUntilCancelled=true` to block release. Both timers use `ctx.advance`. Set `player.cannotBeResurrected=true` to block revival. A seeded `location.corpse` counts as reachable after its recovery delay.
+
 Use `ctx.character({trade={request="Visitor"}})` for an incoming trade. Use `trade={}` for an open window. Supply `playerItems`, `targetItems`, `playerMoney`, `targetMoney`, `offerChanged` and `targetAccepted` as needed. Bag offers retain the original item. Acceptance checks the current slot and does not simulate server settlement.
 
 For achievement comparisons, supply `target.guid` and `achievements.comparisons.target[id]` with `completed`, `month`, `day` and `year`. Set points on `achievements[id]`. Advance one frame after selecting the unit to observe the inspection event.
@@ -487,6 +489,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 24 | Use optional boot and pending lock timers for instance prompt tests. Existing saved-instance fixtures need no change. |
 | doc 25 | Use optional Forever map fog records and event or race flags for map provider tests. Existing fixtures need no change. |
 | doc 26 | Supply optional Forever gamepad slot offsets to test action edits. Existing input fixtures need no change. |
+| doc 27 | Supply optional release and resurrection restrictions for a dead player. Existing fixtures need no change. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

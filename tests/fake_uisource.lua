@@ -185,7 +185,8 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_QueueStatusFrame", "Blizzard_WorldMap", "Blizzard_NamePlates", "Blizzard_GamepadSmartNavigation",
     "Blizzard_MicroMenu", "Blizzard_Gamepad", "Blizzard_GamepadActionBars", "Blizzard_GamepadTargeting",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
-    "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game" }
+    "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
+    "Blizzard_GameMenuEsc" }
 M.LATE_SKIP = {
     -- Offline controls do not start a screen reader or load choice UI on login.
     ["Blizzard_Narration/Blizzard_NarrationSourceMouse.lua"] = true,
@@ -348,7 +349,8 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_StableUI" then
                   include = client == "forever" and rel == "Camelot/Blizzard_StableUI.lua"
               elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor"
-                  or addon == "Blizzard_SplashFrame" or addon == "Blizzard_FramerateFrame" or addon == "Blizzard_UIModes" then
+                  or addon == "Blizzard_SplashFrame" or addon == "Blizzard_FramerateFrame" or addon == "Blizzard_UIModes"
+                  or addon == "Blizzard_GameMenuEsc" then
                   include = client == "forever"
               elseif addon == "Blizzard_PetBattleUI" then
                   include = client == "forever" and rel == "Shared/Blizzard_PetBattleUI.lua"

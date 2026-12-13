@@ -11,6 +11,23 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("merchant cursor engine: toggle and close "..client,function()
+        local st=utilityClient()
+        st.character.set({merchant={canRepair=false}})
+        ShowRepairCursor()
+        T.ok(not InRepairMode())
+        st.character.set({merchant={canRepair=true}})
+        T.ok(not InRepairMode())
+        ShowRepairCursor()
+        T.ok(InRepairMode())
+        SetCursor("BUY_CURSOR")
+        T.ok(InRepairMode())
+        HideRepairCursor()
+        T.ok(not InRepairMode())
+        ShowRepairCursor()
+        CloseMerchant()
+        T.ok(not InRepairMode())
+    end)
     test("quest details: giver, currencies and portraits "..client,function()
         local st=utilityClient()
         st.character.set({questgiver={available={{id=77,title="Return",trivial=true,legendary=true,
