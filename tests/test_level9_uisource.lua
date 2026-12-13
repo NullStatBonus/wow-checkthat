@@ -13352,6 +13352,110 @@ test("bag controls: combined open and close",function()
     T.same(removed,{3,4})
 end)
 
+test("gamepad mode: forever panel paging, suspended focus and group return",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local m=GamepadMode.FrameControlsManager
+    GamepadRadial:Hide()
+    T.eq(m:GetShownFrameCount(),0)
+    local a,b,c=CreateFrame("Frame"),CreateFrame("Frame"),CreateFrame("Frame")
+    for i,f in ipairs({a,b,c}) do
+        f:SetSize(40,40)
+        f:SetPoint("CENTER",UIParent,"CENTER",100*i,0)
+        m:UseCustomNavigation(f)
+    end
+    H.stub(InputUtil,"IsGamepadUIEnabled",function() return true end)
+    local hint,button,selected
+    function a:ShowLeftJumpHint() hint=true end
+    function a:HideLeftJumpHint() hint=false end
+    H.stub(SmartNavigation,"GetCurrentButton",function() return button end)
+    H.stub(SmartNavigation,"SelectButton",function(_,v) selected=v end)
+    m:AddToFrameGroup(b,"bag")
+    m:AddToFrameGroup(c,"bag")
+    T.ok(m:FrameShown(b))
+    T.ok(m:FrameShown(a,false,function() return false end))
+    T.eq(m:FrameShown(a),false)
+    T.ok(hint and GamepadMode.IsBindingGroupActive(m.gamepadBindings))
+    T.ok(m:FocusPreviousFrame())
+    T.eq(m:GetActiveFrame(),a)
+    T.eq(m:FocusPreviousFrame(),false)
+    button=CreateFrame("Button",nil,a)
+    T.ok(m:SuspendFrame())
+    T.eq(m:GetSuspendedButton(),button)
+    m.gamepadBindings.functions[1].func()
+    T.eq(m:GetActiveFrame(),b)
+    T.ok(m:SuspendFrame())
+    T.ok(m:IsSuspendedFrame(b))
+    m:UnsuspendAllFrames()
+    T.eq(m:GetActiveFrame(),a)
+    T.eq(selected,button)
+    T.eq(m:IsFrameSuspended(),false)
+    m:DisableFrameFocusPagingWhenFocused(c)
+    T.ok(m:FrameShown(c))
+    T.eq(GamepadMode.IsBindingGroupActive(m.gamepadBindings),false)
+    T.ok(m:FrameHidden(c))
+    T.eq(m:GetActiveFrame(),b)
+    m:ReturnToPlayerControl(b)
+    T.ok(m:FrameHidden(b))
+    T.eq(m.isUIFocused,false)
+    m:ToggleUIFocus()
+    T.ok(m.isUIFocused)
+    T.ok(m:FrameHidden(a))
+    T.eq(m:GetShownFrameCount(),0)
+    T.eq(GamepadMode.IsBindingGroupActive(m.gamepadFallthroughCatcherBindings),false)
+end)
+
+test("gamepad mode: forever popup bindings, dimming and focus return",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local m,p=GamepadMode.FrameControlsManager,GamepadMode.PopupHandler
+    T.eq(C_GamePad.GetAllowHoverEventsWithFreeLook(),true)
+    T.eq(p:IsStaticPopupShowing(),false)
+    T.eq(p,GamepadPopupHandler)
+    H.stub(InputUtil,"IsGamepadUIEnabled",function() return true end)
+    local a,d=CreateFrame("Frame"),CreateFrame("Frame")
+    m:UseCustomNavigation(a)
+    m:FrameShown(a)
+    local clicks=0
+    local b=CreateFrame("Button",nil,d)
+    b:SetScript("OnClick",function() clicks=clicks+1 end)
+    function d:GetButton1() return b end
+    function d:OnGainGamepadFocus() self.gained=true end
+    function d:OnLoseGamepadFocus() self.lost=true end
+    d.dialogInfo,d.gamepadIcons={},{}
+    for _,key in ipairs({GAMEPAD_FACE_BOTTOM,GAMEPAD_FACE_RIGHT,GAMEPAD_FACE_LEFT,GAMEPAD_FACE_TOP,GAMEPAD_DPAD_BOTTOM}) do
+        d.gamepadIcons[key]=CreateFrame("Frame",nil,b)
+    end
+    local start,stop,events
+    events={}
+    H.stub(InputUtil,"RegisterGamepadInit",function(_,fn) start=fn end)
+    H.stub(InputUtil,"RegisterGamepadUninit",function(_,fn) stop=fn end)
+    H.stub(_G,"PopupEventManager",{
+        RegisterCallback=function(_,event,fn) events[event]=fn end,
+        UnregisterCallback=function(_,event) events[event]=nil end,
+    })
+    p:TrackPopupFrames()
+    start()
+    events.PopupOpened(p,d)
+    T.ok(d.gained and p.activePopup==d and GamepadMode.IsBindingGroupActive(p.gamepadBindings))
+    local press=p.gamepadBindings.functions[1].func
+    press(false)
+    press(true)
+    b:Disable()
+    press(true)
+    T.eq(clicks,1)
+    T.ok(m:FocusFrame(a))
+    T.eq(C_GamePad.GetAllowHoverEventsWithFreeLook(),false)
+    T.eq(d:GetAlpha(),128/255)
+    T.ok(d.lost and not GamepadMode.IsBindingGroupActive(p.gamepadBindings))
+    T.ok(m:FocusFrame(d))
+    d:Hide()
+    events.PopupClosed(p,d)
+    T.eq(m:GetActiveFrame(),a)
+    T.eq(p:IsStaticPopupShowing(),false)
+    T.eq(d:GetAlpha(),1)
+    stop()
+    T.same(events,{})
+end)
+
 test("smart controls: forever direction callbacks, scroll header and recursive reset",function()
     uisClient("forever",H.uiSourceDir("forever"))
     local p=CreateFrame("Frame")

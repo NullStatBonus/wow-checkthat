@@ -1,5 +1,17 @@
 local st, installed, era = ...
 local g = _G
+-- SharedXMLBase/CvarUtil.lua. The census frame has no private value cache.
+local registry = rawget(g, "CVarCallbackRegistry")
+if registry and not rawget(registry, "cvarValueCache") then
+    function registry:GetCVarValue(key) return g.GetCVar(key) end
+    function registry:GetCVarValueBool(key)
+        local value = self:GetCVarValue(key)
+        return value ~= nil and value ~= "0"
+    end
+    function registry:GetCVarNumberOrDefault(key)
+        return tonumber(self:GetCVarValue(key)) or tonumber(g.GetCVarDefault(key))
+    end
+end
 local function install(name, methods)
     local target = g
     if name then target = g[name] end
@@ -1562,25 +1574,30 @@ function m.CreateBindingGroup(name)
     return new
 end
 function m.CacheBindingGroup(binding)
-    -- Track activation and core eligibility without dispatching hardware input.
-    groups[binding.name] = { name = binding.name, treatBindsAsCore = binding.treatBindsAsCore }
+    groups[binding.name] = st.gamepadBindingSet and st.gamepadBindingSet(binding)
+        or {name=binding.name,treatBindsAsCore=binding.treatBindsAsCore}
 end
 function m.UncacheBindingGroup(binding) groups[binding.name] = nil end
 function m.IsBindingGroupActive(binding)
-    for _, set in ipairs(stack) do if set == groups[binding.name] then return true end end
+    local set=groups[binding.name]
+    if st.gamepadBindingSet then return set~=nil and manager:Contains(set) end
+    for _,v in ipairs(stack) do if v==set then return true end end
     return false
 end
 function m.DeactivateBindingGroup(binding)
-    for i, set in ipairs(stack) do
-        if set == groups[binding.name] then table.remove(stack, i); return end
-    end
+    local set=groups[binding.name]
+    if not set then return end
+    if st.gamepadBindingSet then manager:RemoveSet(set);return end
+    for i,v in ipairs(stack) do if v==set then table.remove(stack,i);return end end
 end
 function m.ActivateBindingGroup(binding, top)
     if not groups[binding.name] then mode.CacheBindingGroup(binding) end
+    local set=groups[binding.name]
+    if st.gamepadBindingSet then manager:AddBindingSet(set,top);return end
     mode.DeactivateBindingGroup(binding)
-    local set, last = groups[binding.name], stack[#stack]
-    set.stayOnTop = top
-    table.insert(stack, last and last.stayOnTop and not top and #stack or #stack + 1, set)
+    local last=stack[#stack]
+    set.stayOnTop=top
+    table.insert(stack,last and last.stayOnTop and not top and #stack or #stack+1,set)
 end
 
 -- Blizzard_GamepadSharedUtility/FrameReformUtility.lua

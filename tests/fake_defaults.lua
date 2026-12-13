@@ -335,8 +335,10 @@ return function(env)
         end
         return lowered
     end
+    local temporary = {}
     local function get(n)
         local k = key(n)
+        if temporary[k] ~= nil then return temporary[k] end
         if st.cvars[k] ~= nil then return st.cvars[k] end
         return loweredMap()[k]
     end
@@ -368,6 +370,11 @@ return function(env)
     d["C_CVar.GetCVarBool"] = bool
     d["C_CVar.GetCVarDefault"] = default
     d["C_CVar.SetCVar"] = set
+    if env.level9 then
+        d["C_CVar.SetTempCVar"] = function(name, value)
+            temporary[key(name)] = value ~= nil and tostring(value) or nil
+        end
+    end
 
     -- Sound plays and gives a handle (wiki: API PlaySound: willPlay, soundHandle).
     local handle = 0

@@ -3636,6 +3636,36 @@ return function(env)
         local r = unitRec(u)
         return r ~= nil and (r.guid == token or same(token, u))
     end
+    -- RaidMarkersDocumentation and Blizzard_GamepadTargeting/TargetLogic.lua.
+    d.GetNextAvailableRaidTargetMarkerIndex = function(start, reverse, wrap, reuseDead)
+        local limit = Constants.RaidMarkerConsts.MAX_RAID_TARGETS_USER
+        local used = {}
+        for token, index in pairs(S.markers or {}) do
+            local u = unitRec(token) and token or d.UnitTokenFromGUID(token)
+            if not (reuseDead and u and d.UnitIsDead(u) and not d.UnitIsFriend("player", u)) then used[index] = true end
+        end
+        local step = reverse and -1 or 1
+        for offset = 0, limit - 1 do
+            local index = start + step * offset
+            if not wrap and (index < 1 or index > limit) then break end
+            index = (index - 1) % limit + 1
+            if not used[index] then return index end
+        end
+        return 0
+    end
+    -- Observe actual target changes during the gamepad selection window.
+    d["C_GamepadTargeting.Enable"] = function()
+        st.gamepadTargeting = { filter = st.gamepadFilter, selected = false }
+    end
+    d["C_GamepadTargeting.SetFilter"] = function(filter)
+        st.gamepadFilter = filter
+        if st.gamepadTargeting then st.gamepadTargeting.filter = filter end
+    end
+    d["C_GamepadTargeting.Disable"] = function()
+        local active = st.gamepadTargeting
+        st.gamepadTargeting = nil
+        return active ~= nil and active.selected
+    end
     d.RemoveRaidTargets = function()
         if not next(S.markers or {}) then return end
         S.markers = {}
@@ -4619,6 +4649,7 @@ return function(env)
                 S.targettarget = nil
             end
             S[key] = r
+            if key == "target" and r and st.gamepadTargeting then st.gamepadTargeting.selected = true end
             fire(UNIT_AREAS[key])
             if key == "target" then spellRanges(fire) end
         end
@@ -13380,6 +13411,7 @@ return function(env)
         return snapshot, ids
     end
     function api.reset()
+        st.gamepadTargeting, st.gamepadFilter = nil, nil
         for _,frame in pairs(plateFrames) do
             if st.detachNamePlate and rawget(frame,"UnitFrame") then st.detachNamePlate(frame) end
             frame.namePlateUnitToken=nil
