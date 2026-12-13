@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 27
+doc: 28
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -411,6 +411,10 @@ Level 9 `ctx.state` accepts `combatLog.entries` as chronological event tuples. S
 
 Use `account.allies.rows`, `account.raf` and `questSession` for social and party sync fixtures. Supply `ctx.character` with `lfg.dungeons[id]`, `eligibility` and `locks` for group finder queries.
 
+On Forever, use `ctx.character({lfg={dungeons={[11]={name="Cave",category=1}},choiceOrder={-7,11}}})` for a dungeon choice under header -7. Set `groupID=-7` on its dungeon record to test collapsing that header. Set `playerEligible=false` or `groupEligible=false` to exercise a blocked queue. The existing `queue={category=1,id=11}` fixture still works. Use `SetLFGDungeon` then `JoinLFG` to queue selected entries. Clearing choices leaves active queues intact.
+
+For a random slot, supply `pool={11,22}` on the dungeon row and include both IDs in `dungeons`. Set `randomCategory` on that row and `bestChoice` on `lfg`. Use `encounters={{name="Boss",killed=true}}` for progress and `link` on reward and shortage items. Use `queueRoles={leader=true,tank=true}` for selected roles. Set `roleCheck={category=1,id=11,slots={11},members={{}},isRequeue=false}` on `lfg` to start a role check and omit it from the next snapshot to end the check.
+
 Level 9 `ctx.state` accepts `voice` with `voices`, `voiceOptions`, `channelKeys`, `overrides[language]` and `combat.enabled`. Use `characterServices.distributions`, `boosts` and `transfers` for local service checks.
 
 Use `azerite.empoweredItems[itemID].tiers`, `powers`, `essences`, `milestones` and `slotted` with character item `selectedPowers`. On Forever, `progression.artifactUI.location` selects a character item with `artifact.powers`, `appearanceSets` and `relicSlots`. Supply rank costs in `progression.artifactCosts[tier]`.
@@ -490,6 +494,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 25 | Use optional Forever map fog records and event or race flags for map provider tests. Existing fixtures need no change. |
 | doc 26 | Supply optional Forever gamepad slot offsets to test action edits. Existing input fixtures need no change. |
 | doc 27 | Supply optional release and resurrection restrictions for a dead player. Existing fixtures need no change. |
+| doc 28 | Use optional Forever queue selections, role checks, random pools and encounter progress. Existing single-queue fixtures remain valid. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

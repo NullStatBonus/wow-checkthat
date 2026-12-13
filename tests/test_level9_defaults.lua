@@ -5,6 +5,103 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local J, watch, charError = W.J, W.watch, W.charError
 
+test("finder queue: Forever choices reuse output tables without sharing state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({lfg={choiceOrder={-7,22,11},dungeons={
+            [11]={category=1,groupID=-7},[22]={category=1,groupID=-7},[33]={category=3}}}})
+        local order=GetLFDChoiceOrder()
+        order[2]=0
+        SetLFGHeaderCollapsed(-7,true)
+        SetLFGDungeonEnabled(22,true)
+        local out={stale=true}
+        assert(GetLFDChoiceCollapseState(out)==out and out[-7] and out[11] and out[22] and not out.stale)
+        assert(GetLFDChoiceEnabledState(out)==out and out[22] and not out[11] and not out[-7])
+        out[22]=false
+        assert(GetLFDChoiceEnabledState()[22])
+        SetLFGHeaderCollapsed(-7,false)
+        SetLFGDungeonEnabled(22,false)
+        return table.concat(GetLFDChoiceOrder(),","),not GetLFDChoiceCollapseState()[22],not GetLFDChoiceEnabledState()[22]
+    end,FOREVER),"returned [-7,22,11, true, true]")
+end)
+
+test("finder queue: Forever joins, clears choices and leaves without losing other categories", function()
+    T.eq(ok(9,function(ctx)
+        local got=watch("LFG_UPDATE","LFG_QUEUE_STATUS_UPDATE")
+        ctx.character({lfg={dungeons={[11]={category=1,name="Cave"},[22]={category=1,name="Tower"},[33]={category=3,name="Raid"}}}})
+        SetLFGDungeon(1,22)
+        ClearAllLFGDungeons(1)
+        JoinLFG(1)
+        assert(not GetLFGMode(1))
+        SetLFGDungeon(1,11)
+        SetLFGDungeon(1,22)
+        JoinLFG(1)
+        ClearAllLFGDungeons(1)
+        local out={stale=true}
+        assert(GetLFGQueuedList(1,out)==out and out[11] and out[22] and not out.stale)
+        assert(GetLFGMode(1,22)=="queued" and select(11,GetLFGQueueStats(1,22))=="Tower")
+        JoinSingleLFG(3,33)
+        JoinSingleLFG(3,33)
+        assert(GetLFGCategoryForID(33)==3 and GetLFGQueuedList(3)[33])
+        LeaveSingleLFG(1,11)
+        assert(not GetLFGMode(1,11) and select(18,GetLFGQueueStats(1))==22)
+        LeaveLFG(1)
+        assert(not GetLFGMode(1) and GetLFGMode(3)=="queued")
+        LeaveLFG()
+        assert(not GetLFGMode(3) and not next(GetLFGQueuedList(3)))
+        return #got,got[1],got[2]
+    end,FOREVER),"returned [10, LFG_UPDATE, LFG_QUEUE_STATUS_UPDATE]")
+end)
+
+test("finder queue: Forever eligibility distinguishes player, group, lock and disabled queues", function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({lfg={enabled={LFD=true},locks={{lfgID=1,reason=7}},dungeons={
+            [1]={category=1,hideIfNotJoinable=true},[2]={category=1,groupEligible=false,minPlayers=2},
+            [3]={category=3},[4]={category=1}}}})
+        local locked=J(IsLFGDungeonJoinable(1))
+        local group=J(IsLFGDungeonJoinable(2))
+        for _,id in ipairs({1,2,3,4,5}) do JoinSingleLFG(1,id) end
+        JoinSingleLFG(3,3)
+        local ids=GetLFGQueuedList(1)
+        assert(ids[4] and not ids[1] and not ids[2] and not ids[3] and not ids[5] and not GetLFGMode(3))
+        return locked,group
+    end,FOREVER),"returned [false|false|true|nil, false|true|false|2]")
+end)
+
+test("finder queue: Forever preserves old queue fixtures", function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({lfg={queue={category=1,id=8,myWait=25},dungeons={[8]={name="Test"}}}})
+        assert(GetLFGQueuedList(1)[8] and select(16,GetLFGQueueStats(1))==25)
+        LeaveSingleLFG(1,8)
+        return GetLFGQueueStats(1)
+    end,FOREVER),"returned [false]")
+end)
+
+test("finder queue: Forever checks send show, update and hide once per transition", function()
+    T.eq(ok(9,function(ctx)
+        local got=watch("LFG_ROLE_CHECK_SHOW","LFG_ROLE_CHECK_UPDATE","LFG_ROLE_CHECK_HIDE")
+        local spec={dungeons={[11]={}},roleCheck={slots={11},isRequeue=true}}
+        ctx.character({lfg=spec})
+        spec.roleCheck.members={{}}
+        ctx.character({lfg=spec})
+        ctx.character({lfg=false})
+        ctx.character({lfg=false})
+        return table.concat(got,",")
+    end,FOREVER),"returned [LFG_ROLE_CHECK_SHOW|true,LFG_ROLE_CHECK_UPDATE,LFG_ROLE_CHECK_HIDE]")
+end)
+
+test("finder queue: Forever rejects malformed references before changing the catalog", function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({lfg={dungeons={[8]={name="Original"}}}})
+        for _,fixture in ipairs({
+            {bestChoice=3}, {choiceOrder={-1,9}}, {dungeons={[8]={pool={9}}}},
+            {roleCheck={slots={8}}}, {queueRoles={leader=1}}, {dungeons={[8]={encounters={false}}}},
+        }) do
+            assert(not pcall(ctx.character,{lfg=fixture}))
+        end
+        return (GetLFGDungeonInfo(8))
+    end,FOREVER),"returned [Original]")
+end)
+
 test("flyout catalog: Forever count is measured independently from supplied IDs", function()
     T.eq(ok(9, function(ctx)
         local f = C_Flyout

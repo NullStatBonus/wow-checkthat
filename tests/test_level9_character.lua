@@ -4057,6 +4057,54 @@ test("party census: Forever cross faction queue and one expansion confirmation",
     end, FOREVER), "returned [Hall|true|true|false|true|true|1]")
 end)
 
+test("dungeon details: Forever links follow reward and shortage indices", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ lfg = { dungeons = { [80] = {
+            rewards = { items = { {}, { link = "item:9" } } },
+            shortages = { {}, { items = { { link = "item:7" } } } },
+        } } } })
+        return J(GetLFGDungeonRewardLink(80, 2), GetLFGDungeonShortageRewardLink(80, 2, 1),
+            GetLFGDungeonRewardLink(80, 1), GetLFGDungeonShortageRewardLink(80, 1, 2), GetLFGDungeonRewardLink(81, 2) == nil)
+    end, FOREVER), "returned [item:9|item:7|nil|nil|true]")
+end)
+
+test("dungeon details: Forever counts killed encounters by dungeon", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ lfg = { dungeons = { [80] = { encounters = {
+            { name = "First", texture = 11, killed = true }, { name = "Last" },
+        } }, [81] = {} } } })
+        local count, done = GetLFGDungeonNumEncounters(80)
+        local name, texture, killed = GetLFGDungeonEncounterInfo(80, 1)
+        local _, _, last = GetLFGDungeonEncounterInfo(80, 2)
+        return J(count, done, name, texture, killed, last, GetLFGDungeonEncounterInfo(80, 3), GetLFGDungeonNumEncounters(81))
+    end, FOREVER), "returned [2|1|First|11|true|false|nil|0|0]")
+end)
+
+test("dungeon details: Forever random slots use dungeon IDs and preserve pool order", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ lfg = { random = { 80, 81 }, bestChoice = 81, dungeons = {
+            [80] = {}, [81] = { randomCategory = 1, pool = { 42, 21 } }, [42] = {}, [21] = {},
+        } } })
+        local id = GetLFGRandomDungeonInfo(2)
+        return J(GetRandomDungeonBestChoice(), DungeonAppearsInRandomLFD(id), DungeonAppearsInRandomLFD(42),
+            GetNumDungeonForRandomSlot(80), GetNumDungeonForRandomSlot(id), GetDungeonForRandomSlot(id, 1),
+            GetDungeonForRandomSlot(id, 2), GetDungeonForRandomSlot(id, 3) == nil)
+    end, FOREVER), "returned [81|1|nil|0|2|42|21|true]")
+end)
+
+test("dungeon details: Era keeps census stubs", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ lfg = { random = { 80 }, bestChoice = 80, dungeons = {
+            [80] = { randomCategory = 1, pool = { 42 }, encounters = { { name = "First" } },
+                rewards = { items = { { link = "item:9" } } }, shortages = { { items = { { link = "item:7" } } } } },
+            [42] = {},
+        } } })
+        return J(GetLFGDungeonRewardLink(80, 1), GetLFGDungeonShortageRewardLink(80, 1, 1),
+            GetLFGDungeonNumEncounters(80), GetLFGDungeonEncounterInfo(80, 1), GetRandomDungeonBestChoice(),
+            DungeonAppearsInRandomLFD(80), GetNumDungeonForRandomSlot(80), GetDungeonForRandomSlot(80, 1) == nil)
+    end, ERA), "returned [nil|nil|nil|nil|nil|nil|nil|true]")
+end)
+
 test("party census: Era finder alias follows premade style", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ lfg = { style = 1 } })

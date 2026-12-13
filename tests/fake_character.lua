@@ -10699,13 +10699,34 @@ return function(env)
     do
         local function lfg() return S.lfg or {} end
         local function dungeon(id) return list(lfg().dungeons)[id] end
+        -- Keep the original single-queue fixture as the primary row. QueueStatusFrame
+        -- also asks for each individual dungeon when multiple slots are active.
+        local function queued()
+            local state = lfg()
+            local rows = {state.queue}
+            for _, row in ipairs(state.otherQueues or {}) do rows[#rows+1] = row end
+            return rows
+        end
+        local function queue(category, id)
+            local s = lfg()
+            local q = s.queue
+            if client ~= "forever" then
+                if q and q.category == category and (not id or q.id == id) then return q end
+                return
+            end
+            if q and (not category or q.category == category) and (not id or q.id == id) then return q end
+            for _, row in ipairs(list(s.otherQueues)) do
+                if (not category or row.category == category) and (not id or row.id == id) then return row end
+            end
+        end
         -- Queue selection alone never identifies the party the player joined.
         d.GetPartyLFGID = function()
             if d.IsPartyLFG() and S.instance then return S.instance.lfgDungeonID end
         end
         d.GetLFGCategoryForID = function(id)
             local state = lfg()
-            if state.queue and state.queue.id == id then return state.queue.category end
+            local q = client == "forever" and id and queue(nil, id) or state.queue
+            if q and q.id == id then return q.category end
             if state.proposal and state.proposal.id == id then return state.proposal.category end
         end
         d.IsLFGComplete = function()
@@ -10761,9 +10782,127 @@ return function(env)
         end
         d.GetLFGDungeonRewardInfo = function(id, i) return reward(rewards(id), i) end
         d.GetLFGDungeonShortageRewardInfo = function(id, shortage, i) return reward(rewards(id, shortage), i) end
-        local function queue(category, id)
-            local q = lfg().queue
-            if q and q.category == category and (not id or id == q.id) then return q end
+        if client == "forever" then
+            local function rewardLink(r, i)
+                local item = r and list(r.items)[i]
+                if item then return item.link end
+            end
+            d.GetLFGDungeonRewardLink = function(id, i) return rewardLink(rewards(id), i) end
+            d.GetLFGDungeonShortageRewardLink = function(id, shortage, i) return rewardLink(rewards(id, shortage), i) end
+            d.GetLFGDungeonNumEncounters = function(id)
+                local r = dungeon(id)
+                if not r then return end
+                local encounters, done = list(r.encounters), 0
+                for _, e in ipairs(encounters) do if e.killed then done = done + 1 end end
+                return #encounters, done
+            end
+            d.GetLFGDungeonEncounterInfo = function(id, i)
+                local e = list((dungeon(id) or {}).encounters)[i]
+                if e then return e.name, e.texture, e.killed == true end
+            end
+            d.GetRandomDungeonBestChoice = function() return lfg().bestChoice end
+            d.DungeonAppearsInRandomLFD = function(id) return (dungeon(id) or {}).randomCategory end
+            d.GetNumDungeonForRandomSlot = function(id)
+                local r = dungeon(id)
+                if r then return #list(r.pool) end
+            end
+            d.GetDungeonForRandomSlot = function(id, i) return list((dungeon(id) or {}).pool)[i] end
+        end
+        if client == "forever" then
+            local function state()
+                S.lfg = S.lfg or {}
+                return S.lfg
+            end
+            local function refill(out, values)
+                out = out or {}
+                for key in pairs(out) do out[key] = nil end
+                for key, value in pairs(values or {}) do out[key] = value end
+                return out
+            end
+            d.GetLFDChoiceOrder = function()
+                return copy(lfg().choiceOrder or _G.C_LFGInfo.GetAllEntriesForCategory(_G.LE_LFG_CATEGORY_LFD))
+            end
+            d.GetLFDChoiceEnabledState = function(out) return refill(out, lfg().choices) end
+            d.GetLFDChoiceCollapseState = function(out) return refill(out, lfg().collapsed) end
+            d.SetLFGDungeonEnabled = function(id, enabled)
+                if not dungeon(id) then return end
+                local s = state()
+                s.choices = s.choices or {}
+                s.choices[id] = enabled == true
+            end
+            d.SetLFGHeaderCollapsed = function(header, collapsed)
+                local s = state()
+                s.collapsed = s.collapsed or {}
+                s.collapsed[header] = collapsed == true
+                for id, row in pairs(s.dungeons or {}) do
+                    if row.groupID == header then s.collapsed[id] = collapsed == true end
+                end
+            end
+            d.IsLFGDungeonJoinable = function(id)
+                local row = dungeon(id)
+                if not row then return false, false, true, nil end
+                local player, hide = row.playerEligible ~= false, row.hideIfNotJoinable == true
+                for _, lock in ipairs(lfg().locks or {}) do
+                    if lock.lfgID == id then player, hide = false, hide or lock.hideEntry == true end
+                end
+                return player and row.groupEligible ~= false, player, hide, row.minPlayers
+            end
+            -- The UI keeps checkbox preferences, pending selections and live queues separate.
+            d.ClearAllLFGDungeons = function(category)
+                local s = state()
+                s.selected = s.selected or {}
+                s.selected[category] = {}
+            end
+            d.SetLFGDungeon = function(category, id)
+                if not dungeon(id) then return end
+                local s = state()
+                if not (s.selected and s.selected[category]) then d.ClearAllLFGDungeons(category) end
+                local ids = s.selected[category]
+                if not _G.tContains(ids, id) then ids[#ids+1] = id end
+            end
+            d.GetLFGQueuedList = function(category, out)
+                out = refill(out)
+                for _, row in ipairs(queued()) do
+                    if row.category == category then out[row.id] = true end
+                end
+                return out
+            end
+            local function publish(rows)
+                local s = state()
+                s.queue = table.remove(rows, 1)
+                s.otherQueues = rows[1] and rows or nil
+                fire("LFG_UPDATE")
+                fire("LFG_QUEUE_STATUS_UPDATE")
+            end
+            local function join(category, ids)
+                if category == _G.LE_LFG_CATEGORY_LFD and not _G.C_LFGInfo.IsLFDEnabled() then return end
+                if (category == _G.LE_LFG_CATEGORY_RF or category == _G.LE_LFG_CATEGORY_LFR)
+                    and not _G.C_LFGInfo.IsLFREnabled() then return end
+                local rows, active = queued(), d.GetLFGQueuedList(category)
+                local count = #rows
+                for _, id in ipairs(ids) do
+                    local row = dungeon(id)
+                    if row and (not row.category or row.category == category)
+                        and not active[id] and d.IsLFGDungeonJoinable(id) then
+                        active[id] = true
+                        rows[#rows+1] = {category=category, id=id, queuedTime=now()}
+                    end
+                end
+                if #rows > count then publish(rows) end
+            end
+            d.JoinLFG = function(category) join(category, (lfg().selected or {})[category] or {}) end
+            d.JoinSingleLFG = function(category, id) join(category, {id}) end
+            local function leave(category, id)
+                local rows = queued()
+                local count = #rows
+                for i = count, 1, -1 do
+                    local row = rows[i]
+                    if (not category or row.category == category) and (not id or row.id == id) then table.remove(rows, i) end
+                end
+                if #rows < count then publish(rows) end
+            end
+            d.LeaveLFG = function(category) leave(category) end
+            d.LeaveSingleLFG = function(category, id) leave(category, id) end
         end
         def("GetLFGMode", function(_, category, id)
             local q = queue(category, id)
@@ -10793,6 +10932,34 @@ return function(env)
         d.GetLFGProposalEncounter = function(i)
             local e = list((lfg().proposal or {}).encounters)[i]
             if e then return e.name, e.texture, e.killed == true end
+        end
+        if client == "forever" then
+            -- GroupFinder LFDFrame.lua reads queue choices apart from premade role availability.
+            d.GetLFGRoles = function()
+                local r = lfg().queueRoles or {}
+                return r.leader == true, r.tank == true, r.healer == true, r.damage == true
+            end
+            d.SetLFGRoles = function(leader, tank, healer, damage)
+                if type(leader) ~= "boolean" or type(tank) ~= "boolean" or type(healer) ~= "boolean" or type(damage) ~= "boolean" then return end
+                local oldLeader, oldTank, oldHealer, oldDamage = d.GetLFGRoles()
+                if oldLeader == leader and oldTank == tank and oldHealer == healer and oldDamage == damage then return end
+                S.lfg = S.lfg or {}
+                S.lfg.queueRoles = { leader = leader, tank = tank, healer = healer, damage = damage }
+                fire("LFG_ROLE_UPDATE")
+            end
+            d.GetLFGRoleUpdate = function()
+                local r = lfg().roleCheck
+                if not r then return false end
+                return true, #list(r.slots), #list(r.members), r.category, r.id, r.battlegroundName ~= nil
+            end
+            d.GetLFGRoleUpdateSlot = function(i)
+                local id = list((lfg().roleCheck or {}).slots)[i]
+                local r = dungeon(id)
+                if r then return id, r.typeID, r.subtypeID end
+            end
+            d.GetLFGRoleUpdateBattlegroundInfo = function()
+                return (lfg().roleCheck or {}).battlegroundName
+            end
         end
         d.GetLFGCompletionReward = function()
             local c = lfg().completion
@@ -13196,6 +13363,32 @@ return function(env)
             local r = out[field]
             if r then need(type(r) == "table" and type(list(out.dungeons)[r.id]) == "table", "lfg." .. field .. " needs a known dungeon") end
         end
+        if client == "forever" then
+            local function references(ids, field, headers)
+                if ids == nil then return end
+                need(type(ids) == "table", field .. " needs a list")
+                for _, id in ipairs(ids) do
+                    need(type(id) == "number" and (headers and id < 0 or type(list(out.dungeons)[id]) == "table"),
+                        field .. " needs a known dungeon")
+                end
+            end
+            references(out.choiceOrder, "lfg.choiceOrder", true)
+            if out.bestChoice ~= nil then references({out.bestChoice}, "lfg.bestChoice") end
+            if out.roleCheck then
+                need(type(out.roleCheck) == "table", "lfg.roleCheck needs a record")
+                references(out.roleCheck.slots, "lfg.roleCheck.slots")
+            end
+            if out.queueRoles ~= nil then
+                need(type(out.queueRoles) == "table", "lfg.queueRoles needs a record")
+                for _, flag in pairs(out.queueRoles) do need(type(flag) == "boolean", "lfg.queueRoles needs boolean flags") end
+            end
+            for _, row in pairs(list(out.dungeons)) do
+                if type(row) == "table" then
+                    references(row.pool, "dungeon pool")
+                    for _, e in ipairs(list(row.encounters)) do need(type(e) == "table", "dungeon encounters need records") end
+                end
+            end
+        end
         if out.queue and not out.queue.queuedTime then out.queue.queuedTime = now() end
         return out
     end
@@ -13626,6 +13819,11 @@ return function(env)
         if not deepEq(v.bnet, old.bnet) then ev("BN_FRIEND_LIST_SIZE_CHANGED") end
     end
     function fires.lfg(v, old)
+        if client == "forever" then
+            if v.roleCheck and old.roleCheck then ev("LFG_ROLE_CHECK_UPDATE")
+            elseif v.roleCheck then ev("LFG_ROLE_CHECK_SHOW", v.roleCheck.isRequeue == true)
+            elseif old.roleCheck then ev("LFG_ROLE_CHECK_HIDE") end
+        end
         if v.queue then ev("LFG_QUEUE_STATUS_UPDATE") end
         if v.proposal then ev(old.proposal and "LFG_PROPOSAL_UPDATE" or "LFG_PROPOSAL_SHOW") end
         if v.completion and not old.completion then ev("LFG_COMPLETION_REWARD") end
