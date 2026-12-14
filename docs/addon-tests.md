@@ -422,6 +422,16 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Storage and inspect fixtures
+
+At level 9, set `mail.open` to show or close the mailbox. Changing draft money, clearing a draft or completing a paid send refreshes money listeners. A failed send retains the draft. Change `trade.targetMoney` or `trade.targetItems[slot]` for recipient updates.
+
+Resize a bag to refresh container layout. Personal bank slots use bag `-1`. Drain queued pickup and drop events with `ctx.advance(0)`. Era bank filter callbacks use the bank button number. Guild bank callbacks follow feature availability. A broken item reports an inventory alert until repaired.
+
+Supply `pvp.inspect` with `session`, `yesterday` and `lifetime` honor records. Era also reads `thisWeek`, `lastWeek` and `lastWeek.standing`. Set `pvp.inspect.progress` and `pvp.honor.progress` independently from 0 to 1. Forever reads `honorLevel`, `honorCurrent` and `honorNextLevel` from the inspect record.
+
+Set `achievements.available = true` in the character fixture to enable the achievement UI query. `GetAreaText()` follows the zone and `GetLocalGameTime()` follows the simulated UTC clock.
+
 ### Unit transitions
 
 At level 9, change `player.moving`, `displayID`, `phaseReason`, `incomingRes` or `powerBarID` to test movement, model and portrait refresh, phase, resurrection and alternate power callbacks. Keep a target’s GUID stable when changing its `targetable` flag. Use `player.actionBar.bonusOffset`, `override` and `extra` for bar changes. Change `usable` or `noMana` for the same action in a slot. Change `cooldowns.spells[id].charges` for charge updates.

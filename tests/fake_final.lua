@@ -2062,6 +2062,7 @@ return function(env)
     -- AchievementUI and LegacySystemUtil use both category/index and direct ID queries.
     do
         local function records() return area("achievements") end
+        def("CanShowAchievementUI", function() return records().available == true end)
         local function ids(category, text)
             local out = {}
             for id, row in pairs(records()) do

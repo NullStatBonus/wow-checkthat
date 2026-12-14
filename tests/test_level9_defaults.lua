@@ -6,6 +6,37 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local J, watch, charError = W.J, W.watch, W.charError
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("local clock: " .. toc .. " follows the simulated date", function()
+        withRealData()
+        T.eq(ok(9, function(ctx)
+            local function matchesDate()
+                local hour, minute = GetLocalGameTime()
+                local current = date("*t")
+                return hour == current.hour and minute == current.min
+            end
+            assert(matchesDate())
+            local _, minute = GetLocalGameTime()
+            ctx.advance(60)
+            return J(matchesDate(), select(2, GetLocalGameTime()) == (minute + 1) % 60)
+        end, toc), "returned [true|true]")
+        T.eq(ok(8, function() return select("#", GetLocalGameTime()) end, toc), "returned [0]")
+    end)
+
+    test("area text: " .. toc .. " follows the current zone", function()
+        T.eq(ok(9, function(ctx)
+            local idle = GetAreaText()
+            ctx.character({ location = { mapID = 1411, subzone = "Razor Hill" } })
+            local mapped = GetAreaText()
+            ctx.character({ location = { zone = "Valley", minimapZone = "Camp" } })
+            local named = GetAreaText()
+            ctx.character({ location = false })
+            return J(idle, mapped, named, GetAreaText())
+        end, toc), "returned [Stormwind City|Durotar|Valley|Stormwind City]")
+        T.eq(ok(8, function() return select("#", GetAreaText()) end, toc), "returned [0]")
+    end)
+end
+
+for _, toc in ipairs({ ERA, FOREVER }) do
     test("engine transitions: mouse edge state and cleanup " .. toc, function()
         T.eq(ok(9, function(ctx)
             local b, log = CreateFrame("Button", nil, UIParent), {}
@@ -4637,6 +4668,40 @@ test("PvP fixture: bracket history, weekly honor and rank or level rewards", fun
     end
     T.eq(ok(9, run, ERA), "returned [1200|9|6|22|3|true|18|250|111|2|Scout|1|true]")
     T.eq(ok(9, run, FOREVER), "returned [1200|9|6|22|16|true|4|222|true]")
+end)
+
+test("PvP fixture: reject malformed inspect periods and rank progress", function()
+    for _, fixture in ipairs({ { inspect = true }, { inspect = { lifetime = 4 } },
+        { inspect = { progress = 1.01 } }, { honor = { progress = -1 } } }) do
+        charError({ pvp = fixture }, "pvp.")
+    end
+end)
+
+test("PvP fixture: Era inspect honor and rank progress use separate player and inspect data", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ pvp = { honor = { progress = 0.25 }, inspect = {
+            session = { honorableKills = 1, dishonorableKills = 2 },
+            yesterday = { honorableKills = 3, contribution = 4 },
+            thisWeek = { honorableKills = 5, contribution = 6 },
+            lastWeek = { honorableKills = 7, contribution = 8, standing = 9 },
+            lifetime = { honorableKills = 10, dishonorableKills = 11, highestRank = 12 },
+            progress = 0.75,
+        } } })
+        return J(J(GetInspectHonorData()), GetPVPRankProgress(), GetInspectPVPRankProgress())
+    end, ERA), "returned [1|2|3|4|5|6|7|8|9|10|11|12|0.25|0.75]")
+end)
+
+test("PvP fixture: Forever inspect honor reports the Camelot honor fields", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(GetInspectHonorData())
+        ctx.character({ pvp = { inspect = {
+            session = { honorableKills = 1, contribution = 2 },
+            yesterday = { honorableKills = 3, contribution = 4 },
+            lifetime = { honorableKills = 5, highestRank = 6 },
+            honorLevel = 7, honorCurrent = 8, honorNextLevel = 9,
+        } } })
+        return J(idle, J(GetInspectHonorData()))
+    end, FOREVER), "returned [0|0|0|0|0|0|1|2|3|4|5|6|7|8|9]")
 end)
 
 test("PvP fixture: crowd-control requests notify only known opponents with the client payload", function()

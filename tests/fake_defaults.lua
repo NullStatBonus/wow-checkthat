@@ -87,7 +87,7 @@ return function(env)
         "SetBindingMacro", "GetBindingKey", "GetBindingAction", "SetOverrideBinding", "SetOverrideBindingClick", "SetOverrideBindingSpell",
         "SetOverrideBindingItem", "SetOverrideBindingMacro", "ClearOverrideBindings", "SaveBindings", "LoadBindings", "GetCurrentBindingSet",
         "GetBindingText", "C_ClassColor.GetClassColor", "C_CreatureInfo.GetClassInfo", "FillLocalizedClassList", "GetServerTime",
-        "C_DateAndTime.GetCurrentCalendarTime", "C_DateAndTime.GetServerTimeLocal", "GetGameTime", "C_DateAndTime.IsDayTime",
+        "C_DateAndTime.GetCurrentCalendarTime", "C_DateAndTime.GetServerTimeLocal", "GetGameTime", "GetLocalGameTime", "C_DateAndTime.IsDayTime",
         "C_UIFileAsset.IsKnownFile", "GetFileIDFromPath", "EnumerateFrames", "GetFramesRegisteredForEvent", "strsplittable", "difftime" }) do env.behaviorNames[name] = true end
     -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
     local data = env.data or {}
@@ -610,6 +610,11 @@ return function(env)
     d["C_DateAndTime.GetCurrentCalendarTime"] = function() return calendar() end
     if env.level9 then -- level 9 only (#405)
         env.calendarAt = calendar
+        -- CTProbe M1 records hour and minute on both clients. The simulated local date uses UTC.
+        d.GetLocalGameTime = function()
+            local current = _G.date("*t")
+            return current.hour, current.min
+        end
         d["C_PetJournal.GetNumPetSources"] = function() return 12 end -- measured (CTProbe gaps I16, Era 1.15.9.71313 and Forever 1.60.1.71309): 12 pet sources
     end
     d["C_DateAndTime.GetServerTimeLocal"] = function() return _G.time and _G.time() or 0 end

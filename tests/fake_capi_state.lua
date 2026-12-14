@@ -6108,7 +6108,11 @@ return function(env)
         if not sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0) end
         fire("ITEM_LOCK_CHANGED", bag, slot)
         fire("ITEM_UNLOCKED", bag, slot)
-        if sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0) end
+        if sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0)
+        else
+            if from and from.bag == _G.BANK_CONTAINER then fire("PLAYERBANKSLOTS_CHANGED", from.slot) end
+            if bag == _G.BANK_CONTAINER then fire("PLAYERBANKSLOTS_CHANGED", slot) end
+        end
     end
     def("C_Container.PickupContainerItem", function(bag, slot)
         local c = C()

@@ -545,7 +545,7 @@ return function() return nil, nil, nil, nil, {
                    "MINIMAP_UPDATE_ZOOM": ["zoom"],
                    "BANKFRAME_OPENED": ["open-personal-bank"], "BANKFRAME_CLOSED": ["close-personal-bank"],
                    "ITEM_TEXT_BEGIN": ["read"], "ITEM_TEXT_READY": ["next-page", "read"], "ITEM_TEXT_CLOSED": ["close-book"],
-                   "ITEM_UNLOCKED": ["return-item"], "INVENTORY_SEARCH_UPDATE": ["bag-search"],
+                   "ITEM_UNLOCKED": ["return-item", "withdraw-bank"], "INVENTORY_SEARCH_UPDATE": ["bag-search"],
                    "BAG_SLOT_FLAGS_UPDATED": ["bag-filter"], "MERCHANT_UPDATE": ["sell"],
                    "UPDATE_INVENTORY_DURABILITY": ["repair"], "LOOT_BIND_CONFIRM": ["loot-slot"],
                    "LOOT_SLOT_CLEARED": ["confirm-loot"], "LOOT_CLOSED": ["close-loot"],
@@ -556,7 +556,7 @@ return function() return nil, nil, nil, nil, {
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
                    "UI_ERROR_MESSAGE": ["dead-error", "purchase"], "MERCHANT_CLOSED": ["close-merchant"],
-                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-gem", "preview-gem", "return-item", "transfer"],
+                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-bank", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
                    "UNIT_POWER_UPDATE": ["character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
@@ -614,6 +614,11 @@ return function() return nil, nil, nil, nil, {
             START_PLAYER_COUNTDOWN=["countdown"],
             DUEL_REQUESTED=["duel"],
             DUEL_FINISHED=["duel-end"],
+            PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
+            MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
+            TRADE_MONEY_CHANGED=["change-trade-offer"], TRADE_UPDATE=["change-trade-offer"],
+            TRADE_TARGET_ITEM_CHANGED=["change-trade-offer"], UPDATE_INVENTORY_ALERTS=["repair", "repair-funds"],
+            BAG_CONTAINER_UPDATE=["inventory", "merchant", "socket-items"],
             MAIL_SUCCESS=["take-money"],
             MAIL_FAILED=["invalid-mail"],
             MAIL_CLOSED=["close-mail"],
@@ -715,6 +720,8 @@ return function() return nil, nil, nil, nil, {
             expected = actions.copy()
             if client == "era":
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
+                expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
+                expected["BAG_CONTAINER_UPDATE"] = ["craft"] + expected["BAG_CONTAINER_UPDATE"]
                 expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"],
                                 UNIT_HEALTH_FREQUENT=["bind-setup", "death", "questgiver", "recover", "units"])
@@ -722,6 +729,9 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(BANK_TABS_CHANGED=["buy-tab"], BANK_TAB_SETTINGS_UPDATED=["rename-tab"],
+                                GUILDBANKBAGSLOTS_CHANGED=["bank", "query-bank"], GUILDBANKFRAME_OPENED=["bank"],
+                                GUILDBANKFRAME_CLOSED=["close-bank"])
                 expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"],
                                 LFG_ROLE_CHECK_SHOW=["role-check"], LFG_READY_CHECK_SHOW=["ready-check"],
                                 LFG_PROPOSAL_SHOW=["offer", "retry-offer", "third-offer"],

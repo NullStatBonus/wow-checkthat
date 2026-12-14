@@ -280,6 +280,19 @@ local function tabardCanSave(row)
     return tabardInteraction(row) and row.tabardCanSave == true and not row.tabardSavePending or false
 end
 
+local function interactionEvent(dispatch, kind, open, defs)
+    dispatch(open and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kind)
+    if kind == _G.Enum.PlayerInteractionType.GuildBanker and defs["C_GuildBank.IsGuildBankEnabled"]() then
+        dispatch(open and "GUILDBANKFRAME_OPENED" or "GUILDBANKFRAME_CLOSED")
+    end
+end
+
+local alertSlots = { 1, 3, 5, 6, 7, 8, 9, 10, 16, 17, 18 }
+local function alertStatus(item)
+    if item and item.durability == 0 then return 2 end
+    return item and item.alertStatus or 0
+end
+
 return function(env)
     local st, client = env.st, env.client
     local p = env.profile or {}
@@ -957,10 +970,7 @@ return function(env)
     end
     -- DurabilityFrame indexes the silhouette, not the inventory slots.
     d.GetInventoryAlertStatus = function(index)
-        local slot = ({ 1, 3, 5, 6, 7, 8, 9, 10, 16, 17, 18 })[index]
-        local it = S.equipment[slot]
-        if it and it.durability == 0 then return 2 end
-        return it and it.alertStatus or 0
+        return alertStatus(S.equipment[alertSlots[index]])
     end
     -- PaperDollFrame distinguishes a visible slot (which may contain a relic)
     -- from a ranged weapon, and dual wield capability from the actual loadout.
@@ -3589,6 +3599,8 @@ return function(env)
     end
     def("GetZoneText", function(before) return zoneText(before) end)
     def("GetRealZoneText", function(before) return zoneText(before) end)
+    -- Camelot FriendsFrame uses this for the zone term in its default /who search.
+    d.GetAreaText = function() return _G.GetZoneText() end
     def("GetSubZoneText", function(before) local l = loc(); if l.subzone ~= nil then return l.subzone end; if before then return before() end end)
     def("GetMinimapZoneText", function(before)
         local l = loc()
@@ -5859,7 +5871,12 @@ return function(env)
         S.bagFlags[bag] = flags
         if (flags[flag] or false) ~= enabled then
             flags[flag] = enabled or nil
-            fire("BAG_SLOT_FLAGS_UPDATED", bag)
+            local offset = _G.NUM_BAG_SLOTS
+            if client == "era" and bag > offset and bag <= offset + _G.NUM_BANKBAGSLOTS then
+                fire("BANK_BAG_SLOT_FLAGS_UPDATED", bag - offset)
+            else
+                fire("BAG_SLOT_FLAGS_UPDATED", bag)
+            end
         end
     end
     d["C_Container.GetBagSlotFlag"] = function(bag, flag)
@@ -6991,7 +7008,14 @@ return function(env)
             if useGuild then
                 if not transfer("repair", cost) then return end
             elseif (S.money or 0) < cost then return end
-            for _, i in pairs(S.equipment) do if i.maxDurability then i.durability = i.maxDurability end end
+            local refreshed
+            for _, i in pairs(S.equipment) do
+                if i.maxDurability then
+                    if alertStatus(i) ~= 0 then refreshed = true end
+                    i.durability, i.alertStatus = i.maxDurability, nil
+                end
+            end
+            if refreshed then fire("UPDATE_INVENTORY_ALERTS") end
             if not useGuild then S.money = S.money - cost; fire("PLAYER_MONEY") end
             fire("UPDATE_INVENTORY_DURABILITY")
         end
@@ -8713,13 +8737,18 @@ return function(env)
         d.GetSendMailMoney = function() return draft().money or 0 end
         d.GetSendMailCOD = function() return draft().cod or 0 end
         d.GetSendMailPrice = function() return draft().price end
+        local function moneyChanged(before)
+            if before ~= d.GetSendMailMoney() then fire("SEND_MAIL_MONEY_CHANGED") end
+        end
         local function amount(key, other, n)
             if type(n) ~= "number" or n < 0 or n % 1 ~= 0 then return end
             local v = draft()
             if v.pending then return end
+            local before = d.GetSendMailMoney()
             v[key] = n
             if n > 0 then v[other] = 0 end
             S.mail.draft = v
+            moneyChanged(before)
         end
         d.SetSendMailMoney = function(n) amount("money", "cod", n) end
         d.SetSendMailCOD = function(n) amount("cod", "money", n) end
@@ -8734,6 +8763,7 @@ return function(env)
             unlockSendItem(v)
             commitBags(changes)
             bagEvents(changes)
+            moneyChanged(v.money or 0)
             if next(changes) then fire("MAIL_SEND_INFO_UPDATE") end
         end
         d.SendMail = function(recipient, subject, body, replyID)
@@ -8751,6 +8781,7 @@ return function(env)
                 v.bagAttachments = nil
                 S.mail.sent = S.mail.sent or {}
                 S.mail.sent[#S.mail.sent + 1] = v
+                moneyChanged(v.money or 0)
                 if cost > 0 then fire("PLAYER_MONEY") end
                 fire("MAIL_SEND_SUCCESS")
             end)
@@ -9669,6 +9700,28 @@ return function(env)
         d.GetPVPRankInfo = function(rank, faction)
             local r = (honor().ranks or {})[rank]
             if r then return (r.names and r.names[faction]) or r.name, r.number end
+        end
+        local function inspect() return S.pvp and S.pvp.inspect end
+        -- Vanilla InspectHonorFrame and Camelot InspectPVPFrame read different honor tuples.
+        d.GetInspectHonorData = function()
+            local r = inspect()
+            if not r then
+                if client ~= "era" then return 0, 0, 0, 0, 0, 0 end -- Preserve the unconfigured typed default.
+                return
+            end
+            local session, yesterday, lifetime = r.session or {}, r.yesterday or {}, r.lifetime or {}
+            if client == "era" then
+                local thisWeek, lastWeek = r.thisWeek or {}, r.lastWeek or {}
+                return session.honorableKills, session.dishonorableKills, yesterday.honorableKills, yesterday.contribution,
+                    thisWeek.honorableKills, thisWeek.contribution, lastWeek.honorableKills, lastWeek.contribution,
+                    lastWeek.standing, lifetime.honorableKills, lifetime.dishonorableKills, lifetime.highestRank
+            end
+            return session.honorableKills, session.contribution, yesterday.honorableKills, yesterday.contribution,
+                lifetime.honorableKills, lifetime.highestRank, r.honorLevel, r.honorCurrent, r.honorNextLevel
+        end
+        if client == "era" then
+            d.GetPVPRankProgress = function() return honor().progress end
+            d.GetInspectPVPRankProgress = function() local r = inspect(); return r and r.progress end
         end
         d["C_PvP.GetHonorRewardInfo"] = function(level) return copy((honor().rewards or {})[level]) end
         d.GetPersonalRatedInfo = function(bracket)
@@ -11287,13 +11340,13 @@ return function(env)
             local r = S.interaction
             r.closed = true
             if r.choice then fire("PLAYER_CHOICE_CLOSE") end
-            fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", r.type)
+            interactionEvent(fire, r.type, false, d)
         end
         local function reopen()
             local r = S.interaction
             if not r or not r.closed or r.valid == false or (r.unit and not unitRec(r.unit)) then return end
             r.closed = false
-            fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", r.type)
+            interactionEvent(fire, r.type, true, d)
             if r.choice then fire("PLAYER_CHOICE_UPDATE") end
         end
         -- The fixture supplies the NPC and interaction. No world targeting search runs here.
@@ -16088,6 +16141,17 @@ return function(env)
     function build.pvp(v)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
         local out = copy(v)
+        for _, key in ipairs({ "inspect", "honor" }) do
+            local row = out[key]
+            if row ~= nil then
+                need(type(row) == "table", "pvp." .. key .. " needs an honor record")
+                for _, period in ipairs({ "session", "yesterday", "thisWeek", "lastWeek", "lifetime" }) do
+                    need(row[period] == nil or type(row[period]) == "table", "pvp." .. key .. "." .. period .. " needs a record")
+                end
+                local n = row.progress
+                need(n == nil or type(n) == "number" and n >= 0 and n <= 1, "pvp." .. key .. ".progress must be between 0 and 1")
+            end
+        end
         need(out.season == nil or out.season == 0 or isID(out.season), "pvp.season must be a nonnegative integer")
         need(out.seasonSecondsLeft == nil or type(out.seasonSecondsLeft) == "number"
             and out.seasonSecondsLeft >= 0 and out.seasonSecondsLeft < math.huge, "pvp.seasonSecondsLeft must be nonnegative seconds")
@@ -16174,8 +16238,18 @@ return function(env)
     -- the events each area fires (a candidate the client lacks is dropped by the caller)
     local fires = {}
     function fires.trade(v, old)
-        if v.request then ev("TRADE_REQUEST", v.request)
-        elseif S.trade and v.offerChanged ~= old.offerChanged then ev("TRADE_UPDATE_WARNINGS") end
+        if v.request then ev("TRADE_REQUEST", v.request); return end
+        if not S.trade then return end
+        if v.offerChanged ~= old.offerChanged then ev("TRADE_UPDATE_WARNINGS") end
+        local changed = (v.targetMoney or 0) ~= (old.targetMoney or 0)
+        if changed then ev("TRADE_MONEY_CHANGED") end
+        for slot = 1, _G.TRADE_ENCHANT_SLOT do
+            if not deepEq((v.targetItems or {})[slot], (old.targetItems or {})[slot]) then
+                ev("TRADE_TARGET_ITEM_CHANGED", slot)
+                changed = true
+            end
+        end
+        if changed or not deepEq(v.playerItems or {}, old.playerItems or {}) then ev("TRADE_UPDATE") end
     end
     function fires.money() ev("PLAYER_MONEY") end
     function fires.input(v, old)
@@ -16309,6 +16383,9 @@ return function(env)
         if v.selfResurrectOptions or old.selfResurrectOptions then ev("SELF_RES_SPELL_CHANGED") end
     end
     function fires.equipment(v, old)
+        for _, slot in ipairs(alertSlots) do
+            if alertStatus(v[slot]) ~= alertStatus(old[slot]) then ev("UPDATE_INVENTORY_ALERTS"); break end
+        end
         local seen = {}
         for slot in pairs(v) do seen[slot] = true end
         for slot in pairs(old) do seen[slot] = true end
@@ -16324,7 +16401,17 @@ return function(env)
         for bag in pairs(old) do seen[bag] = true end
         for bag in pairs(seen) do order[#order + 1] = bag end
         table.sort(order)
-        for _, bag in ipairs(order) do ev("BAG_UPDATE", bag) end
+        local resized
+        for _, bag in ipairs(order) do
+            if bag == _G.BANK_CONTAINER then
+                local now, before = (v[bag] or {}).slots or {}, (old[bag] or {}).slots or {}
+                for slot = 1, bankSlots() do
+                    if not deepEq(now[slot], before[slot]) then ev("PLAYERBANKSLOTS_CHANGED", slot) end
+                end
+            elseif not v[bag] or not old[bag] or v[bag].size ~= old[bag].size then resized = true end
+            ev("BAG_UPDATE", bag)
+        end
+        if resized then ev("BAG_CONTAINER_UPDATE") end
         ev("BAG_UPDATE_DELAYED")
     end
     function fires.auras(v, old)
@@ -16581,7 +16668,12 @@ return function(env)
     function fires.craft(v, old)
         if (v.open == true) ~= (old.open == true) then ev(v.open == true and "CRAFT_SHOW" or "CRAFT_CLOSE") end
     end
-    function fires.mail() ev("UPDATE_PENDING_MAIL"); ev("MAIL_INBOX_UPDATE") end
+    function fires.mail(v, old)
+        if v.open and not old.open then ev("MAIL_SHOW")
+        elseif old.open and not v.open then ev("MAIL_CLOSED") end
+        ev("UPDATE_PENDING_MAIL")
+        ev("MAIL_INBOX_UPDATE")
+    end
     function fires.guild() ev("PLAYER_GUILD_UPDATE", "player"); ev("GUILD_ROSTER_UPDATE", false) end
     function fires.guildInvitation(v, old)
         if v.inviter then
@@ -16871,12 +16963,14 @@ return function(env)
         if v.completion and not old.completion then ev("LFG_COMPLETION_REWARD") end
     end
     function fires.interaction(v, old)
-        if old.type and not old.closed and old.type ~= v.type then
+        if old.type and not old.closed and (old.type ~= v.type or v.closed) then
             if old.choice then ev("PLAYER_CHOICE_CLOSE") end
-            ev("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", old.type)
+            interactionEvent(ev, old.type, false, d)
         end
         if v.type and not v.closed then
-            if old.closed or old.type ~= v.type then ev("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", v.type) end
+            if old.closed or old.type ~= v.type then
+                interactionEvent(ev, v.type, true, d)
+            end
             if v.choice then ev("PLAYER_CHOICE_UPDATE") end
             if tabardInteraction(v) then
                 if v.tabardSavePending and (not tabardInteraction(old) or old.type ~= v.type or not old.tabardSavePending) then
