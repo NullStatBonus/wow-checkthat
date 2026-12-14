@@ -2227,6 +2227,28 @@ do
         end, ERA), "returned [false|0#true|true|false|true|true|20|20#true|false#0#true#true#nil]")
     end)
 
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        test("input devices: " .. toc .. " follows the seeded current device", function()
+            T.eq(ok(9, function(ctx)
+                local function active() return J(IsUsingMouse(), IsUsingGamepad()) end
+                local idle = active()
+                ctx.character({ input = { gamepad = { enabled = true, activeDeviceID = 7 } } })
+                local enabled = active()
+                ctx.character({ input = { device = "mouse" } })
+                local mouse = active()
+                ctx.character({ input = { device = "gamepad", gamepad = { enabled = true, activeDeviceID = 7 } } })
+                local gamepad = active()
+                ctx.character({ input = { device = "keyboard" } })
+                local keyboard = active()
+                ctx.character({ input = false })
+                return table.concat({idle, enabled, mouse, gamepad, keyboard, active()}, "#")
+            end, toc), "returned [false|false#false|false#true|false#false|true#false|false#false|false]")
+            local _, step = at(9, function(ctx) ctx.character({ input = { device = "touch" } }) end, toc)
+            T.eq(step.ok, false)
+            T.ok(tostring(step.detail):find("input.device", 1, true), tostring(step.detail))
+        end)
+    end
+
     test("level 9 bar: a frame in a higher strata takes the mouse focus over a frame of a higher level", function()
         T.eq(ok(9, function(ctx)
             local a = CreateFrame("Button", nil, UIParent); a:SetSize(100, 100); a:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)

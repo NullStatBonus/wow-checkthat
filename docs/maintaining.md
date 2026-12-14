@@ -150,6 +150,8 @@ For a Forever load-on-demand addon, check its TOC for `[Bootstrap]` before addin
 
 Use `build/coverage-ui/<client>-ui-files.csv` to check which Lua files loaded or were skipped during the early and late bootstrap. Start with `<client>-ui-calls.csv` in the same folder to find active stubs and defaults referenced in loaded files. It ranks each name by distinct file count and lists the paths. A repeated call in one file counts once. The scan separates global calls, dotted calls and colon methods. It skips deferred entries and empty hooks.
 
+Use `<client>-gap-evidence.csv` for bulk review. Each unresolved entry keeps its current provider, loaded Lua callers, binding names and candidate definitions in loaded files and elsewhere in the pinned tree. The report scans Vanilla bindings for Era and Camelot bindings for Forever. Group by definition path to find shared loader work. A loaded file can include sections the loader skips. An unloaded file can belong to a different game type. Check the TOC, feature gate, inherited methods and actual installed provider before implementing anything. Empty source bodies stay in the report until reviewed. Confirmed hooks do not.
+
 These are static candidates. They do not show whether a branch ran, whether a method belongs to a particular widget or whether a feature is enabled. Aliases, dynamic lookups, XML and indirect callbacks can escape the scan. Neither file changes coverage credit.
 
 Compare `build/coverage-ui/*-inventory.csv` with CTProbe evidence. Exclude deferred features and

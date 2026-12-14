@@ -917,6 +917,66 @@ for _,client in ipairs({"era","forever"}) do
         PlayerFrame_UpdateVoiceStatus(true)
         T.ok(not PlayerSpeakerFrame:IsShown())
     end)
+    playerTest("binding motion: independent keys, turning and snapshot reset",function(_,_,st)
+        local log={}
+        H.stub(st,"fireEvent",function(event,...)
+            if event:match("^PLAYER_.*ING$") then
+                T.eq(select("#",...),0)
+                log[#log+1]={event,IsPlayerMoving()}
+            end
+        end)
+        MoveForwardStart()
+        T.ok(IsPlayerMoving())
+        MoveForwardStart()
+        StrafeLeftStart()
+        TurnLeftStart()
+        TurnRightStart()
+        MoveBackwardStop()
+        MoveForwardStop()
+        TurnLeftStop()
+        T.ok(IsPlayerMoving())
+        StrafeLeftStop()
+        T.eq(IsPlayerMoving(),false)
+        TurnRightStop()
+        TurnRightStop()
+        T.same(log,{{"PLAYER_STARTED_MOVING",true},{"PLAYER_STARTED_TURNING",true},
+            {"PLAYER_STOPPED_MOVING",false},{"PLAYER_STOPPED_TURNING",false}})
+        MoveBackwardStart()
+        st.character.set({player={moving=false}})
+        T.eq(IsPlayerMoving(),false)
+        StrafeRightStart()
+        StrafeRightStop()
+        T.eq(IsPlayerMoving(),false)
+        st.character.set({player={moving=true}})
+        MoveBackwardStop()
+        T.ok(IsPlayerMoving())
+    end)
+    playerTest("binding motion: autorun, steering and reentrant stop",function(_,_,st)
+        local count=0
+        H.stub(st,"fireEvent",function(event)
+            if event=="PLAYER_STARTED_MOVING" or event=="PLAYER_STOPPED_MOVING" then count=count+1 end
+        end)
+        ToggleAutoRun()
+        StartAutoRun()
+        MoveAndSteerStart()
+        ToggleAutoRun()
+        StopAutoRun()
+        T.ok(IsPlayerMoving())
+        MoveAndSteerStop()
+        T.eq(count,2)
+        H.stub(st,"fireEvent",function(event)
+            if event=="PLAYER_STARTED_MOVING" then
+                T.ok(IsPlayerMoving())
+                StopAutoRun()
+            elseif event=="PLAYER_STOPPED_MOVING" then
+                T.eq(IsPlayerMoving(),false)
+                count=count+1
+            end
+        end)
+        StartAutoRun()
+        T.eq(count,3)
+        T.eq(IsPlayerMoving(),false)
+    end)
     playerTest("player conditions change with the snapshot",function(_,_,st)
         T.ok(HasFullControl())
         st.character.set({player={fullControl=false,outOfBounds=true,newlyBoosted=true,threatWarnings=true}})
@@ -2184,11 +2244,11 @@ for _, client in ipairs({ "era", "forever" }) do
         test("status helpers: Era deferred player movement fade and restoration", function()
             T.eq(ok(9, function(ctx)
                 local frame, fade = CreateFrame("Frame"), PlayerMovementFrameFader
-                ctx.character({player={moving=true}})
+                ctx.character({player={moving=false}})
                 fade.AddDeferredFrame(frame, 0, .75)
                 ctx.advance(.1)
                 local start = frame:GetAlpha()
-                ctx.fire("PLAYER_STARTED_MOVING")
+                MoveForwardStart()
                 ctx.advance(1/32)
                 local faded = frame:GetAlpha()
                 fade.RemoveFrame(frame)
@@ -6539,6 +6599,59 @@ test("UI records: toasts are inspected without consuming them", function()
 end)
 
 for _, client in ipairs({ "era", "forever" }) do
+    test("vehicle seat cycling: " .. client, function()
+        ok(9, function(ctx)
+            local changes = {}
+            local listener = CreateFrame("Frame")
+            listener:RegisterEvent("VEHICLE_PASSENGERS_CHANGED")
+            listener:SetScript("OnEvent", function()
+                for _, index in ipairs({ 1, 4, 5 }) do
+                    if select(2, UnitVehicleSeatInfo("player", index)) == "Driver" then
+                        changes[#changes + 1] = { index, IsUsingVehicleControls() }
+                    end
+                end
+            end)
+            local seats = {
+                { controlType = "Root", canSwitchSeats = true, occupantName = "Driver" },
+                { controlType = "None", canSwitchSeats = true, occupantName = "Guest" },
+                { controlType = "None", canSwitchSeats = false },
+                { controlType = "Child", canSwitchSeats = true },
+                { controlType = "None", canSwitchSeats = true },
+            }
+            VehicleNextSeat()
+            VehiclePrevSeat()
+            ctx.character({ player = { name = "Driver", vehicle = true, seats = seats } })
+            VehicleNextSeat()
+            T.eq(select(2, UnitVehicleSeatInfo("player", 4)), "Driver")
+            T.eq(select(2, UnitVehicleSeatInfo("player", 2)), "Guest")
+            VehicleNextSeat()
+            VehiclePrevSeat()
+            VehiclePrevSeat()
+            VehiclePrevSeat()
+            VehicleNextSeat()
+            T.same(changes, {
+                { 4, false }, { 5, false }, { 4, false }, { 1, true }, { 5, false }, { 1, true },
+            })
+            if client == "forever" then
+                T.eq(CanSwitchVehicleSeats(), true)
+            else
+                T.eq(CanSwitchVehicleSeats, nil)
+            end
+            seats[4].canSwitchSeats, seats[5].canSwitchSeats = false, false
+            ctx.character({ player = { name = "Driver", vehicle = true, seats = seats } })
+            VehicleNextSeat()
+            VehiclePrevSeat()
+            T.eq(#changes, 6)
+            seats[1].canSwitchSeats, seats[4].canSwitchSeats = false, true
+            ctx.character({ player = { name = "Driver", vehicle = true, seats = seats } })
+            VehicleNextSeat()
+            T.eq(#changes, 6)
+            if client == "forever" then T.eq(CanSwitchVehicleSeats(), false) end
+            VehicleExit()
+            T.eq(IsUsingVehicleControls(), false)
+        end, client == "era" and ERA or FOREVER)
+    end)
+
     test("unit UI state: " .. client .. " roster, vehicle, pet, target and plate changes", function()
         T.finally(H.snapshot())
         local st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true,

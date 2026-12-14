@@ -1846,6 +1846,7 @@ return function(env)
         return call("C_Item.IsItemBindToAccountUntilEquip", link or id)
     end)
     -- CUF profile options and positions are independent per name. Older callers omit the left anchor.
+    -- The legacy CUF panel saves one copy when it selects or applies a profile, then restores it on cancel.
     do
         local function profiles() return area("raidProfiles") end
         local function profile(name)
@@ -1864,7 +1865,36 @@ return function(env)
         end)
         def("DeleteRaidProfile", function(name)
             local _, i = profile(name)
-            if i then table.remove(profiles(), i) end
+            if i then
+                local rows = profiles()
+                table.remove(rows, i)
+                if rows.savedCopy and rows.savedCopy.name == name then rows.savedCopy = nil end
+            end
+        end)
+        def("SaveRaidProfileCopy", function(name)
+            local p = profile(name)
+            if p then
+                profiles().savedCopy = {
+                    name = name,
+                    options = p.options and _G.CopyTable(p.options),
+                    position = p.position and _G.CopyTable(p.position),
+                }
+            end
+        end)
+        def("RaidProfileHasUnsavedChanges", function()
+            local saved = profiles().savedCopy
+            local p = saved and profile(saved.name)
+            if not p then return false end
+            return not _G.tCompare(p.options or {}, saved.options or {})
+                or not _G.tCompare(p.position or {}, saved.position or {})
+        end)
+        def("RestoreRaidProfileFromCopy", function()
+            local saved = profiles().savedCopy
+            local p = saved and profile(saved.name)
+            if p then
+                p.options = saved.options and _G.CopyTable(saved.options)
+                p.position = saved.position and _G.CopyTable(saved.position)
+            end
         end)
         def("SetRaidProfileOption", function(name, key, value)
             local p = profile(name)

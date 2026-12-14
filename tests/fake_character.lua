@@ -3798,6 +3798,9 @@ return function(env)
     local BUTTONS = { "LeftButton", "RightButton", "MiddleButton", "Button4", "Button5" }
     local function buttonName(b) if type(b) == "number" then return BUTTONS[b] end; return b end
     d.GetMouseButtonName = buttonName
+    -- InputDocumentation describes two boolean queries. Fixture state selects the current device.
+    d.IsUsingMouse = function() return (S.input or {}).device == "mouse" end
+    d.IsUsingGamepad = function() return (S.input or {}).device == "gamepad" end
     def("IsMouseButtonDown", function(before, b)
         local held = (S.input or {}).buttons
         if held == nil then if before then return before(b) end; return false end
@@ -5658,6 +5661,33 @@ return function(env)
         IsTrialAccount = "trial", IsXPUserDisabled = "xpDisabled", CanExitVehicle = "vehicle", PlayerVehicleHasComboPoints = "vehicleComboPoints" }) do
         d[path] = function() return S.player[key] and true or false end
     end
+    -- Binding scripts pair key down/up. A player snapshot supersedes held keys.
+    do
+        local owner, moving, turning
+        local function held()
+            if owner ~= S.player then owner, moving, turning = S.player, {}, {} end
+            return moving, turning
+        end
+        local function press(name, down, turn)
+            held()
+            local keys = turn and turning or moving
+            if (keys[name] == true) == down then return end
+            keys[name] = down or nil
+            local active = next(keys) ~= nil
+            local field = turn and "turning" or "moving"
+            if (owner[field] == true) == active then return end
+            owner[field] = active
+            fire((active and "PLAYER_STARTED_" or "PLAYER_STOPPED_") .. field:upper())
+        end
+        for _, name in ipairs({"MoveForward","MoveBackward","StrafeLeft","StrafeRight","MoveAndSteer","TurnLeft","TurnRight"}) do
+            local turn = name == "TurnLeft" or name == "TurnRight"
+            d[name.."Start"] = function() press(name, true, turn) end
+            d[name.."Stop"] = function() press(name, false, turn) end
+        end
+        d.StartAutoRun = function() press("AutoRun", true) end
+        d.StopAutoRun = function() press("AutoRun", false) end
+        d.ToggleAutoRun = function() press("AutoRun", not held().AutoRun) end
+    end
     d.HasFullControl = function() return S.player.fullControl ~= false end
     d.PartialPlayTime = function() return S.player.playTime == "partial" end
     d.NoPlayTime = function() return S.player.playTime == "none" end
@@ -5671,9 +5701,9 @@ return function(env)
         local function playerSeat()
             if not S.player.vehicle then return end
             local name, realm = d.UnitName("player")
-            for _, seat in ipairs(S.player.seats or {}) do
+            for index, seat in ipairs(S.player.seats or {}) do
                 if seat.occupantName == name and (not seat.serverName or seat.serverName == ""
-                    or seat.serverName == (realm or _G.GetNormalizedRealmName())) then return seat end
+                    or seat.serverName == (realm or _G.GetNormalizedRealmName())) then return seat, index end
             end
         end
         d.GetVehicleUIIndicator = function(id)
@@ -5697,6 +5727,8 @@ return function(env)
             local seat = playerSeat()
             return seat ~= nil and seat.canSwitchSeats == true
         end
+        d.CanSwitchVehicleSeats = d.CanSwitchVehicleSeat
+        d.IsUsingVehicleControls = function() return d.UnitInVehicleControlSeat("player") end
         d.CanEjectPassengerFromSeat = function(index)
             local seat = S.player.seats and S.player.seats[index]
             return S.player.vehicle == true and seat ~= nil and seat.ejectable == true
@@ -5708,16 +5740,33 @@ return function(env)
             seat.occupantName, seat.serverName = nil, nil
             fire("VEHICLE_PASSENGERS_CHANGED")
         end
-        d.UnitSwitchToVehicleSeat = function(unit, index)
-            if not same(unit, "player") or not d.CanSwitchVehicleSeat() then return end
-            local seat = S.player.seats[index]
-            if not seat or seat.occupantName or seat.canSwitchSeats ~= true then return end
-            local prev = playerSeat()
+        local function canEnterSeat(seat)
+            return seat and not seat.occupantName and seat.canSwitchSeats == true
+        end
+        local function switchVehicleSeat(prev, seat)
             seat.occupantName, seat.serverName = prev.occupantName, prev.serverName
             prev.occupantName, prev.serverName = nil, nil
             S.player.controllingVehicle = seat.controlType == "Root"
             fire("VEHICLE_PASSENGERS_CHANGED")
         end
+        d.UnitSwitchToVehicleSeat = function(unit, index)
+            if not same(unit, "player") then return end
+            local prev = playerSeat()
+            if not prev or prev.canSwitchSeats ~= true then return end
+            local seat = S.player.seats[index]
+            if canEnterSeat(seat) then switchVehicleSeat(prev, seat) end
+        end
+        local function cycleVehicleSeat(direction)
+            local prev, index = playerSeat()
+            if not prev or prev.canSwitchSeats ~= true then return end
+            local seats = S.player.seats
+            for offset = 1, #seats - 1 do
+                local seat = seats[(index - 1 + offset * direction) % #seats + 1]
+                if canEnterSeat(seat) then return switchVehicleSeat(prev, seat) end
+            end
+        end
+        d.VehicleNextSeat = function() cycleVehicleSeat(1) end
+        d.VehiclePrevSeat = function() cycleVehicleSeat(-1) end
     end
     d.VehicleExit = function()
         local p = S.player
@@ -14070,6 +14119,8 @@ return function(env)
     end
     function build.input(v)
         need(type(v) == "table", "input is { buttons = { \"LeftButton\" }, pointer = { x, y } } (pointer in pixels from the lower left)")
+        need(v.device == nil or v.device == "mouse" or v.device == "gamepad" or v.device == "keyboard",
+            "input.device must be mouse, gamepad, or keyboard")
         need(v.gamepad == nil or type(v.gamepad) == "table", "input.gamepad is { activeDeviceID, enabled, bindings, devices }")
         if client=="forever" and v.gamepad then
             for _,key in ipairs({"firstPetStorageSlot","firstActiveStanceSlot"}) do
@@ -14077,6 +14128,7 @@ return function(env)
             end
         end
         local out = { buttons = {}, clickedButton = v.clickedButton, zoom = v.zoom, initialZoom = v.zoom, mouselooking = v.mouselooking, gamepad = copy(v.gamepad) }
+        out.device = v.device
         if v.fieldSizes then
             need(type(v.fieldSizes) == "table", "input.fieldSizes maps font string names to byte limits")
             for name, size in pairs(v.fieldSizes) do

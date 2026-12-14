@@ -1213,4 +1213,35 @@ test("installed-addons: XML <ScrollChild> sets parentKey and GetScrollChild, and
     T.eq(items[2].def.children[1].part, "Normal")
 end)
 
+test("UI source indexes documented hooks with inline signature comments and flavor overrides", function()
+    local source = "Blizzard_MapCanvas/HookFixture.lua"
+    local dir = tmpTree({
+        ["Blizzard_MapCanvas/Blizzard_MapCanvas.toc"] = "HookFixture.lua\n",
+        [source] = [[function PinMixin:OnAcquired(...) -- acquisition arguments
+    -- Override in your mixin, called before the pin is added
+end
+function FrameMixin:OnLoad()
+    -- Overridden by certain flavors.
+end
+function CompactAuraTooltipMixin:UpdateTooltip()
+    -- Implement this
+end
+function OtherMixin:UpdateTooltip()
+    -- Implement this
+end
+function FrameMixin:ApplyVisualState()
+    -- Overrides the base mixin. This frame has a fixed display.
+end
+]],
+    })
+    T.finally(function() os.execute("rm -rf " .. dir) end)
+    local index = dofile("tests/fake_uisource.lua").index(dir, "forever", true)
+    local path = "@" .. dir .. "/" .. source
+    T.eq(index.hooks.OnAcquired and index.hooks.OnAcquired[path][1], true, "inline signature comment")
+    T.eq(index.hooks.OnLoad[path][4], true)
+    T.eq(index.hooks.UpdateTooltip[path][7], true)
+    T.eq(index.hooks.UpdateTooltip[path][10], nil)
+    T.eq(index.hooks.ApplyVisualState, nil)
+end)
+
 W.finish()

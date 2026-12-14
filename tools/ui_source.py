@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 
 import coverage as cov
 import corpus_scan as corpus
@@ -96,13 +97,50 @@ def call_names(src):
     return calls
 
 
+def gap_evidence(out, client, root, files, gaps, refs):
+    """Static leads only. A source match proves neither availability nor behavior."""
+    bindings = {}
+    flavor = {"era": "Vanilla", "forever": "Camelot"}[client]
+    xml = root / "Blizzard_FrameXML" / f"Bindings_{flavor}.xml"
+    if xml.exists():
+        for binding in ET.parse(xml).iter("Binding"):
+            for key in call_names(binding.text or "") & gaps.keys():
+                bindings.setdefault(key, set()).add(binding.attrib["name"])
+
+    # Search the whole pinned tree, including files excluded by a TOC or loader slice.
+    # Skip lexing files without a candidate. Confirm each hit outside strings and comments.
+    names = {name for category, name in gaps if category != "widgetMethods"}
+    definition = re.compile(r"^(?:function\s+([\w.:]+)\s*\(|([\w.]+)\s*=\s*function\s*\()", re.M)
+
+    def matches(src):
+        return {(a or b).replace(":", ".") for a, b in definition.findall(src)} & names
+
+    loaded, other = {}, {}
+    for path in root.rglob("*.lua"):
+        src = path.read_text(encoding="utf-8-sig", errors="replace")
+        if matches(src):
+            rel = path.relative_to(root).as_posix()
+            table = loaded if files.get(rel) == "loaded" else other
+            for name in matches(corpus.lex_lua(src)[0]):
+                table.setdefault(name, set()).add(rel)
+
+    with (out / f"{client}-gap-evidence.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["category", "name", "source", "callers", "bindings", "loadedDefinitions", "otherDefinitions"])
+        for key, source in sorted(gaps.items()):
+            name = key[1] if key[0] != "widgetMethods" else None
+            groups = (refs.get(key, ()), bindings.get(key, ()), loaded.get(name, ()), other.get(name, ()))
+            writer.writerow([*key, source, *("|".join(sorted(group)) for group in groups)])
+
+
 def report_calls(out, client, root, files):
     if "loaded" not in files.values():
         raise ValueError(f"{client}: no loaded UI files reported")
     with (out / f"{client}-inventory.csv").open() as stream:
-        gaps = {(r["category"], r["name"]) for r in csv.DictReader(stream)
-                if not r["deferredBy"] and r["class"] in ("stub", "defaulted")
-                and r["source"] not in ("client hook (nothing)", "blizzard-ui (nothing)")}
+        unresolved = {(r["category"], r["name"]): r["source"] for r in csv.DictReader(stream)
+                      if not r["deferredBy"] and r["class"] not in ("modeled", "measured")
+                      and r["source"] != "client hook (nothing)"}
+    gaps = {key for key, source in unresolved.items() if source != "blizzard-ui (nothing)"}
     refs = {}
     with (out / f"{client}-ui-files.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
@@ -118,6 +156,7 @@ def report_calls(out, client, root, files):
         writer.writerow(["category", "name", "files", "paths"])
         for key in sorted(refs, key=lambda k: (-len(refs[k]), k)):
             writer.writerow([*key, len(refs[key]), "|".join(refs[key])])
+    gap_evidence(out, client, root, files, unresolved, refs)
     print(f"{client}: {len(refs)} active gaps referenced in loaded UI files")
 
 

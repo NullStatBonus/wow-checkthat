@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 43
+doc: 44
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -441,6 +441,10 @@ Use `account.allies.rows`, `account.raf` and `questSession` for social and party
 
 On either client, use `ctx.character({lfg={classRoles={PRIEST={healer=true,damage=true}},showSetRole=true,softRoles=false}})` to test role menus. Set `tank`, `healer` and `damage` per class token. Omitted flags are false. Missing units and unspecified classes return no roles. Set `softRoles=true` to allow choices outside the suggestions. Both menu flags default to false. Group permissions still apply. Listing roles and queue choices stay separate.
 
+Set `input.device` in `ctx.character` to `"mouse"`, `"gamepad"` or `"keyboard"` for the current device. An enabled gamepad alone does not select it. For offline movement, call paired functions such as `MoveForwardStart()` and `MoveForwardStop()`. Movement, strafing, move-and-steer and autorun share the moving flag. Left and right turns have separate events. An updated player snapshot replaces held directions. These calls simulate transitions only. They never drive hardware or advance coordinates.
+
+Vehicle next and previous seat calls cycle through empty eligible seats when the current seat permits switching. Root seats supply vehicle controls. `SaveRaidProfileCopy(name)` remembers one profile's options and position for dirty checks and restoration. Deleting that profile clears the copy.
+
 In `ctx.character`, set `player.fullControl=false` to disable trade in the unit menu. The flags `player.outOfBounds`, `player.newlyBoosted` and `player.threatWarnings` default to false. Use `player.playTime="partial"` or `"none"` with `player.billingRestMinutes` for the playtime warning. Omit the restriction for normal play. These values are snapshots. Attack start and stop update slots marked `attack=true`. Supply a live attackable target or another unit token. Name matching checks only the selected target.
 
 Use `channels.invites={{channel="Workshop",inviter="One"}}` for pending invitations. Joining or declining removes that channel's invite. On `pvp.scores` rows set `faction=0` for Horde or `1` for Alliance. The faction tab filters indexed score and stat queries until the next PvP snapshot. Select all with `nil` on Era or `-1` on Forever.
@@ -544,6 +548,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 44 | Exercise movement, input device, vehicle seat and raid profile transitions at level 9. |
 | doc 43 | Drive player conditions, attack buttons, channel invites and scoreboard tabs from level 9 state. |
 | doc 42 | Supply queue status, party travel, battlefield invitations and targeting in level 9 scenarios. |
 | doc 41 | Simulate area healing, duel invitations, mail attachments and session exit requests. |

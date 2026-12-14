@@ -397,6 +397,12 @@ More facts of this group, one per line:
 
 ### Blizzard UI Lua, helpers and secure handlers
 
+Vanilla and Camelot binding XML pair movement and turn commands. UnitDocumentation lists synchronous start and stop events without payloads. PlayerMovementFrameFader consumes the movement events. The offline model assumes overlapping keys keep movement active until all release. It does not resolve collision, speed or direction. Forever InputDocumentation and the earlier 71309 idle capture support separate mouse and gamepad booleans. Era shares the names. Live device transitions remain unmeasured.
+
+VehicleSeatIndicator checks both seats before a switch. VehicleDocumentation lists VEHICLE_PASSENGERS_CHANGED. The simulator assumes cycling wraps by slot index and treats the root seat as control. The client census contains the legacy raid profile copy functions. Current stock controls do not confirm their edge cases. The simulation compares options and position against one saved copy.
+
+Both combat log scripts define CreateCombatLogContextMenu outside the loaded menu section. The loader includes this function without link registration. Forever Blizzard_ButtonPulse supplies its own update frame. Source signature comments and explicit override instructions identify empty extension points in action buttons, aura tooltips, frame rate display, map pins and player choices. Their empty bodies receive no behavior credit.
+
 Forever 1.60.1.71346 marks load-on-demand entry scripts with `[Bootstrap]` in the addon TOC.
 The macro and battlefield map scripts request their own addon before showing or toggling a panel.
 The GM chat, behavioral messaging and survey scripts add visible frames only after their addons load.

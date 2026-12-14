@@ -1387,6 +1387,42 @@ test("settings source isolation: skip registration and incomplete definitions",f
     T.ok(env.ActionBarsOverrides and env.StaticPopupDialogs.TEST)
 end)
 
+if H.uiSourceDir("forever") then
+    test("Forever Blizzard button pulse starts, updates and stops on its source ticker", function()
+        local st=uisClient("forever",H.uiSourceDir("forever"),{start=1,frameStep=.25})
+        st.onUIFailure=function(path) error(path) end
+        local button=CreateFrame("Button",nil,UIParent)
+        T.eq(st.installedFrom.SetButtonPulse,"blizzard-ui")
+        T.eq(st.installedFrom.ButtonPulse_StopPulse,"blizzard-ui")
+        SetButtonPulse(button,1,.1)
+        T.eq(button.pulseTimeLeft,1)
+        st.advance(.25)
+        T.eq(button.pulseTimeLeft,.75)
+        ButtonPulse_StopPulse(button)
+        st.advance(.25)
+        T.eq(button.pulseTimeLeft,.75)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("combat log context menu builds source rows: "..client,function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            T.eq(st.installedFrom.CreateCombatLogContextMenu,"blizzard-ui")
+            local owner=CreateFrame("Frame",nil,UIParent)
+            CreateCombatLogContextMenu(owner,{{text="Disabled",disabled=true},{divider=true}})
+            T.same(Menu.GetOpenMenuTags(),{"MENU_COMBAT_LOG"})
+            local menu=Menu.GetManager():GetOpenMenu()
+            T.eq(menu.owner,owner)
+            T.eq(menu.rows[1].fontString:GetText(),"Disabled")
+            T.eq(menu.rows[1].description:IsEnabled(),false)
+            T.ok(menu.rows[2].divider)
+            menu:Close()
+        end)
+    end
+end
+
 test("combat log source isolation: load only complete menu definitions", function()
     local U=dofile("tests/fake_uisource.lua")
     local dir="Blizzard_CombatLog/"

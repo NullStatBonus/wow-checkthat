@@ -194,7 +194,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
-    "Blizzard_GameMenuEsc" }
+    "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse" }
 M.LATE_SKIP = {
     -- Offline controls do not start a screen reader or load choice UI on login.
     ["Blizzard_Narration/Blizzard_NarrationSourceMouse.lua"] = true,
@@ -407,19 +407,21 @@ end
 -- Match explicit instructions inside a named method. The cached index keeps
 -- locations after compilation drops the text. Inherited functions retain them.
 local function indexHooks(hooks, path, text)
-    if not (text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")) then return end
+    if not (text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")
+            or text:find("Implement this", 1, true)) then return end
     local source = "@" .. path
     local function mark(method, line)
         hooks[method] = hooks[method] or {}
         hooks[method][source] = hooks[method][source] or {}
         hooks[method][source][line] = true
     end
-    local line, method, group, single = 0
+    local line, method, methodOwner, group, single = 0
     for body in text:gmatch("([^\n]*)\n?") do
         line = line + 1
         local note = body:match("^%s*%-%-%s*(.-)%s*$")
         note = note and note:lower() or ""
-        local owner, name = body:match("^function%s+([%w_]+)[:%.]([%w_]+)%b()%s*$")
+        local signature = body:gsub("%s+%-%-.*$", "")
+        local owner, name = signature:match("^function%s+([%w_]+)[:%.]([%w_]+)%b()%s*$")
         -- EventToastManager declares one contiguous group of empty methods.
         if group then
             if method and body:match("^end%s*$") then
@@ -446,11 +448,14 @@ local function indexHooks(hooks, path, text)
                 or note == "override in derived mixin, nothing to do here"
                 or note == "override to respond when the message layout has changed."
                 or note == "derive. called after the context data is assigned and the frame is shown."
+                or note == "overridden for various game flavors." or note == "overridden by certain flavors."
+                or note == "overridden by inheriting frame, if needed"
+                or (methodOwner == "CompactAuraTooltipMixin" and method == "UpdateTooltip" and note == "implement this")
                 or note == "override for your mouse click" or note == "intentionally blank, can be overriden" then
                 mark(method,line-1)
             end
         end
-        method = name
+        method, methodOwner = name, owner
     end
 end
 
@@ -518,7 +523,7 @@ function M.index(folder, client, late)
                   include = client == "forever" and rel == "Camelot/Blizzard_StableUI.lua"
               elseif addon == "Blizzard_PrivateAurasUI" then
                   include = client == "forever" and rel == "Shared/PrivateAurasTooltip.lua"
-              elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor"
+              elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor" or addon == "Blizzard_ButtonPulse"
                   or addon == "Blizzard_SplashFrame" or addon == "Blizzard_FramerateFrame" or addon == "Blizzard_UIModes"
                   or addon == "Blizzard_GameMenuEsc" then
                   include = client == "forever"
@@ -571,7 +576,16 @@ function M.index(folder, client, late)
                     -- creating frames or replacing chat handlers. Preserve line numbers.
                     local start = text:find("-- Creates the action menu popup", 1, true)
                     local stop = start and text:find("\nfunction Blizzard_CombatLog_UnitMenuClick(", start, true)
-                    text = stop and text:sub(1,start-1):gsub("[^\n]", "") .. text:sub(start,stop)
+                    local prefix = stop and text:sub(1,start-1):gsub("[^\n]", "")
+                    local context = stop and text:find("\nfunction CreateCombatLogContextMenu(", stop, true)
+                    local contextEnd = context and text:find("\nend", context + 1, true)
+                    if contextEnd then
+                        text = text:sub(start,stop) .. text:sub(stop + 1,context - 1):gsub("[^\n]", "")
+                            .. text:sub(context,contextEnd + 3) .. "\n"
+                    else
+                        text = stop and text:sub(start,stop)
+                    end
+                    if text then text = prefix .. text end
                 end
                 local id = addon .. "/" .. rel
                 if text and addon == "Blizzard_SettingsDefinitions_Frame" and (rel == "ActionBars.lua" or rel == "Keybindings.lua") then
@@ -1010,6 +1024,11 @@ function M.load(st, folder, client, env, late)
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
     local E, report = M.sandbox(index, st, late)
+    -- Combat-log menus participate in the active menu manager.
+    local combatLogMenu = late and rawget(E, "CreateCombatLogContextMenu")
+    if combatLogMenu then
+        setfenv(combatLogMenu, setmetatable({ MenuUtil = _G.MenuUtil }, { __index = E }))
+    end
     -- The public playback event handler drains the hand model's queue. Keep
     -- source commands and message observers on that same queue.
     if late and st.installedFrom.TextToSpeech_Speak == "fake_blizzard.lua" then

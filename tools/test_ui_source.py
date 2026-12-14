@@ -48,6 +48,36 @@ class UISourceTest(unittest.TestCase):
             self.assertIn("B.lua", rows[0]["paths"])
             self.assertIn("skipped,Skip.lua", (root / "era-ui-files.csv").read_text())
 
+    def test_gap_index_separates_binding_callers_from_loaded_and_unloaded_definitions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Blizzard_FrameXML").mkdir()
+            (root / "Blizzard_FrameXML/Bindings_Camelot.xml").write_text(
+                '<Bindings><!-- <Binding name="SKIP">Other()</Binding> -->'
+                '<Binding name="GO">Move() Move() Shared() -- Other()\n</Binding></Bindings>')
+            (root / "Blizzard_FrameXML/Bindings_Vanilla.xml").write_text(
+                '<Bindings><Binding name="WRONG">Other()</Binding></Bindings>')
+            (root / "A.lua").write_text("function Shared() end\nMove()")
+            (root / "B.lua").write_text("function Menu:Show() end\nShared = function() end\n"
+                                       "--[[\nfunction Other() end\n]]\nlocal function Other() end")
+            (root / "forever-inventory.csv").write_text(
+                "category,name,class,source,deferredBy\napi,Move,stub,census name,\n"
+                "api,Shared,defaulted,typed,\ntableMethods,Menu.Show,stub,census name,\n"
+                "api,Other,stub,census name,\napi,Empty,defaulted,blizzard-ui (nothing),\n"
+                "api,Hook,defaulted,client hook (nothing),\napi,Hidden,stub,census name,gate\n"
+                "api,Known,modeled,state,\n")
+            ui.report_calls(root, "forever", root, {"A.lua": "loaded"})
+            with (root / "forever-gap-evidence.csv").open() as stream:
+                rows = {r["name"]: r for r in csv.DictReader(stream)}
+            self.assertEqual(set(rows), {"Move", "Shared", "Menu.Show", "Other", "Empty"})
+            self.assertEqual(rows["Move"]["bindings"], "GO")
+            self.assertEqual(rows["Move"]["callers"], "A.lua")
+            self.assertEqual(rows["Shared"]["loadedDefinitions"], "A.lua")
+            self.assertEqual(rows["Shared"]["otherDefinitions"], "B.lua")
+            self.assertEqual(rows["Menu.Show"]["otherDefinitions"], "B.lua")
+            self.assertFalse(rows["Other"]["bindings"] or rows["Other"]["otherDefinitions"])
+            self.assertEqual(rows["Empty"]["source"], "blizzard-ui (nothing)")
+
     def test_template_drift_stops_setup_without_rewriting_committed_data(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "ROOT", Path(folder)):
             templates = ui.ROOT / "tools/clients/templates.json"
