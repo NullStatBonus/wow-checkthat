@@ -558,8 +558,20 @@ return function() return nil, nil, nil, nil, {
                    "UI_ERROR_MESSAGE": ["purchase"], "MERCHANT_CLOSED": ["close-merchant"],
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["pickup", "return-item", "transfer"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
-                   "GUILD_ROSTER_UPDATE": ["guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["character", "death", "questgiver", "units"],
+                   "GUILD_ROSTER_UPDATE": ["guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
+                   "UNIT_POWER_UPDATE": ["character", "death", "place-totem", "possess", "questgiver", "units"],
+                   "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
+                   "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
+                   "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
+                   "CALENDAR_UPDATE_EVENT_LIST": ["calendar", "calendar-add", "calendar-remove", "calendar-response", "calendar-update"],
+                   "TRADE_SKILL_CLOSE": ["close-profession"], "TRADE_SHOW": ["open-trade"], "TRADE_CLOSED": ["close-trade"],
+                   "TRAINER_SHOW": ["trainer"], "TRAINER_UPDATE": ["learn-skill"], "TRAINER_CLOSED": ["close-trainer"],
+                   "AUCTION_HOUSE_SHOW": ["auction-open"], "AUCTION_HOUSE_CLOSED": ["close-auction"],
+                   "GUILD_MOTD": ["guild-motd"], "GUILD_PARTY_STATE_UPDATED": ["guild-party"],
+                   "COMBAT_TEXT_UPDATE": ["stats"], "ACTIONBAR_UPDATE_STATE": ["start-attack", "stop-attack"],
+                   "SPELL_RANGE_CHECK_UPDATE": ["attack-target"], "PLAYER_TOTEM_UPDATE": ["place-totem"],
+                   "PET_STABLE_UPDATE": ["swap-stable-pet"], "UPDATE_SUMMONPETS_ACTION": ["summon-companion"],
+                   "UPDATE_POSSESS_BAR": ["cancel-possession"], "SPELL_DATA_LOAD_RESULT": ["spell-load"],
                    "UNIT_SPELLCAST_DELAYED": ["cast-delay"], "UNIT_SPELLCAST_CHANNEL_UPDATE": ["channel-delay"],
                    "UNIT_SPELLCAST_NOT_INTERRUPTIBLE": ["shield-cast"], "UNIT_SPELLCAST_INTERRUPTIBLE": ["unshield-cast"],
                    "UNIT_ABSORB_AMOUNT_CHANGED": ["questgiver", "units"],
@@ -597,8 +609,15 @@ return function() return nil, nil, nil, nil, {
             expected = actions.copy()
             if client == "era":
                 expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
+                expected["UNIT_POWER_UPDATE"] = ["bind-setup"] + expected["UNIT_POWER_UPDATE"]
+                expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
+                                CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
                 expected["UNIT_FLAGS"] = ["unit-status"]
+                expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
+                                PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],
+                                USER_WAYPOINT_UPDATED=["waypoint"], QUEST_DATA_LOAD_RESULT=["quest-data"],
+                                TRADE_SKILL_SHOW=["open-recipe", "profession"], REPLICATE_ITEM_LIST_UPDATE=["auction-replicate"])
                 expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]
                 expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["war-mode", "zone-pvp"])
             weights = usage.copy()

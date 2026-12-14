@@ -886,7 +886,13 @@ return function(env)
     end
     -- Era browse pages and Forever replication share an 18-position item record.
     do
-        area("auctions", nil, {})
+        S.auctions = {}
+        capi.areas.auctions = function(v)
+            local open = S.auctions.open == true
+            S.auctions = copy(v or {})
+            if open == (S.auctions.open == true) then return {} end
+            return { { open and "AUCTION_HOUSE_CLOSED" or "AUCTION_HOUSE_SHOW", n = 1 } }
+        end
         local function ready() return not S.auctions.pending and not S.auctions.query and S.auctions.ready ~= false end
         local function rows(kind)
             local a = S.auctions
@@ -4076,6 +4082,7 @@ return function(env)
         api("CancelSell", function() market().sale = nil end)
         api("CloseAuctionHouse", function()
             local a = market()
+            a.open = false
             a.sale, a.quote, a.query, a.pending, a.browse, a.search = nil, nil, nil, nil, nil, nil
             fire("AUCTION_HOUSE_CLOSED")
         end)

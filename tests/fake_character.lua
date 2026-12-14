@@ -196,6 +196,14 @@ local function chatPayload(client, text, channel, index, line)
     return unpack(payload)
 end
 
+local function autocast(s, enabled)
+    if not s or not s.autoCastAllowed then return false end
+    if enabled == nil then enabled = not s.autoCastEnabled end
+    if (not not s.autoCastEnabled) == enabled then return false end
+    s.autoCastEnabled = enabled
+    return true
+end
+
 local function continuingCast(c, old, time)
     return old and c.castID and c.castID == old.castID and c.spellID == old.spellID
         and (not not c.channel) == (not not old.channel) and time < old.startTime + old.duration
@@ -7172,6 +7180,14 @@ return function(env)
         return spellOf(id)
     end
     -- SpellDocumentation and UnitAuraDocumentation. Keep spell metadata separate from active aura instances.
+    d["C_LevelLink.IsSpellLocked"] = function(id)
+        local s = bookSpell(id)
+        if s and s.levelLinkLocked ~= nil then return s.levelLinkLocked == true end
+        for _, a in pairs(S.actionbars) do
+            if a.type == "spell" and a.id == id and a.levelLinkLocked then return true end
+        end
+        return false
+    end
     d["C_Spell.IsAutoAttackSpell"] = function(x) local s = bookSpell(x); return s ~= nil and s.autoAttack == true end
     d["C_Spell.IsPressHoldReleaseSpell"] = function(x) local s = bookSpell(x); return s ~= nil and s.pressHoldRelease == true end
     d["C_Spell.IsConsumableSpell"] = function(x) local s = bookSpell(x); return s ~= nil and s.consumable == true end
@@ -7409,12 +7425,29 @@ return function(env)
             local s = (book())[i]
             return bank ~= "pet" and s ~= nil and (s == S.pendingSpell or d.IsCurrentSpell(s.id))
         end
+        local function legacySpell(x, bank)
+            local pets = S.pet and S.pet.actions
+            if bank == "pet" then return pets and pets[x], true end
+            if bank then return (book())[x] end
+            for _, pet in pairs(pets or {}) do
+                if x and (pet.name == x or pet.spellID == x) then return pet, true end
+            end
+            return bookSpell(x)
+        end
         d.GetSpellAutocast = function(x, bank)
-            local s
-            if bank == "pet" then s = S.pet and S.pet.actions and S.pet.actions[x]
-            elseif bank then s = (book())[x]
-            else s = bookSpell(x) end
+            local s = legacySpell(x, bank)
             if s then return s.autoCastAllowed == true, s.autoCastEnabled == true end
+        end
+        local function setAuto(x, bank, enabled)
+            local s, pet = legacySpell(x, bank)
+            if autocast(s, enabled) and pet then fire("PET_BAR_UPDATE") end
+        end
+        d.EnableSpellAutocast = function(x, bank) setAuto(x, bank, true) end
+        d.DisableSpellAutocast = function(x, bank) setAuto(x, bank, false) end
+        d.ToggleSpellAutocast = function(x, bank) setAuto(x, bank) end
+        d.IsSpellHidden = function(slot, bank)
+            local s = legacySpell(slot, bank or "spell")
+            return s ~= nil and s.hidden == true
         end
         d.GetSpellTradeSkillLink = function(x) local s = bookSpell(x); return s and s.tradeSkillLink end
         d.ActionHasRange = function(slot)
@@ -9206,7 +9239,7 @@ return function(env)
     end
     d.GetTradeSkillItemLink = function(i) local r = recipes()[tonumber(i) or 0]; return r and r.item and itemOf(r.item).link end
     d.GetTradeSkillReagentItemLink = function(i, n) local it = reagent(recipes()[tonumber(i) or 0], n); return it and it.link end
-    d.CloseTradeSkill = function() if S.tradeskill.name ~= nil or #(S.tradeskill.recipes or {}) > 0 then S.tradeskill = {}; fire("TRADE_SKILL_CLOSE") end end
+    d.CloseTradeSkill = function() if S.tradeskill.open or S.tradeskill.name ~= nil or #(S.tradeskill.recipes or {}) > 0 then S.tradeskill = {}; fire("TRADE_SKILL_CLOSE") end end
 
     -- ===== battlegrounds and arenas (the pvp area: queues, scores, arena opponents) =====
     -- pvp = { queues = { { status = "queued", mapName =, instanceID =, teamSize =, expires = ms } }, scores = { { name =, killingBlows =, ... } }, arena = { { specID =, gender = } } }
@@ -14129,14 +14162,16 @@ return function(env)
             end
             spell.IsActiveSpell = d.IsCurrentSpell
             spell.CancelSpellByID = function(id)
+                local repeatSpell = S.active[id] and bookSpell(id)
                 S.active[id] = nil
+                if repeatSpell and repeatSpell.autoRepeat then fire("STOP_AUTOREPEAT_SPELL") end
                 if S.pendingSpell and S.pendingSpell.id == id then d.SpellStopTargeting() end
                 local c = castingNow("player")
                 if c and c.spellID == id then d.SpellStopCasting() end
             end
             spell.CancelAutoRepeatSpell = function()
                 for _, s in ipairs((book())) do
-                    if s.autoRepeat and S.active[s.id] then S.active[s.id] = nil; return true end
+                    if s.autoRepeat and S.active[s.id] then S.active[s.id] = nil; fire("STOP_AUTOREPEAT_SPELL"); return true end
                 end
                 return false
             end
@@ -14152,12 +14187,6 @@ return function(env)
             local function entry(i, kind)
                 if not kind or kind == 0 then return (book())[i] end
                 if kind == 1 and S.pet and S.pet.actions then return S.pet.actions[i] end
-            end
-            local function autocast(s, enabled)
-                if s and s.autoCastAllowed then
-                    if enabled == nil then enabled = not s.autoCastEnabled end
-                    s.autoCastEnabled = enabled
-                end
             end
             spell.SetSpellAutoCastEnabled = function(x, enabled) autocast(bookSpell(x), enabled) end
             spell.ToggleSpellAutoCast = function(x) autocast(bookSpell(x)) end
@@ -15942,6 +15971,19 @@ return function(env)
         end
         if usabilityChanged then ev("SPELL_UPDATE_USABLE") end
     end
+    function fires.active(v, old)
+        local before, after
+        for _, spell in ipairs((book())) do
+            if spell.autoRepeat then
+                if old[spell.id] then before = spell.id end
+                if v[spell.id] then after = spell.id end
+            end
+        end
+        if before ~= after then
+            if before then ev("STOP_AUTOREPEAT_SPELL") end
+            if after then ev("START_AUTOREPEAT_SPELL") end
+        end
+    end
     function fires.known() ev("SPELLS_CHANGED") end
     function fires.talents() ev("PLAYER_TALENT_UPDATE"); ev("CHARACTER_POINTS_CHANGED", 0) end
     function fires.actionbars(v, old)
@@ -16002,7 +16044,17 @@ return function(env)
     function fires.reputation() ev("UPDATE_FACTION") end
     function fires.skills() ev("SKILL_LINES_CHANGED") end
     function fires.professions() ev("SKILL_LINES_CHANGED") end
-    function fires.tradeskill() ev("TRADE_SKILL_UPDATE") end
+    function fires.tradeskill(v, old)
+        if v.open == true and old.open ~= true then ev("TRADE_SKILL_SHOW") end
+        if old.open == true and v.open ~= true then ev("TRADE_SKILL_CLOSE") end
+        ev("TRADE_SKILL_UPDATE")
+    end
+    function fires.trainer(v, old)
+        if (v.open == true) ~= (old.open == true) then ev(v.open == true and "TRAINER_SHOW" or "TRAINER_CLOSED") end
+    end
+    function fires.craft(v, old)
+        if (v.open == true) ~= (old.open == true) then ev(v.open == true and "CRAFT_SHOW" or "CRAFT_CLOSE") end
+    end
     function fires.mail() ev("UPDATE_PENDING_MAIL"); ev("MAIL_INBOX_UPDATE") end
     function fires.guild() ev("PLAYER_GUILD_UPDATE", "player"); ev("GUILD_ROSTER_UPDATE", false) end
     function fires.guildInvitation(v, old)

@@ -4937,6 +4937,73 @@ test("encounter state: modified map and follower status track the active instanc
     end, FOREVER), "returned [true|50|true|false|true]")
 end)
 
+test("panel edges: open transitions leave background datasets quiet", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local got = watch("TRADE_SKILL_SHOW", "TRAINER_SHOW", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED")
+            local function panels(open)
+                ctx.character({ tradeskill = { name = "Cooking", open = open }, trainer = { services = {}, open = open } })
+                ctx.state({ auctions = { open = open } })
+            end
+            panels(false)
+            assert(#got == 0)
+            panels(true)
+            panels(true)
+            panels(false)
+            if CloseCraft then
+                local craft = watch("CRAFT_SHOW")
+                ctx.character({ craft = { open = true, name = "Craft" } })
+                ctx.character({ craft = { open = true, name = "Craft" } })
+                assert(#craft == 1)
+            end
+            return table.concat(got, ",")
+        end, client), "returned [TRADE_SKILL_SHOW,TRAINER_SHOW,AUCTION_HOUSE_SHOW,AUCTION_HOUSE_CLOSED]")
+    end
+end)
+
+test("spell edges: Era pet commands and bank slots share autocast state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ spellbook = { tabs = { { spells = { { id = 10, name = "Bolt", hidden = true, autoCastAllowed = true } } } } },
+            pet = { name = "Pet", actions = { { name = "Bite", spellID = 22, autoCastAllowed = true }, { name = "Wait" } } } })
+        local got = watch("PET_BAR_UPDATE")
+        EnableSpellAutocast("Bite")
+        EnableSpellAutocast(22)
+        assert(select(6, GetPetActionInfo(1)))
+        DisableSpellAutocast(1, "pet")
+        ToggleSpellAutocast(22)
+        ToggleSpellAutocast(2, "pet")
+        EnableSpellAutocast(1, "spell")
+        local a = J(GetSpellAutocast(10))
+        ToggleSpellAutocast("Bolt")
+        return J(a, IsSpellHidden(1, "spell"), IsSpellHidden(1, "pet"), #got,
+            select(2, GetSpellAutocast("Bite")), select(2, GetSpellAutocast(1, "spell")))
+    end, ERA), "returned [true|true|true|false|3|true|false]")
+end)
+
+test("spell edges: Forever level link reads the book and action slots", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ spellbook = { tabs = { { spells = { { id = 12, levelLinkLocked = true } } } } },
+            actionbars = { [4] = { type = "spell", id = 71, levelLinkLocked = true } } })
+        local locked = C_LevelLink.IsSpellLocked
+        return J(locked(12), locked(71), locked(72))
+    end, FOREVER), "returned [true|true|false]")
+end)
+
+test("spell edges: automatic repeat transitions only notify on changes", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ spellbook = { tabs = { { spells = { { id = 75, autoRepeat = true }, 76 } } } } })
+            local events = watch("START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL")
+            ctx.character({ active = { 76 } })
+            ctx.character({ active = { 75 } })
+            ctx.character({ active = { 75, 76 } })
+            if C_Spell.CancelAutoRepeatSpell then C_Spell.CancelAutoRepeatSpell() end
+            ctx.character({ active = false })
+            return table.concat(events, ",")
+        end, toc), "returned [START_AUTOREPEAT_SPELL,STOP_AUTOREPEAT_SPELL]")
+    end
+end)
+
 test("spell dispatch: targeting rejects invalid units, commits once and stops a player cast", function()
     local function f(ctx)
         ctx.character({ spellbook = { tabs = { { spells = { { id = 99, name = "Bolt", harmful = true, castTime = 2000 },

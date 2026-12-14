@@ -74,7 +74,9 @@ local function exercise(ctx)
         { nodeID = 5, state = 0 }, { nodeID = 6, state = 1, cost = 0, legSeconds = 2 } } } } } })
     action("flight", TakeTaxiNode, 2)
     action("landing", ctx.advance, 2)
-    change("stats", { stats = { attributes = { 4, 8 }, attackSpeed = { 2, 3 }, attackBothHands = { 5 },
+    C_CombatText.SetActiveUnit("player")
+    change("stats", { stats = { combatText = { unit = "player", kind = "HEAL", data = { "Scout", 12 } },
+        attributes = { 4, 8 }, attackSpeed = { 2, 3 }, attackBothHands = { 5 },
         attackPower = { 8 }, damage = { 9 }, rangedDamage = { 10 }, rangedAttackPower = { 11 },
         resistance = { [2] = { 13 } }, defense = { 14 }, spellHaste = 15, rating = { 16 }, spellDamage = { 20 } } })
     change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false },
@@ -97,9 +99,11 @@ local function exercise(ctx)
     action("bar", ChangeActionBarPage, 2)
     change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
         cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
-    change("learn-spell", { spellbook = { tabs = { { spells = { 100 } } } } })
+    change("learn-spell", { spellbook = { tabs = { { spells = { 100, { id = 75, autoRepeat = true } } } } } })
     action("instant-cast", CastSpellByID, 100)
-    change("spell-usability", { spellbook = { tabs = { { spells = { { id = 100, disabled = true } } } } } })
+    change("spell-usability", { spellbook = { tabs = { { spells = { { id = 100, disabled = true }, { id = 75, autoRepeat = true } } } } } })
+    change("auto-start", { active = { 75 } })
+    change("auto-stop", { active = false })
     for _, kind in ipairs({ "cast", "channel" }) do
         local cast = { name = "Spell", spellID = 78, castID = "Cast-" .. kind, channel = kind == "channel", duration = 2 }
         change(kind, { casting = { player = cast } })
@@ -250,6 +254,132 @@ local function exercise(ctx)
     change("death", { player = { dead = true }, location = { corpse = { recoveryDelay = 0 } } })
     action("release", RepopMe)
     action("recover", RetrieveCorpse)
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
+        action("supertrack-quest", C_SuperTrack.SetSuperTrackedQuestID, 3)
+    elseif SetSuperTrackedQuestID then
+        action("supertrack-quest", SetSuperTrackedQuestID, 3)
+    end
+    change("cinematic-setup", { cinematic = { scene = true, canBeCancelled = false, forcedAspectRatio = 2 } })
+    if OpeningCinematic then action("cinematic-start", OpeningCinematic) end
+    if StopCinematic then action("cinematic-stop", StopCinematic) end
+    if ConfirmBinder then
+        change("bind-setup", { player = { pendingBindLocation = "Inn" } })
+        action("bind", ConfirmBinder)
+    end
+    if C_Map.SetUserWaypoint then
+        action("waypoint", C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(1411, 0.5, 0.5))
+    end
+    if C_QuestLog and C_QuestLog.RequestLoadQuestByID then
+        action("quest-data", C_QuestLog.RequestLoadQuestByID, 1)
+    end
+    if RequestRaidInfo then action("raid-info", RequestRaidInfo) end
+    if C_Calendar and C_Calendar.OpenCalendar then
+        local cal = C_Calendar
+        action("calendar", cal.OpenCalendar)
+        if cal.CreatePlayerEvent then
+            cal.CreatePlayerEvent()
+            cal.EventSetTitle("Event probe")
+            local now = cal.GetEventInfo().time
+            action("calendar-add", cal.AddEvent)
+            cal.SetAbsMonth(now.month, now.year)
+            action("calendar-open", cal.OpenEvent, 0, now.monthDay, 1)
+            action("calendar-invite", cal.EventInvite, "Friend")
+            cal.EventSetTitle("Updated event probe")
+            action("calendar-update", cal.UpdateEvent)
+            action("calendar-reopen", cal.OpenEvent, 0, now.monthDay, 1)
+            action("calendar-remove", cal.RemoveEvent)
+            local date = ("%04d-%02d-%02d"):format(now.year, now.month, now.monthDay)
+            action("calendar-invite-setup", ctx.state, { calendar = { days = { [date] = {
+                { event = { title = "Invitation", calendarType = "PLAYER", inviteStatus = 0 } },
+            } } } })
+            cal.ContextMenuSelectEvent(0, now.monthDay, 1)
+            action("calendar-response", cal.ContextMenuInviteAvailable)
+        end
+    end
+    change("profession", { tradeskill = { open = true, name = "Tailoring", recipes = {
+        { recipeID = 11, name = "Cloth", item = 2996, learned = true },
+    } } })
+    if SetTradeSkillSubClassFilter then action("profession-filter", SetTradeSkillSubClassFilter, 0) end
+    if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then
+        action("open-recipe", C_TradeSkillUI.OpenRecipe, 11)
+        if C_TradeSkillUI.SetRecipeFavorite then
+            action("favorite-recipe", C_TradeSkillUI.SetRecipeFavorite, 11, true)
+        end
+    end
+    action("close-profession", CloseTradeSkill or C_TradeSkillUI.CloseTradeSkill)
+    if DoCraft and CloseCraft then
+        change("craft", { bags = { [0] = { size = 2, slots = { 2589 } } },
+            craft = { open = true, name = "Crafting", recipes = {
+                { name = "Cloth", item = 2996, reagents = { { id = 2589, count = 1 } } },
+            } } })
+        action("craft-item", DoCraft, 1)
+        action("close-craft", CloseCraft)
+    end
+    change("trade-request", { trade = { request = "Visitor" } })
+    action("cancel-trade-request", CancelTrade)
+    change("another-trade-request", { trade = { request = "Visitor" } })
+    action("open-trade", BeginTrade)
+    change("change-trade-offer", { trade = { playerItems = { 2589 }, offerChanged = true } })
+    action("remove-trade-item", ClickTradeButton, 1)
+    action("accept-trade", AcceptTrade)
+    action("close-trade", CloseTrade)
+    change("trainer", { trainer = { open = true, services = { { name = "Skill", category = "available" } } } })
+    action("learn-skill", BuyTrainerService, 1)
+    action("close-trainer", CloseTrainer)
+    action("auction-open", ctx.state, { auctions = { open = true } })
+    if QueryAuctionItems then
+        action("auction-search", QueryAuctionItems, "", 0, 0, 0)
+        action("auction-owner-list", GetOwnerAuctionItems, 0)
+        action("auction-bidder-list", GetBidderAuctionItems, 0)
+        action("close-auction", ctx.state, { auctions = false })
+    elseif C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
+        local itemKey = C_AuctionHouse.MakeItemKey(2589)
+        action("auction-replicate", C_AuctionHouse.ReplicateItems)
+        action("auction-browse", C_AuctionHouse.SendBrowseQuery, { searchString = "" })
+        action("auction-search", C_AuctionHouse.SendSearchQuery, itemKey, {})
+        action("auction-favorite", C_AuctionHouse.SetFavoriteItem, itemKey, true)
+        action("close-auction", C_AuctionHouse.CloseAuctionHouse)
+    end
+    change("guild-leader", { guild = { name = "Guild", rankIndex = 0 } })
+    if C_GuildInfo and C_GuildInfo.SetMOTD then
+        action("guild-motd", C_GuildInfo.SetMOTD, "Welcome")
+    end
+    action("guild-party", RequestGuildPartyState)
+    if QueryGuildNews then
+        action("guild-news", QueryGuildNews)
+    end
+    if QueryGuildEventLog then
+        action("guild-event-log", QueryGuildEventLog)
+    end
+    if RequestGuildChallengeInfo then
+        action("guild-challenges", RequestGuildChallengeInfo)
+    end
+    if RequestGuildRewards then
+        action("guild-rewards", RequestGuildRewards)
+    end
+    change("leave-guild", { guild = false })
+    change("guild-invite", { guildInvitation = { inviter = "Inviter", guild = { name = "Guild" } } })
+    change("cancel-guild-invite", { guildInvitation = false })
+    if C_PvP and C_PvP.GetActiveMatchState then
+        local states = Enum.PvPMatchState
+        change("match-start", { pvp = { match = { state = states.Engaged, kind = "battleground" } } })
+        change("match-end", { pvp = { match = { state = states.Complete, kind = "battleground", winner = 0, duration = 20 } } })
+        change("match-leave", { pvp = false })
+    end
+    C_Spell.EnableSpellRangeCheck(100, true)
+    if C_SwingTimer then C_SwingTimer.EnableRangeCheck(0, true) end
+    change("attack-target", { actionbars = { [2] = { type = "spell", id = 6603, attack = true, current = false } },
+        target = { name = "Enemy", hostile = true, inRange = true, swingRange = { [0] = true } } })
+    action("start-attack", AttackTarget)
+    action("stop-attack", StopAttack)
+    change("possess", { player = { actionBar = { possess = true } } })
+    action("cancel-possession", CancelPetPossess)
+    if C_Spell.RequestLoadSpellData then action("spell-load", C_Spell.RequestLoadSpellData, 1459) end
+    action("open-stable", ctx.state, { stable = { atMaster = true, [2] = { name = "Howl" } } })
+    action("swap-stable-pet", C_StableInfo.SetPetSlot or SetPetSlot, 2, 1)
+    action("pet-collection", ctx.state, { petJournal = { pets = { { petID = "Pet-A", speciesID = 7 } } } })
+    action("summon-companion", C_PetJournal.SummonPetByGUID, "Pet-A")
+    change("place-totem", { player = { totems = { { name = "Ward" } } } })
     local old = ctx.ns
     ctx.reload()
     collect("logout", old)

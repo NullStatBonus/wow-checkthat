@@ -230,3 +230,10 @@ The probe SHALL distinguish action glows and screen overlay callbacks.
 #### Scenario: Active effect cleared
 - **WHEN** the screen effect and its glow clear
 - **THEN** the listener reports both hide events
+
+### Requirement: Exercise world, guild and commerce paths
+The event probe SHALL drive client-supported calendar, guild, trade, profession, auction, combat and pet callbacks from simulator actions.
+
+#### Scenario: Auction panel
+- **WHEN** the probe opens and closes a simulated auction house
+- **THEN** the listener reports distinct opening and closing triggers

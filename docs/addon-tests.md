@@ -308,6 +308,14 @@ At level 9, register addon handlers before you change a fixture. Assert the valu
 - Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it.
 - Select a reachable flight with `TakeTaxiNode` to lose control. Give the route a positive `legSeconds` and advance time to land and regain control.
 
+### Spell and panel transitions
+
+Era spellbook rows accept `hidden`. The legacy autocast commands accept a pet action name or spell ID, or a slot with book type `pet` or `spell`. Mark the row `autoCastAllowed = true`. A changed pet setting refreshes the pet bar. Forever reads `levelLinkLocked` from the spellbook first and then from matching action slots.
+
+For automatic repeat, seed a spellbook row with `autoRepeat = true` before adding its ID to `ctx.character({ active = { 75 } })`. Removing it signals the end of repeat.
+
+Use `open = true` on `ctx.character` areas `trainer`, `tradeskill` and Era `craft`, or on `ctx.state` area `auctions`, to deliver the panel opening event. A replacement snapshot without the flag closes that panel. You can seed background data without opening a panel.
+
 ### Input and effect events
 
 At level 9, an accepted `ctx.click` delivers `GLOBAL_MOUSE_DOWN` and `GLOBAL_MOUSE_UP` before the corresponding frame scripts. `IsMouseButtonDown` sees the button held during the down phase. A pass-through click skips that target.
