@@ -10585,7 +10585,7 @@ return function(env)
     def("C_PartyInfo.DoCountdown", function(seconds)
         local c = C()
         if not (c and c.group) or type(seconds) ~= "number" then return false end
-        S.countdown = seconds
+        S.countdown, S.countdownEnd = seconds, now() + seconds
         fire("START_PLAYER_COUNTDOWN", _G.UnitGUID("player"), seconds, seconds, true, (_G.UnitName("player")))
         return true
     end)
@@ -12127,12 +12127,15 @@ return function(env)
     -- PetInfoDocumentation, shared slash commands and the numbered StableUI popups.
     do
         local function active() return C() and C().pet end
+        local modeTokens = { PET_PASSIVE = "PASSIVE", PET_AGGRESSIVE = "AGGRESSIVE",
+            PET_ASSIST = "ASSIST", PET_DEFENSIVE = "DEFENSIVE", PET_DEFENSIVEASSIST = "DEFENSIVEASSIST" }
         local function mode(name)
             local p = active()
             if not p or p.dead or p.actionsUsable == false or p.mode == name then return end
             p.mode = name
             for _, action in pairs(p.actions or {}) do
-                if action.name and action.name:match("^PET_MODE_") then action.active = action.name == "PET_MODE_" .. name end
+                local modeName = modeTokens[action.name] or (action.name or ""):match("^PET_MODE_(.+)$")
+                if modeName then action.active = modeName == name end
             end
             fire("PET_BAR_UPDATE")
         end
@@ -12141,6 +12144,7 @@ return function(env)
         def("PetPassiveMode", function() mode("PASSIVE") end)
         def("PetAggressiveMode", function() mode("AGGRESSIVE") end)
         def("PetDefensiveMode", function() mode("DEFENSIVE") end)
+        if client == "forever" then def("PetDefensiveAssistMode", function() mode("DEFENSIVEASSIST") end) end
         local function move(pending, order)
             local p = active()
             if not p or p.dead or p.actionsUsable == false then return end
@@ -12605,8 +12609,13 @@ return function(env)
             if type(request) ~= "table" or type(request.name) ~= "string" or request.name == "" then
                 error("duel requires name")
             end
-            S.duel = { name = request.name }
+            S.duel = { name = request.name, guid = request.guid, level = request.level }
             return { { "DUEL_REQUESTED", request.name, n = 2 } }
+        end
+        if client == "era" then
+            def("GetDuelerInfo", function()
+                if S.duel and S.duel.guid then return S.duel.guid, S.duel.level end
+            end)
         end
         def("StartDuel", function(target, exactMatch, toTheDeath)
             if S.duel then return end

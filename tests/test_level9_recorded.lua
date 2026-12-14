@@ -324,6 +324,16 @@ test("sound state: item and vocal playback record separate sources without retur
     end
 end)
 
+test("sound state: entry counts come from sound kit data", function()
+    local function f(_, st)
+        st.character.set({ sounds = { entryCounts = { [856] = 3, [857] = 1 } } })
+        return J(GetSoundEntryCount(856), GetSoundEntryCount(857), GetSoundEntryCount(858))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [3|1|nil]")
+    end
+end)
+
 test("sound state: zero-based drivers and case-insensitive registered settings", function()
     local function f(ctx, st)
         st.character.state().sounds = { outputDrivers = { "Headphones", "Speakers" } }

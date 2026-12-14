@@ -347,9 +347,12 @@ local function exercise(ctx)
         distribution = "INSTANCE_CHAT", sender = member.name, logged = true } })
     change("bindings", { bindings = { list = { { command = "ACTIONBUTTON1", key1 = "1" } } } })
     change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
-    change("arena", { pvp = { timerMS = 5000, honor = { lifetime = { honorableKills = 5 } }, arena = { { specID = 71, crowdControl = { spellID = 42292, itemID = 18854 } } } } })
+    change("arena", { pvp = { timerMS = 5000, honor = { lifetime = { honorableKills = 5 } }, arena = { { specID = 71, visible = true, crowdControl = { spellID = 42292, itemID = 18854 } } } } })
     action("arena-cc", C_PvP.RequestCrowdControlSpell, "arena1")
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })
+    change("bg-entry", { instance = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } } })
+    change("bg-start", { instance = { type = "pvp", instanceID = 489 } })
+    change("bg-exit", { instance = false })
     change("display", { screen = { width = 1280, height = 720, uiScale = 0.8 } })
     change("character", { player = { randomRoll = 42, vehicle = true, controllingVehicle = true,
         vehicleEntry = { showVehicleFrame = true, vehicleGUID = "Vehicle-0-0-0-0-1-0000000001",

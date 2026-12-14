@@ -8750,6 +8750,43 @@ test("pet inventory: legacy pet lifetime and mode commands follow active state",
     end, ERA), "returned [true|true|true|New|false|true|true|true|true|false|false]")
 end)
 
+test("pet inventory: Forever defensive-assist selects its own mode through either entry point", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ pet = { name="Paws", actions = {
+            {name="PET_DEFENSIVE", isToken=true, active=true}, {name="PET_DEFENSIVEASSIST", isToken=true},
+            {name="PET_ACTION_ATTACK", active=true}
+        } } })
+        local function active(i) return (select(4, GetPetActionInfo(i))) end
+        local got = watch("PET_BAR_UPDATE")
+        PetDefensiveAssistMode()
+        CastPetAction(2)
+        local first = J(active(1), active(2), active(3))
+        PetDefensiveMode()
+        CastPetAction(2)
+        ctx.advance(0)
+        return J(first, active(1), active(2), active(3), #got)
+    end, FOREVER), "returned [false|true|true|false|true|true|3]")
+end)
+
+test("pet inventory: Era unlearn confirmation charges once and preserves pet commands", function()
+    T.eq(ok(9, function(ctx)
+        local pet = { name="Paws", unlearnPending=true, unlearnCost=20, spells=1, totalPoints=8, usedPoints=3,
+            actions={{name="PET_ACTION_ATTACK", isToken=true}, {name="Bite", spellID=17253}} }
+        ctx.character({ pet=pet, money=19, talents={masterInRange=true} })
+        ConfirmPetUnlearn()
+        local blockedByCost = J(GetMoney(), PetHasSpellbook())
+        ctx.character({ money=30, talents={masterInRange=false} })
+        ConfirmPetUnlearn()
+        local blockedByRange = J(GetMoney(), PetHasSpellbook())
+        ctx.character({ talents={masterInRange=true} })
+        local money, points = watch("PLAYER_MONEY"), watch("UNIT_PET_TRAINING_POINTS")
+        ConfirmPetUnlearn()
+        ConfirmPetUnlearn()
+        return J(blockedByCost, blockedByRange, GetMoney(), PetHasSpellbook(), GetPetActionInfo(2) == nil,
+            (GetPetActionInfo(1)), UnitName("pet"), #money, #points, points[1], J(GetPetTrainingPoints()))
+    end, ERA), "returned [19|true|30|true|10|false|true|PET_ACTION_ATTACK|Paws|1|1|UNIT_PET_TRAINING_POINTS|pet|8|0]")
+end)
+
 test("pet inventory: move targeting, diet, action ids and map pins use separate state", function()
     T.eq(ok(9, function(ctx)
         local p = C_PetInfo
@@ -10035,6 +10072,54 @@ test("player records: category counts, criteria and search use the same IDs", fu
         end, toc), "returned [2|12|11|B|11|0|2|1|1|1|3|3|first|1|true|0]")
     end
 end)
+
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("match signals: "..toc.." entering and leaving a timed battleground", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("PLAYER_ENTERING_BATTLEGROUND", "START_TIMER", "STOP_TIMER_OF_TYPE")
+            local bg = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } }
+            ctx.character({ instance = bg })
+            ctx.character({ instance = bg })
+            bg.startTimer = nil
+            ctx.character({ instance = bg })
+            ctx.character({ instance = false })
+            local valid = pcall(ctx.character, { instance = { type = "pvp", startTimer = { remaining = 50, total = 5 } } })
+            local kind = Enum.StartTimerType.PvPBeginTimer
+            return J(valid, got[1], got[2] == J("START_TIMER",kind,20,60), got[3] == J("STOP_TIMER_OF_TYPE",kind), #got)
+        end, toc), "returned [false|PLAYER_ENTERING_BATTLEGROUND|true|true|3]")
+    end)
+    test("match signals: "..toc.." encounter cancels only an active player countdown", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("CANCEL_PLAYER_COUNTDOWN")
+            ctx.character({ group = { members = { { name = "Ally" } } } })
+            local pull = { encounters = { lifecycle = { encounterID = 1, encounterName = "Boss", difficultyID = 1, groupSize = 2 } } }
+            C_PartyInfo.DoCountdown(1)
+            ctx.advance(2)
+            ctx.character(pull)
+            local expired = #got
+            ctx.character({ encounters = false })
+            C_PartyInfo.DoCountdown(5)
+            ctx.character(pull)
+            ctx.character(pull)
+            return J(expired, #got, got[1])
+        end, toc), "returned [0|1|CANCEL_PLAYER_COUNTDOWN|nil|true]")
+    end)
+    test("match signals: "..toc.." arena visibility is independent of prep specs", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ARENA_OPPONENT_UPDATE")
+            local opponent = { specID = 71 }
+            local patch = { pvp = { arena = { opponent } } }
+            ctx.character(patch)
+            opponent.visible = true
+            ctx.character(patch)
+            ctx.character(patch)
+            opponent.visible = false
+            ctx.character(patch)
+            ctx.character({ pvp = false })
+            return table.concat(got, ",")
+        end, toc), "returned [ARENA_OPPONENT_UPDATE|arena1|seen,ARENA_OPPONENT_UPDATE|arena1|unseen,ARENA_OPPONENT_UPDATE|arena1|cleared]")
+    end)
+end
 
 for _, toc in ipairs({ ERA, FOREVER }) do
     test("gear progress: "..toc.." compare effective level and instance size", function()

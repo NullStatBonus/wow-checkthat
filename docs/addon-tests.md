@@ -422,6 +422,14 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Match, pet and sound fixtures
+
+Use `ctx.character` with `instance = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } }` to enter a timed battleground. Remove the timer to stop it. Starting an encounter cancels an active party countdown. Set `visible` on a `pvp.arena` row to show or hide an opponent. Removing that row clears its token.
+
+On Era, set `pvp.honor.enabled` for honor availability. Supply the challenger's `name`, `guid` and `level` in `ctx.state({ duel = ... })`. To test a pet reset, set `pet.unlearnPending`, `pet.unlearnCost`, `talents.masterInRange` and enough money. On Forever, use the `PET_DEFENSIVEASSIST` pet action token.
+
+Set `sounds.entryCounts[kitID]` in `ctx.character` to supply the number of entries in a sound kit. Unknown kits return nil.
+
 ### Gear, flyouts and player choices
 
 At level 9, change equipped item levels to test average item level callbacks. Change `instance.groupSize` with the same explicit `instanceID` to test a group resize. To simulate learning a flyout spell, change `isKnown` from false to true on a slot with the same `spellID` under the same flyout ID.

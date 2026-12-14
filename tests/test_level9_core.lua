@@ -215,6 +215,49 @@ for _, client in ipairs({ "era", "forever" }) do
         st.character.set({ pvp = { scores = { { name = "Pine", faction = 1 } } } })
         T.eq(GetBattlefieldScore(1), "Pine")
     end)
+    if client == "forever" then
+        test("Forever scoreboard sorts shared rows and preserves faction views", function()
+            local st = utilityClient()
+            st.character.set({ pvp = { scores = {
+                { name = "Oak", faction = 1, damageDone = 14, stats = { { pvpStatValue = 3 } } },
+                { name = "Ash", faction = 0, damageDone = 9, stats = { { pvpStatValue = 7 } } },
+                { name = "Elm", faction = 1, damageDone = 2, stats = { { pvpStatValue = 11 } } },
+            } } })
+            local firstOnUpdate
+            H.stub(st, "fireEvent", function(event)
+                if event == "UPDATE_BATTLEFIELD_SCORE" then firstOnUpdate = GetBattlefieldScore(1) end
+            end)
+            SetBattlefieldScoreFaction(1)
+            SortBattlefieldScoreData("stat1")
+            T.eq(firstOnUpdate, "Elm")
+            T.eq(C_PvP.GetScoreInfo(1).name, "Elm")
+            T.eq(GetBattlefieldStatData(1, 1), 11)
+            SetBattlefieldScoreFaction(-1)
+            T.eq(GetBattlefieldScore(2), "Ash")
+            SortBattlefieldScoreData("damage")
+            T.eq(GetBattlefieldScore(1), "Oak")
+            SortBattlefieldScoreData("name")
+            T.eq(GetBattlefieldScore(1), "Ash")
+            st.character.set({ pvp = { scores = { { name = "Willow" }, { name = "Beech" } } } })
+            T.eq(GetBattlefieldScore(1), "Willow")
+        end)
+    else
+        test("Era honor availability and dueler info follow PvP fixture", function()
+            local st = utilityClient()
+            T.eq(HonorSystemEnabled(), true)
+            T.eq(GetDuelerInfo(), nil)
+            st.character.set({ pvp = { honor = { enabled = false } } })
+            st.capi.set({ duel = { name = "Rival", guid = "Player-1-00000001", level = -1 } })
+            T.eq(HonorSystemEnabled(), false)
+            local guid, level = GetDuelerInfo()
+            T.eq(guid, "Player-1-00000001")
+            T.eq(level, -1)
+            CancelDuel()
+            st.character.set({ pvp = {} })
+            T.eq(HonorSystemEnabled(), true)
+            T.eq(GetDuelerInfo(), nil)
+        end)
+    end
     test("battlefield port changes only the selected queue slot on " .. client, function()
         local st = utilityClient()
         st.character.set({ pvp = { queueLimit = 4, queues = {

@@ -611,7 +611,9 @@ return function() return nil, nil, nil, nil, {
         actions.update(
             TIME_PLAYED_MSG=["played"],
             SCREENSHOT_SUCCEEDED=["screenshot"],
-            START_PLAYER_COUNTDOWN=["countdown"],
+            START_PLAYER_COUNTDOWN=["countdown"], CANCEL_PLAYER_COUNTDOWN=["engage"],
+            PLAYER_ENTERING_BATTLEGROUND=["bg-entry"], START_TIMER=["bg-entry"], STOP_TIMER_OF_TYPE=["bg-start"],
+            ARENA_OPPONENT_UPDATE=["arena", "battleground"],
             DUEL_REQUESTED=["duel"],
             DUEL_FINISHED=["duel-end"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],

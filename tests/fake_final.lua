@@ -469,6 +469,8 @@ return function(env)
     end, true)
 
     ---------------------------------------------------------------- sounds and portraits
+    -- API GetSoundEntryCount returns the optional number of entries for a sound kit ID.
+    def("GetSoundEntryCount", function(kitID) return (area("sounds").entryCounts or {})[kitID] end)
     -- wiki: API StopSound(soundHandle [, fadeoutTime]): the handle PlaySound gave. The area keeps the handles stopped and their fade times.
     def("StopSound", function(handle, fade)
         if type(handle) ~= "number" then return end

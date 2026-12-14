@@ -147,7 +147,7 @@ local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
-    "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
+    "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
 
 local function atLeast(tiers, amount)
     local best
@@ -7426,6 +7426,23 @@ return function(env)
         local p = S.pet
         if p and p.totalPoints then return p.totalPoints, p.usedPoints end
     end
+    if client == "era" then
+        d.ConfirmPetUnlearn = function()
+            local p = S.pet
+            if not p or not p.unlearnPending or not d.CheckTalentMasterDist() then return end
+            local cost = p.unlearnCost or 0
+            if type(cost) ~= "number" or cost % 1 ~= 0 or cost < 0 or cost > S.money then return end
+            p.unlearnPending, p.spells, p.usedPoints = false, 0, 0
+            for slot, action in pairs(p.actions or {}) do
+                if action.spellID and not action.isToken then p.actions[slot] = nil end
+            end
+            S.money = S.money - cost
+            if cost > 0 then fire("PLAYER_MONEY") end
+            fire("UNIT_PET_TRAINING_POINTS", "pet")
+            fire("PET_BAR_UPDATE")
+            fire("SPELLS_CHANGED")
+        end
+    end
     for _, name in ipairs({ "GetPetHappiness", "GetPetLoyalty", "GetPetTalentTree", "GetPetTrainingPoints" }) do
         d["C_PetInfo." .. name] = d[name]
     end
@@ -7681,6 +7698,7 @@ return function(env)
         -- Shared/PetActionBar.lua passes a pet slot. SecureTemplates can also supply a unit.
         local orders = { PET_ACTION_WAIT = "PetWait", PET_ACTION_FOLLOW = "PetFollow", PET_ACTION_MOVE_TO = "PetMoveTo",
             PET_MODE_PASSIVE = "PetPassiveMode", PET_MODE_DEFENSIVE = "PetDefensiveMode", PET_MODE_AGGRESSIVE = "PetAggressiveMode" }
+        if client == "forever" then orders.PET_DEFENSIVEASSIST = "PetDefensiveAssistMode" end
         d.CastPetAction = function(slot, unit)
             if not d.GetPetActionSlotUsable(slot) then return end
             local a = S.pet.actions[slot]
@@ -9694,10 +9712,12 @@ return function(env)
         return true
     end
     do
-        local filteredScores, filteredSource
+        local filteredScores, filteredSource, factionFilter
+        local sortedScores, sortedSource
         local function scores()
             local rows = S.pvp and S.pvp.scores
             if filteredSource == rows and filteredScores then return filteredScores end
+            if sortedSource == rows and sortedScores then return sortedScores end
             return rows
         end
         local function score(i)
@@ -9710,14 +9730,48 @@ return function(env)
             d.SetBattlefieldScoreFaction = function(faction)
                 local rows = S.pvp and S.pvp.scores
                 if not rows or (faction ~= all and faction ~= 0 and faction ~= 1) then return end
-                filteredSource, filteredScores = rows, nil
+                filteredSource, filteredScores, factionFilter = rows, nil, faction
                 if faction ~= all then
                     filteredScores = {}
-                    for _, row in ipairs(rows) do
+                    for _, row in ipairs(sortedSource == rows and sortedScores or rows) do
                         if (row.faction or 0) == faction then filteredScores[#filteredScores + 1] = row end
                     end
                 end
                 if client == "era" then fire("UPDATE_BATTLEFIELD_SCORE") end
+            end
+        end
+        if client == "forever" then
+            local columns = {
+                honorLevel = "honorLevel", name = "name", kills = "killingBlows", hk = "honorableKills",
+                deaths = "deaths", damage = "damageDone", healing = "healingDone", mmrPre = "prematchMMR",
+                bgratingPre = "rating", bgratingChange = "ratingChange",
+            }
+            d.SortBattlefieldScoreData = function(key)
+                local rows = S.pvp and S.pvp.scores
+                if not rows or type(key) ~= "string" then return end
+                local field = columns[key]
+                local statIndex = tonumber(key:match("^stat(%d+)$"))
+                if not field and not statIndex and key ~= "bgratingPost" then return end
+                local order = {}
+                for i, row in ipairs(rows) do
+                    local value = row[field]
+                    if statIndex then
+                        local stat = row.stats and row.stats[statIndex]
+                        value = stat and stat.pvpStatValue
+                    elseif key == "bgratingPost" then
+                        value = (row.rating or 0) + (row.ratingChange or 0)
+                    end
+                    order[i] = { row = row, index = i, value = key == "name" and (value or ""):lower() or value or 0 }
+                end
+                table.sort(order, function(a, b)
+                    if a.value == b.value then return a.index < b.index end
+                    if key == "name" then return a.value < b.value end
+                    return a.value > b.value
+                end)
+                sortedSource, sortedScores = rows, {}
+                for i, entry in ipairs(order) do sortedScores[i] = entry.row end
+                if filteredSource == rows then d.SetBattlefieldScoreFaction(factionFilter) end
+                fire("UPDATE_BATTLEFIELD_SCORE")
             end
         end
         d.GetNumBattlefieldScores = function() local rows = scores(); return rows and #rows or 0 end
@@ -9807,6 +9861,7 @@ return function(env)
                 lifetime.honorableKills, lifetime.highestRank, r.honorLevel, r.honorCurrent, r.honorNextLevel
         end
         if client == "era" then
+            d.HonorSystemEnabled = function() return honor().enabled ~= false end
             d.GetPVPRankProgress = function() return honor().progress end
             d.GetInspectPVPRankProgress = function() local r = inspect(); return r and r.progress end
         end
@@ -15851,6 +15906,13 @@ return function(env)
         return copy(v)
     end
     build.talkingHead = tableArea("talkingHead is a conversation line")
+    function build.sounds(v)
+        need(type(v) == "table" and type(v.entryCounts or {}) == "table", "sounds needs sound kit entry counts")
+        for id, count in pairs(v.entryCounts or {}) do
+            need(isID(id) and (count == 0 or isID(count)), "sounds.entryCounts needs kit IDs and nonnegative integer counts")
+        end
+        return copy(v)
+    end
     function build.splashScreen(v)
         need(type(v) == "table" and type(v.canView) == "boolean", "splashScreen.canView needs a boolean")
         return copy(v)
@@ -16206,6 +16268,12 @@ return function(env)
     function build.instance(v)
         need(type(v) == "table", "instance is { name =, type = \"party\", difficultyID =, maxPlayers =, instanceID = }")
         need(v.loading == nil or type(v.loading) == "boolean", "instance.loading needs a boolean")
+        local timer = v.startTimer
+        if timer ~= nil then
+            need(v.type == "pvp" and type(timer) == "table" and isID(timer.total)
+                and isID(timer.remaining) and timer.remaining <= timer.total,
+                "instance.startTimer needs positive remaining and total seconds in a battleground")
+        end
         local untilTime = v.difficultyCooldownUntil
         need(untilTime == nil or type(untilTime) == "number" and untilTime >= 0 and untilTime < math.huge,
             "instance.difficultyCooldownUntil needs a nonnegative time")
@@ -16285,6 +16353,10 @@ return function(env)
                 local n = row.progress
                 need(n == nil or type(n) == "number" and n >= 0 and n <= 1, "pvp." .. key .. ".progress must be between 0 and 1")
             end
+        end
+        for _, opponent in ipairs(out.arena or {}) do
+            need(type(opponent) == "table" and (opponent.visible == nil or type(opponent.visible) == "boolean"),
+                "pvp.arena needs records with optional boolean visible")
         end
         need(out.season == nil or out.season == 0 or isID(out.season), "pvp.season must be a nonnegative integer")
         need(out.seasonSecondsLeft == nil or type(out.seasonSecondsLeft) == "number"
@@ -16624,7 +16696,13 @@ return function(env)
         local inProgress = life ~= nil and life.success == nil
         local wasInProgress = previous ~= nil and previous.success == nil
         if st.capi and (life or wasInProgress) then
-            st.capi.get().flags.encounterInProgress = inProgress
+            local state = st.capi.get()
+            state.flags.encounterInProgress = inProgress
+            if inProgress and not wasInProgress and state.countdownEnd then
+                -- Timer.lua identifies encounter cancellation by the absent initiator.
+                if state.countdownEnd > now() then ev("CANCEL_PLAYER_COUNTDOWN", nil, true) end
+                state.countdown, state.countdownEnd = nil, nil
+            end
         end
         if inProgress and not wasInProgress then
             ev("ENCOUNTER_START", life.encounterID, life.encounterName, life.difficultyID, life.groupSize)
@@ -16941,6 +17019,14 @@ return function(env)
             end
             return
         end
+        local entered = v.type == "pvp" and (old.loading or old.type ~= "pvp" or v.instanceID ~= old.instanceID)
+        if old.startTimer and (entered or not v.startTimer) then
+            ev("STOP_TIMER_OF_TYPE", _G.Enum.StartTimerType.PvPBeginTimer)
+        end
+        if entered then ev("PLAYER_ENTERING_BATTLEGROUND") end
+        if v.startTimer and (entered or not deepEq(v.startTimer, old.startTimer)) then
+            ev("START_TIMER", _G.Enum.StartTimerType.PvPBeginTimer, v.startTimer.remaining, v.startTimer.total)
+        end
         if not old.loading and v.instanceID and v.instanceID == old.instanceID
             and old.groupSize and v.groupSize and v.groupSize ~= old.groupSize then ev("INSTANCE_GROUP_SIZE_CHANGED") end
         if old.loading then ev("PLAYER_ENTERING_WORLD", false, false) end
@@ -17001,7 +17087,14 @@ return function(env)
         if lifetime and (lifetime.honorableKills ~= prior.honorableKills or lifetime.dishonorableKills ~= prior.dishonorableKills) then
             ev("PLAYER_PVP_KILLS_CHANGED", "player")
         end
-        for i, opponent in ipairs(v.arena or {}) do
+        local arena, previous = v.arena or {}, old.arena or {}
+        for i = 1, math.max(#arena, #previous) do
+            local visible, was = (arena[i] or {}).visible, (previous[i] or {}).visible
+            if visible ~= was then
+                ev("ARENA_OPPONENT_UPDATE", "arena" .. i, visible and "seen" or visible == false and "unseen" or "cleared")
+            end
+        end
+        for i, opponent in ipairs(arena) do
             local before = (old.arena or {})[i] or {}
             if opponent.specID and (opponent.specID ~= before.specID or (opponent.gender or 2) ~= (before.gender or 2)) then
                 ev("ARENA_PREP_OPPONENT_SPECIALIZATIONS")
