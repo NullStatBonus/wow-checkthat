@@ -444,6 +444,105 @@ test("slash source: failed and unrelated files cannot publish commands",function
 end)
 
 for _,client in ipairs({"era","forever"}) do
+    test("pet slot state: "..client.." attacks retain target identity and emit transitions once",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.character.set({pet={name="Paws",actions={{name="PET_ACTION_ATTACK"},{name="PET_MODE_PASSIVE",active=true}}},
+            target={name="Friend"},focus={name="Scout",hostile=true}})
+        local events={}
+        st.fireEvent=function(event)
+            if event=="PET_ATTACK_START" or event=="PET_ATTACK_STOP" then
+                events[#events+1]={event,IsPetAttackActive()}
+            end
+        end
+        PetAttack()
+        T.eq(IsPetAttackActive(),false)
+        CastPetAction(1,"focus")
+        T.ok(IsPetAttackActive())
+        T.ok(UnitIsUnit("pettarget","focus"))
+        T.ok(select(4,GetPetActionInfo(1)))
+        T.ok(select(4,GetPetActionInfo(2)))
+        PetAttack("focus")
+        st.character.set({focus={name="Other",hostile=true}})
+        T.eq(UnitName("pettarget"),"Scout")
+        PetStopAttack()
+        PetStopAttack()
+        T.eq(UnitExists("pettarget"),false)
+        T.eq(select(4,GetPetActionInfo(1)),false)
+        T.same(events,{{"PET_ATTACK_START",true},{"PET_ATTACK_STOP",false}})
+        st.character.set({pet={name="Paws",dead=true,actions={{name="PET_ACTION_ATTACK"}}}})
+        PetAttack("focus")
+        T.eq(IsPetAttackActive(),false)
+    end)
+    test("pet slot state: "..client.." autocast shares the mapped action and modes remain independent",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.character.set({pet={name="Pet",actions={{name="PET_MODE_PASSIVE"},{name="Growl",spellID=2649,autoCastAllowed=true},
+            {name="PET_MODE_DEFENSIVE",active=true},{name="PET_ACTION_WAIT"}}},
+            actionbars={[7]={type="spell",id=2649,petSlot=2}}})
+        local updates=0
+        st.fireEvent=function(event) if event=="PET_BAR_UPDATE" then updates=updates+1 end end
+        TogglePetAutocast(1)
+        TogglePetAutocast(7)
+        T.eq(updates,0)
+        TogglePetAutocast(2)
+        T.ok(C_ActionBar.IsEnabledAutoCastPetAction(7))
+        T.eq(updates,1)
+        C_ActionBar.ToggleAutoCastPetAction(7)
+        T.eq(select(6,GetPetActionInfo(2)),false)
+        CastPetAction(1)
+        CastPetAction(4)
+        T.ok(select(4,GetPetActionInfo(1)))
+        T.eq(select(4,GetPetActionInfo(3)),false)
+        T.ok(select(4,GetPetActionInfo(4)))
+    end)
+    test("pet slot state: "..client.." cooldowns expire and replacing a pet clears its cast",function()
+        local st=uisClient(client,H.uiSourceDir(client),{start=12,frameStep=.1})
+        st.character.set({pet={name="Paws",actions={{name="Bite",spellID=777001,castTime=1500}}},
+            cooldowns={petactions={{duration=10,remaining=1}}}})
+        CastPetAction(1)
+        T.eq(UnitCastingInfo("pet"),nil)
+        st.advance(1.1)
+        CastPetAction(1)
+        T.eq(UnitCastingInfo("pet"),"Bite")
+        st.character.set({pet={name="Other",actions={}}})
+        T.eq(UnitCastingInfo("pet"),nil)
+        T.raises(function() st.character.set({pet={name="Bad",actions={{castTime="fast"}}}}) end,"castTime")
+    end)
+    test("pet slot state: "..client.." button casts use pet cooldowns and spell events",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        st.character.set({pet={name="Paws",actions={{name="Bite",spellID=777001,castTime=1500,harmful=true},
+            {name="Growl",spellID=777002},{name="Claw",spellID=777003,usable=false}}},
+            target={name="Scout",hostile=true},
+            cooldowns={petactions={[2]={duration=10,remaining=10}}}})
+        local seen={}
+        st.fireEvent=function(event,unit,id,spell)
+            if event:match("^UNIT_SPELLCAST") then seen[#seen+1]={event,unit,spell} end
+        end
+        CastPetAction(1,"player")
+        CastPetAction(2)
+        CastPetAction(3)
+        CastPetAction(9)
+        T.eq(#seen,0)
+        local bar=Mixin({actionButtons={CreateFrame("CheckButton")}},PetActionBarMixin)
+        bar.actionButtons[1]:SetButtonState("NORMAL")
+        bar:PetActionButtonDown(1)
+        bar:PetActionButtonUp(1)
+        T.eq(UnitCastingInfo("pet"),"Bite")
+        T.eq(UnitCastingInfo("player"),nil)
+        T.eq(UnitSpellTargetName("pet"),"Scout")
+        T.same(seen,{{"UNIT_SPELLCAST_START","pet",777001}})
+        st.character.set({castResult={unit="pet",outcome="succeeded"}})
+        T.eq(UnitCastingInfo("pet"),nil)
+        st.character.set({cooldowns=false})
+        CastPetAction(2)
+        T.same(seen[#seen],{"UNIT_SPELLCAST_SUCCEEDED","pet",777002})
+        PetDismiss()
+        CastPetAction(1)
+        T.eq(UnitCastingInfo("pet"),nil)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     test("stock template data: "..client.." action highlight uses XML animation timing",function()
         uisClient(client,H.uiSourceDir(client))
         local f=CreateFrame("Frame",nil,UIParent,"ActionButtonInterruptTemplate")

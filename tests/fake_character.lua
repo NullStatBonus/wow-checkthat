@@ -291,6 +291,7 @@ return function(env)
         local base = u:match("^(.+)target$")
         if base then
             local source = unitRec(base, (depth or 0) + 1)
+            if source and source == S.pet and source.attackTarget then return source.attackTarget, "pettarget" end
             if source and source == S.target and S.targettarget then return S.targettarget, "targettarget" end
             if source and type(source.target) == "string" then return unitRec(source.target, (depth or 0) + 1) end
             return nil
@@ -4257,8 +4258,9 @@ return function(env)
         d["C_ActionBar.IsAutoCastPetAction"] = function(slot) return (d.GetActionAutocast(slot)) end
         d["C_ActionBar.IsEnabledAutoCastPetAction"] = function(slot) return select(2, d.GetActionAutocast(slot)) end
         d["C_ActionBar.ToggleAutoCastPetAction"] = function(slot)
-            local a = petButton(slot)
-            if a and a.autoCastAllowed then a.autoCastEnabled = not a.autoCastEnabled end
+            local button = action(slot)
+            if button and button.petSlot then return d.TogglePetAutocast(button.petSlot) end
+            if button and button.autoCastAllowed then button.autoCastEnabled = not button.autoCastEnabled end
         end
         for _, name in ipairs({ "GetActionBarPage", "GetBonusBarOffset", "HasBonusActionBar", "HasExtraActionBar", "HasOverrideActionBar",
             "HasTempShapeshiftActionBar", "HasVehicleActionBar", "IsPossessBarVisible", "IsAttackAction", "IsAutoRepeatAction",
@@ -6286,6 +6288,7 @@ return function(env)
     d.UnitBattlePetType = function(unit) local r = unitRec(unit); return r and r.battlePetType end
     d.PetDismiss = function()
         if not S.pet then return end
+        if S.casting then S.casting.pet = nil end
         S.pet = nil
         fire("UNIT_PET", "player")
     end
@@ -6320,6 +6323,42 @@ return function(env)
     d.IsPetAttackAction = function(i)
         local a = S.pet and S.pet.actions and S.pet.actions[i]
         return a ~= nil and (a.attack == true or a.name == "PET_ACTION_ATTACK")
+    end
+    d.TogglePetAutocast = function(slot)
+        local a = S.pet and S.pet.actions and S.pet.actions[slot]
+        if not a or not a.autoCastAllowed then return end
+        a.autoCastEnabled = not a.autoCastEnabled
+        fire("PET_BAR_UPDATE")
+    end
+    do
+        local function attacking()
+            if not S.pet or S.pet.dead then return false end
+            for i, a in pairs(S.pet.actions or {}) do
+                if d.IsPetAttackAction(i) and a.active then return true end
+            end
+            return S.pet.attackTarget ~= nil
+        end
+        local function changeTarget(target)
+            local was, active = attacking(), target ~= nil
+            S.pet.target, S.pet.attackTarget = nil, target
+            for i, a in pairs(S.pet.actions or {}) do
+                if d.IsPetAttackAction(i) then a.active = active end
+            end
+            if active ~= was then
+                fire(active and "PET_ATTACK_START" or "PET_ATTACK_STOP")
+                fire("PET_BAR_UPDATE")
+            end
+        end
+        d.IsPetAttackActive = attacking
+        d.PetAttack = function(unit)
+            if not d.GetPetActionsUsable() then return end
+            if not unit or unit == "" then unit = "target" end
+            local target = unitRec(unit)
+            if target and not target.dead and not target.outOfPhase and d.UnitCanAttack("pet", unit) then
+                changeTarget(target)
+            end
+        end
+        d.PetStopAttack = function() if S.pet then changeTarget(nil) end end
     end
     d.PetHasActionBar = function() return S.pet ~= nil and S.pet.actions ~= nil end
     d.HasPetSpells = function() local n = S.pet and S.pet.spells; if n and n > 0 then return n, "PET" end end
@@ -6469,6 +6508,19 @@ return function(env)
             if s.helpful and not s.harmful then return d.UnitCanAssist("player", unit) end
             return true
         end
+        local function beginCast(caster, s, unit)
+            local r = unitRec(unit)
+            S.castSequence = (S.castSequence or 0) + 1
+            local id = ("Cast-3-0-0-0-%d-%010X"):format(s.id, S.castSequence)
+            if not s.castTime or s.castTime <= 0 then
+                fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id)
+                return
+            end
+            S.casting = S.casting or {}
+            S.casting[caster] = { name = s.name, spellID = s.id, castID = id, startTime = now(), duration = s.castTime / 1000,
+                texture = s.icon, target = unit, targetName = r and r.name, targetClass = r and r.class, channel = s.channel }
+            fire(s.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", caster, id, s.id)
+        end
         local function cast(s, unit)
             if not s or not d.IsUsableSpell(s.id) or castingNow("player") then return end
             if s.tradeEnchant or (s.groundTarget and not unit) then S.pendingSpell = s; return end
@@ -6477,17 +6529,28 @@ return function(env)
                 if not acceptsTarget(s, unit) then S.pendingSpell = s; return end
             end
             S.pendingSpell = nil
-            local r = unitRec(unit)
-            S.castSequence = (S.castSequence or 0) + 1
-            local id = ("Cast-3-0-0-0-%d-%010X"):format(s.id, S.castSequence)
-            if not s.castTime or s.castTime <= 0 then
-                fire("UNIT_SPELLCAST_SUCCEEDED", "player", id, s.id)
-                return
+            beginCast("player", s, unit)
+        end
+        -- Shared/PetActionBar.lua passes a pet slot. SecureTemplates can also supply a unit.
+        local orders = { PET_ACTION_WAIT = "PetWait", PET_ACTION_FOLLOW = "PetFollow", PET_ACTION_MOVE_TO = "PetMoveTo",
+            PET_MODE_PASSIVE = "PetPassiveMode", PET_MODE_DEFENSIVE = "PetDefensiveMode", PET_MODE_AGGRESSIVE = "PetAggressiveMode" }
+        d.CastPetAction = function(slot, unit)
+            if not d.GetPetActionSlotUsable(slot) then return end
+            local a = S.pet.actions[slot]
+            if a.passive then return end
+            if d.IsPetAttackAction(slot) then return d.PetAttack(unit) end
+            if a.name == "PET_MODE_ASSIST" then return _G.C_PetInfo.PetAssistMode() end
+            local order = orders[a.name]
+            if order then return _G[order](unit) end
+            if type(a.spellID) ~= "number" or a.spellID <= 0 or castingNow("pet") then return end
+            local start, duration = d.GetPetActionCooldown(slot)
+            if duration > 0 and now() < start + duration then return end
+            if a.harmful or a.helpful or a.requiresTarget then
+                unit = unit or "target"
+                if not acceptsTarget(a, unit) then return end
             end
-            S.casting = S.casting or {}
-            S.casting.player = { name = s.name, spellID = s.id, castID = id, startTime = now(), duration = s.castTime / 1000,
-                texture = s.icon, target = unit, targetName = r and r.name, targetClass = r and r.class, channel = s.channel }
-            fire(s.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", "player", id, s.id)
+            beginCast("pet", { id = a.spellID, name = a.name, icon = a.texture,
+                castTime = a.castTime, channel = a.channel }, unit)
         end
         d.CastSpell = function(index, bank) if bank ~= "pet" then cast((book())[index]) end end
         d.CastSpellByID = function(id, unit) cast(bookSpell(id), unit) end
@@ -13867,7 +13930,12 @@ return function(env)
     function build.currencies(v) need(type(v) == "table", "currencies is { list = { { id =, name =, count =, max =, header = true } } }"); return copy(v) end
     function build.cooldowns(v)
         need(type(v) == "table", "cooldowns is { spells = { [id] = { start =, duration =, remaining = } }, items =, actions =, inventory = }")
-        return copy(v)
+        local out = copy(v)
+        -- Anchor remaining time once. Recomputing the start on each query keeps a pet slot locked forever.
+        for _, cd in pairs(out.petactions or {}) do
+            if cd.remaining and not cd.start then cd.start = now() - ((cd.duration or 0) - cd.remaining) end
+        end
+        return out
     end
     function build.cursor(v) need(type(v) == "table" and v.type, "cursor is { type = \"item\", id = n }"); local c = copy(v); if c.type == "item" then c.id = itemOf(c.id).id end; return c end
     function build.instance(v)
@@ -13985,6 +14053,15 @@ return function(env)
     end
     function build.merchant(v) need(type(v) == "table", "merchant is { canRepair = true, items = { ... } }"); return copy(v) end
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
+    function build.pet(v)
+        local pet = buildUnit(v)
+        for _, a in pairs(pet.actions or {}) do
+            need(type(a) == "table", "pet.actions needs action records")
+            need(a.castTime == nil or (type(a.castTime) == "number" and a.castTime >= 0 and a.castTime < math.huge),
+                "pet action castTime needs nonnegative milliseconds")
+        end
+        return pet
+    end
 
     -- the events each area fires (a candidate the client lacks is dropped by the caller)
     local fires = {}
@@ -14325,6 +14402,7 @@ return function(env)
             S.spellRanges, S.swingRanges, S.pendingSpell = nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end
+        if nextS.pet and S.casting and not nextS.casting then S.casting.pet = nil end
         for _, a in ipairs(AREAS) do
             if nextS[a] then
                 olds[a] = S[a]

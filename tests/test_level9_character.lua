@@ -4725,7 +4725,7 @@ end)
 
 test("spell dispatch: assisted rotation is distinct from its action spell and cursor placement swaps slots", function()
     T.eq(ok(9, function(ctx)
-        ctx.character({ player = { assistedCombat = { actionSpell = 70, rotation = { 99, 100 } }, nextCast = 100 },
+        ctx.character({ player = { assistedCombat = { actionSpell = 133, rotation = { 99, 100 } }, nextCast = 100 },
             spellbook = { tabs = { { spells = { 99 } } } }, actionbars = { [4] = { type = "spell", id = 100, assisted = true } } })
         local a = C_AssistedCombat
         a.GetRotationSpells()[1] = 77
@@ -4734,7 +4734,7 @@ test("spell dispatch: assisted rotation is distinct from its action spell and cu
         C_SpellBook.PickupSpellBookItem(1, 0)
         C_ActionBar.PutActionInSlot(4)
         return J(before, C_ActionBar.GetSpell(4), C_ActionBar.IsAssistedCombatAction(4), CursorHasSpell())
-    end, FOREVER), "returned [70|99,100|100|true|99|false|true]")
+    end, FOREVER), "returned [133|99,100|100|true|99|false|true]")
 end)
 
 test("level 9 character: Era cast fallbacks follow the player through a cast, channel and expiry", function()

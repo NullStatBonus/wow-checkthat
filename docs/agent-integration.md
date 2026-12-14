@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 35
+doc: 36
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -333,6 +333,8 @@ For Forever map pins use `ctx.state({invasions={[44]={uiMapID=9, name="Siege", a
 
 Pet orders use `ctx.character({pet={name="Cat", petNumber=10, canRename=true, canAbandon=true}})`. Use `ctx.state({stable={atMaster=true, slots=1, costs={15,10}, [2]={name="Wolf", petNumber=20}}})` for stable actions. The active slot is 1. Prices are in copper. Give mirrored records the same pet number.
 
+Use `pet.actions={{name="PET_ACTION_ATTACK"},{name="Bite",spellID=777001,castTime=1500,harmful=true}}` with a hostile target. Pet spell cast times use milliseconds. Supply `cooldowns.petactions[slot]` in seconds. A timed cast accepts `castResult` with `unit="pet"`. For autocast, set `autoCastAllowed=true` and map an action bar slot with `petSlot`. The simulator tracks slot state and events. Confirm protected input and timing in game.
+
 At level 9, `ContinuableContainer` can invoke the completion callback before `ContinueOnLoad` returns. Test both cached and queued items. Cancellation suppresses the callback on both clients. Era can retain its outstanding count after cancellation. The captured Era surface lacks `NUM_TOTAL_BAG_FRAMES`, `Item.CreateFromItemGUID` and `C_CurrencyInfo.GetCurrencyIDFromLink`. Shared UI helpers that require them can fail. A test supplying one of these dependencies only verifies the code that runs after that dependency is available.
 
 At level 9 on Forever, use `player.spellConfirmations={{spellID=41,confirmType=0,text="Enter?",duration=12}}` for pending prompts. Supply a dense list with distinct positive integer spell IDs, nonnegative integer confirmation types and string text. Optional duration is in seconds. Replies and expiry remove prompts from subsequent snapshots. Set `player.summon.canTeleport=false` to block acceptance during an offer. It defaults to true during the offer.
@@ -514,6 +516,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 36 | Exercise pet action slots, autocast, pet target changes and timed casts in level 9 scenarios. |
 | doc 35 | Supply class role suggestions and control role menu visibility on both clients. |
 | doc 34 | Simulate passenger and driver seats with the optional player vehicle indicator layout. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
