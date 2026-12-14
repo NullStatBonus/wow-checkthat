@@ -24,6 +24,24 @@ end
 
 local function need(cond, text) if not cond then error(text, 0) end end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+local function validateMobThreat(rows)
+    if rows == nil then return end
+    need(type(rows) == "table", "threatByMob needs a table keyed by mob GUID")
+    for guid, row in pairs(rows) do
+        need(type(guid) == "string" and guid ~= "" and type(row) == "table", "threatByMob needs records keyed by mob GUID")
+        for _, key in ipairs({ "status", "leadStatus" }) do
+            local value = row[key]
+            need(value == nil or value == 0 or (isID(value) and value <= 3), "threatByMob." .. key .. " needs a status from 0 to 3")
+        end
+        for _, key in ipairs({ "tanking", "leading" }) do
+            need(row[key] == nil or type(row[key]) == "boolean", "threatByMob." .. key .. " needs a boolean")
+        end
+        for _, key in ipairs({ "scaledPct", "rawPct", "value", "percentageOfLead" }) do
+            local value = row[key]
+            need(value == nil or (type(value) == "number" and value >= 0 and value < math.huge), "threatByMob." .. key .. " needs a nonnegative number")
+        end
+    end
+end
 local function recordList(rows, key)
     need(type(rows) == "table", key.." needs a list")
     local count, last = 0, 0
@@ -227,6 +245,7 @@ return function(env)
     local nextGuid = 0
     local function unitOf(spec, who, isPlayer)
         validatePowerByType(spec.powerByType)
+        validateMobThreat(spec.threatByMob)
         for _, key in ipairs({ "hasLoot", "canLoot" }) do
             need(spec[key] == nil or type(spec[key]) == "boolean", who .. "." .. key .. " needs a boolean")
         end
@@ -539,8 +558,6 @@ return function(env)
         local a, b = unitRec(unit), unitRec(target)
         return a ~= nil and b ~= nil and a.canPetBattle == true and b.canPetBattle == true and not same(unit, target)
     end)
-    onUnit("UnitThreatSituation", function(r) return r.threat end)
-    onUnit("UnitThreatPercentageOfLead", function() return nil end)
     local function hostile(r) return r.hostile and true or false end
     def("UnitCanAttack", function(before, a, b)
         local x, y = unitRec(a), unitRec(b)
@@ -3605,6 +3622,13 @@ return function(env)
         d["C_TaxiMap.ShouldMapShowTaxiNodes"] = function(id) return #(layer(id).mapTaxiNodes or nodes(id)) > 0 end
         d.IsFlyableArea = function() return loc().flyable == true end
         d.IsAdvancedFlyableArea = function() return loc().advancedFlyable == true end
+        d.GetTaxiBenchmarkMode = function() return S.taxiBenchmark == true end
+        d.SetTaxiBenchmarkMode = function(enable) S.taxiBenchmark = enable == true end
+        d.SetTaxiMap = function(texture)
+            local id = loc().taxiMapID
+            local file = id and layer(id).taxiTexture
+            if file then texture:SetTexture(file) end
+        end
         d.GetTaxiMapID = function() return loc().taxiMapID end
         d.NumTaxiNodes = function() return #nodes(loc().taxiMapID) end
         local function node(slot)
@@ -4635,15 +4659,48 @@ return function(env)
         local yd = r.distance or 0
         return yd * yd, true
     end
-    -- Threat (wiki: API UnitDetailedThreatSituation: isTanking, status, scaledPercentage, rawPercentage, threatValue; nil when the unit has no threat)
-    d.UnitDetailedThreatSituation = function(u)
-        local r = unitRec(u)
-        local t = r and r.threatDetail
-        if not t then return nil end
-        return t.tanking and true or false, t.status or 0, t.scaledPct or 0, t.rawPct or 0, t.value or 0
+    do
+        -- UnitDocumentation (Era and Forever): threat queries take a mob token.
+        -- Fixtures key threatByMob by mob GUID so aliases see the same encounter.
+        local function mobThreat(r, mob)
+            local target = unitRec(mob)
+            return target and r.threatByMob and r.threatByMob[target.guid]
+        end
+        onUnit("UnitThreatSituation", function(r, _, mob)
+            if not r.threatByMob then return r.threat end
+            if mob ~= nil then
+                local t = mobThreat(r, mob)
+                return t and t.status
+            end
+            -- CompactUnitFrame uses the one-argument form for the unit's maximum status.
+            local status = r.threat
+            for _, t in pairs(r.threatByMob) do
+                if t.status and (not status or t.status > status) then status = t.status end
+            end
+            return status
+        end)
+        onUnit("UnitThreatLeadSituation", function(r, _, mob)
+            local t = mobThreat(r, mob)
+            if t and t.leading == false then return 3 end
+            return t and t.leadStatus
+        end)
+        onUnit("UnitThreatPercentageOfLead", function(r, _, mob)
+            local t = mobThreat(r, mob)
+            return t and t.percentageOfLead
+        end)
+        d.UnitDetailedThreatSituation = function(u, mob)
+            local r = unitRec(u)
+            local t = r and r.threatDetail
+            if r and mob ~= nil and r.threatByMob then t = mobThreat(r, mob) end
+            if not t then
+                if mob ~= nil then return end
+                return nil
+            end
+            return t.tanking and true or false, t.status or 0, t.scaledPct or 0, t.rawPct or 0, t.value or 0
+        end
+        local THREAT = { [0] = { 0.69, 0.69, 0.69 }, { 1, 1, 0.47 }, { 1, 0.6, 0 }, { 1, 0, 0 } } -- wiki: API GetThreatStatusColor
+        d.GetThreatStatusColor = function(status) local c = THREAT[tonumber(status) or -1]; if c then return c[1], c[2], c[3] end end
     end
-    local THREAT = { [0] = { 0.69, 0.69, 0.69 }, { 1, 1, 0.47 }, { 1, 0.6, 0 }, { 1, 0, 0 } } -- wiki: API GetThreatStatusColor
-    d.GetThreatStatusColor = function(status) local c = THREAT[tonumber(status) or -1]; if c then return c[1], c[2], c[3] end end
     -- Group assignments and roles (wiki: API GetPartyAssignment, UnitSetRole, InitiateRolePoll)
     d.UnitSetRole = function(u, role)
         local r, k = unitRec(u)
@@ -11072,6 +11129,42 @@ return function(env)
         end
         return #bnet(), on, fav, favOn
     end)
+    do
+        -- FriendsFriendsFrame on both clients reads counts by account and rows from the last response.
+        -- social.friendsOfFriends[accountID] is an ordered list of { friendID, accountName, isMutual }.
+        local function responses() return (S.social or {}).friendsOfFriends end
+        local currentResponses, currentRows
+        d.BNRequestFOFInfo = function(id)
+            local supplied = responses()
+            local rows = supplied and supplied[id]
+            if not rows then return end
+            _G.C_Timer.After(0, function()
+                if responses() ~= supplied then return end
+                currentResponses, currentRows = supplied, rows
+                fire("BN_REQUEST_FOF_SUCCEEDED")
+            end)
+        end
+        d.BNGetNumFOF = function(id)
+            local supplied = responses()
+            local rows = supplied and supplied[id]
+            if not rows then return end
+            local mutual = 0
+            for _, row in ipairs(rows) do
+                if row.isMutual then mutual = mutual + 1 end
+            end
+            return mutual, #rows - mutual
+        end
+        d.BNGetFOFInfo = function(showMutual, showPotential, index)
+            if not currentRows or responses() ~= currentResponses or type(index) ~= "number" then return end
+            for _, row in ipairs(currentRows) do
+                local mutual = row.isMutual == true
+                if (mutual and showMutual) or (not mutual and showPotential) then
+                    if index == 1 then return row.friendID, row.accountName, mutual end
+                    index = index - 1
+                end
+            end
+        end
+    end
     def("C_BattleNet.GetFriendAccountInfo", function(_, i) local a = bnet()[i]; if a then return accountInfo(a) end end)
     -- AutoCompleteSharedDocumentation. Resolve overlapping roster entries
     -- before exclusions so e.g. a friend in the group cannot appear twice.
@@ -13964,6 +14057,12 @@ return function(env)
         end
         return it and it.itemLevel or nil
     end)
+    d["C_CreatureInfo.GetFactionInfo"] = function(id)
+        if not id or id ~= select(3, _G.UnitRace("player")) then return nil end
+        if S.player.race and not S.player.faction then return nil end
+        local tag, name = _G.UnitFactionGroup("player")
+        if tag and name then return { groupTag = tag, name = name } end
+    end
     def("C_CreatureInfo.GetRaceInfo", function(_, id)
         local name, file, rid = nil, nil, nil
         if type(rawget(_G, "UnitRace")) == "function" then name, file, rid = _G.UnitRace("player") end
@@ -14239,6 +14338,7 @@ return function(env)
     local build = {}
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        validateMobThreat(v.threatByMob)
         for _, key in ipairs({ "nativeRealmID", "alternativeDefaultLanguageID" }) do
             need(v[key] == nil or isID(v[key]), "player." .. key .. " needs a positive integer")
         end
@@ -14690,6 +14790,7 @@ return function(env)
                     validateIDs("location.hub.pois",r.hub.pois)
                 end
             end
+            need(map.taxiTexture == nil or isID(map.taxiTexture), "location taxiTexture needs a file ID")
             for _, r in ipairs(map.taxiNodes or {}) do
                 need(r.cost == nil or copper(r.cost), "taxi node cost must be copper")
                 need(r.legSeconds == nil or type(r.legSeconds) == "number" and r.legSeconds > 0, "legSeconds must be positive")
@@ -14832,6 +14933,17 @@ return function(env)
             need(type(out.totalWho) == "number" and out.totalWho % 1 == 0 and out.totalWho >= #list(out.who), "social.totalWho must include all who results")
         end
         if out.bnet ~= nil then need(type(out.bnet) == "table", "social.bnet is a list of accounts"); out.bnet = bnetAccounts(out.bnet) end
+        if out.friendsOfFriends ~= nil then
+            need(type(out.friendsOfFriends) == "table", "social.friendsOfFriends maps Battle.net account IDs to lists")
+            for id, rows in pairs(out.friendsOfFriends) do
+                need(isID(id), "social.friendsOfFriends needs a Battle.net account ID")
+                recordList(rows, "social.friendsOfFriends")
+                for _, row in ipairs(rows) do
+                    need(isID(row.friendID) and type(row.accountName) == "string" and type(row.isMutual) == "boolean",
+                        "social.friendsOfFriends rows need friendID, accountName and isMutual")
+                end
+            end
+        end
         return out
     end
     function build.lfg(v)

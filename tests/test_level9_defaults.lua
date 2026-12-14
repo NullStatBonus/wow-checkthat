@@ -2587,6 +2587,39 @@ test("level 9 bar-api: unit flags, absorbs, range, interact distance, threat and
     end, FOREVER), "returned [true|true|false|40|5#false|true|true|false|false#true|false|400|0|false#true|3|100|90|1234#nil#1|0|0#Wolf|Anna|70|true|false#true|false|false|ready#Bob|MAGE|nil|Bob]")
 end)
 
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("unit threat: " .. toc .. " separate mobs and token aliases", function()
+        T.eq(ok(9, function(ctx)
+            local boar, wolf = "Creature-0-0-0-0-1-0000000001", "Creature-0-0-0-0-2-0000000002"
+            ctx.character({
+                target = { name = "Boar", guid = boar, hostile = true },
+                nameplates = { { name = "Wolf", guid = wolf, hostile = true } },
+                player = { threatByMob = {
+                    [boar] = { status = 3, tanking = true, scaledPct = 100, rawPct = 100, value = 40, leadStatus = 0, percentageOfLead = 200 },
+                    [wolf] = { status = 1, tanking = false, scaledPct = 60, rawPct = 65, value = 20, leading = false, percentageOfLead = 65 },
+                } },
+            })
+            assert(UnitThreatLeadSituation("player", "target") == 0, "configured threat lead")
+            assert(UnitThreatLeadSituation("player", "nameplate1") == 3)
+            assert(UnitThreatLeadSituation("player", "boss1") == nil)
+            assert(UnitThreatLeadSituation("target", "nameplate1") == nil)
+            assert(UnitThreatPercentageOfLead("player", "nameplate1") == 65)
+            assert(UnitThreatPercentageOfLead("player", "boss1") == nil)
+            assert(UnitThreatSituation("player") == 3)
+            assert(UnitThreatSituation("player", "nameplate1") == 1)
+            assert(UnitThreatSituation("player", "boss1") == nil)
+            assert(select("#", UnitDetailedThreatSituation("player", "boss1")) == 0)
+            FocusUnit("target")
+            assert(UnitThreatLeadSituation("player", "focus") == 0)
+            return J(UnitDetailedThreatSituation("player", "nameplate1"))
+        end, toc), "returned [false|1|60|65|20]")
+    end)
+end
+
+test("unit threat: invalid threat states fail at fixture setup", function()
+    charError({ player = { threatByMob = { boar = { leadStatus = 4 } } } }, "threatByMob.leadStatus")
+end)
+
 test("unit selection: focus, assist, history and markers track identities across target changes", function()
     local function f(ctx)
         ctx.character({ target = { name = "Boar", hostile = true, npcID = 47 }, targettarget = { name = "Guard" },

@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 50
+doc: 51
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -425,6 +425,14 @@ Level 9 uses the existing chat windows and channels for dock and subscription ch
 
 Level 9 `ctx.state` accepts `tokenMarket.listings`, `blackMarket.items`, `questChoice.options` and `scenario.steps[stepID]`. Use `ctx.character` with `gossip.options`, `widgets[optionID]` inside gossip and `location.maps[mapID].gossipPoi` for dialogue and map queries.
 
+Level 9 `ctx.character` fixtures support these interactions on Era and Forever.
+
+- Give an unbound bag item `bindType=Enum.ItemBind.OnEquip` to test named equipment confirmation. Accept or cancel by destination slot. Replacing the source item invalidates acceptance.
+- Set `threatByMob[guid]` on a unit with `status`, `tanking`, `scaledPct`, `rawPct`, `value`, `leadStatus`, `leading` and `percentageOfLead` as needed. Supply the lead values directly. A nonleader reports lead status 3.
+- Set `social.friendsOfFriends[accountID]={{friendID=31,accountName="Ada",isMutual=true}}`. After requesting, call `ctx.advance(0)` to deliver the response. An empty list succeeds. An absent account gives no response.
+- Set `location.maps[id].taxiTexture` to a file ID for the active `location.taxiMapID`. Benchmark mode persists when the map closes.
+- Supply `player.race`, `player.raceID` and `player.faction` together for faction queries. Other races return nil.
+
 At level 9, use `ctx.character` to set `hasLoot` and `canLoot` on a unit, `player.allowLowLevelRaid` for the raid preference and `resettable=true` on individual `lockouts.instances` rows. Reset preserves raids, locked saves and extended saves.
 
 On Forever, set a quest's `specialItem={id=9,cooldown=30}` to start a 30-second item cooldown on use. Set `inRange=false` on the item to block use. Supply `ctx.state({lootHistory={encounterInfos={{encounterID=99,encounterName="Hall",startTime=0,duration=30}},encounters={[99]={{lootListKey=1}}}}})` for encounter queries. The fixture controls encounter order and the fake clock supplies loot history time.
@@ -576,6 +584,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 51 | Model pending equipment, per-mob threat, friends of friends, flight maps and player race faction. |
 | doc 50 | Configure unit loot access, dungeon resets, raid preference and Forever quest items and loot history. |
 | doc 49 | Supply current and OS locales, alternate chat language, realm identity and expansion level caps. |
 | doc 48 | Supply graphics capabilities, companion metadata and pet timers. Enumerate captured and addon XML templates. |

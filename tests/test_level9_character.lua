@@ -5669,6 +5669,51 @@ test("item instances: equip swaps exactly one carried copy and keeps its appeara
     end
 end)
 
+test("item instances: pending equip cancels, rejects stale sources and binds on accept", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local c = C_Item
+            local function inventory()
+                ctx.character({ bags = { [0] = { slots = {
+                    { id = 991001, equipLoc = "INVTYPE_CHEST", bindType = Enum.ItemBind.OnEquip },
+                } } }, equipment = { [5] = { id = 991002, equipLoc = "INVTYPE_CHEST" } } })
+            end
+            inventory()
+            local worn = ItemLocation:CreateFromEquipmentSlot(5)
+            local bag = ItemLocation:CreateFromBagAndSlot(0, 1)
+            local slot, location
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("EQUIP_BIND_CONFIRM")
+            frame:SetScript("OnEvent", function(_, _, target, itemLocation)
+                slot, location = target, itemLocation
+            end)
+            local changes = watch("PLAYER_EQUIPMENT_CHANGED")
+            c.EquipItemByName(991001, 5)
+            ctx.advance(0)
+            local sourceBag, sourceSlot
+            if location then sourceBag, sourceSlot = location:GetBagAndSlot() end
+            local event = J(slot, sourceBag, sourceSlot, #changes)
+            EquipPendingItem(8)
+            CancelPendingEquip(5)
+            EquipPendingItem(5)
+            local canceled = J(c.GetItemID(worn), c.IsBound(bag))
+            c.EquipItemByName(991001, 5)
+            inventory()
+            EquipPendingItem(5)
+            local stale = c.GetItemID(worn)
+            ctx.advance(0)
+            local prior = #changes
+            c.EquipItemByName(991001, 5)
+            CancelPendingEquip(8)
+            EquipPendingItem(5)
+            CancelPendingEquip(5)
+            ctx.advance(0)
+            return J(event, canceled, stale, c.GetItemID(worn), c.IsBound(worn), c.GetItemID(bag), #changes - prior)
+        end, client), client == ERA and "returned [5|nil|nil|0|991002|false|991002|991001|true|991002|1]"
+            or "returned [5|0|1|0|991002|false|991002|991001|true|991002|1]")
+    end
+end)
+
 test("item instances: spells, children and gems distinguish links and slot filters", function()
     local function f(ctx)
         ctx.character({ bags = { [0] = { slots = {
@@ -10151,6 +10196,70 @@ test("bar-capi state: Battle.net friends answer by index, id and guid, and a whi
             C_BattleNet.GetGameAccountInfoByGUID("x"), C_BattleNet.SendWhisper(5, "hi"), C_BattleNet.SendWhisper(6, "hi"), ctx.state().whispers[1].text,
             C_FriendList.GetFriendInfoByIndex(1).name, C_FriendList.GetFriendInfoByIndex(1).connected, C_FriendList.GetFriendInfoByIndex(2).connected, (C_FriendList.GetFriendInfoByIndex(3)))
     end, FOREVER), "returned [nil|0|false#Ann#1|2|Alt|nil|Ann#1|nil|Alt|50|nil|true|false|hi|Bob|true|false|nil]")
+end)
+
+test("race faction: player race uses current faction and returns a fresh record", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local _, _, first = UnitRace("player")
+            local original = C_CreatureInfo.GetFactionInfo(first)
+            ctx.character({player={race="Orc", raceID=2, faction="Horde"}})
+            local info = C_CreatureInfo.GetFactionInfo(2)
+            info.name = "changed"
+            return J(original.groupTag, info.groupTag, C_CreatureInfo.GetFactionInfo(2).name,
+                C_CreatureInfo.GetFactionInfo(99999))
+        end, client), "returned [Alliance|Horde|Horde|nil]")
+    end
+end)
+
+test("travel fixture: benchmark preference survives closing the flight map and textures use its map ID", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local texture = CreateFrame("Frame"):CreateTexture()
+            local initial = GetTaxiBenchmarkMode()
+            SetTaxiBenchmarkMode(true, true)
+            ctx.character({ location = {mapID=1411, taxiMapID=1414, maps={
+                [1411]={taxiTexture=21}, [1414]={taxiTexture=42},
+            }}})
+            SetTaxiMap(texture)
+            local selected = texture:GetTexture()
+            CloseTaxiMap()
+            texture:SetTexture(7)
+            SetTaxiMap(texture)
+            local enabled = GetTaxiBenchmarkMode()
+            SetTaxiBenchmarkMode()
+            local valid = pcall(ctx.character, {location={maps={[1414]={taxiTexture=-1}}}})
+            return J(initial, selected, texture:GetTexture(), enabled, GetTaxiBenchmarkMode(), valid)
+        end, client), "returned [false|42|7|true|false|false]")
+    end
+end)
+
+test("Battle.net friends of friends respond from the requested account fixture", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            assert(not pcall(ctx.character, {social={friendsOfFriends={
+                [10]={{friendID=-1, accountName="Invalid", isMutual=false}},
+            }}}))
+            local events = watch("BN_REQUEST_FOF_SUCCEEDED")
+            ctx.character({ social = { friendsOfFriends = {
+                [10] = { { friendID = 31, accountName = "Ada", isMutual = true },
+                    { friendID = 32, accountName = "Bea", isMutual = false } },
+                [20] = {},
+            } } })
+            BNRequestFOFInfo(99)
+            ctx.advance(0)
+            local unknown = J(#events, (BNGetFOFInfo(true, true, 1)))
+            BNRequestFOFInfo(10)
+            local pending = J(#events, (BNGetFOFInfo(true, true, 1)))
+            ctx.advance(0)
+            local loaded = J(events[1], J(BNGetNumFOF(10)), J(BNGetNumFOF(20)),
+                J(BNGetFOFInfo(true, true, 2)), J(BNGetFOFInfo(true, nil, 1)),
+                J(BNGetFOFInfo(nil, true, 1)), (BNGetFOFInfo(true, nil, 2)), (BNGetFOFInfo(nil, nil, 1)))
+            BNRequestFOFInfo(20)
+            ctx.advance(0)
+            return J(unknown, pending, loaded, #events, (BNGetFOFInfo(true, true, 1)))
+        end, client), "returned [0|nil|0|nil|BN_REQUEST_FOF_SUCCEEDED|1|1|0|0|32|Bea|false|31|Ada|true|32|Bea|false|nil|nil|2|nil]")
+    end
 end)
 
 test("travel fixture: flight master slots, route legs and early landing use the same nodes", function()

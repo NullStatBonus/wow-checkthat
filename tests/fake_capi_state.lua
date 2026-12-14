@@ -5560,6 +5560,22 @@ return function(env)
             fire("ITEM_LOCK_CHANGED", slot)
         end)
         def("PickupBagFromSlot", function(slot) if slot > 19 then d.PickupInventoryItem(slot) end end)
+        -- GameDialogDefs confirms or cancels the pending destination by slot.
+        -- Keep the exact bag instance so a later replacement cannot be bound.
+        local pendingEquip
+        def("CancelPendingEquip", function(target)
+            if pendingEquip and pendingEquip.target == target then pendingEquip = nil end
+        end)
+        def("EquipPendingItem", function(target)
+            local p = pendingEquip
+            if not p or p.target ~= target then return end
+            pendingEquip = nil
+            local c = C()
+            local bag = c.bags[p.bag]
+            if c.cursor or not bag or bag.slots[p.slot] ~= p.item or destination(c, p.item, target) ~= target then return end
+            p.item.bound = true
+            equip(c, p.bag, p.slot, target)
+        end)
         def("C_Item.EquipItemByName", function(x, dst)
             local c, id = C(), itemId(x)
             if not x or c.cursor then return end
@@ -5570,7 +5586,18 @@ return function(env)
                     local it = b.slots[slot]
                     if it and not it.locked and (it.link == x or it.name == x or not exact and it.id == id) then
                         local target = destination(c, it, dst)
-                        if target then equip(c, bag, slot, target) end
+                        if target then
+                            if it.bindType == _G.Enum.ItemBind.OnEquip and not it.bound then
+                                pendingEquip = { item = it, bag = bag, slot = slot, target = target }
+                                if client == "forever" then
+                                    fire("EQUIP_BIND_CONFIRM", target, _G.ItemLocation:CreateFromBagAndSlot(bag, slot))
+                                else
+                                    fire("EQUIP_BIND_CONFIRM", target)
+                                end
+                            else
+                                equip(c, bag, slot, target)
+                            end
+                        end
                         return
                     end
                 end
