@@ -39,7 +39,72 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+test("source assignments span lines and exclude comparisons",function()
+    local names={}
+    dofile("tests/fake_uisource.lua").scan("Tabs =\n {}\nTabs.More =\n {}\nOther.Key =\n {}\nSkip == true\nlocal Private =\n {}", "ui.lua",names)
+    T.same(names,{Tabs={"ui.lua"},Other={"ui.lua"}})
+end)
+
 if H.uiSourceDir("forever") then
+    test("paper doll sidebars preserve existing providers and require source identity",function()
+        local function custom() return "custom" end
+        local st=uisClient("forever",H.uiSourceDir("forever"),nil,function(_,env)
+            local rows=rawget(env,"PAPERDOLL_SIDEBARS")
+            if rows then
+                PAPERDOLL_SIDEBARS[2].disabledTooltip=custom
+                rows[4]={IsActive=rows[4].IsActive}
+            end
+        end)
+        T.eq(PAPERDOLL_SIDEBARS[2].disabledTooltip,custom)
+        T.eq(st.installedFrom["PAPERDOLL_SIDEBARS.#2.disabledTooltip"],nil)
+        T.eq(st.installedFrom["PAPERDOLL_SIDEBARS.#4.IsActive"],nil)
+        T.eq(st.installedFrom["PAPERDOLL_SIDEBARS.#1.IsActive"],"blizzard-ui")
+    end)
+
+    test("paper doll sidebars share stock callbacks and follow character state",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        st.onUIFailure=function(path) error(path) end
+        local tabs=PAPERDOLL_SIDEBARS
+        for i,key in ipairs({"STATS","EQUIPMENTMANAGER","TITLES","PET"}) do
+            local name="PAPERDOLL_SIDEBARTAB_"..key
+            T.eq(st.installedFrom[name..".IsActive"],"blizzard-ui")
+            T.eq(tabs[i],_G[name])
+            for method,fn in pairs(tabs[i]) do
+                if type(fn)=="function" then
+                    T.eq(st.installedFrom["PAPERDOLL_SIDEBARS.#"..i.."."..method],"blizzard-ui")
+                end
+            end
+        end
+        T.ok(tabs[1].IsActive())
+        H.stub(C_LFGInfo,"CanPlayerUseLFD",function() return false,"Locked" end)
+        H.stub(C_EquipmentSet,"GetNumEquipmentSets",function() return 0 end)
+        T.eq(tabs[2].IsActive(),false)
+        T.eq(tabs[2].disabledTooltip(),"Locked")
+        H.stub(C_EquipmentSet,"GetNumEquipmentSets",function() return 1 end)
+        T.ok(tabs[2].IsActive())
+        H.stub(_G,"GetNumTitles",function() return 0 end)
+        T.eq(tabs[3].IsActive(),false)
+        T.eq(tabs[4].IsActive(),false)
+        st.character.set({pet={name="Fox"}})
+        T.ok(tabs[4].IsActive())
+        local tab=CreateFrame("Button")
+        tab:SetID(4)
+        tab.Icon=tab:CreateTexture()
+        tabs[4].OnLoad(tab)
+        T.ok(tab:IsEventRegistered("UNIT_PET"))
+        T.same({tab.Icon:GetSize()},{29,31})
+        local calls=0
+        H.stub(_G,"SetPortraitTexture",function(icon,unit)
+            T.eq(icon,tab.Icon)
+            T.eq(unit,"pet")
+            calls=calls+1
+        end)
+        tabs[4].OnEvent(tab,"UNIT_PORTRAIT_UPDATE","player")
+        T.eq(calls,0)
+        tabs[4].OnEvent(tab,"UNIT_PORTRAIT_UPDATE","pet")
+        T.eq(calls,1)
+    end)
+
     test("tutorial effects reuse quest glow and retarget drag cues",function()
         local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
         st.onUIFailure=function(path) error(path) end

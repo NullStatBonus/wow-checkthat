@@ -113,7 +113,8 @@ function M.scan(text, file, byName)
         end
         if fname then add(fname)
         else
-            local g = line:match("^([%a_][%w_]*)%s*=[^=]") or line:match("^([%a_][%w_]*)%.[%a_][%w_]*%s*=[^=]")
+            -- The initializer can start on the next line. Reject == even at end of line.
+            local g = line:match("^([%a_][%w_]*)%s*=%f[^=]") or line:match("^([%a_][%w_]*)%.[%a_][%w_]*%s*=%f[^=]")
             if g and g ~= "local" then add(g) end
         end
     end
@@ -959,10 +960,13 @@ function M.load(st, folder, client, env, late)
     -- Leave it to the hand port so the early definition cannot mask that override.
     if client == "era" and not late then rawset(E, "GetAppropriateTopLevelParent", nil) end
     local installed, trace = {}, os.getenv("UIS_TRACE")
-    local function take(path, value)
+    local function installedPath(path)
         st.generated[path] = nil
         st.installedFrom[path] = "blizzard-ui"
         installed[#installed + 1] = path
+    end
+    local function take(path, value)
+        installedPath(path)
         if (late or trace) and type(value) == "function" then
             local inner = value
             local function pass(ok, ...)
@@ -1192,6 +1196,31 @@ function M.load(st, folder, client, env, late)
             -- Share panel registrations with ShowUIPanel after installing nested callbacks.
             -- UIParentUtil reads the height cached on the receiver of UpdateAnchors.
             if name == "UIPanelWindows" or name == "DebugBarManager" then rawset(E, name, target) end
+        end
+    end
+    -- Camelot builds the array from the named tabs. The census serialized each twice.
+    local rows = late and client == "forever" and rawget(E, "PAPERDOLL_SIDEBARS")
+    if rows and _G.PAPERDOLL_SIDEBARS then
+        for i, key in ipairs({"STATS","EQUIPMENTMANAGER","TITLES","PET"}) do
+            local name = "PAPERDOLL_SIDEBARTAB_" .. key
+            local tab, row = _G[name], _G.PAPERDOLL_SIDEBARS[i]
+            if tab and row and rawget(rows, i) and rows[i] == rawget(E, name) and st.installedFrom[name..".IsActive"] == "blizzard-ui" then
+                local paths, shared = {}, true
+                for member, fn in pairs(row) do
+                    if type(fn) == "function" then
+                        local path = "PAPERDOLL_SIDEBARS.#"..i.."."..member
+                        if st.generated[path] ~= fn or st.installedFrom[name.."."..member] ~= "blizzard-ui" then
+                            shared = false
+                            break
+                        end
+                        paths[#paths+1] = path
+                    end
+                end
+                if shared then
+                    _G.PAPERDOLL_SIDEBARS[i] = tab
+                    for _, path in ipairs(paths) do installedPath(path) end
+                end
+            end
         end
     end
     -- TableUtil captures table.removevalue before defaults load. A stale alias leaves
