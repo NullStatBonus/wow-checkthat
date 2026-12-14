@@ -16,6 +16,16 @@ local function uisClient(client, source, clock, inspect)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("Battle.net client atlas: "..client.." resolves available clients and falls back to App",function()
+            local st = uisClient(client,H.uiSourceDir(client))
+            T.eq(st.installedFrom.BNet_GetBattlenetClientAtlas,"blizzard-ui")
+            H.stub(C_Texture,"GetAtlasInfo",function(name) return name=="Battlenet-ClientIcon-WoW" and {} or nil end)
+            T.eq(BNet_GetBattlenetClientAtlas("WoW"),"Battlenet-ClientIcon-WoW")
+            T.eq(BNet_GetBattlenetClientAtlas("Unknown"),"Battlenet-ClientIcon-App")
+            T.eq(BNet_GetBattlenetClientAtlas(nil),"Battlenet-ClientIcon-App")
+        end)
+    end
     test("palette export: "..client.." rebuilds each captured color and its text code",function()
         local source = H.uiSourceDir(client)
         local loaded
@@ -1161,6 +1171,36 @@ end
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        test("settings slots: "..client.." graphics initializer and text previews",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            local settings,raid={{},{}},{}
+            local section=CreateAdvancedQualitySectionInitializer("Quality",settings,raid)
+            T.eq(section.data.settings,settings)
+            T.eq(section.data.raidSettings,raid)
+            T.eq(section:GetExtent(),127)
+            if client=="forever" then
+                local options=Settings.CreateControlTextContainer()
+                local enter=function() end
+                AddTextOptionWithPreview(options,enter,1,"A")
+                local data=AddTextOptionsWithPreview(options,enter,{{2,"B"},{3,"C"}})
+                T.eq(#data,3)
+                T.eq(data[3].value,3)
+                for _,row in ipairs(data) do T.eq(row.onEnter,enter) end
+                local tab={Text={GetText=function() return "Graphics" end},tabIndex=1,numTabs=2}
+                T.eq(SettingsTabNarrationMixin.NarrationGetName(tab),"Graphics")
+                T.ok(SettingsTabNarrationMixin.NarrationGetContext(tab))
+                T.eq(SettingsTabNarrationMixin.NarrationNavigationShouldSkipTooltips(tab),true)
+                T.eq(st.installedFrom.CreateHDSDToggleOptions,"blizzard-ui")
+                st.capi.set({gameRules={sdHDToggleEnabled=false}})
+                local category,layout=Settings.RegisterVerticalLayoutCategory("Display")
+                CreateHDSDToggleOptions(category,layout)
+                T.eq(Settings.GetSetting("PROXY_CHARACTER_MODELS_TOGGLE"),nil)
+                st.capi.set({gameRules={sdHDToggleEnabled=true}})
+                CreateHDSDToggleOptions(category,layout)
+                T.ok(Settings.GetSetting("PROXY_CHARACTER_MODELS_TOGGLE"))
+            end
+        end)
         test("settings slots: "..client.." inconsistent callback origins preserve every stub",function()
             local st=uisClient(client,H.uiSourceDir(client),nil,function(index)
                 local defs=index.settings

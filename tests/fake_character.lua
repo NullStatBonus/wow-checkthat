@@ -7198,6 +7198,14 @@ return function(env)
         end
         d.GetCritChanceFromStat = function(index, value) return sample("critByStat", index, value) end
         d.GetAttackPowerForStat = function(index, value) return sample("attackPowerByStat", index, value) end
+        d.GetRangedAttackPowerForStat = function(index, value) return sample("rangedAttackPowerByStat", index, value) end
+        d.GetSpellCritChanceFromStat = function(index, value) return sample("spellCritByStat", index, value) end
+        for path, key in pairs({ GetGlancingBlowChance = "glancingChanceBySkill", GetGlancingBlowPenalty = "glancingPenaltyBySkill" }) do
+            d[path] = function(weaponSkill, defenseSkill)
+                if weaponSkill == nil then weaponSkill = S.stats.mainHandWeaponSkill end
+                return sample(key, weaponSkill, defenseSkill) or 0
+            end
+        end
         d.GetMaxCombatRatingBonus = function(index) return (S.stats.maxRatingBonus or {})[index] end
         d.GetCombatRatingBonusForCombatRatingValue = function(index, value)
             local exact = sample("ratingBonusByValue", index, value)
@@ -7321,7 +7329,8 @@ return function(env)
             if (...) ~= nil and isSecRestricted(client, S, "stats") then return d.secretwrap(...) end
             return ...
         end
-        for _, path in ipairs({ "GetCritChanceFromStat", "PlayerEffectiveAttackPower", "UnitWeaponAttackPower" }) do
+        for _, path in ipairs({ "GetCritChanceFromStat", "GetRangedAttackPowerForStat", "GetSpellCritChanceFromStat",
+            "GetGlancingBlowChance", "GetGlancingBlowPenalty", "PlayerEffectiveAttackPower", "UnitWeaponAttackPower" }) do
             local read = d[path]
             d[path] = function(...) return restricted(read(...)) end
         end
@@ -11928,14 +11937,23 @@ return function(env)
                 a.customMessage, a.note, a.isRIDFriend, a.customMessageTime, a.canSoR, a.isReferAFriend, g.canSummon
         end
         d.BNGetFriendInfoByID = function(id) return d.BNGetFriendInfo((d.BNGetFriendIndex(id))) end
-        local function legacyGame(g)
+        local function legacyGame(g, account)
             if not g then return end
             return g.hasFocus, g.characterName, g.clientProgram, g.realmName, g.realmID, g.factionName, g.raceName,
-                g.className, nil, g.areaName, g.characterLevel, g.richPresence, nil, nil, nil, g.gameAccountID,
-                nil, nil, nil, g.playerGuid, g.wowProjectID, g.realmDisplayName
+                g.className, nil, g.areaName, g.characterLevel, g.richPresence,
+                account and account.customMessage, account and account.customMessageTime, account and g.isOnline, g.gameAccountID,
+                account and account.bnetAccountID, account and g.isGameAFK, account and g.isGameBusy,
+                g.playerGuid, g.wowProjectID, g.realmDisplayName
         end
         d.BNGetFriendGameAccountInfo = function(i, j) return legacyGame(d["C_BattleNet.GetFriendGameAccountInfo"](i, j)) end
         d.BNGetGameAccountInfo = function(id) return legacyGame(d["C_BattleNet.GetGameAccountInfoByID"](id)) end
+        if client == "era" then
+            -- Vanilla UIParent.lua needs the matching game and its parent account ID.
+            d.BNGetGameAccountInfoByGUID = function(guid)
+                local account = d["C_BattleNet.GetAccountInfoByGUID"](guid)
+                if account then return legacyGame(account.gameAccountInfo, account) end
+            end
+        end
     end
     def("BNGetNumFriends", function()
         local on, fav, favOn = 0, 0, 0
@@ -12103,15 +12121,24 @@ return function(env)
             local g = account and account.gameAccountInfo
             return g ~= nil and g.hasRealmInfo == true and g.factionName == d.UnitFactionGroup("player")
         end
-        local function invite(id, request)
+        local function invite(id, request, roles)
+            if id == nil then return end
             local g = d["C_BattleNet.GetGameAccountInfoByID"](id)
             if not g or not g.isOnline or S.social.connected == false then return end
             S.social.gameInvites = S.social.gameInvites or {}
-            table.insert(S.social.gameInvites, { gameAccountID = id, request = request })
+            local entry = roles or {}
+            entry.gameAccountID, entry.request = id, request
+            table.insert(S.social.gameInvites, entry)
         end
         d["C_BattleNet.InviteFriend"] = function(id) invite(id, false) end
         d.BNInviteFriend = d["C_BattleNet.InviteFriend"]
         d.BNRequestInviteFriend = function(id) invite(id, true) end
+        if client == "forever" then
+            -- QuestSession.lua confirms a request to join with the selected roles.
+            d.ConfirmBNRequestInviteFriend = function(id, tank, healer, dps)
+                invite(id, true, { tank = tank == true, healer = healer == true, dps = dps == true })
+            end
+        end
         -- BattleNetDocumentation, FriendsListTemplates and Deprecated_BattleNet.
         -- Account mutations take a Battle.net ID. Search returns friend indices.
         local function installBattleNet()

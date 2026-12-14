@@ -422,6 +422,12 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Combat samples and Battle.net requests
+
+On Forever, use `ctx.character` with `stats.rangedAttackPowerByStat[index][value]` and `stats.spellCritByStat[index][value]`. Missing samples return nil. Supply `stats.glancingChanceBySkill[weaponSkill][defenseSkill]` and `stats.glancingPenaltyBySkill[weaponSkill][defenseSkill]` as fractions. An omitted weapon skill uses `stats.mainHandWeaponSkill`. Missing glancing samples return zero. Set `secrets.stats` to test restricted results.
+
+For Era GUID lookups, set `playerGuid` on the matching game in a `social.bnet` account's `games` list. On Forever, confirming an invite request for a connected, online game records the tank, healer and damage choices in `social.gameInvites`. No network request is sent.
+
 ### Loot history and tutorial navigation
 
 Use successive `ctx.state({ lootHistory = ... })` snapshots at level 9. On Era, keep the same roll ID, item link and player positions. Change a player's `roll` or `rollType` to refresh that row. Set `isDone = true` to complete the roll.

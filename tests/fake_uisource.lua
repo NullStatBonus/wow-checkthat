@@ -183,7 +183,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MawBuffs", "Blizzard_TieredEntranceTraits", "Blizzard_ArchaeologyUI",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts", "Blizzard_Deprecated_ArenaUI", "Blizzard_GarrisonBase",
-    "Blizzard_Settings_Shared", "Blizzard_CooldownViewer", "Blizzard_AddonList", "Blizzard_AddOnPerformance", "Blizzard_SocialToast", "Blizzard_Channels",
+    "Blizzard_Settings_Shared", "Blizzard_CooldownViewer", "Blizzard_AddonList", "Blizzard_AddOnPerformance", "Blizzard_SocialToast", "Blizzard_BNet", "Blizzard_Channels",
     "Blizzard_GuildControlUI", "Blizzard_GuildRename", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
     "Blizzard_QuickJoin", "Blizzard_RecentAllies", "Blizzard_RecruitAFriend", "Blizzard_SocialUI",
     "Blizzard_RaidFrame", "Blizzard_CompactRaidFrames", "Blizzard_TimeManager",
@@ -534,6 +534,8 @@ function M.index(folder, client, late)
               local include = true
               if compatibility[addon] then
                   include = rel == compatibility[addon] or (addon == "Blizzard_Deprecated" and rel == clickAliases)
+              elseif addon == "Blizzard_BNet" then
+                  include = filename:lower() == "bnetshared.lua"
               elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
                   include = rel == "SecureHoverDriver.lua"
               elseif addon == "Blizzard_CombatLog" then
@@ -593,6 +595,11 @@ function M.index(folder, client, late)
               if not skip[rel] and include then
                 local path = folder .. "/" .. addon .. "/" .. rel
                 local text = readFile(path)
+                if not text and addon == "Blizzard_BNet" then
+                    -- The pinned TOCs and the shared file use different casing.
+                    path = folder .. "/" .. addon .. "/BnetShared.lua"
+                    text = readFile(path)
+                end
                 if text and addon == "Blizzard_CombatLog" then
                     -- Keep the menu closures together, without resetting filters,
                     -- creating frames or replacing chat handlers. Preserve line numbers.
@@ -1121,20 +1128,29 @@ function M.load(st, folder, client, env, late)
                     end
                 end
                 if valid then
-                    -- The same files define these XML controls outside their registration callbacks.
-                    for name,file in pairs({NamePlatesTutorialMixin="Nameplates",
-                            RaidFramePreviewMixin="Interface", ArachnophobiaMixin="Accessibility"}) do
-                        local source = rawget(definitions,name)
-                        local target = rawget(_G,name)
-                        local script = index.settings.text["Blizzard_SettingsDefinitions_Frame/"..file..".lua"]
-                        if source and target and script then
+                    -- Only expose helpers from the verified definition files, without registering twice.
+                    local function expose(target, key, path, fn, file, inherited)
+                        local script = index.settings.text["Blizzard_SettingsDefinitions_"..file..".lua"]
+                        if script and type(fn) == "function" and st.generated[path] and rawget(target,key) == st.generated[path]
+                            and (debug.getinfo(fn,"S").source == "@"..script.path or inherited == fn) then
+                            target[key] = take(path,fn)
+                            all[#all+1] = path
+                        end
+                    end
+                    for name,file in pairs({CreateAdvancedQualitySectionInitializer="Shared/Graphics",
+                            AddTextOptionWithPreview="Shared/Mainline/Text", AddTextOptionsWithPreview="Shared/Mainline/Text",
+                            CreateHDSDToggleOptions="Shared/Preset"}) do
+                        expose(_G,name,name,rawget(definitions,name),file)
+                    end
+                    for name,file in pairs({NamePlatesTutorialMixin="Frame/Nameplates",
+                            RaidFramePreviewMixin="Frame/Interface", ArachnophobiaMixin="Frame/Accessibility",
+                            SettingsTabNarrationMixin="Shared/Graphics"}) do
+                        local source, target = rawget(definitions,name), rawget(_G,name)
+                        if source and target then
                             for method,fn in pairs(source) do
-                                local path = name.."."..method
-                                if type(fn) == "function" and st.generated[path] and rawget(target,method) == st.generated[path]
-                                    and debug.getinfo(fn,"S").source == "@"..script.path then
-                                    target[method] = take(path,fn)
-                                    all[#all+1] = path
-                                end
+                                local base = name == "SettingsTabNarrationMixin" and "NarrationSkipTooltipsMixin"
+                                local inherited = base and st.installedFrom[base.."."..method] == "blizzard-ui" and _G[base][method]
+                                expose(target,method,name.."."..method,fn,file,inherited)
                             end
                         end
                     end

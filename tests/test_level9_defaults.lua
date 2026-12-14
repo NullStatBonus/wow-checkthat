@@ -3134,6 +3134,27 @@ test("combat stats: use exact stat and rating samples without extrapolation", fu
     T.eq(ok(9, f, FOREVER), "returned [3.5|7|12|17|4|8|6|32|0|true|true|9|5|4|1.5|true]")
 end)
 
+test("combat stats: Forever uses exact samples for ranged power, spell crit and glancing blows", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ stats = {
+            rangedAttackPowerByStat = { [2] = { [40] = 61, [41] = 0 } },
+            spellCritByStat = { [4] = { [40] = .125 } },
+            mainHandWeaponSkill = 300,
+            glancingChanceBySkill = { [300] = { [315] = .4, [310] = .2 }, [305] = { [315] = .3 } },
+            glancingPenaltyBySkill = { [300] = { [315] = .35 }, [305] = { [315] = .15 } },
+        } })
+        local values = J(GetRangedAttackPowerForStat(2, 40), GetRangedAttackPowerForStat(2, 41),
+            GetRangedAttackPowerForStat(4, 40) == nil, GetSpellCritChanceFromStat(4, 40),
+            GetSpellCritChanceFromStat(4, 41) == nil, GetGlancingBlowChance(nil, 315),
+            GetGlancingBlowChance(300, 310), GetGlancingBlowChance(305, 315), GetGlancingBlowChance(305, 310),
+            GetGlancingBlowPenalty(nil, 315), GetGlancingBlowPenalty(305, 315))
+        ctx.character({ secrets = { stats = true } })
+        return J(values, issecretvalue(GetRangedAttackPowerForStat(2, 40)),
+            issecretvalue(GetSpellCritChanceFromStat(4, 40)), issecretvalue(GetGlancingBlowChance(nil, 315)),
+            issecretvalue(GetGlancingBlowPenalty(nil, 315)))
+    end, FOREVER), "returned [61|0|true|0.125|true|0.4|0.2|0.3|0|0.35|0.15|true|true|true|true]")
+end)
+
 test("combat stats: regen follows active power, mana and per-unit attributes", function()
     local function f(ctx)
         ctx.character({ player = { powerType = 3 }, stats = { regenBase = 10, regenCombat = 8, manaRegen = { 5, 0 },

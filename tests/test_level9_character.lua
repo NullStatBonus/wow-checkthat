@@ -15291,6 +15291,32 @@ test("social requests: legacy Battle.net forwarding keeps account whispers and g
     end
 end)
 
+test("social requests: Era legacy GUID lookup returns the matching game and parent account", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ social = { bnet = { { bnetAccountID = 9, games = {
+            { gameAccountID = 71, playerGuid = "Player-3" },
+            { gameAccountID = 72, playerGuid = "Player-4", characterName = "Scout", isOnline = true },
+        } } } } })
+        local _, name, client, _, _, _, _, _, _, _, _, _, _, _, online, game, account = BNGetGameAccountInfoByGUID("Player-4")
+        return J(name, client, online, game, account, (BNGetGameAccountInfoByGUID("Player-5")))
+    end, ERA), "returned [Scout|WoW|true|72|9|nil]")
+end)
+
+test("social requests: Forever confirms a request to join with the selected roles", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ social = { connected = true, bnet = { { bnetAccountID = 9, games = {
+            { gameAccountID = 71, isOnline = true }, { gameAccountID = 72, isOnline = false },
+        } } } } })
+        ConfirmBNRequestInviteFriend(9, true, false, true)
+        ConfirmBNRequestInviteFriend(72, true, false, true)
+        ConfirmBNRequestInviteFriend(71, true, false, true)
+        local invites = ctx.character().social.gameInvites
+        if not invites then return "missing invite" end
+        local invite = invites[1]
+        return J(#invites, invite.gameAccountID, invite.request, invite.tank, invite.healer, invite.dps)
+    end, FOREVER), "returned [1|71|true|true|false|true]")
+end)
+
 test("social requests: quick join filters independently and returns fresh nested rows", function()
     T.eq(ok(9, function(ctx)
         local q = C_SocialQueue
