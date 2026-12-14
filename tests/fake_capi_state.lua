@@ -1,7 +1,7 @@
 -- Offline level 9 (feat/bar-capi, second file): C_* functions that keep a list or a flag a test can fill (st.capi.set / ctx.state), or that
 -- read the character state (tests/fake_character.lua) and the harvested maps. Every area is empty or off by default, as for an idle character.
 -- return function(env) -> defs; env.capiSources[path] = "capi-state" (modeled). Areas it adds to st.capi.set:
---   mounts, equipmentSets, lossOfControl, lootHistory, engravings, keystone, challenge, azerite, scenario, scriptedAnimations, uiWidgets, bnet, areas, mapGroups, tracking,
+--   mounts, equipmentSets, lossOfControl, lootHistory, engravings, keystone, challenge, azerite, scenario, scriptedAnimations, uiWidgets, genericWidgetDisplay, bnet, areas, mapGroups, tracking,
 --   toyBox, restrictions, secrets, flags, overlays, summons, petSpells, zonePvP, editMode, garrison, calendar, worldTimers
 -- Calls that change the game (pick up, use, abandon, slot a keystone, whisper) change the state and queue the events the game fires; the
 -- queue is delivered at the start of the next frame, like the item events (st.beforeAdvance).
@@ -6201,6 +6201,7 @@ return function(env)
         def("ItemTextGetMaterial", function() return S.itemText and S.itemText.material end)
         def("ItemTextGetPage", function() return S.itemText and S.itemText.page or 0 end)
         def("ItemTextGetText", function() local t = S.itemText; return t and t.pages[t.page] or "" end)
+        def("ItemTextIsFullPage", function() return S.itemText ~= nil and S.itemText.fullPage == true end)
         def("ItemTextHasNextPage", function() local t = S.itemText; return t ~= nil and t.page < #t.pages end)
         def("ItemTextNextPage", function() turn(1) end)
         def("ItemTextPrevPage", function() turn(-1) end)
@@ -10098,6 +10099,33 @@ return function(env)
         def("C_ScriptedAnimations.GetAllScriptedAnimationEffects", function() return copy(S.scriptedAnimations) end)
     end
 
+    -- UIGenericWidgetDisplayDocumentation declares the show event only. The
+    -- Blizzard buttons hide locally on Close and keep the display up on Acknowledge.
+    do
+        local function close()
+            S.genericWidgetDisplay, S.genericWidgetDisplayAcknowledged = nil, nil
+        end
+        capi.areas.genericWidgetDisplay = function(info)
+            if info == false then close(); return {} end
+            assert(type(info) == "table", "genericWidgetDisplay needs display info or false")
+            for _, key in ipairs({ "frameWidth", "frameHeight" }) do
+                local value = info[key]
+                assert(type(value) == "number" and math.abs(value) < math.huge, "genericWidgetDisplay needs a finite " .. key)
+            end
+            assert(info.uiWidgetSetID == nil or type(info.uiWidgetSetID) == "number",
+                "genericWidgetDisplay uiWidgetSetID must be a number")
+            for _, key in ipairs({ "title", "uiTextureKit", "extraButtonText", "closeButtonText" }) do
+                assert(info[key] == nil or type(info[key]) == "string", "genericWidgetDisplay " .. key .. " must be a string")
+            end
+            S.genericWidgetDisplay, S.genericWidgetDisplayAcknowledged = copy(info), nil
+            return { { "GENERIC_WIDGET_DISPLAY_SHOW", copy(info), n = 2 } }
+        end
+        def("C_GenericWidgetDisplay.Close", close)
+        def("C_GenericWidgetDisplay.Acknowledge", function()
+            if S.genericWidgetDisplay then S.genericWidgetDisplayAcknowledged = true end
+        end)
+    end
+
     -- UPDATE_UI_WIDGET carries only UIWidgetInfo and the consumer reads the typed payload.
     do
         S.uiWidgets = {}
@@ -10305,7 +10333,9 @@ return function(env)
     def("C_PartyInfo.DoCountdown", function(seconds)
         local c = C()
         if not (c and c.group) or type(seconds) ~= "number" then return false end
-        S.countdown = seconds; fire("START_PLAYER_COUNTDOWN", "player", seconds, seconds); return true
+        S.countdown = seconds
+        fire("START_PLAYER_COUNTDOWN", _G.UnitGUID("player"), seconds, seconds, true, (_G.UnitName("player")))
+        return true
     end)
     def("C_PartyInfo.InviteUnit", function(name) S.invites[#S.invites + 1] = name end)
     -- ChatInfoDocumentation, ItemRefHandlersShared and ClubDocumentation. A message

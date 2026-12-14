@@ -124,7 +124,7 @@ local addon = ...
 CheckThat.Entry(addon, "inspect", function()
     UnitName("private-unit")
     UnitHasPowerType("party3", 1)
-    GetTabardCreationCost()
+    GetBattlefieldMapIconScale()
     GetNumDisplayChannels()
     return true
 end)
@@ -141,7 +141,7 @@ end)
             self.assertNotIn("private-unit", json.dumps(block))
             self.assertEqual(block["confidence"]["mockAnswers"], {"UnitName": {"unmatched": 1}})
             self.assertEqual(block["confidence"]["level"], "PARTIAL")
-            self.assertIn("GetTabardCreationCost", block["confidence"]["typedDefaults"])
+            self.assertIn("GetBattlefieldMapIconScale", block["confidence"]["typedDefaults"])
             self.assertEqual(block["confidence"]["chosenDefaults"], ["GetNumDisplayChannels"])
 
     def test_unmatched_mock_blocks_only_its_client(self):

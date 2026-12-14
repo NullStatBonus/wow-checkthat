@@ -221,6 +221,15 @@ end
 
 local generatedGroupGUID = setmetatable({}, { __mode = "k" })
 
+local function tabardInteraction(row)
+    local kinds = _G.Enum.PlayerInteractionType
+    return row and row.type and not row.closed and (row.type == kinds.GuildTabardVendor or row.type == kinds.PersonalTabardVendor)
+end
+
+local function tabardCanSave(row)
+    return tabardInteraction(row) and row.tabardCanSave == true and not row.tabardSavePending or false
+end
+
 return function(env)
     local st, client = env.st, env.client
     local p = env.profile or {}
@@ -11024,6 +11033,23 @@ return function(env)
         d.CloseGuildBankFrame = function() close(_G.Enum.PlayerInteractionType.GuildBanker) end
         local closeRegistrar = client == "era" and "ClosePetitionRegistrar" or "CloseGuildRegistrar"
         d[closeRegistrar] = function() close(_G.Enum.PlayerInteractionType.Registrar) end
+        function d.CloseTabardCreation()
+            if tabardInteraction(S.interaction) then close(S.interaction.type) end
+        end
+        function d.GetTabardCreationCost()
+            return tabardInteraction(S.interaction) and S.interaction.tabardCost or 0
+        end
+        local tabardModel = {
+            IsGuildTabard = function() return active(_G.Enum.PlayerInteractionType.GuildTabardVendor) end,
+            CanSaveTabardNow = function() return tabardCanSave(S.interaction) end,
+            Save = function()
+                if not tabardCanSave(S.interaction) then return end
+                S.interaction.tabardSavePending = true
+                fire("TABARD_SAVE_PENDING")
+            end,
+        }
+        env.widgets9.tabardmodel = tabardModel
+        env.widgets9["census9:tabardmodel"] = tabardModel
         d["C_PlayerInteractionManager.ConfirmationInteraction"] = function(kind)
             if active(kind) then S.interaction.confirmed = true end
         end
@@ -15346,6 +15372,11 @@ return function(env)
             "interaction.expiresAt needs a finite virtual time")
         local cost = v.guildCharterCost
         need(cost == nil or (type(cost) == "number" and cost >= 0 and cost % 1 == 0), "interaction.guildCharterCost needs integer copper")
+        local tabardCost = v.tabardCost
+        need(tabardCost == nil or (type(tabardCost) == "number" and tabardCost >= 0 and tabardCost % 1 == 0),
+            "interaction.tabardCost needs integer copper")
+        need(v.tabardCanSave == nil or type(v.tabardCanSave) == "boolean", "interaction.tabardCanSave needs a boolean")
+        need(v.tabardSavePending == nil or type(v.tabardSavePending) == "boolean", "interaction.tabardSavePending needs a boolean")
         return copy(v)
     end
     build.talkingHead = tableArea("talkingHead is a conversation line")
@@ -16340,6 +16371,33 @@ return function(env)
         end
         if not deepEq(v.friends, old.friends) then ev("FRIENDLIST_UPDATE") end
         if not deepEq(v.bnet, old.bnet) then ev("BN_FRIEND_LIST_SIZE_CHANGED") end
+        if v.connected ~= true then return end
+        -- BNet.lua resolves toast IDs by account. Initial snapshots are not sign-ins.
+        if old.connected == true then
+            local previous = {}
+            for _, row in ipairs(old.bnet or {}) do
+                if isID(row.bnetAccountID) then previous[row.bnetAccountID] = bnOnline(row) end
+            end
+            for _, row in ipairs(v.bnet or {}) do
+                local id = row.bnetAccountID
+                if previous[id] ~= nil and previous[id] ~= bnOnline(row) then
+                    ev(previous[id] and "BN_FRIEND_ACCOUNT_OFFLINE" or "BN_FRIEND_ACCOUNT_ONLINE", id, false)
+                end
+            end
+        end
+        if v.invites and (old.connected ~= true or not old.invites) then
+            ev("BN_FRIEND_INVITE_LIST_INITIALIZED", #v.invites)
+        elseif v.invites then
+            local pending = {}
+            for _, row in ipairs(old.invites) do
+                if type(row) == "table" and isID(row.inviteID) then pending[row.inviteID] = true end
+            end
+            for _, row in ipairs(v.invites) do
+                if type(row) == "table" and isID(row.inviteID) and not pending[row.inviteID] and isID(row.bnetAccountID) then
+                    ev("BN_FRIEND_INVITE_ADDED", row.bnetAccountID)
+                end
+            end
+        end
     end
     function fires.lfg(v, old)
         if v.deserterExpiration ~= old.deserterExpiration or v.randomCooldownExpiration ~= old.randomCooldownExpiration then
@@ -16365,6 +16423,13 @@ return function(env)
         if v.type and not v.closed then
             if old.closed or old.type ~= v.type then ev("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", v.type) end
             if v.choice then ev("PLAYER_CHOICE_UPDATE") end
+            if tabardInteraction(v) then
+                if v.tabardSavePending and (not tabardInteraction(old) or old.type ~= v.type or not old.tabardSavePending) then
+                    ev("TABARD_SAVE_PENDING")
+                elseif tabardCanSave(v) ~= tabardCanSave(old) then
+                    ev("TABARD_CANSAVE_CHANGED")
+                end
+            end
         end
     end
     function fires.talkingHead(v, old)

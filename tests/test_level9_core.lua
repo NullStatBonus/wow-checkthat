@@ -3390,6 +3390,49 @@ for _, client in ipairs({ "era", "forever" }) do
         closeRegistrar()
         T.eq(manager.IsInteractingWithNpcOfType(types.GuildBanker), true)
     end)
+    test("tabard creation: " .. client .. " price, save events, and close", function()
+        local st = utilityClient()
+        local kinds = Enum.PlayerInteractionType
+        local guild = kinds.GuildTabardVendor
+        local model = CreateFrame("TabardModel")
+        local function set(canSave, pending)
+            return st.character.set({ interaction = { type = guild, tabardCost = 100000,
+                tabardCanSave = canSave, tabardSavePending = pending } })
+        end
+        T.eq(GetTabardCreationCost(), 0)
+        T.eq(model:CanSaveTabardNow(), false)
+        T.same(set(false), { { "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", guild, n = 2 } })
+        T.eq(GetTabardCreationCost(), 100000)
+        T.eq(model:IsGuildTabard(), true)
+        T.eq(TabardModel:IsGuildTabard(), true)
+        T.same(set(true), { { "TABARD_CANSAVE_CHANGED", n = 1 } })
+        T.eq(model:CanSaveTabardNow(), true)
+        T.eq(TabardModel:CanSaveTabardNow(), true)
+        T.same(set(true), {})
+        local events = {}
+        st.fireEvent = function(event, ...)
+            events[#events + 1] = { event, ... }
+        end
+        model:Save()
+        model:Save()
+        T.same(events, { { "TABARD_SAVE_PENDING" } })
+        T.eq(model:CanSaveTabardNow(), false)
+        T.same(set(true), { { "TABARD_CANSAVE_CHANGED", n = 1 } })
+        T.same(set(true, true), { { "TABARD_SAVE_PENDING", n = 1 } })
+        CloseTabardCreation()
+        CloseTabardCreation()
+        T.same(events, { { "TABARD_SAVE_PENDING" }, { "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", guild } })
+        T.eq(GetTabardCreationCost(), 0)
+        T.eq(C_PlayerInteractionManager.IsInteractingWithNpcOfType(guild), false)
+        st.character.set({ interaction = { type = kinds.Registrar } })
+        CloseTabardCreation()
+        T.eq(C_PlayerInteractionManager.IsInteractingWithNpcOfType(kinds.Registrar), true)
+        st.character.set({ interaction = { type = kinds.PersonalTabardVendor, tabardCanSave = true } })
+        T.eq(model:IsGuildTabard(), false)
+        T.eq(model:CanSaveTabardNow(), true)
+        CloseTabardCreation()
+        T.eq(C_PlayerInteractionManager.IsInteractingWithNpcOfType(kinds.PersonalTabardVendor), false)
+    end)
     if client=="era" then
         local label="guild status gaps: "
         local function start()
@@ -11375,9 +11418,9 @@ end)
 
 test("level 9: a typed default is in the answered-nothing report, marked defaulted", function()
     -- (the backpack count is modeled now, feat/l9-charstate: it answers from the character state, so another typed default stands in)
-    local _, r = ok(9, function() return GetTabardCreationCost() end, ERA)
+    local _, r = ok(9, function() return GetBattlefieldMapIconScale() end, ERA)
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "GetTabardCreationCost" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "GetBattlefieldMapIconScale" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 

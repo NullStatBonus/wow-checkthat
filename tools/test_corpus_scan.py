@@ -558,7 +558,7 @@ return function() return nil, nil, nil, nil, {
                    "UI_ERROR_MESSAGE": ["purchase"], "MERCHANT_CLOSED": ["close-merchant"],
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["pickup", "return-item", "transfer"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
-                   "GUILD_ROSTER_UPDATE": ["guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
+                   "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
                    "UNIT_POWER_UPDATE": ["character", "death", "place-totem", "possess", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
@@ -608,6 +608,30 @@ return function() return nil, nil, nil, nil, {
         actions["CHAT_MSG_CHANNEL_LIST"] = ["channel-list"]
         for kind in ("JOIN", "LEAVE", "NOTICE", "NOTICE_USER"):
             inbound["CHAT_MSG_CHANNEL_" + kind] = ["incoming-chat"]
+        actions.update(
+            TIME_PLAYED_MSG=["played"],
+            SCREENSHOT_SUCCEEDED=["screenshot"],
+            START_PLAYER_COUNTDOWN=["countdown"],
+            DUEL_REQUESTED=["duel"],
+            DUEL_FINISHED=["duel-end"],
+            MAIL_SUCCESS=["take-money"],
+            MAIL_FAILED=["invalid-mail"],
+            MAIL_CLOSED=["close-mail"],
+            PLAYER_TRADE_MONEY=["trade-money"],
+            GUILD_RANKS_UPDATE=["add-rank"],
+            PET_STABLE_CLOSED=["close-stable"],
+            BN_FRIEND_INVITE_LIST_INITIALIZED=["account-friends"],
+            BN_FRIEND_ACCOUNT_ONLINE=["account-online"],
+            BN_FRIEND_ACCOUNT_OFFLINE=["account-offline"],
+            BN_FRIEND_INVITE_ADDED=["account-request"],
+            BN_CUSTOM_MESSAGE_CHANGED=["status-message"],
+            BN_FRIEND_INFO_CHANGED=["favorite-friend"],
+            BN_FRIEND_INVITE_REMOVED=["decline-friend"],
+            UPDATE_CHAT_COLOR=["chat-color"],
+            UPDATE_ALL_UI_WIDGETS=["widget-set"],
+            UPDATE_UI_WIDGET=["widget-row"],
+            ARENA_CROWD_CONTROL_SPELL_UPDATE=["arena-cc"],
+        )
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -617,6 +641,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
                 expected["UNIT_FLAGS"] = ["unit-status"]
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
                                 PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],

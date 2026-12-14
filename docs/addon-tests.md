@@ -348,6 +348,16 @@ On Era, `ctx.state({ bank = { open = true, purchasedSlots = 1, maxSlots = 6, slo
 
 On both clients, changing the main minimap zoom with `Minimap:SetZoom(n)` delivers `MINIMAP_UPDATE_ZOOM`. Repeating the same zoom stays quiet.
 
+### Dialog and account fixtures
+
+At level 9, use `ctx.character` for these state transitions.
+
+- Open an `interaction` with type `Enum.PlayerInteractionType.GuildTabardVendor` or `PersonalTabardVendor`. Set `tabardCost` in copper and `tabardCanSave` to enable saving. A model save sets `tabardSavePending`. Supply the next interaction snapshot for the server result.
+- Set `social.connected = true` and supply `social.bnet` accounts with stable `bnetAccountID` values. Change `online` to test presence. The initial snapshot and reconnect do not announce sign-ins. An explicit `social.invites` list initializes the invitation count. Add a request with a new `inviteID` and a `bnetAccountID` to trigger an invitation.
+- With a group present, `C_PartyInfo.DoCountdown(5)` starts a five-second countdown. The callback supplies the player GUID, remaining and total seconds, a true chat flag and the player name.
+
+Use `ctx.state` to set `itemText.fullPage = true` on an open book. For a widget prompt, supply `genericWidgetDisplay` with numeric `frameWidth` and `frameHeight`. Optional fields include `uiWidgetSetID`, `title`, `uiTextureKit`, `extraButtonText` and `closeButtonText`. Acknowledge leaves the prompt active. Close clears it. The fixture tests data delivery separately from XML layout.
+
 ### Session and NPC fixtures
 
 At level 9 the addon runs in game, including before login. The first load reports `C_Glue.IsFirstLoadThisSession()` as true. A UI reload reports false. Supply an existing NPC token in `interaction.unit` to reopen a closed valid interaction with `C_PlayerInteractionManager.InteractUnit`. The fixture resolves `anyinteract` to this token or the target. It does not search nearby units. Item and vocal error sounds track local playback without audio output.

@@ -1622,7 +1622,7 @@ local function sharedMeta(frames, kind, census)
         -- getmetatable(f).__index is a table of methods, as in the game (HookPixelSnap reads mk.SetTexture on it), and the
         -- metatable is not protected (a library calls setmetatable(frame, ...), DBM-GUI): each frame gets its own pair, whose method
         -- table has a metatable that guesses (#410) (gap W13).
-        mt = { __factory = function(frame)
+        mt = { __index = index, __factory = function(frame)
             local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
             -- A call on a guessed frame stays a chainable stub: Blizzard adds methods in Lua (SettingsPanel.Container:MarkDirty), which the (gap W13)
             -- census cannot name. Each call is recorded as guessed (gap W13).
@@ -5360,6 +5360,11 @@ function H.level8(st, env)
             end
         end
         st.frames.widgets9 = env.widgets9
+        -- Named census widgets can have a method table before the model is installed.
+        for _, key in ipairs({ "tabardmodel", "census9:tabardmodel" }) do
+            local mt = st.frames.meta8 and st.frames.meta8[key]
+            if mt then for name, method in pairs(env.widgets9[key]) do rawset(mt.__index, name, method) end end
+        end
         -- one cursor and one mouse focus (H.moveCursor, ctx.character input): tests/fake_widgetstate.lua; what the character state or the
         -- defaults answer without a cursor moved stays the answer
         H.state9.setFrames(st.frames)

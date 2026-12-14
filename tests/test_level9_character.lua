@@ -11577,6 +11577,7 @@ test("bar-capi state: calls that change the game record it, and flags answer fro
         ctx.state({ flags = { chatLockdown = true, cooldownViewer = true, encounterInProgress = true, store = true }, restrictions = { [1] = true }, secrets = { unitIdentity = true, cooldowns = true },
             overlays = { 5 }, summons = { player = true }, petSpells = 3, zonePvP = { type = "contested", isFFA = false }, tracking = { { name = "Herbs", active = true } }, toyBox = { [100] = { name = "Ball" } } })
         ctx.character({ group = { type = "party", members = { { name = "Ann" } } } })
+        ctx.character({ player = { name = "Captain" } })
         local count = C_PartyInfo.DoCountdown(5)
         C_GuildInfo.GuildRoster(); C_UI.Reload(); C_SettingsUtil.OpenSettingsPanel(3, "x"); C_PartyInfo.InviteUnit("Bob"); C_EditMode.SetActiveLayout(2)
         ctx.advance(0)
@@ -11585,7 +11586,7 @@ test("bar-capi state: calls that change the game record it, and flags answer fro
             C_Secrets.CanCompareUnitTokens("a", "b"), C_Secrets.ShouldCooldownsBeSecret(), J(C_CooldownViewer.IsCooldownViewerAvailable()), C_InstanceEncounter.IsEncounterInProgress(), C_StorePublic.IsEnabled(),
             C_SpellActivationOverlay.IsSpellOverlayed(5), C_SpellActivationOverlay.IsSpellOverlayed(6), C_IncomingSummon.HasIncomingSummon("player"), J(C_SpellBook.HasPetSpells()), J(C_PvP.GetZonePVPInfo()),
             C_Minimap.GetNumTrackingTypes(), C_Minimap.GetTrackingInfo(1).name, J(C_ToyBox.GetToyInfo(100)), s.reloadRequested, s.settingsPanel.category, s.invites[1], C_EditMode.GetLayouts().activeLayout, table.concat(got, ","))
-    end, FOREVER), "returned [false|false|false|false|true|false|false|nil|false|false|false|false|nil|nil|0#true|true|true|false|true|false|true|true||true|true|true|false|true|3|PET|contested|false|nil|1|Herbs|100|Ball|134400|false|false|1|true|3|Bob|2|START_PLAYER_COUNTDOWN|player|5|5,GUILD_ROSTER_UPDATE|false,EDIT_MODE_LAYOUTS_UPDATED]")
+    end, FOREVER), "returned [false|false|false|false|true|false|false|nil|false|false|false|false|nil|nil|0#true|true|true|false|true|false|true|true||true|true|true|false|true|3|PET|contested|false|nil|1|Herbs|100|Ball|134400|false|false|1|true|3|Bob|2|START_PLAYER_COUNTDOWN|Player-0000-00000001|5|5|true|Captain,GUILD_ROSTER_UPDATE|false,EDIT_MODE_LAYOUTS_UPDATED]")
 end)
 
 test("bar-capi state: an aura is filtered out by its instance id against HELPFUL, HARMFUL and PLAYER", function()
@@ -12234,6 +12235,29 @@ test("social queries: friend notes, who list snapshots and reset", function()
 end)
 
 for _,toc in ipairs({ERA,FOREVER}) do
+    test("bnet transitions: "..toc.." match account IDs across reordering and reconnect", function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE",
+                "BN_FRIEND_INVITE_LIST_INITIALIZED", "BN_FRIEND_INVITE_ADDED")
+            local s = { connected = true, invites = {}, bnet = {
+                { bnetAccountID = 41 }, { bnetAccountID = 52, online = true } } }
+            ctx.character({ social = s })
+            s.bnet[1], s.bnet[2] = s.bnet[2], s.bnet[1]
+            ctx.character({ social = s })
+            s.bnet[2].games = { { isOnline = true } }
+            s.invites[1] = { inviteID = 7, bnetAccountID = 33 }
+            ctx.character({ social = s })
+            ctx.character({ social = s })
+            s.bnet[2].online = false
+            ctx.character({ social = s })
+            s.connected = false
+            ctx.character({ social = s })
+            s.connected, s.bnet[2].online = true, true
+            ctx.character({ social = s })
+            return table.concat(events, ",")
+        end, toc), "returned [BN_FRIEND_INVITE_LIST_INITIALIZED|0,BN_FRIEND_ACCOUNT_ONLINE|41|false,"
+            .. "BN_FRIEND_INVITE_ADDED|33,BN_FRIEND_ACCOUNT_OFFLINE|41|false,BN_FRIEND_INVITE_LIST_INITIALIZED|1]")
+    end)
     test("bnet friends: "..toc.." selection follows accounts and favorites update totals",function()
         T.eq(ok(9,function(ctx)
             ctx.character({social={connected=true,featuresEnabled=true,bnet={{bnetAccountID=41},
@@ -13430,6 +13454,44 @@ test("scenario and widgets: legacy criteria, progress tuples and scenario remova
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("generic widget display: show payload and button actions " .. toc, function()
+        ok(9, function(ctx)
+            local api = C_GenericWidgetDisplay
+            local display = { frameWidth = 500, frameHeight = 200, uiWidgetSetID = 22,
+                title = "Completed", extraButtonText = "Details", closeButtonText = "Done" }
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("GENERIC_WIDGET_DISPLAY_SHOW")
+            local shows = 0
+            f:SetScript("OnEvent", function(_, _, info)
+                T.same(info, display)
+                T.same(ctx.state().genericWidgetDisplay, display)
+                shows = shows + 1
+                info.title = "Changed by handler"
+            end)
+            T.eq(select("#", api.Acknowledge()), 0)
+            T.eq(ctx.state().genericWidgetDisplayAcknowledged, nil)
+            T.raises(function()
+                ctx.state({ genericWidgetDisplay = { frameWidth = 500 } })
+            end, "genericWidgetDisplay needs a finite frameHeight")
+            T.eq(shows, 0)
+            ctx.state({ genericWidgetDisplay = display })
+            T.eq(shows, 1)
+            T.eq(ctx.state().genericWidgetDisplay.title, "Completed")
+            T.eq(select("#", api.Acknowledge()), 0)
+            T.eq(ctx.state().genericWidgetDisplayAcknowledged, true)
+            T.eq(ctx.state().genericWidgetDisplay.title, "Completed")
+            T.eq(select("#", api.Close()), 0)
+            T.eq(ctx.state().genericWidgetDisplay, nil)
+            T.eq(ctx.state().genericWidgetDisplayAcknowledged, nil)
+            ctx.state({ genericWidgetDisplay = display })
+            T.eq(shows, 2)
+            T.eq(ctx.state().genericWidgetDisplayAcknowledged, nil)
+            ctx.state({ genericWidgetDisplay = false })
+            T.eq(ctx.state().genericWidgetDisplay, nil)
+            T.eq(shows, 2)
+        end, toc)
+    end)
+
     test("idle inventory: widget anchors survive partial overrides and patches " .. toc, function()
         T.eq(ok(9, function(ctx)
             local w = C_UIWidgetManager
@@ -15451,6 +15513,22 @@ test("item interactions: item text pages stop at boundaries and close once", fun
             ctx.advance(0)
             return J(first, last, back, ItemTextGetPage(), table.concat(got, ","))
         end, toc), "returned [Book|Author|Parchment|1|A|true|2|B|false|1|0|ITEM_TEXT_BEGIN,ITEM_TEXT_READY,ITEM_TEXT_READY,ITEM_TEXT_READY,ITEM_TEXT_CLOSED]")
+    end
+end)
+
+test("item interactions: item text full-page layout follows the open book", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local idle = ItemTextIsFullPage()
+            ctx.state({ itemText = { fullPage = true, pages = { "A", "B" } } })
+            local first = ItemTextIsFullPage()
+            ItemTextNextPage()
+            local second = ItemTextIsFullPage()
+            ctx.state({ itemText = { pages = { "C" } } })
+            local ordinary = ItemTextIsFullPage()
+            CloseItemText()
+            return J(idle, first, second, ordinary, ItemTextIsFullPage())
+        end, toc), "returned [false|true|true|false|false]")
     end
 end)
 
