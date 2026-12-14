@@ -1136,6 +1136,30 @@ end
     T.ok(C_Spell.GetSpellQueueWindow()~=-1)
 end)
 
+test("legacy source: Era talent mastery uses the active specialization shim", function()
+    local dir = "Interface/AddOns/Blizzard_DeprecatedSpecialization/"
+    local root = W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+        [dir.."Blizzard_DeprecatedSpecialization.toc"] = "## AllowLoadGameType: classic, standard\nDeprecated_Specialization_[Game].lua\n",
+        [dir.."Deprecated_Specialization_Vanilla.lua"] = [[
+if not GetCVarBool("loadDeprecationFallbacks") then return end
+GetTalentTreeMasterySpells = function(index, inspect, pet)
+    local spells = C_SpecializationInfo.GetSpecializationMasterySpells(index, inspect, pet)
+    return spells[1], spells[2]
+end
+]],
+        [dir.."Deprecated_Specialization_Cata.lua"] = "error('inactive talent file')",
+    })
+    for _, source in ipairs({ root, H.uiSourceDir("era") }) do
+        local st = uisClient("era", source)
+        st.character.set({ talents = { tabs = { { masterySpells = { 33, 44, 55 } }, { masterySpells = { 66 } } } } })
+        T.eq(st.installedFrom.GetTalentTreeMasterySpells, "blizzard-ui")
+        T.same({ GetTalentTreeMasterySpells(1) }, { 33, 44 })
+        T.same({ GetTalentTreeMasterySpells(2) }, { 66 })
+        T.eq(select("#", GetTalentTreeMasterySpells(3)), 2)
+    end
+end)
+
 if H.uiSourceDir("era") then
     test("report source: Era dialog cancels and forwards only valid locations",function()
         withRealData()

@@ -142,12 +142,13 @@ local SLOT_ART = { [0] = "Ammo", "Head", "Neck", "Shoulder", "Shirt", "Chest", "
     "Trinket", "Trinket", "Chest", "MainHand", "SecondaryHand", "Ranged", "Tabard" }
 -- Areas that are single units and the events each area fires. Each name is fired only when the client has the event.
 local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHANGED", mouseover = "UPDATE_MOUSEOVER_UNIT", pet = "UNIT_PET",
-    targettarget = "UNIT_TARGET" }
+    targettarget = "UNIT_TARGET", softenemy = "PLAYER_SOFT_ENEMY_CHANGED", softfriend = "PLAYER_SOFT_FRIEND_CHANGED",
+    softinteract = "PLAYER_SOFT_INTERACT_CHANGED" }
 local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
-    "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
+    "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "softenemy", "softfriend", "softinteract", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
 
 local function atLeast(tiers, amount)
     local best
@@ -803,6 +804,9 @@ return function(env)
         if S.targettarget and S.targettarget.guid == g then return "targettarget" end
         for slot, boss in pairs(S.encounters and S.encounters.bosses or {}) do
             if boss.guid == g then return "boss" .. slot end
+        end
+        for _, u in ipairs({ "softenemy", "softfriend", "softinteract" }) do
+            if S[u] and S[u].guid == g then return u end
         end
     end)
     -- MainActionBarFrame queries the interaction offered by the addressed unit.
@@ -5952,6 +5956,7 @@ return function(env)
             S.cursorHoveredItem = { bagID = loc.bagID, slotIndex = loc.slotIndex, equipmentSlotIndex = loc.equipmentSlotIndex }
         end
         d.ClearCursorHoveredItem = function() S.cursorHoveredItem = nil end
+        d.SetCursorHoveredItemTradeItem = function(enabled) S.cursorHoveredTradeItem = enabled end
     end
     -- MoneyFrame.lua subtracts both cursor and trade amounts from the player's total.
     d.GetCursorMoney = function()
@@ -8888,18 +8893,21 @@ return function(env)
         d.GetSendMailMoney = function() return draft().money or 0 end
         d.GetSendMailCOD = function() return draft().cod or 0 end
         d.GetSendMailPrice = function() return draft().price end
-        local function moneyChanged(before)
-            if before ~= d.GetSendMailMoney() then fire("SEND_MAIL_MONEY_CHANGED") end
+        local function sendAmountsChanged(money, cod)
+            local moneyChanged = money ~= d.GetSendMailMoney()
+            local codChanged = cod ~= d.GetSendMailCOD()
+            if moneyChanged then fire("SEND_MAIL_MONEY_CHANGED") end
+            if codChanged then fire("SEND_MAIL_COD_CHANGED") end
         end
         local function amount(key, other, n)
             if type(n) ~= "number" or n < 0 or n % 1 ~= 0 then return end
             local v = draft()
             if v.pending then return end
-            local before = d.GetSendMailMoney()
+            local money, cod = v.money or 0, v.cod or 0
             v[key] = n
             if n > 0 then v[other] = 0 end
             S.mail.draft = v
-            moneyChanged(before)
+            sendAmountsChanged(money, cod)
         end
         d.SetSendMailMoney = function(n) amount("money", "cod", n) end
         d.SetSendMailCOD = function(n) amount("cod", "money", n) end
@@ -8914,7 +8922,7 @@ return function(env)
             unlockSendItem(v)
             commitBags(changes)
             bagEvents(changes)
-            moneyChanged(v.money or 0)
+            sendAmountsChanged(v.money or 0, v.cod or 0)
             if next(changes) then fire("MAIL_SEND_INFO_UPDATE") end
         end
         d.SendMail = function(recipient, subject, body, replyID)
@@ -8932,7 +8940,7 @@ return function(env)
                 v.bagAttachments = nil
                 S.mail.sent = S.mail.sent or {}
                 S.mail.sent[#S.mail.sent + 1] = v
-                moneyChanged(v.money or 0)
+                sendAmountsChanged(v.money or 0, v.cod or 0)
                 if cost > 0 then fire("PLAYER_MONEY") end
                 fire("MAIL_SEND_SUCCESS")
             end)
@@ -15984,7 +15992,17 @@ return function(env)
         need(type(v) == "table" and type(v.canView) == "boolean", "splashScreen.canView needs a boolean")
         return copy(v)
     end
-    build.gossip = tableArea("gossip is { options = { { name, icon } }, availableQuests = { { title, questID } }, activeQuests = {}, friendship = {} }")
+    function build.gossip(v)
+        need(type(v) == "table", "gossip is { options = { { name, icon } }, availableQuests = { { title, questID } }, activeQuests = {}, friendship = {} }")
+        local prompt = v.confirmation
+        if prompt ~= nil then
+            need(type(prompt) == "table" and type(prompt.id) == "number" and math.abs(prompt.id) < math.huge
+                and type(prompt.text) == "string" and type(prompt.cost) == "number"
+                and prompt.cost >= 0 and prompt.cost < math.huge and prompt.cost % 1 == 0,
+                "gossip.confirmation needs an ID, text and nonnegative copper cost")
+        end
+        return copy(v)
+    end
     -- A Battle.net friend is an account { bnetAccountID, accountName, battleTag, isFavorite, online, games = { { gameAccountID, characterName,
     -- isOnline, playerGuid } } }; the ctx.state shape { account = {...}, gameAccounts = {...} } is read as the same account.
     local function bnetAccounts(friends)
@@ -16575,7 +16593,13 @@ return function(env)
         end
         if usabilityChanged then ev("UPDATE_SHAPESHIFT_USABLE") end
     end
+    function fires.distance(unit, v, old)
+        if type(v.distance) == "number" and type(old.distance) == "number" and (v.distance < 250) ~= (old.distance < 250) then
+            ev("UNIT_DISTANCE_CHECK_UPDATE", unit, v.distance < 250)
+        end
+    end
     function fires.unitChanges(unit, v, old)
+        fires.distance(unit, v, old)
         if v.phaseReason ~= old.phaseReason then ev("UNIT_PHASE", unit) end
         if (v.targetable == false) ~= (old.targetable == false) then ev("UNIT_TARGETABLE_CHANGED", unit) end
         if (not v.incomingRes) ~= (not old.incomingRes) then ev("INCOMING_RESURRECT_CHANGED", unit) end
@@ -16591,6 +16615,7 @@ return function(env)
     end
     function fires.player(v, old)
         fires.unitChanges("player", v, old)
+        if (v.maxLevel or 60) ~= (old.maxLevel or 60) then ev("PLAYER_MAX_LEVEL_UPDATE", "player") end
         if client == "era" then
             if (v.pvpRank or 0) ~= (old.pvpRank or 0) then ev("PLAYER_PVP_RANK_CHANGED", "player") end
             if (v.dead and 0 or v.health or 100) ~= (old.dead and 0 or old.health or 100) then ev("UNIT_HEALTH_FREQUENT", "player") end
@@ -16987,6 +17012,7 @@ return function(env)
             if not entry.isPlayer and prior then
                 local unit = g.type == "raid" and "raid" .. entry.index or "party" .. entry.party
                 if enabled(prior) ~= enabled(rec) then ev(enabled(rec) and "PARTY_MEMBER_ENABLE" or "PARTY_MEMBER_DISABLE", unit) end
+                fires.distance(unit, rec, prior)
                 if (not prior.outOfRange) ~= (not rec.outOfRange) then ev("UNIT_IN_RANGE_UPDATE", unit, not rec.outOfRange) end
                 if (prior.otherParty == true) ~= (rec.otherParty == true) then ev("UNIT_OTHER_PARTY_CHANGED", unit) end
             end
@@ -17005,7 +17031,14 @@ return function(env)
     end
     for key, name in pairs(UNIT_AREAS) do
         fires[key] = function(v, old)
-            if key == "pet" then ev(name, "player") elseif key == "targettarget" then ev(name, "target") else ev(name) end
+            if key == "softinteract" then
+                if v.guid ~= old.guid then
+                    local hidden = isSecRestricted(client, S, "identity")
+                    ev(name, hidden and old.guid and makeSecret(old.guid) or old.guid, hidden and v.guid and makeSecret(v.guid) or v.guid)
+                end
+            elseif key == "softenemy" or key == "softfriend" then
+                if v.guid ~= old.guid then ev(name) end
+            elseif key == "pet" then ev(name, "player") elseif key == "targettarget" then ev(name, "target") else ev(name) end
             if not v.guid or v.guid ~= old.guid then return end
             fires.unitChanges(key, v, old)
             if key == "pet" then
@@ -17255,7 +17288,7 @@ return function(env)
             seen[rec.guid] = true
             rows[rec.guid] = rec.threatByMob
         end
-        for _, unit in ipairs({ "player", "target", "focus", "mouseover", "pet" }) do add(unitRec(unit)) end
+        for _, unit in ipairs({ "player", "target", "focus", "mouseover", "pet", "softenemy", "softfriend", "softinteract" }) do add(unitRec(unit)) end
         for _, entry in ipairs(groupRoster()) do add(entry.rec) end
         for _, plate in ipairs(S.nameplates or {}) do add(plate) end
         add(S.targettarget)
@@ -17394,7 +17427,19 @@ return function(env)
             ev("TALKINGHEAD_CLOSE")
         end
     end
-    function fires.gossip(v) if next(v) ~= nil then ev("GOSSIP_SHOW") else ev("GOSSIP_CLOSED", false) end end
+    function fires.gossip(v, old)
+        if not next(v) then
+            ev("GOSSIP_CLOSED", false)
+            return
+        end
+        ev("GOSSIP_SHOW")
+        local prompt, prior = v.confirmation, old.confirmation
+        if prompt and (not prior or prompt.id ~= prior.id or prompt.text ~= prior.text or prompt.cost ~= prior.cost) then
+            ev("GOSSIP_CONFIRM", prompt.id, prompt.text, prompt.cost)
+        elseif not prompt and prior then
+            ev("GOSSIP_CONFIRM_CANCEL")
+        end
+    end
     function fires.macros() ev("UPDATE_MACROS") end
 
     local api = { dropMerchant = dropMerchant, cursorSource = cursorSource, removeQuest = removeQuest, questRow = questRow }
@@ -17534,7 +17579,7 @@ return function(env)
         local oldBosses = S.encounters and S.encounters.bosses
         local oldThreat
         if spec.reset or nextS.player or nextS.group or nextS.encounters or nextS.nameplates or nextS.target or nextS.focus
-            or nextS.mouseover or nextS.pet or nextS.targettarget then
+            or nextS.softenemy or nextS.softfriend or nextS.softinteract or nextS.mouseover or nextS.pet or nextS.targettarget then
             oldThreat = fires.threatSnapshot()
         end
         if spec.reset then

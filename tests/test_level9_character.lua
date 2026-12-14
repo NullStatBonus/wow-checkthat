@@ -7892,6 +7892,31 @@ test("transfer batch: delayed claims cannot take replacement mail or duplicate m
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("storage events: " .. toc .. " draft COD changes and clears", function()
+        T.eq(ok(9, function(ctx)
+            local cod = watch("SEND_MAIL_COD_CHANGED")
+            local money = watch("SEND_MAIL_MONEY_CHANGED")
+            ctx.character({ money = 50, mail = { draft = { price = 5, items = { 2589 } } } })
+            SetSendMailMoney(10)
+            SetSendMailCOD(20)
+            assert(GetSendMailCOD() == 20 and GetSendMailMoney() == 0 and #money == 2)
+            SetSendMailCOD(20)
+            SetSendMailCOD(-1)
+            assert(#cod == 1 and cod[1] == "SEND_MAIL_COD_CHANGED")
+            SetSendMailMoney(30)
+            assert(GetSendMailCOD() == 0 and #cod == 2 and #money == 3)
+            SetSendMailCOD(40)
+            ClearSendMail()
+            ClearSendMail()
+            assert(GetSendMailCOD() == 0 and #cod == 4 and #money == 4)
+            ctx.character({ mail = { draft = { price = 5, items = { 2589 } } } })
+            SetSendMailCOD(60)
+            SendMail("Recipient", "Hello", "")
+            assert(GetSendMailCOD() == 60 and #cod == 5)
+            ctx.settle()
+            return J(GetSendMailCOD(), #cod, GetMoney())
+        end, toc, { delayedServer = true }), "returned [0|6|45]")
+    end)
     test("storage events: " .. toc .. " draft money clears only on successful settlement", function()
         T.eq(ok(9, function(ctx)
             local got = watch("SEND_MAIL_MONEY_CHANGED")
@@ -8087,6 +8112,17 @@ test("Forever hover tracks item locations independently of the held cursor", fun
         ClearCursorHoveredItem()
         return J(before, equipped, ctx.character().cursorHoveredItem, CursorHasItem())
     end, FOREVER), "returned [0|5|nil|true]")
+end)
+
+test("Forever trade target hover toggles independently of the held cursor", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { slots = { 2589 } } } })
+        C_Container.PickupContainerItem(0, 1)
+        SetCursorHoveredItemTradeItem(true)
+        local entered = ctx.character().cursorHoveredTradeItem
+        SetCursorHoveredItemTradeItem(false)
+        return J(entered, ctx.character().cursorHoveredTradeItem, CursorHasItem())
+    end, FOREVER), "returned [true|false|true]")
 end)
 
 test("transfer batch: clearing a draft keeps every attachment when bags are full", function()
@@ -10074,6 +10110,34 @@ test("player records: category counts, criteria and search use the same IDs", fu
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("soft targets: "..toc.." identity changes and restricted interaction", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("PLAYER_SOFT_ENEMY_CHANGED", "PLAYER_SOFT_FRIEND_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED")
+            local enemy = { name = "Guard", guid = "Creature-1" }
+            ctx.character({ target = enemy, softenemy = enemy, softfriend = { name = "Friend", guid = "Player-2" }, softinteract = enemy })
+            enemy.health = 8
+            ctx.character({ softenemy = enemy, softinteract = enemy })
+            ctx.character({ softinteract = false })
+            local f, hidden = CreateFrame("Frame")
+            f:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
+            f:SetScript("OnEvent", function(_, _, prior, current)
+                hidden = prior == nil and type(issecretvalue) == "function" and issecretvalue(current)
+            end)
+            local events = table.concat(got, ",")
+            ctx.character({ secrets = { identity = true }, softinteract = enemy })
+            return J(events, UnitIsUnit("target","softenemy"), UnitTokenFromGUID("Player-2"), hidden)
+        end, toc), "returned [PLAYER_SOFT_ENEMY_CHANGED,PLAYER_SOFT_FRIEND_CHANGED,PLAYER_SOFT_INTERACT_CHANGED|nil|Creature-1,PLAYER_SOFT_INTERACT_CHANGED|Creature-1|nil|true|softfriend|"..tostring(toc == FOREVER).."]")
+    end)
+    test("soft targets: "..toc.." distance boundary and player cap changes", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("UNIT_DISTANCE_CHECK_UPDATE", "PLAYER_MAX_LEVEL_UPDATE")
+            for _, yd in ipairs({249, 250, 251, 249}) do
+                ctx.character({ player = { maxLevel = 50 }, target = { name = "Guard", guid = "Creature-1", distance = yd },
+                    group = { members = { { name = "Friend", distance = yd } } } })
+            end
+            return table.concat(got, ",")
+        end, toc), "returned [PLAYER_MAX_LEVEL_UPDATE|player,UNIT_DISTANCE_CHECK_UPDATE|party1|false,UNIT_DISTANCE_CHECK_UPDATE|target|false,UNIT_DISTANCE_CHECK_UPDATE|party1|true,UNIT_DISTANCE_CHECK_UPDATE|target|true]")
+    end)
     test("match signals: "..toc.." entering and leaving a timed battleground", function()
         T.eq(ok(9, function(ctx)
             local got = watch("PLAYER_ENTERING_BATTLEGROUND", "START_TIMER", "STOP_TIMER_OF_TYPE")
@@ -14031,6 +14095,27 @@ test("auction snapshot: Forever replication is throttled and clears stale rows",
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("gossip confirmation events: " .. toc, function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("GOSSIP_CONFIRM", "GOSSIP_CONFIRM_CANCEL", "GOSSIP_CLOSED")
+            local gossip = { options = { { gossipOptionID = 27 } } }
+            ctx.character({ gossip = gossip })
+            gossip.confirmation = { id = 27, text = "Begin?", cost = 203 }
+            ctx.character({ gossip = gossip })
+            ctx.character({ gossip = gossip })
+            gossip.confirmation.cost = 204
+            ctx.character({ gossip = gossip })
+            gossip.confirmation = nil
+            ctx.character({ gossip = gossip })
+            ctx.character({ gossip = gossip })
+            gossip.confirmation = { id = 27, text = "Again?", cost = 0 }
+            ctx.character({ gossip = gossip })
+            C_GossipInfo.CloseGossip()
+            ctx.advance(0)
+            return table.concat(events, ",")
+        end, toc), "returned [GOSSIP_CONFIRM|27|Begin?|203,GOSSIP_CONFIRM|27|Begin?|204,GOSSIP_CONFIRM_CANCEL,GOSSIP_CONFIRM|27|Again?|0,GOSSIP_CLOSED|false]")
+    end)
+
     test("choice census: " .. toc .. " gossip state closes once and map pins survive", function()
         T.eq(ok(9, function(ctx)
             local g = C_GossipInfo

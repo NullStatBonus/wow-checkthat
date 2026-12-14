@@ -58,15 +58,17 @@ local function exercise(ctx)
     ctx.advance(0)
     collect("transfer", ctx.ns)
     local guard = "Creature-0-0-0-0-2-0000000002"
-    change("units", { player = { health = 50, maxHealth = 100, level = 20, pvpRank = 3, chargedPowerPoints = { 2 },
+    change("units", { player = { health = 50, maxHealth = 100, level = 20, maxLevel = 50, pvpRank = 3, chargedPowerPoints = { 2 },
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
-        target = { name = "Guard", guid = guard, faction = "Horde" },
+        target = { name = "Guard", guid = guard, faction = "Horde", distance = 249 },
+        softenemy = { name = "Guard", guid = guard }, softfriend = { name = "Friend", guid = "Player-1-4" },
+        softinteract = { name = "Guard", guid = guard },
         pet = { name = "Pet", guid = "Pet-1", canRename = true, actions = { { name = "Bite", spellID = 17, usable = false } } }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
     change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
     action("inspect", NotifyInspect, "focus")
-    change("unit-status", { target = { name = "Guard", guid = guard, faction = "Alliance", classification = "elite", targetable = false },
+    change("unit-status", { target = { name = "Guard", guid = guard, distance = 250, faction = "Alliance", classification = "elite", targetable = false },
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
@@ -233,6 +235,8 @@ local function exercise(ctx)
     action("repair", RepairAllItems)
     action("close-merchant", CloseMerchant)
     change("gossip", { gossip = { options = { { name = "Train" } } } })
+    change("confirm-gossip", { gossip = { options = { { name = "Train" } }, confirmation = { id = 1, text = "Train?", cost = 5 } } })
+    change("cancel-gossip", { gossip = { options = { { name = "Train" } } } })
     change("gossip", { gossip = {} })
     action("money-notice", LootMoneyNotify, 50, true)
     change("loot", { loot = { { id = 2592, count = 3, name = "Cloth", bindConfirm = true } } })
@@ -261,6 +265,8 @@ local function exercise(ctx)
     action("take-money", TakeInboxMoney, 1)
     action("draft-money", SetSendMailMoney, 5)
     action("clear-draft", ClearSendMail)
+    action("draft-cod", SetSendMailCOD, 5)
+    action("clear-cod", ClearSendMail)
     action("invalid-mail", SendMail, "", "Subject", "Body")
     action("close-mail", CloseMail)
     local guild = { name = "Guild" }

@@ -433,6 +433,21 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Soft targets and confirmations
+
+At level 9, pass unit records with a name and GUID to `ctx.character` under
+`softenemy`, `softfriend` or `softinteract`. Use `false` to clear one.
+Only identity changes trigger soft target events. Interaction changes include
+the old and new GUIDs. Missing endpoints are nil. Forever hides present GUIDs
+when `secrets.identity` is true. For a tracked unit or group member, supply
+`distance` on both updates to simulate crossing the 250-yard boundary.
+Exactly 250 yards counts as outside. Change `player.maxLevel` to signal a cap change.
+
+Add `confirmation = { id = 1, text = "Train?", cost = 5 }` to an open
+`gossip` fixture. Cost is in copper. Omit the prompt on the next open snapshot
+to simulate cancellation. Closing gossip uses the normal close event.
+Mail drafts notify listeners when their COD amount changes, including on clear.
+
 ### Match, pet and sound fixtures
 
 Use `ctx.character` with `instance = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } }` to enter a timed battleground. Remove the timer to stop it. Starting an encounter cancels an active party countdown. Set `visible` on a `pvp.arena` row to show or hide an opponent. Removing that row clears its token.

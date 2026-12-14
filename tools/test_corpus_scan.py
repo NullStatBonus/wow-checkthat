@@ -736,6 +736,10 @@ return function() return nil, nil, nil, nil, {
                        VOICE_CHAT_COMMUNICATION_MODE_CHANGED=["voice-mode"],
                        VOICE_CHAT_CHANNEL_TRANSCRIBING_CHANGED=["leave-voice", "transcribe"],
                        VOICE_CHAT_CHANNEL_DEACTIVATED=["leave-voice"], VOICE_CHAT_CHANNEL_REMOVED=["leave-voice"])
+        actions.update(PLAYER_SOFT_ENEMY_CHANGED=["units"], PLAYER_SOFT_FRIEND_CHANGED=["units"],
+                       PLAYER_SOFT_INTERACT_CHANGED=["units"], PLAYER_MAX_LEVEL_UPDATE=["questgiver", "units"],
+                       UNIT_DISTANCE_CHECK_UPDATE=["unit-status"], SEND_MAIL_COD_CHANGED=["clear-cod", "draft-cod"],
+                       GOSSIP_CONFIRM=["confirm-gossip"], GOSSIP_CONFIRM_CANCEL=["cancel-gossip"])
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()

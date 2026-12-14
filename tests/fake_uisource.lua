@@ -214,6 +214,8 @@ M.LATE_SKIP = {
 M.LATE_ADDONS[#M.LATE_ADDONS+1] = "Blizzard_Deprecated"
 local clickAliases = "Mainline/Deprecated_12_0_7.lua"
 local compatibility = { Blizzard_Deprecated = "Shared/Deprecated_12_1_0.lua" }
+M.LATE_ADDONS[#M.LATE_ADDONS+1] = "Blizzard_DeprecatedSpecialization"
+compatibility.Blizzard_DeprecatedSpecialization = "Deprecated_Specialization_Vanilla.lua"
 for _, suffix in ipairs({"ItemScript","PvpScript","CombatLog","SpellScript","UnitScript","ActionBar"}) do
     local addon = "Blizzard_Deprecated"..suffix
     M.LATE_ADDONS[#M.LATE_ADDONS+1] = addon
