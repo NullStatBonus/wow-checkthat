@@ -11647,6 +11647,54 @@ test("merchant fixture: Forever filters share vendor rows with currency and refu
     end, ERA), "returned [nil|nil|nil|nil|nil|nil]")
 end)
 
+test("preferred armor: live bag and equipment locations follow the player class", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({
+                player = { class = "MAGE" },
+                bags = { [0] = { slots = {
+                    { id = 101, classID = 4, subClassID = 1 },
+                    { id = 102, classID = 2, subClassID = 1 },
+                } } },
+                equipment = { [5] = { id = 103, classID = 4, subClassID = 4 } },
+            })
+            local cloth = ItemLocation:CreateFromBagAndSlot(0, 1)
+            local axe = ItemLocation:CreateFromBagAndSlot(0, 2)
+            local empty = ItemLocation:CreateFromBagAndSlot(0, 3)
+            local plate = ItemLocation:CreateFromEquipmentSlot(5)
+            local mage = J(IsItemPreferredArmorType(cloth), IsItemPreferredArmorType(axe),
+                IsItemPreferredArmorType(empty), IsItemPreferredArmorType(plate))
+            ctx.character({ player = { class = "WARRIOR", level = 60 } })
+            return J(mage, IsItemPreferredArmorType(cloth), IsItemPreferredArmorType(plate))
+        end, client), "returned [true|false|false|false|false|true]")
+    end
+end)
+
+test("merchant fixture: buyback hover uses live rows and preserves an active cursor", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ merchant = {}, bags = { [0] = { slots = { { id = 101, sellPrice = 10 } } } },
+                spellbook = { tabs = { { spells = { { id = 92, name = "Ground", groundTarget = true } } } } } })
+            ShowBuybackSellCursor(1)
+            local empty = ctx.character().cursorShape
+            C_Container.UseContainerItem(0, 1)
+            ShowBuybackSellCursor(1)
+            local sold = ctx.character().cursorShape
+            SetCursor("INSPECT_CURSOR")
+            ShowBuybackSellCursor(1)
+            local inspecting = ctx.character().cursorShape
+            ResetCursor()
+            CastSpellByID(92)
+            ShowBuybackSellCursor(1)
+            local targeting = J(SpellIsTargeting(), ctx.character().cursorShape)
+            SpellStopTargeting()
+            BuybackItem(1)
+            ShowBuybackSellCursor(1)
+            return J(empty, sold, inspecting, targeting, ctx.character().cursorShape)
+        end, client), "returned [nil|BUY_CURSOR|INSPECT_CURSOR|true|nil|nil]")
+    end
+end)
+
 test("merchant fixture: sell, repurchase and reject stale or unaffordable buyback rows", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
@@ -16125,6 +16173,56 @@ test("display queries: Forever paper doll color follows equipped item level", fu
         return J(before, GetItemLevelColor())
     end, FOREVER), "returned [1|1|1|0.25|0.5|0.75]")
 end)
+
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("unit transitions: " .. toc .. " death records a filterable combat log row before delivery", function()
+        T.eq(ok(9, function(ctx)
+            local log, got, f = C_CombatLog, {}, CreateFrame("Frame")
+            f:RegisterEvent("COMBAT_LOG_EVENT")
+            f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            f:SetScript("OnEvent", function(_, event, ...)
+                assert(select("#", ...) == 0)
+                local row = { CombatLogGetCurrentEventInfo() }
+                assert(row[2] == "UNIT_DIED" and row[8] == UnitGUID("player") and row[9] == UnitName("player"))
+                assert(row[10] ~= 0 and UnitIsDead("player"))
+                got[#got + 1] = event
+            end)
+            log.SetFilteredEventsEnabled(true)
+            if not log.AddEventFilter then
+                ctx.character({ player = { dead = true } })
+                return J(#ctx.state().combatLog.entries, table.concat(got, ","))
+            end
+            log.AddEventFilter("SPELL_DAMAGE")
+            ctx.character({ player = { dead = true } })
+            ctx.character({ player = { dead = true } })
+            ctx.character({ player = {} })
+            log.ClearEventFilters()
+            log.AddEventFilter("UNIT_DIED")
+            ctx.character({ player = { dead = true } })
+            return J(#ctx.state().combatLog.entries, table.concat(got, ","))
+        end, toc), toc == ERA and "returned [2|COMBAT_LOG_EVENT_UNFILTERED,COMBAT_LOG_EVENT,COMBAT_LOG_EVENT_UNFILTERED]" or "returned [0|]")
+    end)
+    test("unit transitions: " .. toc .. " display, movement, timers and charges ignore repeated snapshots", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING", "UNIT_MODEL_CHANGED",
+                "UNIT_PORTRAIT_UPDATE", "UNIT_POWER_BAR_SHOW", "UNIT_POWER_BAR_HIDE", "SPELL_UPDATE_CHARGES",
+                "MIRROR_TIMER_START", "MIRROR_TIMER_PAUSE", "MIRROR_TIMER_STOP")
+            local timer = { timer = "BREATH", value = 50, maxvalue = 100, label = "Air" }
+            local patch = { player = { moving = true, displayID = 22, powerBarID = 3 },
+                mirror = { timer }, cooldowns = { spells = { [78] = { charges = { current = 1, max = 2 } } } } }
+            ctx.character(patch)
+            ctx.character(patch)
+            timer.paused = 1
+            ctx.character({ mirror = { timer } })
+            ctx.character({ mirror = false, player = {}, cooldowns = {} })
+            table.sort(got)
+            return table.concat(got, ",")
+        end, toc), "returned [MIRROR_TIMER_PAUSE|BREATH|1,MIRROR_TIMER_START|BREATH|50|100|-1|0|Air,"
+            .. "MIRROR_TIMER_STOP|BREATH,PLAYER_STARTED_MOVING,PLAYER_STOPPED_MOVING,SPELL_UPDATE_CHARGES,"
+            .. "SPELL_UPDATE_CHARGES,UNIT_MODEL_CHANGED|player,UNIT_MODEL_CHANGED|player,UNIT_PORTRAIT_UPDATE|player,"
+            .. "UNIT_PORTRAIT_UPDATE|player,UNIT_POWER_BAR_HIDE|player,UNIT_POWER_BAR_SHOW|player]")
+    end)
+end
 
 test("combat log census: deprecated text alias and floating chat frame identity", function()
     for _, toc in ipairs({ ERA, FOREVER }) do

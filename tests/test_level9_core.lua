@@ -236,6 +236,51 @@ for _, client in ipairs({ "era", "forever" }) do
         end
         T.eq(CanJoinBattlefieldAsGroup(), true)
     end)
+    test("PvP reports use the roster and world PvP parties cannot leave via PartyUtil on " .. client, function()
+        local st = utilityClient()
+        T.eq(IsPartyWorldPVP(), false)
+        local member = { name = "Ash", guid = "Player-2-00000011" }
+        T.raises(function() st.character.set({ group = { worldPVP = 1, members = {} } }) end, "group.worldPVP")
+        st.character.set({ group = { category = LE_PARTY_CATEGORY_INSTANCE, members = { member } }, pvp = {} })
+        T.ok(PartyUtil.CanLeaveInstance())
+        ReportPlayerIsPVPAFK("party1")
+        T.eq(st.character.get().pvp.afkReports, nil)
+        st.character.set({ group = { category = LE_PARTY_CATEGORY_INSTANCE, worldPVP = true, members = { member } } })
+        T.eq(IsPartyWorldPVP(), true)
+        T.eq(PartyUtil.CanLeaveInstance(), false)
+        st.character.set({ instance = { type = "pvp" } })
+        ReportPlayerIsPVPAFK("player")
+        ReportPlayerIsPVPAFK("party2")
+        T.eq(select("#", ReportPlayerIsPVPAFK("party1")), 0)
+        T.same(st.character.get().pvp.afkReports, { member.guid })
+        T.eq(PlayerIsPVPInactive("party1"), false)
+        if client == "forever" then
+            st.character.set({ instance = false, player = { worldPVP = true }, pvp = {} })
+            ReportPlayerIsPVPAFK("party1")
+            T.same(st.character.get().pvp.afkReports, { member.guid })
+        end
+    end)
+    if client == "forever" then
+        test("PvP rank frame season data uses the current season and a live countdown", function()
+            local st = utilityClient()
+            local clock = 100
+            H.stub(_G, "GetTime", function() return clock end)
+            T.eq(GetCurrentArenaSeason(), 0)
+            T.eq(C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd(), 0)
+            T.raises(function() st.character.set({ pvp = { season = -1 } }) end, "pvp.season")
+            T.raises(function() st.character.set({ pvp = { seasonSecondsLeft = -1 } }) end, "pvp.seasonSecondsLeft")
+            st.character.set({ pvp = { season = 3, seasonSecondsLeft = 10 } })
+            T.eq(GetCurrentArenaSeason(), 3)
+            T.eq(C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd(), 10)
+            clock = 104
+            T.eq(C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd(), 6)
+            clock = 112
+            T.eq(C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd(), 0)
+            st.character.set({ pvp = { season = 4 } })
+            T.eq(GetCurrentArenaSeason(), 4)
+            T.eq(C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd(), 0)
+        end)
+    end
     test("string extensions: concat and gfind on " .. client, function()
         utilityClient()
         T.eq(string.concat("a", 2, "b"), "a2b")

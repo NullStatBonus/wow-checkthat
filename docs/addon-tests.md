@@ -411,6 +411,16 @@ At level 9, test a named `GameTooltipTemplate` with `SetTooltipMoney`, `GameTool
 
 `ChatFrameUtil.GetAuctionHouseNotificationText` formats messages with the current client's localized strings. For a sale, compare the result with `ERR_AUCTION_SOLD_S:format(link)`. Formatting a notice does not perform an auction transaction.
 
+### Unit transitions
+
+At level 9, change `player.moving`, `displayID`, `phaseReason`, `incomingRes` or `powerBarID` to test movement, model and portrait refresh, phase, resurrection and alternate power callbacks. Keep a target’s GUID stable when changing its `targetable` flag. Use `player.actionBar.bonusOffset`, `override` and `extra` for bar changes. Change `usable` or `noMana` for the same action in a slot. Change `cooldowns.spells[id].charges` for charge updates.
+
+For a breath timer, set `mirror = { { timer = "BREATH", value = 30000, maxvalue = 60000 } }`. Set `paused = 1` on that row to pause it. Clear the list to stop it.
+
+On Era, entering the dead state records a synthetic `UNIT_DIED` combat log entry when unrestricted. Read it in the callback with `CombatLogGetCurrentEventInfo()`. Enable filtered events and set a matching filter for the filtered callback. Forever lacks this public reader. The fixture does not simulate a complete combat stream.
+
+Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK requests append roster GUIDs to `pvp.afkReports`. The server verdict is unknown. On Forever set `pvp.season` and `pvp.seasonSecondsLeft` to test the season countdown.
+
 ### Spellcast outcomes
 
 On Era, `CastingInfo()` and `ChannelInfo()` forward to the current `UnitCastingInfo("player")` and `UnitChannelInfo("player")` functions. Use the unit functions for tests that run on both clients.
@@ -441,7 +451,7 @@ ctx.character({ casting = { player = { name = "Fireball", spellID = 133, castID 
 ctx.character({ castResult = { unit = "player", castID = "Cast-1", outcome = "succeeded" } })
 ```
 
-Choose `succeeded`, `failed` or `interrupted`. For interruption, include the interrupter GUID in `interruptedBy`. The optional `castID` must match the stored cast. The simulator removes that unit's cast, delivers the specified outcome and then sends `UNIT_SPELLCAST_STOP`. This order is a simulator convention. Clearing `casting` without a result still sends only the stop. Elapsed time alone never implies success.
+Choose `succeeded`, `failed`, `failed_quiet` or `interrupted`. A quiet failure sends `UNIT_SPELLCAST_FAILED_QUIET`. For interruption, include the interrupter GUID in `interruptedBy`. The optional `castID` must match the stored cast. The simulator removes that unit's cast, delivers the specified outcome and then sends `UNIT_SPELLCAST_STOP`. This order is a simulator convention. Clearing `casting` without a result still sends only the stop. Elapsed time alone never implies success.
 
 ## What the fake client models
 

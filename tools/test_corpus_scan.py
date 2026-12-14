@@ -555,11 +555,11 @@ return function() return nil, nil, nil, nil, {
                    "ROLE_POLL_BEGIN": ["role-poll"], "READY_CHECK": ["incoming-ready", "ready"],
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
-                   "UI_ERROR_MESSAGE": ["purchase"], "MERCHANT_CLOSED": ["close-merchant"],
+                   "UI_ERROR_MESSAGE": ["dead-error", "purchase"], "MERCHANT_CLOSED": ["close-merchant"],
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["pickup", "return-item", "transfer"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["character", "death", "place-totem", "possess", "questgiver", "units"],
+                   "UNIT_POWER_UPDATE": ["character", "death", "halt", "move", "place-totem", "possess", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
@@ -632,10 +632,37 @@ return function() return nil, nil, nil, nil, {
             UPDATE_UI_WIDGET=["widget-row"],
             ARENA_CROWD_CONTROL_SPELL_UPDATE=["arena-cc"],
         )
+        actions.update(
+            PLAYER_ENTER_COMBAT=["start-attack"],
+            PLAYER_LEAVE_COMBAT=["stop-attack"],
+            PLAYER_STARTED_MOVING=["move"],
+            PLAYER_STOPPED_MOVING=["halt"],
+            UPDATE_OVERRIDE_ACTIONBAR=["halt", "move"],
+            UPDATE_BONUS_ACTIONBAR=["halt", "move"],
+            UPDATE_EXTRA_ACTIONBAR=["halt", "move"],
+            UPDATE_VEHICLE_ACTIONBAR=["character", "vehicle-exit"],
+            VEHICLE_UPDATE=["character", "vehicle-exit"],
+            UNIT_POWER_BAR_SHOW=["move"],
+            UNIT_POWER_BAR_HIDE=["halt"],
+            UNIT_PHASE=["halt", "move"],
+            INCOMING_RESURRECT_CHANGED=["halt", "move"],
+            UNIT_MODEL_CHANGED=["halt", "move"],
+            UNIT_PORTRAIT_UPDATE=["halt", "move"],
+            UNIT_TARGETABLE_CHANGED=["unit-status"],
+            MIRROR_TIMER_START=["submerge"],
+            MIRROR_TIMER_PAUSE=["pause-breath"],
+            MIRROR_TIMER_STOP=["surface"],
+            SPELL_UPDATE_CHARGES=["charges"],
+            ACTIONBAR_UPDATE_USABLE=["action-unusable"],
+            LOOT_READY=["loot"],
+            UNIT_SPELLCAST_FAILED_QUIET=["failed_quiet"],
+        )
+        actions["CHAT_MSG_MONEY"] = inbound.pop("CHAT_MSG_MONEY") + ["money-notice"]
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
             if client == "era":
+                expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
                 expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
                 expected["UNIT_POWER_UPDATE"] = ["bind-setup"] + expected["UNIT_POWER_UPDATE"]
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],

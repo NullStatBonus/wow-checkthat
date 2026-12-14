@@ -3746,6 +3746,22 @@ return function(env)
         if kind == "bag" then local bag = c.bags[a]; return bag and bag.slots[b], kind, a, b end
         if kind == "equip" then return st.character.worn("player", a), kind, a end
     end
+    -- PlayerScriptDocumentation and GameDialogDefs.lua: check the item's armor subclass for the player.
+    local preferredArmor = {
+        MAGE = 1, PRIEST = 1, WARLOCK = 1,
+        DRUID = 2, ROGUE = 2,
+        HUNTER = 3, SHAMAN = 3,
+        DEATHKNIGHT = 4, PALADIN = 4, WARRIOR = 4,
+    }
+    def("IsItemPreferredArmorType", function(loc)
+        local item = itemAt(loc)
+        if not item then return false end
+        local _, playerClass = _G.UnitClass("player")
+        local preferred = preferredArmor[playerClass]
+        if not preferred then return false end
+        local class, subclass = select(6, _G.C_Item.GetItemInfoInstant(item.id))
+        return (item.classID or class) == 4 and (item.subClassID or item.subclassID or subclass) == preferred
+    end)
     local function key(kind, a, b) return kind .. ":" .. tostring(a) .. ":" .. tostring(b) end
     -- AuctionHouseDocumentation and Blizzard_AuctionHouseUI. Item keys include suffix, level and pet species.
     -- A query publishes on advance. Query caches are separate from the market and the replication snapshot.
@@ -10930,12 +10946,12 @@ return function(env)
             end
             return false
         end
-        st.recordCombatLog = function(payload)
+        st.recordCombatLog = function(payload, emit)
             local rows = history()
             local row = { n = payload.n, received = now() }
             for i = 1, payload.n do row[i] = payload[i] end
             rows[#rows + 1] = row
-            if log().enabled and not log().restricted and matches(row) then event("COMBAT_LOG_EVENT") end
+            if log().enabled and not log().restricted and matches(row) then (emit or event)("COMBAT_LOG_EVENT") end
         end
         api("IsCombatLogRestricted", function() return log().restricted == true end)
         api("AreFilteredEventsEnabled", function() return log().enabled == true end)

@@ -2689,9 +2689,9 @@ end)
 test("cast results deliver one outcome with the original IDs and preserve other units", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
-            local got = watch("UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_STOP")
+            local got = watch("UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_STOP")
             local other = { name = "Other", spellID = 17 }
-            for _, outcome in ipairs({ "succeeded", "interrupted", "failed" }) do
+            for _, outcome in ipairs({ "succeeded", "interrupted", "failed", "failed_quiet" }) do
                 ctx.character({ casting = { target = other, player = { name = "Test", spellID = 133, castID = "Cast-1",
                     castBarID = outcome ~= "failed" and 8 or nil } } })
                 ctx.character({ castResult = { unit = "player", outcome = outcome,
@@ -2702,7 +2702,8 @@ test("cast results deliver one outcome with the original IDs and preserve other 
             return state .. "#" .. J(UnitCastingInfo("player"), (UnitCastingInfo("target"))) .. "#" .. table.concat(got, ",")
         end, client), "returned [nil|Other#nil|Other#UNIT_SPELLCAST_SUCCEEDED|player|Cast-1|133|8,UNIT_SPELLCAST_STOP|player|Cast-1|133|8," ..
             "UNIT_SPELLCAST_INTERRUPTED|player|Cast-1|133|Creature-2|8,UNIT_SPELLCAST_STOP|player|Cast-1|133|8," ..
-            "UNIT_SPELLCAST_FAILED|player|Cast-1|133|nil,UNIT_SPELLCAST_STOP|player|Cast-1|133|nil]")
+            "UNIT_SPELLCAST_FAILED|player|Cast-1|133|nil,UNIT_SPELLCAST_STOP|player|Cast-1|133|nil," ..
+            "UNIT_SPELLCAST_FAILED_QUIET|player|Cast-1|133|8,UNIT_SPELLCAST_STOP|player|Cast-1|133|8]")
     end
 end)
 

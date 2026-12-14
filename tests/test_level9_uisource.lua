@@ -13483,6 +13483,30 @@ do
         T.eq(m:ShouldBeShown(),true)
     end)
 end
+W.both("stock notices send native UI errors",function()
+    local errors=W.watch("UI_ERROR_MESSAGE")
+    NotWhileDeadError()
+    QuestChooseRewardError()
+    return W.J(
+        errors[1]==W.J("UI_ERROR_MESSAGE",LE_GAME_ERR_PLAYER_DEAD,ERR_PLAYER_DEAD),
+        errors[2]==W.J("UI_ERROR_MESSAGE",LE_GAME_ERR_QUEST_MUST_CHOOSE,ERR_QUEST_MUST_CHOOSE),
+        #errors)
+end,"returned [true|true|2]","returned [false|false|0]")
+
+W.both("stock notices report money loot without paying it twice",function()
+    local money=GetMoney()
+    local messages={}
+    local frame=CreateFrame("Frame")
+    frame:RegisterEvent("CHAT_MSG_MONEY")
+    frame:SetScript("OnEvent",function(_,_,message) messages[#messages+1]=message end)
+    LootMoneyNotify(123,true)
+    LootMoneyNotify(45,false)
+    return W.J(
+        messages[1]==YOU_LOOT_MONEY:format("1 Silver, 23 Copper"),
+        messages[2]==LOOT_MONEY_SPLIT:format("45 Copper"),
+        #messages,GetMoney()==money)
+end,"returned [true|true|2|true]","returned [false|false|0|true]")
+
 for _,client in ipairs({"era","forever"}) do
     test("ui error gaps: "..client.." repeated errors restart the XML fade window",function()
         local st=trackingClient(client)

@@ -187,6 +187,10 @@ for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FAC
 for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
 chatKinds.BN_WHISPER, chatKinds.BN_WHISPER_INFORM = "account", "account"
 
+local function mirrorInfo(m)
+    return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer
+end
+
 local function chatPayload(client, text, channel, index, line)
     local c, msg = channel or {}, line or {}
     local title = line and index and (index .. ". " .. c.name) or c.name or ""
@@ -757,6 +761,8 @@ return function(env)
     local function inGroup(category) return S.group ~= nil and (category == nil or category == S.group.category) end
     local function inRaid() return S.group ~= nil and S.group.type == "raid" end
     d.IsInGroup = inGroup
+    -- PartyUtil excludes world PvP parties independently of instance type and LFG category.
+    d.IsPartyWorldPVP = function() return S.group ~= nil and S.group.worldPVP == true end
     d.GroupHasOfflineMember = function(category)
         if inGroup(category) then
             for _, member in ipairs(S.group.members) do
@@ -4665,7 +4671,10 @@ return function(env)
             for frame, registration in pairs(buttons) do
                 if d.IsAttackAction(registration.slot) then frame:SetChecked(active) end
             end
-            if changed then fire("ACTIONBAR_UPDATE_STATE") end
+            if changed then
+                fire("ACTIONBAR_UPDATE_STATE")
+                fire(active and "PLAYER_ENTER_COMBAT" or "PLAYER_LEAVE_COMBAT")
+            end
         end
         -- PlayerScriptDocumentation and SlashCommands.lua on both clients.
         d.StartAttack = function(name, exactMatch)
@@ -6290,6 +6299,8 @@ return function(env)
         p.vehicle, p.controllingVehicle, p.seats, p.vehicleIndicator, p.vehicleSkin = nil, nil, nil, nil, nil
         p.vehicleEntry = nil
         fire("UNIT_EXITED_VEHICLE", "player")
+        fire("UPDATE_VEHICLE_ACTIONBAR")
+        fire("VEHICLE_UPDATE")
         if indicator then fire("PLAYER_LOSES_VEHICLE_DATA", "player") end
     end
     d.GetComboPoints = function() return S.player.comboPoints or 0 end
@@ -8228,6 +8239,11 @@ return function(env)
         -- MerchantFrame indexes the oldest buyback row first. Recheck its identity after simulated latency.
         local function buyback() return S.merchant and S.merchant.buyback or {} end
         d.GetNumBuybackItems = function() return #buyback() end
+        d.ShowBuybackSellCursor = function(i)
+            if buyback()[i] and not S.cursorShape and not S.pendingSpell then
+                S.cursorShape = "BUY_CURSOR"
+            end
+        end
         function tipSource.SetBuybackItem(i) local r = buyback()[i]; return tipSource.item(r and r.item) end
         d.GetBuybackItemLink = function(i) local r = buyback()[i]; return r and r.item.link end
         d["C_MerchantFrame.GetBuybackItemID"] = function(i) local r = buyback()[i]; return r and r.item.id end
@@ -9481,6 +9497,28 @@ return function(env)
         end
         local function active() local m = match(); return m ~= nil and m.state ~= states.Complete end
         local function complete() local m = match(); return m ~= nil and m.state == states.Complete end
+        -- GroupMembersDataProvider's report menu submits a roster unit. Keep the request
+        -- in the fixture without simulating the server's AFK verdict.
+        d.ReportPlayerIsPVPAFK = function(unit)
+            local m = match()
+            local battleground = m and m.kind == "battleground" or S.instance and S.instance.type == "pvp"
+            if not battleground and (client ~= "forever" or not d.IsInActiveWorldPVP()) then return end
+            local member = entryOf(unit)
+            if not member or member.isPlayer then return end
+            S.pvp = S.pvp or { snapshotTime = now() }
+            local pvp = S.pvp
+            pvp.afkReports = pvp.afkReports or {}
+            table.insert(pvp.afkReports, member.rec.guid)
+        end
+        if client == "forever" then
+            -- Camelot/PVPRankFrame polls the current season and hides an unknown or expired countdown.
+            d.GetCurrentArenaSeason = function() return S.pvp and S.pvp.season or 0 end
+            d["C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd"] = function()
+                local pvp = S.pvp
+                if not pvp or not pvp.seasonSecondsLeft then return 0 end
+                return math.max(0, math.ceil(pvp.seasonSecondsLeft - (now() - pvp.snapshotTime)))
+            end
+        end
         local function arena()
             local m = match()
             if m then return m.kind == "arena" or m.kind == "soloShuffle" end
@@ -10803,8 +10841,14 @@ return function(env)
         d.GetCoinTextureString = function(amount, height, sep) return coinString(amount, height, sep) end
         d.GetCoinText = function(amount, sep) return coinString(amount, nil, sep or ", ", true) end
         d["C_CurrencyInfo.GetCoinText"] = d.GetCoinText
+        d.LootMoneyNotify = function(amount, soleLooter)
+            if type(amount) ~= "number" or not (amount >= 0 and amount < math.huge) then return end
+            local format = soleLooter and YOU_LOOT_MONEY or LOOT_MONEY_SPLIT
+            fire("CHAT_MSG_MONEY", chatPayload(client, format:format(d.GetCoinText(amount))))
+        end
     end
-    -- GetText(token, gender): the global string; gender 3 (female) looks for the _FEMALE variant first (FACTION_STANDING_LABEL1_FEMALE)
+    d.NotWhileDeadError = function() fire("UI_ERROR_MESSAGE", LE_GAME_ERR_PLAYER_DEAD, ERR_PLAYER_DEAD) end
+    d.QuestChooseRewardError = function() fire("UI_ERROR_MESSAGE", LE_GAME_ERR_QUEST_MUST_CHOOSE, ERR_QUEST_MUST_CHOOSE) end
     -- VoiceUtils resolves the returned token in _G. UIErrorsFrame also uses optional sound and voice IDs.
     do
         local names
@@ -10822,6 +10866,7 @@ return function(env)
             if token then return token, row.soundKitID, row.voiceID end
         end
     end
+    -- GetText(token, gender): the global string; gender 3 (female) looks for the _FEMALE variant first (FACTION_STANDING_LABEL1_FEMALE)
     d.GetText = function(token, gender)
         if type(token) ~= "string" then return nil end
         if gender == 3 and rawget(_G, token .. "_FEMALE") ~= nil then return rawget(_G, token .. "_FEMALE") end
@@ -14159,7 +14204,8 @@ return function(env)
         i = tonumber(i) or 0
         for pos, m in ipairs(list(S.mirror)) do
             if (MIRROR_SLOT[m.timer] or pos) == i then
-                return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer, 0
+                local name, value, maximum, scale, paused, label = mirrorInfo(m)
+                return name, value, maximum, scale, paused, label, 0
             end
         end
         return "UNKNOWN", 0, 0, 0, 0, "", 0
@@ -15176,7 +15222,9 @@ return function(env)
     function build.group(v)
         need(type(v) == "table" and type(v.members) == "table", "group is { type = \"party\"|\"raid\", members = { { name =, class =, role = } } }")
         local g = { type = v.type or "party", members = {}, player = copy(v.player or {}), everyoneAssist = v.everyoneAssist,
-            category = v.category or ((v.lfg or v.walkIn) and 2 or 1), lfg = v.lfg, walkIn = v.walkIn, restrictPings = v.restrictPings }
+            category = v.category or ((v.lfg or v.walkIn) and 2 or 1), lfg = v.lfg, walkIn = v.walkIn, restrictPings = v.restrictPings,
+            worldPVP = v.worldPVP }
+        need(g.worldPVP == nil or type(g.worldPVP) == "boolean", "group.worldPVP must be a boolean")
         for _, key in ipairs({ "lootMethod", "lootMethods", "lootMethodStyle", "lootMaster", "canInvite", "canCrossFaction", "crossFaction",
             "confirmations", "abandonVote", "keystoneOwner", "challengeRestrictions", "raidListEnabled", "raidListSupported" }) do
             g[key] = copy(v[key])
@@ -15786,6 +15834,9 @@ return function(env)
     function build.pvp(v)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
         local out = copy(v)
+        need(out.season == nil or out.season == 0 or isID(out.season), "pvp.season must be a nonnegative integer")
+        need(out.seasonSecondsLeft == nil or type(out.seasonSecondsLeft) == "number"
+            and out.seasonSecondsLeft >= 0 and out.seasonSecondsLeft < math.huge, "pvp.seasonSecondsLeft must be nonnegative seconds")
         if out.battlemasterIndex ~= nil then
             need(isID(out.battlemasterIndex) and type((out.battlegrounds or {})[out.battlemasterIndex]) == "table",
                 "pvp.battlemasterIndex needs a battleground row")
@@ -15911,7 +15962,31 @@ return function(env)
             end
         end
     end
+    function fires.unitChanges(unit, v, old)
+        if v.phaseReason ~= old.phaseReason then ev("UNIT_PHASE", unit) end
+        if (v.targetable == false) ~= (old.targetable == false) then ev("UNIT_TARGETABLE_CHANGED", unit) end
+        if (not v.incomingRes) ~= (not old.incomingRes) then ev("INCOMING_RESURRECT_CHANGED", unit) end
+        if (v.displayID or v.nativeDisplayID) ~= (old.displayID or old.nativeDisplayID) then
+            ev("UNIT_MODEL_CHANGED", unit)
+            ev("UNIT_PORTRAIT_UPDATE", unit)
+        end
+        local before, after = old.powerBarID or 0, v.powerBarID or 0
+        if before ~= after then
+            if before ~= 0 then ev("UNIT_POWER_BAR_HIDE", unit) end
+            if after ~= 0 then ev("UNIT_POWER_BAR_SHOW", unit) end
+        end
+    end
     function fires.player(v, old)
+        fires.unitChanges("player", v, old)
+        if (not v.moving) ~= (not old.moving) then ev(v.moving and "PLAYER_STARTED_MOVING" or "PLAYER_STOPPED_MOVING") end
+        local bar, prior = v.actionBar or {}, old.actionBar or {}
+        if (bar.bonusOffset or 0) ~= (prior.bonusOffset or 0) then ev("UPDATE_BONUS_ACTIONBAR") end
+        if (bar.override == true) ~= (prior.override == true) then ev("UPDATE_OVERRIDE_ACTIONBAR") end
+        if (bar.extra == true) ~= (prior.extra == true) then ev("UPDATE_EXTRA_ACTIONBAR") end
+        if (v.vehicle == true) ~= (old.vehicle == true) then
+            ev("UPDATE_VEHICLE_ACTIONBAR")
+            ev("VEHICLE_UPDATE")
+        end
         fires.formList(v.forms, old.forms)
         if v.alternativeDefaultLanguageID ~= old.alternativeDefaultLanguageID then
             ev("ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED")
@@ -15937,7 +16012,17 @@ return function(env)
         if (v.absorb or 0) ~= (old.absorb or 0) then ev("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.healAbsorb or 0) ~= (old.healAbsorb or 0) then ev("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.incomingHeal or 0) ~= (old.incomingHeal or 0) then ev("UNIT_HEAL_PREDICTION", "player") end
-        if v.dead and not old.dead then ev("UNIT_DIED", guid); ev("PLAYER_DEAD") end
+        if v.dead and not old.dead then
+            if st.recordCombatLog and _G.CombatLogGetCurrentEventInfo and not _G.C_CombatLog.IsCombatLogRestricted() then
+                local flags = _G.Enum.CombatLogObject
+                local mine = flags.AffiliationMine + flags.ReactionFriendly + flags.ControlPlayer + flags.TypePlayer
+                st.combatLog = { now(), "UNIT_DIED", false, nil, nil, flags.None, 0, guid, d.UnitName("player"), mine, 0, n = 11 }
+                st.recordCombatLog(st.combatLog, ev)
+                ev("COMBAT_LOG_EVENT_UNFILTERED")
+            end
+            ev("UNIT_DIED", guid)
+            ev("PLAYER_DEAD")
+        end
         if old.ghost and not v.ghost and not v.dead then ev("PLAYER_UNGHOST") end
         ev("UNIT_POWER_UPDATE", "player", powerToken); ev("UNIT_LEVEL", "player")
         fires.power(v, old)
@@ -16124,7 +16209,14 @@ return function(env)
         for slot in pairs(old) do seen[slot] = true end
         for slot in pairs(seen) do order[#order + 1] = slot end
         table.sort(order)
-        for _, slot in ipairs(order) do ev("ACTIONBAR_SLOT_CHANGED", slot) end
+        local changed
+        for _, slot in ipairs(order) do
+            ev("ACTIONBAR_SLOT_CHANGED", slot)
+            local a, b = v[slot], old[slot]
+            if a and b and a.type == b.type and a.id == b.id and
+                ((a.usable == false) ~= (b.usable == false) or (not a.noMana) ~= (not b.noMana)) then changed = true end
+        end
+        if changed then ev("ACTIONBAR_UPDATE_USABLE") end
     end
     function fires.group(g, old)
         ev("GROUP_ROSTER_UPDATE"); ev("PARTY_MEMBERS_CHANGED"); ev("RAID_ROSTER_UPDATE")
@@ -16167,6 +16259,7 @@ return function(env)
         fires[key] = function(v, old)
             if key == "pet" then ev(name, "player") elseif key == "targettarget" then ev(name, "target") else ev(name) end
             if not v.guid or v.guid ~= old.guid then return end
+            fires.unitChanges(key, v, old)
             if (v.connected == false) ~= (old.connected == false) then ev("UNIT_CONNECTION", key, v.connected ~= false) end
             if (not v.pvp) ~= (not old.pvp) then ev("UNIT_FLAGS", key) end
             if v.faction ~= old.faction then ev("UNIT_FACTION", key) end
@@ -16203,7 +16296,6 @@ return function(env)
         end
     end
     function fires.currencies() ev("CURRENCY_DISPLAY_UPDATE") end
-    function fires.cooldowns() ev("SPELL_UPDATE_COOLDOWN"); ev("BAG_UPDATE_COOLDOWN"); ev("ACTIONBAR_UPDATE_COOLDOWN") end
     function fires.cursor() ev("CURSOR_CHANGED") end
     function fires.instance() ev("ZONE_CHANGED_NEW_AREA") end
     function fires.rest(_, old, present)
@@ -16214,7 +16306,10 @@ return function(env)
         if S.merchant then ev(present and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
         elseif present then ev("MERCHANT_CLOSED") end
     end
-    function fires.loot() if client == "era" then ev("LOOT_OPENED", false) else ev("LOOT_OPENED", false, false) end end -- Forever has a second argument, isFromItem (measured, gap I9)
+    function fires.loot()
+        ev("LOOT_READY", false)
+        if client == "era" then ev("LOOT_OPENED", false) else ev("LOOT_OPENED", false, false) end -- isFromItem on Forever
+    end
     function fires.casting(v, old)
         local seen, order = {}, {}
         for unit in pairs(v) do seen[unit] = true end
@@ -16275,6 +16370,35 @@ return function(env)
         for k, x in pairs(a) do if not deepEq(x, b[k], seen) then return false end end
         for k in pairs(b) do if a[k] == nil then return false end end
         return true
+    end
+    function fires.cooldowns(v, old)
+        ev("SPELL_UPDATE_COOLDOWN"); ev("BAG_UPDATE_COOLDOWN"); ev("ACTIONBAR_UPDATE_COOLDOWN")
+        local function charges(state)
+            local out = {}
+            for id, row in pairs(state.spells or {}) do
+                if type(row) == "table" then out[id] = row.charges end
+            end
+            return out
+        end
+        if not deepEq(v.charges or {}, old.charges or {}) or not deepEq(charges(v), charges(old)) then
+            ev("SPELL_UPDATE_CHARGES")
+        end
+    end
+    function fires.mirror(v, old)
+        local before, after = {}, {}
+        for _, row in ipairs(old) do if row.timer then before[row.timer] = row end end
+        for _, row in ipairs(v) do if row.timer then after[row.timer] = row end end
+        for _, row in ipairs(old) do
+            if row.timer and not after[row.timer] then ev("MIRROR_TIMER_STOP", row.timer) end
+        end
+        for _, row in ipairs(v) do
+            local prior = before[row.timer]
+            if row.timer and not prior then
+                ev("MIRROR_TIMER_START", mirrorInfo(row))
+            elseif prior and (row.paused or 0) ~= (prior.paused or 0) then
+                ev("MIRROR_TIMER_PAUSE", row.timer, row.paused or 0)
+            end
+        end
     end
     function fires.stats(v, old)
         local function changed(key)
@@ -16512,7 +16636,8 @@ return function(env)
             need(next(spec) == "castResult" and next(spec, "castResult") == nil, "castResult needs a separate ctx.character call")
             need(type(result) == "table" and type(result.unit) == "string", "castResult needs a unit")
             local unit, outcome = result.unit:lower(), result.outcome
-            need(outcome == "succeeded" or outcome == "failed" or outcome == "interrupted", "castResult needs succeeded, failed or interrupted")
+            need(outcome == "succeeded" or outcome == "failed" or outcome == "failed_quiet" or outcome == "interrupted",
+                "castResult needs succeeded, failed, failed_quiet or interrupted")
             local cast = S.casting and S.casting[unit]
             need(cast and not cast.channel, "castResult needs a non-channel cast in casting for " .. unit)
             need(result.castID == nil or result.castID == cast.castID, "castResult castID does not match")

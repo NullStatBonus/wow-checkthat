@@ -61,7 +61,7 @@ local function exercise(ctx)
         pet = { name = "Pet", canRename = true }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
     change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
-    change("unit-status", { target = { name = "Guard", guid = guard, faction = "Alliance", classification = "elite" },
+    change("unit-status", { target = { name = "Guard", guid = guard, faction = "Alliance", classification = "elite", targetable = false },
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
@@ -111,6 +111,8 @@ local function exercise(ctx)
     action("bar", ChangeActionBarPage, 2)
     change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
         cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
+    change("action-unusable", { actionbars = { [1] = { type = "spell", id = 78, usable = false } } })
+    change("charges", { cooldowns = { spells = { [78] = { charges = { current = 1, max = 2 } } } } })
     change("learn-spell", { spellbook = { tabs = { { spells = { 100, { id = 75, autoRepeat = true } } } } } })
     action("instant-cast", CastSpellByID, 100)
     change("spell-usability", { spellbook = { tabs = { { spells = { { id = 100, disabled = true }, { id = 75, autoRepeat = true } } } } } })
@@ -129,7 +131,7 @@ local function exercise(ctx)
         end
         change(kind, { casting = {} })
     end
-    for _, outcome in ipairs({ "succeeded", "interrupted", "failed" }) do
+    for _, outcome in ipairs({ "succeeded", "interrupted", "failed", "failed_quiet" }) do
         change("cast", { casting = { player = { name = "Fireball", spellID = 133, castID = "Cast-" .. outcome } } })
         change(outcome, { castResult = { unit = "player", outcome = outcome,
             interruptedBy = outcome == "interrupted" and "Creature-1" or nil } })
@@ -181,6 +183,7 @@ local function exercise(ctx)
     action("close-merchant", CloseMerchant)
     change("gossip", { gossip = { options = { { name = "Train" } } } })
     change("gossip", { gossip = {} })
+    action("money-notice", LootMoneyNotify, 50, true)
     change("loot", { loot = { { id = 2592, count = 3, name = "Cloth", bindConfirm = true } } })
     action("loot-slot", LootSlot, 1)
     action("confirm-loot", ConfirmLootSlot, 1)
@@ -287,7 +290,12 @@ local function exercise(ctx)
         action("specialization", C_ClassTalents.SwitchToSpecializationByIndex, 2)
         if C_ClassTalents.RenameConfig then action("rename-config", C_ClassTalents.RenameConfig, 3, "Travel") end
     end
+    if C_CombatLog.AddEventFilter then
+        C_CombatLog.SetFilteredEventsEnabled(true)
+        C_CombatLog.AddEventFilter("UNIT_DIED")
+    end
     change("death", { player = { dead = true }, location = { corpse = { recoveryDelay = 0 } } })
+    action("dead-error", NotWhileDeadError)
     action("release", RepopMe)
     action("recover", RetrieveCorpse)
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
@@ -410,6 +418,12 @@ local function exercise(ctx)
         target = { name = "Enemy", hostile = true, inRange = true, swingRange = { [0] = true } } })
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
+    change("move", { player = { moving = true, powerBarID = 3, displayID = 22, phaseReason = 1,
+        incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
+    change("halt", { player = {} })
+    change("submerge", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100 } } })
+    change("pause-breath", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100, paused = 1 } } })
+    change("surface", { mirror = false })
     change("possess", { player = { actionBar = { possess = true } } })
     action("cancel-possession", CancelPetPossess)
     if C_Spell.RequestLoadSpellData then action("spell-load", C_Spell.RequestLoadSpellData, 1459) end
