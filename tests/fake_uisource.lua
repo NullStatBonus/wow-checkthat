@@ -996,7 +996,7 @@ function M.load(st, folder, client, env, late)
             if index.settings and slots and #slots == #index.settings.files and _G.IsMacClient() == false
                 and rawget(st.uiSource.env,"CVarCallbackRegistry") then
                 local callbacks = {}
-                local _, result = M.sandbox(index.settings,st,true,callbacks)
+                local definitions, result = M.sandbox(index.settings,st,true,callbacks)
                 -- Equal counts can hide two registrations in one file and none in another.
                 local valid = #callbacks == #slots and not next(result.skipped)
                 for i,id in ipairs(index.settings.files) do
@@ -1007,6 +1007,23 @@ function M.load(st, folder, client, env, late)
                     end
                 end
                 if valid then
+                    -- The same files define these XML controls outside their registration callbacks.
+                    for name,file in pairs({NamePlatesTutorialMixin="Nameplates",
+                            RaidFramePreviewMixin="Interface", ArachnophobiaMixin="Accessibility"}) do
+                        local source = rawget(definitions,name)
+                        local target = rawget(_G,name)
+                        local script = index.settings.text["Blizzard_SettingsDefinitions_Frame/"..file..".lua"]
+                        if source and target and script then
+                            for method,fn in pairs(source) do
+                                local path = name.."."..method
+                                if type(fn) == "function" and st.generated[path] and rawget(target,method) == st.generated[path]
+                                    and debug.getinfo(fn,"S").source == "@"..script.path then
+                                    target[method] = take(path,fn)
+                                    all[#all+1] = path
+                                end
+                            end
+                        end
+                    end
                     for i,fn in ipairs(callbacks) do
                         local path = "SettingsRegistrar.registrants.#" .. i
                         if st.generated[path] and slots[i] == st.generated[path] then

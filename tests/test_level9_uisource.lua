@@ -439,6 +439,56 @@ for _,client in ipairs({"era","forever"}) do
             for i,fn in ipairs(SettingsRegistrar.registrants) do
                 T.eq(fn,st.generated["SettingsRegistrar.registrants.#"..i])
             end
+            T.eq(NamePlatesTutorialMixin.OnShow,st.generated["NamePlatesTutorialMixin.OnShow"])
+        end)
+        test("settings slots: "..client.." reject foreign methods and preserve existing controls",function()
+            local function custom() return "custom" end
+            local st=uisClient(client,H.uiSourceDir(client),nil,function(index)
+                if not index.settings then return end
+                local id="Blizzard_SettingsDefinitions_Frame/Nameplates.lua"
+                H.stub(index.settings.text,id,{path=index.settings.text[id].path,text=[[
+                    SettingsRegistrar:AddRegistrant(function() end)
+                    NamePlatesTutorialMixin={OnShow=function() end,OnHide=function() end}
+                    RaidFramePreviewMixin.OnLoad=function() end
+                ]]})
+                H.stub(NamePlatesTutorialMixin,"OnShow",custom)
+            end)
+            T.eq(RaidFramePreviewMixin.OnLoad,st.generated["RaidFramePreviewMixin.OnLoad"])
+            T.eq(NamePlatesTutorialMixin.OnShow,custom)
+            T.eq(st.installedFrom["NamePlatesTutorialMixin.OnHide"],"blizzard-ui")
+        end)
+        test("settings slots: "..client.." stock preview and tutorial controls",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            for _,path in ipairs({"RaidFramePreviewMixin.OnLoad","ArachnophobiaMixin.OnLoad",
+                    "NamePlatesTutorialMixin.OnLoad","NamePlatesTutorialMixin.OnShow","NamePlatesTutorialMixin.OnHide"}) do
+                T.eq(st.installedFrom[path],"blizzard-ui",path)
+            end
+            local tutorial=CreateFrame("Frame","TestNamePlatesTutorial",UIParent,"ButtonFrameTemplate")
+            tutorial.DragBar=CreateFrame("Frame",nil,tutorial)
+            function tutorial.DragBar:Init(owner) self.owner=owner end
+            NamePlatesTutorialMixin.OnLoad(tutorial)
+            T.eq(tutorial.DragBar.owner,tutorial)
+            T.eq(tutorial.Inset:IsShown(),false)
+            NamePlatesTutorialMixin.OnShow(tutorial)
+            T.eq(SettingsPanel.activeCategoryTutorial,true)
+            NamePlatesTutorialMixin.OnHide(tutorial)
+            T.eq(SettingsPanel.activeCategoryTutorial,false)
+            local check
+            if client=="forever" then
+                check=CreateFrame("Frame",nil,UIParent,"ArachnophobiaTemplate")
+            else
+                -- Era loads the Lua alone. Exercise its mixin with a supplied receiver.
+                check=CreateFrame("Frame",nil,UIParent,"SettingsCheckboxControlTemplate")
+                check.SubTextContainer=CreateFrame("Frame",nil,check)
+                check.SubTextContainer.SubText=check.SubTextContainer:CreateFontString()
+                ArachnophobiaMixin.OnLoad(check)
+            end
+            local point,relative,other,x=check.SubTextContainer.SubText:GetPoint()
+            T.eq(relative,check.Checkbox)
+            T.same({point,other,x},{"LEFT","RIGHT",8})
+            local preview=CreateFrame("Frame",nil,UIParent,"RaidFramePreviewTemplate")
+            T.eq(preview.RaidFrame.unit,"player")
         end)
         test("settings slots: "..client.." startup order and explicit section registration",function()
             local st=uisClient(client,H.uiSourceDir(client))
