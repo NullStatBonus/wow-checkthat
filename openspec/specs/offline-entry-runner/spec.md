@@ -5405,3 +5405,14 @@ The harness SHALL resolve refundable mail confirmations against the held item an
 #### Scenario: Cancel Era tracking
 - **WHEN** a tracking buff is cleared
 - **THEN** the tracking texture and spell clear and listeners receive the update
+
+### Requirement: Isolated client feedback
+Level 9 SHALL use local state for clipboard text, system messages, keyring occupancy and supported cursor queries.
+
+#### Scenario: Copy an item link
+- **WHEN** an addon copies an item link with markup removal enabled
+- **THEN** the character snapshot contains the displayed text and the call returns its byte count without writing to the host clipboard
+
+#### Scenario: Notify a system message listener
+- **WHEN** an addon sends a system message
+- **THEN** its listener receives the text in the client-specific system chat payload

@@ -1439,6 +1439,23 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+test("layout callbacks: deliver independent saved and active layout snapshots", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local f, seen = CreateFrame("Frame"), {}
+            f:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+            f:SetScript("OnEvent", function(_, _, info, reconcile)
+                seen[#seen + 1] = J(info.activeLayout, info.layouts[1].layoutName, reconcile)
+                info.layouts[1].layoutName = "Changed"
+            end)
+            C_EditMode.SaveLayouts({ activeLayout = 1, layouts = { { layoutName = "Local" } } })
+            C_EditMode.SetActiveLayout(3)
+            ctx.advance(0)
+            return table.concat(seen, ",")
+        end, client), "returned [1|Local|false,3|Local|false]")
+    end
+end)
+
 test("layout reload gaps: account sets and settings transfer, selected character layout stays local",function()
     for _,client in ipairs({ERA,FOREVER}) do
         T.eq(ok(9,function(ctx)
@@ -11729,7 +11746,7 @@ end)
 
 test("bar-capi state: calls that change the game record it, and flags answer from ctx.state", function()
     T.eq(ok(9, function(ctx)
-        local got = watch("START_PLAYER_COUNTDOWN", "GUILD_ROSTER_UPDATE", "EDIT_MODE_LAYOUTS_UPDATED")
+        local got = watch("START_PLAYER_COUNTDOWN", "GUILD_ROSTER_UPDATE")
         local idle = J(C_PartyInfo.DoCountdown(5), C_ChatInfo.InChatMessagingLockdown(), C_RestrictedActions.IsAddOnRestrictionActive(1), C_Secrets.ShouldUnitIdentityBeSecret("target"),
             C_Secrets.CanCompareUnitTokens("a", "b"), C_Secrets.ShouldCooldownsBeSecret(), J(C_CooldownViewer.IsCooldownViewerAvailable()), C_InstanceEncounter.IsEncounterInProgress(),
             C_StorePublic.IsEnabled(), C_SpellActivationOverlay.IsSpellOverlayed(5), C_IncomingSummon.HasIncomingSummon("player"), C_SpellBook.HasPetSpells(), C_PvP.GetZonePVPInfo(), C_Minimap.GetNumTrackingTypes())
@@ -11745,7 +11762,7 @@ test("bar-capi state: calls that change the game record it, and flags answer fro
             C_Secrets.CanCompareUnitTokens("a", "b"), C_Secrets.ShouldCooldownsBeSecret(), J(C_CooldownViewer.IsCooldownViewerAvailable()), C_InstanceEncounter.IsEncounterInProgress(), C_StorePublic.IsEnabled(),
             C_SpellActivationOverlay.IsSpellOverlayed(5), C_SpellActivationOverlay.IsSpellOverlayed(6), C_IncomingSummon.HasIncomingSummon("player"), J(C_SpellBook.HasPetSpells()), J(C_PvP.GetZonePVPInfo()),
             C_Minimap.GetNumTrackingTypes(), C_Minimap.GetTrackingInfo(1).name, J(C_ToyBox.GetToyInfo(100)), s.reloadRequested, s.settingsPanel.category, s.invites[1], C_EditMode.GetLayouts().activeLayout, table.concat(got, ","))
-    end, FOREVER), "returned [false|false|false|false|true|false|false|nil|false|false|false|false|nil|nil|0#true|true|true|false|true|false|true|true||true|true|true|false|true|3|PET|contested|false|nil|1|Herbs|100|Ball|134400|false|false|1|true|3|Bob|2|START_PLAYER_COUNTDOWN|Player-0000-00000001|5|5|true|Captain,GUILD_ROSTER_UPDATE|false,EDIT_MODE_LAYOUTS_UPDATED]")
+    end, FOREVER), "returned [false|false|false|false|true|false|false|nil|false|false|false|false|nil|nil|0#true|true|true|false|true|false|true|true||true|true|true|false|true|3|PET|contested|false|nil|1|Herbs|100|Ball|134400|false|false|1|true|3|Bob|2|START_PLAYER_COUNTDOWN|Player-0000-00000001|5|5|true|Captain,GUILD_ROSTER_UPDATE|false]")
 end)
 
 test("bar-capi state: an aura is filtered out by its instance id against HELPFUL, HARMFUL and PLAYER", function()
@@ -15830,6 +15847,22 @@ test("sorting and loot: bank types stay isolated and direction does not bypass d
         b.SortAccountBankBags()
         return J(closed, skipped, separate, get(15, 1), get(15, 2), get(16, 1))
     end, FOREVER), "returned [3|4|9|9|9|7|nil|7|1]")
+end)
+
+test("sorting and loot: HasKey tracks occupied keyring slots", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local keyring = Enum.BagIndex.Keyring
+            local absent = HasKey()
+            ctx.character({ bags = { [0] = { size = 1, slots = { 6948 } },
+                [keyring] = { size = 4, slots = {} } } })
+            local empty = HasKey()
+            ctx.character({ bags = { [keyring] = { size = 4, slots = { [4] = 7146 } } } })
+            local occupied = HasKey()
+            ctx.character({ bags = false })
+            return J(absent, empty, occupied, HasKey())
+        end, toc), "returned [false|false|true|false]")
+    end
 end)
 
 test("sorting and loot: keyring rounds a sparse row differently from a full one and clamps capacity", function()

@@ -551,12 +551,12 @@ return function() return nil, nil, nil, nil, {
                    "LOOT_SLOT_CLEARED": ["confirm-loot"], "LOOT_CLOSED": ["close-loot"],
                    "CONFIRM_LOOT_ROLL": ["roll-need"], "CANCEL_LOOT_ROLL": ["confirm-roll"],
                    "PARTY_LOOT_METHOD_CHANGED": ["loot-threshold"],
-                   "CHAT_MSG_SYSTEM": ["random-roll"], "PLAYER_ROLES_ASSIGNED": ["role"],
+                   "CHAT_MSG_SYSTEM": ["random-roll", "system-message"], "PLAYER_ROLES_ASSIGNED": ["role"],
                    "ROLE_POLL_BEGIN": ["role-poll"], "READY_CHECK": ["incoming-ready", "ready"],
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
                    "UI_ERROR_MESSAGE": ["dead-error", "purchase"], "MERCHANT_CLOSED": ["close-merchant"],
-                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "return-item", "transfer"],
+                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-gem", "preview-gem", "return-item", "transfer"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
                    "UNIT_POWER_UPDATE": ["character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
@@ -686,6 +686,11 @@ return function() return nil, nil, nil, nil, {
             UNIT_HAPPINESS=["pet-training"],
         )
         actions.update(
+            EDIT_MODE_LAYOUTS_UPDATED=["activate-layout", "save-layout"],
+            GAME_PAD_CONFIGS_CHANGED=["apply-gamepad"],
+            SOCKET_INFO_UPDATE=["accept-gem", "open-socket", "preview-gem"],
+            SOCKET_INFO_SUCCESS=["accept-gem"],
+            SOCKET_INFO_CLOSE=["close-socket"],
             UNIT_SPELLCAST_RETICLE_TARGET=["reticle"],
             UNIT_SPELLCAST_RETICLE_CLEAR=["cancel-reticle"],
             CURRENT_SPELL_CAST_CHANGED=["cancel-reticle", "reticle"],
@@ -707,7 +712,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
-                expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
+                expected.update(QUEST_POI_UPDATE=["refresh-poi"], COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
                 expected["UNIT_FLAGS"] = ["unit-status"]
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
                                 PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],

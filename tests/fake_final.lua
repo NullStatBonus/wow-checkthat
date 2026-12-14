@@ -399,6 +399,14 @@ return function(env)
     end
     def("C_StringUtil.StripHyperlinks", function(text, ...) return strip(text, false, ...) end, true)
     def("C_StringUtil.StripTextureMarkupForLooseFiles", function(text) return strip(text, true) end)
+    -- OsDocumentation.lua and ScrollingMessageFrame.lua use the copied text length.
+    def("CopyToClipboard", function(text, removeMarkup)
+        assert(type(text) == "string", "CopyToClipboard: expected text")
+        assert(removeMarkup == nil or type(removeMarkup) == "boolean", "CopyToClipboard: expected boolean for removeMarkup")
+        if removeMarkup then text = strip(text, false, false, true) end
+        S().clipboardText = text
+        return #text
+    end)
     -- StringUtilDocumentation. Consume complete UTF-8 scalars only. Invalid
     -- leading bytes and stray continuation bytes each receive their own escape.
     def("C_StringUtil.EscapeDecimalNonPrintables", function(text)

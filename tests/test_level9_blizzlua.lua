@@ -1631,7 +1631,10 @@ for _,client in ipairs({"era","forever"}) do
     command("ignore distinguishes friends, accounts and characters",function(c,st,s,watch)
         watch("AddOrDelIgnore",C_FriendList)
         watch("DelIgnore",C_FriendList)
-        watch("SendSystemMessage")
+        local received
+        st.fireEvent=function(event,message)
+            if event=="CHAT_MSG_SYSTEM" then received=message end
+        end
         if client=="era" then watch("BNSetBlocked") else
             watch("SetBlocked",C_BattleNet)
             H.stub(C_Glue,"IsOnGlueScreen",function() return false end)
@@ -1641,7 +1644,7 @@ for _,client in ipairs({"era","forever"}) do
         H.stub(_G,"BNet_GetBNetIDAccount",function(name) if name=="Friend" then return 9 end end)
         H.stub(_G,"BNIsFriend",function() return true end)
         c.IGNORE("Friend")
-        T.eq(s.SendSystemMessage[1],ERR_CANNOT_IGNORE_BN_FRIEND)
+        T.eq(received,ERR_CANNOT_IGNORE_BN_FRIEND)
         H.stub(_G,"BNIsFriend",function() return false end)
         H.stub(_G,"BNIsBlocked",function() return true end)
         c.IGNORE("Friend")

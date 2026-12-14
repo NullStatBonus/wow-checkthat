@@ -432,7 +432,15 @@ On Era, entering the dead state records a synthetic `UNIT_DIED` combat log entry
 
 Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK requests append roster GUIDs to `pvp.afkReports`. The server verdict is unknown. On Forever set `pvp.season` and `pvp.seasonSecondsLeft` to test the season countdown.
 
-### Spell and cursor fixtures
+### Local client feedback
+
+At level 9, `HasKey()` checks occupied keyring slots. `SendSystemMessage(text)` delivers `CHAT_MSG_SYSTEM`. `CopyToClipboard(text, true)` strips markup and returns the byte count. Inspect `ctx.character().clipboardText` in the fake client. Native clipboard access and permission checks require the game.
+
+Forever models the cursor center as the physical screen midpoint. Mouse look hides the cursor. Gamepad input shows it when cursor control is enabled.
+
+Saving or activating a layout sends a separate layout snapshot and a false reconciliation flag with `EDIT_MODE_LAYOUTS_UPDATED`. Use `ctx.advance(0)` to drain queued callbacks.
+
+## Spell and cursor fixtures
 
 At level 9, set `casting.player.queuedSpellID` to a positive spell ID. During the cast, `C_Spell.IsCurrentSpell` recognizes both IDs. `SpellCancelQueuedSpell()` clears only the queued ID. Tests supply the next cast explicitly.
 

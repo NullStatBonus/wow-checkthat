@@ -284,3 +284,14 @@ The listener SHALL record staged channel, reticle and drag callbacks from state 
 #### Scenario: Swap two action slots
 - **WHEN** an action replaces a held action on the cursor
 - **THEN** the grid stays visible until the cursor clears
+
+### Requirement: Observe layout and item feedback
+The listener SHALL exercise layout, gamepad and socket callbacks through modeled actions.
+
+#### Scenario: Activate a saved layout
+- **WHEN** a local layout is saved and another is selected
+- **THEN** each queued callback carries its own layout snapshot and a false reconciliation flag
+
+#### Scenario: Commit a gem
+- **WHEN** a gem is previewed, accepted and the socket window closed
+- **THEN** the listener observes the cursor release, socket updates, success and close

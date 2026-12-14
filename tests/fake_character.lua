@@ -1100,6 +1100,12 @@ return function(env)
             return b ~= nil and b.size > 0
         end
         d["C_ActionBar.ShouldShowKeyring"] = d.IsKeyRingEnabled
+        -- MainMenuBar.lua and Camelot MainMenuBarBagButtons.lua trigger the
+        -- keyring tutorial on bag updates when the player has a key.
+        d.HasKey = function()
+            local b = ring()
+            return b ~= nil and next(b.slots) ~= nil
+        end
         d.GetKeyRingSize = function()
             local b = ring()
             if not b then return 0 end
@@ -2779,6 +2785,11 @@ return function(env)
         return nil
     end
     local function members() return S.guild and S.guild.members or {} end
+    -- API SendSystemMessage and SlashCommands.lua's /ignore friend branch.
+    d.SendSystemMessage = function(text)
+        assert(type(text) == "string", "SendSystemMessage: expected text")
+        fire("CHAT_MSG_SYSTEM", chatPayload(client, text))
+    end
     -- /ginfo prints the guild name and creation statistics in system chat.
     d.GuildInfo = function()
         local g = S.guild
@@ -3494,6 +3505,13 @@ return function(env)
         if root and root.SetScale then root:SetScale(uiScale()) end
     end
     d.GetPhysicalScreenSize = function() return physical() end
+    if client == "forever" then
+        -- GamepadReticle:Recenter anchors from the bottom in physical pixels.
+        d.GetCursorCenterPosition = function()
+            local w, h = physical()
+            return w / 2, h / 2
+        end
+    end
     d.GetScreenHeight = function() return 768 / uiScale() end
     d.GetScreenWidth = function() local w, h = physical(); return 768 / uiScale() * w / h end
     def("GetFramerate", function(before) local s = S.screen; if s and s.framerate then return s.framerate end; if before then return before() end end)
@@ -4513,6 +4531,12 @@ return function(env)
     d.IsMouselooking = function()
         local input = S.input or {}
         return input.mouselooking == true or input.worldLeft == true or input.worldRight == true
+    end
+    if client == "forever" then
+        -- GamepadReticle uses visibility to show its aiming icons when the cursor is hidden.
+        d.IsCursorVisible = function()
+            return not d.IsMouselooking() and (not d.IsUsingGamepad() or d.IsGamePadCursorControlEnabled())
+        end
     end
     -- Blizzard_NamePlates and GamepadActionBars query the result before displaying the icon.
     d.SetUnitCursorTexture = function(texture, unit, style, includeLowPriority, preferGamepadIcon)

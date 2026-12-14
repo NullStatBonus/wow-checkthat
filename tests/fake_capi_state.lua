@@ -5569,7 +5569,7 @@ return function(env)
             local loc = row.location
             if loc.bagID then S.locked[key("bag", loc.bagID, loc.slotIndex)] = nil end
             C().cursor = nil
-            fire("CURSOR_CHANGED")
+            fire("CURSOR_CHANGED", true, 0, 1, 0)
         end
         local function openSocket(loc)
             local it = itemAt(loc)
@@ -10309,8 +10309,16 @@ return function(env)
         if S.editMode.active then r.activeLayout = S.editMode.active end
         return r
     end)
-    def("C_EditMode.SetActiveLayout", function(i) S.editMode.active = i; fire("EDIT_MODE_LAYOUTS_UPDATED") end)
-    def("C_EditMode.SaveLayouts", function(info) if type(info) == "table" then S.editMode.layouts = copy(info.layouts or {}); S.editMode.active = info.activeLayout or S.editMode.active; fire("EDIT_MODE_LAYOUTS_UPDATED") end end)
+    def("C_EditMode.SetActiveLayout", function(i)
+        S.editMode.active = i
+        fire("EDIT_MODE_LAYOUTS_UPDATED", d["C_EditMode.GetLayouts"](), false)
+    end)
+    def("C_EditMode.SaveLayouts", function(info)
+        if type(info) ~= "table" then return end
+        S.editMode.layouts = copy(info.layouts or {})
+        S.editMode.active = info.activeLayout or S.editMode.active
+        fire("EDIT_MODE_LAYOUTS_UPDATED", d["C_EditMode.GetLayouts"](), false)
+    end)
     -- EditModeManager saves the revised list before reporting deletion.
     def("C_EditMode.GetAccountSettings", function() return copy(S.editMode.accountSettings or {}) end)
     def("C_EditMode.SetAccountSetting", function(setting, value)
