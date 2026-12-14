@@ -5823,6 +5823,52 @@ test("group fixture: saved instances and bosses report progress, reset time and 
     end
 end)
 
+for _,toc in ipairs({ERA,FOREVER}) do
+    test("raid difficulty: "..toc.." idle and exact client data precede size fallback",function()
+        withRealData()
+        T.eq(ok(9,function()
+            local _,kind,heroic,_,_,_,toggle,_,_,size=GetDifficultyInfo(6)
+            return J(select("#",GetLegacyRaidDifficultyID()),GetLegacyRaidDifficultyID() or "empty",
+                select(10,GetDifficultyInfo(1))==5,kind,heroic,toggle,size,GetDifficultyInfo(9999)==nil)
+        end,toc),toc==ERA and "returned [0|empty|true|raid|true|4|25|true]" or "returned [1|0|true|raid|true|4|25|true]")
+    end)
+    test("raid difficulty: "..toc.." legacy selections stay separate and follow leader permissions",function()
+        T.eq(ok(9,function(ctx)
+            local events=watch("PLAYER_DIFFICULTY_CHANGED")
+            SetRaidDifficultyID(15)
+            SetLegacyRaidDifficultyID(6)
+            SetLegacyRaidDifficultyID(6)
+            SetLegacyRaidDifficultyID(14)
+            local initial=J(GetRaidDifficultyID(),GetLegacyRaidDifficultyID(),#events,
+                IsLegacyDifficulty(3),IsLegacyDifficulty(6),IsLegacyDifficulty(15))
+            ctx.character({group={members={{name="Lead",leader=true}}}})
+            SetLegacyRaidDifficultyID(3,true)
+            return J(initial,GetLegacyRaidDifficultyID(),#events,CanChangePlayerDifficulty())
+        end,toc),"returned [15|6|2|true|true|false|6|2|false|true]")
+    end)
+    test("raid difficulty: "..toc.." dynamic map limits and cooldown gate slot changes",function()
+        T.eq(ok(9,function(ctx)
+            ctx.character({instance={instanceID=80,type="raid",difficultyID=5,isDynamic=true,
+                difficulties={5,6},difficultyCooldownUntil=GetTime()+2}})
+            local events=watch("PLAYER_DIFFICULTY_CHANGED")
+            SetLegacyRaidDifficultyID(6,true)
+            local before=J(CanMapChangeDifficulty(),CanMapChangeDifficulty(80),CanMapChangeDifficulty(81),
+                GetLegacyRaidDifficultyID(),#events,CanChangePlayerDifficulty())
+            ctx.advance(2)
+            SetLegacyRaidDifficultyID(4)
+            SetLegacyRaidDifficultyID(6)
+            local after=J(GetLegacyRaidDifficultyID(),select(3,GetInstanceInfo())==6,#events,CanChangePlayerDifficulty())
+            ctx.character({instance={type="raid",difficultyID=3}})
+            SetLegacyRaidDifficultyID(4)
+            return J(before,after,GetLegacyRaidDifficultyID(),CanMapChangeDifficulty(),#events)
+        end,toc),"returned [true|true|false|5|0|false|false|6|true|1|true|true|3|false|1]")
+    end)
+end
+
+test("raid difficulty: invalid cooldown deadlines fail before state replacement",function()
+    charError({instance={difficultyCooldownUntil=-1}},"instance.difficultyCooldownUntil")
+end)
+
 test("group fixture: difficulty selection respects nonleaders and active instances", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)

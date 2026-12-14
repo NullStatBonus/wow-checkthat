@@ -187,9 +187,24 @@ return function(env)
     d.GetSubZoneText = function() return "" end
     d.GetMinimapZoneText = function() return zone end
     -- Measured (CTProbe v19, idle on Era 1.15.9 and Forever 1.60.1, gap U11): Era answers 0 for the dungeon and nothing for the raid and the legacy
-    -- raid; Forever answers 1 for the dungeon and 0 for both raids (the legacy raid keeps its typed answer: nothing on Era, 0 on Forever).
+    -- raid; Forever answers 1 for the dungeon and 0 for both raids.
     -- Level 9 only: levels 8 and lower keep 1 and 14 (chosen before the measurement, #424, gap U11).
     d.GetDungeonDifficultyID = function() if not env.level9 then return 1 end; return client == "forever" and 1 or 0 end
+    if env.level9 then
+        -- UnitPopup maps normal and heroic raid IDs by size. Exact CTProbe
+        -- records take precedence in fake_measured. Selectability is unknown.
+        d.GetDifficultyInfo = function(id)
+            if not _G.IsLegacyDifficulty(id) then
+                if st.onDefault then st.onDefault("GetDifficultyInfo", id) end
+                return
+            end
+            if st.onChosen then st.onChosen("GetDifficultyInfo") end
+            local heroic = id > 4
+            local size = id % 2 == 1 and 10 or 25
+            return _G["RAID_DIFFICULTY" .. (id-2)], "raid", heroic, false, heroic, false,
+                heroic and id-2 or id+2, false, size, size, nil
+        end
+    end
     d.GetRaidDifficultyID = function() if not env.level9 then return 14 end; if client == "forever" then return 0 end; return nil end
     d["C_Map.GetBestMapForUnit"] = function(u) if isPlayer(u) then return mapID end end
     d["C_Map.GetFallbackWorldMapID"] = function() return 947 end

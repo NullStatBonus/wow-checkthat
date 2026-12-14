@@ -4466,16 +4466,50 @@ return function(env)
             if not (leader() or d.UnitIsGroupAssistant("player")) then return end
             if not i then S.group.raidMarkers = nil elseif S.group.raidMarkers then S.group.raidMarkers[i] = nil end
         end
-        -- PLAYER_DIFFICULTY_CHANGED has no payload. Retain the measured idle answers until a difficulty is selected.
-        for kind, instanceType in pairs({ Dungeon = "party", Raid = "raid" }) do
+        -- InstanceDocumentation and UnitPopup. The legacy size pairs are
+        -- 10/25 normal (3/4) and heroic (5/6) on both client tracks.
+        d.IsLegacyDifficulty = function(id) return id == 3 or id == 4 or id == 5 or id == 6 end
+        d.CanMapChangeDifficulty = function(mapID)
+            local i = S.instance
+            return i ~= nil and i.isDynamic == true and (mapID == nil or mapID == i.instanceID)
+        end
+        d.CanChangePlayerDifficulty = function()
+            local i = S.instance
+            local ready = not i or not i.difficultyCooldownUntil or now() >= i.difficultyCooldownUntil
+            return ready and (not i or d.CanMapChangeDifficulty()) and (not inGroup() or leader()), ready
+        end
+        -- Keep selected preferences separate. Only a matching dynamic
+        -- instance changes in place. Never bypass party authority with force.
+        for kind, instanceType in pairs({ Dungeon = "party", Raid = "raid", LegacyRaid = "raid" }) do
             local get, key = "Get" .. kind .. "DifficultyID", kind .. "DifficultyID"
+            local legacy = kind == "LegacyRaid"
             def(get, function(before)
-                if S.instance and S.instance.type == instanceType and S.instance.difficultyID then return S.instance.difficultyID end
+                local i = S.instance
+                if i and i.type == instanceType and i.difficultyID and (not legacy or d.IsLegacyDifficulty(i.difficultyID)) then
+                    return i.difficultyID
+                end
                 if S.player[key] then return S.player[key] end
+                if legacy then
+                    -- CTProbe U11 reports no values on Era and zero on Forever.
+                    if client == "forever" then return 0 end
+                    return
+                end
                 if before then return before() end
-            end, true)
+            end, not legacy)
             d["Set" .. kind .. "DifficultyID"] = function(id)
-                if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 or S.instance or (inGroup() and not leader()) or d[get]() == id then return end
+                if not isID(id) or legacy and not d.IsLegacyDifficulty(id) or not d.CanChangePlayerDifficulty() or d[get]() == id then return end
+                local i = S.instance
+                if i then
+                    if i.type ~= instanceType then return end
+                    if i.difficulties then
+                        local allowed = false
+                        for _, candidate in ipairs(i.difficulties) do
+                            if candidate == id then allowed = true; break end
+                        end
+                        if not allowed then return end
+                    end
+                    i.difficultyID = id
+                end
                 S.player[key] = id
                 fire("PLAYER_DIFFICULTY_CHANGED")
             end
@@ -13699,7 +13733,13 @@ return function(env)
         return copy(v)
     end
     function build.cursor(v) need(type(v) == "table" and v.type, "cursor is { type = \"item\", id = n }"); local c = copy(v); if c.type == "item" then c.id = itemOf(c.id).id end; return c end
-    function build.instance(v) need(type(v) == "table", "instance is { name =, type = \"party\", difficultyID =, maxPlayers =, instanceID = }"); return copy(v) end
+    function build.instance(v)
+        need(type(v) == "table", "instance is { name =, type = \"party\", difficultyID =, maxPlayers =, instanceID = }")
+        local untilTime = v.difficultyCooldownUntil
+        need(untilTime == nil or type(untilTime) == "number" and untilTime >= 0 and untilTime < math.huge,
+            "instance.difficultyCooldownUntil needs a nonnegative time")
+        return copy(v)
+    end
     function build.stats(v) need(type(v) == "table", "stats is { crit =, dodge =, parry =, block =, meleeHaste =, expertise = }"); return copy(v) end
     function build.rest(v) need(type(v) == "table", "rest is { resting = true, id = 1, name = \"Rested\" }"); return copy(v) end
     function build.known(v)

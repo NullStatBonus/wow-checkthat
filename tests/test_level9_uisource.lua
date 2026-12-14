@@ -15,6 +15,30 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+for _,client in ipairs({"era","forever"}) do
+    test("raid difficulty: "..client.." menu uses engine legacy size and toggle rules",function()
+        local source=H.uiSourceDir(client)
+        local st=uisClient(client,source)
+        st.onUIFailure=function(path) error(path) end
+        if source then T.eq(st.installedFrom.NormalizeLegacyDifficultyID,"blizzard-ui") end
+        T.eq(NormalizeLegacyDifficultyID(5),3)
+        T.eq(NormalizeLegacyDifficultyID(6),4)
+        T.eq(NormalizeLegacyDifficultyID(15),15)
+        T.eq(CheckToggleDifficulty(5,3),true)
+        T.eq(CheckToggleDifficulty(5,4),false)
+        SetLegacyRaidDifficultyID(6)
+        T.eq(UnitPopupLegacyRaidDifficulty1ButtonMixin:IsChecked(),false)
+        T.eq(UnitPopupLegacyRaidDifficulty2ButtonMixin:IsChecked(),true)
+        if source then
+            SetRaidDifficultyID(15)
+            SetRaidDifficulties(false,3)
+            T.eq(GetLegacyRaidDifficultyID(),5)
+            SetRaidDifficulties(false,4)
+            T.eq(GetLegacyRaidDifficultyID(),6)
+        end
+    end)
+end
+
 if H.uiSourceDir("forever") then
     test("totem lifetime: stock cooldown tick and dismissal use active slot",function()
         local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})

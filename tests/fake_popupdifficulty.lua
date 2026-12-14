@@ -19,26 +19,22 @@ local function toggle()
     local _,_,id,_,_,_,dynamic=GetInstanceInfo()
     if dynamic and CanChangePlayerDifficulty() then return (select(7,GetDifficultyInfo(id))) end
 end
-local function legacy(id)
-    if IsLegacyDifficulty~=st.generated.IsLegacyDifficulty then return IsLegacyDifficulty(id) end
-    return id==3 or id==4 or id==5 or id==6
-end
 local function primary(id)
     if id==3 or id==4 then return 14 end
     if id==5 or id==6 then return 15 end
 end
 bind(nil,{
     NormalizeLegacyDifficultyID=function(id)
-        if legacy(id) and id>4 then return id-2 end
+        if IsLegacyDifficulty(id) and id>4 then return id-2 end
         return id
     end,
     CheckToggleDifficulty=function(nextID,id)
-        if legacy(nextID) then
-            if legacy(id) then return NormalizeLegacyDifficultyID(id)==NormalizeLegacyDifficultyID(nextID) end
+        if IsLegacyDifficulty(nextID) then
+            if IsLegacyDifficulty(id) then return NormalizeLegacyDifficultyID(id)==NormalizeLegacyDifficultyID(nextID) end
             return primary(nextID)==id
         end
         -- Vanilla checks legacy targets here, Mainline checks nonlegacy targets.
-        if legacy(id)==era then return nextID==id end
+        if IsLegacyDifficulty(id)==era then return nextID==id end
     end,
 })
 bind("DifficultyUtil",{
@@ -57,7 +53,7 @@ bind("DifficultyUtil",{
         local _,_,current,_,_,_,dynamic=GetInstanceInfo()
         if not dynamic then return GetBaseDifficultyID(GetRaidDifficultyID())==GetBaseDifficultyID(id) end
         current=GetBaseDifficultyID(current)
-        if legacy(current) then return primary(current)==GetBaseDifficultyID(id) end
+        if IsLegacyDifficulty(current) then return primary(current)==GetBaseDifficultyID(id) end
         return current==GetBaseDifficultyID(id)
     end,
 })
