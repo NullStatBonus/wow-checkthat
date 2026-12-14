@@ -1447,15 +1447,6 @@ return function(env)
         local quality = main.quality or select(3, call("C_Item.GetItemInfo", main.id or main.link))
         return quality == 6
     end)
-    -- wiki: API C_PvP.GetScoreInfo(index): the scoreboard row of the pvp area, nothing past the last one.
-    def("C_PvP.GetScoreInfo", function(index)
-        local s = S()
-        local row = s and s.pvp and s.pvp.scores and s.pvp.scores[tonumber(index) or 0]
-        if not row then return nil end
-        local out = {}
-        for k, v in pairs(row) do out[k] = v end
-        return out
-    end)
     -- wiki: API C_Reputation.GetGuildFactionData: the guild faction (id 1168) from the reputation state, nothing for an unguilded character.
     def("C_Reputation.GetGuildFactionData", function()
         local s = S()

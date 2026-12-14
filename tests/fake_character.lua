@@ -4273,21 +4273,40 @@ return function(env)
             buttons[frame] = { slot = slot, cooldown = cooldown }
         end
         d["C_ActionBar.UnregisterActionUIButton"] = function(frame) buttons[frame] = nil end
-        d.AttackTarget = function()
-            local target = unitRec("target")
-            if not target or target.dead or not d.UnitCanAttack("player", "target") then return end
+        local function setAttack(active)
             local changed = false
-            for _, a in pairs(S.actionbars) do
-                if a.attack and not a.current then
-                    a.current, changed = true, true
-                    if a.type == "spell" and a.id then S.active[a.id] = true end
+            for slot, a in pairs(S.actionbars) do
+                if a.attack then
+                    local spell = a.type == "spell" and spellKey(a.id)
+                    if d.IsCurrentAction(slot) ~= active or spell and d.IsCurrentSpell(spell) ~= active then
+                        a.current, changed = active, true
+                        if spell then S.active[spell] = active and true or nil end
+                    end
                 end
             end
             for frame, registration in pairs(buttons) do
-                if d.IsAttackAction(registration.slot) then frame:SetChecked(true) end
+                if d.IsAttackAction(registration.slot) then frame:SetChecked(active) end
             end
             if changed then fire("ACTIONBAR_UPDATE_STATE") end
         end
+        -- PlayerScriptDocumentation and SlashCommands.lua on both clients.
+        d.StartAttack = function(name, exactMatch)
+            if name == nil or name == "" then name = "target" end
+            local target = unitRec(name)
+            if not target then
+                local current = unitRec("target")
+                local search, currentName = lower(name), current and lower(current.name)
+                if search and currentName and (search == currentName or not exactMatch and currentName:sub(1, #search) == search) then
+                    name, target = "target", current
+                end
+            end
+            if target and target.exists ~= false and not target.dead and not target.ghost
+                and not target.outOfPhase and d.UnitCanAttack("player", name) then
+                setAttack(true)
+            end
+        end
+        d.AttackTarget = function() d.StartAttack() end
+        d.StopAttack = function() setAttack(false) end
         d.IsPossessBarVisible = function() return bar().possess == true end
         for name, key in pairs({ Bonus = "bonusIndex", Extra = "extraIndex", Override = "overrideIndex", Vehicle = "vehicleIndex",
             TempShapeshift = "tempShapeshiftIndex", MultiCast = "multiCastIndex" }) do
@@ -5635,9 +5654,14 @@ return function(env)
 
     -- ===== the player's own conditions (wiki: API IsFlying, IsSwimming, IsMounted, IsStealthed, IsPlayerMoving, GetComboPoints, ...) =====
     for path, key in pairs({ IsFlying = "flying", IsSwimming = "swimming", IsStealthed = "stealthed", IsPlayerMoving = "moving",
+        IsCharacterNewlyBoosted = "newlyBoosted", IsOutOfBounds = "outOfBounds", IsThreatWarningEnabled = "threatWarnings",
         IsTrialAccount = "trial", IsXPUserDisabled = "xpDisabled", CanExitVehicle = "vehicle", PlayerVehicleHasComboPoints = "vehicleComboPoints" }) do
         d[path] = function() return S.player[key] and true or false end
     end
+    d.HasFullControl = function() return S.player.fullControl ~= false end
+    d.PartialPlayTime = function() return S.player.playTime == "partial" end
+    d.NoPlayTime = function() return S.player.playTime == "none" end
+    d.GetBillingTimeRested = function() return S.player.billingRestMinutes or 0 end
     d.IsMounted = function()
         if S.player.mounted then return true end
         for _, m in ipairs(st.capi and st.capi.get().mounts or {}) do if m.isActive then return true end end
@@ -8440,12 +8464,46 @@ return function(env)
         fire("UPDATE_BATTLEFIELD_STATUS", tonumber(i))
         return true
     end
-    d.GetNumBattlefieldScores = function() return S.pvp and S.pvp.scores and #S.pvp.scores or 0 end
-    d.RequestBattlefieldScoreData = function() fire("UPDATE_BATTLEFIELD_SCORE") end
-    d.GetBattlefieldScore = function(i)
-        local s = S.pvp and S.pvp.scores and S.pvp.scores[tonumber(i) or 0]
-        if s then return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0, s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0, s.healingDone or 0 end
-        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+    do
+        local filteredScores, filteredSource
+        local function scores()
+            local rows = S.pvp and S.pvp.scores
+            if filteredSource == rows and filteredScores then return filteredScores end
+            return rows
+        end
+        local function score(i)
+            local rows = scores()
+            return rows and rows[tonumber(i) or 0]
+        end
+        if client == "era" or client == "forever" then
+            -- Vanilla WorldStateFrame and Camelot PVPMatch use the same team IDs, with different All tabs.
+            local all = client == "forever" and -1 or nil
+            d.SetBattlefieldScoreFaction = function(faction)
+                local rows = S.pvp and S.pvp.scores
+                if not rows or (faction ~= all and faction ~= 0 and faction ~= 1) then return end
+                filteredSource, filteredScores = rows, nil
+                if faction ~= all then
+                    filteredScores = {}
+                    for _, row in ipairs(rows) do
+                        if (row.faction or 0) == faction then filteredScores[#filteredScores + 1] = row end
+                    end
+                end
+                if client == "era" then fire("UPDATE_BATTLEFIELD_SCORE") end
+            end
+        end
+        d.GetNumBattlefieldScores = function() local rows = scores(); return rows and #rows or 0 end
+        d.RequestBattlefieldScoreData = function() fire("UPDATE_BATTLEFIELD_SCORE") end
+        d.GetBattlefieldScore = function(i)
+            local s = score(i)
+            if s then return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0, s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0, s.healingDone or 0 end
+            return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+        end
+        d.GetBattlefieldStatData = function(i, col)
+            local row = score(i)
+            local stat = row and row.stats and row.stats[col]
+            return stat and stat.pvpStatValue
+        end
+        d["C_PvP.GetScoreInfo"] = function(i) return copy(score(i)) end
     end
     d.GetNumArenaOpponentSpecs = function() return S.pvp and S.pvp.arena and #S.pvp.arena or 0 end
     d.GetArenaOpponentSpec = function(i) local a = S.pvp and S.pvp.arena and S.pvp.arena[tonumber(i) or 0]; if a then return a.specID, a.gender or 2 end end
@@ -8662,11 +8720,6 @@ return function(env)
                 if guid and row.guid == guid then return copy(row) end
             end
             return nil
-        end
-        d.GetBattlefieldStatData = function(i, col)
-            local row = S.pvp and S.pvp.scores and S.pvp.scores[i]
-            local stat = row and row.stats and row.stats[col]
-            return stat and stat.pvpStatValue
         end
 
         -- PvpInfoDocumentation, BattlefieldFrame, Blizzard_PVPUI and QueueStatusFrame.
@@ -9416,8 +9469,21 @@ return function(env)
             if i then table.remove(list, i); table.remove(list, i) end
         end
         d.GetChatWindowChannels = function(id) return unpack(window(id).channels) end
-        -- SlashCommands.lua consumes zone ID and canonical name. Model successful
-        -- local joins only, with no server authentication or reconnect.
+        -- UIParent/GameEvent and the chat invite popup decline by channel name.
+        local function clearChannelInvite(name)
+            name = lower(name)
+            local invites = S.channels and S.channels.invites
+            if not name or not invites then return end
+            for i, invite in ipairs(invites) do
+                if lower(invite.channel) == name then
+                    table.remove(invites, i)
+                    return
+                end
+            end
+        end
+        d.DeclineChannelInvite = clearChannelInvite
+        -- SlashCommands.lua and the invite popup consume zone ID and canonical
+        -- name. Model local joins with no server authentication or reconnect.
         local function join(name, _, id)
             if type(name) ~= "string" or not name:find("%S") then return end
             local c = channel(name)
@@ -9428,6 +9494,7 @@ return function(env)
                 c = { name = name }
                 S.channels[#S.channels + 1] = c
             end
+            clearChannelInvite(c.name)
             if id then d.AddChatWindowChannel(id, c.shortcut or c.name) end
             if fresh then fire("CHANNEL_UI_UPDATE") end
             return c.zoneChannelID or 0, c.name
@@ -13570,6 +13637,13 @@ return function(env)
     local build = {}
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        for _, key in ipairs({"fullControl", "newlyBoosted", "outOfBounds", "threatWarnings"}) do
+            need(v[key] == nil or type(v[key]) == "boolean", "player."..key.." needs a boolean")
+        end
+        need(v.playTime == nil or v.playTime == "partial" or v.playTime == "none", "player.playTime needs partial or none")
+        local minutes = v.billingRestMinutes
+        need(minutes == nil or type(minutes) == "number" and minutes >= 0 and minutes < math.huge,
+            "player.billingRestMinutes needs a nonnegative duration")
         if v.seats ~= nil then recordList(v.seats, "player.seats") end
         if v.vehicleIndicator ~= nil then
             local layout = v.vehicleIndicator
@@ -14432,6 +14506,18 @@ return function(env)
                     "channels.display entries must be channel names or named display rows")
             end
         end
+        if v.invites ~= nil then
+            need(type(v.invites) == "table", "channels.invites must be a list")
+            local seen = {}
+            for _, invite in ipairs(v.invites) do
+                need(type(invite) == "table" and type(invite.channel) == "string" and invite.channel:find("%S")
+                    and type(invite.inviter) == "string" and invite.inviter:find("%S"),
+                    "channels.invites entries need a channel name and inviter")
+                local key = lower(invite.channel)
+                need(not seen[key], "channels.invites has a duplicate channel name")
+                seen[key] = true
+            end
+        end
         return copy(v)
     end
     function build.mirror(v) need(type(v) == "table", "mirror is a list of { timer = \"BREATH\", value =, maxvalue =, scale =, paused =, label = }"); return copy(v) end
@@ -14661,7 +14747,10 @@ return function(env)
         elseif before == states.Inactive or before == states.Complete then ev("PVP_MATCH_ACTIVE") end
     end
     function fires.bindings() ev("UPDATE_BINDINGS") end
-    function fires.channels() ev("CHANNEL_UI_UPDATE") end
+    function fires.channels(v)
+        ev("CHANNEL_UI_UPDATE")
+        for _, invite in ipairs(v.invites or {}) do ev("CHANNEL_INVITE_REQUEST", invite.channel, invite.inviter) end
+    end
     local function deepEq(a, b)
         if type(a) ~= "table" or type(b) ~= "table" then return a == b end
         for k, x in pairs(a) do if not deepEq(x, b[k]) then return false end end

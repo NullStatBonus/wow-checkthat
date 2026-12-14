@@ -14010,7 +14010,9 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(inspect:CanShow(c))
         T.eq(inspect:IsEnabled(c),client=="era")
         T.eq(inspect:CanShow({}),false)
-        H.stub(_G,"HasFullControl",function() return true end)
+        st.character.set({player={fullControl=false}})
+        T.eq(trade:IsEnabled(c),false)
+        st.character.set({player={fullControl=true}})
         T.ok(trade:IsEnabled(c))
         T.ok(UnitPopupWhisperButtonMixin:IsEnabled(c))
         local target=st.character.state().target

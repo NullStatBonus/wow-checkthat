@@ -2087,6 +2087,31 @@ test("chat state: membership, subscriptions and swaps share channel identities",
     end
 end)
 
+test("chat state: channel invites can be declined or accepted without changing other invites", function()
+    local function f(ctx)
+        local events = watch("CHANNEL_INVITE_REQUEST", "CHANNEL_UI_UPDATE")
+        ctx.character({ channels = {
+            { name = "Joined" },
+            invites = { { channel = "Declined", inviter = "Ada" }, { channel = "Accepted", inviter = "Bob" } },
+        } })
+        local requests = table.concat(events, ",")
+        local n = #events
+        DeclineChannelInvite("Missing")
+        DeclineChannelInvite("Joined")
+        local pending = #ctx.character().channels.invites
+        DeclineChannelInvite("declined")
+        DeclineChannelInvite("DECLINED")
+        local afterDecline = ctx.character().channels.invites
+        local unchanged = #events == n and C_ChatInfo.GetNumActiveChannels() == 1 and GetChannelName("Declined") == 0
+        local zone, name = JoinPermanentChannel("Accepted", nil, 3, 1)
+        return J(requests, pending, #afterDecline, afterDecline[1].channel, unchanged, zone, name,
+            #ctx.character().channels.invites, C_ChatInfo.GetNumActiveChannels(), #events - n, GetChatWindowChannels(3))
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, f, client), "returned [CHANNEL_UI_UPDATE,CHANNEL_INVITE_REQUEST|Declined|Ada,CHANNEL_INVITE_REQUEST|Accepted|Bob|2|1|Accepted|true|0|Accepted|0|2|1|Accepted|0]")
+    end
+end)
+
 test("chat state: local rules follow swaps and zone IDs stay stable", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ channels = { { name = "Mentors", zoneChannelID = 17, ruleset = Enum.ChatChannelRuleset.Mentor, regional = true },

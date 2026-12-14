@@ -11,6 +11,39 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("battlefield scoreboard faction tabs share row indices on " .. client, function()
+        local st = utilityClient()
+        st.character.set({ pvp = { scores = {
+            { name = "Oak", guid = "Player-1-00000001", faction = 1, stats = { { pvpStatValue = 12 } } },
+            { name = "Ash", guid = "Player-1-00000002", faction = 0, stats = { { pvpStatValue = 8 } } },
+            { name = "Elm", guid = "Player-1-00000003", faction = 1, stats = { { pvpStatValue = 6 } } },
+        } } })
+        T.eq(GetNumBattlefieldScores(), 3)
+        local countOnUpdate
+        H.stub(st, "fireEvent", function(event)
+            if event == "UPDATE_BATTLEFIELD_SCORE" then countOnUpdate = GetNumBattlefieldScores() end
+        end)
+        SetBattlefieldScoreFaction(0)
+        T.eq(GetNumBattlefieldScores(), 1)
+        if client == "era" then T.eq(countOnUpdate, 1) end
+        T.eq(GetBattlefieldScore(1), "Ash")
+        T.eq(GetBattlefieldStatData(1, 1), 8)
+        T.eq(GetBattlefieldScore(2), nil)
+        if client == "forever" then
+            T.eq(C_PvP.GetScoreInfo(1).name, "Ash")
+            T.eq(C_PvP.GetScoreInfo(2), nil)
+            T.eq(C_PvP.GetScoreInfoByPlayerGuid("Player-1-00000001").name, "Oak")
+        end
+        SetBattlefieldScoreFaction(1)
+        T.eq(GetNumBattlefieldScores(), 2)
+        T.eq(GetBattlefieldScore(2), "Elm")
+        if client == "era" then SetBattlefieldScoreFaction(nil) else SetBattlefieldScoreFaction(-1) end
+        T.eq(GetNumBattlefieldScores(), 3)
+        T.eq(GetBattlefieldScore(2), "Ash")
+        SetBattlefieldScoreFaction(0)
+        st.character.set({ pvp = { scores = { { name = "Pine", faction = 1 } } } })
+        T.eq(GetBattlefieldScore(1), "Pine")
+    end)
     test("battlefield port changes only the selected queue slot on " .. client, function()
         local st = utilityClient()
         st.character.set({ pvp = { queueLimit = 4, queues = {

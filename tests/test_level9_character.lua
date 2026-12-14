@@ -688,7 +688,7 @@ for _,client in ipairs({"era","forever"}) do
                 level8=true,level9=true,uiSource=source,clock={start=1},
                 inspectUISource=source and function(_,scope) env=scope end})
             st.onUIFailure=function(path) error(path) end
-            fn(PlayerFrame,not era and PlayerFrame_GetPlayerFrameContentContextual())
+            fn(PlayerFrame,not era and PlayerFrame_GetPlayerFrameContentContextual(),st)
         end)
     end
     local function trackingTest(name,fn)
@@ -917,16 +917,34 @@ for _,client in ipairs({"era","forever"}) do
         PlayerFrame_UpdateVoiceStatus(true)
         T.ok(not PlayerSpeakerFrame:IsShown())
     end)
-    playerTest("playtime and level refresh",function(player,context)
+    playerTest("player conditions change with the snapshot",function(_,_,st)
+        T.ok(HasFullControl())
+        st.character.set({player={fullControl=false,outOfBounds=true,newlyBoosted=true,threatWarnings=true}})
+        T.eq(HasFullControl(),false)
+        T.ok(IsOutOfBounds() and IsCharacterNewlyBoosted() and IsThreatWarningEnabled())
+        st.character.set({player={}})
+        T.ok(HasFullControl())
+        T.ok(not IsOutOfBounds() and not IsCharacterNewlyBoosted() and not IsThreatWarningEnabled())
+        T.raises(function() st.character.set({player={playTime="invalid"}}) end,"playTime")
+        T.raises(function() st.character.set({player={billingRestMinutes=-1}}) end,"billingRestMinutes")
+    end)
+    playerTest("playtime and level refresh",function(player,context,st)
         local play=era and PlayerPlayTime or context.PlayerPlayTime
-        PartialPlayTime=function() return true end
-        NoPlayTime=function() return false end
-        GetBillingTimeRested=function() return 120 end
+        st.character.set({player={playTime="partial",billingRestMinutes=120}})
+        T.eq(NoPlayTime(),false)
         PLAYTIME_TIRED,REQUIRED_REST_HOURS="rest %d",5
         PlayerFrame_UpdatePlaytime()
         T.ok(play:IsShown())
         T.eq(play.tooltip,"rest 3")
-        PartialPlayTime=NoPlayTime
+        PLAYTIME_UNHEALTHY="blocked %d"
+        st.character.set({player={playTime="none",billingRestMinutes=65}})
+        T.eq(PartialPlayTime(),false)
+        PlayerFrame_UpdatePlaytime()
+        T.eq(play.tooltip,"blocked 4")
+        st.character.set({player={}})
+        T.eq(GetBillingTimeRested(),0)
+        PlayerFrame_UpdatePlaytime()
+        T.ok(not play:IsShown())
         UnitExists=function() return true end
         UnitLevel=function() return 35 end
         UnitEffectiveLevel=function() return 30 end
@@ -11024,6 +11042,43 @@ test("action bar state: visibility changes wait for the server mirror", function
             ctx.settle()
             return before, J(GetActionBarToggles())
         end, client, { delayedServer = true }), "returned [true|false|true|false|true|false|true, false|true|false|true|false|true|false]")
+    end
+end)
+
+test("action bar state: start and stop attack update existing attack slots", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ target = { name = "Friend" }, mouseover = { name = "Enemy", hostile = true },
+                focus = { name = "Dead", hostile = true, dead = true }, active = { 75 },
+                actionbars = { [1] = { type = "spell", id = 6603, attack = true },
+                    [2] = { type = "spell", id = 75, autoRepeat = true } } })
+            local button, events = CreateFrame("CheckButton"), {}
+            C_ActionBar.RegisterActionUIButton(button, 1, CreateFrame("Cooldown"))
+            button:RegisterEvent("ACTIONBAR_UPDATE_STATE")
+            local function status()
+                return J(C_ActionBar.IsCurrentAction(1), C_Spell.IsCurrentSpell(6603), button:GetChecked() == true)
+            end
+            button:SetScript("OnEvent", function() events[#events + 1] = status() end)
+            StartAttack()
+            StartAttack("focus")
+            StartAttack("missing")
+            StopAttack()
+            local before = status()
+            StartAttack("mouseover")
+            StartAttack("mouseover")
+            local during = status()
+            StopAttack()
+            StopAttack()
+            local after = status()
+            ctx.character({ target = { name = "Bandit", hostile = true } })
+            StartAttack("Ban", true)
+            local exact = status()
+            StartAttack("Ban")
+            local partial = status()
+            StopAttack()
+            StartAttack("")
+            return before, during, after, exact, partial, status(), C_ActionBar.IsCurrentAction(2), table.concat(events, ",")
+        end, client), "returned [false|false|false, true|true|true, false|false|false, false|false|false, true|true|true, true|true|true, true, true|true|true,false|false|false,true|true|true,false|false|false,true|true|true]")
     end
 end)
 
