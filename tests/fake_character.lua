@@ -180,11 +180,17 @@ end
 
 local function clubInvited(n) return n == 2 or n == 4 end
 
+local chatKinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD = true,
+    OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = true }
+for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
+for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
+chatKinds.BN_WHISPER, chatKinds.BN_WHISPER_INFORM = "account", "account"
+
 local function chatPayload(client, text, channel, index, line)
     local c, msg = channel or {}, line or {}
     local title = line and index and (index .. ". " .. c.name) or c.name or ""
-    local payload = { text, msg.name or "", msg.language or "", title, "", "", c.zoneChannelID or 0,
-        index or 0, c.name or "", msg.languageID or 0, msg.lineID or c.lineID or 0, msg.guid or "", 0,
+    local payload = { text, msg.name or "", msg.language or "", title, msg.playerName2 or "", "", c.zoneChannelID or 0,
+        index or 0, c.name or "", msg.languageID or 0, msg.lineID or c.lineID or 0, msg.guid or "", msg.bnSenderID or 0,
         false, false, false, false }
     if client == "forever" then payload[18] = copy(c.discordInfo or {}) end
     return unpack(payload)
@@ -16170,17 +16176,22 @@ return function(env)
     local api = { dropMerchant = dropMerchant, cursorSource = cursorSource, removeQuest = removeQuest, questRow = questRow }
     -- Simulate an inbound server line. Sending chat never calls this path.
     do
-        local kinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD = true,
-            OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = true }
         local fields = { distribution = true, text = true, name = true, guid = true, lineID = true,
+            playerName2 = true, bnSenderID = true,
             language = true, languageID = true, channel = true }
         function api.incomingChat(row)
             need(type(row) == "table", "incomingChat needs a message table")
             for key in pairs(row) do need(fields[key], "unknown incomingChat field " .. tostring(key)) end
             local kind = row.distribution
-            need(kinds[kind], "incomingChat needs a supported distribution")
-            for _, key in ipairs({ "name", "guid", "text" }) do
-                need(type(row[key]) == "string" and row[key] ~= "" and not row[key]:find("%z"), "invalid incomingChat." .. key)
+            need(chatKinds[kind], "incomingChat needs a supported distribution")
+            local account = chatKinds[kind] == "account"
+            if account then need(isID(row.bnSenderID), "incomingChat needs a positive bnSenderID")
+            else need(row.bnSenderID == nil, "bnSenderID needs an account whisper") end
+            for _, key in ipairs({ "name", "guid", "text", "playerName2" }) do
+                local optional = key == "playerName2" or (key ~= "text" and chatKinds[kind] == "notice") or (account and key == "guid")
+                local value = row[key]
+                need((optional and value == nil) or (type(value) == "string" and value ~= "" and not value:find("%z")),
+                    "invalid incomingChat." .. key)
             end
             need(isID(row.lineID), "incomingChat needs a positive lineID")
             need(row.language == nil or type(row.language) == "string", "incomingChat.language needs a string")

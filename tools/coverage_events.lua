@@ -172,7 +172,9 @@ local function exercise(ctx)
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
     change("mail", { mail = { { sender = "Sender", subject = "Mail", money = 50 } } })
     change("guild", { guild = { name = "Guild" } })
-    action("open-personal-bank", ctx.state, { bank = { open = true } })
+    action("zoom", Minimap.SetZoom, Minimap, (Minimap:GetZoom() + 1) % Minimap:GetZoomLevels())
+    action("open-personal-bank", ctx.state, { bank = { open = true, slotCosts = { 1 } } })
+    if PurchaseSlot then action("bank-slot", PurchaseSlot) end
     action("close-personal-bank", ctx.state, { bank = { open = false } })
     change("bank", { interaction = { type = Enum.PlayerInteractionType.GuildBanker } })
     action("close-bank", CloseGuildBankFrame)
@@ -185,11 +187,21 @@ local function exercise(ctx)
     local function receive(distribution, sender)
         lineID = lineID + 1
         action("incoming-chat", ctx.state, { incomingChat = { distribution = distribution, text = "Ready",
-            lineID = lineID, name = sender.name, guid = sender.guid, channel = distribution == "CHANNEL" and "General" or nil } })
+            lineID = lineID, name = sender.name, guid = sender.guid, bnSenderID = sender.bnSenderID,
+            channel = distribution == "CHANNEL" and "General" or nil } })
     end
     local member = { name = "Scout", guid = "Player-1-4" }
-    for _, kind in ipairs({ "SAY", "YELL", "EMOTE", "WHISPER", "CHANNEL", "GUILD", "OFFICER" }) do
+    for _, kind in ipairs({ "SAY", "YELL", "EMOTE", "WHISPER", "CHANNEL", "GUILD", "OFFICER", "TEXT_EMOTE", "WHISPER_INFORM", "AFK", "DND" }) do
         receive(kind, member)
+    end
+    for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do
+        receive(kind, {})
+    end
+    for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER"):gmatch("%S+") do
+        receive(kind, { name = "Keeper", guid = guard })
+    end
+    for _, kind in ipairs({ "BN_WHISPER", "BN_WHISPER_INFORM" }) do
+        receive(kind, { name = "Friend", bnSenderID = 81 })
     end
     for _, group in ipairs({ { "party", 1 }, { "raid", 1 }, { "party", 2 } }) do
         change("chat-roster", { group = { type = group[1], category = group[2], members = { invitation, member } } })

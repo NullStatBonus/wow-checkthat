@@ -13567,6 +13567,36 @@ test("chat state: censorship and community metadata are tied to the current snap
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("inbound chat: " .. toc .. " server notices, creatures and account messages preserve identities", function()
+        T.eq(ok(9, function(ctx)
+            local got, f = {}, CreateFrame("Frame")
+            for _, kind in ipairs({ "MONSTER_YELL", "LOOT", "BN_WHISPER", "WHISPER_INFORM" }) do
+                f:RegisterEvent("CHAT_MSG_" .. kind)
+            end
+            f:SetScript("OnEvent", function(_, event, ...)
+                local a = { ... }
+                assert(C_ChatInfo.GetChatLineText(a[11]) == a[1])
+                assert(C_ChatInfo.GetChatLineSenderName(a[11]) == a[2])
+                assert(C_ChatInfo.GetChatLineSenderGUID(a[11]) == a[12])
+                got[#got + 1] = J(event, a[2], a[5], a[12], a[13])
+            end)
+            local function receive(kind, id, name, guid, account, target)
+                ctx.state({ incomingChat = { distribution = kind, text = "Ready", lineID = id,
+                    name = name, guid = guid, bnSenderID = account, playerName2 = target } })
+            end
+            assert(not pcall(receive, "BN_WHISPER", 1, "Friend", nil, 0))
+            assert(not pcall(receive, "MONSTER_YELL", 1))
+            assert(not pcall(receive, "SAY", 1, "Player", "Player-1", 8))
+            assert(not pcall(receive, "LOOT", 1, nil, nil, nil, 42))
+            assert(not C_ChatInfo.IsValidChatLine(1))
+            receive("MONSTER_YELL", 1, "Guard", "Creature-1", nil, "Scout")
+            receive("LOOT", 2)
+            receive("BN_WHISPER", 3, "Friend", nil, 81)
+            receive("WHISPER_INFORM", 4, "Scout", "Player-1")
+            return table.concat(got, ",")
+        end, toc), "returned [CHAT_MSG_MONSTER_YELL|Guard|Scout|Creature-1|0,CHAT_MSG_LOOT||||0,CHAT_MSG_BN_WHISPER|Friend|||81,CHAT_MSG_WHISPER_INFORM|Scout||Player-1|0]")
+    end)
+
     test("inbound chat: " .. toc .. " keeps raw lines separate from display filters", function()
         T.eq(ok(9, function(ctx)
             local got, f = {}, CreateFrame("Frame")

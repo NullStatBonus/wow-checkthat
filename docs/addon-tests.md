@@ -308,6 +308,12 @@ At level 9, register addon handlers before you change a fixture. Assert the valu
 - Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it.
 - Select a reachable flight with `TakeTaxiNode` to lose control. Give the route a positive `legSeconds` and advance time to land and regain control.
 
+### Bank slots and minimap zoom
+
+On Era, `ctx.state({ bank = { open = true, purchasedSlots = 1, maxSlots = 6, slotCosts = { [2] = 40 } } })` prices the next bag slot at 40 copper. Set the purse with `ctx.character({ money = 100 })`. A successful `PurchaseSlot()` updates the purse and purchased count before callbacks. Missing prices display a typed default of zero and block purchase. Close with `CloseBankFrame()`.
+
+On both clients, changing the main minimap zoom with `Minimap:SetZoom(n)` delivers `MINIMAP_UPDATE_ZOOM`. Repeating the same zoom stays quiet.
+
 ### Incoming messages
 
 Use level 9 to test receipt separately from sending. Have the addon register its event handlers and addon message prefix before the test supplies a message.
@@ -319,6 +325,12 @@ ctx.eq(C_ChatInfo.GetChatLineText(91), "Ready", "received line")
 ctx.state({ incomingAddon = { prefix = "MYADDON", distribution = "PARTY",
     sender = "Scout-Realm", text = "ready" } })
 ```
+
+For additional server lines use the following `distribution` values. Supply the received text explicitly. The fixture does not generate server replies.
+
+- Player and creature messages use `name` and `guid`. Supported values include `TEXT_EMOTE`, `WHISPER_INFORM`, `AFK`, `DND`, `MONSTER_SAY`, `MONSTER_YELL`, `MONSTER_PARTY`, `MONSTER_EMOTE`, `MONSTER_WHISPER`, `RAID_BOSS_EMOTE` and `RAID_BOSS_WHISPER`. Optional `playerName2` supplies the fifth argument.
+- `BN_WHISPER` and `BN_WHISPER_INFORM` require a name and positive integer `bnSenderID`. The GUID is optional.
+- Sender fields are optional for `LOOT`, `MONEY`, `CURRENCY`, `SKILL`, `TRADESKILLS`, `COMBAT_HONOR_GAIN`, `COMBAT_FACTION_CHANGE`, `COMBAT_XP_GAIN`, `COMBAT_MISC_INFO`, `BG_SYSTEM_ALLIANCE`, `BG_SYSTEM_HORDE` and `BG_SYSTEM_NEUTRAL`.
 
 Each chat line needs a unique positive integer ID. The event handler can read the original line before display filters change what appears in chat. Accepted lines survive reload without another delivery. Use `SAY`, `YELL`, `EMOTE`, `WHISPER`, `GUILD`, `OFFICER`, `CHANNEL`, `GROUP` or `RAID_WARNING`. Optional fields are `language` and `languageID`. Guild messages need a guild. For `CHANNEL`, supply the name in `channel` and join that channel in the fixture. For `GROUP`, give the sender a matching GUID in the group roster. Roster type, category and leadership select the party, raid or instance chat event. A raid warning requires a leader or assistant.
 

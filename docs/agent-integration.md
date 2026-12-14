@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 62
+doc: 63
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 63 | Supply Era [bank prices](addon-tests.md#bank-slots-and-minimap-zoom) explicitly and use the [incoming message](addon-tests.md#incoming-messages) fields for server notices and account whispers. |
 | doc 62 | Drive [character events](addon-tests.md#character-event-delivery) with level 9 state transitions. Keep party member GUIDs stable and assert the new state inside handlers. |
 | doc 61 | Before level 9 tests, follow the [UI source check](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) per client. Report provider availability separately from tested behavior. |
 | doc 60 | Use incoming message fixtures to test subscriptions and routing. |

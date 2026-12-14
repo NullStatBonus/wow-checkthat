@@ -535,6 +535,7 @@ return function() return nil, nil, nil, nil, {
                    "UNIT_SPELLCAST_SENT": ["instant-cast"],
                    "LEARNED_SPELL_IN_SKILL_LINE": ["learn-spell"], "SPELL_UPDATE_USABLE": ["spell-usability"],
                    "UPDATE_SHAPESHIFT_FORMS": ["character", "death"],
+                   "MINIMAP_UPDATE_ZOOM": ["zoom"],
                    "BANKFRAME_OPENED": ["open-personal-bank"], "BANKFRAME_CLOSED": ["close-personal-bank"],
                    "ITEM_TEXT_BEGIN": ["read"], "ITEM_TEXT_READY": ["next-page", "read"], "ITEM_TEXT_CLOSED": ["close-book"],
                    "ITEM_UNLOCKED": ["return-item"], "INVENTORY_SEARCH_UPDATE": ["bag-search"],
@@ -578,10 +579,17 @@ return function() return nil, nil, nil, nil, {
         inbound = {"CHAT_MSG_" + name: ["incoming-chat"] for name in (
             "SAY", "YELL", "EMOTE", "WHISPER", "GUILD", "OFFICER", "CHANNEL", "PARTY", "PARTY_LEADER",
             "RAID", "RAID_LEADER", "RAID_WARNING", "INSTANCE_CHAT", "INSTANCE_CHAT_LEADER")}
+        for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN "
+                     "COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL MONSTER_YELL MONSTER_SAY "
+                     "MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE "
+                     "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM").split():
+            inbound["CHAT_MSG_" + kind] = ["incoming-chat"]
         inbound["CHAT_MSG_ADDON"] = ["incoming-addon"]
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
+            if client == "era":
+                expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
             if client == "forever":
                 expected["UNIT_FLAGS"] = ["unit-status"]
                 expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]

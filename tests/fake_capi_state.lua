@@ -4106,9 +4106,38 @@ return function(env)
         end
         def("C_Bank.CanViewBank", view)
         def("C_Bank.CanUseBank", usable)
-        def("C_Bank.CloseBankFrame", function()
+        local function closeBank()
             if S.bank.open then S.bank.open = false; fire("BANKFRAME_CLOSED") end
-        end)
+        end
+        def("C_Bank.CloseBankFrame", closeBank)
+        if client == "era" then
+            local function slotCost(purchased)
+                if type(purchased) ~= "number" or purchased < 0 or purchased % 1 ~= 0 then return end
+                local cost = type(S.bank.slotCosts) == "table" and S.bank.slotCosts[purchased + 1]
+                if type(cost) == "number" and cost >= 0 and cost % 1 == 0 then return cost end
+            end
+            def("CloseBankFrame", closeBank)
+            def("GetBankSlotCost", function(purchased)
+                local cost = slotCost(purchased)
+                if cost then return cost end
+                if st.onDefault then st.onDefault("GetBankSlotCost", purchased) end
+                return 0 -- BankFrame compares the display value to GetMoney().
+            end)
+            -- FrameXML subtracts this offset to get a 1-based bag button index.
+            def("GetFirstBagBankSlotIndex", function() return 28 end)
+            def("PurchaseSlot", function()
+                if S.bank.open ~= true then return end
+                local purchased, full = d.GetNumBankSlots()
+                local cost, c = slotCost(purchased), C()
+                if full or not cost or not c or (c.money or 0) < cost then return end
+                S.bank.purchasedSlots = purchased + 1
+                if cost > 0 then
+                    c.money = c.money - cost
+                    fire("PLAYER_MONEY")
+                end
+                fire("PLAYERBANKBAGSLOTS_CHANGED")
+            end)
+        end
         def("C_Bank.FetchDepositedMoney", function(kind) return S.bank[kind] and S.bank[kind].money or 0 end)
         def("C_Bank.FetchNumPurchasedBankTabs", function(kind) return #tabs(kind) end)
         def("C_Bank.FetchPurchasedBankTabIDs", function(kind)

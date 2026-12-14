@@ -119,6 +119,7 @@ local function setter(frames, k, role, slot, defaults)
         if type(self) == "table" then
             local t = slots(self)
             local oldOffset = scrollEvent and (t[slot] and t[slot][1] or 0)
+            local oldZoom = k == "SetZoom" and self == rawget(_G, "Minimap") and self:GetZoom()
             local wasEnabled = enable and self:IsEnabled()
             if k == "Clear" then t.cooldown, t.messages = nil, nil end
             if role == "en" then
@@ -140,6 +141,10 @@ local function setter(frames, k, role, slot, defaults)
             end
             if enable and self:IsEnabled() ~= wasEnabled then
                 runScript(self, wasEnabled and "OnDisable" or "OnEnable")
+            end
+            if oldZoom and self:GetZoom() ~= oldZoom and frames.st and frames.st.fireEvent then
+                local dispatched, err = frames.st.fireEvent("MINIMAP_UPDATE_ZOOM")
+                if not dispatched then error(err, 2) end
             end
         end
         local out, n = typedOut(frames, k)
