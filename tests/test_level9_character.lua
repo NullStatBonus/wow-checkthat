@@ -16184,6 +16184,40 @@ test("sorting and loot: loot interaction follows the addressed unit", function()
     end, FOREVER), "returned [true|false|false|false|true]")
 end)
 
+test("history changes: Era player and completion events use history indices", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LOOT_HISTORY_ROLL_CHANGED", "LOOT_HISTORY_ROLL_COMPLETE")
+        local row = { rollID = 91, players = { { name = "One" }, { name = "Two" } } }
+        local patch = { lootHistory = { row } }
+        ctx.state(patch)
+        row.players[2].roll = 74
+        ctx.state(patch)
+        row.isDone = true
+        ctx.state(patch)
+        ctx.state(patch)
+        row.rollID, row.players[2].roll = 92, 11
+        ctx.state(patch)
+        return table.concat(got, ",")
+    end, ERA), "returned [LOOT_HISTORY_ROLL_CHANGED|1|2,LOOT_HISTORY_ROLL_COMPLETE]")
+end)
+
+test("history changes: Forever scopes updates by encounter and clears once", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LOOT_HISTORY_UPDATE_DROP", "LOOT_HISTORY_UPDATE_ENCOUNTER", "LOOT_HISTORY_CLEAR_HISTORY")
+        local drop = { lootListKey = 7, rollInfos = { { roll = 3 } } }
+        local patch = { lootHistory = { encounters = { [33] = { drop }, [22] = { { lootListKey = 7 } } } } }
+        ctx.state(patch)
+        drop.rollInfos[1].roll = 90
+        ctx.state(patch)
+        ctx.state(patch)
+        patch.lootHistory.encounters[33][2] = { lootListKey = 8 }
+        ctx.state(patch)
+        ctx.state({ lootHistory = false })
+        ctx.state({ lootHistory = false })
+        return table.concat(got, ",")
+    end, FOREVER), "returned [LOOT_HISTORY_UPDATE_ENCOUNTER|22,LOOT_HISTORY_UPDATE_ENCOUNTER|33,LOOT_HISTORY_UPDATE_DROP|33|7,LOOT_HISTORY_UPDATE_ENCOUNTER|33,LOOT_HISTORY_CLEAR_HISTORY]")
+end)
+
 test("sorting and loot: master requests and encounter keys preserve distinct roll histories", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ player = { legacyLoot = true }, loot = { { id = 2589, masterRoll = { rollID = 7, timeLeft = 90 } } } })

@@ -6672,6 +6672,20 @@ return function(env)
         d.FlagTutorial = function(id) flagged[id] = true end
         d.ClearTutorials = function() cleared = true end
         d.ResetTutorials = function() flagged, cleared = {}, false end
+        local function adjacentCompleted(id, direction)
+            local closest, distance
+            for completed in pairs(flagged) do
+                if type(completed) == "number" then
+                    local gap = (completed - id) * direction
+                    if gap > 0 and (not distance or gap < distance) then
+                        closest, distance = completed, gap
+                    end
+                end
+            end
+            return closest
+        end
+        d.GetNextCompleatedTutorial = function(id) return adjacentCompleted(id, 1) end
+        d.GetPrevCompleatedTutorial = function(id) return adjacentCompleted(id, -1) end
         d.TriggerTutorial = function(id)
             if d.GetTutorialsEnabled() and not d.IsTutorialFlagged(id) then
                 fire("TUTORIAL_TRIGGER", id, false)

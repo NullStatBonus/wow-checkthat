@@ -118,6 +118,27 @@ test("numeric extensions: Forever classifies nonfinite numbers and remaps withou
 end)
 
 for _,toc in ipairs({ERA,FOREVER}) do
+    test("tutorial engine: completed navigation " .. toc, function()
+        local result = ok(9, function()
+            ResetTutorials()
+            assert(GetNextCompleatedTutorial(2) == nil)
+            FlagTutorial(10)
+            FlagTutorial(2)
+            FlagTutorial(5)
+            FlagTutorial(5)
+            assert(GetNextCompleatedTutorial(2) == 5)
+            assert(GetNextCompleatedTutorial(5) == 10)
+            assert(GetNextCompleatedTutorial(10) == nil)
+            assert(GetPrevCompleatedTutorial(11) == 10)
+            assert(GetPrevCompleatedTutorial(10) == 5)
+            assert(GetPrevCompleatedTutorial(5) == 2)
+            assert(GetPrevCompleatedTutorial(2) == nil)
+            ResetTutorials()
+            assert(GetPrevCompleatedTutorial(10) == nil)
+            return true
+        end, toc)
+        T.eq(result, "returned [true]")
+    end)
     test("tutorial engine: flags and trigger delivery "..toc,function()
         local result=ok(9,function(ctx)
             local seen={}
@@ -146,6 +167,40 @@ for _,toc in ipairs({ERA,FOREVER}) do
             return table.concat(seen,",")
         end,toc)
         T.eq(result,"returned [2,10]")
+    end)
+end
+
+if H.uiSourceDir("forever") then
+    test("boost tutorial: bootstrap detects a scenario and requests its addon", function()
+        T.finally(H.snapshot())
+        local envs = {}
+        local st = H.stubClient({client=assert(H.clientSurface("forever", ".")), widgets=true, gameData=true,
+            level8=true, level9=true, uiSource=H.uiSourceDir("forever"),
+            inspectUISource=function(_, env) envs[#envs+1] = env end})
+        T.eq(IsBoostTutorialScenario(), false)
+        st.capi.set({scenario={type=assert(LE_SCENARIO_TYPE_BOOST_TUTORIAL)}})
+        T.eq(GetCurrentScenarioType(), LE_SCENARIO_TYPE_BOOST_TUTORIAL)
+        T.eq(IsBoostTutorialScenario(), true)
+        local request = function(name) return name end
+        H.stub(_G, "LoadAddOnWithErrorHandling", request)
+        for _, env in ipairs(envs) do H.stub(env, "LoadAddOnWithErrorHandling", request) end
+        T.eq(BoostTutorial_LoadUI(), "Blizzard_BoostTutorial")
+    end)
+
+    test("tutorial frame: navigation skips completed tutorials without a page", function()
+        T.finally(H.snapshot())
+        H.stubClient({client=assert(H.clientSurface("forever", ".")), widgets=true, gameData=true,
+            level8=true, level9=true, uiSource=H.uiSourceDir("forever")})
+        ResetTutorials()
+        TutorialFrame.id = 18
+        FlagTutorial(17)
+        FlagTutorial(20)
+        TutorialFrame_CheckNextPrevButtons()
+        T.eq(TutorialFramePrevButton:IsEnabled(), true)
+        T.eq(TutorialFrameNextButton:IsEnabled(), false)
+        FlagTutorial(22)
+        TutorialFrame_CheckNextPrevButtons()
+        T.eq(TutorialFrameNextButton:IsEnabled(), true)
     end)
 end
 

@@ -214,6 +214,19 @@ local function exercise(ctx)
     change("roll", { lootRolls = { { item = 2589, timeLeft = 5000, confirmReason = 1 } } })
     action("roll-need", RollOnLoot, 1, 1)
     action("confirm-roll", ConfirmLootRoll, 1, 1)
+    if interface == 11509 then
+        local row = { rollID = 9, players = { { name = "Roller" } } }
+        action("history", ctx.state, { lootHistory = { row } })
+        row.players[1].roll, row.isDone = 72, true
+        action("resolve-roll", ctx.state, { lootHistory = { row } })
+    else
+        local drop = { lootListKey = 3, rollInfos = { { roll = 12 } } }
+        local patch = { lootHistory = { encounters = { [7] = { drop } } } }
+        action("history", ctx.state, patch)
+        drop.rollInfos[1].roll = 72
+        action("resolve-roll", ctx.state, patch)
+        action("clear-history", ctx.state, { lootHistory = false })
+    end
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
     change("mail", { mail = { open = true, { sender = "Sender", subject = "Mail", money = 50 } } })
     action("take-money", TakeInboxMoney, 1)

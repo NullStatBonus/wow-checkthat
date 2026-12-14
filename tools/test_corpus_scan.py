@@ -724,6 +724,8 @@ return function() return nil, nil, nil, nil, {
         for client in ("era", "forever"):
             expected = actions.copy()
             if client == "era":
+                expected.update(LOOT_HISTORY_FULL_UPDATE=["history", "resolve-roll"],
+                                LOOT_HISTORY_ROLL_CHANGED=["resolve-roll"], LOOT_HISTORY_ROLL_COMPLETE=["resolve-roll"])
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
                 expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
                 expected["BAG_CONTAINER_UPDATE"] = ["craft"] + expected["BAG_CONTAINER_UPDATE"]
@@ -734,6 +736,8 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],
+                                LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])
                 expected.update(PLAYER_MAP_CHANGED=["zone"], SPELL_UPDATE_USES=["spell-usability"],
                                 TRACKED_RECIPE_UPDATE=["track-recipe"])
                 expected.update(BANK_TABS_CHANGED=["buy-tab"], BANK_TAB_SETTINGS_UPDATED=["rename-tab"],

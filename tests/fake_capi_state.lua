@@ -2348,8 +2348,56 @@ return function(env)
     do
         local set = capi.areas.lootHistory
         local function finite(n) return type(n) == "number" and n > -math.huge and n < math.huge end
+        local function update(v)
+            local old = S.lootHistory
+            local out = set(v)
+            local new = S.lootHistory
+            if client == "era" then
+                for i, row in ipairs(new) do
+                    local prev = old[i]
+                    if prev and prev.rollID == row.rollID and prev.itemLink == row.itemLink then
+                        for j, player in ipairs(row.players or {}) do
+                            local before = (prev.players or {})[j]
+                            if before and before.name == player.name and
+                                (before.roll ~= player.roll or before.rollType ~= player.rollType) then
+                                out[#out + 1] = { "LOOT_HISTORY_ROLL_CHANGED", i, j, n = 3 }
+                            end
+                        end
+                        if row.isDone and not prev.isDone then
+                            out[#out + 1] = { "LOOT_HISTORY_ROLL_COMPLETE", n = 1 }
+                        end
+                    end
+                end
+            elseif client == "forever" then
+                local before, after = old.encounters or {}, new.encounters or {}
+                if not next(after) and not next(new.encounterInfos or {}) and
+                    (next(before) or next(old.encounterInfos or {})) then
+                    out[#out + 1] = { "LOOT_HISTORY_CLEAR_HISTORY", n = 1 }
+                end
+                local ids = {}
+                for id in pairs(after) do if finite(id) then ids[#ids + 1] = id end end
+                table.sort(ids)
+                for _, id in ipairs(ids) do
+                    local prev, rows = before[id] or {}, after[id]
+                    local refresh = #prev ~= #rows
+                    for i, drop in ipairs(rows) do
+                        if not prev[i] or prev[i].lootListKey ~= drop.lootListKey then refresh = true; break end
+                    end
+                    if refresh then
+                        out[#out + 1] = { "LOOT_HISTORY_UPDATE_ENCOUNTER", id, n = 2 }
+                    else
+                        for i, drop in ipairs(rows) do
+                            if finite(drop.lootListKey) and not tCompare(prev[i], drop, 3) then
+                                out[#out + 1] = { "LOOT_HISTORY_UPDATE_DROP", id, drop.lootListKey, n = 3 }
+                            end
+                        end
+                    end
+                end
+            end
+            return out
+        end
         capi.areas.lootHistory = function(v)
-            if type(v) ~= "table" or v.encounterInfos == nil then return set(v) end
+            if type(v) ~= "table" or v.encounterInfos == nil then return update(v) end
             assert(type(v.encounterInfos) == "table", "lootHistory.encounterInfos needs a list")
             local seen, count = {}, 0
             for i, info in pairs(v.encounterInfos) do
@@ -2362,7 +2410,7 @@ return function(env)
                 seen[info.encounterID] = true
             end
             for i = 1, count do assert(v.encounterInfos[i], "lootHistory.encounterInfos needs a dense list") end
-            return set(v)
+            return update(v)
         end
     end
     capi.areas.keystone = function(v)

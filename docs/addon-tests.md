@@ -422,6 +422,14 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Loot history and tutorial navigation
+
+Use successive `ctx.state({ lootHistory = ... })` snapshots at level 9. On Era, keep the same roll ID, item link and player positions. Change a player's `roll` or `rollType` to refresh that row. Set `isDone = true` to complete the roll.
+
+On Forever, use `encounters[encounterID]` with ordered drops keyed by `lootListKey`. Adding or reordering drops refreshes the encounter. Editing a drop in place refreshes that drop. Set `lootHistory = false` to clear history.
+
+Use `FlagTutorial(id)` to build navigation history and `ResetTutorials()` to clear it. Both clients use numeric ID order. With local Forever UI source, the stock tutorial frame skips entries without pages.
+
 ### Trainer and auction queries
 
 At level 9, set `trainer.rank`, `max` and `rankModifier` in `ctx.character` for the profession rank display. Give each service an `itemLink` to test modified clicks. Service indices follow visible rows. Headers have no link.
