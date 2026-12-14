@@ -24,7 +24,7 @@ end
 
 local function need(cond, text) if not cond then error(text, 0) end end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
-local function seatList(rows, key)
+local function recordList(rows, key)
     need(type(rows) == "table", key.." needs a list")
     local count, last = 0, 0
     for i, row in pairs(rows) do
@@ -11058,6 +11058,81 @@ return function(env)
     do
         local function lfg() return S.lfg or {} end
         local function dungeon(id) return list(lfg().dungeons)[id] end
+        d.GetLFGRoleUpdate = function()
+            local r = lfg().roleCheck
+            if not r then return false end
+            return true, #list(r.slots), #list(r.members), r.category, r.id, r.battlegroundName ~= nil
+        end
+        d.GetLFGRoleUpdateSlot = function(i)
+            local id = list((lfg().roleCheck or {}).slots)[i]
+            local r = dungeon(id)
+            if r then return id, r.typeID, r.subtypeID end
+        end
+        d.GetLFGRoleUpdateBattlegroundInfo = function()
+            return (lfg().roleCheck or {}).battlegroundName
+        end
+        -- LFGConstructDeclinedMessage treats index one as SELF, even when another player leads.
+        local function lockFor(locks, id)
+            local first, hide = nil, false
+            for _, lock in ipairs(list(locks)) do
+                if lock.lfgID == id and lock.reason ~= 0 then
+                    first, hide = first or lock, hide or lock.hideEntry == true
+                end
+            end
+            return first, hide
+        end
+        d.GetLFDLockPlayerCount = function() return S.group and #S.group.members + 1 or 1 end
+        d.GetLFDLockInfo = function(id, i)
+            local name, lock
+            if i == 1 then
+                name, lock = d.UnitName("player"), lockFor(lfg().locks, id)
+            else
+                local m = S.group and type(i) == "number" and S.group.members[i-1]
+                if not m then return end
+                name, lock = m.name, lockFor(m.lfgLocks, id)
+            end
+            if not lock then return name, 0 end
+            return name, lock.reason, lock.subReason1, lock.subReason2, lock.secondReasonID, lock.secondReasonString
+        end
+        d.IsLFGDungeonJoinable = function(id)
+            local row = dungeon(id)
+            if not row then return false, false, true, nil end
+            local lock, hide = lockFor(lfg().locks, id)
+            local player = row.playerEligible ~= false and not lock
+            local group = player and row.groupEligible ~= false
+            if S.group then
+                for _, m in ipairs(S.group.members) do
+                    if lockFor(m.lfgLocks, id) then group = false; break end
+                end
+            end
+            return group, player, row.hideIfNotJoinable == true or hide, row.minPlayers
+        end
+        local function roleLocks(id, role)
+            local row = dungeon(id)
+            return row and row.roleLocks and row.roleLocks[role] or {}
+        end
+        d.GetLFDRoleLockInfo = function(id, role) return copy(roleLocks(id, role)) end
+        d.GetLFDRoleRestrictions = function(id)
+            return #roleLocks(id, 1) > 0, #roleLocks(id, 2) > 0, #roleLocks(id, 3) > 0
+        end
+        local function inviteSlots() return list((lfg().roleCheck or {}).slots) end
+        d.GetLFGInviteRoleAvailability = function(role)
+            local slots, locked = inviteSlots(), 0
+            for _, id in ipairs(slots) do
+                if #roleLocks(id, role) > 0 then locked = locked + 1 end
+            end
+            return locked == 0 or locked < #slots, locked > 0 and locked < #slots
+        end
+        d.GetLFGInviteRoleRestrictions = function(role)
+            local ids, seen = {}, {}
+            for _, id in ipairs(inviteSlots()) do
+                for _, row in ipairs(roleLocks(id, role)) do
+                    local reason = row.reason_id
+                    if not seen[reason] then ids[#ids+1], seen[reason] = reason, true end
+                end
+            end
+            return ids
+        end
         -- Keep the original single-queue fixture as the primary row. QueueStatusFrame
         -- also asks for each individual dungeon when multiple slots are active.
         local function queued()
@@ -11197,15 +11272,6 @@ return function(env)
                     if row.groupID == header then s.collapsed[id] = collapsed == true end
                 end
             end
-            d.IsLFGDungeonJoinable = function(id)
-                local row = dungeon(id)
-                if not row then return false, false, true, nil end
-                local player, hide = row.playerEligible ~= false, row.hideIfNotJoinable == true
-                for _, lock in ipairs(lfg().locks or {}) do
-                    if lock.lfgID == id then player, hide = false, hide or lock.hideEntry == true end
-                end
-                return player and row.groupEligible ~= false, player, hide, row.minPlayers
-            end
             -- The UI keeps checkbox preferences, pending selections and live queues separate.
             d.ClearAllLFGDungeons = function(category)
                 local s = state()
@@ -11305,19 +11371,6 @@ return function(env)
                 S.lfg = S.lfg or {}
                 S.lfg.queueRoles = { leader = leader, tank = tank, healer = healer, damage = damage }
                 fire("LFG_ROLE_UPDATE")
-            end
-            d.GetLFGRoleUpdate = function()
-                local r = lfg().roleCheck
-                if not r then return false end
-                return true, #list(r.slots), #list(r.members), r.category, r.id, r.battlegroundName ~= nil
-            end
-            d.GetLFGRoleUpdateSlot = function(i)
-                local id = list((lfg().roleCheck or {}).slots)[i]
-                local r = dungeon(id)
-                if r then return id, r.typeID, r.subtypeID end
-            end
-            d.GetLFGRoleUpdateBattlegroundInfo = function()
-                return (lfg().roleCheck or {}).battlegroundName
             end
         end
         d.GetLFGCompletionReward = function()
@@ -13243,12 +13296,12 @@ return function(env)
     local build = {}
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
-        if v.seats ~= nil then seatList(v.seats, "player.seats") end
+        if v.seats ~= nil then recordList(v.seats, "player.seats") end
         if v.vehicleIndicator ~= nil then
             local layout = v.vehicleIndicator
             need(type(layout) == "table" and isID(layout.id) and isID(layout.texture) and v.seats,
                 "player.vehicleIndicator needs id, texture, positions and player.seats")
-            seatList(layout.positions, "player.vehicleIndicator.positions")
+            recordList(layout.positions, "player.vehicleIndicator.positions")
             for _, pos in ipairs(layout.positions) do
                 need(isID(pos.seat) and v.seats[pos.seat]
                     and type(pos.x) == "number" and pos.x >= 0 and pos.x <= 1
@@ -13583,7 +13636,16 @@ return function(env)
         need(not g.readyDuration or (type(g.readyDuration) == "number" and g.readyDuration > 0), "readyDuration must be positive seconds")
         need(g.category == 1 or g.category == 2, "group.category is LE_PARTY_CATEGORY_HOME or LE_PARTY_CATEGORY_INSTANCE")
         need(g.type == "party" or g.type == "raid", "group type is \"party\" or \"raid\"")
-        for i, m in ipairs(v.members) do g.members[i] = unitOf(m, "group member " .. i, true) end
+        for i, m in ipairs(v.members) do
+            g.members[i] = unitOf(m, "group member " .. i, true)
+            if m.lfgLocks ~= nil then
+                recordList(m.lfgLocks, "lfgLocks")
+                for _, lock in ipairs(m.lfgLocks) do
+                    need(isID(lock.lfgID) and type(lock.reason) == "number",
+                        "lfgLocks needs numeric lfgID and reason")
+                end
+            end
+        end
         need(#g.members <= (g.type == "raid" and 39 or 4), "a " .. g.type .. " has more members than the game allows")
         return g
     end
@@ -13786,21 +13848,35 @@ return function(env)
             local r = out[field]
             if r then need(type(r) == "table" and type(list(out.dungeons)[r.id]) == "table", "lfg." .. field .. " needs a known dungeon") end
         end
-        if client == "forever" then
-            local function references(ids, field, headers)
-                if ids == nil then return end
-                need(type(ids) == "table", field .. " needs a list")
-                for _, id in ipairs(ids) do
-                    need(type(id) == "number" and (headers and id < 0 or type(list(out.dungeons)[id]) == "table"),
-                        field .. " needs a known dungeon")
+        for _, row in pairs(list(out.dungeons)) do
+            if type(row) == "table" and row.roleLocks ~= nil then
+                need(type(row.roleLocks) == "table", "roleLocks needs a role map")
+                for role, reasons in pairs(row.roleLocks) do
+                    need(role == 1 or role == 2 or role == 3, "roleLocks needs roles 1 to 3")
+                    recordList(reasons, "roleLocks")
+                    for _, reason in ipairs(reasons) do
+                        need(type(reason.reason_id) == "number"
+                            and (reason.sub_reason == nil or type(reason.sub_reason) == "number")
+                            and (reason.reason_string == nil or type(reason.reason_string) == "string"), "invalid roleLocks reason")
+                    end
                 end
             end
+        end
+        local function references(ids, field, headers)
+            if ids == nil then return end
+            need(type(ids) == "table", field .. " needs a list")
+            for _, id in ipairs(ids) do
+                need(type(id) == "number" and (headers and id < 0 or type(list(out.dungeons)[id]) == "table"),
+                    field .. " needs a known dungeon")
+            end
+        end
+        if out.roleCheck then
+            need(type(out.roleCheck) == "table", "lfg.roleCheck needs a record")
+            references(out.roleCheck.slots, "lfg.roleCheck.slots")
+        end
+        if client == "forever" then
             references(out.choiceOrder, "lfg.choiceOrder", true)
             if out.bestChoice ~= nil then references({out.bestChoice}, "lfg.bestChoice") end
-            if out.roleCheck then
-                need(type(out.roleCheck) == "table", "lfg.roleCheck needs a record")
-                references(out.roleCheck.slots, "lfg.roleCheck.slots")
-            end
             if out.queueRoles ~= nil then
                 need(type(out.queueRoles) == "table", "lfg.queueRoles needs a record")
                 for _, flag in pairs(out.queueRoles) do need(type(flag) == "boolean", "lfg.queueRoles needs boolean flags") end
@@ -14292,11 +14368,9 @@ return function(env)
         if not deepEq(v.bnet, old.bnet) then ev("BN_FRIEND_LIST_SIZE_CHANGED") end
     end
     function fires.lfg(v, old)
-        if client == "forever" then
-            if v.roleCheck and old.roleCheck then ev("LFG_ROLE_CHECK_UPDATE")
-            elseif v.roleCheck then ev("LFG_ROLE_CHECK_SHOW", v.roleCheck.isRequeue == true)
-            elseif old.roleCheck then ev("LFG_ROLE_CHECK_HIDE") end
-        end
+        if v.roleCheck and old.roleCheck then ev("LFG_ROLE_CHECK_UPDATE")
+        elseif v.roleCheck then ev("LFG_ROLE_CHECK_SHOW", v.roleCheck.isRequeue == true)
+        elseif old.roleCheck then ev("LFG_ROLE_CHECK_HIDE") end
         if v.queue then ev("LFG_QUEUE_STATUS_UPDATE") end
         if v.proposal then ev(old.proposal and "LFG_PROPOSAL_UPDATE" or "LFG_PROPOSAL_SHOW") end
         if v.completion and not old.completion then ev("LFG_COMPLETION_REWARD") end

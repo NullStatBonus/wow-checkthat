@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 37
+doc: 38
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -427,6 +427,10 @@ Use `account.allies.rows`, `account.raf` and `questSession` for social and party
 
 On either client, use `ctx.character({lfg={classRoles={PRIEST={healer=true,damage=true}},showSetRole=true,softRoles=false}})` to test role menus. Set `tank`, `healer` and `damage` per class token. Omitted flags are false. Missing units and unspecified classes return no roles. Set `softRoles=true` to allow choices outside the suggestions. Both menu flags default to false. Group permissions still apply. Listing roles and queue choices stay separate.
 
+On both clients, set `lfg.locks={{lfgID=11,reason=7}}` for the player or put the same list in `lfgLocks` on a `group.members` row. Optional fields are `subReason1`, `subReason2`, `secondReasonID` and `secondReasonString`. The player is first in lock queries. A blocked party member can prevent the group from joining while the player remains eligible.
+
+To block a tank in one of two slots, use `ctx.character({lfg={dungeons={[11]={roleLocks={[1]={{reason_id=7,reason_string="Level"}}}},[12]={}},roleCheck={slots={11,12}}}})`. Roles 1, 2 and 3 mean tank, healer and damage. Each reason needs a numeric `reason_id` and can include `sub_reason` and `reason_string`. The simulation warns when some slots block a role and disables it when all selected slots block it. An empty selection leaves roles available. Omit `roleCheck` from the next LFG snapshot to end the check.
+
 On Forever, use `ctx.character({lfg={dungeons={[11]={name="Cave",category=1}},choiceOrder={-7,11}}})` for a dungeon choice under header -7. Set `groupID=-7` on its dungeon record to test collapsing that header. Set `playerEligible=false` or `groupEligible=false` to exercise a blocked queue. The existing `queue={category=1,id=11}` fixture still works. Use `SetLFGDungeon` then `JoinLFG` to queue selected entries. Clearing choices leaves active queues intact.
 
 For a random slot, supply `pool={11,22}` on the dungeon row and include both IDs in `dungeons`. Set `randomCategory` on that row and `bestChoice` on `lfg`. Use `encounters={{name="Boss",killed=true}}` for progress and `link` on reward and shortage items. Use `queueRoles={leader=true,tank=true}` for selected roles. Set `roleCheck={category=1,id=11,slots={11},members={{}},isRequeue=false}` on `lfg` to start a role check and omit it from the next snapshot to end the check.
@@ -518,6 +522,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 38 | Set party and role restrictions for dungeon finder checks on both clients. |
 | doc 37 | Drive Forever managed frame visibility with frame manager events. |
 | doc 36 | Exercise pet action slots, autocast, pet target changes and timed casts in level 9 scenarios. |
 | doc 35 | Supply class role suggestions and control role menu visibility on both clients. |

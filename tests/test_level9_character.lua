@@ -4011,6 +4011,45 @@ for _, toc in ipairs({ ERA, FOREVER }) do
         end, toc), toc == ERA and "returned [true|false|false|true|true|false|false|true|false|Level|false|false|true|false|true|true|false|false|true]"
             or "returned [true|true|true|true|true|true|true|true|false|Level|false|false|true|false|true|true|true|true|true]")
     end)
+    test("LFD locks: " .. toc .. " self precedes the party leader and only matching dungeons lock", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ group = { type = "party", members = {
+                { name = "Ann", leader = true, lfgLocks = { { lfgID = 12, reason = 8 } } } } },
+                lfg = { dungeons = { [11] = {}, [12] = {} }, locks = { { lfgID = 11, reason = 7,
+                    subReason1 = 29, subReason2 = 4, secondReasonID = 9, secondReasonString = "Wait" } } } })
+            local name, reason, first, second, id, text = GetLFDLockInfo(11, 1)
+            local other, unlocked = GetLFDLockInfo(11, 2)
+            return J(GetLFDLockPlayerCount(), name == UnitName("player"), reason, first, second, id, text, other, unlocked,
+                select(2, GetLFDLockInfo(12, 1)), select(2, GetLFDLockInfo(12, 2)),
+                GetLFDLockInfo(11, 0) == nil, GetLFDLockInfo(11, 3) == nil, #C_LFGInfo.GetLFDLockStates())
+        end, toc), "returned [2|true|7|29|4|9|Wait|Ann|0|0|8|true|true|1]")
+    end)
+    test("LFD locks: " .. toc .. " role reasons are copied and invite restrictions combine selected slots", function()
+        T.eq(ok(9, function(ctx)
+            local dungeons = {
+                [11] = { roleLocks = { [1] = { { reason_id = 7, sub_reason = 3, reason_string = "Level" } },
+                    [2] = { { reason_id = 8 } } } },
+                [12] = { roleLocks = { [2] = { { reason_id = 8 }, { reason_id = 9 } } } },
+                [13] = { roleLocks = { [3] = { { reason_id = 10 } } } },
+            }
+            ctx.character({ lfg = { dungeons = dungeons, roleCheck = { slots = { 11, 12 } } } })
+            local flags = J(GetLFDRoleRestrictions(11)) .. "/" .. J(GetLFDRoleRestrictions(13))
+            local mixed = J(GetLFGInviteRoleAvailability(1))
+            local locked = J(GetLFGInviteRoleAvailability(2))
+            local open = J(GetLFGInviteRoleAvailability(3))
+            local ids = GetLFGInviteRoleRestrictions(2) or {}
+            local reasons = table.concat(ids, ",")
+            ids[1] = 99
+            local rows = GetLFDRoleLockInfo(11, 1) or {}
+            if rows[1] then rows[1].reason_id = 99 end
+            local row = (GetLFDRoleLockInfo(11, 1) or {})[1] or {}
+            local copied = (GetLFGInviteRoleRestrictions(2) or {})[1]
+            local free = GetLFDRoleLockInfo(11, 3)
+            ctx.character({ lfg = { dungeons = dungeons, roleCheck = { slots = {} } } })
+            return J(flags, mixed, locked, open, reasons, copied, row.reason_id, row.sub_reason, row.reason_string,
+                free and #free, GetLFGInviteRoleAvailability(2))
+        end, toc), "returned [true|true|false/false|false|true|true|true|false|false|true|false|8,9|8|7|3|Level|0|true|false]")
+    end)
     test("party census: " .. toc .. " finder eligibility, locks and dungeon lists remain distinct", function()
         T.eq(ok(9, function(ctx)
             local f = C_LFGInfo

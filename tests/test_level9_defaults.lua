@@ -76,18 +76,20 @@ test("finder queue: Forever preserves old queue fixtures", function()
     end,FOREVER),"returned [false]")
 end)
 
-test("finder queue: Forever checks send show, update and hide once per transition", function()
-    T.eq(ok(9,function(ctx)
-        local got=watch("LFG_ROLE_CHECK_SHOW","LFG_ROLE_CHECK_UPDATE","LFG_ROLE_CHECK_HIDE")
-        local spec={dungeons={[11]={}},roleCheck={slots={11},isRequeue=true}}
-        ctx.character({lfg=spec})
-        spec.roleCheck.members={{}}
-        ctx.character({lfg=spec})
-        ctx.character({lfg=false})
-        ctx.character({lfg=false})
-        return table.concat(got,",")
-    end,FOREVER),"returned [LFG_ROLE_CHECK_SHOW|true,LFG_ROLE_CHECK_UPDATE,LFG_ROLE_CHECK_HIDE]")
-end)
+for _, client in ipairs({ERA,FOREVER}) do
+    test("finder queue: "..client.." checks send show, update and hide once per transition", function()
+        T.eq(ok(9,function(ctx)
+            local got=watch("LFG_ROLE_CHECK_SHOW","LFG_ROLE_CHECK_UPDATE","LFG_ROLE_CHECK_HIDE")
+            local spec={dungeons={[11]={}},roleCheck={slots={11},isRequeue=true}}
+            ctx.character({lfg=spec})
+            spec.roleCheck.members={{}}
+            ctx.character({lfg=spec})
+            ctx.character({lfg=false})
+            ctx.character({lfg=false})
+            return table.concat(got,",")
+        end,client),"returned [LFG_ROLE_CHECK_SHOW|true,LFG_ROLE_CHECK_UPDATE,LFG_ROLE_CHECK_HIDE]")
+    end)
+end
 
 test("finder queue: Forever rejects malformed references before changing the catalog", function()
     T.eq(ok(9,function(ctx)

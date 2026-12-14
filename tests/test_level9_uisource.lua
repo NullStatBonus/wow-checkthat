@@ -3522,6 +3522,17 @@ error("incomplete override")]],
 end)
 
 if H.uiSourceDir("forever") then
+    test("LFG lock source: Forever role tooltip collects only the selected role's reasons", function()
+        local st = uisClient("forever", H.uiSourceDir("forever"))
+        T.eq(st.installedFrom.LFGRoleButton_LockReasonsTextTable, "blizzard-ui")
+        st.character.set({lfg = {dungeons = {[11] = {roleLocks = {
+            [1] = {{reason_id = 7, sub_reason = 1, reason_string = "Tank unavailable"}},
+            [2] = {{reason_id = 7, sub_reason = 2, reason_string = "Healer unavailable"}},
+        }}}}})
+        T.same(LFGRoleButton_LockReasonsTextTable(11, 2), {["Healer unavailable"] = true})
+        T.same(LFGRoleButton_LockReasonsTextTable(11, 3), {})
+    end)
+
     test("aura tooltip source: Forever custom and target buttons route ordinary and private auras", function()
         local ui
         local st = uisClient("forever", H.uiSourceDir("forever"), nil, function(_, env) ui = env end)
