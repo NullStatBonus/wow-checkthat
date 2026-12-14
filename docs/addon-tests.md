@@ -422,6 +422,12 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Trainer and auction queries
+
+At level 9, set `trainer.rank`, `max` and `rankModifier` in `ctx.character` for the profession rank display. Give each service an `itemLink` to test modified clicks. Service indices follow visible rows. Headers have no link.
+
+For Era, set `auctions.subClasses[classID]` in `ctx.state` to an ordered list of IDs. Set `auctions.sell.itemID`, `sell.count` and `deposits[itemID][duration]` for a deposit quote. The quote multiplies your unit price by the selected count or the requested stack size and stack count. A missing quote returns zero. This fixture does not calculate native prices.
+
 ### Quest progress and player queries
 
 Keep quest IDs stable across `ctx.character` snapshots. Objective changes notify quest watchers. Completing a quest marked `isAutoComplete` sends its ID once. Era treats a watched row as a hard watch unless `hardWatched = false`. Forever accepts `isStory`, `isBreadcrumb`, `expansion`, `poiBlobCount` and `hasLocalPOI` on logged and offered quests.

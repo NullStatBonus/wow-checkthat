@@ -688,6 +688,16 @@ return function(env)
     end)
     def("GetTrainerServiceDescription", function(i) local r = service(i); return r and r.description end)
     def("GetTrainerServiceIcon", function(i) local r = service(i); return r and r.icon end)
+    -- Era Blizzard_TrainerUI.xml passes the selected visible service's link to HandleModifiedItemClick.
+    def("GetTrainerServiceItemLink", function(i)
+        local r = service(i)
+        if r and r.category ~= "header" then return r.itemLink end
+    end)
+    -- Forever Blizzard_TrainerUI.lua reads the rank, cap and modifier for its status bar.
+    def("GetTrainerTradeskillRankValues", function()
+        local t = S().trainer
+        if t and t.rank ~= nil then return t.rank, t.max, t.rankModifier or 0 end
+    end)
     def("GetTrainerServiceSkillLine", function(i) local r = service(i); return r and r.skillLine end)
     def("GetTrainerServiceStepIndex", function()
         for i, r in ipairs(trainerRows()) do if r.step then return i end end

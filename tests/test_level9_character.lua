@@ -12449,6 +12449,28 @@ test("trainer recordings: rank, expansion and optional profession flag keep exac
     end
 end)
 
+test("trade fixture: trainer item links use visible rows and profession ranks keep return order", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local link = "|Hitem:2589|h[Cloth]|h"
+            ctx.character({ trainer = { rank = 75, max = 150, rankModifier = 5, services = {
+                { name = "Cloth", category = "header" },
+                { name = "Learn Cloth", category = "available", itemLink = link },
+                { name = "Learn Rune", category = "used", itemLink = "|Hitem:459|h[Rune]|h" },
+            } } })
+            SelectTrainerService(2)
+            local a = J(GetTrainerServiceItemLink(GetTrainerSelectionIndex()) == link,
+                GetTrainerServiceItemLink(1) == nil, J(GetTrainerTradeskillRankValues()))
+            SetTrainerServiceTypeFilter("available", false)
+            local b = J(GetTrainerServiceItemLink(2) == "|Hitem:459|h[Rune]|h", GetTrainerSelectionIndex())
+            SetTrainerServiceTypeFilter("used", false)
+            local c = GetTrainerServiceItemLink(2) == nil
+            CloseTrainer()
+            return J(a, b, c, GetTrainerTradeskillRankValues() == nil, GetTrainerServiceItemLink(2) == nil)
+        end, toc), "returned [true|true|75|150|5|true|0|true|true|true]")
+    end
+end)
+
 test("trade fixture: trainer rows, selection and purchases follow collapse and filtering", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ money = 50, professions = { prof1 = { name = "Alchemy" } },

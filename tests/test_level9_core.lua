@@ -5,6 +5,28 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both = W.both
 
+test("Era auction deposits use the sale item and the requested stack count", function()
+    ok(9, function(ctx)
+        T.eq(GetAuctionDeposit(0, 0, 0), 0)
+        ctx.state({ auctions = {
+            sell = { itemID = 81, count = 5 },
+            deposits = { [81] = { 2, 4, 8 }, [82] = { 20 } },
+        } })
+        T.eq(GetAuctionDeposit(1, 10, 30), 10)
+        T.eq(GetAuctionDeposit(2, 10, 30, 3, 2), 24)
+        T.eq(GetAuctionDeposit(3, 10, 30, 3, 0), 0)
+    end, ERA)
+end)
+
+test("Era auction subclasses return ordered IDs as separate values", function()
+    ok(9, function(ctx)
+        ctx.state({ auctions = { subClasses = { [2] = { 0, 7, 15 }, [4] = { 1 } } } })
+        T.same({ GetAuctionItemSubClasses(2) }, { 0, 7, 15 })
+        T.eq(select("#", GetAuctionItemSubClasses(4)), 1)
+        T.eq(select("#", GetAuctionItemSubClasses(80)), 0)
+    end, ERA)
+end)
+
 test("Era auction cancellation uses the visible owner row and closes once", function()
     ok(9, function(ctx)
         ctx.character({ money = 25 })

@@ -884,6 +884,13 @@ return function(env)
         end
         for name, fn in pairs(c) do def("C_CatalogShop." .. name, fn) end
     end
+    local function auctionQuantity(n)
+        return type(n) == "number" and n > 0 and n % 1 == 0
+    end
+    local function auctionDeposit(id, duration, quantity)
+        local cost = ((S.auctions.deposits or {})[id] or {})[duration]
+        if cost and auctionQuantity(quantity) then return cost * quantity end
+    end
     -- Era browse pages and Forever replication share an 18-position item record.
     do
         S.auctions = {}
@@ -1138,6 +1145,16 @@ return function(env)
             def("GetAuctionSellItemInfo", function()
                 local r = S.auctions.sell
                 if r then return r.name, r.texture, r.count, r.qualityID, r.usable, r.price, r.pricePerUnit, r.stackCount, r.totalCount, r.itemID end
+            end)
+            def("GetAuctionDeposit", function(duration, _, _, stackSize, stacks)
+                local sell = S.auctions.sell
+                if not sell then return 0 end
+                stackSize, stacks = stackSize or sell.count, stacks or 1
+                if not auctionQuantity(stackSize) or not auctionQuantity(stacks) then return 0 end
+                return auctionDeposit(sell.itemID, duration, stackSize * stacks) or 0
+            end)
+            def("GetAuctionItemSubClasses", function(classID)
+                return unpack((S.auctions.subClasses or {})[classID] or {})
             end)
         else
             def("C_AuctionHouse.MakeItemKey", function(id, level, suffix, species)
@@ -4026,7 +4043,7 @@ return function(env)
             local r = owned(id)
             if r then fire("OWNED_AUCTION_BIDDER_INFO_RECEIVED", id, r.bidder); return r.bidder end
         end)
-        local function valid(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+        local valid = auctionQuantity
         local function pay(cost)
             if not cost or cost < 0 or cost % 1 ~= 0 or cost > C().money then return false end
             if cost > 0 then C().money = C().money - cost; fire("PLAYER_MONEY") end
@@ -4115,10 +4132,7 @@ return function(env)
         end)
 
         -- Deposits are fixture prices per unit and duration. Never spend against a missing price.
-        local function deposit(id, duration, n)
-            local cost = (list("deposits")[id] or {})[duration]
-            if cost and valid(n) then return cost * n end
-        end
+        local deposit = auctionDeposit
         api("CalculateCommodityDeposit", deposit)
         api("CalculateItemDeposit", function(loc, duration, n)
             local r = itemAt(loc)
