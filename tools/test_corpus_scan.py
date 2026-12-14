@@ -112,6 +112,22 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_finder_choices_follow_separate_gates_and_keep_shared_queries(self):
+        lfd, lfr = "C_LFGInfo.IsLFDEnabled", "C_LFGInfo.IsLFREnabled"
+        dungeon = {("api", name): lfd for name in ("GetLFDChoiceOrder", "DungeonAppearsInRandomLFD")}
+        raid = {("api", "GetLFRChoiceOrder"): lfr}
+        names = set(dungeon) | set(raid) | {("cApi", lfd), ("cApi", lfr)}
+        names.update(("api", name) for name in (
+            "GetLFDRoleRestrictions", "GetLFDLockInfo", "RequestLFDPartyLockInfo", "RequestLFDPlayerLockInfo",
+            "GetLFDChoiceEnabledState", "GetLFDChoiceCollapseState", "GetLFGRoleUpdate", "IsInLFDBattlefield"))
+        capture = {"build": "1", "match": {lfd: [False], lfr: [False]}}
+        self.assertEqual(cov.deferred_features("1", names, capture), {**dungeon, **raid})
+        self.assertEqual(cov.deferred_features("2", names, capture), {})
+        capture["match"][lfd] = [True]
+        self.assertEqual(cov.deferred_features("1", names, capture), raid)
+        capture["match"][lfr] = [True]
+        self.assertEqual(cov.deferred_features("1", names, capture), {})
+
     def test_unavailable_vendor_keeps_tutorial_registration_and_shared_callbacks_active(self):
         gate = "C_PlayerInfo.IsTradingPostAvailable"
         prefix = "Class_PerksProgramFreezeItemWatcher.__instanceDict."

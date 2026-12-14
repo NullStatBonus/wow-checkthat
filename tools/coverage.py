@@ -106,6 +106,8 @@ def inventory_losses(before, after):
 # Only reviewed feature-specific actions and UI. Shared APIs and availability
 # checks still need to reproduce the disabled state.
 FEATURE_PATHS = {
+    "C_LFGInfo.IsLFDEnabled": r"GetLFDChoiceOrder|DungeonAppearsInRandomLFD",
+    "C_LFGInfo.IsLFREnabled": r"GetLFRChoiceOrder",
     "C_ClubFinder.IsEnabled": (
         r"ClubFinder\w+|ClubFinder\w+\.\w+|ClubLookingForDropdownMixin\.\w+|"
         r"ClubsRecruitmentDialogMixin\.\w+|GetClubFinderLink|ToggleGuildFinder|"
