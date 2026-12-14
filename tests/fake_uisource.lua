@@ -38,7 +38,7 @@ local function inertCall() if loadingNow then return inert end end
 M.ADDONS = { "Blizzard_SharedXMLBase", "Blizzard_SharedXML", "Blizzard_SharedXMLGame", "Blizzard_FrameXMLBase", "Blizzard_FrameXMLUtil",
     "Blizzard_Colors", "Blizzard_DebugUtil", "Blizzard_ShakeUtil", "Blizzard_UIParentUtil", "Blizzard_LFGUtil", "Blizzard_TimerunningUtil",
     "Blizzard_StaticPopup", "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil",
-    "Blizzard_AsyncRequest" }
+    "Blizzard_AsyncRequest", "Blizzard_AnimatedShine" }
 -- TOC game types each client loads (AllowLoadGameType / ExcludeLoadGameType): classic for Classic Era, mainline and camelot for Forever.
 M.GAME_TYPES = { era = { classic = true, vanilla = true }, forever = { mainline = true, camelot = true } }
 
@@ -62,7 +62,7 @@ local function tagList(tag)
 end
 
 -- The Lua files of one TOC in order, for a client's game types. A [Family] or [Game] folder (the game resolves it) is not on disk: skipped.
-function M.tocFiles(text, gameTypes, ext, resolve)
+function M.tocFiles(text, gameTypes, ext, resolve, bootstrapOnly)
     ext = ext or "lua"
     local files = {}
     -- A game exclusion wins even when its UI family is allowed (Forever's Blizzard_PVPUI).
@@ -77,7 +77,7 @@ function M.tocFiles(text, gameTypes, ext, resolve)
         if not matches then return files end
     end
     for line in text:gmatch("[^\r\n]+") do
-        if not line:match("^%s*#") and line:match("%S") then
+        if not line:match("^%s*#") and line:match("%S") and (not bootstrapOnly or line:find("%s%[Bootstrap%]")) then
             local path = line:gsub("%s+%[.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
             local allowed, excluded = nil, false
             for name, arg in line:gmatch("%[(%a+)%s+([^%]]*)%]") do
@@ -192,7 +192,8 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_QueueStatusFrame", "Blizzard_WorldMap", "Blizzard_NamePlates", "Blizzard_GamepadSmartNavigation",
     "Blizzard_MicroMenu", "Blizzard_Flyout", "Blizzard_Gamepad", "Blizzard_GamepadActionBars", "Blizzard_GamepadTargeting",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
-    "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
+    "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
+    "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
     "Blizzard_GameMenuEsc" }
 M.LATE_SKIP = {
     -- Offline controls do not start a screen reader or load choice UI on login.
@@ -223,6 +224,14 @@ for _, suffix in ipairs({"ItemScript","PvpScript","CombatLog","SpellScript","Uni
 end
 M.LATE_SET = {}
 for _, name in ipairs(M.LATE_ADDONS) do M.LATE_SET[name] = true end
+-- Reviewed load-on-demand addons expose entry points before their panels load.
+local bootstrap = {
+    "Blizzard_GMChatUI", "Blizzard_BehavioralMessaging", "Blizzard_WowSurveyUI",
+    "Blizzard_MacroUI", "Blizzard_RaidUI", "Blizzard_CombatText", "Blizzard_EventTrace",
+    "Blizzard_BattlefieldMap", "Blizzard_HybridMinimap", "Blizzard_MovePad", "Blizzard_Commentator",
+}
+for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
+M.LATE_SET.Blizzard_StatusTrayManager = true
 function M.readToc(folder, addon, client, late)
     local base = folder .. "/" .. addon .. "/" .. (addon == "Blizzard_AddonList" and "Blizzard_AddOnList" or addon)
     if not late then return readFile(base .. ".toc") end
@@ -279,7 +288,7 @@ function M.luaFiles(folder, addon, toc, gameTypes, client, late)
     local function utility(path)
         if addon == "Blizzard_FrameXMLUtil" and path:gsub("\\", "/") == "[Family]/AuraUtil.lua" then return resolve(path) end
     end
-    for _, rel in ipairs(M.tocFiles(toc, gameTypes, "any", late and resolve or utility)) do walk(rel) end
+    for _, rel in ipairs(M.tocFiles(toc, gameTypes, "any", late and resolve or utility, M.LATE_SET[addon] == "bootstrap")) do walk(rel) end
     return out, xmls
 end
 
@@ -466,6 +475,10 @@ function M.index(folder, client, late)
     end
     local addons = M.ADDONS
     if late then addons = {}; for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end; for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end end
+    if late and client == "forever" then
+        for _, addon in ipairs(bootstrap) do addons[#addons+1] = addon end
+        addons[#addons+1] = "Blizzard_StatusTrayManager"
+    end
     for _, addon in ipairs(addons) do
         local toc = M.readToc(folder, addon, client, late)
         if late and toc and client == "forever" and (addon == "Blizzard_UIFrameManager" or addon == "Blizzard_Tutorials") then
@@ -533,6 +546,8 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_GarrisonBase" then
                   include = client == "forever" and (filename == "GarrisonBaseUtils.lua"
                       or filename == "GarrisonFollowerTooltip.lua" or filename == "FloatingGarrisonFollowerTooltip.lua")
+              elseif addon == "Blizzard_SettingsDefinitions_Shared" then
+                  include = client == "forever" and (rel == "AccessibilitySettingsPreview.lua" or rel == "Mainline/QuestTextPreview.lua")
               elseif addon == "Blizzard_SettingsDefinitions_Frame" then
                   include = rel == "ActionBars.lua" or rel == "Keybindings.lua"
                       or rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"

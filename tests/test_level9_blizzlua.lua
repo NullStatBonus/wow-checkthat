@@ -5030,6 +5030,29 @@ for _, client in ipairs({ "era", "forever" }) do
         st.onUIFailure = function(path) error("client callback failed: "..path) end
         return st.installedFrom,st.activeSounds,st
     end
+    if client == "forever" and H.uiSourceDir(client) then
+        test("quest text source: preview uses its accessor and updates background and text colors",function()
+            local from=alertClient()
+            for _,method in ipairs({"GetValue","OnShow","RegisterWithSettingInitializer","SetValueAccessor","UpdatePreview"}) do
+                T.eq(from["QuestTextPreviewMixin."..method],"blizzard-ui")
+            end
+            local preview=Mixin(CreateFrame("Frame"),QuestTextPreviewMixin)
+            preview.Background=preview:CreateTexture()
+            preview.TitleText=preview:CreateFontString()
+            preview.BodyText=preview:CreateFontString()
+            preview:SetValueAccessor(function() return 4 end)
+            preview:OnShow()
+            local body,title=GetMaterialTextColors("Stone")
+            T.eq(preview.Background:GetAtlas(),"QuestBG-Parchment-Accessibility4")
+            T.same({preview.TitleText:GetTextColor()},{title[1],title[2],title[3],1})
+            T.same({preview.BodyText:GetTextColor()},{body[1],body[2],body[3],1})
+            preview:UpdatePreview(0)
+            body,title=GetMaterialTextColors("Parchment")
+            T.eq(preview.Background:GetAtlas(),"QuestBG-Parchment")
+            T.same({preview.TitleText:GetTextColor()},{title[1],title[2],title[3],1})
+            T.same({preview.BodyText:GetTextColor()},{body[1],body[2],body[3],1})
+        end)
+    end
     local function freshCanvas()
         alertClient()
         local m=Mixin(CreateFrame("Frame"),MapCanvasMixin)

@@ -15,6 +15,134 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("bootstrap scope: only tagged scripts for the active game run before loading the panel",function()
+    local U=dofile("tests/fake_uisource.lua")
+    local path="Interface/AddOns/Blizzard_MacroUI/"
+    local dir=W.tmpTree({
+        [path.."Blizzard_MacroUI.toc"]=[[## LoadOnDemand: 1
+Panel.lua
+Startup.lua [Bootstrap]
+Excluded.lua [Bootstrap] [ExcludeLoadGameType camelot]
+Panel.xml
+]],
+        [path.."Startup.lua"]="function MacroFrame_LoadUI() end",
+        [path.."Panel.lua"]="error('body')",
+        [path.."Excluded.lua"]="error('excluded')",
+        [path.."Panel.xml"]='<Ui><Script file="Panel.lua"/></Ui>',
+    })
+    T.same(U.index(dir.."/Interface/AddOns","forever",true).files,{"Blizzard_MacroUI/Startup.lua"})
+    T.same(U.index(dir.."/Interface/AddOns","era",true).files,{})
+end)
+
+test("bootstrap scope: Forever forwards load requests and skips unavailable panels",function()
+    local source=H.uiSourceDir("forever")
+    if not source then return end
+    local st=uisClient("forever",source)
+    T.eq(MacroFrame_LoadUI(),false)
+    T.eq(C_AddOns.IsAddOnLoaded("Blizzard_MacroUI"),false)
+    local requested,loaded,shown
+    H.stub(_G,"LoadAddOnWithErrorHandling",function(name) requested=name return loaded end)
+    for fn,addon in pairs({
+        RaidFrame_LoadUI="RaidUI",CombatText_LoadUI="CombatText",MovePad_LoadUI="MovePad",
+        EventTrace_LoadUI="EventTrace",HybridMinimap_LoadUI="HybridMinimap",Commentator_LoadUI="Commentator",
+        MacroFrame_LoadUI="MacroUI",BattlefieldMap_LoadUI="BattlefieldMap",GMChatFrame_LoadUI="GMChatUI",
+        BehavioralMessaging_LoadUI="BehavioralMessaging",WowSurvey_LoadUI="WowSurveyUI",
+    }) do
+        T.eq(st.installedFrom[fn],"blizzard-ui",fn)
+        loaded=false
+        T.eq(_G[fn](),false)
+        T.eq(requested,"Blizzard_"..addon)
+        loaded=true
+        T.eq(_G[fn](),true)
+    end
+    H.stub(_G,"MacroFrame_Show",function() shown=true end)
+    loaded=false
+    ShowMacroFrame()
+    T.eq(shown,nil)
+    loaded=true
+    ShowMacroFrame()
+    T.ok(shown)
+    local toggled
+    H.stub(_G,"BattlefieldMapFrame",{Toggle=function() toggled=true end})
+    ToggleBattlefieldMap()
+    T.ok(toggled)
+end)
+
+test("bootstrap scope: Forever status tray offsets default buffs by tallest visible loaded frame",function()
+    local source=H.uiSourceDir("forever")
+    if not source then return end
+    local st=uisClient("forever",source)
+    T.eq(st.installedFrom["StatusTrayManager.UpdateLayout"],"blizzard-ui")
+    local function status(name,height)
+        local frame=CreateFrame("Frame",nil,UIParent)
+        frame:SetHeight(height)
+        H.stub(_G,name,frame)
+        return frame
+    end
+    local gm=status("GMChatStatusFrame",12)
+    local ticket=status("TicketStatusFrame",22)
+    local survey=status("WowSurveyStatusFrame",32)
+    status("BehavioralMessagingTray",50)
+    local buffs=status("BuffFrame",20)
+    H.stub(C_AddOns,"IsAddOnLoaded",function(name) return name=="Blizzard_GMChatUI" or name=="Blizzard_WowSurveyUI" end)
+    buffs.IsInDefaultPosition=function() return true end
+    H.stub(_G,"EditModeManagerFrame",{GetDefaultAnchor=function() return {
+        point="TOPRIGHT",relativeTo=UIParent,relativePoint="TOPRIGHT",offsetX=-10,offsetY=-5} end})
+    StatusTrayManager.UpdateTrayAndBuffFrameLayout()
+    T.eq(select(2,ticket:GetPoint()),gm)
+    T.eq(select(2,survey:GetPoint()),ticket)
+    T.eq(select(5,buffs:GetPoint()),-37)
+    survey:Hide()
+    StatusTrayManager.UpdateTrayAndBuffFrameLayout()
+    T.eq(select(5,buffs:GetPoint()),-27)
+    buffs.IsInDefaultPosition=function() return false end
+    ticket:Hide()
+    StatusTrayManager.UpdateTrayAndBuffFrameLayout()
+    T.eq(select(5,buffs:GetPoint()),-27)
+end)
+
+test("AnimatedShine: Forever stock ticker moves active shines and stops removed shines", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source, { start = 1, precise = true, frameStep = H.FRAME_STEP })
+    for _, method in ipairs({ "Start", "Stop", "Update" }) do
+        T.eq(st.installedFrom["AnimatedShineMixin." .. method], "blizzard-ui")
+    end
+
+    local shine = CreateFrame("Frame", nil, UIParent, "AnimatedShineTemplate")
+    local second = CreateFrame("Frame", nil, UIParent, "AnimatedShineTemplate")
+    for i = 1, 4 do T.eq(shine["Shine" .. i]:IsShown(), false) end
+    shine:Start(.25, .5, .75)
+    for i = 1, 4 do
+        local texture = shine["Shine" .. i]
+        T.ok(texture:IsShown())
+        T.same({ texture:GetVertexColor() }, { .25, .5, .75, 1 })
+    end
+
+    st.advance(1.25)
+    T.eq(shine.timer, 1.25)
+    local point, relative, anchor, x, y = shine.Shine1:GetPoint()
+    T.eq(point, "CENTER")
+    T.eq(relative, shine)
+    T.eq(anchor, "TOPLEFT")
+    T.eq(x, 18.5)
+    T.eq(y, 0)
+
+    shine:Start()
+    second:Start()
+    st.advance(2.5)
+    T.eq(shine.timer, 3.75)
+    point, relative, anchor, x, y = shine.Shine1:GetPoint()
+    T.eq(anchor, "TOPRIGHT")
+    T.eq(x, 0)
+    T.eq(y, -18.5)
+    shine:Stop()
+    for i = 1, 4 do T.eq(shine["Shine" .. i]:IsShown(), false) end
+    st.advance(1.25)
+    T.eq(shine.timer, 3.75)
+    T.eq(second.timer, 3.75)
+end)
+
 for _, client in ipairs({ "era", "forever" }) do
     test("toy and action requests: " .. client .. " records usable toys and occupied slots", function()
         local st = uisClient(client, H.uiSourceDir(client))

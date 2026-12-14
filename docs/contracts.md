@@ -397,6 +397,19 @@ More facts of this group, one per line:
 
 ### Blizzard UI Lua, helpers and secure handlers
 
+Forever 1.60.1.71346 marks load-on-demand entry scripts with `[Bootstrap]` in the addon TOC.
+The macro and battlefield map scripts request their own addon before showing or toggling a panel.
+The GM chat, behavioral messaging and survey scripts add visible frames only after their addons load.
+StatusTrayManager places these frames beside the ticket frame and offsets default buffs by the tallest
+visible frame. A custom buff position stays fixed. The quest text preview inherits its value accessor
+from AccessibilitySettingsPreview and changes its atlas and colors. AnimatedShine uses four textures
+and shares a ticker across active shines. These tests exercise Lua and simulated frame state.
+
+On both pinned builds, ModelSceneControlFrame.lua calls `ModelSceneControlButtonMixin.OnLoad`
+from the rotate and reset buttons. Neither the source nor the captured base mixin supplies this
+method. ModelSceneControlFrame.xml binds mouse and click handlers on the base template.
+The two derived calls per client remain unresolved (#643).
+
 On Era 1.15.9.71313 and Forever 1.60.1.71346, `Blizzard_HelpFrame/HelpFrame.lua` supplies
 the external link popup callbacks and loading indicator. The shared help tooltip needs the
 HelpPlate XML mixin, load and hide bindings. Era also assigns the default compact unit setup
