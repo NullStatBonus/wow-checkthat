@@ -4297,13 +4297,6 @@ function H.applyTemplates(frames, f, templates, onLoads)
             frames.animatedBars[name](f,onLoads)
         elseif frames.bindPlateLevel and name == "BaseNamePlateUnitFrameTemplate" then
             frames.bindPlateLevel(f)
-        elseif frames.l9 and name == "InputScrollFrameTemplate" and rawget(f, "EditBox") == nil then
-            local mk = rawget(_G, "CreateFrame")
-            if type(mk) == "function" then
-                local eb = mk("EditBox", nil, f)
-                rawset(f, "EditBox", eb)
-                if type(f.SetScrollChild) == "function" then f:SetScrollChild(eb) end
-            end
         elseif frames.l9 and (name == "ActionButtonTemplate" or name == "ActionBarButtonTemplate") then
             local fname = rawget(f, "name")
             for _, key in ipairs({ "HotKey", "Count", "Name" }) do

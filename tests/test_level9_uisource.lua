@@ -443,6 +443,68 @@ test("slash source: failed and unrelated files cannot publish commands",function
     T.eq(SlashCmdList.RAID_INFO,st.generated["SlashCmdList.RAID_INFO"])
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    test("scroll child templates: "..client.." preserve child identity and nested instructions",function()
+        uisClient(client,H.uiSourceDir(client))
+        for _,row in ipairs({
+            {"InputScrollFrameTemplate","EditBox"},{"UIPanelInputScrollFrameTemplate","EditBox"},
+            {"ChannelListTemplate","Child"},{"MapCanvasFrameScrollContainerTemplate","Child"},
+            {"FauxScrollFrameTemplate","ScrollChildFrame"},{"HybridScrollFrameTemplate","ScrollChild"},
+            {"FauxScrollFrameTemplateLight"},
+        }) do
+            local f=CreateFrame("ScrollFrame","CT"..row[1],UIParent,row[1])
+            local child=f:GetScrollChild()
+            T.ok(child,row[1])
+            T.eq(child:GetParent(),f)
+            T.eq(child,row[2] and rawget(f,row[2]) or _G["CT"..row[1].."ScrollChildFrame"],row[1])
+            if row[1]=="InputScrollFrameTemplate" then
+                T.ok(rawget(child,"Instructions"))
+                T.eq(child.Instructions:GetParent(),child)
+            end
+        end
+    end)
+    if H.uiSourceDir(client) then
+        test("late mixin defaults: "..client.." settings list binds a view and tooltip health uses a unit range",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            T.eq(st.installedFrom["SettingsListMixin.OnLoad"],"blizzard-ui")
+            local f=CreateFrame("Frame",nil,UIParent,"SettingsListTemplate")
+            T.eq(type(f.ScrollBox:GetView():GetElementExtentCalculator()),"function")
+            T.eq(f:GetInputBlocker(),f.ScrollBox.InputBlocker)
+            if client=="forever" then
+                T.eq(st.installedFrom["GameTooltipUnitHealthBarMixin.OnLoad"],"blizzard-ui")
+                local bar=CreateFrame("StatusBar")
+                bar:SetMinMaxValues(15,45)
+                GameTooltipUnitHealthBarMixin.OnLoad(bar)
+                T.same({bar:GetMinMaxValues()},{0,1})
+            end
+        end)
+        test("scrolling font: "..client.." stock text updates the XML container and resets scrolling",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            for _,method in ipairs({"GetScrollBox","GetFontString","SetText"}) do
+                T.eq(st.installedFrom["ScrollingFontMixin."..method],"blizzard-ui")
+            end
+            st.frames.addonTemplates.ScrollTextTest={name="ScrollTextTest",inherits="ScrollingFontTemplate",
+                keyValues={{"fontName","GameFontHighlightLeft","string"}},size={140,40}}
+            local f=CreateFrame("Frame",nil,UIParent,"ScrollTextTest")
+            local box=f:GetScrollBox()
+            T.eq(box,f.ScrollBox)
+            local container=box.FontStringContainer
+            T.eq(f:GetFontString(),container.FontString)
+            local text=string.rep("Row\n",20)
+            f:SetText(text)
+            T.eq(container.FontString:GetText(),text)
+            T.eq(container:GetHeight(),container.FontString:GetStringHeight())
+            box:ScrollToEnd(ScrollBoxConstants.NoScrollInterpolation)
+            T.ok(box:GetScrollPercentage()>0)
+            f:SetText("Reset")
+            T.eq(box:GetScrollPercentage(),0)
+            T.eq(container:GetHeight(),container.FontString:GetStringHeight())
+        end)
+    end
+end
+
 test("enchant cancellation: Era legacy indices affect only the requested slot",function()
     local st=uisClient("era",H.uiSourceDir("era"))
     st.character.set({player={weaponEnchants={main={id=4},off={id=5},thrown={id=6}}}})

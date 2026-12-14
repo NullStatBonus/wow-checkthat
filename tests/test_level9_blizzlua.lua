@@ -266,7 +266,8 @@ for _,client in ipairs({"era","forever"}) do
             T.eq(value,0)
         end
     end)
-    check("logout cancellation and browser dispatch",function(st,D,set)
+    check("UI startup, logout cancellation and browser dispatch",function(st,D,set)
+        T.eq((st.frames.templateErrors or {})[1],nil,"UI template startup")
         T.eq(st.installedFrom["StaticPopupDialogs.EXTERNAL_LINK.OnAlt"],"blizzard-ui")
         local help=Mixin(CreateFrame("Frame"),HelpFrameMixin)
         help.SpinnerOverlay=CreateFrame("Frame")

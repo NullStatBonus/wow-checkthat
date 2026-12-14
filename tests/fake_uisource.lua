@@ -1208,7 +1208,11 @@ function M.load(st, folder, client, env, late)
                     rawset(target, member, fn); goto continue
                 end
                 local path = name .. "." .. member
-                if type(fn) == "function" and not isStub[fn] and type(target[member]) == "function" and st.generated[path] == target[member] then
+                -- Some XML mixins arrive after the placeholder pass. Preserve measured and behavioral providers.
+                local mixinDefault = late and st.installedFrom[path] == "fake_defaults.lua" and name:match("Mixin$")
+                    and type(fn) == "function" and not env.emptyBody(fn)
+                if type(fn) == "function" and not isStub[fn] and type(target[member]) == "function"
+                    and (st.generated[path] == target[member] or mixinDefault) then
                     local candidates = index.hooks[member]
                     if candidates and env and env.emptyBody and env.emptyBody(fn) then
                         local info = debug.getinfo(fn, "S")
