@@ -1930,8 +1930,8 @@ for _, client in ipairs({ "era", "forever" }) do
             MainActionBar:SetScale(.55)
             MultiBarBottomLeft:SetHeight(40)
             MultiBarBottomLeft:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 8)
-            MultiBarBottomLeft.IsInitialized = function() return true end
-            MultiBarBottomLeft.IsInDefaultPosition = function() return true end
+            MultiBarBottomLeft.systemInfo = {isInDefaultPosition=true}
+            MultiBarBottomLeft:Show()
             ManageFramePositions()
             T.eq(MainActionBar:GetScale(), .55)
             T.eq(select(5,BottomManagedFrameContainer:GetPoint()), 63)

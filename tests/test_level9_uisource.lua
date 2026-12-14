@@ -71,11 +71,6 @@ if H.uiSourceDir("forever") then
             vehicleIndicator={id=8,texture=123,positions={{seat=2,x=.25,y=.5},{seat=1,x=.5,y=.25}}}}})
         local frame=Mixin(CreateFrame("Frame",nil,UIParent),VehicleSeatIndicatorMixin)
         frame.BackgroundTexture=frame:CreateTexture()
-        H.stub(DurabilityFrame,"SetAlerts",function() end)
-        -- EditModeUtil expects visible bars to have UIParent anchors (#808).
-        for _,bar in ipairs({MultiBarLeft,MultiBarRight,OverrideActionBar,MultiBarBottomLeft,MicroMenuContainer}) do
-            if not bar:GetPoint() then bar:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMRIGHT",0,0) end
-        end
         frame:OnEvent("PLAYER_GAINS_VEHICLE_DATA","player",8)
         local button=frame.buttons[1]
         T.eq(button.virtualID,2)
@@ -6036,6 +6031,8 @@ end
 test("managed positions: Era stacks default bars, adjusts chat and restores artwork", function()
     uisClient("era", false)
     local left, right, pet = MultiBarBottomLeft, MultiBarBottomRight, PetActionBar
+    left:Show()
+    right:Show()
     for _, f in ipairs({left, right, pet, MainStatusTrackingBarContainer, ChatFrame1}) do
         f.systemInfo = { isInDefaultPosition = true }
     end
@@ -6063,6 +6060,7 @@ end)
 test("managed positions: Era dragging reserves space and custom bars opt out", function()
     uisClient("era", false)
     local bar = MultiBarBottomLeft
+    bar:Show()
     for _, f in ipairs({bar, SecondaryStatusTrackingBarContainer, StanceBar}) do
         f.systemInfo = { isInDefaultPosition = true }
     end
@@ -6084,6 +6082,8 @@ end)
 test("managed positions: Era container anchors account for bar edges and hidden bars", function()
     uisClient("era", false)
     local bottom, right = UIParentBottomManagedFrameContainer, UIParentRightManagedFrameContainer
+    MultiBarRight.systemInfo = {isInDefaultPosition=true}
+    MultiBarRight:Show()
     MultiBarRight:SetPoint("RIGHT", UIParent, "RIGHT", -7, 0)
     MultiBarRight:SetWidth(35)
     MainActionBar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 9)
@@ -6861,6 +6861,32 @@ for _, client in ipairs({"era", "forever"}) do
 end
 
 for _, client in ipairs({"era","forever"}) do
+    test("managed positions: "..client.." optional bars wait for layout even when shown",function()
+        local source=H.uiSourceDir(client)
+        local env
+        local st=uisClient(client,source,nil,function(_,e) env=e end)
+        st.onUIFailure=function(path) error(path) end
+        local util=client=="forever" and env and env.EditModeUtil or EditModeUtil
+        for _,bar in ipairs({MultiBarBottomLeft,MultiBarBottomRight,MultiBarLeft,MultiBarRight,MultiBar5,MultiBar6,MultiBar7}) do
+            T.eq(bar:IsShown(),false,bar:GetName())
+            T.eq(bar:IsInitialized(),false,bar:GetName())
+            T.eq(bar:IsInDefaultPosition(),false,bar:GetName())
+        end
+        MultiBarLeft:Show()
+        MultiBarBottomLeft:Show()
+        T.eq(util:GetRightActionBarWidth(),0)
+        T.eq(util:GetBottomActionBarHeight(),0)
+        MultiBarLeft:SetPoint("RIGHT",UIParent,"RIGHT",-7,0)
+        MultiBarBottomLeft:SetPoint("BOTTOM",UIParent,"BOTTOM",0,9)
+        MultiBarLeft.systemInfo={isInDefaultPosition=true}
+        MultiBarBottomLeft.systemInfo={isInDefaultPosition=true}
+        T.eq(util:GetRightActionBarWidth(),42)
+        T.eq(util:GetBottomActionBarHeight(),44)
+        MultiBarLeft.systemInfo.isInDefaultPosition=false
+        MultiBarBottomLeft:Hide()
+        T.eq(util:GetRightActionBarWidth(),0)
+        T.eq(util:GetBottomActionBarHeight(),0)
+    end)
     test("event effects: "..client.." action bar visibility waits for settings and tracks page selection", function()
         uisClient(client, H.uiSourceDir(client))
         local enabled = {}

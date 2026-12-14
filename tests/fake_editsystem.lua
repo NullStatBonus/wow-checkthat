@@ -1206,6 +1206,20 @@ end
 function S:OnSystemPositionChange() manager:OnSystemPositionChange(self) end
 install("EditModeSystemMixin",S)
 
+-- Shared/MultiActionBars.xml starts these bars hidden. EditModeActionBarTemplate
+-- inherits the layout guards that EditModeUtil calls before reading GetPoint.
+for _,name in ipairs({"MultiBarBottomLeft","MultiBarBottomRight","MultiBarLeft","MultiBarRight","MultiBar5","MultiBar6","MultiBar7"}) do
+    local frame=g[name]
+    if frame then
+        local vertical=name=="MultiBarLeft" or name=="MultiBarRight"
+        frame:Hide()
+        frame:SetSize(vertical and 35 or 454,vertical and 454 or 35)
+        for _,key in ipairs({"IsInitialized","IsInDefaultPosition"}) do
+            if not rawget(frame,key) then frame[key]=g.EditModeSystemMixin[key] end
+        end
+    end
+end
+
 local selectionLayout={Center={atlas="%s-NineSlice-Center",x=-8,y=8,x1=8,y1=-8}}
 for _,vertical in ipairs({"Top","Bottom"}) do
     selectionLayout[vertical.."Edge"]={atlas="_%s-NineSlice-Edge"..vertical}

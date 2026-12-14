@@ -9651,7 +9651,8 @@ return function(env)
                         f:ClearAllPoints()
                         local manager = _G.EditModeManagerFrame
                         local anchor = method(manager, "SetToLayoutAnchor")
-                        if anchor then anchor(manager, f, 0, offset)
+                        local active = method(manager, "GetActiveLayoutInfo")
+                        if anchor and (not active or active(manager)) then anchor(manager, f, 0, offset)
                         else f:SetPoint(f == _G.MultiBarBottomLeft and "BOTTOMRIGHT" or "BOTTOMLEFT",
                             _G.UIParent, gap and "BOTTOM" or "BOTTOMLEFT", x, y + offset) end
                         if art and method(f, "SetBackgroundArtShown") and method(f, "ShouldShowBackgroundArt") then
