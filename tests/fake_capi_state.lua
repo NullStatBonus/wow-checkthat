@@ -1086,6 +1086,60 @@ return function(env)
         local function fallback(path, ...)
             if st.onDefault then st.onDefault(path, ...) end
         end
+        local scoped = {}
+        local function textMethod(path, fn)
+            scoped[path:sub(8)] = fn
+            def(path, function(...) return fn(S.locale.intl or st.activeLocale(), ...) end)
+        end
+        local function english(locale)
+            return locale == "enUS" or locale == "en_US"
+        end
+        textMethod("C_Intl.Length", function(locale, text)
+            -- Count character breaks for the known Latin forms and the ASCII CRLF pair.
+            local breaks = text:gsub(pair, compose):gsub(multi, function(char)
+                if decompose[char] or compatibility[char] then return "x" end
+            end)
+            if breaks:find("[%z\128-\255]") then return fallback("C_Intl.Length", text) end
+            return #(breaks:gsub("\r\n", "\n"))
+        end)
+        local lowercase, uppercase, fold = { ["ẞ"] = "ß", ["ß"] = "ß" }, { ["ß"] = "SS", ["ẞ"] = "ẞ" },
+            { ["ß"] = "ss", ["ẞ"] = "ss" }
+        for char, decomposed in pairs(decompose) do
+            local base, mark = decomposed:sub(1, 1), decomposed:sub(2)
+            lowercase[char] = compose[base:lower() .. mark]
+            uppercase[char] = compose[base:upper() .. mark]
+            fold[char] = lowercase[char]
+        end
+        local function casing(path, mapping, convert, localeDependent)
+            textMethod(path, function(locale, text)
+                if (localeDependent and not english(locale))
+                    or text:gsub(multi, function(char) return mapping[char] and "" end):find("[%z\128-\255]") then
+                    return fallback(path, text)
+                end
+                return (convert(text):gsub(multi, mapping))
+            end)
+        end
+        casing("C_Intl.ToLower", lowercase, string.lower, true)
+        casing("C_Intl.ToUpper", uppercase, string.upper, true)
+        casing("C_Intl.FoldCase", fold, string.lower, false)
+        textMethod("C_Intl.ToTitle", function(locale, text)
+            if not english(locale) or text:find("[^A-Za-z ]") then return fallback("C_Intl.ToTitle", text) end
+            return (text:lower():gsub("[A-Za-z]+", function(word) return word:sub(1, 1):upper() .. word:sub(2) end))
+        end)
+        textMethod("C_Intl.FindStringMatches", function(locale, text, pattern, strength)
+            -- English ASCII letter sequences have no multi-byte boundaries or accent variants.
+            if not english(locale) or not text:match("^[A-Za-z]+$") or not pattern:match("^[A-Za-z]+$")
+                or type(strength) ~= "number" or strength < 0 or strength > 4 or strength % 1 ~= 0 then
+                return fallback("C_Intl.FindStringMatches", text, pattern, strength)
+            end
+            if strength < 2 then text, pattern = text:lower(), pattern:lower() end
+            local offsets, start = {}, 1
+            while true do
+                local first, last = text:find(pattern, start, true)
+                if not first then return offsets end
+                offsets[#offsets + 1], start = first, last + 1
+            end
+        end)
         def("C_Intl.Normalize", function(text, form)
             local result = normalize(text, form)
             if result then return result end
@@ -1134,6 +1188,127 @@ return function(env)
             end
             fallback("C_Intl.Transliterate", text, id)
         end)
+
+        -- IntlDocumentation and LuaLocaleContextAPI. Only the listed locale
+        -- conventions are modeled. WoW's EuropeanNumbers override is separate.
+        if client == "forever" then
+            local space = " "
+            local formats = {
+                en_US={",", ".", "", USD="$", EUR="€", GBP="£", JPY="¥"},
+                en_GB={",", ".", "", USD="US$", EUR="€", GBP="£", JPY="JP¥"},
+                de_DE={".", ",", space, USD="$", EUR="€", GBP="£", JPY="¥"},
+                fr_FR={" ", ",", space, USD="$US", EUR="€", GBP="£GB", JPY="JPY"},
+            }
+            local digits = { USD=2, EUR=2, GBP=2, JPY=0 }
+            local function render(f, value, places, fixed)
+                local whole, fraction = string.format("%."..places.."f", math.abs(value)):match("^(%d+)%.?(%d*)$")
+                if not whole then return end
+                if not fixed then fraction = fraction:gsub("0+$", "") end
+                local first = (#whole - 1) % 3 + 1
+                local grouped = whole:sub(1,first) .. whole:sub(first+1):gsub("%d%d%d", f[1].."%0")
+                return grouped .. (fraction == "" and "" or f[2]..fraction)
+            end
+            local function parse(f, text)
+                local left, right = text, ""
+                local pos = text:find(f[2], 1, true)
+                if pos then
+                    left, right = text:sub(1,pos-1), text:sub(pos+1)
+                    if not right:match("^%d+$") then return end
+                end
+                if left:find(f[1], 1, true) then
+                    local sep = f[1] == "." and "%." or f[1]
+                    local head = left:match("^(%d+)")
+                    if not head or #head > 3 or left:sub(#head+1):gsub(sep.."%d%d%d", "") ~= "" then return end
+                    left = left:gsub(sep, "")
+                end
+                if left:match("^%d+$") then return tonumber(left.."."..right) end
+            end
+            local function sign(v) return v < 0 and "-" or "" end
+            local function unsigned(text)
+                if text:sub(1,1) == "-" then return text:sub(2), -1 end
+                return text, 1
+            end
+            local ops = {}
+            function ops.FormatNumber(f, v, style)
+                if style ~= 0 and style ~= 1 and style ~= 2 then return end
+                local body = render(f, style == 2 and v*100 or v, style == 0 and 3 or 0)
+                if body then return sign(v)..body..(style == 2 and f[3].."%" or "") end
+            end
+            function ops.ParseNumber(f, text, style)
+                if style ~= 0 and style ~= 1 and style ~= 2 then return end
+                local body, polarity = unsigned(text)
+                if style == 2 then
+                    local suffix = f[3].."%"
+                    if body:sub(-#suffix) ~= suffix then return end
+                    body = body:sub(1,-#suffix-1)
+                end
+                local n = parse(f, body)
+                if n then return n*polarity/(style == 2 and 100 or 1) end
+            end
+            function ops.FormatCurrency(f, v, code)
+                if not digits[code] then fallback("C_Intl.FormatCurrency", v, code); return end
+                local body = render(f, v, digits[code], true)
+                if body then return sign(v)..(f[3] == "" and f[code]..body or body..f[3]..f[code]) end
+            end
+            function ops.ParseCurrency(f, text)
+                local body, polarity = unsigned(text)
+                for code in pairs(digits) do
+                    local prefix = f[3] == "" and f[code] or ""
+                    local suffix = f[3] == "" and "" or f[3]..f[code]
+                    if body:sub(1,#prefix) == prefix and body:sub(#body-#suffix+1) == suffix then
+                        local n = parse(f, body:sub(#prefix+1,#body-#suffix))
+                        if n then return { amount=polarity*n, currencyCode=code } end
+                    end
+                end
+            end
+            function ops.SelectPlural(f, n, kind)
+                n = math.abs(n)
+                if kind == 0 then
+                    if f == formats.fr_FR then
+                        if n % 1000000 == 0 and n > 0 then return "many" end
+                        return n < 2 and "one" or "other"
+                    end
+                    return n == 1 and "one" or "other"
+                elseif kind == 1 then
+                    if f == formats.fr_FR then return n == 1 and "one" or "other" end
+                    if f == formats.de_DE or n % 100 >= 11 and n % 100 <= 13 then return "other" end
+                    return ({ "one", "two", "few" })[n % 10] or "other"
+                end
+            end
+            def("C_Intl.GetCurrencyFractionDigits", function(code)
+                if not digits[code] then fallback("C_Intl.GetCurrencyFractionDigits", code) end
+                return digits[code] or 0
+            end)
+            local function call(locale, key, ...)
+                local f = formats[locale]
+                if f then return ops[key](f, ...) end
+                fallback("C_Intl."..key, ...)
+            end
+            for key in pairs(ops) do
+                def("C_Intl."..key, function(...) return call(d["C_Intl.GetCurrentLocale"](), key, ...) end)
+            end
+            def("C_Intl.CreateLocaleContext", function(locale)
+                local context, methods = newproxy(true), {}
+                getmetatable(context).__index = methods
+                function methods:GetLocale() return locale end
+                function methods:SetLocale(id)
+                    if type(id) ~= "string" or id == "" then return false end
+                    locale = id
+                    return true
+                end
+                for key in pairs(ops) do
+                    methods[key] = function(_, ...) return call(locale, key, ...) end
+                end
+                for key, fn in pairs(scoped) do
+                    methods[key] = function(_, ...) return fn(locale, ...) end
+                end
+                function methods:CompareStrings(...)
+                    if locale == d["C_Intl.GetCurrentLocale"]() then return d["C_Intl.CompareStrings"](...) end
+                    fallback("C_Intl.CompareStrings", ...)
+                end
+                return context
+            end)
+        end
     end
 
     -- The professions pages cancel callback containers when the view closes.

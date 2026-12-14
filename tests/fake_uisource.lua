@@ -212,6 +212,7 @@ M.LATE_SKIP = {
 }
 -- These TOCs provide legacy globals after the native namespaces exist.
 M.LATE_ADDONS[#M.LATE_ADDONS+1] = "Blizzard_Deprecated"
+local clickAliases = "Mainline/Deprecated_12_0_7.lua"
 local compatibility = { Blizzard_Deprecated = "Shared/Deprecated_12_1_0.lua" }
 for _, suffix in ipairs({"ItemScript","PvpScript","CombatLog","SpellScript","UnitScript","ActionBar"}) do
     local addon = "Blizzard_Deprecated"..suffix
@@ -511,7 +512,7 @@ function M.index(folder, client, late)
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
               if compatibility[addon] then
-                  include = rel == compatibility[addon]
+                  include = rel == compatibility[addon] or (addon == "Blizzard_Deprecated" and rel == clickAliases)
               elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
                   include = rel == "SecureHoverDriver.lua"
               elseif addon == "Blizzard_CombatLog" then
@@ -921,6 +922,10 @@ function M.sandbox(index, st, late, registrants)
                         return ns
                     end })
                 end
+                if id == "Blizzard_Deprecated/"..clickAliases then
+                    -- Isolate the file's unrelated menu and spell overrides.
+                    scope.MenuUtil, scope.C_Spell, scope.C_ClickBindings = {}, {}, {}
+                end
                 setfenv(chunk, scope)
                 addonTables[addonName] = addonTables[addonName] or {}
                 -- Family and flavor files patch methods before other files inherit them.
@@ -956,6 +961,7 @@ function M.sandbox(index, st, late, registrants)
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
                 if ok and pollPerformance then st.pollPerformance = pollPerformance end
                 if ok and aliases then
+                    if id == "Blizzard_Deprecated/"..clickAliases then report.clickAliases = scope.C_ClickBindings end
                     for name, fn in pairs(scope) do
                         -- The stock getter reads the same prioritized enchant as the cancellation wrapper.
                         local getter = addonName == "Blizzard_Deprecated" and name == "GetWeaponEnchantInfo"
@@ -1070,6 +1076,13 @@ function M.load(st, folder, client, env, late)
             end
         end
         return value
+    end
+    for key, fn in pairs(report.clickAliases or {}) do
+        local path = "C_ClickBindings."..key
+        if (key == "MakeModifiers" or key == "GetStringFromModifiers") and type(fn) == "function"
+            and st.generated[path] and _G.C_ClickBindings[key] == st.generated[path] then
+            _G.C_ClickBindings[key] = take(path, fn)
+        end
     end
     -- A recorded legacy answer can be more specific than its modern
     -- counterpart. Resolve direct aliases only after all providers settle.

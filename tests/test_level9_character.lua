@@ -14361,6 +14361,52 @@ test("input devices: click profiles reset independently from ordinary bindings a
     end, FOREVER), "returned [false|2|0|7|true|0|JUMP|200]")
 end)
 
+test("input devices: click modifier masks reflect held keys and decode either side", function()
+    for _, toc in ipairs({ERA, FOREVER}) do
+        T.eq(ok(9, function(ctx)
+            local blank = MakeModifiers()
+            ctx.modifier("shift", true)
+            local shift = MakeModifiers()
+            ctx.modifier("ctrl", true)
+            ctx.modifier("alt", true)
+            ctx.character({ input = { keys = { "RMETA" } } })
+            local all = MakeModifiers()
+            ctx.modifier("shift", false)
+            return J(blank, shift, all, MakeModifiers(), GetStringFromModifiers(255),
+                GetStringFromModifiers(1), GetStringFromModifiers(2), GetStringFromModifiers(4),
+                GetStringFromModifiers(8), GetStringFromModifiers(16), GetStringFromModifiers(32),
+                GetStringFromModifiers(64), GetStringFromModifiers(128), GetStringFromModifiers(256) == "")
+        end, toc), "returned [0|3|255|252|ALT-CTRL-SHIFT-META|SHIFT|SHIFT|CTRL|CTRL|ALT|ALT|META|META|true]")
+    end
+end)
+
+test("input devices: click tutorial dismissal survives profile edits and reset", function()
+    T.eq(ok(9, function()
+        local c = C_ClickBindings
+        local initial = c.GetTutorialShown()
+        c.SetTutorialShown()
+        c.SetProfileByInfo({})
+        local edited = c.GetTutorialShown()
+        c.ResetCurrentProfile()
+        return J(initial, edited, c.GetTutorialShown())
+    end, FOREVER), "returned [false|true|true]")
+end)
+
+test("input devices: click interactions resolve to the default button", function()
+    T.eq(ok(9, function()
+        local c = C_ClickBindings
+        local interactions = Enum.ClickBindingInteraction
+        local kinds = Enum.ClickBindingType
+        c.SetProfileByInfo({
+            { button = "RightButton", modifiers = 0, type = kinds.Interaction, actionID = interactions.Target },
+            { button = "Button4", modifiers = 3, type = kinds.Interaction, actionID = interactions.OpenContextMenu },
+            { button = "Button4", modifiers = 0, type = kinds.Spell, actionID = 7 },
+        })
+        return J(c.GetEffectiveInteractionButton("RightButton", 0), c.GetEffectiveInteractionButton("Button4", 3),
+            c.GetEffectiveInteractionButton("Button4", 0) == nil, c.GetEffectiveInteractionButton("RightButton", 3) == nil)
+    end, FOREVER), "returned [LeftButton|RightButton|true|true]")
+end)
+
 test("input devices: camera and cursor are independent from held mouse buttons", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ input = { zoom = 14.5, clickedButton = "RightButton", buttons = { "LeftButton" } } })

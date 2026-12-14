@@ -1125,6 +1125,61 @@ return function(env)
     d["C_UnitAuras.ResetAuraDataProvider"] = function()
         if S.editAuras then d["C_UnitAuras.SwitchAuraDataProvider"]() end
     end
+    if client == "forever" then
+        -- AuraContainerUtilDocumentation and Blizzard_CustomAuraButton.lua.
+        d["C_AuraContainerUtil.ProcessCustomAuraButtonApplicationBarOptions"] = function(options)
+            assert(type(options) == "table" and type(options.maxApplications) == "number", "maxApplications must be a number")
+            return { maxApplications = options.maxApplications, minApplications = options.minApplications or 0,
+                interpolation = options.interpolation }
+        end
+        d["C_AuraContainerUtil.ProcessCustomAuraButtonApplicationCountOptions"] = function(options)
+            return { formatter = options and options.formatter }
+        end
+        d["C_AuraContainerUtil.ProcessCustomAuraButtonCasterNameOptions"] = function(options)
+            options = options or {}
+            return { showRealmName = options.showRealmName == true, useClassColors = options.useClassColors == true }
+        end
+        local function dispelVisibility(options)
+            return { showWhenHarmful = options.showWhenHarmful ~= false, showWhenHelpful = options.showWhenHelpful == true,
+                showWithoutDispelType = options.showWithoutDispelType == true }
+        end
+        d["C_AuraContainerUtil.ProcessCustomAuraButtonDispelTypeTextOptions"] = function(options)
+            options = options or {}
+            local result = dispelVisibility(options)
+            result.customDispelTextMap = copy(options.customDispelTextMap)
+            return result
+        end
+        d["C_AuraContainerUtil.ProcessCustomAuraButtonDispelTypeTextureOptions"] = function(options)
+            options = options or {}
+            local result = dispelVisibility(options)
+            result.showAlways = options.showAlways == true
+            result.stealableFilter = options.stealableFilter
+            result.style = options.style or _G.Enum.CustomAuraButtonDispelTypeTextureStyle.BorderWithIcon
+            result.customDispelColorCurve = options.customDispelColorCurve
+            if options.customDispelAssetMap then
+                result.customDispelAssetMap = {}
+                for kind, asset in pairs(options.customDispelAssetMap) do
+                    local coords = asset.texCoords
+                    result.customDispelAssetMap[kind] = {
+                        asset = asset.asset, useAtlasSize = asset.useAtlasSize == true,
+                        texCoords = coords and { left = coords.left or 0, right = coords.right or 1,
+                            top = coords.top or 0, bottom = coords.bottom or 1 },
+                    }
+                end
+            end
+            if options.customDispelColorMap then
+                result.customDispelColorMap = {}
+                for kind, color in pairs(options.customDispelColorMap) do
+                    result.customDispelColorMap[kind] = _G.CreateColor(color.r, color.g, color.b, 1)
+                end
+            end
+            return result
+        end
+        d["C_AuraContainerUtil.ProcessCustomAuraButtonDurationBarOptions"] = function(options)
+            options = options or {}
+            return { interpolation = options.interpolation, direction = options.direction }
+        end
+    end
     d["C_AuraContainerUtil.ProcessCustomAuraButtonDurationTextOptions"] = function(options)
         options = options or {}
         local result = { binding = options.binding, textFormat = copy(options.textFormat), textColor = copy(options.textColor) }
@@ -9537,6 +9592,21 @@ return function(env)
         end
         return b
     end
+    -- Model two bits per modifier. Use the binding
+    -- prefix order and separator from Blizzard_SharedXML/KeyCommand.lua.
+    d.MakeModifiers = function()
+        local mods = st.mods
+        return (mods.shift and 3 or 0) + (mods.ctrl and 12 or 0) +
+            (mods.alt and 48 or 0) + (d.IsMetaKeyDown() and 192 or 0)
+    end
+    d.GetStringFromModifiers = function(mask)
+        local names = {}
+        if bit.band(mask, 48) ~= 0 then names[#names + 1] = "ALT" end
+        if bit.band(mask, 12) ~= 0 then names[#names + 1] = "CTRL" end
+        if bit.band(mask, 3) ~= 0 then names[#names + 1] = "SHIFT" end
+        if bit.band(mask, 192) ~= 0 then names[#names + 1] = "META" end
+        return table.concat(names, "-")
+    end
     -- Blizzard_ClickBindingUI_Bootstrap.lua and Blizzard_ClickBindingUI.lua.
     -- The editor reads a fresh profile after reset and supplies missing interactions itself.
     d.InClickBindingMode = function()
@@ -9546,11 +9616,27 @@ return function(env)
     d["C_ClickBindings.GetProfileInfo"] = function() return copy(bs().clickProfile or {}) end
     d["C_ClickBindings.SetProfileByInfo"] = function(rows) bs().clickProfile = copy(rows) end
     d["C_ClickBindings.ResetCurrentProfile"] = function() bs().clickProfile = nil end
-    d["C_ClickBindings.GetBindingType"] = function(button, modifiers)
-        for _, r in ipairs(bs().clickProfile or {}) do
-            if r.button == button and r.modifiers == modifiers then return r.type end
+    d["C_ClickBindings.GetTutorialShown"] = function() return bs().clickTutorialShown == true end
+    d["C_ClickBindings.SetTutorialShown"] = function() bs().clickTutorialShown = true end
+    do
+        local function clickBinding(button, modifiers)
+            for _, r in ipairs(bs().clickProfile or {}) do
+                if r.button == button and r.modifiers == modifiers then return r end
+            end
         end
-        return 0
+        d["C_ClickBindings.GetBindingType"] = function(button, modifiers)
+            local binding = clickBinding(button, modifiers)
+            return binding and binding.type or 0
+        end
+        -- SecureUnitButton_OnClick retrieves the frame's attributes from the default button for the interaction.
+        d["C_ClickBindings.GetEffectiveInteractionButton"] = function(button, modifiers)
+            local binding = clickBinding(button, modifiers)
+            if binding and binding.type == Enum.ClickBindingType.Interaction then
+                if binding.actionID == Enum.ClickBindingInteraction.Target then return "LeftButton" end
+                if binding.actionID == Enum.ClickBindingInteraction.OpenContextMenu then return "RightButton" end
+            end
+            return nil
+        end
     end
     local function normKey(key)
         if type(key) ~= "string" or key == "" then return nil end

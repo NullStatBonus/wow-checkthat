@@ -1,0 +1,4 @@
+- [x] Exercise locale-scoped formatting, parsing, plurals and text boundaries.
+- [x] Verify aura defaults, input masks and profile reads.
+- [x] Test stock wrappers and preserve unrelated providers.
+- [x] Compare supported numeric examples to ICU and document limits.

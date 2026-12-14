@@ -1008,6 +1008,15 @@ test("enchant cancellation: Forever removes one matching type and retains the ot
 end)
 
 if H.uiSourceDir("forever") then
+    test("legacy source: Forever click aliases call the current global functions",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom["C_ClickBindings.MakeModifiers"],"blizzard-ui")
+        T.eq(st.installedFrom["C_ClickBindings.GetStringFromModifiers"],"blizzard-ui")
+        H.stub(_G,"MakeModifiers",function() return 12 end)
+        H.stub(_G,"GetStringFromModifiers",function(mask) return "mask"..mask end)
+        T.eq(C_ClickBindings.GetStringFromModifiers(C_ClickBindings.MakeModifiers()),"mask12")
+    end)
+
     test("enchant cancellation: Forever uses the stock compatibility wrapper",function()
         local st=uisClient("forever",H.uiSourceDir("forever"))
         T.eq(st.installedFrom.CancelItemTempEnchantment,"blizzard-ui")

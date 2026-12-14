@@ -3778,11 +3778,87 @@ test("combat fixture: edit mode provider switches and duration option precedence
     end, FOREVER), "returned [2|AURA_DATA_PROVIDER_SWITCH|false|AURA_DATA_PROVIDER_SWITCH|true|true|%s]")
 end)
 
+test("combat fixture: custom aura button options apply documented defaults", function()
+    T.eq(ok(9, function()
+        local util = C_AuraContainerUtil
+        local applicationBar = util.ProcessCustomAuraButtonApplicationBarOptions({ maxApplications = 5, interpolation = 0 })
+        assert(applicationBar.maxApplications == 5 and applicationBar.minApplications == 0 and applicationBar.interpolation == 0)
+        assert(not pcall(util.ProcessCustomAuraButtonApplicationBarOptions, {}))
+        local formatter = C_StringUtil.CreateNumericRuleFormatter()
+        assert(util.ProcessCustomAuraButtonApplicationCountOptions({ formatter = formatter }).formatter:FormatNumber(2) == "2")
+        assert(next(util.ProcessCustomAuraButtonApplicationCountOptions()) == nil)
+        local caster = util.ProcessCustomAuraButtonCasterNameOptions({ showRealmName = true })
+        assert(caster.showRealmName == true and caster.useClassColors == false)
+        local texts = { Magic = "Arcane" }
+        local text = util.ProcessCustomAuraButtonDispelTypeTextOptions({ showWhenHarmful = false, customDispelTextMap = texts })
+        assert(text.showWhenHarmful == false and text.showWhenHelpful == false and text.showWithoutDispelType == false)
+        assert(text.customDispelTextMap.Magic == "Arcane" and text.customDispelTextMap ~= texts)
+        local styles = Enum.CustomAuraButtonDispelTypeTextureStyle
+        local texture = util.ProcessCustomAuraButtonDispelTypeTextureOptions()
+        assert(texture.style == styles.BorderWithIcon and texture.showAlways == false and texture.showWhenHarmful == true)
+        assert(texture.showWhenHelpful == false and texture.showWithoutDispelType == false)
+        local asset = { asset = 123, texCoords = { left = 0.25 } }
+        texture = util.ProcessCustomAuraButtonDispelTypeTextureOptions({
+            style = styles.CustomAsset, stealableFilter = 0, showWhenHarmful = false,
+            customDispelAssetMap = { None = asset }, customDispelColorMap = { Magic = CreateColor(0, 0.5, 1) },
+        })
+        local result = texture.customDispelAssetMap.None
+        assert(texture.style == styles.CustomAsset and texture.stealableFilter == 0 and texture.showWhenHarmful == false)
+        assert(result.asset == 123 and result.useAtlasSize == false and result.texCoords.left == 0.25)
+        assert(result.texCoords.right == 1 and result.texCoords.top == 0 and result.texCoords.bottom == 1)
+        local _, green = texture.customDispelColorMap.Magic:GetRGBA()
+        assert(asset.texCoords.right == nil and green == 0.5)
+        local durationBar = util.ProcessCustomAuraButtonDurationBarOptions({ interpolation = 0, direction = 1 })
+        assert(durationBar.interpolation == 0 and durationBar.direction == 1)
+        assert(next(util.ProcessCustomAuraButtonDurationBarOptions()) == nil)
+        return true
+    end, FOREVER), "returned [true]")
+end)
+
 test("combat fixture: combat log filters require a match in each requested category", function()
     T.eq(ok(9, function()
         return J(CombatLog_Object_IsA(0x511, 0x511), CombatLog_Object_IsA(0x541, 0x511),
             C_CombatLog.DoesObjectMatchFilter(0x512, 0x513), CombatLog_Object_IsA(0x511, 0x911))
     end, ERA), "returned [true|false|true|false]")
+end)
+
+test("locale numbers: complete strings and style boundaries", function()
+    T.eq(ok(9, function(ctx)
+        local i, n = C_Intl, Enum.NumberStyle
+        local text = i.FormatNumber(-1234567.125, n.Decimal)
+        local a = J(text, i.ParseNumber(text, n.Decimal), i.FormatNumber(1201, n.Integer),
+            i.FormatNumber(.25, n.Percent), i.ParseNumber("25%", n.Percent))
+        local b = J(select("#", i.ParseNumber("1,00", n.Decimal)), select("#", i.ParseNumber("10x", n.Integer)),
+            select("#", i.FormatNumber(3, n.Currency)), select("#", i.ParseNumber("$3", n.Currency)))
+        ctx.state({locale={active="deDE"}})
+        return J(a, b, i.FormatNumber(1245.25, n.Decimal), i.ParseNumber("1.245,25", n.Decimal),
+            i.FormatNumber(.35, n.Percent), i.ParseNumber("35 %", n.Percent))
+    end, FOREVER), "returned [-1,234,567.125|-1234567.125|1,201|25%|0.25|0|0|0|0|1.245,25|1245.25|35 %|0.35]")
+end)
+
+test("locale numbers: independent currency and plural contexts", function()
+    T.eq(ok(9, function(ctx)
+        local i, p = C_Intl, Enum.PluralType
+        local c = i.CreateLocaleContext("de_DE")
+        local text = c:FormatCurrency(-1500.75, "EUR")
+        local row = c:ParseCurrency(text)
+        local a = J(type(c), text, row.amount, row.currencyCode, c:GetLocale(), c:SetLocale("fr_FR"),
+            c:SelectPlural(0,p.Cardinal), c:FormatCurrency(1234.5, "EUR"), i.GetCurrentLocale())
+        return J(a, i.GetCurrencyFractionDigits("JPY"), i.FormatCurrency(1000,"USD"),
+            i.ParseCurrency("$3.00").amount, i.SelectPlural(-1,p.Cardinal), i.SelectPlural(1.2,p.Cardinal),
+            i.SelectPlural(11,p.Ordinal), i.SelectPlural(22,p.Ordinal), i.SelectPlural(103,p.Ordinal))
+    end, FOREVER), "returned [userdata|-1.500,75 €|-1500.75|EUR|de_DE|true|one|1 234,50 €|en_US|0|$1,000.00|3|one|other|other|two|few]")
+end)
+
+test("locale numbers: context text methods and unknown locales do not borrow active number rules", function()
+    T.eq(ok(9, function(ctx)
+        local c = C_Intl.CreateLocaleContext("en_US")
+        local word = c:ToUpper("café")
+        ctx.state({locale={active="deDE"}})
+        local en = c:FormatNumber(1000, Enum.NumberStyle.Decimal)
+        c:SetLocale("ja_JP")
+        return J(word, en, c:Length("café"), c:FoldCase("A"), select("#", c:FormatNumber(1, Enum.NumberStyle.Decimal)))
+    end, FOREVER), "returned [CAFÉ|1,000|4|a|0]")
 end)
 
 test("locale fixture: declensions select by gender, name part and one-based page", function()
@@ -3822,6 +3898,36 @@ test("locale fixture: normalization distinguishes composition and compatibility"
             i.IsNormalized(decomposed, f.Nfc), i.Normalize(decomposed, f.Nfc), i.Normalize("Café", f.Nfd) == decomposed,
             i.IsNormalized("ﬁ", f.Nfc), i.IsNormalized("ﬁ", f.Nfkc), i.Normalize("ﬁ", f.Nfkd))
     end, FOREVER), "returned [true|true|false|false|Café|true|true|false|fi]")
+end)
+
+test("locale fixture: Intl length counts supported character breaks", function()
+    T.eq(ok(9, function()
+        local length = C_Intl.Length
+        return J(length(""), length("Café"), length("Cafe" .. string.char(204, 129)), length("a\r\nb"),
+            length("👩‍👩‍👦") == nil, length(string.char(255)) == nil)
+    end, FOREVER), "returned [0|4|4|3|true|true]")
+end)
+
+test("locale fixture: Intl case transforms preserve locale-independent folding", function()
+    T.eq(ok(9, function(ctx)
+        local i = C_Intl
+        local mapped = J(i.ToLower("CAFÉ"), i.ToUpper("Straße"), i.FoldCase("STRAẞE"), i.ToTitle("hELLO wORLD"),
+            i.ToTitle("mixed-case") == nil, i.ToLower("Σ") == nil)
+        ctx.state({ locale = { intl = "tr_TR" } })
+        return J(mapped, i.ToLower("I") == nil, i.ToUpper("i") == nil, i.ToTitle("istanbul") == nil, i.FoldCase("I"))
+    end, FOREVER), "returned [café|STRASSE|strasse|Hello World|true|true|true|true|true|i]")
+end)
+
+test("locale fixture: Intl search returns one-based nonoverlapping byte offsets", function()
+    T.eq(ok(9, function(ctx)
+        local find, s = C_Intl.FindStringMatches, Enum.CollationStrength
+        local hits = find("aAaAa", "aa", s.Primary)
+        hits[1] = 9
+        local result = J(J(unpack(find("aAaAa", "aa", s.Primary))), J(unpack(find("xAaAAa", "Aa", s.Tertiary))),
+            #find("abc", "z", s.Secondary), find("abc", "", s.Identical) == nil, find("á", "a", s.Primary) == nil)
+        ctx.state({ locale = { intl = "tr_TR" } })
+        return J(result, find("I", "i", s.Primary) == nil)
+    end, FOREVER), "returned [1|3|2|5|0|true|true|true]")
 end)
 
 test("locale fixture: collation compares whole base words before accent and case", function()
