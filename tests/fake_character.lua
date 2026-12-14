@@ -2548,6 +2548,38 @@ return function(env)
             for i, index in ipairs(rows()) do if index == S.selectedSkill then return i end end
             return 0
         end
+        local function abandon(index, id)
+            local skill = S.skills[index]
+            if skill and (skill.header or not skill.abandonable) then return end
+            local removed
+            for key, profession in pairs(S.professions) do
+                if (skill or key == "prof1" or key == "prof2") and
+                    ((id and profession.skillLine == id) or (not id and skill and skill.name == profession.name)) then
+                    S.professions[key] = nil
+                    removed = true
+                end
+            end
+            if index then
+                table.remove(S.skills, index)
+                if S.selectedSkill == index then
+                    S.selectedSkill = nil
+                elseif S.selectedSkill and S.selectedSkill > index then
+                    S.selectedSkill = S.selectedSkill - 1
+                end
+            end
+            if index or removed then fire("SKILL_LINES_CHANGED") end
+        end
+        d.AbandonSkill = function(i)
+            local index = rows()[i]
+            if index then abandon(index, S.skills[index].id) end
+        end
+        d["C_SkillInfo.AbandonSkill"] = function(id)
+            if type(id) ~= "number" or id <= 0 then return end
+            for index, skill in ipairs(S.skills) do
+                if skill.id == id then abandon(index, id); return end
+            end
+            abandon(nil, id)
+        end
         for _, name in ipairs({ "GetNumSkillLines", "ExpandSkillHeader", "CollapseSkillHeader", "SetSelectedSkill", "GetSelectedSkill" }) do
             d["C_SkillInfo." .. name] = d[name]
         end
@@ -4110,6 +4142,7 @@ return function(env)
     d.IsUsingMouse = function() return (S.input or {}).device == "mouse" end
     d.IsUsingGamepad = function() return (S.input or {}).device == "gamepad" end
     def("IsMouseButtonDown", function(before, b)
+        if st.clickButton and (b == nil or buttonName(b) == st.clickButton) then return true end
         local held = (S.input or {}).buttons
         if held == nil then if before then return before(b) end; return false end
         if b == nil then return next(held) ~= nil end
@@ -4934,10 +4967,29 @@ return function(env)
             end
         end
         d.RequestInviteFromUnit = d["C_PartyInfo.RequestInviteFromUnit"]
+        -- The compact raid manager refreshes world markers on RAID_TARGET_UPDATE.
+        local function canManageRaidMarkers() return leader() or d.UnitIsGroupAssistant("player") end
         d.IsRaidMarkerActive = function(i) return inGroup() and S.group.raidMarkers ~= nil and S.group.raidMarkers[i] == true end
+        d.PlaceRaidMarker = function(i)
+            if type(i) ~= "number" or i < 1 or i > 8 or i % 1 ~= 0
+                or not canManageRaidMarkers() or d.IsRaidMarkerActive(i) then return end
+            S.group.raidMarkers = S.group.raidMarkers or {}
+            S.group.raidMarkers[i] = true
+            fire("RAID_TARGET_UPDATE")
+        end
         d.ClearRaidMarker = function(i)
-            if not (leader() or d.UnitIsGroupAssistant("player")) then return end
-            if not i then S.group.raidMarkers = nil elseif S.group.raidMarkers then S.group.raidMarkers[i] = nil end
+            if not canManageRaidMarkers() or not S.group.raidMarkers then return end
+            local markers, active = S.group.raidMarkers, false
+            if i then
+                active = markers[i] == true
+                markers[i] = nil
+            else
+                for _, marked in pairs(markers) do
+                    if marked == true then active = true; break end
+                end
+                S.group.raidMarkers = nil
+            end
+            if active then fire("RAID_TARGET_UPDATE") end
         end
         -- InstanceDocumentation and UnitPopup. The legacy size pairs are
         -- 10/25 normal (3/4) and heroic (5/6) on both client tracks.

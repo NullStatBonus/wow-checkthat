@@ -1245,8 +1245,25 @@ function Runner.run(spec, opts)
                 -- WoW order: OnMouseDown -> OnMouseUp -> PreClick -> OnClick -> PostClick (only if button is registered for clicks).
                 local mouse = cur.st.level9 and H.state9
                 if mouse and mouse._passThrough(frame, btn) then return end
-                if not mouse or mouse._mouseRegistered(frame, btn, "down") then fireScript("OnMouseDown", btn) end
-                if not mouse or mouse._mouseRegistered(frame, btn, "up") then fireScript("OnMouseUp", btn) end
+                if mouse then
+                    local st = cur.st
+                    local old = st.clickButton
+                    local ok, err = pcall(function()
+                        st.clickButton = btn
+                        local n, why = asAddon(fire, "GLOBAL_MOUSE_DOWN", btn)
+                        if not n then error(why, 0) end
+                        if mouse._mouseRegistered(frame, btn, "down") then fireScript("OnMouseDown", btn) end
+                        st.clickButton = old
+                        n, why = asAddon(fire, "GLOBAL_MOUSE_UP", btn)
+                        if not n then error(why, 0) end
+                        if mouse._mouseRegistered(frame, btn, "up") then fireScript("OnMouseUp", btn) end
+                    end)
+                    st.clickButton = old
+                    if not ok then error(err, 2) end
+                else
+                    fireScript("OnMouseDown", btn)
+                    fireScript("OnMouseUp", btn)
+                end
                 local regOk = not (H.state9 and H.state9._clickRegistered) or H.state9._clickRegistered(frame, btn)
                 if regOk then
                     fireScript("PreClick", btn, false)

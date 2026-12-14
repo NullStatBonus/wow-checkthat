@@ -6,6 +6,63 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local J, watch, charError = W.J, W.watch, W.charError
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("engine transitions: mouse edge state and cleanup " .. toc, function()
+        T.eq(ok(9, function(ctx)
+            local b, log = CreateFrame("Button", nil, UIParent), {}
+            local function record(_, event, button)
+                log[#log + 1] = J(event, button, IsMouseButtonDown(button))
+            end
+            b:RegisterEvent("GLOBAL_MOUSE_DOWN")
+            b:RegisterEvent("GLOBAL_MOUSE_UP")
+            b:SetScript("OnEvent", record)
+            b:SetScript("OnMouseDown", function(self, button) record(self, "down", button) end)
+            b:SetScript("OnMouseUp", function(self, button) record(self, "up", button) end)
+            ctx.click(b, "RightButton")
+            b:SetScript("OnMouseDown", function() error("stop") end)
+            assert(not pcall(ctx.click, b))
+            assert(not IsMouseButtonDown())
+            return table.concat(log, ",")
+        end, toc), "returned [GLOBAL_MOUSE_DOWN|RightButton|true,down|RightButton|true,GLOBAL_MOUSE_UP|RightButton|false,up|RightButton|false,GLOBAL_MOUSE_DOWN|LeftButton|true]")
+    end)
+    test("engine transitions: restrictions and summons " .. toc, function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ADDON_RESTRICTION_STATE_CHANGED", "INCOMING_SUMMON_CHANGED")
+            local state = Enum.AddOnRestrictionState
+            ctx.state({ restrictions = { [1] = state.Activating }, summons = { party1 = true } })
+            ctx.state({ restrictions = { [1] = true }, summons = { party1 = true } })
+            ctx.state({ restrictions = { [1] = state.Active } })
+            ctx.state({ restrictions = false, summons = false })
+            return table.concat(got, ",")
+        end, toc), "returned [ADDON_RESTRICTION_STATE_CHANGED|1|1,INCOMING_SUMMON_CHANGED|party1,ADDON_RESTRICTION_STATE_CHANGED|1|2,ADDON_RESTRICTION_STATE_CHANGED|1|0,INCOMING_SUMMON_CHANGED|party1]")
+    end)
+    test("engine transitions: loss of control per unit " .. toc, function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("LOSS_OF_CONTROL_ADDED", "LOSS_OF_CONTROL_UPDATE")
+            local a, b = { spellID = 1 }, { spellID = 2 }
+            ctx.state({ lossOfControl = { a, byUnit = { target = { b } } } })
+            assert(not pcall(ctx.state, { lossOfControl = { byUnit = { target = { false } } } }))
+            assert(C_LossOfControl.GetActiveLossOfControlDataCount() == 1)
+            ctx.state({ lossOfControl = { a, b, byUnit = { target = { b } } } })
+            ctx.state({ lossOfControl = { b } })
+            ctx.state({ lossOfControl = false })
+            return table.concat(got, ",")
+        end, toc), "returned [LOSS_OF_CONTROL_ADDED|player|1,LOSS_OF_CONTROL_UPDATE|player,LOSS_OF_CONTROL_ADDED|target|1,LOSS_OF_CONTROL_UPDATE|target,LOSS_OF_CONTROL_ADDED|player|2,LOSS_OF_CONTROL_UPDATE|player,LOSS_OF_CONTROL_UPDATE|player,LOSS_OF_CONTROL_UPDATE|target,LOSS_OF_CONTROL_UPDATE|player]")
+    end)
+    test("engine transitions: action glows and screen overlays " .. toc, function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE",
+                "SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE")
+            ctx.state({ overlays = { 5, 5 } })
+            ctx.state({ overlays = { 5, { spellID = 9, overlayFileDataID = 8, locationType = 1, scale = 1, r = 1, g = 0, b = 0 } } })
+            assert(C_SpellActivationOverlay.IsSpellOverlayed(9))
+            ctx.state({ overlays = false })
+            assert(not C_SpellActivationOverlay.IsSpellOverlayed(9))
+            return table.concat(got, ",")
+        end, toc), "returned [SPELL_ACTIVATION_OVERLAY_GLOW_SHOW|5,SPELL_ACTIVATION_OVERLAY_GLOW_SHOW|9,SPELL_ACTIVATION_OVERLAY_SHOW|9|8|1|1|1|0|0,SPELL_ACTIVATION_OVERLAY_GLOW_HIDE|5,SPELL_ACTIVATION_OVERLAY_GLOW_HIDE|9,SPELL_ACTIVATION_OVERLAY_HIDE|9]")
+    end)
+end
+
+for _, toc in ipairs({ ERA, FOREVER }) do
     test("indoor transition: " .. toc .. " reports each known boundary", function()
         T.eq(ok(9, function(ctx)
             local events = {}

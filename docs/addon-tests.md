@@ -308,6 +308,24 @@ At level 9, register addon handlers before you change a fixture. Assert the valu
 - Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it.
 - Select a reachable flight with `TakeTaxiNode` to lose control. Give the route a positive `legSeconds` and advance time to land and regain control.
 
+### Input and effect events
+
+At level 9, an accepted `ctx.click` delivers `GLOBAL_MOUSE_DOWN` and `GLOBAL_MOUSE_UP` before the corresponding frame scripts. `IsMouseButtonDown` sees the button held during the down phase. A pass-through click skips that target.
+
+Use `ctx.state` to replace each list. Set an area to `false` to clear it.
+
+- `lossOfControl = { { spellID = 853, locType = "STUN", duration = 4 } }` sets player effects. Add `byUnit = { target = { ... } }` inside the same table for another unit. Additions carry the unit and one-based effect index. Updates carry the unit. Spell ID, effect type and start time identify a continuing effect.
+- `overlays = { 78 }` activates an action button glow. For a screen overlay, replace the ID with a record containing numeric `spellID`, `overlayFileDataID`, `locationType`, `scale`, `r`, `g` and `b`. The harness delivers callbacks without drawing the effect.
+- `summons = { party1 = true }` signals the affected unit. `restrictions = { [1] = true }` signals the restriction type and resulting state. Repeated values stay quiet.
+
+### Skills, loot and world markers
+
+Set `skills` and `professions` with `ctx.character`. Mark a skill row `abandonable = true`. Era uses the visible row in `AbandonSkill`. Forever uses the skill line ID in `C_SkillInfo.AbandonSkill`. A successful change updates the profession before `SKILL_LINES_CHANGED`.
+
+On Era, give the master looter an unfinished `ctx.state` loot history row with `isMasterLoot = true` and eligible players. `C_LootHistory.GiveMasterLoot` records the winner without transferring inventory. On Forever, use `lootRolls.duration` on each roll to distinguish its duration from the remaining time.
+
+Use a group leader or raid assistant for `PlaceRaidMarker` and `ClearRaidMarker`. Check active slots 1 through 8 after `RAID_TARGET_UPDATE`. The simulation does not place markers at world coordinates.
+
 ### Bank slots and minimap zoom
 
 On Era, `ctx.state({ bank = { open = true, purchasedSlots = 1, maxSlots = 6, slotCosts = { [2] = 40 } } })` prices the next bag slot at 40 copper. Set the purse with `ctx.character({ money = 100 })`. A successful `PurchaseSlot()` updates the purse and purchased count before callbacks. Missing prices display a typed default of zero and block purchase. Close with `CloseBankFrame()`.

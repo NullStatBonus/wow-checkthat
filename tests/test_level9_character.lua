@@ -6409,6 +6409,36 @@ test("group fixture: declining or accepting consumes the invitation once", funct
     end, FOREVER), "returned [Group|true|false|true|true|false|false]")
 end)
 
+test("group fixture: world marker actions refresh only changed active markers", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local events = {}
+            local listener = CreateFrame("Frame")
+            listener:RegisterEvent("RAID_TARGET_UPDATE")
+            listener:SetScript("OnEvent", function()
+                events[#events + 1] = J(IsRaidMarkerActive(1), IsRaidMarkerActive(2), IsRaidMarkerActive(8))
+            end)
+            PlaceRaidMarker(1)
+            ctx.character({ group = { type = "raid", members = { { name = "Leader", leader = true } } } })
+            PlaceRaidMarker(1)
+            local blocked = IsRaidMarkerActive(1)
+            ctx.character({ group = { type = "raid", player = { assist = true }, members = { { name = "Leader", leader = true } } } })
+            PlaceRaidMarker(0)
+            PlaceRaidMarker(9)
+            PlaceRaidMarker(2.5)
+            PlaceRaidMarker(1, "player")
+            PlaceRaidMarker(8)
+            PlaceRaidMarker(8)
+            ClearRaidMarker(2)
+            ClearRaidMarker(1)
+            ClearRaidMarker()
+            ClearRaidMarker()
+            return J(blocked, IsRaidMarkerActive(0), IsRaidMarkerActive(9), IsRaidMarkerActive(2.5), table.concat(events, ","))
+        end, client), "returned [false|false|false|false|true|false|false,true|false|true,false|false|true,false|false|false]"
+        )
+    end
+end)
+
 for _, toc in ipairs({ ERA, FOREVER }) do
     test("availability inventory: " .. toc .. " permissions are independent of stored gear and guild membership", function()
         T.eq(ok(9, function(ctx)
@@ -7392,6 +7422,41 @@ test("skill rows: collapsed headers remap selection and protect hidden skill dat
             return J(hidden, api.GetNumSkillLines(), api.GetSelectedSkill(), type(row) == "table" and row.name or row)
         end, client), "returned [3|3|Other|4|4|Mining]")
     end
+end)
+
+test("skill rows: abandon uses the client identifier and updates before notifying", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ skills = { { name = "Dialects", header = true, expanded = false },
+                { name = "Dwarven", id = 111 }, { name = "Trades", header = true },
+                { name = "Mining", id = 186, abandonable = true }, { name = "Cooking", id = 185 } },
+                professions = { prof1 = { name = "Mining", skillLine = 186 }, cooking = { name = "Cooking", skillLine = 185 } } })
+            local api = C_SkillInfo or _G
+            local events = {}
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("SKILL_LINES_CHANGED")
+            frame:SetScript("OnEvent", function(_, _, ...)
+                local primary = GetProfessions()
+                events[#events + 1] = J(select("#", ...), api.GetNumSkillLines(), api.GetSelectedSkill(), primary)
+            end)
+            api.SetSelectedSkill(4)
+            api.AbandonSkill(C_SkillInfo and 3 or 186)
+            api.AbandonSkill(C_SkillInfo and 185 or 4)
+            assert(#events == 0)
+            api.AbandonSkill(C_SkillInfo and 186 or 3)
+            api.AbandonSkill(C_SkillInfo and 186 or 3)
+            local row = api.GetSkillLineInfo(3)
+            return J(#events, events[1], type(row) == "table" and row.name or row, GetProfessionInfo(1))
+        end, client), "returned [1|0|3|3|nil|Cooking]")
+    end
+end)
+
+test("skill rows: Forever abandons a profession from its book slot without a skill row", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ professions = { prof1 = { name = "Mining", skillLine = 186 } } })
+        C_SkillInfo.AbandonSkill(186)
+        return J(GetProfessions())
+    end, FOREVER), "returned [nil|nil|nil|nil|nil]")
 end)
 
 test("level 9 character: reputation, skills and professions answer from the state", function()

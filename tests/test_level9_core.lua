@@ -9396,8 +9396,7 @@ end)
 
 test("player event gaps: world entry restores prompts, bonus rolls and LFG state", function()
     local st = combatDisplayClient()
-    st.character.state().lootRolls = { [21] = { item = 6948 } }
-    H.stub(C_Loot, "GetLootRollDuration", function(id) return id == 21 and 9100 or 0 end)
+    st.character.state().lootRolls = { [21] = { item = 6948, duration = 9100, timeLeft = 3400 } }
     local types, seen, roll, available = Enum.ConfirmationPromptUIType, {}
     H.stub(_G, "StaticPopup_Show", function(key, text, duration, id)
         seen[#seen + 1] = { key, text, duration, id }
@@ -9417,6 +9416,48 @@ test("player event gaps: world entry restores prompts, bonus rolls and LFG state
     T.eq(available, C_LFGInfo.IsGroupFinderEnabled())
     T.eq(GroupLootFrame1.rollID, 21)
     T.eq(GroupLootFrame1.rollTime, 9100)
+    T.eq(GetLootRollTimeLeft(21), 3400)
+    T.eq(C_Loot.GetLootRollDuration(22), nil)
+    st.character.state().lootRolls[21].duration = nil
+    T.eq(C_Loot.GetLootRollDuration(21), 3400)
+end)
+
+test("loot history: Era assigns one eligible recipient when the player is master looter", function()
+    T.finally(H.snapshot())
+    local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true,
+        level8 = true, level9 = true, uiSource = H.uiSourceDir("era") })
+    local history, completion = C_LootHistory, 0
+    st.fireEvent = function(name)
+        if name == "LOOT_HISTORY_ROLL_COMPLETE" then
+            T.eq(select(5, history.GetItem(1)), 2)
+            completion = completion + 1
+        end
+        return 0
+    end
+    st.capi.set({ lootHistory = { { isMasterLoot = true, players = {
+        { name = "Oak", eligible = false }, { name = "Ash" }, { name = "Lee" },
+    } }, { players = { { name = "Ash" } } } } })
+    st.character.set({ group = { lootMethod = "Masterlooter", lootMaster = "Ash",
+        members = { { name = "Ash" }, { name = "Oak" }, { name = "Lee" } } } })
+    T.eq(history.CanMasterLoot(1, 2), false)
+    history.GiveMasterLoot(1, 2)
+    T.eq(select(4, history.GetItem(1)), false)
+    C_PartyInfo.SetLootMethod(Enum.LootMethod.Masterlooter, "player")
+    T.eq(history.CanMasterLoot(1, 1), false)
+    T.eq(history.CanMasterLoot(1, 2), true)
+    T.eq(history.CanMasterLoot(1, 4), false)
+    T.eq(history.CanMasterLoot(2, 1), false)
+    history.GiveMasterLoot(1, 1)
+    T.eq(select(4, history.GetItem(1)), false)
+    history.GiveMasterLoot(1, 2)
+    T.eq(completion, 1)
+    T.eq(select(4, history.GetItem(1)), true)
+    T.eq(select(5, history.GetItem(1)), 2)
+    T.eq(select(5, history.GetPlayerInfo(1, 2)), true)
+    T.eq(history.CanMasterLoot(1, 3), false)
+    history.GiveMasterLoot(1, 3)
+    T.eq(select(5, history.GetItem(1)), 2)
+    T.eq(completion, 1)
 end)
 
 test("player event gaps: feature loaders, profession first use and scripted animations", function()

@@ -2241,7 +2241,7 @@ return function(env)
         end
         return events
     end
-    area("lossOfControl", "LOSS_OF_CONTROL_UPDATE", {})
+    S.lossOfControl = {}
     area("lootHistory", "LOOT_HISTORY_FULL_UPDATE", {}); area("engravings", "RUNE_UPDATED", {})
     do
         local set = capi.areas.lootHistory
@@ -2452,8 +2452,8 @@ return function(env)
     end
     area("scenario", "SCENARIO_UPDATE", nil); area("areas", nil, {}); area("mapGroups", nil, {})
     area("contentTracking", "CONTENT_TRACKING_LIST_UPDATE", {})
-    area("tracking", "MINIMAP_UPDATE_TRACKING", {}); area("toyBox", "TOYS_UPDATED", {}); area("restrictions", nil, {})
-    area("flags", nil, {}); area("overlays", "SPELL_ACTIVATION_OVERLAY_SHOW", {}); area("summons", "INCOMING_SUMMON_CHANGED", {}); area("petSpells", nil, nil)
+    area("tracking", "MINIMAP_UPDATE_TRACKING", {}); area("toyBox", "TOYS_UPDATED", {}); S.restrictions = {}
+    area("flags", nil, {}); S.overlays, S.summons = {}, {}; area("petSpells", nil, nil)
     area("zonePvP", "ZONE_CHANGED", nil); area("editMode", nil, {})
     -- Blizzard_GarrisonLandingPage uses site types for buildings and research. Followers can
     -- be referenced by their database ID (QuestInfo) or their recruited ID (mission UI).
@@ -6881,6 +6881,42 @@ return function(env)
             if unit == "player" then return S.lossOfControl end
             return (S.lossOfControl.byUnit or {})[unit] or {}
         end
+        -- Keep each effect's index in the new list. Removing an earlier
+        -- effect shifts the rest without adding them again.
+        capi.areas.lossOfControl = function(v)
+            local old, new, out = S.lossOfControl, copy(v or {}), {}
+            local function update(unit, before, list)
+                assert(type(unit) == "string" and type(list) == "table", "lossOfControl needs unit effect lists")
+                local used = {}
+                local changed = #before ~= #list
+                for i, row in ipairs(list) do
+                    assert(type(row) == "table", "lossOfControl needs effect records")
+                    local match
+                    for j, prev in ipairs(before) do
+                        if not used[j] and row.spellID == prev.spellID and row.locType == prev.locType and row.startTime == prev.startTime then
+                            match, used[j] = j, true
+                            if i ~= j then changed = true end
+                            for k, value in pairs(row) do if prev[k] ~= value then changed = true end end
+                            for k in pairs(prev) do if row[k] == nil then changed = true end end
+                            break
+                        end
+                    end
+                    if not match then
+                        out[#out + 1] = { "LOSS_OF_CONTROL_ADDED", unit, i, n = 3 }
+                        changed = true
+                    end
+                end
+                if changed then out[#out + 1] = { "LOSS_OF_CONTROL_UPDATE", unit, n = 2 } end
+            end
+            update("player", old, new)
+            local before, after, units = old.byUnit or {}, new.byUnit or {}, {}
+            for unit in pairs(before) do if unit ~= "player" then units[#units + 1] = unit end end
+            for unit in pairs(after) do if unit ~= "player" and not before[unit] then units[#units + 1] = unit end end
+            table.sort(units)
+            for _, unit in ipairs(units) do update(unit, before[unit] or {}, after[unit] or {}) end
+            S.lossOfControl = new
+            return out
+        end
         def("C_LossOfControl.GetActiveLossOfControlDataCountByUnit", function(unit) return #effects(unit) end)
         def("C_LossOfControl.GetActiveLossOfControlDataByUnit", function(unit, index) return copy(effects(unit)[index]) end)
         def("C_LossOfControl.GetActiveLossOfControlDuration", function(unit, index)
@@ -6903,6 +6939,33 @@ return function(env)
         local pl = it and it.players and it.players[tonumber(p)]
         if pl then return pl.name, pl.class, pl.rollType, pl.roll, pl.isWinner == true, pl.isMe == true end
     end)
+    if client == "era" then
+        -- Classic LootHistory uses history indices, independent of the current loot window.
+        local function masterLootRow(i, p)
+            local row = S.lootHistory[tonumber(i)]
+            local player = row and row.players and row.players[tonumber(p)]
+            local isMasterLooter = global("IsMasterLooter")
+            if row and row.isMasterLoot and not row.isDone and player and player.eligible ~= false
+                and isMasterLooter and isMasterLooter() then
+                return row
+            end
+        end
+        def("C_LootHistory.CanMasterLoot", function(i, p) return masterLootRow(i, p) ~= nil end)
+        def("C_LootHistory.GiveMasterLoot", function(i, p)
+            local row = masterLootRow(i, p)
+            if not row then return end
+            local winner = tonumber(p)
+            row.winnerIdx, row.isDone = winner, true
+            for index, player in ipairs(row.players) do player.isWinner = index == winner end
+            event("LOOT_HISTORY_ROLL_COMPLETE")
+        end)
+    elseif client == "forever" then
+        def("C_Loot.GetLootRollDuration", function(id)
+            local rolls = (C() or {}).lootRolls
+            local roll = rolls and rolls[tonumber(id)]
+            if roll then return roll.duration or roll.timeLeft or 0 end
+        end)
+    end
     do
         -- LootHistoryDocumentation. A lootListKey is scoped to one encounter.
         local function sortedDrop(drop)
@@ -11335,12 +11398,39 @@ return function(env)
         if frame.CanBeAccessedInContext and not frame:CanBeAccessedInContext() then return false end
         return not (frame.IsProtected and frame:IsProtected() and InCombatLockdown())
     end)
-    def("C_RestrictedActions.GetAddOnRestrictionState", function(t)
-        local value, states = S.restrictions[t], _G.Enum.AddOnRestrictionState
-        if value == true or value == states.Active then return states.Active end
-        if value == states.Activating then return states.Activating end
-        return states.Inactive
-    end)
+    do
+        local function transitions(old, new, kind, normalize, event, out)
+            local keys = {}
+            for k in pairs(old) do if type(k) == kind then keys[#keys + 1] = k end end
+            for k in pairs(new) do if type(k) == kind and old[k] == nil then keys[#keys + 1] = k end end
+            table.sort(keys)
+            for _, k in ipairs(keys) do
+                local value = normalize(new[k])
+                if normalize(old[k]) ~= value then
+                    out[#out + 1] = { event, k, kind == "number" and value or nil, n = kind == "number" and 3 or 2 }
+                end
+            end
+        end
+        local function restriction(value)
+            local states = _G.Enum.AddOnRestrictionState
+            if value == true or value == states.Active then return states.Active end
+            if value == states.Activating then return states.Activating end
+            return states.Inactive
+        end
+        def("C_RestrictedActions.GetAddOnRestrictionState", function(t) return restriction(S.restrictions[t]) end)
+        capi.areas.restrictions = function(v)
+            local out, new = {}, copy(v or {})
+            transitions(S.restrictions, new, "number", restriction, "ADDON_RESTRICTION_STATE_CHANGED", out)
+            S.restrictions = new
+            return out
+        end
+        capi.areas.summons = function(v)
+            local out, new = {}, copy(v or {})
+            transitions(S.summons, new, "string", function(x) return x == true end, "INCOMING_SUMMON_CHANGED", out)
+            S.summons = new
+            return out
+        end
+    end
     def("C_RestrictedActions.IsAddOnRestrictionActive", function(t)
         return d["C_RestrictedActions.GetAddOnRestrictionState"](t) == _G.Enum.AddOnRestrictionState.Active
     end)
@@ -11772,7 +11862,45 @@ return function(env)
         def("PetAbandon", function() abandon() end)
         def("PetRename", function(name) rename(name) end)
     end
-    def("C_SpellActivationOverlay.IsSpellOverlayed", function(id) for _, s in ipairs(S.overlays) do if s == id then return true end end; return false end)
+    do
+        local function index(rows)
+            local map, order = {}, {}
+            for _, row in ipairs(rows) do
+                local id = type(row) == "table" and row.spellID or row
+                assert(type(id) == "number" and id > 0 and id % 1 == 0, "overlays needs positive spell IDs")
+                if type(row) == "table" then
+                    for _, key in ipairs({ "overlayFileDataID", "locationType", "scale", "r", "g", "b" }) do
+                        assert(type(row[key]) == "number", "overlays needs numeric " .. key)
+                    end
+                end
+                if not map[id] then order[#order + 1] = id end
+                map[id] = row
+            end
+            return map, order
+        end
+        local active, order = {}, {}
+        capi.areas.overlays = function(v)
+            local rows, out = copy(v or {}), {}
+            local nextActive, nextOrder = index(rows)
+            for _, id in ipairs(order) do
+                if not nextActive[id] then out[#out + 1] = { "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", id, n = 2 } end
+                if type(active[id]) == "table" and type(nextActive[id]) ~= "table" then
+                    out[#out + 1] = { "SPELL_ACTIVATION_OVERLAY_HIDE", id, n = 2 }
+                end
+            end
+            for _, id in ipairs(nextOrder) do
+                local row = nextActive[id]
+                if not active[id] then out[#out + 1] = { "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", id, n = 2 } end
+                if type(row) == "table" and type(active[id]) ~= "table" then
+                    out[#out + 1] = { "SPELL_ACTIVATION_OVERLAY_SHOW", id, row.overlayFileDataID, row.locationType,
+                        row.scale, row.r, row.g, row.b, n = 8 }
+                end
+            end
+            S.overlays, active, order = rows, nextActive, nextOrder
+            return out
+        end
+        def("C_SpellActivationOverlay.IsSpellOverlayed", function(id) return active[id] ~= nil end)
+    end
     def("C_IncomingSummon.HasIncomingSummon", function(unit)
         local c = C()
         if unit == "player" and c and c.player.summon then

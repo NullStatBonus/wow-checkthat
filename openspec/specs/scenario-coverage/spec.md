@@ -223,3 +223,10 @@ The probe SHALL exercise character transitions through level 9 actions.
 #### Scenario: Flight
 - **WHEN** a timed flight starts and lands
 - **THEN** the addon records control loss and recovery under distinct triggers
+
+### Requirement: Exercise engine callbacks
+The probe SHALL distinguish action glows and screen overlay callbacks.
+
+#### Scenario: Active effect cleared
+- **WHEN** the screen effect and its glow clear
+- **THEN** the listener reports both hide events
