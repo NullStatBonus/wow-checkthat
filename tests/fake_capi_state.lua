@@ -12258,6 +12258,7 @@ return function(env)
             if type(name) ~= "string" or name == "" or pet and pet.canRename ~= true or row and row.canRename == false then return end
             if pet then
                 pet.name, pet.canRename, pet.declensions = name, false, copy(declensions)
+                event("LOCALPLAYER_PET_RENAMED")
                 fire("UNIT_NAME_UPDATE", "pet")
             end
             if row then

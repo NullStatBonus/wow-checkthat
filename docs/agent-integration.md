@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 84
+doc: 85
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 85 | Use [loot, interaction and playback events](addon-tests.md#loot-interaction-and-playback-events) to test level 9 loot refreshes, roll completion, prompts, pet renames and playback callbacks. |
 | doc 84 | Use [soft target and confirmation fixtures](addon-tests.md#soft-targets-and-confirmations) to exercise identity, distance, cap, gossip and COD changes at level 9. |
 | doc 83 | Supply [social messages](addon-tests.md#incoming-messages), [voice activity and profiling samples](addon-tests.md#voice-activity-and-profiling) at level 9. |
 | doc 82 | Configure [match, pet and sound fixtures](addon-tests.md#match-pet-and-sound-fixtures) at level 9. |

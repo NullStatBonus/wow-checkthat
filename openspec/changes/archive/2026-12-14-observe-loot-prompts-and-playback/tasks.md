@@ -1,0 +1,3 @@
+- [x] 1.1 Extend loot, interaction, playback and profiler providers.
+- [x] 1.2 Exercise both client event probes and check focused regressions.
+- [x] 1.3 Document author fixtures and check source overlap.

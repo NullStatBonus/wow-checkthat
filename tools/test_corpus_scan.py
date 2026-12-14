@@ -559,7 +559,7 @@ return function() return nil, nil, nil, nil, {
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-bank", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
+                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
@@ -585,7 +585,7 @@ return function() return nil, nil, nil, nil, {
                    "GROUP_JOINED": ["accept-invite"], "READY_CHECK_CONFIRM": ["confirm-ready"],
                    "PARTY_INVITE_REQUEST": ["party-invite"], "PARTY_INVITE_CANCEL": ["cancel-invite"],
                    "EQUIPMENT_SETS_CHANGED": ["save-set"], "EQUIPMENT_SWAP_FINISHED": ["equip-set"],
-                   "QUEST_REMOVED": ["abandon"], "PLAYER_INTERACTION_MANAGER_FRAME_HIDE": ["close-bank"],
+                   "QUEST_REMOVED": ["abandon"], "PLAYER_INTERACTION_MANAGER_FRAME_HIDE": ["close-bank", "close-healer"],
                    "ACTIVE_TALENT_GROUP_CHANGED": ["talent-group"],
                    "UNIT_FLAGS": ["pvp", "unit-status"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"],
                    "UNIT_CONNECTION": ["unit-status"], "UNIT_DIED": ["death"],
@@ -663,7 +663,7 @@ return function() return nil, nil, nil, nil, {
             MIRROR_TIMER_STOP=["surface"],
             SPELL_UPDATE_CHARGES=["charges", "form-cooldown"],
             ACTIONBAR_UPDATE_USABLE=["action-unusable"],
-            LOOT_READY=["loot"],
+            LOOT_READY=["loot", "master-loot"], LOOT_OPENED=["loot", "master-loot"],
             UNIT_SPELLCAST_FAILED_QUIET=["failed_quiet"],
         )
         actions["CHAT_MSG_MONEY"] = inbound.pop("CHAT_MSG_MONEY") + ["money-notice"]
@@ -740,6 +740,12 @@ return function() return nil, nil, nil, nil, {
                        PLAYER_SOFT_INTERACT_CHANGED=["units"], PLAYER_MAX_LEVEL_UPDATE=["questgiver", "units"],
                        UNIT_DISTANCE_CHECK_UPDATE=["unit-status"], SEND_MAIL_COD_CHANGED=["clear-cod", "draft-cod"],
                        GOSSIP_CONFIRM=["confirm-gossip"], GOSSIP_CONFIRM_CANCEL=["cancel-gossip"])
+        actions.update(CONFIRM_BINDER=["bind-setup"], RESURRECT_REQUEST=["death"], CONFIRM_XP_LOSS=["confirm-xp-loss"],
+                       LOCALPLAYER_PET_RENAMED=["pet-rename"], LOOT_ROLLS_COMPLETE=["roll-batch-ended"],
+                       LOOT_SLOT_CHANGED=["update-master-loot"], UPDATE_MASTER_LOOT_LIST=["update-master-loot"],
+                       OPEN_MASTER_LOOT_LIST=["open-master-loot"], PLAYER_CAMPING=["camp"], PLAYER_LOOT_SPEC_UPDATED=["loot-spec"],
+                       PLAY_MOVIE=["movie-start"], STOP_MOVIE=["movie-stop"], SOUNDKIT_FINISHED=["sound-finish"],
+                       SETTINGS_LOADED=["settings-loaded"], TOYS_UPDATED=["toy-filter"])
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -753,14 +759,14 @@ return function() return nil, nil, nil, nil, {
                 expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"],
                                 UNIT_HEALTH_FREQUENT=["bind-setup", "death", "questgiver", "recover", "units"])
-                expected["UNIT_POWER_UPDATE"] = ["bind-setup"] + expected["UNIT_POWER_UPDATE"]
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
                 expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
                                 TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],
                                 PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],
-                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-choice"])
+                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-choice", "close-healer"],
+                                PET_SPECIALIZATION_CHANGED=["pet-specialization"])
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])

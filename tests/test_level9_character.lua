@@ -4685,6 +4685,49 @@ test("level 9 character: the idle character is the same as before (no gear, empt
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do
+    test("resurrection engine: " .. toc .. " each new offer sends its inviter once while dead", function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("RESURRECT_REQUEST")
+            local offer = {name="Guide"}
+            ctx.character({player={resurrectOffer=offer}})
+            ctx.character({player={dead=true,resurrectOffer=offer}})
+            ctx.character({player={dead=true,resurrectOffer=offer}})
+            DeclineResurrect()
+            ctx.character({player={dead=true,resurrectOffer=offer}})
+            ctx.character({player=false})
+            return J(unpack(events))
+        end, toc), "returned [RESURRECT_REQUEST|Guide|RESURRECT_REQUEST|Guide]")
+    end)
+
+    test("resurrection engine: " .. toc .. " interacting with a spirit healer as a ghost requests confirmation", function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("CONFIRM_XP_LOSS")
+            local healer = Enum.PlayerInteractionType.SpiritHealer
+            ctx.character({interaction={type=healer}})
+            ctx.character({interaction=false})
+            ctx.character({player={ghost=true},interaction={type=healer,closed=true}})
+            C_PlayerInteractionManager.ReopenInteraction()
+            ctx.character({interaction={type=healer}})
+            ctx.character({interaction=false})
+            ctx.character({interaction={type=healer,valid=false}})
+            ctx.character({interaction=false})
+            ctx.character({interaction={type=healer}})
+            return J(unpack(events))
+        end, toc), "returned [CONFIRM_XP_LOSS|CONFIRM_XP_LOSS]")
+    end)
+
+    test("binder engine: " .. toc .. " pending bind locations request confirmation before binding", function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("CONFIRM_BINDER")
+            ctx.character({player={bindLocation="Old",pendingBindLocation="Inn"}})
+            ctx.character({player={bindLocation="Old",pendingBindLocation="Inn"}})
+            assert(GetBindLocation() == "Old")
+            ctx.character({player={bindLocation="Old",pendingBindLocation="Camp"}})
+            ctx.character({player={bindLocation="Old"}})
+            return J(unpack(events))
+        end, toc), "returned [CONFIRM_BINDER|Inn|CONFIRM_BINDER|Camp]")
+    end)
+
     test("resurrection engine: " .. toc .. " release countdown and suppression use separate clocks", function()
         T.eq(ok(9, function(ctx)
             ctx.character({player={dead=true,releaseTime=5,noReleaseDuration=2}})
@@ -10110,6 +10153,20 @@ test("player records: category counts, criteria and search use the same IDs", fu
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("pet rename signal: "..toc.." only successful active rename notifies", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ pet = { name = "Old", canRename = true } })
+            local got = watch("LOCALPLAYER_PET_RENAMED")
+            local rename = C_PetInfo.PetRename or PetRename
+            rename("")
+            local invalid = #got
+            rename("Scout")
+            local immediate = #got
+            rename("Again")
+            ctx.advance(0)
+            return J(invalid, immediate, UnitName("pet"), table.concat(got, ","))
+        end, toc), "returned [0|1|Scout|LOCALPLAYER_PET_RENAMED]")
+    end)
     test("soft targets: "..toc.." identity changes and restricted interaction", function()
         T.eq(ok(9, function(ctx)
             local got = watch("PLAYER_SOFT_ENEMY_CHANGED", "PLAYER_SOFT_FRIEND_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED")
@@ -18156,6 +18213,43 @@ test("loot frame gaps: era loot click captures selection and hide cancels automa
         l:Hide()
         return J(click,cleared,l:GetScript("OnUpdate")==manual)
     end, ERA), "returned [LootButton1|1|2|Coins|42|false|0|0|nil|nil|nil|false|true|true]")
+end)
+test("loot events: slot and master list changes follow a live loot window", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local got = watch("LOOT_SLOT_CHANGED", "OPEN_MASTER_LOOT_LIST", "UPDATE_MASTER_LOOT_LIST", "LOOT_SLOT_CLEARED")
+            local function seed(handle, count, name)
+                ctx.character({ loot = { handle = handle, { id = 2589, count = count, candidates = {
+                    { name = name, class = "Mage", className = "MAGE" },
+                } } } })
+            end
+            seed(55, 1, "Lee")
+            LootSlot(1)
+            local initial = J(LootSlotHasItem(1), GetMasterLootCandidate(1, 1))
+            seed(55, 2, "Pat")
+            local _, _, count = GetLootSlotInfo(1)
+            local updated = J(count, GetMasterLootCandidate(1, 1))
+            seed(55, 2, "Pat")
+            GiveMasterLoot(1, 1)
+            seed(56, 3, "Lee")
+            return J(initial, updated, LootSlotHasItem(1), table.concat(got, ","))
+        end, client), "returned [true|Lee|Mage|MAGE|2|Pat|Mage|MAGE|true|OPEN_MASTER_LOOT_LIST,LOOT_SLOT_CHANGED|1,UPDATE_MASTER_LOOT_LIST,LOOT_SLOT_CLEARED|1]")
+    end
+end)
+test("loot events: roll completion names the ended server batch", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local got = watch("LOOT_ROLLS_COMPLETE")
+            ctx.character({ lootRolls = { { item = 2589, lootHandle = 42 }, { item = 2592, lootHandle = 42 } } })
+            ctx.character({ lootRolls = { { item = 2589, lootHandle = 42 } } })
+            ctx.character({ lootRolls = { { item = 2589, lootHandle = 43 } } })
+            RollOnLoot(1, 0)
+            if #got ~= 1 then return "early completion" end
+            ctx.character({ lootRolls = {} })
+            ctx.character({ lootRolls = {} })
+            return table.concat(got, ",")
+        end, client), "returned [LOOT_ROLLS_COMPLETE|42,LOOT_ROLLS_COMPLETE|43]")
+    end
 end)
 test("loot frame gaps: era list events rescan sparse candidates and history confirmation stays separate", function()
     T.eq(ok(9, function(ctx)

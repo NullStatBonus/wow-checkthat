@@ -1635,14 +1635,14 @@ return function(env)
             end
         end
         st.activeSounds = {}
-        local function startSound(id, unique, volume)
+        local function startSound(id, unique, volume, callback)
             if unique then
                 for _, sound in pairs(st.activeSounds) do
                     if sound.kit == id then return false end
                 end
             end
             local ok, h = play()
-            st.activeSounds[h] = { kit = id, volume = volume or 1 }
+            st.activeSounds[h] = { kit = id, volume = volume or 1, runFinishCallback = callback == true or nil }
             return ok, h
         end
         d.PlaySound = function(id, channel, unique, callback, priority, volume)
@@ -1651,7 +1651,7 @@ return function(env)
             end
             id = tonumber(id)
             if not id or id <= 0 or id > 9999999 then return end
-            return startSound(id, unique, volume)
+            return startSound(id, unique, volume, callback)
         end
         d["C_Sound.PlaySound"] = d.PlaySound
         d["C_Sound.PlaySoundWithOptions"] = function(opts)

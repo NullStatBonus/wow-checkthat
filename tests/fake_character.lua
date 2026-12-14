@@ -27,6 +27,21 @@ local function resource(r, kind)
 end
 
 local function need(cond, text) if not cond then error(text, 0) end end
+local function validatePerformanceMessage(msg)
+    local e = rawget(_G, "Enum")
+    local function member(values, value)
+        for _, id in pairs(values) do if id == value then return true end end
+    end
+    local kinds = e.AddOnPerformanceMessageType
+    need(type(msg) == "table" and member(kinds, msg.type) and member(e.AddOnProfilerMetric, msg.metric),
+        "player.profiler.message needs a valid type and metric")
+    need((msg.addOnName == nil and msg.type == kinds.OverallAddOnErrorDialog)
+        or (type(msg.addOnName) == "string" and msg.addOnName ~= ""), "player.profiler.message needs an addOnName")
+    for _, key in ipairs({"metricValue","thresholdValue"}) do
+        local n = msg[key]
+        need(type(n) == "number" and n >= 0 and n < math.huge, "player.profiler.message needs a nonnegative "..key)
+    end
+end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
 local function validateMobThreat(rows)
     if rows == nil then return end
@@ -296,6 +311,9 @@ local function interactionEvent(dispatch, kind, open, defs)
     dispatch(open and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kind)
     if kind == _G.Enum.PlayerInteractionType.GuildBanker and defs["C_GuildBank.IsGuildBankEnabled"]() then
         dispatch(open and "GUILDBANKFRAME_OPENED" or "GUILDBANKFRAME_CLOSED")
+    elseif open and kind == _G.Enum.PlayerInteractionType.SpiritHealer and defs.UnitIsGhost("player")
+        and defs["C_PlayerInteractionManager.IsValidNPCInteraction"](kind) then
+        dispatch("CONFIRM_XP_LOSS")
     end
 end
 
@@ -6662,6 +6680,11 @@ return function(env)
         end
         -- The engine decides when to warn. Keep the supplied observation
         -- until the next player update. Blizzard's UI suppresses repeats.
+        d["C_AddOnProfiler.AddPerformanceMessageShown"] = function(msg)
+            validatePerformanceMessage(msg)
+            S.performanceMessagesShown = S.performanceMessagesShown or {}
+            table.insert(S.performanceMessagesShown, copy(msg))
+        end
         d["C_AddOnProfiler.CheckForPerformanceMessage"] = function()
             local p = profiler()
             if p.enabled ~= false and p.message then return copy(p.message) end
@@ -9003,12 +9026,16 @@ return function(env)
         end
         -- GameDialogDefs.lua passes back the slot. A replacement loot window
         -- must receive its own prompt before a confirmation can take the item.
-        local function loot(slot, confirm)
+        local function loot(slot, confirm, assign)
             local x = lootAt(slot)
             if not x or x.locked or x.currency then return end
             if confirm then
                 if not x.pendingBind then return end
                 x.pendingBind = nil
+            elseif not assign and S.loot.handle and x.candidates then
+                S.loot.masterSlot = slot
+                fire("OPEN_MASTER_LOOT_LIST")
+                return
             elseif x.bindConfirm then
                 if not x.pendingBind then x.pendingBind = true; fire("LOOT_BIND_CONFIRM", slot) end
                 return
@@ -9018,11 +9045,21 @@ return function(env)
             elseif not place(changes, x) then fire("UI_ERROR_MESSAGE", 0, "Inventory is full."); return
             else commitBags(changes) end
             S.loot[slot] = { looted = true }
+            if S.loot.masterSlot == slot then S.loot.masterSlot = nil end
             if x.money then fire("PLAYER_MONEY") else bagEvents(changes) end
             fire("LOOT_SLOT_CLEARED", slot)
         end
         d.LootSlot = function(slot) loot(slot, false) end
         d.ConfirmLootSlot = function(slot) loot(slot, true) end
+        d.GiveMasterLoot = function(slot, i)
+            local x = lootAt(slot)
+            local r = x and x.candidates and x.candidates[i]
+            if not r or x.locked or r.eligible == false then return end
+            if r.player then return loot(slot, false, true) end
+            S.loot[slot] = { looted = true, recipient = r.name }
+            if S.loot.masterSlot == slot then S.loot.masterSlot = nil end
+            fire("LOOT_SLOT_CLEARED", slot)
+        end
         -- The Forever LootFrame footer offers this action as Loot All.
         d["C_LootFrame.TryAutoLoot"] = function()
             local window = lootSlots()
@@ -9044,14 +9081,6 @@ return function(env)
         local x = lootAt(slot)
         local r = x and x.candidates and x.candidates[i]
         if r then return r.name, r.class, r.className end
-    end
-    d.GiveMasterLoot = function(slot, i)
-        local x = lootAt(slot)
-        local r = x and x.candidates and x.candidates[i]
-        if not r or x.locked or r.eligible == false then return end
-        if r.player then return d.LootSlot(slot) end
-        S.loot[slot] = { looted = true, recipient = r.name }
-        fire("LOOT_SLOT_CLEARED", slot)
     end
     d.GetLootThreshold = function() return S.player.lootThreshold or 2 end
     d.SetLootThreshold = function(n)
@@ -15455,19 +15484,7 @@ return function(env)
         end
         local e = rawget(_G, "Enum")
         if type(v.profiler) == "table" and v.profiler.message ~= nil then
-            local msg = v.profiler.message
-            local function member(values, value)
-                for _, id in pairs(values) do if id == value then return true end end
-            end
-            local kinds = e.AddOnPerformanceMessageType
-            need(type(msg) == "table" and member(kinds, msg.type) and member(e.AddOnProfilerMetric, msg.metric),
-                "player.profiler.message needs a valid type and metric")
-            need((msg.addOnName == nil and msg.type == kinds.OverallAddOnErrorDialog)
-                or (type(msg.addOnName) == "string" and msg.addOnName ~= ""), "player.profiler.message needs an addOnName")
-            for _, key in ipairs({"metricValue","thresholdValue"}) do
-                local n = msg[key]
-                need(type(n) == "number" and n >= 0 and n < math.huge, "player.profiler.message needs a nonnegative "..key)
-            end
+            validatePerformanceMessage(v.profiler.message)
         end
         if v.net ~= nil then
             need(type(v.net) == "table", "player.net needs a table")
@@ -15946,6 +15963,7 @@ return function(env)
     end
     function build.cinematic(v)
         need(type(v) == "table", "cinematic needs a record")
+        need(v.movieID == nil or isID(v.movieID), "cinematic.movieID needs a movie ID")
         if v.movies ~= nil then
             need(type(v.movies) == "table", "cinematic.movies needs a movie ID map")
             for id, row in pairs(v.movies) do
@@ -15983,6 +16001,7 @@ return function(env)
     build.talkingHead = tableArea("talkingHead is a conversation line")
     function build.sounds(v)
         need(type(v) == "table" and type(v.entryCounts or {}) == "table", "sounds needs sound kit entry counts")
+        need(v.finishHandle == nil or isID(v.finishHandle), "sounds.finishHandle needs a sound handle")
         for id, count in pairs(v.entryCounts or {}) do
             need(isID(id) and (count == 0 or isID(count)), "sounds.entryCounts needs kit IDs and nonnegative integer counts")
         end
@@ -16380,7 +16399,8 @@ return function(env)
     end
     function build.loot(v)
         need(type(v) == "table", "loot is a list of items, or { money = copper }")
-        local out = { fishing = v.fishing }
+        need(v.handle == nil or isID(v.handle), "loot.handle needs a positive window ID")
+        local out = { fishing = v.fishing, handle = v.handle }
         for i, x in ipairs(v) do out[i] = type(x) == "table" and x.money and copy(x) or itemOf(x) end
         return out
     end
@@ -16422,7 +16442,10 @@ return function(env)
     function build.lootRolls(v)
         need(type(v) == "table", "lootRolls is a list of { item = id, timeLeft = ms, canNeed = true, bop = true }")
         local out = copy(v)
-        for i, r in ipairs(out) do need(type(r) == "table" and r.item, "loot roll " .. i .. " needs an item") end
+        for i, r in ipairs(out) do
+            need(type(r) == "table" and r.item, "loot roll " .. i .. " needs an item")
+            need(r.lootHandle == nil or isID(r.lootHandle), "loot roll lootHandle needs a positive window ID")
+        end
         return out
     end
     function build.pvp(v)
@@ -16615,6 +16638,14 @@ return function(env)
     end
     function fires.player(v, old)
         fires.unitChanges("player", v, old)
+        if (v.dead or v.ghost) and v.resurrectOffer
+            and (not (old.dead or old.ghost) or not deepEq(v.resurrectOffer, old.resurrectOffer)) then
+            ev("RESURRECT_REQUEST", v.resurrectOffer.name)
+        end
+        local bind = v.pendingBindLocation
+        if type(bind) == "string" and bind ~= "" and bind ~= old.pendingBindLocation then
+            ev("CONFIRM_BINDER", bind)
+        end
         if (v.maxLevel or 60) ~= (old.maxLevel or 60) then ev("PLAYER_MAX_LEVEL_UPDATE", "player") end
         if client == "era" then
             if (v.pvpRank or 0) ~= (old.pvpRank or 0) then ev("PLAYER_PVP_RANK_CHANGED", "player") end
@@ -17141,7 +17172,25 @@ return function(env)
         if S.merchant then ev(present and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
         elseif present then ev("MERCHANT_CLOSED") end
     end
-    function fires.loot()
+    function fires.loot(v, old)
+        if v.handle and v.handle == old.handle then
+            local masterSlot = old.masterSlot
+            for slot = 1, #v do
+                local row, before = v[slot], old[slot]
+                if before and not before.looted and (row.link ~= before.link or row.texture ~= before.texture
+                    or row.name ~= before.name or row.quality ~= before.quality or row.count ~= before.count
+                    or row.money ~= before.money or not not row.locked ~= not not before.locked) then
+                    ev("LOOT_SLOT_CHANGED", slot)
+                end
+            end
+            if masterSlot then
+                v.masterSlot = masterSlot
+                if not deepEq((v[masterSlot] or {}).candidates, (old[masterSlot] or {}).candidates) then
+                    ev("UPDATE_MASTER_LOOT_LIST")
+                end
+            end
+            return
+        end
         local autoLoot = S.useAutoLootToggle == true
         S.useAutoLootToggle = nil
         ev("LOOT_READY", autoLoot)
@@ -17179,7 +17228,22 @@ return function(env)
         end
     end
     function fires.questgiver() ev("QUEST_GREETING") end
-    function fires.lootRolls(v) for i, r in ipairs(v) do ev("START_LOOT_ROLL", i, r.timeLeft or 0) end end
+    function fires.lootRolls(v, old)
+        local active, ended = {}, {}
+        for i, r in ipairs(v) do
+            if r.lootHandle then active[r.lootHandle] = true end
+            if not r.lootHandle or not old[i] or old[i].lootHandle ~= r.lootHandle then
+                ev("START_LOOT_ROLL", i, r.timeLeft or 0)
+            end
+        end
+        -- A local choice removes the roll row before the server ends its batch.
+        v.handles = active
+        for handle in pairs(old.handles or {}) do
+            if not active[handle] then ended[#ended + 1] = handle end
+        end
+        table.sort(ended)
+        for _, handle in ipairs(ended) do ev("LOOT_ROLLS_COMPLETE", handle) end
+    end
     function fires.pvp(v, old)
         if (v.timerMS or 0) ~= (old.timerMS or 0) then ev("PVP_TIMER_UPDATE", "player") end
         local lifetime = (v.honor or {}).lifetime
@@ -17418,6 +17482,21 @@ return function(env)
                 end
             end
         end
+    end
+    -- CinematicDocumentation: the engine sends a movie ID on start and no payload on stop.
+    function fires.cinematic(v, old)
+        if v.movieID == old.movieID then return end
+        if v.movieID then ev("PLAY_MOVIE", v.movieID)
+        else ev("STOP_MOVIE") end
+    end
+    -- SoundDocumentation and CustomizationAudioInterface: completion reports the opted-in handle.
+    function fires.sounds(v)
+        local handle = v.finishHandle
+        if not handle then return end
+        v.finishHandle = nil
+        local sound = st.activeSounds[handle]
+        st.activeSounds[handle] = nil
+        if sound and sound.runFinishCallback then ev("SOUNDKIT_FINISHED", handle) end
     end
     function fires.talkingHead(v, old)
         if S.conversationsDeferred then return end

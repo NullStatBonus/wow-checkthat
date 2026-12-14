@@ -1582,6 +1582,12 @@ for _,client in ipairs({"era","forever"}) do
         local msg=sample(Enum.AddOnPerformanceMessageType.SpecificAddOnChatWarning,"Example")
         st.character.set({player={profiler={message=msg}}})
         T.same(check(),msg)
+        local shown = check()
+        C_AddOnProfiler.AddPerformanceMessageShown(shown)
+        shown.addOnName = "changed"
+        T.same(st.character.state().performanceMessagesShown, {msg})
+        T.raises(function() C_AddOnProfiler.AddPerformanceMessageShown({}) end,"type and metric")
+        T.same(st.character.state().performanceMessagesShown, {msg})
         check().addOnName="changed"
         T.eq(check().addOnName,"Example")
         local negative=sample(msg.type,"Example")

@@ -72,10 +72,11 @@ local function exercise(ctx)
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
-    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", xp = 5, totalPoints = 5, usedPoints = 1, happiness = 2, canRename = true,
+    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", specializations = { { id = 11 }, { id = 12 } }, selectedSpec = 1, xp = 5, totalPoints = 5, usedPoints = 1, happiness = 2, canRename = true,
         actions = { { name = "Bite", spellID = 17 } } } })
     action("drag-pet", PickupPetAction, 1)
     action("clear-pet", ClearCursor)
+    if C_SpecializationInfo.SetPetSpecialization then action("pet-specialization", C_SpecializationInfo.SetPetSpecialization, 2) end
     action("pet-rename", C_PetInfo.PetRename or PetRename, "Scout")
     action("pet-mode", PetPassiveMode)
     action("mount-collection", ctx.state, { mounts = { { mountID = 10, name = "Horse" } } })
@@ -243,10 +244,17 @@ local function exercise(ctx)
     action("loot-slot", LootSlot, 1)
     action("confirm-loot", ConfirmLootSlot, 1)
     action("close-loot", CloseLoot)
+    local master = { handle = 55, { id = 2589, count = 1, candidates = { { name = "Lee", class = "Mage", className = "MAGE" } } } }
+    change("master-loot", { loot = master })
+    action("open-master-loot", LootSlot, 1)
+    master[1].count, master[1].candidates[1].name = 2, "Pat"
+    change("update-master-loot", { loot = master })
+    action("close-loot", CloseLoot)
     action("loot-threshold", SetLootThreshold, 3)
-    change("roll", { lootRolls = { { item = 2589, timeLeft = 5000, confirmReason = 1 } } })
+    change("roll", { lootRolls = { { item = 2589, timeLeft = 5000, confirmReason = 1, lootHandle = 42 } } })
     action("roll-need", RollOnLoot, 1, 1)
     action("confirm-roll", ConfirmLootRoll, 1, 1)
+    change("roll-batch-ended", { lootRolls = {} })
     if interface == 11509 then
         local row = { rollID = 9, players = { { name = "Roller" } } }
         action("history", ctx.state, { lootHistory = { row } })
@@ -399,9 +407,11 @@ local function exercise(ctx)
         C_CombatLog.SetFilteredEventsEnabled(true)
         C_CombatLog.AddEventFilter("UNIT_DIED")
     end
-    change("death", { player = { dead = true }, location = { corpse = { recoveryDelay = 0 } } })
+    change("death", { player = { dead = true, resurrectOffer = { name = "Guide" } }, location = { corpse = { recoveryDelay = 0 } } })
     action("dead-error", NotWhileDeadError)
     action("release", RepopMe)
+    change("confirm-xp-loss", { interaction = { type = Enum.PlayerInteractionType.SpiritHealer } })
+    change("close-healer", { interaction = false })
     action("recover", RetrieveCorpse)
     if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
         action("supertrack-quest", C_SuperTrack.SetSuperTrackedQuestID, 3)
@@ -411,8 +421,12 @@ local function exercise(ctx)
     change("cinematic-setup", { cinematic = { scene = true, canBeCancelled = false, forcedAspectRatio = 2 } })
     if OpeningCinematic then action("cinematic-start", OpeningCinematic) end
     if StopCinematic then action("cinematic-stop", StopCinematic) end
+    change("movie-start", { cinematic = { movieID = 1 } })
+    change("movie-stop", { cinematic = false })
+    local _, handle = PlaySound(SOUNDKIT.IG_MAINMENU_OPTION, nil, nil, true)
+    if handle then change("sound-finish", { sounds = { finishHandle = handle } }) end
+    change("bind-setup", { player = { pendingBindLocation = "Inn" }, interaction = false })
     if ConfirmBinder then
-        change("bind-setup", { player = { pendingBindLocation = "Inn" } })
         action("bind", ConfirmBinder)
     end
     if C_Map.SetUserWaypoint then
@@ -585,6 +599,11 @@ local function exercise(ctx)
     action("preview-gem", C_ItemSocketInfo.ClickSocketButton, 1)
     action("accept-gem", C_ItemSocketInfo.AcceptSockets)
     action("close-socket", C_ItemSocketInfo.CloseSocketInfo)
+    action("settings-loaded", C_SettingsUtil.NotifySettingsLoaded)
+    action("loot-spec", SetLootSpecialization, 71)
+    action("toy-filter", C_ToyBox.SetCollectedShown, false)
+    action("camp", Logout)
+    action("cancel-camp", CancelLogout)
     local old = ctx.ns
     ctx.reload()
     collect("logout", old)

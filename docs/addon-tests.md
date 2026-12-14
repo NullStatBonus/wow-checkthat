@@ -433,6 +433,26 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Loot, interaction and playback events
+
+At level 9, set a positive integer `loot.handle` and reuse it across
+`ctx.character` snapshots to update slots in the same window. Calling
+`LootSlot` on a slot with `candidates` opens the master list. Change the
+candidates on the next snapshot to refresh it. Give related `lootRolls`
+rows the same positive `lootHandle`. Omit the batch from the next roll
+snapshot to report completion, even after a local roll choice.
+
+Supply `player.resurrectOffer = { name = "Guide" }` while dead or a ghost
+to receive a request. Open a valid `Enum.PlayerInteractionType.SpiritHealer`
+interaction as a ghost for the XP loss prompt. Set `player.pendingBindLocation`
+to the proposed inn name to request binding. Renaming an eligible active pet
+fires `LOCALPLAYER_PET_RENAMED` before the call returns.
+
+Use `cinematic = { movieID = 1 }` to start a movie and `cinematic = false`
+to stop it. To simulate natural sound completion, pass the handle returned
+by `PlaySound` in `sounds = { finishHandle = handle }`. Only active sounds
+started with the fourth argument set to true report completion.
+
 ### Soft targets and confirmations
 
 At level 9, pass unit records with a name and GUID to `ctx.character` under
