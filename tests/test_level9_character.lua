@@ -5081,6 +5081,89 @@ test("spell dispatch: accepted player requests share a GUID with their cast", fu
     end
 end)
 
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("spell transitions: " .. toc .. " queue cancellation leaves the running spell alone", function()
+        T.eq(ok(9, function(ctx)
+            local cast = { name = "Test", spellID = 77, queuedSpellID = 88, duration = 2 }
+            ctx.character({ casting = { player = cast } })
+            local before = J(C_Spell.IsCurrentSpell(77), C_Spell.IsCurrentSpell(88))
+            SpellCancelQueuedSpell()
+            SpellCancelQueuedSpell()
+            local after = J(C_Spell.IsCurrentSpell(77), C_Spell.IsCurrentSpell(88), (UnitCastingInfo("player")))
+            ctx.advance(3)
+            return J(before, after, C_Spell.IsCurrentSpell(77))
+        end, toc), "returned [true|true|true|false|Test|false]")
+    end)
+    test("spell transitions: " .. toc .. " reticle identity survives until cancellation or placement", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ spellbook = { tabs = { { spells = { { id = 92, name = "Ground", groundTarget = true } } } } } })
+            local got, current, first = {}, nil, nil
+            local f = CreateFrame("Frame")
+            for _, event in ipairs({ "UNIT_SPELLCAST_RETICLE_TARGET", "UNIT_SPELLCAST_RETICLE_CLEAR",
+                "CURRENT_SPELL_CAST_CHANGED", "UNIT_SPELLCAST_SENT" }) do f:RegisterEvent(event) end
+            f:SetScript("OnEvent", function(_, event, unit, id, spell)
+                if event == "CURRENT_SPELL_CAST_CHANGED" then
+                    got[#got + 1] = J(unit, SpellIsTargeting())
+                elseif event == "UNIT_SPELLCAST_SENT" then
+                    assert(spell == current)
+                    got[#got + 1] = "sent"
+                else
+                    assert(unit == "player" and spell == 92 and type(id) == "string")
+                    if event == "UNIT_SPELLCAST_RETICLE_TARGET" then
+                        assert(first ~= id)
+                        first, current = id, id
+                    else assert(current == id) end
+                end
+            end)
+            CastSpellByID(92)
+            assert(SpellStopTargeting() and not SpellStopTargeting())
+            CastSpellByID(92)
+            CastSpellByID(92, "cursor")
+            return table.concat(got, ",")
+        end, toc), "returned [false|true,true|false,false|true,false|false,sent]")
+    end)
+    test("spell transitions: " .. toc .. " explicit staged channels use empower callbacks", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_EMPOWER_UPDATE",
+                "UNIT_SPELLCAST_EMPOWER_STOP", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP")
+            local cast = { name = "Test", channel = true, castID = "Cast-2", spellID = 92, castBarID = 7,
+                duration = 2, empower = { stages = { 1, 1 } } }
+            ctx.character({ casting = { player = cast } })
+            cast.duration = 3
+            ctx.character({ casting = { player = cast } })
+            ctx.character({ casting = { player = cast } })
+            SpellStopCasting()
+            return table.concat(got, ",")
+        end, toc), "returned [UNIT_SPELLCAST_EMPOWER_START|player|Cast-2|92|7,UNIT_SPELLCAST_EMPOWER_UPDATE|player|Cast-2|92|7,"
+            .. "UNIT_SPELLCAST_EMPOWER_STOP|player|Cast-2|92|false|nil|7]")
+    end)
+    test("spell transitions: " .. toc .. " cursor swaps preserve the grid until cleared", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ actionbars = { { type = "spell", id = 92 }, { type = "macro", id = 1 } },
+                pet = { name = "Pet", actions = { { name = "Bite", spellID = 17 } } } })
+            local got = watch("ACTIONBAR_SHOWGRID", "ACTIONBAR_HIDEGRID", "PET_BAR_SHOWGRID", "PET_BAR_HIDEGRID")
+            PickupAction(1)
+            PlaceAction(2)
+            ClearCursor()
+            PickupPetAction(1)
+            ClearCursor()
+            ClearCursor()
+            return table.concat(got, ",")
+        end, toc), "returned [ACTIONBAR_SHOWGRID,ACTIONBAR_HIDEGRID,PET_BAR_SHOWGRID,PET_BAR_HIDEGRID]")
+    end)
+end
+
+test("spell transitions: Forever records resolved action release arguments", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ actionbars = { { type = "spell", id = 92 } } })
+        UseAction(1, "target", "LeftButton", true)
+        ReleaseAction(1, "target", "LeftButton")
+        ReleaseAction(2, "target", "LeftButton")
+        local used = ctx.state().used
+        return J(#used, used[1].kind, used[2].kind, used[2].slot, used[2].unit, used[2].button)
+    end, FOREVER), "returned [2|action|actionrelease|1|target|LeftButton]")
+end)
+
 test("spell dispatch: item targeting follows a pending enchant", function()
     local function f(ctx)
         ctx.character({ spellbook = { tabs = { { spells = {
@@ -7786,6 +7869,58 @@ test("transfer batch: send attachments move between bags and the draft", functio
     end
 end)
 
+test("mail send confirmation accepts only the pending refundable item", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ bags = { [0] = { slots = {
+                { id = 2589, purchase = { refundSeconds = 100, money = 45 } },
+            } } }, mail = { draft = { price = 30 } } })
+            local got = watch("MAIL_LOCK_SEND_ITEMS", "MAIL_UNLOCK_SEND_ITEMS", "MAIL_SEND_INFO_UPDATE")
+            local loc = ItemLocation:CreateFromBagAndSlot(0, 1)
+            SetSendMailShowing(true)
+            C_Container.PickupContainerItem(0, 1)
+            ClickSendMailItemButton(2)
+            SendMail("Recipient", "Subject", "Body")
+            RespondMailLockSendItem(3, true)
+            local waiting = J(HasSendMailItem(2), C_Item.CanBeRefunded(loc), #got,
+                got[1] == J("MAIL_LOCK_SEND_ITEMS", 2, C_Item.GetItemLink(loc)))
+            RespondMailLockSendItem(2, false)
+            local canceled = J(HasSendMailItem(2), C_Item.CanBeRefunded(loc), got[2])
+            ClearCursor()
+            C_Container.PickupContainerItem(0, 1)
+            ClickSendMailItemButton(2)
+            RespondMailLockSendItem(2, true)
+            RespondMailLockSendItem(2, true)
+            local attached = HasSendMailItem(2)
+            ClickSendMailItemButton(2, true)
+            local removed = J(HasSendMailItem(2), C_Item.GetItemCount(2589), C_Item.CanBeRefunded(loc), #got)
+            ctx.character({ bags = { [0] = { slots = {
+                { id = 2589, purchase = { refundSeconds = 100, money = 45 } },
+            } } } })
+            C_Container.PickupContainerItem(0, 1)
+            ClickSendMailItemButton(2)
+            ClearCursor()
+            RespondMailLockSendItem(2, true)
+            return J(waiting, canceled, attached, removed, HasSendMailItem(2), C_Item.CanBeRefunded(loc), got[#got])
+        end, client), "returned [false|true|1|true|false|true|MAIL_UNLOCK_SEND_ITEMS|true|false|1|false|6|false|true|MAIL_UNLOCK_SEND_ITEMS]")
+    end
+end)
+
+test("Forever hover tracks item locations independently of the held cursor", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { slots = { 2589 } } }, equipment = { [5] = 25 } })
+        local loc = ItemLocation:CreateFromBagAndSlot(0, 1)
+        SetCursorHoveredItem(loc)
+        loc:Clear()
+        local before = ctx.character().cursorHoveredItem.bagID
+        C_Container.PickupContainerItem(0, 1)
+        SetCursorHoveredItem(ItemLocation:CreateFromEquipmentSlot(5))
+        local equipped = ctx.character().cursorHoveredItem.equipmentSlotIndex
+        ClearCursorHoveredItem()
+        return J(before, equipped, ctx.character().cursorHoveredItem, CursorHasItem())
+    end, FOREVER), "returned [0|5|nil|true]")
+end)
+
 test("transfer batch: clearing a draft keeps every attachment when bags are full", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
@@ -7834,7 +7969,7 @@ test("level 9 character: mail, guild, currencies, cooldowns and the cursor answe
         return J(HasNewMail(), J(GetInboxNumItems()), J(GetInboxHeaderInfo(1)), J(GetInboxItem(1, 1)), IsInGuild(), J(GetGuildInfo("player")), J(GetNumGuildMembers()), J(GetGuildRosterInfo(1)),
             GuildControlGetNumRanks(), GetNumGuildBankTabs(), J(GetGuildBankItemInfo(1, 3)), GetGuildBankMoney(), GetCurrencyListSize(), J(GetCurrencyListInfo(2)),
             J(GetSpellCooldown(133)), J(C_Container.GetItemCooldown(6948)), J(GetSpellCooldown(1)), C_Spell.GetSpellCooldown(133).duration, J(GetCursorInfo()), table.concat(got, ","))
-    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Linen Cloth|2589|132889|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|132889|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589::::::::60::::::::::|h[Linen Cloth]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED]")
+    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Linen Cloth|2589|132889|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|132889|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589::::::::60::::::::::|h[Linen Cloth]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED|false|1|0|0]")
 end)
 
 test("level 9 auction notifications use the client's six messages and return empty text for other kinds", function()
@@ -8414,6 +8549,18 @@ for _, toc in ipairs({ERA, FOREVER}) do
         end, toc), "returned [true|false|true|false|true|true|2]")
     end)
 end
+
+test("pet inventory: Era assist is available for usable pets with an assist action", function()
+    T.eq(ok(9, function(ctx)
+        local idle = IsPetAssistAvailable()
+        ctx.character({ pet = { name="Paws", actions = { {name="PET_MODE_PASSIVE"} } } })
+        local passive = IsPetAssistAvailable()
+        ctx.character({ pet = { name="Paws", actions = { {name="PET_MODE_ASSIST"} } } })
+        local assist = IsPetAssistAvailable()
+        ctx.character({ pet = { name="Paws", dead=true, actions = { {name="PET_MODE_ASSIST"} } } })
+        return J(idle, passive, assist, IsPetAssistAvailable())
+    end, ERA), "returned [false|false|true|false]")
+end)
 
 test("pet inventory: legacy pet lifetime and mode commands follow active state", function()
     T.eq(ok(9, function(ctx)
@@ -11237,6 +11384,18 @@ test("map census: Forever minimap and world map state are distinct", function()
             m.IsCityMap(8), m.IsMapValidForNavBarDropdown(8), m.GetMapArtZoneTextPosition(8),
             table.concat(m.GetBountySetMaps(7), ","), ctx.character().location.worldMapInteraction, m.GetMapHighlightPulseInfo(8))
     end, FOREVER), "returned [9|true|false|2|false|true|true|true|false|3|5,8|false|8|Pulse|1|1|5|5|0|0]")
+end)
+
+test("map census: Era cancelling the tracking buff clears the icon and tooltip source", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ player = { trackingTexture = 99, trackingSpell = {name="Track Beasts"} } })
+        local icon = GetTrackingTexture()
+        local got = watch("MINIMAP_UPDATE_TRACKING")
+        CancelTrackingBuff()
+        CancelTrackingBuff()
+        ctx.advance(0)
+        return J(icon, (GetTrackingTexture()), ctx.character().player.trackingSpell, #got)
+    end, ERA), "returned [99|nil|nil|1]")
 end)
 
 test("map census: Forever tracking filters retain defaults separately from active selections", function()
@@ -23655,6 +23814,26 @@ test("level 9 character: player stat changes deliver client events after state u
                 UnitAttackSpeed("player"), GetCombatRating(1))
         end, client), client == ERA and "returned [10|10|3|3|0|true|0|0]" or "returned [10|10|7|7|0|true|0|0]")
     end
+end)
+
+test("Forever unit queries read the unit fixture", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(UnitInPartyShard("player"), UnitIsInInteractRange("target"),
+            UnitQuestTrivialLevelRangeScaling("player"), UnitUsesAmmo("player"))
+        ctx.character({
+            player = { usesAmmo = true, questTrivialRange = 4, questTrivialRangeScaling = 8 },
+            group = { members = { { name = "Guide", inPartyShard = true } } },
+            target = { name = "Vendor", inInteractRange = true },
+        })
+        return idle .. "/" .. J(UnitInPartyShard("party1"), UnitInPartyShard("player"),
+            UnitIsInInteractRange("target"), UnitIsInInteractRange("party1"),
+            UnitQuestTrivialLevelRangeScaling("player"), UnitQuestTrivialLevelRange("player"),
+            UnitUsesAmmo("player"), UnitUsesAmmo("party1"))
+    end, FOREVER), "returned [false|false|0|false/true|false|true|false|8|4|true|false]")
+    T.eq(ok(9, function()
+        return J(type(UnitInPartyShard), type(UnitIsInInteractRange),
+            type(UnitQuestTrivialLevelRangeScaling), type(UnitUsesAmmo))
+    end, ERA), "returned [nil|nil|nil|nil]")
 end)
 
 W.finish()

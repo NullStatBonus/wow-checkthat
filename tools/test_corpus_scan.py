@@ -523,7 +523,7 @@ return function() return nil, nil, nil, nil, {
     def test_event_delivery_uses_addon_observations_and_counts_each_name_once(self):
         usage = {"PLAYER_LOGIN": [5], "BAG_UPDATE": [3], "PLAYER_REGEN_ENABLED": [2],
                  "UNIT_SPELLCAST_SUCCEEDED": [1], "UNIT_SPELLCAST_INTERRUPTED": [1],
-                 "UNIT_SPELLCAST_FAILED": [1], "UNIT_SPELLCAST_EMPOWER_START": [1], "NO_SUCH_EVENT": [0],
+                 "UNIT_SPELLCAST_FAILED": [1], "ADDON_ACTION_FORBIDDEN": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"GET_ITEM_INFO_RECEIVED": ["item-info"], "ITEM_DATA_LOAD_RESULT": ["item-load"],
                    "PLAYER_UPDATE_RESTING": ["leave-inn"], "UPDATE_EXHAUSTION": ["leave-inn"],
@@ -556,7 +556,7 @@ return function() return nil, nil, nil, nil, {
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
                    "UI_ERROR_MESSAGE": ["dead-error", "purchase"], "MERCHANT_CLOSED": ["close-merchant"],
-                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["pickup", "return-item", "transfer"],
+                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "return-item", "transfer"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
                    "UNIT_POWER_UPDATE": ["character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
@@ -685,6 +685,18 @@ return function() return nil, nil, nil, nil, {
             UNIT_PET_EXPERIENCE=["pet-training"],
             UNIT_HAPPINESS=["pet-training"],
         )
+        actions.update(
+            UNIT_SPELLCAST_RETICLE_TARGET=["reticle"],
+            UNIT_SPELLCAST_RETICLE_CLEAR=["cancel-reticle"],
+            CURRENT_SPELL_CAST_CHANGED=["cancel-reticle", "reticle"],
+            ACTIONBAR_SHOWGRID=["drag-action"],
+            ACTIONBAR_HIDEGRID=["drop-action"],
+            PET_BAR_SHOWGRID=["drag-pet"],
+            PET_BAR_HIDEGRID=["clear-pet"],
+            UNIT_SPELLCAST_EMPOWER_START=["empower"],
+            UNIT_SPELLCAST_EMPOWER_UPDATE=["empower-delay"],
+            UNIT_SPELLCAST_EMPOWER_STOP=["empower"],
+        )
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -710,7 +722,7 @@ return function() return nil, nil, nil, nil, {
             self.assertEqual(report["payloadUnchecked"], [])
             self.assertEqual(report["inboundOnly"], sorted(inbound))
             self.assertEqual(report["names"], 11 + len(expected))
-            absent = {"UNIT_SPELLCAST_EMPOWER_START"}
+            absent = {"ADDON_ACTION_FORBIDDEN"}
             if client == "era":
                 absent.add("PLAYER_SPECIALIZATION_CHANGED")
             self.assertEqual(report["observed"], report["names"] - len(absent))

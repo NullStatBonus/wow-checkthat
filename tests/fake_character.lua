@@ -221,12 +221,46 @@ local function autocast(s, enabled)
     return true
 end
 
-local function continuingCast(c, old, time)
-    return old and c.castID and c.castID == old.castID and c.spellID == old.spellID
-        and (not not c.channel) == (not not old.channel) and time < old.startTime + old.duration
+local function cursorChanged(dispatch, current, previous)
+    local types = _G.Enum.UICursorType
+    local function kind(row)
+        if not row or not row.type then return types.Default end
+        if row.type == "action" then return types.ActionBar end
+        for name, id in pairs(types) do
+            if type(name) == "string" and name:lower() == row.type then return id end
+        end
+    end
+    local function grid(id)
+        if id == types.PetAction then return "PET_BAR_" end
+        if id == types.Spell or id == types.Macro or id == types.ActionBar then return "ACTIONBAR_" end
+    end
+    local old, new = kind(previous), kind(current)
+    dispatch("CURSOR_CHANGED", new == types.Default, new, old, previous and previous.virtualID or 0)
+    local before, after = grid(old), grid(new)
+    if before ~= after then
+        if before then dispatch(before .. "HIDEGRID") end
+        if after then dispatch(after .. "SHOWGRID") end
+    end
 end
 
-local function channelStop(dispatch, unit, cast)
+local function castStages(c) return c.stages or (c.empower and c.empower.stages) end
+local function empowered(c) return c.channel and castStages(c) and #castStages(c) > 0 or false end
+
+local function continuingCast(c, old, time)
+    return old and c.castID and c.castID == old.castID and c.spellID == old.spellID
+        and (not not c.channel) == (not not old.channel) and empowered(c) == empowered(old) and time < old.startTime + old.duration
+end
+
+local function channelStop(dispatch, unit, cast, cancelled)
+    if empowered(cast) then
+        local complete = not cancelled and not cast.interruptedBy
+        if cast.castBarID ~= nil then
+            dispatch("UNIT_SPELLCAST_EMPOWER_STOP", unit, cast.castID, cast.spellID, complete, cast.interruptedBy, cast.castBarID)
+        else
+            dispatch("UNIT_SPELLCAST_EMPOWER_STOP", unit, cast.castID, cast.spellID, complete, cast.interruptedBy)
+        end
+        return
+    end
     -- Both CastingBarFrame handlers use nil interruptedBy to mean completion.
     if cast.castBarID ~= nil then
         dispatch("UNIT_SPELLCAST_CHANNEL_STOP", unit, cast.castID, cast.spellID, cast.interruptedBy, cast.castBarID)
@@ -1199,8 +1233,6 @@ return function(env)
         if not S.actionbars[n] and not (S.cooldowns.actions and S.cooldowns.actions[n]) then return 0, 0, false, 1 end
         return cdOf("actions", n)
     end
-    d.IsCurrentSpell = function(s) local k = spellKey(s); return k ~= nil and S.active[k] and true or false end
-    d["C_Spell.IsCurrentSpell"] = d.IsCurrentSpell
 
     -- ===== auras =====
     -- AuraUtil.lua switches its provider in response to this event, leaving real aura data untouched.
@@ -1660,6 +1692,7 @@ return function(env)
     d.GetQuestGreenRange = function() return S.player.questTrivialRange or (client == "forever" and 4 or nil) end
     d["C_QuestLog.GetTrivialRange"] = d.GetQuestGreenRange
     d.UnitQuestTrivialLevelRange = function(u) local r = unitRec(u); return r and r.questTrivialRange end
+    onUnit("UnitQuestTrivialLevelRangeScaling", function(r) return r.questTrivialRangeScaling or 0 end, 0)
     d.GetNumQuestWatches = function() return #watched() end
     d["C_QuestLog.GetNumQuestWatches"] = d.GetNumQuestWatches
     d["C_QuestLog.GetQuestIDForQuestWatchIndex"] = function(n)
@@ -4829,6 +4862,7 @@ return function(env)
     -- unit flags a test sets on the unit (ctx.character target = { name =, tapDenied = true })
     for path, key in pairs({ UnitIsTapDenied = "tapDenied", UnitIsFeignDeath = "feignDeath", UnitIsCharmed = "charmed", UnitIsPVPFreeForAll = "ffa",
         UnitIsNPCAsPlayer = "npcAsPlayer", UnitIsInteractable = "interactable", UnitIsPossessed = "possessed",
+        UnitInPartyShard = "inPartyShard", UnitIsInInteractRange = "inInteractRange", UnitUsesAmmo = "usesAmmo",
         UnitControllingVehicle = "controllingVehicle", UnitIsTrivial = "trivial", UnitIsDND = "dnd", UnitIsOtherPlayersPet = "otherPlayersPet", UnitIsGameObject = "gameObject", UnitIsQuestBoss = "questBoss", UnitInPartyIsAI = "ai",
         UnitHasIncomingResurrection = "incomingRes", UnitInVehicle = "vehicle", UnitUsingVehicle = "vehicle", UnitHasVehicleUI = "vehicle",
         UnitHasEffectivelyTankAura = "tankAura", UnitHasRelicSlot = "relicSlot", UnitNameplateShowsWidgetsOnly = "widgetsOnly" }) do
@@ -5691,7 +5725,6 @@ return function(env)
     -- wiki: API UnitCastingInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, castID, notInterruptible, spellID (Mainline
     -- adds castBarID, delayTimeMs); API UnitChannelInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, notInterruptible,
     -- spellID, isEmpowered, numEmpowerStages, castBarID. The times are game time in milliseconds (GetTime() * 1000).
-    local function castStages(c) return c.stages or (c.empower and c.empower.stages) end
     local function castHold(c) return c.hold or (c.empower and c.empower.hold) or 0 end
     local function castingNow(u)
         local k = lower(u)
@@ -5699,6 +5732,16 @@ return function(env)
         if not c then local r = k and unitRec(u); c = r and r.cast end
         if not c or now() >= c.startTime + c.duration then return nil end
         return c
+    end
+    -- SpellDocumentation includes queued spells. Only an explicit fixture seeds the queue.
+    d.IsCurrentSpell = function(s)
+        local k, cast = spellKey(s), castingNow("player")
+        return k ~= nil and (S.active[k] == true or cast ~= nil and (cast.spellID == k or cast.queuedSpellID == k))
+    end
+    d["C_Spell.IsCurrentSpell"] = d.IsCurrentSpell
+    d.SpellCancelQueuedSpell = function()
+        local cast = castingNow("player")
+        if cast then cast.queuedSpellID = nil end
     end
     d.PlayerIsSpellTarget = function(unit)
         local cast = castingNow(unit)
@@ -5747,9 +5790,11 @@ return function(env)
 
     -- ===== the cursor (wiki: API ClearCursor, CursorHasItem, ResetCursor, SetCursor, DeleteCursorItem, PickupAction, PlaceAction, PickupSpell,
     -- PickupSpellBookItem, PickupMacro, PickupPetAction, PutItemInBag, PutItemInBackpack) =====
-    local function setCursor(c)
+    local function setCursor(c, slot)
+        local previous = S.cursor
         S.cursor = c
-        fire("CURSOR_CHANGED")
+        if slot then fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        cursorChanged(fire, c, previous)
     end
     -- ContainerDocumentation: search changes are synchronous. The offline search covers literal item names.
     d["C_Container.SetItemSearch"] = function(text)
@@ -5769,6 +5814,13 @@ return function(env)
         return (S.bagFlags and S.bagFlags[bag] and S.bagFlags[bag][flag]) or false
     end
     d.ClearCursor = function() if S.cursor then setCursor(nil) end end
+    if client == "forever" then
+        d.SetCursorHoveredItem = function(loc)
+            if not _G.C_Item.DoesItemExist(loc) then return end
+            S.cursorHoveredItem = { bagID = loc.bagID, slotIndex = loc.slotIndex, equipmentSlotIndex = loc.equipmentSlotIndex }
+        end
+        d.ClearCursorHoveredItem = function() S.cursorHoveredItem = nil end
+    end
     -- MoneyFrame.lua subtracts both cursor and trade amounts from the player's total.
     d.GetCursorMoney = function()
         local c = S.cursor
@@ -5901,7 +5953,8 @@ return function(env)
             d.ClickTargetTradeButton = function(slot)
                 local item, spell = offered(slot), S.pendingSpell
                 if slot ~= _G.TRADE_ENCHANT_SLOT or not item or item.enchantable == false or not spell or not spell.tradeEnchant then return end
-                item.enchantment, S.pendingSpell = spell.name, nil
+                item.enchantment = spell.name
+                st.finishSpellTarget()
                 resetAcceptance()
                 fire("TRADE_TARGET_ITEM_CHANGED", slot)
             end
@@ -6010,9 +6063,7 @@ return function(env)
         if held and (held.type == "spell" or held.type == "item" or held.type == "macro") then nextSlot = { type = held.type, id = held.id, text = held.text } end
         if not nextSlot and held then return end
         S.actionbars[slot] = nextSlot
-        S.cursor = there and { type = there.type, id = there.id, text = there.text } or nil
-        fire("ACTIONBAR_SLOT_CHANGED", slot)
-        fire("CURSOR_CHANGED")
+        setCursor(there and { type = there.type, id = there.id, text = there.text } or nil, slot)
     end
     d.PickupAction = function(slot, ignoreActionRemoval)
         if not ignoreActionRemoval then return swapAction(slot) end
@@ -6383,6 +6434,12 @@ return function(env)
     end
     d.GetBindLocation = function() return S.player.bindLocation or "" end
     d.GetTrackingTexture = function() return S.player.trackingTexture end
+    d.CancelTrackingBuff = function()
+        local p = S.player
+        if not p.trackingTexture and not p.trackingSpell then return end
+        p.trackingTexture, p.trackingSpell = nil, nil
+        fire("MINIMAP_UPDATE_TRACKING")
+    end
     d.GetNetIpTypes = function()
         local net = S.player.net or {}
         if net.ipHome or net.ipWorld then return net.ipHome, net.ipWorld end
@@ -7223,6 +7280,14 @@ return function(env)
     end
     d.GetPetActionCooldown = function(i) local a, b = cdOf("petactions", tonumber(i) or 0); return a, b, 1 end
     d.GetPetActionsUsable = function() return d.PetHasActionBar() and S.pet.actionsUsable ~= false and not S.pet.dead end
+    d.IsPetAssistAvailable = function()
+        if d.GetPetActionsUsable() then
+            for _, action in pairs(S.pet.actions) do
+                if action.name == "PET_MODE_ASSIST" then return true end
+            end
+        end
+        return false
+    end
     d.GetPetActionSlotUsable = function(i)
         local a = S.pet and S.pet.actions and S.pet.actions[i]
         return a ~= nil and a.usable ~= false and d.GetPetActionsUsable()
@@ -7417,10 +7482,23 @@ return function(env)
             if s.helpful and not s.harmful then return d.UnitCanAssist("player", unit) end
             return true
         end
-        local function beginCast(caster, s, unit)
-            local r = unitRec(unit)
+        local function nextCastID(s)
             S.castSequence = (S.castSequence or 0) + 1
-            local id = ("Cast-3-0-0-0-%d-%010X"):format(s.id, S.castSequence)
+            return ("Cast-3-0-0-0-%d-%010X"):format(s.id, S.castSequence)
+        end
+        local function targeting(s, cancelled)
+            local previous, id = S.pendingSpell, S.reticleID
+            if previous == s then return end
+            S.pendingSpell, S.reticleID = s, s and s.groundTarget and nextCastID(s) or nil
+            if id then fire("UNIT_SPELLCAST_RETICLE_CLEAR", "player", id, previous.id) end
+            if S.reticleID then fire("UNIT_SPELLCAST_RETICLE_TARGET", "player", S.reticleID, s.id) end
+            fire("CURRENT_SPELL_CAST_CHANGED", cancelled == true)
+            return id
+        end
+        st.finishSpellTarget = targeting
+        local function beginCast(caster, s, unit, id)
+            local r = unitRec(unit)
+            id = id or nextCastID(s)
             if caster == "player" then fire("UNIT_SPELLCAST_SENT", caster, r and r.name or "", id, s.id) end
             if not s.castTime or s.castTime <= 0 then
                 fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id)
@@ -7433,13 +7511,14 @@ return function(env)
         end
         local function cast(s, unit)
             if not s or not d.IsUsableSpell(s.id) or castingNow("player") then return end
-            if needsNonUnitTarget(s) or (s.groundTarget and not unit) then S.pendingSpell = s; return end
+            if needsNonUnitTarget(s) or (s.groundTarget and not unit) then targeting(s); return end
             if s.harmful or s.helpful or s.requiresTarget then
                 unit = unit or "target"
-                if not acceptsTarget(s, unit) then S.pendingSpell = s; return end
+                if not acceptsTarget(s, unit) then targeting(s); return end
             end
-            S.pendingSpell = nil
-            beginCast("player", s, unit)
+            local placing = s == S.pendingSpell
+            local id = targeting(nil, not placing)
+            beginCast("player", s, unit, placing and id or nil)
         end
         -- Shared/PetActionBar.lua passes a pet slot. SecureTemplates can also supply a unit.
         local orders = { PET_ACTION_WAIT = "PetWait", PET_ACTION_FOLLOW = "PetFollow", PET_ACTION_MOVE_TO = "PetMoveTo",
@@ -7469,7 +7548,7 @@ return function(env)
         d.SpellCanTargetItem = function() return S.pendingSpell ~= nil and S.pendingSpell.tradeEnchant == true end
         d.SpellCanTargetItemID = function() return S.pendingSpell ~= nil and type(S.pendingSpell.targetItemID) == "number" end
         local function commitTarget(s)
-            S.pendingSpell = nil
+            targeting(nil)
             beginCast("player", s)
         end
         d.SpellTargetItem = function(item)
@@ -7509,14 +7588,14 @@ return function(env)
         d.SpellTargetUnit = function(unit) if d.SpellCanTargetUnit(unit) then cast(S.pendingSpell, unit) end end
         d.SpellStopTargeting = function()
             local was = S.pendingSpell ~= nil
-            S.pendingSpell = nil
+            targeting(nil, true)
             return was
         end
         d.SpellStopCasting = function()
             local c = castingNow("player")
             if not c then return false end
             if S.casting and S.casting.player == c then S.casting.player = nil else S.player.cast = nil end
-            if c.channel then channelStop(fire, "player", c)
+            if c.channel then channelStop(fire, "player", c, true)
             else fire("UNIT_SPELLCAST_STOP", "player", c.castID, c.spellID) end
             return true
         end
@@ -8421,11 +8500,17 @@ return function(env)
                 fire("MAIL_INBOX_UPDATE")
             end)
         end
+        local function unlockSendItem(v)
+            if not v or not v.lockedItem then return end
+            v.lockedItem = nil
+            fire("MAIL_UNLOCK_SEND_ITEMS")
+        end
         d.CloseMail = function()
             local box = S.mail
             if not box.open then return end
             box.open, box.checking, box.pendingCommands = false, nil, nil
             box.sendShowing = false
+            unlockSendItem(box.draft)
             if box.openingAll then box.openingAll = false; fire("MAIL_OPEN_ALL_CANCELED") end
             fire("MAIL_CLOSED")
         end
@@ -8510,10 +8595,19 @@ return function(env)
         -- A draft can start with fixture attachments. Track items moved from bags so clearing returns them.
         local function draft() return S.mail.draft or {} end
         local function attachment(slot) return (draft().items or {})[slot] end
+        local function attach(v, slot, cursor, unrefundable)
+            local item = cursorSource(cursor, true)
+            if not item then return end
+            if unrefundable then item.purchase = nil end
+            v.items, v.bagAttachments = v.items or {}, v.bagAttachments or {}
+            v.items[slot], v.bagAttachments[slot], S.mail.draft = item, true, v
+            setCursor(nil)
+            bagEvents({ [cursor.from.bag] = true })
+        end
         d.SetSendMailShowing = function(showing) S.mail.sendShowing = showing == true and S.mail.open == true end
         d.ClickSendMailItemButton = function(slot, clear)
             local v, cursor = draft(), S.cursor
-            if not S.mail.sendShowing or v.pending then return end
+            if not S.mail.sendShowing or v.pending or v.lockedItem then return end
             if slot == nil then
                 if clear then return end
                 for i = 1, 12 do
@@ -8536,14 +8630,25 @@ return function(env)
                     or from.bag < 0 or from.bag > 4 then return end
                 local source = cursorSource(cursor, false)
                 if not source or source.locked or source.bound then return end
-                local item = cursorSource(cursor, true)
-                if not item then return end
-                v.items, v.bagAttachments = v.items or {}, v.bagAttachments or {}
-                v.items[slot], v.bagAttachments[slot], S.mail.draft = item, true, v
-                setCursor(nil)
-                bagEvents({ [from.bag] = true })
+                if _G.C_Item.CanBeRefunded({ bagID = from.bag, slotIndex = from.slot }) then
+                    v.lockedItem, S.mail.draft = { slot = slot, cursor = cursor, source = source }, v
+                    fire("MAIL_LOCK_SEND_ITEMS", slot, source.link)
+                    return
+                end
+                attach(v, slot, cursor)
             end
             fire("MAIL_SEND_INFO_UPDATE")
+        end
+        d.RespondMailLockSendItem = function(slot, accepted)
+            local v = draft()
+            local pending = v.lockedItem
+            if not pending or pending.slot ~= slot or type(accepted) ~= "boolean" then return end
+            if accepted and S.cursor == pending.cursor and cursorSource(pending.cursor, false) == pending.source
+                and not pending.source.locked and not pending.source.bound then
+                attach(v, slot, pending.cursor, true)
+                fire("MAIL_SEND_INFO_UPDATE")
+            end
+            unlockSendItem(v)
         end
         d.HasSendMailItem = function(slot) return attachment(slot) ~= nil end
         d.GetSendMailItem = function(slot)
@@ -8573,13 +8678,14 @@ return function(env)
                 if v.bagAttachments and v.bagAttachments[slot] and not place(changes, v.items[slot]) then return end
             end
             S.mail.draft = nil
+            unlockSendItem(v)
             commitBags(changes)
             bagEvents(changes)
             if next(changes) then fire("MAIL_SEND_INFO_UPDATE") end
         end
         d.SendMail = function(recipient, subject, body, replyID)
             local v = draft()
-            if v.pending then return end
+            if v.pending or v.lockedItem then return end
             if type(recipient) ~= "string" or recipient == "" or not v.price then fire("MAIL_FAILED"); return end
             v.pending = true
             runOrQueue(function()
@@ -14386,6 +14492,7 @@ return function(env)
                 if repeatSpell and repeatSpell.autoRepeat then fire("STOP_AUTOREPEAT_SPELL") end
                 if S.pendingSpell and S.pendingSpell.id == id then d.SpellStopTargeting() end
                 local c = castingNow("player")
+                if c and c.queuedSpellID == id then d.SpellCancelQueuedSpell() end
                 if c and c.spellID == id then d.SpellStopCasting() end
             end
             spell.CancelAutoRepeatSpell = function()
@@ -15809,7 +15916,7 @@ return function(env)
             end
         end
         for _, m in ipairs(out) do validate(m) end
-        if out.draft then validate(out.draft); out.draft.pending, out.draft.bagAttachments = nil, nil end
+        if out.draft then validate(out.draft); out.draft.pending, out.draft.bagAttachments, out.draft.lockedItem = nil, nil, nil end
         return out
     end
     function build.guild(v)
@@ -15885,6 +15992,8 @@ return function(env)
             need(c.empower == nil or type(c.empower) == "table" and type(c.empower.stages) == "table", "casting: empower is { stages = { seconds, ... }, hold = seconds }")
             c.duration = c.duration or 1.5
             c.spellID = c.spellID or 0
+            need(c.queuedSpellID == nil or unit:lower() == "player" and isID(c.queuedSpellID),
+                "casting: queuedSpellID needs a positive player spell ID")
             local old = S.casting and S.casting[unit:lower()]
             if c.elapsed == nil and continuingCast(c, old, now()) then c.startTime = c.startTime or old.startTime end
             c.startTime = c.startTime or (now() - (c.elapsed or 0))
@@ -16409,7 +16518,7 @@ return function(env)
         end
     end
     function fires.currencies() ev("CURRENCY_DISPLAY_UPDATE") end
-    function fires.cursor() ev("CURSOR_CHANGED") end
+    function fires.cursor(v, old) cursorChanged(ev, v, old) end
     function fires.instance(v, old)
         if v.loading then
             if not old.loading then
@@ -16449,15 +16558,15 @@ return function(env)
                 end
                 if continuingCast(c, was, now()) then
                     if c.startTime ~= was.startTime or c.duration ~= was.duration or (c.delay or 0) ~= (was.delay or 0) then
-                        notify(c.channel and "UNIT_SPELLCAST_CHANNEL_UPDATE" or "UNIT_SPELLCAST_DELAYED")
+                        notify(empowered(c) and "UNIT_SPELLCAST_EMPOWER_UPDATE" or c.channel and "UNIT_SPELLCAST_CHANNEL_UPDATE" or "UNIT_SPELLCAST_DELAYED")
                     end
                     if (not c.notInterruptible) ~= (not was.notInterruptible) then
                         ev(c.notInterruptible and "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" or "UNIT_SPELLCAST_INTERRUPTIBLE", unit)
                     end
                 else
                     -- Only supplied identities can link two fixture rows. Repeated anonymous casts still start anew.
-                    if not c.channel and not c.castID then c.castID = ("Cast-3-0-0-0-%d-0000000000"):format(c.spellID) end
-                    notify(c.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START")
+                    if (not c.channel or empowered(c)) and not c.castID then c.castID = ("Cast-3-0-0-0-%d-0000000000"):format(c.spellID) end
+                    notify(empowered(c) and "UNIT_SPELLCAST_EMPOWER_START" or c.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START")
                 end
             elseif was then
                 if was.channel then channelStop(ev, unit, was)
@@ -16837,7 +16946,7 @@ return function(env)
             local fresh = idle()
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following = nil, nil, nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
-            S.spellRanges, S.swingRanges, S.pendingSpell = nil, nil, nil
+            S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end
         if nextS.pet and S.casting and not nextS.casting then S.casting.pet = nil end

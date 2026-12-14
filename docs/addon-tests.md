@@ -432,6 +432,17 @@ On Era, entering the dead state records a synthetic `UNIT_DIED` combat log entry
 
 Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK requests append roster GUIDs to `pvp.afkReports`. The server verdict is unknown. On Forever set `pvp.season` and `pvp.seasonSecondsLeft` to test the season countdown.
 
+### Spell and cursor fixtures
+
+At level 9, set `casting.player.queuedSpellID` to a positive spell ID. During the cast, `C_Spell.IsCurrentSpell` recognizes both IDs. `SpellCancelQueuedSpell()` clears only the queued ID. Tests supply the next cast explicitly.
+
+- Set `groundTarget = true` on a spellbook entry to follow its reticle from targeting through cancellation or placement. Placement reuses the cast GUID.
+- Give a channel an explicit `castID` and `empower.stages` in seconds to exercise empower callbacks. Update its duration to delay it. Removing the channel models completion unless `interruptedBy` is set. Calling `SpellStopCasting()` models cancellation. This fixture does not establish which spells a character can learn.
+- Picking up spells, macros and pet actions changes the corresponding grid. On Forever, a resolved `ReleaseAction` call appends an `actionrelease` record to `ctx.state().used`.
+- When attaching a refundable bag item to mail, use `RespondMailLockSendItem(slot, accepted)` to answer the prompt. The harness checks that the held item still matches. Acceptance removes refund eligibility. Forever tracks hovered item locations separately from held items.
+
+Era pet assist availability follows the usable pet bar and its `PET_MODE_ASSIST` entry. Cancelling tracking clears the legacy texture and spell. Forever unit rows accept `inPartyShard`, `inInteractRange`, `questTrivialRangeScaling` and `usesAmmo`.
+
 ### Spellcast outcomes
 
 On Era, `CastingInfo()` and `ChannelInfo()` forward to the current `UnitCastingInfo("player")` and `UnitChannelInfo("player")` functions. Use the unit functions for tests that run on both clients.

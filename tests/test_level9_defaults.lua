@@ -2772,7 +2772,7 @@ test("level 9 bar-api: the cursor keeps what is picked up, an action swap goes t
         PickupAction(3)
         ClearCursor()
         return table.concat({ a, b, c, d, J(GetCursorInfo(), HasAction(3)), table.concat(got, ",") }, "#")
-    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118::::::::60::::::::::|h[Minor Healing Potion]|h|r#false|19|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED|true|0|1|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
+    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118::::::::60::::::::::|h[Minor Healing Potion]|h|r#false|19|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|3|0|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|1|3|0,BAG_UPDATE|0,CURSOR_CHANGED|true|0|1|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|3|0|0,CURSOR_CHANGED|true|0|3|0]")
 end)
 
 test("bag transfer cursor events carry the item-to-default payload", function()
@@ -4379,11 +4379,13 @@ test("gameplay fixture: trade enchant targets only the recipient nontraded slot"
             ctx.character({ trade = { targetItems = { [1] = { id = 12 }, [7] = { id = 11, name = "Ring", link = "item:11" } } },
                 spellbook = { tabs = { { spells = { { id = 95, name = "Glow", tradeEnchant = true } } } } } })
             local got = watch("TRADE_TARGET_ITEM_CHANGED")
+            local state = watch("CURRENT_SPELL_CAST_CHANGED")
             CastSpellByID(95)
             ClickTargetTradeButton(1)
             local pending = SpellIsTargeting()
             ClickTargetTradeButton(7)
             ClickTargetTradeButton(7)
+            T.same(state, { "CURRENT_SPELL_CAST_CHANGED|false", "CURRENT_SPELL_CAST_CHANGED|false" })
             local name, _, _, _, _, enchant, id = GetTradeTargetItemInfo(7)
             return J(pending, SpellIsTargeting(), #got, got[1], name, enchant, id, GetTradeTargetItemLink(7))
         end, client), "returned [true|false|1|TRADE_TARGET_ITEM_CHANGED|7|Ring|Glow|11|item:11]")
@@ -4720,7 +4722,7 @@ test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channel
             J(GetNumArenaOpponentSpecs(), GetArenaOpponentSpec(1)), J(GetNumBindings(), GetBinding(1), GetModifiedClick("AUTOLOOTTOGGLE"), GetModifiedClick("SELFCAST")),
             J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(2)),
             J(GetNumMacros(), GetMacroInfo(1), GetMacroInfo(121), GetMacroSpell(1), GetMacroSpell(121)), J(EJ_GetCurrentTier()) }, "#")
-    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Linen Cloth|132889|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath|0#1|Heal|Mine|2061|585#3]")
+    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Linen Cloth|132889|2|0#true|true|Enchanting|0|0#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath|0#1|Heal|Mine|2061|585#3]")
 end)
 
 test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub text answer from the spellbook", function()

@@ -6366,6 +6366,14 @@ return function(env)
             S.used[#S.used + 1] = { kind = "action", slot = tonumber(slot), unit = unit, button = button, isKeyPress = isKeyPress }
         end
     end)
+    -- Forever SecureTemplates.actionrelease supplies the same resolved slot as UseAction.
+    if client == "forever" then
+        def("ReleaseAction", function(slot, unit, button)
+            if action(slot) then
+                S.used[#S.used + 1] = { kind = "actionrelease", slot = tonumber(slot), unit = unit, button = button }
+            end
+        end)
+    end
     def("C_ActionBar.HasAction", function(slot) return action(slot) ~= nil end)
     def("C_ActionBar.GetActionTexture", function(slot)
         local f = global("GetActionTexture")

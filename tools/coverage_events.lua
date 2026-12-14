@@ -67,7 +67,10 @@ local function exercise(ctx)
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
-    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", xp = 5, happiness = 2, canRename = true } })
+    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", xp = 5, happiness = 2, canRename = true,
+        actions = { { name = "Bite", spellID = 17 } } } })
+    action("drag-pet", PickupPetAction, 1)
+    action("clear-pet", ClearCursor)
     action("pet-rename", C_PetInfo.PetRename or PetRename, "Scout")
     action("pet-mode", PetPassiveMode)
     action("mount-collection", ctx.state, { mounts = { { mountID = 10, name = "Horse" } } })
@@ -115,17 +118,22 @@ local function exercise(ctx)
     action("bar", ChangeActionBarPage, 2)
     change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
         cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
+    action("drag-action", PickupAction, 1)
+    action("drop-action", PlaceAction, 1)
     C_ActionBar.EnableActionRangeCheck(1, true)
     change("action-unusable", { actionbars = { [1] = { type = "spell", id = 78, usable = false, inRange = false } } })
     C_ActionBar.EnableActionRangeCheck(1, false)
     change("charges", { cooldowns = { spells = { [78] = { charges = { current = 1, max = 2 } } } } })
-    change("learn-spell", { spellbook = { tabs = { { spells = { 100, { id = 75, autoRepeat = true } } } } } })
+    change("learn-spell", { spellbook = { tabs = { { spells = { 100, { id = 75, autoRepeat = true }, { id = 92, groundTarget = true } } } } } })
     action("instant-cast", CastSpellByID, 100)
+    action("reticle", CastSpellByID, 92)
+    action("cancel-reticle", SpellStopTargeting)
     change("spell-usability", { spellbook = { tabs = { { spells = { { id = 100, disabled = true }, { id = 75, autoRepeat = true } } } } } })
     change("auto-start", { active = { 75 } })
     change("auto-stop", { active = false })
-    for _, kind in ipairs({ "cast", "channel" }) do
-        local cast = { name = "Spell", spellID = 78, castID = "Cast-" .. kind, channel = kind == "channel", duration = 2 }
+    for _, kind in ipairs({ "cast", "channel", "empower" }) do
+        local cast = { name = "Spell", spellID = 78, castID = "Cast-" .. kind, channel = kind ~= "cast", duration = 2 }
+        if kind == "empower" then cast.empower = { stages = { 1, 1 } } end
         change(kind, { casting = { player = cast } })
         cast.duration = 3
         change(kind .. "-delay", { casting = { player = cast } })
