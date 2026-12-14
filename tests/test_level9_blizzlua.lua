@@ -11100,16 +11100,61 @@ test("level 9: UIDropDownMenuTemplate has its Button child; level 8 keeps the ol
 end)
 -- === end of fix/l9-409 (cont.) ===
 -- === feat/l9-undoc: undocumented globals (wiki signatures, tools/clients/undocumented-returns.json) ===
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("duel requests: " .. toc .. " outgoing action, incoming decision and finish", function()
+        T.eq(ok(9, function(ctx)
+            local requested, finished
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("DUEL_REQUESTED")
+            frame:RegisterEvent("DUEL_FINISHED")
+            frame:SetScript("OnEvent", function(_, event, name)
+                if event == "DUEL_REQUESTED" then requested = name else finished = (finished or 0) + 1 end
+            end)
+
+            StartDuel("target", true, true)
+            local outgoing = ctx.state().duel
+            assert(outgoing and outgoing.target == "target" and outgoing.exactMatch and outgoing.toTheDeath)
+            StartDuel("Other")
+            AcceptDuel()
+            ctx.advance(0)
+            assert(ctx.state().duel.target == "target" and not ctx.state().duel.accepted and requested == nil)
+            ForfeitDuel()
+            assert(ctx.state().duel == nil)
+            StartDuel("")
+            assert(ctx.state().duel.target == "target")
+            CancelDuel()
+            assert(ctx.state().duel == nil)
+
+            ctx.state({ duel = { name = "Scout" } })
+            assert(requested == "Scout" and ctx.state().duel.name == "Scout")
+            CancelDuel()
+            assert(ctx.state().duel == nil)
+
+            ctx.state({ duel = { name = "Scout" } })
+            AcceptDuel()
+            CancelDuel()
+            assert(ctx.state().duel.accepted)
+            ForfeitDuel()
+            ctx.advance(0)
+            assert(ctx.state().duel == nil and finished == 1)
+
+            ctx.state({ duel = { name = "Scout" } })
+            ctx.state({ duel = false })
+            return ctx.state().duel == nil, finished
+        end, toc), "returned [true, 2]")
+    end)
+end
+
 test("level 9: an undocumented number answers its typed default, level 8 answers nothing (feat/l9-undoc)", function()
     local function f() return GetParryChance(), GetCritChance() end
     T.eq(ok(9, f), "returned [0, 0]")
     T.eq(ok(8, f), "returned [nil]")
 end)
 
-test("level 9: an undocumented function the wiki lists with no return counts as answered, marked defaulted (feat/l9-undoc)", function()
-    local _, r = ok(9, function() return AcceptDuel() end)
+test("level 9: an undocumented function with no return counts as answered, marked defaulted (feat/l9-undoc)", function()
+    local _, r = ok(9, function() return BuyGuildBankTab() end)
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "AcceptDuel" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "BuyGuildBankTab" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 

@@ -6888,6 +6888,52 @@ test("transfer batch: a draft is local and repeated sends cannot spend its money
     end
 end)
 
+test("transfer batch: send attachments move between bags and the draft", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ bags = { [0] = { size = 2, slots = { 2589, 2592 } } },
+                mail = { draft = { price = 30 } } })
+            local updates = 0
+            local listener = CreateFrame("Frame")
+            listener:RegisterEvent("MAIL_SEND_INFO_UPDATE")
+            listener:SetScript("OnEvent", function() updates = updates + 1 end)
+            C_Container.PickupContainerItem(0, 1)
+            ClickSendMailItemButton(3)
+            local hidden = J(CursorHasItem(), HasSendMailItem(3))
+            SetSendMailShowing(true)
+            ClickSendMailItemButton(3)
+            local indexed = J(CursorHasItem(), (select(2, GetSendMailItem(3))), C_Item.GetItemCount(2589))
+            C_Container.PickupContainerItem(0, 2)
+            ClickSendMailItemButton()
+            local dropped = J((select(2, GetSendMailItem(1))), C_Item.GetItemCount(2592))
+            ClickSendMailItemButton(3, true)
+            local returned = J(HasSendMailItem(3), C_Item.GetItemCount(2589))
+            SetSendMailShowing(false)
+            ClearSendMail()
+            return J(hidden, indexed, dropped, returned, HasSendMailItem(1), C_Item.GetItemCount(2592), updates)
+        end, client), "returned [true|false|false|2589|0|2592|0|false|1|false|1|4]")
+    end
+end)
+
+test("transfer batch: clearing a draft keeps every attachment when bags are full", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ bags = { [0] = { size = 2, slots = { 2589, 2592 } } }, mail = {} })
+            SetSendMailShowing(true)
+            for slot = 1, 2 do
+                C_Container.PickupContainerItem(0, slot)
+                ClickSendMailItemButton()
+            end
+            ctx.character({ bags = { [0] = { size = 2, slots = { 6948 } } } })
+            ClearSendMail()
+            local partial = J(HasSendMailItem(1), HasSendMailItem(2), C_Item.GetItemCount(2589), C_Item.GetItemCount(2592))
+            ctx.character({ bags = { [0] = { size = 2, slots = {} } } })
+            ClearSendMail()
+            return J(partial, HasSendMailItem(1), HasSendMailItem(2), C_Item.GetItemCount(2589), C_Item.GetItemCount(2592))
+        end, client), "returned [true|true|0|0|false|false|1|1]")
+    end
+end)
+
 test("transfer batch: loot sources and active roll IDs survive sparse choices", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)

@@ -11501,6 +11501,41 @@ return function(env)
         end)
     end
 
+    do
+        capi.areas.duel = function(request)
+            if request == false then
+                if not S.duel then return end
+                S.duel = nil
+                return { { "DUEL_FINISHED", n = 1 } }
+            end
+            if type(request) ~= "table" or type(request.name) ~= "string" or request.name == "" then
+                error("duel requires name")
+            end
+            S.duel = { name = request.name }
+            return { { "DUEL_REQUESTED", request.name, n = 2 } }
+        end
+        def("StartDuel", function(target, exactMatch, toTheDeath)
+            if S.duel then return end
+            S.duel = {
+                target = (target == nil or target == "") and "target" or target,
+                exactMatch = exactMatch == true,
+                toTheDeath = toTheDeath == true,
+            }
+        end)
+        def("AcceptDuel", function()
+            local duel = S.duel
+            if duel and duel.name then duel.accepted = true end
+        end)
+        def("CancelDuel", function()
+            if S.duel and not S.duel.accepted then S.duel = nil end
+        end)
+        def("ForfeitDuel", function()
+            local duel = S.duel
+            S.duel = nil
+            if duel and duel.accepted then fire("DUEL_FINISHED") end
+        end)
+    end
+
     -- Blizzard_PetCollection.lua filters the indexed list, not direct lookups.
     -- Each row describes a species, with petID only on collected copies.
     area("petJournal", nil, nil)

@@ -313,10 +313,11 @@ class CoverageTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_probe_counts_a_nothing_source_as_defaulted(self):
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels"),
-                                    ("api", "GetResSicknessDuration"), ("api", "GetCurrentEnvironment"),
+                                    ("api", "GetResSicknessDuration"), ("api", "BuyGuildBankTab"), ("api", "GetCurrentEnvironment"),
                                     ("api", "GetStatisticsCategoryList")])
         self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("modeled", "character-state"))
-        self.assertEqual(got[("api", "GetResSicknessDuration")], ("defaulted", "fake_defaults.lua (nothing)"))
+        self.assertEqual(got[("api", "GetResSicknessDuration")], ("modeled", "character-state"))
+        self.assertEqual(got[("api", "BuyGuildBankTab")], ("defaulted", "fake_typed.lua (nothing)"))
         self.assertEqual(got[("api", "GetCurrentEnvironment")], ("defaulted", "fake_defaults.lua"))
         self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("modeled", "fake_guildachievements.lua"))
         self.assertEqual(got[("api", "GetNumDisplayChannels")], ("modeled", "character-state"))

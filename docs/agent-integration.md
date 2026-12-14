@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 40
+doc: 41
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -353,6 +353,12 @@ For a second resource, set `powerByType={[10]={power=2,maxPower=8}}` on the play
 
 Use `player.summon={timeLeft=5, reason=1, areaName="Hall", summoner="Friend"}` in a character fixture for a pending summon. To offer a resurrection to a dead player or ghost, use `player.resurrectOffer={name="Guide",timer=true,sickness=false}`. The name must contain a non-space character. Both flags are optional booleans. For a dead player, set `player.selfResurrectOptions` to a list of records with `optionType`, `id`, `canUse` and optional `health`. Put graveyard records in `location.maps[mapID].graveyards` and the release point in `location.deathRelease`.
 
+For an area healer, set `player={ghost=true,areaSpiritHealTime=8}` in `ctx.character`. Call `AcceptAreaSpiritHeal()` before the deadline, then advance the clock to the wave. At zero seconds the simulated wave no longer accepts new requests. Cancellation or replacement of the player fixture invalidates pending healing. Set `player.resSicknessDuration` to display text such as `"5 minutes"`. To enable leaving the zone, supply `location.hearthDestination={zone="Inn"}` or a destination location with a map ID. The simulation blocks this action if resurrection is forbidden.
+
+Use `ctx.state({duel={name="Scout"}})` for an incoming invitation and `ctx.state({duel=false})` to end it. An outgoing request waits for explicit scenario input. Logout and quit requests exercise the dialogs without ending the offline session.
+
+For mail attachments, open the send tab, pick up an unbound bag item and call `ClickSendMailItemButton(slot)`. Omit the slot to use the first free one. A second argument of `true` returns an attachment to a general bag. Clearing a draft keeps all staged items in place if there is insufficient room to return them together.
+
 For a dead player, set `player.releaseTime` in seconds to count down the release timer. Omit it for an untimed release. Set `player.noReleaseDuration` in seconds or `player.noReleaseUntilCancelled=true` to block release. Both timers use `ctx.advance`. Set `player.cannotBeResurrected=true` to block revival. A seeded `location.corpse` counts as reachable after its recovery delay.
 
 Use `ctx.character({trade={request="Visitor"}})` for an incoming trade. Use `trade={}` for an open window. Supply `playerItems`, `targetItems`, `playerMoney`, `targetMoney`, `offerChanged` and `targetAccepted` as needed. Bag offers retain the original item. Acceptance checks the current slot and does not simulate server settlement.
@@ -530,6 +536,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 41 | Simulate area healing, duel invitations, mail attachments and session exit requests. |
 | doc 40 | Supply movie progress and account GUID links. Exercise aura and stance changes at level 9. |
 | doc 39 | Set level 9 unit, pet, vehicle and nameplate display flags. |
 | doc 38 | Set party and role restrictions for dungeon finder checks on both clients. |

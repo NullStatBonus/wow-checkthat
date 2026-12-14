@@ -237,30 +237,26 @@ end)
 -- === end of fix/review-secure ===
 -- fix/review-defs: a function answered with nothing (or an empty list) on purpose reaches the answered-nothing report, marked defaulted
 test("widget queries: fake_defaults answers of nothing and of an empty list are in the answered-nothing report, marked defaulted", function()
-    -- a tail call, as the existing typed-default test makes it: the report counts the runner frame as the caller
-    local function reported(name, f, expect)
-        local d, r = ok(9, f, FOREVER)
-        T.ok(d:match(expect), d)
-        local found
-        for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
-        T.ok(found and found.defaulted, name)
-    end
-    reported("GetResSicknessDuration", function() return GetResSicknessDuration() end, "^returned %[%]$")
-    -- Exercise the empty-list fallback explicitly now that the frame stack has a state model.
+    -- Both public functions now have models. Exercise their fallback providers directly.
     T.finally(H.snapshot())
-    local install, empty = H.level8
+    local install, empty, nothing = H.level8
     H.stub(H, "level8", function(st, env)
         local names = install(st, env)
         empty = env.nothingNames["C_System.GetFrameStack"]
+        nothing = env.nothingNames.GetResSicknessDuration
         return names
     end)
     local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
     local stop = H.recordEmptyCalls(st, { "@tests/" })
+    T.eq(select("#", nothing()), 0)
+    T.eq(select("#", GetResSicknessDuration()), 0)
+    T.same(stop(), { { name = "GetResSicknessDuration", count = 1, defaulted = true, args = {} } })
+    stop = H.recordEmptyCalls(st, { "@tests/" })
     T.same(empty(), {})
     C_System.GetFrameStack()
     T.same(stop(), { { name = "C_System.GetFrameStack", count = 1, defaulted = true, args = {} } })
-    T.eq(st.installedFrom["GetResSicknessDuration"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["GetResSicknessDuration"], "character-state")
     T.eq(st.installedFrom["C_System.GetFrameStack"], "fake_final.lua")
     T.eq(st.installedFrom["C_DeathInfo.GetCorpseMapPosition"], "character-state")
     T.eq(st.installedFrom["C_TaxiMap.GetAllTaxiNodes"], "character-state")

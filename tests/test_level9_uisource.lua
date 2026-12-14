@@ -3532,6 +3532,66 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
 end
 
+for _, client in ipairs({"era", "forever"}) do
+    test("area healer popup: " .. client .. " shows remaining time and permits cancellation", function()
+        local st = uisClient(client,H.uiSourceDir(client))
+        st.character.set({player={ghost=true,areaSpiritHealTime=8}})
+        AcceptAreaSpiritHeal()
+        local dialog = StaticPopup_Show("AREA_SPIRIT_HEAL")
+        T.eq(dialog.timeleft,8)
+        dialog:GetButton2():Click()
+        T.eq(st.character.state().player.areaHealPending,nil)
+        T.ok(UnitIsGhost("player"))
+    end)
+    test("session exit requests: " .. client .. " dispatch and cancel once without ending the session", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        local events = {}
+        st.fireEvent = function(event)
+            events[#events + 1] = event
+            if event == "LOGOUT_CANCEL" then
+                T.eq(st.exitRequest, nil)
+                CancelLogout()
+            end
+        end
+
+        Logout()
+        Logout()
+        Quit()
+        T.same(st.exitRequest, { kind = "logout" })
+        local camp = StaticPopupDialogs and StaticPopupDialogs.CAMP
+        if H.uiSourceDir(client) then camp.OnCancel() else CancelLogout() end
+        CancelLogout()
+        Quit()
+        T.same(st.exitRequest, { kind = "quit" })
+
+        local quit = StaticPopupDialogs and StaticPopupDialogs.QUIT
+        if H.uiSourceDir(client) then
+            local dialog = StaticPopup_Show("QUIT")
+            dialog:GetButton2():Click()
+            Quit()
+            dialog = StaticPopup_Show("QUIT")
+            dialog:GetButton1():Click()
+            T.eq(dialog.timeleft, 0)
+        else
+            CancelLogout()
+            Quit()
+            ForceQuit()
+        end
+        ForceQuit()
+        CancelLogout()
+        Logout()
+        T.same(st.exitRequest, { kind = "quit", forced = true })
+        T.same(events, {"PLAYER_CAMPING", "LOGOUT_CANCEL", "PLAYER_QUITING", "LOGOUT_CANCEL", "PLAYER_QUITING"})
+        T.eq(IsLoggedIn(), true)
+
+        st.character.reset()
+        T.eq(st.exitRequest,nil)
+        ForceLogout()
+        T.same(st.exitRequest, { kind = "logout", forced = true })
+        T.eq(IsLoggedIn(), true)
+    end)
+end
+
 test("game event source: missing base, failed overrides and startup stay isolated", function()
     local prefix = "Interface/AddOns/Blizzard_Game/"
     local files = {

@@ -35,6 +35,27 @@ return function(env)
         if type(t) == "table" and type(t.After) == "function" then t.After(0, fn) else fn() end
     end
 
+    -- SlashCommands, GameDialogDefs and the client event handlers connect these
+    -- requests to the stock dialogs. The fixture leaves the session running.
+    local function requestExit(kind, event)
+        if st.exitRequest then return end
+        st.exitRequest = { kind = kind }
+        fire(event)
+    end
+    local function forceExit(kind)
+        if st.exitRequest and st.exitRequest.forced then return end
+        st.exitRequest = { kind = kind, forced = true }
+    end
+    def("Logout", function() requestExit("logout", "PLAYER_CAMPING") end)
+    def("Quit", function() requestExit("quit", "PLAYER_QUITING") end)
+    def("ForceLogout", function() forceExit("logout") end)
+    def("ForceQuit", function() forceExit("quit") end)
+    def("CancelLogout", function()
+        if not st.exitRequest or st.exitRequest.forced then return end
+        st.exitRequest = nil
+        fire("LOGOUT_CANCEL")
+    end)
+
     -- Both clients' Blizzard_SharedXML/NineSlice.lua. Layouts can omit pieces.
     if not env.uiSource then
         local border = {"TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",

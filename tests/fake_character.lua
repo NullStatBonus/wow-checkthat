@@ -5863,10 +5863,42 @@ return function(env)
             local ghost, choices = p.ghost, p.selfResurrectOptions
             p.dead, p.ghost, p.selfResurrectOptions, p.resurrectOffer = false, false, nil, nil
             p.health = math.min(p.maxHealth or 100, math.max(1, health or 1))
+            local inRange = p.areaHealAt ~= nil
+            p.areaHealAt, p.areaHealPending = nil, nil
             loc().corpse, loc().deathRelease = nil, nil
+            if inRange then fire("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
             fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
             fire("UNIT_HEALTH", "player")
             if choices then fire("SELF_RES_SPELL_CHANGED") end
+        end
+        -- UIParent accepts the next wave on entering range. The popup can cancel it.
+        d.GetResSicknessDuration = function()
+            if S.player.resSicknessDuration then return S.player.resSicknessDuration end
+        end
+        d.GetAreaSpiritHealerTime = function()
+            return math.max(0, (S.player.areaHealAt or 0) - now())
+        end
+        d.AcceptAreaSpiritHeal = function()
+            local p = S.player
+            if not p.areaHealAt or p.areaHealAt <= now() or p.areaHealPending or p.cannotBeResurrected then return end
+            local request = {}
+            p.areaHealPending = request
+            _G.C_Timer.After(d.GetAreaSpiritHealerTime(), function()
+                if S.player == p and p.areaHealPending == request then
+                    p.areaHealPending = nil
+                    if p.ghost then revive() end
+                end
+            end)
+        end
+        d.CancelAreaSpiritHeal = function() S.player.areaHealPending = nil end
+        d.CanHearthAndResurrectFromArea = function()
+            return loc().hearthDestination ~= nil and not d.CannotBeResurrected()
+        end
+        d.HearthAndResurrectFromArea = function()
+            if not d.CanHearthAndResurrectFromArea() then return end
+            local dest = loc().hearthDestination
+            if S.player.ghost or S.player.dead then revive() end
+            st.character.set({location=dest})
         end
         d.DeclineResurrect = function()
             if offer() then S.player.resurrectOffer = nil end
@@ -7479,6 +7511,7 @@ return function(env)
             local box = S.mail
             if not box.open then return end
             box.open, box.checking, box.pendingCommands = false, nil, nil
+            box.sendShowing = false
             if box.openingAll then box.openingAll = false; fire("MAIL_OPEN_ALL_CANCELED") end
             fire("MAIL_CLOSED")
         end
@@ -7560,9 +7593,44 @@ return function(env)
             return v.invoiceType, v.itemName, v.playerName, v.bid, v.buyout, v.deposit, v.consignment, v.moneyDelay,
                 v.etaHour, v.etaMin, v.count, v.commerceAuction
         end
-        -- Draft attachments are pre-staged fixtures, separate from bag items. No external delivery.
+        -- A draft can start with fixture attachments. Track items moved from bags so clearing returns them.
         local function draft() return S.mail.draft or {} end
         local function attachment(slot) return (draft().items or {})[slot] end
+        d.SetSendMailShowing = function(showing) S.mail.sendShowing = showing == true and S.mail.open == true end
+        d.ClickSendMailItemButton = function(slot, clear)
+            local v, cursor = draft(), S.cursor
+            if not S.mail.sendShowing or v.pending then return end
+            if slot == nil then
+                if clear then return end
+                for i = 1, 12 do
+                    if not attachment(i) then slot = i; break end
+                end
+            end
+            if type(slot) ~= "number" or slot < 1 or slot > 12 or slot % 1 ~= 0 then return end
+            local current = attachment(slot)
+            if clear then
+                if not current then return end
+                local changes = {}
+                if not place(changes, current) then return end
+                v.items[slot] = nil
+                if v.bagAttachments then v.bagAttachments[slot] = nil end
+                commitBags(changes)
+                bagEvents(changes)
+            else
+                local from = cursor and cursor.from
+                if current or not cursor or cursor.type ~= "item" or not from or not from.bag
+                    or from.bag < 0 or from.bag > 4 then return end
+                local source = cursorSource(cursor, false)
+                if not source or source.locked or source.bound then return end
+                local item = cursorSource(cursor, true)
+                if not item then return end
+                v.items, v.bagAttachments = v.items or {}, v.bagAttachments or {}
+                v.items[slot], v.bagAttachments[slot], S.mail.draft = item, true, v
+                setCursor(nil)
+                bagEvents({ [from.bag] = true })
+            end
+            fire("MAIL_SEND_INFO_UPDATE")
+        end
         d.HasSendMailItem = function(slot) return attachment(slot) ~= nil end
         d.GetSendMailItem = function(slot)
             local it = itemOf(attachment(slot))
@@ -7583,7 +7651,18 @@ return function(env)
         end
         d.SetSendMailMoney = function(n) amount("money", "cod", n) end
         d.SetSendMailCOD = function(n) amount("cod", "money", n) end
-        d.ClearSendMail = function() S.mail.draft = nil end
+        d.ClearSendMail = function()
+            local v = S.mail.draft
+            if not v then return end
+            local changes = {}
+            for slot = 1, 12 do
+                if v.bagAttachments and v.bagAttachments[slot] and not place(changes, v.items[slot]) then return end
+            end
+            S.mail.draft = nil
+            commitBags(changes)
+            bagEvents(changes)
+            if next(changes) then fire("MAIL_SEND_INFO_UPDATE") end
+        end
         d.SendMail = function(recipient, subject, body, replyID)
             local v = draft()
             if v.pending then return end
@@ -7596,6 +7675,7 @@ return function(env)
                 if cost > S.money or v.rejected then fire("MAIL_FAILED"); return end
                 S.money, S.mail.draft = S.money - cost, nil
                 v.recipient, v.subject, v.body, v.replyID = recipient, subject, body, replyID
+                v.bagAttachments = nil
                 S.mail.sent = S.mail.sent or {}
                 S.mail.sent[#S.mail.sent + 1] = v
                 if cost > 0 then fire("PLAYER_MONEY") end
@@ -13471,7 +13551,7 @@ return function(env)
             need(e.SeasonID[v.season] ~= nil, "player.season " .. v.season .. " is not in Enum.SeasonID")
         end
         local out = copy(v)
-        for _, key in ipairs({"releaseTime", "noReleaseDuration"}) do
+        for _, key in ipairs({"releaseTime", "noReleaseDuration", "areaSpiritHealTime"}) do
             local seconds = out[key]
             need(seconds == nil or type(seconds) == "number" and seconds >= 0 and seconds < math.huge,
                 "player."..key.." needs nonnegative seconds")
@@ -13479,6 +13559,10 @@ return function(env)
         for _, key in ipairs({"noReleaseUntilCancelled", "cannotBeResurrected"}) do
             need(out[key] == nil or type(out[key]) == "boolean", "player."..key.." needs a boolean")
         end
+        need(out.resSicknessDuration == nil or type(out.resSicknessDuration) == "string",
+            "player.resSicknessDuration needs display text")
+        out.areaHealAt = out.ghost and out.areaSpiritHealTime and now() + out.areaSpiritHealTime or nil
+        out.areaHealPending = nil
         out.releaseAt = out.releaseTime and now() + out.releaseTime
         out.noReleaseUntil = out.noReleaseDuration and now() + out.noReleaseDuration
         if out.spellConfirmations ~= nil then
@@ -13778,6 +13862,12 @@ return function(env)
         need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
         for _, k in ipairs({ "mapID", "x", "y", "facing" }) do need(v[k] == nil or type(v[k]) == "number", "location." .. k .. " is a number") end
         for _, k in ipairs({ "zone", "subzone", "minimapZone" }) do need(v[k] == nil or type(v[k]) == "string", "location." .. k .. " is text") end
+        if v.hearthDestination ~= nil then
+            local dest = v.hearthDestination
+            need(type(dest) == "table" and dest.hearthDestination == nil and (dest.zone or dest.mapID),
+                "location.hearthDestination needs a destination zone or mapID")
+            build.location(dest)
+        end
         local out = copy(v)
         for _, field in ipairs({ "creatureFamilies", "creatureTypes" }) do
             need(v[field] == nil or type(v[field]) == "table", "location." .. field .. " needs an ID map")
@@ -14112,7 +14202,7 @@ return function(env)
         end
         flags(out, {"open", "codEnabled"})
         out.open = out.open ~= false
-        out.pendingCommands, out.checking, out.nextCheck, out.openingAll = nil, nil, nil, nil
+        out.pendingCommands, out.checking, out.nextCheck, out.openingAll, out.sendShowing = nil, nil, nil, nil, nil
         local function validate(m)
             need(type(m) == "table", "mail entries must be tables")
             flags(m, {"canDelete", "canComplain", "isGM", "canReply", "wasReturned", "textCreated"})
@@ -14127,7 +14217,7 @@ return function(env)
             end
         end
         for _, m in ipairs(out) do validate(m) end
-        if out.draft then validate(out.draft); out.draft.pending = nil end
+        if out.draft then validate(out.draft); out.draft.pending, out.draft.bagAttachments = nil, nil end
         return out
     end
     function build.guild(v)
@@ -14288,6 +14378,8 @@ return function(env)
     function fires.money() ev("PLAYER_MONEY") end
     function fires.player(v, old)
         st.updateTotems(v, old)
+        if v.areaHealAt and not old.areaHealAt then ev("AREA_SPIRIT_HEALER_IN_RANGE")
+        elseif old.areaHealAt and not v.areaHealAt then ev("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
         if v.vehicle and v.seats and v.controllingVehicle == nil then
             v.controllingVehicle = d.UnitInVehicleControlSeat("player")
         end
@@ -14653,6 +14745,7 @@ return function(env)
         return snapshot, ids
     end
     function api.reset()
+        st.exitRequest = nil
         st.gamepadTargeting, st.gamepadFilter = nil, nil
         if st.pollPerformance then st.pollPerformance(false) end
         for _,frame in pairs(plateFrames) do
