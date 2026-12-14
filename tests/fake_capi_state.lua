@@ -4815,36 +4815,41 @@ return function(env)
         local e = (C().player.weaponEnchants or {})[key]
         if not e then return {} end
         if e.enchants then return copy(e.enchants) end
-        return { { hasEnchant = true, enchantType = e.enchantType or _G.Enum.ItemEnchantType.Temporary,
+        return { { hasEnchant = true, enchantType = e.enchantType or e.enchantmentType or _G.Enum.ItemEnchantType.Temporary,
             timeLeft = e.expires or 0, charges = e.charges or 0, enchantID = e.id, enchantIconID = e.icon } }
     end)
-    -- PaperDollInfoDocumentation: imbues take precedence over temporary enchants.
-    def("C_PaperDollInfo.GetTemporaryEnchantmentInfo", function(slot)
-        local types, chosen = _G.Enum.ItemEnchantType
-        for _, e in ipairs(d["C_Item.GetWeaponEnchantInfo"](slot - 16)) do
-            if e.hasEnchant and (e.enchantType == types.Temporary or e.enchantType == types.Imbue) then
-                chosen = e
-                if e.enchantType == types.Imbue then break end
+    do
+        -- PaperDollInfo prefers imbues. C_Spell targets an explicit type in the same list.
+        local function pick(slot, kind)
+            local types, chosen, index = _G.Enum.ItemEnchantType
+            for i, e in ipairs(d["C_Item.GetWeaponEnchantInfo"](slot)) do
+                if e.hasEnchant and (e.enchantType == types.Temporary or e.enchantType == types.Imbue)
+                    and (kind == nil or e.enchantType == kind) then
+                    chosen, index = e, i
+                    if e.enchantType == types.Imbue then break end
+                end
             end
+            return chosen, index
         end
-        if chosen then return { enchantID = chosen.enchantID, remainingTimeMs = chosen.timeLeft or 0,
-            chargesRemaining = chosen.charges or 0, hasExpirationTime = (chosen.timeLeft or 0) > 0 } end
-    end)
-    def("C_PaperDollInfo.CancelTemporaryEnchantment", function(slot)
-        local key = ({ [16] = "main", "off", "thrown" })[slot]
-        local enchants = C().player.weaponEnchants or {}
-        local weapon = enchants[key]
-        local chosen = d["C_PaperDollInfo.GetTemporaryEnchantmentInfo"](slot)
-        if not weapon or not chosen then return end
-        if not weapon.enchants then enchants[key] = nil; return end
-        for index, e in ipairs(weapon.enchants) do
-            if e.hasEnchant and e.enchantID == chosen.enchantID then
-                table.remove(weapon.enchants, index)
-                if #weapon.enchants == 0 then enchants[key] = nil end
-                return
-            end
+        local function cancel(slot, kind)
+            local _, index = pick(slot, kind)
+            if not index then return end
+            local key = ({ [0] = "main", "off", "thrown" })[slot]
+            local enchants = C().player.weaponEnchants
+            local rows = enchants[key].enchants
+            if rows then table.remove(rows, index) end
+            if not rows or #rows == 0 then enchants[key] = nil end
         end
-    end)
+        def("C_PaperDollInfo.GetTemporaryEnchantmentInfo", function(slot)
+            local chosen = pick(slot - 16)
+            if chosen then return { enchantID = chosen.enchantID, remainingTimeMs = chosen.timeLeft or 0,
+                chargesRemaining = chosen.charges or 0, hasExpirationTime = (chosen.timeLeft or 0) > 0 } end
+        end)
+        def("C_PaperDollInfo.CancelTemporaryEnchantment", function(slot) cancel(slot - 16) end)
+        def("C_Spell.CancelItemTempEnchantment", function(slot, kind)
+            if kind ~= nil then cancel(slot, kind) end
+        end)
+    end
 
     -- DyeColorInfoDocumentation and Deprecated_12_1_0. A single item can
     -- supply several colors. Legacy singular getters select the first ID.

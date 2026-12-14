@@ -9366,6 +9366,13 @@ return function(env)
     end
     -- weaponEnchants = { main = { expires = ms, charges =, id = }, off = {...} }; wiki: API GetWeaponEnchantInfo: hasMainHandEnchant, mainHandExpiration,
     -- mainHandCharges, mainHandEnchantID, hasOffHandEnchant, offHandExpiration, offHandCharges, offHandEnchantID, then the same four for thrown
+    -- Era BuffFrame passes one-based indices. Forever supplies a Blizzard_Deprecated wrapper.
+    if client == "era" then
+        d.CancelItemTempEnchantment = function(index)
+            local key = ({ "main", "off", "thrown" })[index]
+            if key and S.player.weaponEnchants then S.player.weaponEnchants[key] = nil end
+        end
+    end
     d.GetWeaponEnchantInfo = function()
         local e = S.player.weaponEnchants or {}
         local m, o, t = e.main, e.off, e.thrown
@@ -12675,11 +12682,6 @@ return function(env)
                     if s.autoRepeat and S.active[s.id] then S.active[s.id] = nil; return true end
                 end
                 return false
-            end
-            spell.CancelItemTempEnchantment = function(slot, kind)
-                local key = ({ [0] = "main", "off", "thrown" })[slot]
-                local e = S.player.weaponEnchants
-                if key and e and e[key] and (e[key].enchantmentType or 2) == kind then e[key] = nil end
             end
             spell.GetTargetSpellID = function() return S.pendingSpell and S.pendingSpell.id or 0 end
             for name, field in pairs({ TargetSpellChecksItemCondition = "checksItemCondition", TargetSpellIsEnchanting = "tradeEnchant",

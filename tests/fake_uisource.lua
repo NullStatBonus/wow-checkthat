@@ -213,7 +213,8 @@ M.LATE_SKIP = {
     ["Blizzard_CooldownViewer/CooldownViewerSecure.lua"] = true,
 }
 -- These TOCs provide legacy globals after the native namespaces exist.
-local compatibility = {}
+M.LATE_ADDONS[#M.LATE_ADDONS+1] = "Blizzard_Deprecated"
+local compatibility = { Blizzard_Deprecated = "Shared/Deprecated_12_1_0.lua" }
 for _, suffix in ipairs({"ItemScript","PvpScript","CombatLog","SpellScript","UnitScript","ActionBar"}) do
     local addon = "Blizzard_Deprecated"..suffix
     M.LATE_ADDONS[#M.LATE_ADDONS+1] = addon
@@ -907,8 +908,11 @@ function M.sandbox(index, st, late, registrants)
                 if ok and pollPerformance then st.pollPerformance = pollPerformance end
                 if ok and aliases then
                     for name, fn in pairs(scope) do
-                        if type(fn) == "function" and fn ~= inertCall and not isStub[fn] and st.generated[name] then
-                            report.fallbacks[name] = { fn, aliases[fn] }
+                        -- The stock getter reads the same prioritized enchant as the cancellation wrapper.
+                        local getter = addonName == "Blizzard_Deprecated" and name == "GetWeaponEnchantInfo"
+                            and st.installedFrom[name] == "character-state" and rawget(_G, name)
+                        if type(fn) == "function" and fn ~= inertCall and not isStub[fn] and (st.generated[name] or getter) then
+                            report.fallbacks[name] = { fn, aliases[fn], getter }
                         end
                     end
                 end
@@ -1071,7 +1075,9 @@ function M.load(st, folder, client, env, late)
                 end
             end
             for name, entry in pairs(report.fallbacks) do
-                if st.generated[name] and rawget(_G,name) == st.generated[name] and not st.installedFrom[name] then
+                local getter = entry[3]
+                if (getter and rawget(_G,name) == getter and st.installedFrom["C_PaperDollInfo.GetTemporaryEnchantmentInfo"] == "capi-state")
+                    or (st.generated[name] and rawget(_G,name) == st.generated[name] and not st.installedFrom[name]) then
                     local fn, origin = entry[1], entry[2]
                     if not origin then
                         rawset(_G,name,take(name,fn))

@@ -443,6 +443,56 @@ test("slash source: failed and unrelated files cannot publish commands",function
     T.eq(SlashCmdList.RAID_INFO,st.generated["SlashCmdList.RAID_INFO"])
 end)
 
+test("enchant cancellation: Era legacy indices affect only the requested slot",function()
+    local st=uisClient("era",H.uiSourceDir("era"))
+    st.character.set({player={weaponEnchants={main={id=4},off={id=5},thrown={id=6}}}})
+    CancelItemTempEnchantment(0)
+    CancelItemTempEnchantment(2)
+    CancelItemTempEnchantment(2)
+    T.same({GetWeaponEnchantInfo()},{true,0,0,4,false,0,0,0,true,0,0,6})
+    CancelItemTempEnchantment(3)
+    CancelItemTempEnchantment(1)
+    T.eq(GetWeaponEnchantInfo(),false)
+    T.eq(select(9,GetWeaponEnchantInfo()),false)
+end)
+
+test("enchant cancellation: Forever removes one matching type and retains the other",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    local t=Enum.ItemEnchantType
+    st.character.set({player={weaponEnchants={main={enchants={
+        {hasEnchant=true,enchantType=t.Temporary,enchantID=11,timeLeft=9000},
+        {hasEnchant=true,enchantType=t.Imbue,enchantID=12}}},
+        off={id=13,enchantType=t.Imbue}}}})
+    local slot=Enum.WeaponSlot.MainHand
+    C_Spell.CancelItemTempEnchantment(slot,t.Temporary)
+    local rows=C_Item.GetWeaponEnchantInfo(slot)
+    T.eq(#rows,1)
+    T.eq(rows[1].enchantID,12)
+    C_Spell.CancelItemTempEnchantment(Enum.WeaponSlot.OffHand,t.Temporary)
+    T.eq(C_PaperDollInfo.GetTemporaryEnchantmentInfo(17).enchantID,13)
+    C_Spell.CancelItemTempEnchantment(slot,t.Imbue)
+    T.eq(GetWeaponEnchantInfo(),false)
+end)
+
+if H.uiSourceDir("forever") then
+    test("enchant cancellation: Forever uses the stock compatibility wrapper",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom.CancelItemTempEnchantment,"blizzard-ui")
+        T.eq(st.installedFrom.GetWeaponEnchantInfo,"blizzard-ui")
+        local t=Enum.ItemEnchantType
+        st.character.set({player={weaponEnchants={main={enchants={
+            {hasEnchant=true,enchantType=t.Temporary,enchantID=7},
+            {hasEnchant=true,enchantType=t.Imbue,enchantID=7}}},off={id=8}}}})
+        CancelItemTempEnchantment(1)
+        local rows=C_Item.GetWeaponEnchantInfo(Enum.WeaponSlot.MainHand)
+        T.eq(#rows,1)
+        T.eq(rows[1].enchantType,t.Temporary)
+        T.eq(select(4,GetWeaponEnchantInfo()),7)
+        CancelItemTempEnchantment(2)
+        T.eq(C_PaperDollInfo.GetTemporaryEnchantmentInfo(17),nil)
+    end)
+end
+
 test("legacy source: isolated namespaces, disabled aliases and failed scripts",function()
     local dir="Interface/AddOns/Blizzard_DeprecatedSpellScript/"
     local function load(source)
@@ -456,7 +506,7 @@ test("legacy source: isolated namespaces, disabled aliases and failed scripts",f
     local body=[[
 do
     GetSpellQueueWindow=C_Spell.GetSpellQueueWindow
-    GetMaxSpellStartRecoveryOffset=C_AddOnProfiler.GetTicksPerSecond
+    GetMaxSpellStartRecoveryOffset=C_AccountServices.IsAccountSaveInProgress
     function C_Spell.GetSpellQueueWindow() return -1 end
 end
 ]]
