@@ -444,6 +444,29 @@ test("slash source: failed and unrelated files cannot publish commands",function
 end)
 
 for _,client in ipairs({"era","forever"}) do
+    test("stock template data: "..client.." action highlight uses XML animation timing",function()
+        uisClient(client,H.uiSourceDir(client))
+        local f=CreateFrame("Frame",nil,UIParent,"ActionButtonInterruptTemplate")
+        T.eq(f.Highlight.AnimIn:GetDuration(),.5)
+        T.eq(f.Base.AnimIn:GetDuration(),1.25)
+        T.eq(f.Base.AnimIn:GetAnimations():GetStartDelay(),1)
+    end)
+    test("stock template data: "..client.." chat input and checkbox parts keep XML defaults",function()
+        uisClient(client,H.uiSourceDir(client))
+        local box=CreateFrame("EditBox","CTHistoryBox",UIParent,"ChatFrameEditBoxTemplate")
+        T.eq(box:GetHistoryLines(),32)
+        local button=CreateFrame("CheckButton",nil,UIParent,"MinimalCheckboxArtTemplate")
+        T.ok(button.CheckedTexture)
+        T.eq(button:GetCheckedTexture(),button.CheckedTexture)
+        T.eq(button:GetNormalTexture(),button.NormalTexture)
+        if client=="era" then
+            local listing=CreateFrame("Frame",nil,UIParent,"LFGListGroupDataDisplayTemplate")
+            T.ok(rawget(listing,"Comment"))
+        else
+            local row=CreateFrame("Button",nil,UIParent,"DamageMeterEntryTemplate")
+            T.eq(row.StatusBar:GetStatusBarTexture():GetAtlas(),"UI-HUD-CoolDownManager-Bar")
+        end
+    end)
     test("scroll child templates: "..client.." preserve child identity and nested instructions",function()
         uisClient(client,H.uiSourceDir(client))
         for _,row in ipairs({

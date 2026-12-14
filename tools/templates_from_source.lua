@@ -76,10 +76,11 @@ end
 
 local function read(checkout, client, previous)
     local skip = client == "era" and { "/Mainline/", "/Camelot/" } or { "/Classic/", "/Vanilla/" }
-    local p = assert(io.popen("find '" .. checkout:gsub("'", "'\\''") .. "/Interface/AddOns' -name '*.xml' | sort"))
+    local p = assert(io.popen("find '" .. checkout:gsub("'", "'\\''") .. "/Interface/AddOns' -name '*.xml' | LC_ALL=C sort"))
     local files, glue = {}, {}
     for path in p:lines() do
-        local ok = true
+        -- Only the wrath/cata/mists TOC loads this file. Vanilla uses Blizzard_GroupFinder_VanillaStyle.
+        local ok = not (client == "era" and path:match("/Blizzard_GroupFinder/Classic/LFGList%.xml$"))
         for _, s in ipairs(skip) do if path:find(s, 1, true) then ok = false end end
         if ok then
             local f = io.open(path, "r")

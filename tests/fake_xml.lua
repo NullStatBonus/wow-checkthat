@@ -159,6 +159,7 @@ local function widget(el, anim)
         virtual = bool(a.virtual), intrinsic = bool(a.intrinsic), parent = a.parent, mixin = list(a.mixin),
         secureMixin = list(a.secureMixin), keyValues = {}, scripts = {}, children = {}, hidden = bool(a.hidden),
         text = a.text, id = a.id and tonumber(a.id) or nil,
+        atlas = PARTS_ON and PART[el.tag] and a.atlas or nil,
         historyLines = anim and el.tag == "EditBox" and tonumber(a.historyLines) or nil,
         -- #405: set only when the element writes it, so an inheriting instance can tell "not set" from false
         hiddenSet = a.hidden ~= nil or nil, setAllPoints = a.setAllPoints ~= nil and bool(a.setAllPoints) or nil }

@@ -7,6 +7,23 @@ import ui_source as ui
 
 
 class UISourceTest(unittest.TestCase):
+    def test_template_drift_stops_setup_without_rewriting_committed_data(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "ROOT", Path(folder)):
+            templates = ui.ROOT / "tools/clients/templates.json"
+            templates.parent.mkdir(parents=True)
+            templates.write_bytes(b"committed")
+            def generate(args, **kwargs):
+                self.assertTrue(kwargs["check"])
+                self.assertEqual(args[-2], "-o")
+                Path(args[-1]).write_bytes(data)
+            with mock.patch.object(ui.subprocess, "run", side_effect=generate):
+                data = b"committed"
+                ui.check_templates(ui.ROOT)
+                data = b"changed"
+                with self.assertRaisesRegex(ValueError, "templates.json"):
+                    ui.check_templates(ui.ROOT)
+            self.assertEqual(templates.read_bytes(), b"committed")
+
     def test_source_guard_catches_losses_hidden_by_equal_totals(self):
         hook = ("defaulted", "client hook (nothing)")
         empty = ("defaulted", "blizzard-ui (nothing)")

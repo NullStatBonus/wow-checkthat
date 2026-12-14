@@ -141,7 +141,9 @@ Three maintainer tools decide what the fake client models next. None runs in a p
 Run `make ui-source` before choosing new models. It checks out the commits in `tools/ui_source.py`
 from the wow-ui-source mirror under `build/wus-classic_era` and `build/wus-forever`. A changed,
 incomplete or stale checkout stops setup. Move that folder aside to preserve local work and rerun.
-Setup also checks both clients for template errors during startup before writing the inventories.
+Setup regenerates level 9 templates in a temporary directory and checks both clients for template errors during startup. If the generated data differs from `tools/clients/templates.json`, review the XML and the client TOCs. To refresh the committed data after review, run
+`luajit tools/templates_from_source.lua era=build/wus-classic_era forever=build/wus-forever`.
+Supply both clients together. The extractor preserves earlier levels and retains entries absent from the source tree, so this check cannot prove that every old entry is still in use.
 Update the pins with each census build. See [local setup](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
 Compare `build/coverage-ui/*-inventory.csv` with CTProbe evidence. Exclude deferred features and

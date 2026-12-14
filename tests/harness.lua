@@ -4358,13 +4358,6 @@ function H.applyTemplates(frames, f, templates, onLoads)
         if frames.l9 and def.name=="UnitPositionFrameTemplate" and frames.st and frames.st.setupUnitPositionFrame then
             frames.st.setupUnitPositionFrame(f)
         end
-        -- DamageMeterEntry.xml declares an anonymous BarTexture omitted by the census.
-        if frames.l9 and def.name=="DamageMeterEntryTemplate" and f.StatusBar and not f.StatusBar:GetStatusBarTexture() then
-            local texture=f.StatusBar:CreateTexture()
-            texture:SetAtlas("UI-HUD-CoolDownManager-Bar")
-            texture:SetAllPoints()
-            f.StatusBar:SetStatusBarTexture(texture)
-        end
         if frames.l9 and def.scrollChildName and not ws(f).scrollChild then
             H.xmlChild(frames, f, { type = "Frame", name = def.scrollChildName, scrollChild = true }, onLoads)
         end
@@ -4715,6 +4708,7 @@ function H.xmlChild(frames, parent, c, onLoads)
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then H.xmlLayout(frames, child, c, parent) end
+    if frames.l9 and c.atlas then child:SetAtlas(c.atlas) end
     if frames.l9 and c.part and H.state9.setPart then H.state9.setPart(parent, c.part, child) end -- a button's own texture part, under no key
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
     if frames.l9 then

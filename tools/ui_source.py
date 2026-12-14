@@ -43,6 +43,17 @@ def checkout(path, pin, build):
         raise ValueError(f"{path}: incomplete sparse checkout")
 
 
+def check_templates(build):
+    command = ["luajit", "tools/templates_from_source.lua"]
+    command.extend(f"{client}={build / folder}" for client, (folder, _) in PINS.items())
+    with tempfile.TemporaryDirectory(dir=build) as tmp:
+        generated = Path(tmp) / "templates.json"
+        # Keep -o last so the extractor reads the committed legacy definitions first.
+        subprocess.run([*command, "-o", str(generated)], cwd=ROOT, check=True)
+        if generated.read_bytes() != (ROOT / "tools/clients/templates.json").read_bytes():
+            raise ValueError("templates.json differs from the pinned UI sources. See docs/maintaining.md")
+
+
 def require_source(client, rows):
     count = sum(source == "Blizzard UI Lua" for _, source in rows.values())
     if not count:
@@ -79,6 +90,7 @@ def main():
         checkout(build / folder, pin, version)
         env["CT_UI_SOURCE_" + client.upper()] = str(build / folder)
         print(f"{client}: verified {version} at {pin}")
+    check_templates(build)
     os.environ.update(env)
     subprocess.run(["luajit", "tests/run.lua", "tests/test_level9_blizzlua.lua", "logout cancellation and browser dispatch"],
                    cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)

@@ -371,6 +371,22 @@ class Plans(unittest.TestCase):
 
 class TemplateSlice(unittest.TestCase):
     """tools/template_slice.py reads templates from Blizzard-style XML and Lua; here a tiny fake source tree."""
+    def test_era_template_uses_vanilla_group_finder_and_bar_atlas(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root / "templates.json"
+            for source, mixin in [("Blizzard_GroupFinder/Classic/LFGList.xml", "ExpansionMixin"),
+                                  ("Blizzard_GroupFinder_VanillaStyle/Blizzard_LFGVanilla_Browse.xml", "VanillaMixin")]:
+                path = root / "Interface" / "AddOns" / source
+                path.parent.mkdir(parents=True)
+                path.write_text(f'<Ui><Frame name="LFGListGroupDataDisplayTemplate" virtual="true" mixin="{mixin}">'
+                                '<BarTexture atlas="TestBar"/></Frame></Ui>')
+            subprocess.run(["luajit", "tools/templates_from_source.lua", "-o", str(out), f"era={root}"],
+                           cwd=ROOT, check=True, capture_output=True)
+            frame = json.loads(out.read_text())["clients"]["era"]["LFGListGroupDataDisplayTemplate"]
+            self.assertEqual(frame["mixin"], ["VanillaMixin"])
+            self.assertEqual(frame["children"][0]["atlas"], "TestBar")
+
     def test_ingame_template_wins_over_character_selection(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
