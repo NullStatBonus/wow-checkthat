@@ -85,6 +85,25 @@ local function exercise(ctx)
     change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })
     change("display", { screen = { width = 1280, height = 720, uiScale = 0.8 } })
+    change("character", { player = { vehicle = true, forms = { { formID = 1 } } } })
+    VehicleExit()
+    ctx.advance(0)
+    collect("vehicle-exit", ctx.ns)
+    CastShapeshiftForm(1)
+    ctx.advance(0)
+    collect("form", ctx.ns)
+    if SetPVP then
+        SetPVP(true)
+        ctx.advance(0)
+        collect("pvp", ctx.ns)
+    end
+    if C_ClassTalents and C_ClassTalents.SwitchToSpecializationByIndex then
+        change("traits", { talents = { tabs = { { id = 71 }, { id = 72 } } }, traits = {
+            activeConfigID = 1, configs = { { specID = 71 }, { specID = 72 } }, combatConfigs = { 1, 2 } } })
+        C_ClassTalents.SwitchToSpecializationByIndex(2)
+        ctx.advance(0)
+        collect("specialization", ctx.ns)
+    end
     local old = ctx.ns
     ctx.reload()
     collect("logout", old)

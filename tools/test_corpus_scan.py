@@ -510,11 +510,17 @@ return function() return nil, nil, nil, nil, {
                  "UNIT_SPELLCAST_SUCCEEDED": [1], "UNIT_SPELLCAST_INTERRUPTED": [1],
                  "UNIT_SPELLCAST_FAILED": [1], "UNIT_SPELLCAST_DELAYED": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
+        actions = {"UNIT_EXITED_VEHICLE": ["vehicle-exit"], "UPDATE_SHAPESHIFT_FORM": ["form"],
+                   "UNIT_FLAGS": ["pvp"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"]}
+        usage.update({name: [1] for name in actions})
         for client in ("era", "forever"):
             report = cov.event_delivery(client, usage)
-            self.assertEqual(report["names"], 11)
-            self.assertEqual(report["observed"], 10)
-            self.assertEqual(report["weightedShare"], round(20 / 21, 4))
+            self.assertEqual(report["names"], 15)
+            self.assertEqual(report["observed"], 13)
+            self.assertEqual(report["weightedShare"], round(23 / 25, 4))
+            absent = "PLAYER_SPECIALIZATION_CHANGED" if client == "era" else "UNIT_FLAGS"
+            for event, triggers in actions.items():
+                self.assertEqual(report["triggers"].get(event), None if event == absent else triggers)
             for event in ("PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP"):
                 self.assertEqual(report["triggers"][event], ["turn-in"])
             self.assertEqual(report["triggers"]["QUEST_WATCH_LIST_CHANGED"], ["watch"])
@@ -524,7 +530,7 @@ return function() return nil, nil, nil, nil, {
             for outcome in ("succeeded", "interrupted", "failed"):
                 self.assertEqual(report["triggers"]["UNIT_SPELLCAST_" + outcome.upper()], [outcome])
             self.assertNotIn("NO_SUCH_EVENT", report["triggers"])
-            self.assertEqual(report["unobserved"], ["UNIT_SPELLCAST_DELAYED"])
+            self.assertEqual(report["unobserved"], sorted([absent, "UNIT_SPELLCAST_DELAYED"]))
             self.assertEqual(report["interface"], 11509 if client == "era" else 16001)
 
     @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
