@@ -4517,3 +4517,14 @@ Level 9 SHALL start the seven optional action bars hidden at their XML dimension
 #### Scenario: A bar appears before layout selection
 - **WHEN** an optional bar is shown before it has system information
 - **THEN** it remains uninitialized and managed positioning can run without a selected layout
+
+### Requirement: Class role suggestions
+Level 9 SHALL resolve optional LFG class suggestions from unit identity and keep menu visibility, soft suggestions and queue selection independent.
+
+#### Scenario: A menu permits additional roles
+- **WHEN** a class has only healer and damage suggestions and soft suggestions are enabled
+- **THEN** the tank choice is enabled and the unit role tuple remains false, true, true
+
+#### Scenario: A unit cannot be resolved
+- **WHEN** the unit or its class suggestions are missing
+- **THEN** the available roles query returns no values

@@ -11349,10 +11349,18 @@ return function(env)
             local g = list(lfg().groups)[id]
             if g then return g.name, g.orderIndex end
         end
-        d["C_LFGList.GetAvailableRoles"] = function()
-            local r = lfg().roles or {}
+        local function roleFlags(r)
             return r.tank == true, r.healer == true, r.damage == true
         end
+        d["C_LFGList.GetAvailableRoles"] = function() return roleFlags(lfg().roles or {}) end
+        -- UnitRoleDocumentation allows no result. Class suggestions are independent of queue choices.
+        d.UnitGetAvailableRoles = function(unit)
+            local rec = unitRec(unit)
+            local roles = rec and list(lfg().classRoles)[rec.class]
+            if roles then return roleFlags(roles) end
+        end
+        d.AreClassRolesSoftSuggestions = function() return lfg().softRoles == true end
+        d.CanShowSetRoleButton = function() return lfg().showSetRole == true end
         -- Vanilla-style listing reads all three flags at startup in both clients.
         -- A false fixture exercises the documented no-result path.
         local function roleChoice(key,apiName)
@@ -13689,6 +13697,19 @@ return function(env)
     function build.lfg(v)
         need(type(v) == "table", "lfg is { activities, results, dungeons, random, raids, queue, proposal, completion }")
         local out = copy(v)
+        for _, field in ipairs({ "softRoles", "showSetRole" }) do
+            need(out[field] == nil or type(out[field]) == "boolean", "lfg." .. field .. " needs a boolean")
+        end
+        if out.classRoles ~= nil then
+            need(type(out.classRoles) == "table", "lfg.classRoles needs a class map")
+            for class, roles in pairs(out.classRoles) do
+                need(CLASS_ID[class] and type(roles) == "table", "lfg.classRoles needs class tokens and role records")
+                for role, flag in pairs(roles) do
+                    need((role == "tank" or role == "healer" or role == "damage") and type(flag) == "boolean",
+                        "lfg.classRoles needs boolean tank, healer or damage flags")
+                end
+            end
+        end
         for _, field in ipairs({ "random", "raids" }) do
             for _, id in ipairs(list(out[field])) do need(type(list(out.dungeons)[id]) == "table", "lfg." .. field .. " needs a known dungeon") end
         end

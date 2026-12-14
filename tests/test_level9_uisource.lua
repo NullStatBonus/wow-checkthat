@@ -11202,6 +11202,29 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(clear:IsChecked(ctx) and not desc.selected())
         for i=1,8 do T.eq(_G["UnitPopupRaidTarget"..i.."ButtonMixin"]:GetRaidTargetIndex(),i) end
     end)
+    test("class role suggestions: "..client.." stock menu follows class and policy",function()
+        local st=trackingClient(client)
+        local c={unit="party1"}
+        local lfg={classRoles={PRIEST={healer=true,damage=true},WARRIOR={tank=true}},showSetRole=true,roles={tank=true}}
+        st.character.set({player={class="WARRIOR"},group={type="party",members={{name="Mira",class="PRIEST",player=true}}},lfg=lfg})
+        T.same({UnitGetAvailableRoles("player")},{true,false,false})
+        T.same({UnitGetAvailableRoles("party1")},{false,true,true})
+        T.eq(select("#",UnitGetAvailableRoles("party2")),0)
+        T.same({C_LFGList.GetAvailableRoles()},{true,false,false})
+        T.ok(UnitPopupSelectRoleButtonMixin:CanShow(c))
+        T.eq(UnitPopupSetRoleTankButton:IsEnabled(c),false)
+        T.ok(UnitPopupSetRoleHealerButton:IsEnabled(c))
+        lfg.softRoles=true
+        lfg.showSetRole=false
+        st.character.set({lfg=lfg})
+        T.eq(UnitPopupSelectRoleButtonMixin:CanShow(c),false)
+        T.ok(UnitPopupSetRoleTankButton:IsEnabled(c))
+        T.same({UnitGetAvailableRoles("party1")},{false,true,true})
+        for _,bad in ipairs({{softRoles=1},{showSetRole="yes"},{classRoles=false},
+            {classRoles={UNKNOWN={}}},{classRoles={PRIEST={tank=1}}},{classRoles={PRIEST={dps=true}}}}) do
+            T.raises(function() st.character.set({lfg=bad}) end,"lfg.")
+        end
+    end)
     test("unit action gaps: "..client.." role availability, selection, and report categories",function()
         uisClient(client,H.uiSourceDir(client))
         local c={unit="party1"}
