@@ -8392,6 +8392,27 @@ test("quest queries separate the selected log entry from an open quest offer and
     end
 end)
 
+test("questgiver objectives, honor and titles follow the open dialog", function()
+    local function run(ctx)
+        ctx.character({ quests = { selected = 1, { id = 90, title = "Other", objectiveText = "Other", rewardHonor = 9, rewardTitle = "Other" },
+            { id = 12, title = "Work", objectiveText = "Bring cloth", rewardHonor = 4, rewardTitle = "Scout" } },
+            questgiver = { available = { { id = 13, title = "Offer", objectiveText = "Gather", rewardHonor = 2, rewardTitle = "Hero" } },
+                active = { { id = 12, title = "Work" }, { id = 90, title = "Other", objectiveText = "Return", rewardHonor = 0, rewardTitle = "Guard" } } } })
+        local function dialog() return J(GetObjectiveText(), GetRewardHonor(), GetRewardTitle()) end
+        SelectAvailableQuest(1)
+        local offer = dialog()
+        DeclineQuest()
+        local closed = dialog()
+        SelectActiveQuest(1)
+        local logged = dialog()
+        SelectActiveQuest(2)
+        return J(offer, closed, logged, dialog())
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, run, client), "returned [Gather|2|Hero||0|Bring cloth|4|Scout|Return|0|Guard]")
+    end
+end)
+
 test("quest queries resolve the log by ID across headers, objectives and withheld rewards", function()
     T.eq(ok(9, function(ctx)
         local log = C_QuestLog

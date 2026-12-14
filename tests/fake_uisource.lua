@@ -167,7 +167,8 @@ M.TOC_SUFFIX = { era = { "_Vanilla", "_Classic" }, forever = { "_Mainline", "_Ca
 -- FCF_OpenNewWindow, AnimateTexCoords, UiMapPoint, HelpPlate). Only their Lua runs, no XML builds a frame, so a function of theirs that needs a
 -- frame the fake client lacks answers nothing, as the census stub did (see the pcall in M.load).
 M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame", "Blizzard_ChatFrameBase", "Blizzard_UIParent", "Blizzard_CombatLog",
-    "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_HelpFrame", "Blizzard_ObjectAPI", "Blizzard_ActionBar", "Blizzard_AuraContainer",
+    "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_HelpFrame", "Blizzard_ObjectAPI", "Blizzard_ActionBar",
+    "Blizzard_PrivateAurasUI", "Blizzard_AuraContainer",
     "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
     "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame", "Blizzard_UnitPopupShared", "Blizzard_UnitPopup",
     "Blizzard_MapCanvas", "Blizzard_SharedMapDataProviders", "Blizzard_ChatFrame",
@@ -302,7 +303,8 @@ function M.sourceTemplates(folder, client, wanted)
     local addons = {}
     for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end
     for _, a in ipairs(M.LATE_ADDONS) do
-        if a ~= "Blizzard_StaticPopup_Game" and a ~= "Blizzard_SettingsDefinitions_Frame" and a ~= "Blizzard_Game" then addons[#addons + 1] = a end
+        if a ~= "Blizzard_StaticPopup_Game" and a ~= "Blizzard_SettingsDefinitions_Frame" and a ~= "Blizzard_Game"
+            and a ~= "Blizzard_PrivateAurasUI" then addons[#addons + 1] = a end
     end
     local function scan(children)
         for _, el in ipairs(children or {}) do
@@ -501,6 +503,8 @@ function M.index(folder, client, late)
                   include = client == "forever" and filename == "Blizzard_DelvesCompanionAbilityList.lua"
               elseif addon == "Blizzard_StableUI" then
                   include = client == "forever" and rel == "Camelot/Blizzard_StableUI.lua"
+              elseif addon == "Blizzard_PrivateAurasUI" then
+                  include = client == "forever" and rel == "Shared/PrivateAurasTooltip.lua"
               elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor"
                   or addon == "Blizzard_SplashFrame" or addon == "Blizzard_FramerateFrame" or addon == "Blizzard_UIModes"
                   or addon == "Blizzard_GameMenuEsc" then

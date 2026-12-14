@@ -3631,6 +3631,51 @@ test("gameplay fixture: petition capacity, authorship and quest progress text", 
     end
 end)
 
+test("gameplay fixture: guild petition signing, renaming and closing", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local p = { petitionType = "guild", title = "Order", maxSignatures = 3, signatures = { "First" } }
+            ctx.state({ petition = p })
+            RenamePetition("Other")
+            SignPetition()
+            SignPetition()
+            local member = J(select(2, GetPetitionInfo()), GetNumPetitionNames(), GetPetitionNameInfo(1),
+                GetPetitionNameInfo(2) == UnitName("player"), CanSignPetition())
+            p.isOriginator = true
+            ctx.state({ petition = p })
+            RenamePetition("New Order")
+            RenamePetition("   ")
+            SignPetition()
+            local owner = J(select(2, GetPetitionInfo()), GetNumPetitionNames())
+            ClosePetition()
+            SignPetition()
+            RenamePetition("Closed")
+            ClosePetition()
+            return J(member, owner, GetPetitionInfo() == nil, GetNumPetitionNames(), CanSignPetition())
+        end, client), "returned [Order|2|First|true|false|New Order|1|true|0|false]")
+    end
+end)
+
+test("gameplay fixture: guild petition signing checks existing names, identity and guild", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local function attempt(names)
+                ctx.state({ petition = { petitionType = "guild", maxSignatures = 3, signatures = names } })
+                local allowed = CanSignPetition()
+                SignPetition()
+                return J(allowed, GetNumPetitionNames())
+            end
+            local duplicate = attempt({ (UnitName("player")) })
+            local original = UnitName
+            UnitName = function() return nil end
+            local unknown = attempt()
+            UnitName = original
+            ctx.character({ guild = { name = "Tree" } })
+            return J(duplicate, unknown, attempt())
+        end, client), "returned [false|1|false|0|false|0]")
+    end
+end)
+
 test("gameplay fixture: follow rejects distant targets and resolves exact party names", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)

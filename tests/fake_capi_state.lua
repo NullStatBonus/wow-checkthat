@@ -1831,10 +1831,30 @@ return function(env)
         local p = S.petition
         if p then return p.petitionType, p.title, p.bodyText, p.maxSignatures, p.originatorName, p.isOriginator == true, p.minSignatures end
     end)
-    def("CanSignPetition", function()
+    local function canSignPetition(name)
         local p = S.petition
-        return p and not p.isOriginator and not p.signed and p.canSign ~= false and #(p.signatures or {}) < (p.maxSignatures or 0) or false
+        if not p or p.isOriginator or p.signed or p.canSign == false or #(p.signatures or {}) >= (p.maxSignatures or 0) then return false end
+        if p.petitionType == "guild" then
+            if not name or name == "" or _G.IsInGuild() then return false end
+            for _, signer in ipairs(p.signatures or {}) do
+                if signer == name then return false end
+            end
+        end
+        return true
+    end
+    def("CanSignPetition", function() return canSignPetition(_G.UnitName("player")) end)
+    def("SignPetition", function()
+        local p, name = S.petition, _G.UnitName("player")
+        if not canSignPetition(name) or p.petitionType ~= "guild" then return end
+        p.signatures = p.signatures or {}
+        p.signatures[#p.signatures + 1] = name
+        p.signed = true
     end)
+    def("RenamePetition", function(title)
+        local p = S.petition
+        if p and p.petitionType == "guild" and p.isOriginator and type(title) == "string" and title:find("%S") then p.title = title end
+    end)
+    def("ClosePetition", function() S.petition = nil end)
     area("mounts", "NEW_MOUNT_ADDED", {}); area("lossOfControl", "LOSS_OF_CONTROL_UPDATE", {})
     area("lootHistory", "LOOT_HISTORY_FULL_UPDATE", {}); area("engravings", "RUNE_UPDATED", {})
     capi.areas.keystone = function(v)

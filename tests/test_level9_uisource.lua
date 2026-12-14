@@ -3522,6 +3522,26 @@ error("incomplete override")]],
 end)
 
 if H.uiSourceDir("forever") then
+    test("aura tooltip source: Forever custom and target buttons route ordinary and private auras", function()
+        local ui
+        local st = uisClient("forever", H.uiSourceDir("forever"), nil, function(_, env) ui = env end)
+        for _, file in ipairs({"Blizzard_AuraContainer/Blizzard_AuraButton.lua",
+            "Blizzard_AuraContainer/Blizzard_CustomAuraButton.lua", "Blizzard_UnitFrame/Shared/TargetFrameAuraButton.lua"}) do
+            T.eq(st.uiSource.late.skipped[file], nil, file)
+        end
+        local calls = {}
+        local tooltip = {
+            ShowAuraTooltip = ui.AuraButtonTooltipMixin.ShowAuraTooltip,
+            SetUnitAuraByAuraInstanceID = function(_, unit, id) calls[1] = {unit, id} end,
+            SetUnitPrivateAura = function(_, unit, id) calls[2] = {unit, id} end,
+        }
+        local aura = {auraType = ui.AuraContainerAuraDataType.Aura, auraInstanceID = 42}
+        ui.CustomAuraButtonPrivateMixin:PopulateTooltip(tooltip, "player", aura)
+        aura.isPrivate, aura.auraInstanceID = true, 73
+        ui.TargetFrameAuraButtonPrivateMixin:PopulateTooltip(tooltip, "target", aura)
+        T.same(calls, {{"player", 42}, {"target", 73}})
+    end)
+
     test("game event source: packaged routing agrees with each active Forever table", function()
         local folder = H.uiSourceDir("forever")
         uisClient("forever", false)

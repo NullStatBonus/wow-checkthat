@@ -6652,7 +6652,8 @@ return function(env)
         local _, logged = byId(q.id)
         if logged then
             for _, key in ipairs({ "rewards", "choices", "rewardXP", "rewardMoney", "required", "requiredMoney", "requiredCurrencies",
-                "description", "rewardText", "frequency", "weekly", "daily", "rewardSpells", "showRewards", "rewardData", "trivial",
+                "description", "objectiveText", "rewardText", "rewardHonor", "rewardTitle", "frequency", "weekly", "daily",
+                "rewardSpells", "showRewards", "rewardData", "trivial",
                 "rewardSpellInfo", "rewardCurrencies", "rewardFavor", "rewardFavorRemaining", "hasShortExpirationWarning", "shouldToastCompletion" }) do
                 if q[key] == nil then q[key] = logged[key] end
             end
@@ -7133,6 +7134,9 @@ return function(env)
         d.GetTitleText = function() local q = current(); return q and q.title end
         d.GetProgressText = function() local q = current(); return q and q.progressText end
         d.GetQuestText = function() local q = current(); return q and q.description end
+        d.GetObjectiveText = function() local q = current(); return q and q.objectiveText or "" end
+        d.GetRewardHonor = function() local q = current(); return q and q.rewardHonor or 0 end
+        d.GetRewardTitle = function() local q = current(); if q and q.rewardTitle then return q.rewardTitle end end
         d.GetRewardMoney = function() local q = current(); return q and q.rewardMoney or 0 end
         d.GetProgressText = function() local q = current(); return q and q.progressText end
         d.GetRewardText = function() local q = current(); return q and q.rewardText end
