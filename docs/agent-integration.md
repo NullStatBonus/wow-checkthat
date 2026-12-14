@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 66
+doc: 67
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 67 | Use [incoming messages](addon-tests.md#incoming-messages) for channel notices and logged addon traffic. Seed an interaction unit for NPC dialogs. |
 | doc 66 | Use [Classic panel fixtures](addon-tests.md#classic-panel-fixtures) for Era spell slots, visible rows and auction views. Check panel load results on Forever. |
 | doc 65 | Use [spell and panel transitions](addon-tests.md#spell-and-panel-transitions) to distinguish active spells and open panels from seeded data. |
 | doc 64 | Use [effect fixtures](addon-tests.md#input-and-effect-events) for glows and control changes. Use the client-specific [skill and loot identifiers](addon-tests.md#skills-loot-and-world-markers). |

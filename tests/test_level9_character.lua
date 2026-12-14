@@ -10863,6 +10863,42 @@ test("dialog fixture: gossip uses orderIndex and interactions honor the requeste
     end
 end)
 
+test("dialog fixture: interact and reopen use the seeded NPC on both clients", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local api, kind = C_PlayerInteractionManager, Enum.PlayerInteractionType.Binder
+            local show, hide = "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE"
+            local events = watch(show, hide)
+            api.ReopenInteraction()
+            assert(api.InteractUnit("target") == false)
+            ctx.character({
+                target = { name = "Innkeeper", interactable = true },
+                mouseover = { name = "Bystander", interactable = false },
+                interaction = { type = kind, unit = "target", closed = true },
+            })
+            assert(api.InteractUnit("mouseover", false, false) == false)
+            assert(api.InteractUnit("missing", true) == false)
+            assert(#events == 0)
+            assert(api.InteractUnit("anyinteract") == true)
+            assert(api.IsValidNPCInteraction(kind))
+            assert(api.InteractUnit("target") == true)
+            api.ClearInteraction(kind)
+            assert(not api.IsValidNPCInteraction(kind))
+            api.ReopenInteraction()
+            assert(api.IsValidNPCInteraction(kind))
+            api.ClearInteraction(kind)
+            ctx.character({ target = false })
+            api.ReopenInteraction()
+            assert(not api.IsValidNPCInteraction(kind))
+            assert(#events == 4)
+            assert(events[1] == J(show, kind) and events[2] == J(hide, kind))
+            assert(events[3] == events[1] and events[4] == events[2])
+            ctx.character({ target = { name = "Other NPC", interactable = true }, interaction = false })
+            assert(api.InteractUnit("target") == true and #events == 4)
+        end, client), "returned []")
+    end
+end)
+
 test("dialog fixture: a player choice accepts enabled response IDs and respects keep-open", function()
     T.eq(ok(9, function(ctx)
         local api = C_PlayerChoice
@@ -14555,6 +14591,32 @@ test("chat census: Forever regional service and mentor channel are overrideable"
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do
+    test("channel notices: " .. toc .. " require an active channel and retain sender fields", function()
+        T.eq(ok(9, function(ctx)
+            local f, got = CreateFrame("Frame"), {}
+            local kinds = { "CHANNEL_JOIN", "CHANNEL_LEAVE", "CHANNEL_NOTICE", "CHANNEL_NOTICE_USER" }
+            for _, kind in ipairs(kinds) do f:RegisterEvent("CHAT_MSG_" .. kind) end
+            f:SetScript("OnEvent", function(_, event, ...)
+                local a = { ... }
+                assert(a[4] == "1. GuildRun" and a[8] == 1 and a[9] == "GuildRun")
+                assert(C_ChatInfo.GetChatLineText(a[11]) == a[1])
+                got[#got + 1] = J(event, a[1], a[2], a[5])
+            end)
+            ctx.character({ channels = { { name = "GuildRun" }, { name = "Muted", disabled = true } } })
+            for id, kind in ipairs(kinds) do
+                local row = { distribution = kind, lineID = id, text = ({ "", "", "YOU_JOINED", "KICKED" })[id] }
+                if id ~= 3 then row.name, row.guid = "Scout", "Player-1-4" end
+                if id == 4 then row.playerName2 = "Guest" end
+                assert(not pcall(ctx.state, { incomingChat = row }))
+                for _, channel in ipairs({ "Missing", "Muted", "GuildRun" }) do
+                    row.channel = channel
+                    ctx.state({ incomingChat = row })
+                end
+            end
+            return table.concat(got, ",")
+        end, toc), "returned [CHAT_MSG_CHANNEL_JOIN||Scout|,CHAT_MSG_CHANNEL_LEAVE||Scout|,"
+            .. "CHAT_MSG_CHANNEL_NOTICE|YOU_JOINED||,CHAT_MSG_CHANNEL_NOTICE_USER|KICKED|Scout|Guest]")
+    end)
     test("channel display: " .. toc .. " headers and inactive rows are separate from local IDs", function()
         T.eq(ok(9, function(ctx)
             -- Synthetic names and rows exercise the recorded active/display counts.

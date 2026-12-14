@@ -839,6 +839,23 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return J(idle, temporary, result == r.Success, #ctx.addonSent() - before)
         end, toc), "returned [true|false|true|true|false|true|true|0|true|1]")
     end)
+    test("incoming logged messages: " .. toc .. " respect prefix and event selection", function()
+        T.eq(ok(9, function(ctx)
+            local frame, got = CreateFrame("Frame"), {}
+            frame:RegisterEvent("CHAT_MSG_ADDON")
+            frame:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
+            frame:SetScript("OnEvent", function(_, event, ...)
+                got[#got + 1] = event .. "/" .. table.concat({ ... }, "/")
+            end)
+            local msg = { prefix = "CTLogged", text = "Hello", distribution = "PARTY", sender = "Peer", logged = true }
+            ctx.state({ incomingAddon = msg })
+            C_ChatInfo.RegisterAddonMessagePrefix(msg.prefix)
+            ctx.state({ incomingAddon = msg })
+            msg.logged = 1
+            assert(not pcall(ctx.state, { incomingAddon = msg }))
+            return table.concat(got, ",")
+        end, toc), "returned [CHAT_MSG_ADDON_LOGGED/CTLogged/Hello/PARTY/Peer//0/0//0]")
+    end)
     test("incoming addon messages: " .. toc .. " delivery, registration and outbound isolation", function()
         T.eq(ok(9, function(ctx)
             local received, logged = {}, 0

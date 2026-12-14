@@ -237,3 +237,10 @@ The event probe SHALL drive client-supported calendar, guild, trade, profession,
 #### Scenario: Auction panel
 - **WHEN** the probe opens and closes a simulated auction house
 - **THEN** the listener reports distinct opening and closing triggers
+
+### Requirement: Channel callback attribution
+The listener SHALL distinguish incoming chat and logged addon delivery from local channel list queries.
+
+#### Scenario: Query channel members
+- **WHEN** the fixture requests a list for a channel with member data
+- **THEN** the listener attributes the list callback to the query and excludes it from inbound-only delivery

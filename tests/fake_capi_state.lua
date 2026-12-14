@@ -10314,7 +10314,7 @@ return function(env)
     capi.areas.incomingChat = st.character.incomingChat
     do
         local distributions = { PARTY = true, RAID = true, GUILD = true, OFFICER = true, WHISPER = true, INSTANCE_CHAT = true }
-        local fields = { prefix = true, text = true, distribution = true, sender = true, target = true, instanceID = true }
+        local fields = { prefix = true, text = true, distribution = true, sender = true, target = true, instanceID = true, logged = true }
         capi.areas.incomingAddon = function(v)
             assert(type(v) == "table", "incomingAddon needs a message table")
             for key in pairs(v) do
@@ -10331,11 +10331,13 @@ return function(env)
                 "incomingAddon.target needs a string")
             assert(v.instanceID == nil or (type(v.instanceID) == "number" and v.instanceID >= 0 and v.instanceID % 1 == 0),
                 "incomingAddon.instanceID needs a nonnegative integer")
+            assert(v.logged == nil or type(v.logged) == "boolean", "incomingAddon.logged needs a boolean")
             if not (st.prefixes and st.prefixes[v.prefix]) then return end
             -- ChatInfoDocumentation gives nine arguments on both clients. These
             -- distributions carry no zone channel ID, local channel ID or channel name.
             local target = v.target or (v.distribution == "WHISPER" and v.sender or "")
-            return { { "CHAT_MSG_ADDON", v.prefix, v.text, v.distribution, v.sender, target, 0, 0, "", v.instanceID or 0, n = 10 } }
+            local event = v.logged and "CHAT_MSG_ADDON_LOGGED" or "CHAT_MSG_ADDON"
+            return { { event, v.prefix, v.text, v.distribution, v.sender, target, 0, 0, "", v.instanceID or 0, n = 10 } }
         end
     end
     -- ReportSystemDocumentation and SharedReportFrameMixin. The UI looks up

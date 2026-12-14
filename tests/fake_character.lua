@@ -181,7 +181,8 @@ end
 local function clubInvited(n) return n == 2 or n == 4 end
 
 local chatKinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD = true,
-    OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = true }
+    OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = "channel", CHANNEL_JOIN = "channel",
+    CHANNEL_LEAVE = "channel", CHANNEL_NOTICE = "notice", CHANNEL_NOTICE_USER = "channel" }
 for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
 for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
 chatKinds.BN_WHISPER, chatKinds.BN_WHISPER_INFORM = "account", "account"
@@ -10995,6 +10996,27 @@ return function(env)
             if r.choice then fire("PLAYER_CHOICE_CLOSE") end
             fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", r.type)
         end
+        local function reopen()
+            local r = S.interaction
+            if not r or not r.closed or r.valid == false or (r.unit and not unitRec(r.unit)) then return end
+            r.closed = false
+            fire("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", r.type)
+            if r.choice then fire("PLAYER_CHOICE_UPDATE") end
+        end
+        -- The fixture supplies the NPC and interaction. No world targeting search runs here.
+        d["C_PlayerInteractionManager.InteractUnit"] = function(unit)
+            local r = S.interaction
+            if unit == "anyinteract" then unit = r and r.unit or "target" end
+            local npc = unitRec(unit)
+            if not npc or npc.interactable == false then return false end
+            if r and r.unit and same(unit, r.unit) then
+                if r.valid == false then return false end
+                reopen()
+                return true
+            end
+            return npc.interactable == true
+        end
+        d["C_PlayerInteractionManager.ReopenInteraction"] = reopen
         d["C_PlayerInteractionManager.IsReplacingUnit"] = function() return active() and S.interaction.replacing == true end
         d["C_PlayerInteractionManager.IsInteractingWithNpcOfType"] = active
         d["C_PlayerInteractionManager.IsValidNPCInteraction"] = function(kind) return active(kind) and S.interaction.valid ~= false end
@@ -16373,7 +16395,8 @@ return function(env)
             for _, key in ipairs({ "name", "guid", "text", "playerName2" }) do
                 local optional = key == "playerName2" or (key ~= "text" and chatKinds[kind] == "notice") or (account and key == "guid")
                 local value = row[key]
-                need((optional and value == nil) or (type(value) == "string" and value ~= "" and not value:find("%z")),
+                local empty = key == "text" and (kind == "CHANNEL_JOIN" or kind == "CHANNEL_LEAVE")
+                need((optional and value == nil) or (type(value) == "string" and (empty or value ~= "") and not value:find("%z")),
                     "invalid incomingChat." .. key)
             end
             need(isID(row.lineID), "incomingChat needs a positive lineID")
@@ -16382,7 +16405,7 @@ return function(env)
             local chat = st.capi.get().chat
             need(not (chat.lines and chat.lines[row.lineID]), "incomingChat.lineID already exists")
             local channel, index
-            if kind == "CHANNEL" then
+            if chatKinds[kind] == "channel" or kind == "CHANNEL_NOTICE" then
                 need(type(row.channel) == "string" and row.channel ~= "", "incomingChat needs a channel name")
                 index = d.GetChannelName(row.channel)
                 channel = S.channels and S.channels[index]

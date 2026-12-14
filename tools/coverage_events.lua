@@ -198,16 +198,21 @@ local function exercise(ctx)
     action("save-set", C_EquipmentSet.CreateEquipmentSet, "Travel", 132345)
     action("equip-set", C_EquipmentSet.UseEquipmentSet, C_EquipmentSet.GetEquipmentSetID("Travel"))
     change("friends", { social = { friends = { { name = "Friend", connected = true } } } })
-    change("channels", { channels = { { name = "General" } } })
+    change("channels", { channels = { { name = "General", memberList = "Scout" } } })
+    action("channel-list", ListChannelByName, "General")
     -- Explicit incoming messages exercise local routing and line lookup. No send loopback.
     local lineID = 0
-    local function receive(distribution, sender)
+    local function receive(distribution, sender, text)
         lineID = lineID + 1
-        action("incoming-chat", ctx.state, { incomingChat = { distribution = distribution, text = "Ready",
+        action("incoming-chat", ctx.state, { incomingChat = { distribution = distribution, text = text or "Ready",
             lineID = lineID, name = sender.name, guid = sender.guid, bnSenderID = sender.bnSenderID,
-            channel = distribution == "CHANNEL" and "General" or nil } })
+            channel = distribution:match("^CHANNEL") and "General" or nil } })
     end
     local member = { name = "Scout", guid = "Player-1-4" }
+    receive("CHANNEL_JOIN", member, "")
+    receive("CHANNEL_NOTICE", {}, "YOU_JOINED")
+    receive("CHANNEL_NOTICE_USER", member, "MODERATOR")
+    receive("CHANNEL_LEAVE", member, "")
     for _, kind in ipairs({ "SAY", "YELL", "EMOTE", "WHISPER", "CHANNEL", "GUILD", "OFFICER", "TEXT_EMOTE", "WHISPER_INFORM", "AFK", "DND" }) do
         receive(kind, member)
     end
@@ -228,6 +233,8 @@ local function exercise(ctx)
     end
     action("incoming-addon", ctx.state, { incomingAddon = { prefix = "CTEventProbe", text = "Ready",
         distribution = "INSTANCE_CHAT", sender = member.name } })
+    action("incoming-addon", ctx.state, { incomingAddon = { prefix = "CTEventProbe", text = "Ready",
+        distribution = "INSTANCE_CHAT", sender = member.name, logged = true } })
     change("bindings", { bindings = { list = { { command = "ACTIONBUTTON1", key1 = "1" } } } })
     change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })

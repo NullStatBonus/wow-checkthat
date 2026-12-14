@@ -348,6 +348,10 @@ On Era, `ctx.state({ bank = { open = true, purchasedSlots = 1, maxSlots = 6, slo
 
 On both clients, changing the main minimap zoom with `Minimap:SetZoom(n)` delivers `MINIMAP_UPDATE_ZOOM`. Repeating the same zoom stays quiet.
 
+### Session and NPC fixtures
+
+At level 9 the addon runs in game, including before login. The first load reports `C_Glue.IsFirstLoadThisSession()` as true. A UI reload reports false. Supply an existing NPC token in `interaction.unit` to reopen a closed valid interaction with `C_PlayerInteractionManager.InteractUnit`. The fixture resolves `anyinteract` to this token or the target. It does not search nearby units. Item and vocal error sounds track local playback without audio output.
+
 ### Incoming messages
 
 Use level 9 to test receipt separately from sending. Have the addon register its event handlers and addon message prefix before the test supplies a message.
@@ -362,13 +366,14 @@ ctx.state({ incomingAddon = { prefix = "MYADDON", distribution = "PARTY",
 
 For additional server lines use the following `distribution` values. Supply the received text explicitly. The fixture does not generate server replies.
 
+- For `CHANNEL_JOIN`, `CHANNEL_LEAVE`, `CHANNEL_NOTICE` and `CHANNEL_NOTICE_USER`, set `channel` to an active channel name. Join and leave accept empty text. Send notice codes in `text`. Only `CHANNEL_NOTICE` permits omitted sender fields among these four. Use `playerName2` for a second user. These messages do not edit the roster.
 - Player and creature messages use `name` and `guid`. Supported values include `TEXT_EMOTE`, `WHISPER_INFORM`, `AFK`, `DND`, `MONSTER_SAY`, `MONSTER_YELL`, `MONSTER_PARTY`, `MONSTER_EMOTE`, `MONSTER_WHISPER`, `RAID_BOSS_EMOTE` and `RAID_BOSS_WHISPER`. Optional `playerName2` supplies the fifth argument.
 - `BN_WHISPER` and `BN_WHISPER_INFORM` require a name and positive integer `bnSenderID`. The GUID is optional.
 - Sender fields are optional for `LOOT`, `MONEY`, `CURRENCY`, `SKILL`, `TRADESKILLS`, `COMBAT_HONOR_GAIN`, `COMBAT_FACTION_CHANGE`, `COMBAT_XP_GAIN`, `COMBAT_MISC_INFO`, `BG_SYSTEM_ALLIANCE`, `BG_SYSTEM_HORDE` and `BG_SYSTEM_NEUTRAL`.
 
 Each chat line needs a unique positive integer ID. The event handler can read the original line before display filters change what appears in chat. Accepted lines survive reload without another delivery. Use `SAY`, `YELL`, `EMOTE`, `WHISPER`, `GUILD`, `OFFICER`, `CHANNEL`, `GROUP` or `RAID_WARNING`. Optional fields are `language` and `languageID`. Guild messages need a guild. For `CHANNEL`, supply the name in `channel` and join that channel in the fixture. For `GROUP`, give the sender a matching GUID in the group roster. Roster type, category and leadership select the party, raid or instance chat event. A raid warning requires a leader or assistant.
 
-Addon messages require a registered prefix of 1–16 bytes, a sender and text of up to 255 bytes. Use `PARTY`, `RAID`, `INSTANCE_CHAT`, `GUILD`, `OFFICER` or `WHISPER`. You can supply `target` and `instanceID`. A whisper defaults its target to the sender. Other messages default to an empty target. The fixture assumes server delivery and checks the local subscription. Outbound calls remain available through `ctx.sent()` and `ctx.addonSent()` and never loop back.
+Addon messages require a registered prefix of 1–16 bytes, a sender and text of up to 255 bytes. Use `PARTY`, `RAID`, `INSTANCE_CHAT`, `GUILD`, `OFFICER` or `WHISPER`. You can supply `target` and `instanceID`. Set `logged = true` for `CHAT_MSG_ADDON_LOGGED` instead of `CHAT_MSG_ADDON`. A whisper defaults its target to the sender. Other messages default to an empty target. The fixture assumes server delivery and checks the local subscription. Outbound calls remain available through `ctx.sent()` and `ctx.addonSent()` and never loop back.
 
 ### Quest log rewards
 

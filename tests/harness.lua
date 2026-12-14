@@ -3041,6 +3041,7 @@ end
     _G.UnitNameUnmodified = function() return opts.name or "Tester", st.level9 and surface and surface.client == "forever" and (opts.realm or "Realm") or nil end
     _G.GetNormalizedRealmName = function() return "Realm" end
     st.loggedIn = opts.loggedIn ~= false -- offline level 3 starts logged out and logs in at PLAYER_LOGIN
+    st.reloadingUI = opts.reloadingUI == true
     _G.IsLoggedIn = function() return st.loggedIn end
     _G.tinsert, _G.tremove = table.insert, table.remove
     -- Level 9 (#389): the game patches the string library; addon code and "%1$s":format() read it too. Below it the host's own
@@ -5252,6 +5253,11 @@ function H.level8(st, env)
         local vals, n = {}, rec.n or 0
         for k, v in pairs(rec.v or {}) do local i = tonumber(k); if i then vals[i] = v end end
         measured[name] = function() return unpack(vals, 1, n) end
+    end
+    if st.level9 then
+        -- Addon UI loads in game, including before PLAYER_LOGIN and on UI reload.
+        put("C_Glue.IsOnGlueScreen", function() return false end, "capi-state")
+        put("C_Glue.IsFirstLoadThisSession", function() return not st.reloadingUI end, "capi-state")
     end
     -- SharedXMLBase/Color.lua consumes the palette during the first source pass.
     -- Recover only paired ColorMixin globals and matching text codes. Text codes ignore alpha.

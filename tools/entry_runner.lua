@@ -882,11 +882,11 @@ function Runner.run(spec, opts)
         return list
     end
     local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
-    local function client()
+    local function client(reloading)
         H.budgetFakeFree = l9 and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
-            addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
+            addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
         return st
@@ -896,7 +896,7 @@ function Runner.run(spec, opts)
     local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs)
         if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
-        local st = client()
+        local st = client(reloading)
         local previous = reloading and cur and cur.st
         if previous then st.itemGUIDSerial = previous.itemGUIDSerial end
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }

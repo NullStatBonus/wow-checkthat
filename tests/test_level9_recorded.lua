@@ -298,6 +298,32 @@ test("sound state: options, duplicate suppression and restart use the same handl
     end, FOREVER), "returned [0.25|true|false|true]")
 end)
 
+test("sound state: item and vocal playback record separate sources without returning handles", function()
+    local function f(ctx, st)
+        ctx.character({ bags = { [0] = { slots = { { id = 11836 } } } } })
+        local drop = Enum.ItemSoundType.Drop
+        local voice = Enum.Vocalerrorsounds.Abilitycooling
+        local empty = ItemLocation:CreateFromBagAndSlot(0, 2)
+        local filled = ItemLocation:CreateFromBagAndSlot(0, 1)
+        C_Sound.PlayItemSound(drop, empty)
+        C_Sound.PlayItemSound(-1, filled)
+        SetCVar("Sound_EnableErrorSpeech", "0")
+        C_Sound.PlayVocalErrorSound(voice)
+        local silent = next(st.activeSounds) == nil
+        SetCVar("Sound_EnableErrorSpeech", "1")
+        C_Sound.PlayVocalErrorSound(-1)
+        local itemReturns = select("#", C_Sound.PlayItemSound(drop, filled))
+        local voiceReturns = select("#", C_Sound.PlayVocalErrorSound(voice))
+        local _, kitHandle = PlaySound(voice, "SFX", true)
+        local itemSound, voiceSound = st.activeSounds[1] or {}, st.activeSounds[2] or {}
+        return J(silent, itemReturns, voiceReturns, itemSound.itemID, itemSound.itemSoundType,
+            voiceSound.vocalErrorSoundID, C_Sound.IsPlaying(kitHandle), #st.activeSounds)
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [true|0|0|11836|1|50|true|3]")
+    end
+end)
+
 test("sound state: zero-based drivers and case-insensitive registered settings", function()
     local function f(ctx, st)
         st.character.state().sounds = { outputDrivers = { "Headphones", "Speakers" } }

@@ -672,15 +672,11 @@ function M.sandbox(index, st, late, registrants)
     local views = {}
     -- Calls whose answer while loading is nothing, not an inert value: the file tests the answer (a gamepad state) before it reads a field.
     local NOTHING = { ["C_GamePad.GetDeviceMappedState"] = true }
-    -- The addon UI loads in game even before PLAYER_LOGIN. The usual
-    -- truthy placeholder would permanently select login-screen branches.
-    local function inGlue() return false end
     local function view(tbl, ns)
         local v = views[tbl]
         if not v then
             v = setmetatable({}, { __index = function(_, k)
                 local x = tbl[k]
-                if ns == "C_Glue" and k == "IsOnGlueScreen" and isStub[x] then return inGlue end
                 if type(x) == "function" and isStub[x] then return NOTHING[ns .. "." .. tostring(k)] and x or inertCall end
                 return x
             end, __newindex = tbl })

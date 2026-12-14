@@ -604,6 +604,10 @@ return function() return nil, nil, nil, nil, {
                      "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM").split():
             inbound["CHAT_MSG_" + kind] = ["incoming-chat"]
         inbound["CHAT_MSG_ADDON"] = ["incoming-addon"]
+        inbound["CHAT_MSG_ADDON_LOGGED"] = ["incoming-addon"]
+        actions["CHAT_MSG_CHANNEL_LIST"] = ["channel-list"]
+        for kind in ("JOIN", "LEAVE", "NOTICE", "NOTICE_USER"):
+            inbound["CHAT_MSG_CHANNEL_" + kind] = ["incoming-chat"]
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()

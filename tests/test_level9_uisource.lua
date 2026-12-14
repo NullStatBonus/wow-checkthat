@@ -1406,6 +1406,8 @@ for _,client in ipairs({"era","forever"}) do
             [base.."Blizzard_SharedXMLBase/Early.lua"]=[[
 local glue=C_Glue.IsOnGlueScreen()
 function InGlue() return glue end
+local first=C_Glue.IsFirstLoadThisSession()
+function TestFirstLoad() return first end
 ]],
             [base.."Blizzard_Menu/Blizzard_Menu.toc"]="Late.lua",
             [base.."Blizzard_Menu/Late.lua"]=[[
@@ -1413,15 +1415,38 @@ local glue=C_Glue.IsOnGlueScreen()
 function TestLateContext() return glue end
 ]],
         })
-        local late
+        local late, first
         local st=uisClient(client,dir,nil,function(_,env)
             late=rawget(env,"TestLateContext") or late
+            first=rawget(env,"TestFirstLoad") or first
         end)
         T.eq(InGlue(),false)
+        T.eq(first(),true)
         T.eq(late(),false)
         T.eq(C_Glue.IsOnGlueScreen(),false)
         st.loggedIn=true
         T.eq(C_Glue.IsOnGlueScreen(),false)
+    end)
+
+    test("game context: "..client.." distinguishes first load from UI reload",function()
+        local toc = "Example/Example.toc"
+        local dir = W.tmpTree({
+            [toc] = "## Interface: " .. (client == "era" and "11509" or "16001") .. "\nExample.lua\n",
+            ["Example/Example.lua"] = [[
+                assert(C_Glue.IsOnGlueScreen() == false)
+                GlueFirstLoadAtFileScope = C_Glue.IsFirstLoadThisSession()
+            ]],
+        })
+        local r = Runner.run({ toc = dir .. "/" .. toc, level = 9, steps = { { hook = "check" } } },
+            { hooks = { check = function(ctx)
+                T.eq(GlueFirstLoadAtFileScope, true)
+                T.eq(C_Glue.IsFirstLoadThisSession(), true)
+                ctx.reload()
+                T.eq(GlueFirstLoadAtFileScope, false)
+                T.eq(C_Glue.IsFirstLoadThisSession(), false)
+                T.eq(C_Glue.IsOnGlueScreen(), false)
+            end } })
+        T.ok(r.ok, tostring(r.steps[#r.steps].detail))
     end)
 end
 

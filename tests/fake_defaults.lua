@@ -73,6 +73,7 @@ return function(env)
     env.behaviorNames = {}
     for _, name in ipairs({ "GetCVar", "GetCVarBool", "GetCVarDefault", "SetCVar", "C_CVar.GetCVar", "C_CVar.GetCVarBool", "C_CVar.GetCVarDefault",
         "GameTooltip_OnLoad", "C_CVar.RegisterCVar", "C_Sound.PlaySound", "C_Sound.PlaySoundWithOptions",
+        "C_Sound.PlayItemSound", "C_Sound.PlayVocalErrorSound",
         "C_CVar.SetCVar", "PlaySound", "PlaySoundFile", "PlayMusic", "issecretvalue", "issecrettable", "canaccessvalue", "canaccesstable",
         "GetMoneyString", "GetItemQualityColor", "C_Item.GetItemQualityColor", "strcmputf8i",
         -- feat/bar-defaults: the addon list and its enable state, the addon-message prefix registry, the combat log payload, the binding
@@ -1649,6 +1650,24 @@ return function(env)
             if type(file) == "number" then if file <= 0 then return end
             elseif type(file) ~= "string" or file == "" or not known(file) then return end
             return startSound()
+        end
+        -- SoundDocumentation on both clients declares no returns. Playback effects are unmeasured.
+        local function soundEnumValue(value, bounds)
+            return bounds and type(value) == "number" and value >= bounds.MinValue
+                and value <= bounds.MaxValue and value % 1 == 0
+        end
+        d["C_Sound.PlayItemSound"] = function(soundType, location)
+            if not soundEnumValue(soundType, _G.Enum.ItemSoundTypeMeta) then return end
+            local itemID = _G.C_Item.GetItemID(location)
+            if not itemID then return end
+            local _, h = startSound()
+            local sound = st.activeSounds[h]
+            sound.itemID, sound.itemSoundType = itemID, soundType
+        end
+        d["C_Sound.PlayVocalErrorSound"] = function(voiceID)
+            if not bool("Sound_EnableErrorSpeech") or not soundEnumValue(voiceID, _G.Enum.VocalerrorsoundsMeta) then return end
+            local _, h = startSound()
+            st.activeSounds[h].vocalErrorSoundID = voiceID
         end
 
         -- An empty action bar slot answers nothing (wiki: API GetActionInfo).
