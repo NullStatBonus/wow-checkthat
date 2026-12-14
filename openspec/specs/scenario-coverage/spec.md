@@ -205,3 +205,14 @@ The fixture report SHALL list names reached exclusively through inbound chat and
 #### Scenario: Incoming packet
 - **WHEN** the fixture receives a message only because the scenario supplied an incoming packet
 - **THEN** the event contributes to overall receipt and does not increase the share that excludes inbound messages
+
+### Requirement: Observe item lifecycle callbacks
+The event probe SHALL distinguish an uncached item query from an explicit load and observe bag, merchant, personal bank, book and loot actions through the addon listener.
+
+#### Scenario: Cold query followed by cached request
+- **WHEN** a cold query completes and the fixture explicitly requests the cached item
+- **THEN** the listener records GET_ITEM_INFO_RECEIVED and ITEM_DATA_LOAD_RESULT under separate triggers
+
+#### Scenario: Confirmation and completion
+- **WHEN** the fixture confirms a binding item or a pending loot roll
+- **THEN** the report separates the request and confirmation callbacks
