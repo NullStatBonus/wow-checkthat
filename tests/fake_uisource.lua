@@ -395,27 +395,50 @@ end
 -- Match explicit instructions inside a named method. The cached index keeps
 -- locations after compilation drops the text. Inherited functions retain them.
 local function indexHooks(hooks, path, text)
-    if not (text:find("[Ii]mplement in") or text:find("[Oo]verride")) then return end
-    local line, method = 0
+    if not (text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")) then return end
+    local source = "@" .. path
+    local function mark(method, line)
+        hooks[method] = hooks[method] or {}
+        hooks[method][source] = hooks[method][source] or {}
+        hooks[method][source][line] = true
+    end
+    local line, method, group, single = 0
     for body in text:gmatch("([^\n]*)\n?") do
         line = line + 1
+        local note = body:match("^%s*%-%-%s*(.-)%s*$")
+        note = note and note:lower() or ""
+        local owner, name = body:match("^function%s+([%w_]+)[:%.]([%w_]+)%b()%s*$")
+        -- EventToastManager declares one contiguous group of empty methods.
+        if group then
+            if method and body:match("^end%s*$") then
+                mark(method,line-1)
+            elseif not method and owner and (group == true or group == owner) then
+                group = owner
+            elseif method or body:find("%S") then
+                group = nil
+            end
+        end
+        if note == "override these functions in inherited mixins." then group = true end
+        if single and name then mark(name,line) end
+        single = note == "override in custom system." or note == "to be overriden"
+            or note == "override in inherited mixins" or note == "to be overriden in inherited class"
         if method then
-            local note = body:match("^%s*%-%-%s*(.-)%s*$")
-            note = note and note:lower() or ""
             if note == "implement in your derived mixin." or note == "implement in derived mixins"
                 or note == "implement in a derived system frame mixin to process setting changes."
                 or note == "implement in a base mixin specific to what kind of unit ui is displaying the bar"
                 or note:match("^override in your mixin%f[%A]") or note:match("^optionally override in your mixin%f[%A]")
                 or note:match("^override in your derived mixin%.") or note == "overridden in inherited mixins"
                 or note == "override if needed" or note == "override this" or note == "override me!"
-                or note == "nop, override as needed" then
-                local source = "@" .. path
-                hooks[method] = hooks[method] or {}
-                hooks[method][source] = hooks[method][source] or {}
-                hooks[method][source][line-1] = true
+                or note == "nop, override as needed" or note == "override as necessary"
+                or note == "override in the consumer to schedule or cancel dirty processing."
+                or note == "override in derived mixin, nothing to do here"
+                or note == "override to respond when the message layout has changed."
+                or note == "derive. called after the context data is assigned and the frame is shown."
+                or note == "override for your mouse click" or note == "intentionally blank, can be overriden" then
+                mark(method,line-1)
             end
         end
-        method = body:match("^function%s+[%w_]+[:%.]([%w_]+)%b()%s*$")
+        method = name
     end
 end
 

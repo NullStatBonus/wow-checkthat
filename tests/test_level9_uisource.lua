@@ -279,6 +279,44 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+test("extension declarations: grouped callbacks stop at a new owner or implementation",function()
+    local dir="Interface/AddOns/Blizzard_SharedXMLBase/"
+    local root=W.tmpTree({
+        [dir.."Blizzard_SharedXMLBase.toc"]="Hooks.lua",
+        [dir.."Hooks.lua"]=[[
+TalentDisplayMixin = {}
+TalentButtonSelectMixin = {}
+--Override these functions in inherited mixins.
+function TalentDisplayMixin:AddTooltipCost()
+end
+
+function TalentDisplayMixin:AddTooltipErrors()
+end
+function TalentButtonSelectMixin:OnEnter()
+end
+--Override these functions in inherited mixins.
+function TalentDisplayMixin:AddTooltipInfo()
+    return true
+end
+function TalentDisplayMixin:UpdateGlow()
+end
+--Override in custom system.
+function TalentDisplayMixin:ApplyVisualState()
+end
+function TalentDisplayMixin:ResetActiveVisuals()
+end
+]],
+    })
+    local st=uisClient("era",root)
+    for _,key in ipairs({"AddTooltipCost","AddTooltipErrors","ApplyVisualState"}) do
+        T.ok(st.emptyHooks[TalentDisplayMixin[key]],key)
+    end
+    T.ok(TalentDisplayMixin:AddTooltipInfo())
+    T.ok(not st.emptyHooks[TalentButtonSelectMixin.OnEnter])
+    T.ok(not st.emptyHooks[TalentDisplayMixin.UpdateGlow])
+    T.ok(not st.emptyHooks[TalentDisplayMixin.ResetActiveVisuals])
+end)
+
 test("extension declarations: only the installed empty definition qualifies",function()
     local dir="Interface/AddOns/Blizzard_SharedXMLBase/"
     local root=W.tmpTree({
@@ -328,10 +366,16 @@ for _,client in ipairs({"era","forever"}) do
         test("extension declarations: "..client.." stock and inherited callbacks",function()
             local st=uisClient(client,H.uiSourceDir(client))
             T.ok(st.emptyHooks[TalentDisplayMixin.UpdateGlow])
+            T.ok(st.emptyHooks[UnitPopupAttachableFrameMixin.OnAttach])
             T.ok(st.emptyHooks[EditModeEncounterEventsSystemMixin.UpdateSystemSettingVisibility])
             if client=="forever" then
                 T.ok(st.emptyHooks[DelvesCompanionAbilityMixin.UpdateGlow])
                 T.ok(st.emptyHooks[QuestLogOwnerMixin.OnQuestLogShow])
+                T.ok(st.emptyHooks[CustomGossipFrameBaseMixin.SetupFrames])
+                T.ok(st.emptyHooks[EventToastManagerMixin.PlayAnim])
+                T.ok(st.emptyHooks[EventToastManagerSideDisplayMixin.PlayAnim])
+                T.ok(st.emptyHooks[EventToastManagerFrameMixin.HideAnimatedLines])
+                T.ok(not st.emptyHooks[EventToastManagerFrameMixin.PlayAnim])
             end
         end)
     end
