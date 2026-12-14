@@ -7851,16 +7851,21 @@ return function(env)
     -- (that part is the wiki's; unmeasured, chosen, gap M8).
     defs.BreakUpLargeNumbers = function(n)
         n = tonumber(n) or 0
+        local european = env.level9 and _G.IsEuropeanNumbers and _G.IsEuropeanNumbers()
+        local decimal = european and "," or (_G.DECIMAL_SEPERATOR or ".")
         if era then n = math.abs(n) end
         if math.abs(n) < 1000 then
             local cut = (n < 0 and ceil(n * 100) or floor(n * 100)) / 100
             local s = string.format("%.2f", cut):gsub("0+$", ""):gsub("%.$", "")
-            return (s:gsub("%.", _G.DECIMAL_SEPERATOR or "."))
+            return (s:gsub("%.", decimal))
         end
-        if era then return (string.format("%.14g", n)) end
+        if era then
+            local s = string.format("%.14g", n)
+            return european and (s:gsub("%.", decimal)) or s
+        end
         local s = string.format("%d", floor(math.abs(n)))
         local out = ""
-        while #s > 3 do out = sep() .. s:sub(-3) .. out; s = s:sub(1, -4) end
+        while #s > 3 do out = (european and "." or sep()) .. s:sub(-3) .. out; s = s:sub(1, -4) end
         return (n < 0 and "-" or "") .. s .. out
     end
     -- Blizzard_SharedXML/FormattingUtil.lua: every group of three gets the separator.

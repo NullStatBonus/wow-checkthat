@@ -1,0 +1,4 @@
+- [x] Review both source trees, census gaps and available observations.
+- [x] Test argument counts, table operations, copy identity and frame creation traces.
+- [x] Model locale, progression and unit selection state.
+- [x] Exercise the focused checks in both runner modes and document limits.

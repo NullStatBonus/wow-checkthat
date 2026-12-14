@@ -7046,6 +7046,27 @@ test("client environment: expansion limits and release records remain independen
     end
 end)
 
+test("client environment: expansion caps and level features follow progression state", function()
+    charError({ player = { expansionLevelCaps = { [0] = -1 } } }, "expansionLevelCaps")
+    charError({ player = { levelFeatures = { [10] = { "spell" } } } }, "levelFeatures")
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            assert(GetMaxLevelForLatestExpansion() == 60 and GetMinimumExpansionLevel() == 0)
+            assert(GetExpansionForLevel(60) == 0 and select("#", GetExpansionForLevel(61)) == 0)
+            ctx.character({ player = { expansion = 1, maximumExpansion = 2, minimumExpansion = 0,
+                expansionLevelCaps = { [1] = 70, [2] = 80 }, levelFeatures = { [10] = { 105, 106 } } } })
+            assert(select("#", GetCurrentLevelFeatures(11)) == 0)
+            return J(GetMaxLevelForPlayerExpansion(), GetMaxLevelForLatestExpansion(), GetExpansionForLevel(60),
+                GetExpansionForLevel(61), GetExpansionForLevel(70), GetExpansionForLevel(71), J(GetCurrentLevelFeatures(10)))
+        end, toc), "returned [70|80|0|1|1|2|105|106]")
+    end
+    T.eq(ok(9, function(ctx)
+        assert(C_SeasonInfo.GetCurrentDisplaySeasonExpansion() == nil)
+        ctx.character({ player = { expansion = 2, minimumExpansion = 1, seasonDisplayExpansion = 0 } })
+        return J(GetMinimumExpansionLevel(), C_SeasonInfo.GetCurrentDisplaySeasonExpansion())
+    end, FOREVER), "returned [1|0]")
+end)
+
 test("client environment: coin text, glide and character display options", function()
     T.eq(ok(9, function()
         return J(GetCoinText(10003), C_CurrencyInfo.GetCoinText(205, " / "), GetCoinText(0))

@@ -2858,6 +2858,23 @@ function H.stubClient(opts)
     })
     if st.frames.l8 then H.activeFrames = st.frames end
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
+    if st.frames.l9 then
+        -- Pools.lua and FrameFactory.lua exclude themselves from creation locations.
+        local excluded = {}
+        _G.AddSourceLocationExclude = function(file) excluded[file] = true end
+        st.sourceLocation = function(level)
+            while true do
+                local info = debug.getinfo(level, "Sl")
+                if not info then return end
+                local path = gamePath(info.source)
+                if info.what ~= "C" and not excluded[path] and not excluded[path:match("[^/\\]+$")] then
+                    return path .. ":" .. info.currentline
+                end
+                level = level + 1
+            end
+        end
+        _G.GetSourceLocation = function() return (st.sourceLocation(3)) end
+    end
     _G.CreateFrame = function(kind, name, parent, template)
         if type(parent) == "string" then parent = rawget(_G, parent) end
         if st.frames.l9 then
@@ -2870,10 +2887,7 @@ function H.stubClient(opts)
             end
         end
         local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.registerCreated)
-        if st.frames.l9 then
-            local info = debug.getinfo(2, "Sl")
-            if info then ws(f).sourceLocation = gamePath(info.source) .. ":" .. info.currentline end
-        end
+        if st.frames.l9 then ws(f).sourceLocation = st.sourceLocation(3) end
         if name then _G[name] = f end
         if st.setupCompactRaidGroup and template=="CompactRaidGroupTemplate" then st.setupCompactRaidGroup(f) end
         if st.setupGuildControlTemplate and (template=="BankTabPermissionTemplate" or template=="RankChangeTemplate") then

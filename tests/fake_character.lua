@@ -384,6 +384,62 @@ return function(env)
     def("canaccessvalue", function(_, v) return SECRET_VALUES[v] == nil end)
 
     -- FrameScriptDocumentation: preserve vararg counts, including trailing nils.
+    d.canaccessallvalues = function(...)
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            if SECRET_VALUES[v] then return false end
+        end
+        return true
+    end
+    d.mapvalues = function(fn, ...)
+        local n, values = select("#", ...), { ... }
+        for i = 1, n do values[i] = fn(values[i]) end
+        return unpack(values, 1, n)
+    end
+    d.dumpobject = function(value)
+        local mt = getmetatable(value)
+        local dump = type(mt) == "table" and rawget(mt, "__dump")
+        if type(dump) == "function" then return (dump(value)) end
+        return nil
+    end
+    d["table.removemulti"] = function(t, pos, count)
+        local n = #t
+        pos, count = pos or n, count or 1
+        if pos < 1 or pos > n or count <= 0 then return end
+        count = math.min(count, n - pos + 1)
+        local removed = {}
+        for i = 1, count do removed[i] = t[pos+i-1] end
+        for i = pos, n-count do t[i] = t[i+count] end
+        for i = n-count+1, n do t[i] = nil end
+        return unpack(removed, 1, count)
+    end
+    d["table.setn"] = function() error("'setn' is obsolete", 2) end
+    if client == "forever" then
+        -- FrameScriptDocumentation. Preserve shared keys and cycles, including function aliases.
+        d.securecopy = function(value, opts)
+            opts = opts or {}
+            local seen, limit = {}, opts.maxTraversalDepth or 100
+            local function clone(v, depth)
+                if v == nil or SECRET_VALUES[v] then return v end
+                if seen[v] then return seen[v] end
+                if type(v) == "function" and opts.wrapUntrustedFunctions ~= false then
+                    seen[v] = function(...) return v(...) end
+                    return seen[v]
+                end
+                if type(v) ~= "table" then return v end
+                if rawget(v, "_frames8") == st.frames then
+                    if opts.permitScriptObjects then return v end
+                    error("securecopy cannot copy script objects", 2)
+                end
+                if depth > limit then error("securecopy exceeded maxTraversalDepth", 2) end
+                local out = {}
+                seen[v] = out
+                for key, item in next, v do out[clone(key, depth+1)] = clone(item, depth+1) end
+                return out
+            end
+            return clone(value, 0)
+        end
+    end
     d.secretwrap = function(...)
         local values = {}
         for i = 1, select("#", ...) do values[i] = makeSecret(select(i, ...)) end
@@ -694,6 +750,9 @@ return function(env)
     d.IsPlayerInWorld = function() return st.inWorld end
     d.GetSessionTime = function() return st.now and st.now - st.sessionStart or 0 end
     d.GetRealmID = function() return (S.player.realmID) or 1 end
+    d.GetNativeRealmID = function() return S.player.nativeRealmID or d.GetRealmID() end
+    d.SelectedRealmName = function() return S.player.selectedRealmName or _G.GetRealmName() end
+    def("GetLocale", function(before) return st.activeLocale and st.activeLocale() or before() end, true)
     d.GetTickTime = function() return S.player.tick or (1 / 32) end
 
     -- ===== equipment =====
@@ -5060,7 +5119,7 @@ return function(env)
             if key == "target" then
                 if old then
                     S.lastTarget = old
-                    if hostile(old) then S.lastEnemy = old end
+                    if hostile(old) then S.lastEnemy = old else S.lastFriend = old end
                 end
                 S.targettarget = nil
             end
@@ -5100,6 +5159,7 @@ return function(env)
             if S.target == unit then selectUnit("target", nil) end
             if S.focus == unit then selectUnit("focus", nil) end
             if S.lastTarget == unit then S.lastTarget = nil end
+            if S.lastFriend == unit then S.lastFriend = nil end
             units[t] = nil
         end
         local function remove(slot, t)
@@ -5150,8 +5210,13 @@ return function(env)
         d.ClearTarget = function() selectUnit("target", nil) end
         d.TargetLastTarget = function() target(S.lastTarget) end
         d.TargetLastEnemy = function() target(S.lastEnemy) end
+        d.TargetLastFriend = function() target(S.lastFriend) end
+        d.ToggleSelfHighlight = function()
+            S.selfHighlight = not S.selfHighlight
+            return S.selfHighlight
+        end
         -- Only observed units participate. Distance wins, then fixture order.
-        local function nearest(enemy, players, group)
+        local function nearest(enemy, players, group, scan)
             return function(reverse)
                 local candidates, seen = {}, {}
                 local function add(r)
@@ -5167,7 +5232,7 @@ return function(env)
                 table.sort(candidates, function(a, b) return a.distance < b.distance or a.distance == b.distance and a.order < b.order end)
                 local index = 1
                 for i, v in ipairs(candidates) do
-                    if S.target and v.unit.guid == S.target.guid then index = (i - 1 + (reverse and -1 or 1)) % n + 1; break end
+                    if not scan and S.target and v.unit.guid == S.target.guid then index = (i - 1 + (reverse and -1 or 1)) % n + 1; break end
                 end
                 target(candidates[index].unit)
             end
@@ -5175,6 +5240,17 @@ return function(env)
         d.TargetNearestEnemy, d.TargetNearestEnemyPlayer = nearest(true), nearest(true, true)
         d.TargetNearestFriend, d.TargetNearestFriendPlayer = nearest(false), nearest(false, true)
         d.TargetNearestPartyMember, d.TargetNearestRaidMember = nearest(false, false, "party"), nearest(false, false, "raid")
+        local scanEnemy = nearest(true, false, nil, true)
+        -- The instant scan binding selects on release. The delayed binding's
+        -- initial selection already happens through TargetNearestEnemy on key-down.
+        d.TargetPriorityHighlightStart = function(useStartDelay)
+            S.targetPriorityHighlight = not useStartDelay
+        end
+        d.TargetPriorityHighlightEnd = function()
+            local scanning = S.targetPriorityHighlight
+            S.targetPriorityHighlight = nil
+            if scanning then scanEnemy() end
+        end
     end
     -- The unit with a GUID, from the units the state holds (the player, target, focus, mouseover, pet, party and raid)
     local function byGuid(g)
@@ -9617,6 +9693,11 @@ return function(env)
             end
             return d.GetLanguageByIndex(1)
         end
+        d.GetAlternativeDefaultLanguage = function()
+            for _, l in ipairs(S.player.languages or {}) do
+                if l.id == S.player.alternativeDefaultLanguageID then return l.name end
+            end
+        end
         -- ChatInfoDocumentation.lua and ChatChannelInfo distinguish the local list
         -- index from a zone channel ID. Only the local index changes in a swap.
         local function channel(which)
@@ -10145,17 +10226,48 @@ return function(env)
             return copy(info)
         end
         d.ClassicExpansionAtLeast = function(n) local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e >= n end
-        d.GetMaxLevelForExpansionLevel = function(n)
+        local function expansionLevelCap(n)
+            local fixture = S.player.expansionLevelCaps
+            if fixture and fixture[n] then return fixture[n] end
             local t = rawget(_G, "MAX_PLAYER_LEVEL_TABLE")
-            if type(t) == "table" and t[n] ~= nil then return t[n] end
-            return 60
+            return type(t) == "table" and t[n] or nil
         end
+        d.GetMaxLevelForExpansionLevel = function(n) return expansionLevelCap(n) or 60 end
         d.GetMaxLevelForPlayerExpansion = function()
-            local t, e = rawget(_G, "MAX_PLAYER_LEVEL_TABLE"), expansion()
-            if type(t) == "table" and e and t[e] then return t[e] end
+            local cap = expansionLevelCap(expansion())
+            if cap then return cap end
             local f = rawget(_G, "GetMaxPlayerLevel")
             if S.player.maxLevel then return S.player.maxLevel end
             return type(f) == "function" and f() or rawget(_G, "MAX_PLAYER_LEVEL") or 0
+        end
+        -- ExpansionDocumentation. The optional fixture caps supply progression data beyond the Classic cap.
+        d.GetMaxLevelForLatestExpansion = function()
+            return d.GetMaxLevelForExpansionLevel(d.GetMaximumExpansionLevel())
+        end
+        d.GetMinimumExpansionLevel = function()
+            return S.player.minimumExpansion or rawget(_G, "LE_EXPANSION_CLASSIC") or 0
+        end
+        d.GetExpansionForLevel = function(n)
+            if not isID(n) then return end
+            local minimum, maximum = d.GetMinimumExpansionLevel(), d.GetMaximumExpansionLevel()
+            if minimum == 0 and n <= d.GetMaxLevelForExpansionLevel(0) then return 0 end
+            local result
+            for _, caps in pairs({ rawget(_G, "MAX_PLAYER_LEVEL_TABLE"), S.player.expansionLevelCaps }) do
+                for id in pairs(caps) do
+                    if type(id) == "number" and id >= minimum and id <= maximum and (not result or id < result)
+                        and n <= expansionLevelCap(id) then
+                        result = id
+                    end
+                end
+            end
+            if result then return result end
+        end
+        -- Blizzard_LevelUpDisplay/Cata consumes the unlocked spell IDs as separate returns.
+        d.GetCurrentLevelFeatures = function(n)
+            return unpack((S.player.levelFeatures or {})[n] or {})
+        end
+        if client == "forever" then
+            d["C_SeasonInfo.GetCurrentDisplaySeasonExpansion"] = function() return S.player.seasonDisplayExpansion end
         end
     end
     -- AbbreviateNumbers: Blizzard_UIParent NUMBER_ABBREVIATION_DATA (the census global strings give the K and M)
@@ -14084,6 +14196,27 @@ return function(env)
     local build = {}
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        for _, key in ipairs({ "nativeRealmID", "alternativeDefaultLanguageID" }) do
+            need(v[key] == nil or isID(v[key]), "player." .. key .. " needs a positive integer")
+        end
+        need(v.selectedRealmName == nil or type(v.selectedRealmName) == "string", "player.selectedRealmName needs a string")
+        for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion" }) do
+            local value = v[key]
+            need(value == nil or value == 0 or isID(value), "player." .. key .. " needs a nonnegative integer")
+        end
+        if v.expansionLevelCaps ~= nil then
+            need(type(v.expansionLevelCaps) == "table", "player.expansionLevelCaps needs a table")
+            for id, cap in pairs(v.expansionLevelCaps) do
+                need((id == 0 or isID(id)) and isID(cap), "player.expansionLevelCaps needs expansion IDs and positive level caps")
+            end
+        end
+        if v.levelFeatures ~= nil then
+            need(type(v.levelFeatures) == "table", "player.levelFeatures needs a table")
+            for n, spells in pairs(v.levelFeatures) do
+                need(isID(n), "player.levelFeatures needs positive level keys")
+                validateIDs("player.levelFeatures", spells)
+            end
+        end
         for _, key in ipairs({"fullControl", "newlyBoosted", "outOfBounds", "threatWarnings"}) do
             need(v[key] == nil or type(v[key]) == "boolean", "player."..key.." needs a boolean")
         end
@@ -15042,6 +15175,9 @@ return function(env)
     end
     function fires.money() ev("PLAYER_MONEY") end
     function fires.player(v, old)
+        if v.alternativeDefaultLanguageID ~= old.alternativeDefaultLanguageID then
+            ev("ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED")
+        end
         st.updateTotems(v, old)
         if v.areaHealAt and not old.areaHealAt then ev("AREA_SPIRIT_HEALER_IN_RANGE")
         elseif old.areaHealAt and not v.areaHealAt then ev("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
@@ -15390,6 +15526,7 @@ return function(env)
             S.lastPointerX, S.lastPointerY = nil, nil
             local fresh = idle()
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following = nil, nil, nil, nil
+            S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.spellRanges, S.swingRanges, S.pendingSpell = nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end

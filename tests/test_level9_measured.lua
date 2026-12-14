@@ -493,6 +493,21 @@ for _, client in ipairs({ "era", "forever" }) do
         for _, v in ipairs(list) do if v == value then return true end end
         return false
     end
+    test("widget queries: " .. client .. " source locations skip registered factories", function()
+        local make = assert(loadstring([[
+            local loc = GetSourceLocation()
+            local f = CreateFrame("Frame")
+            return loc, f:GetSourceLocation()
+        ]], "@Interface/AddOns/Test/Factory.lua"))
+        widgets()
+        local loc, frame = make()
+        T.eq(loc, "Interface/AddOns/Test/Factory.lua:1")
+        T.eq(frame, "Interface/AddOns/Test/Factory.lua:2")
+        AddSourceLocationExclude("Factory.lua")
+        loc, frame = make()
+        T.ok(loc:match("test_level9_measured.lua:%d+$"))
+        T.eq(frame, loc)
+    end)
     test("widget queries: " .. client .. " button metatable and named click cache", function()
         local st = widgets()
         local count = #st.frames

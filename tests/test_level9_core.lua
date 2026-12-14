@@ -3560,6 +3560,61 @@ for _, client in ipairs({ "era", "forever" }) do
     end
     do
         local label="club language gaps: "..client.." "
+        test(label.."locale queries separate active text, pending text and OS locales",function()
+            local st=utilityClient()
+            st.capi.set({locale={active="deDE",os="enGB",available={
+                {localeId=1,localeName="deDE"},{localeId=2,localeName="frFR",restricted=true},
+                {localeId=3,localeName="enUS"},
+            }}})
+            SetCVar("textLocale","enUS")
+            T.eq(GetLocale(),"deDE")
+            T.eq(GetCVar("textLocale"),"enUS")
+            T.eq(GetOSLocale(),"enGB")
+            T.same({GetAvailableLocales()},{"deDE","enUS"})
+            T.same({GetAvailableLocales(true)},{"deDE","frFR","enUS"})
+            if client=="forever" then T.eq(C_Intl.GetCurrentLocale(),"de_DE") end
+            T.eq(IsEuropeanNumbers(),true)
+            T.eq(BreakUpLargeNumbers(12.5),"12,5")
+            T.eq(BreakUpLargeNumbers(1234),client=="era" and "1234" or "1.234")
+            T.raises(function() SetEuropeanNumbers("false") end,"requires a boolean")
+            T.eq(IsEuropeanNumbers(),true)
+            SetEuropeanNumbers(false)
+            T.eq(IsEuropeanNumbers(),false)
+            T.eq(BreakUpLargeNumbers(12.5),"12.5")
+            SetEuropeanNumbers(true)
+            T.eq(IsEuropeanNumbers(),true)
+            st.capi.set({locale=false})
+            T.eq(GetLocale(),"enUS")
+            T.eq(GetOSLocale(),"enUS")
+            T.eq(IsEuropeanNumbers(),false)
+        end)
+        test(label.."realm and alternative chat language follow character state",function()
+            local st=utilityClient()
+            local notices=0
+            local player={realmID=31,nativeRealmID=12,selectedRealmName="Far Away",
+                languages={{name="Orcish",id=1},{name="Taur-ahe",id=3}},
+                defaultLanguageID=1,alternativeDefaultLanguageID=3}
+            local function set(value)
+                for _, event in ipairs(st.character.set({player=value})) do
+                    if event[1]=="ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED" then
+                        T.eq(event.n,1)
+                        notices=notices+1
+                    end
+                end
+            end
+            set(player)
+            T.eq(GetRealmID(),31)
+            T.eq(GetNativeRealmID(),12)
+            T.eq(SelectedRealmName(),"Far Away")
+            T.eq(GetAlternativeDefaultLanguage(),"Taur-ahe")
+            set(player)
+            T.eq(notices,1)
+            set({})
+            T.eq(notices,2)
+            T.eq(GetAlternativeDefaultLanguage(),nil)
+            T.eq(GetNativeRealmID(),GetRealmID())
+            T.eq(SelectedRealmName(),GetRealmName())
+        end)
         local function start()
             local st=utilityClient()
             st.onUIFailure=function(path) error("club language failed: "..path) end

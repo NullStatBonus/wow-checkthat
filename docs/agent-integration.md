@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 48
+doc: 49
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -425,6 +425,10 @@ Level 9 uses the existing chat windows and channels for dock and subscription ch
 
 Level 9 `ctx.state` accepts `tokenMarket.listings`, `blackMarket.items`, `questChoice.options` and `scenario.steps[stepID]`. Use `ctx.character` with `gossip.options`, `widgets[optionID]` inside gossip and `location.maps[mapID].gossipPoi` for dialogue and map queries.
 
+Set `ctx.state({locale={active="deDE", os="enUS", europeanNumbers=true}})` to check locale-dependent behavior. `locale.available` lists rows with `localeId`, `localeName` and optional `restricted`. On Forever, `locale.intl` overrides the derived ICU locale name. The active locale stays independent of a pending text locale change. Set `nativeRealmID`, `selectedRealmName` and `alternativeDefaultLanguageID` on `ctx.character`'s player. Supply a matching entry in `player.languages` for the alternate language.
+
+For level checks, set `player.minimumExpansion`, `player.maximumExpansion`, `player.expansionLevelCaps[expansionID]` and `player.levelFeatures[level]` (a list of spell IDs). The first matching expansion cap determines the simulated expansion for a level. Forever also reads `player.seasonDisplayExpansion`.
+
 At level 9, `C_XMLUtil.GetTemplates()` returns fresh name and type rows from the selected client census and current addon templates. The runner sorts them by name for repeatable checks. A template name alone does not establish that the runner can render its contents.
 
 Set `pet.expiresAt` in `ctx.character` to a deadline in `GetTime()` seconds. The simulated `GetPetTimeRemaining()` reports milliseconds, floors the remaining duration at zero and returns nil for pets without timers. Unit fixtures accept `battlePetSpeciesID`, `otherPlayersBattlePet` and `canPetBattle`. The eligibility query requires two distinct units with `canPetBattle=true`. It does not start a battle.
@@ -568,6 +572,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 49 | Supply current and OS locales, alternate chat language, realm identity and expansion level caps. |
 | doc 48 | Supply graphics capabilities, companion metadata and pet timers. Enumerate captured and addon XML templates. |
 | doc 47 | Exercise guild invitations, bank tab purchases, trades and finder responses at level 9. |
 | doc 46 | Exercise world bindings, pending item and quest targets, merchant filters and current quest offers. |

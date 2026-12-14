@@ -2613,6 +2613,52 @@ test("unit selection: focus, assist, history and markers track identities across
     end
 end)
 
+test("unit selection API gaps: last friend follows shared history and resets", function()
+    local function f(ctx)
+        ctx.character({ target = { name = "Guard" }, nameplates = { { name = "Wolf", hostile = true } } })
+        local events = watch("PLAYER_TARGET_CHANGED")
+        TargetLastFriend()
+        TargetUnit("nameplate1")
+        TargetLastFriend()
+        local restored = UnitName("target")
+        ClearTarget()
+        TargetLastFriend()
+        local result = J(restored, UnitName("target"), #events)
+        ctx.character({ reset = true })
+        TargetLastFriend()
+        return J(result, UnitExists("target"))
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, client), "returned [Guard|Guard|4|false]") end
+end)
+
+test("unit selection API gaps: scan selects on release and self highlight toggles", function()
+    local function f(ctx)
+        ctx.character({ target = { name = "Guard" }, nameplates = {
+            { name = "Far", hostile = true, distance = 20 },
+            { name = "Hidden", hostile = true, distance = 1, visible = false },
+            { name = "Near", hostile = true, distance = 5 },
+        } })
+        local events = watch("PLAYER_TARGET_CHANGED")
+        TargetPriorityHighlightEnd()
+        TargetPriorityHighlightStart(true)
+        TargetPriorityHighlightEnd()
+        local tap = UnitName("target")
+        TargetPriorityHighlightStart(false)
+        local held = UnitName("target")
+        TargetPriorityHighlightEnd()
+        local selected = UnitName("target")
+        TargetUnit("nameplate1")
+        TargetPriorityHighlightEnd()
+        local result = J(tap, held, selected, UnitName("target"), #events, ToggleSelfHighlight(), ToggleSelfHighlight())
+        TargetPriorityHighlightStart(false)
+        ToggleSelfHighlight()
+        ctx.character({ reset = true, nameplates = { { name = "Wolf", hostile = true } } })
+        TargetPriorityHighlightEnd()
+        return J(result, UnitExists("target"), ToggleSelfHighlight())
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, client), "returned [Guard|Guard|Near|Far|2|true|false|false|true]") end
+end)
+
 test("unit selection: nearest cycles by distance, skips invalid units and restricts party and raid searches", function()
     local function f(ctx)
         ctx.character({ nameplates = { { name = "Far", hostile = true, distance = 12, player = true },
@@ -3418,6 +3464,75 @@ test("client primitives: abbreviation defaults and formatter copies keep indepen
             return J(initial, plain, custom, old:FormatNumber(1234), f:FormatNumber(1234567), #f:GetBreakpoints() == #rows)
         end, toc), "returned [1.2K|1234|12h|1.2K|1.2M|true]")
     end
+end)
+
+test("client primitives: inspect and map every argument without losing nil or false",function()
+    for _,toc in ipairs({ERA,FOREVER}) do
+        T.eq(ok(9,function()
+            local secret=secretwrap(false)
+            assert(canaccessallvalues() and canaccessallvalues(false,nil,0,{}))
+            assert(not canaccessallvalues("ok",nil,secret,false))
+            assert(not canaccessallvalues(secret))
+            local seen=0
+            local function sanitize(...)
+                assert(select("#",...)==1)
+                seen=seen+1
+                local v=...
+                if type(v)=="function" then return nil end
+                return v,"extra"
+            end
+            local function inspect(...)
+                assert(select("#",...)==6)
+                local a,b,c,d,e,f=...
+                assert(a==false and b==nil and c==nil and d==42 and issecretvalue(e) and f==nil)
+            end
+            inspect(mapvalues(sanitize,false,nil,sanitize,42,secret,nil))
+            assert(select("#",mapvalues(sanitize))==0 and seen==6)
+            assert(not pcall(mapvalues,error,"bad"))
+            local obj=setmetatable({n=9},{__dump=function(self) return self.n,false end})
+            assert(select("#",dumpobject(obj))==1 and dumpobject(obj)==9)
+            assert(select("#",dumpobject({}))==1 and dumpobject(2)==nil)
+            return "ok"
+        end,toc),"returned [ok]")
+    end
+end)
+
+test("client primitives: table removal preserves order, defaults and removed returns",function()
+    for _,toc in ipairs({ERA,FOREVER}) do
+        T.eq(ok(9,function()
+            local t={1,2,false,4,5,6}
+            local a,b,c=table.removemulti(t,2,3)
+            assert(a==2 and b==false and c==4 and #t==3 and t[2]==5)
+            assert(table.removemulti(t)==6 and table.removemulti(t,1)==1 and t[1]==5)
+            assert(select("#",table.removemulti(t,2,3))==0 and #t==1)
+            assert(select("#",table.removemulti(t,1,0))==0 and #t==1)
+            assert(table.removemulti(t,1,3)==5 and #t==0)
+            assert(not pcall(table.setn,t,3))
+            return "ok"
+        end,toc),"returned [ok]")
+    end
+end)
+
+test("client primitives: secure copies preserve the graph and reject unapproved frames",function()
+    T.eq(ok(9,function()
+        local secret=secretwrap(7)
+        local child={n=2}
+        local function f(x) return x,nil,false end
+        local t={a=child,b=child,fn=f,other=f,opaque=secret,[child]=child}
+        t.self=t
+        local out=securecopy(t)
+        assert(out~=t and out.self==out and out.a~=child and out.a==out.b and out[out.a]==out.a)
+        assert(out.fn~=f and out.fn==out.other and select("#",out.fn(1))==3)
+        assert(issecretvalue(out.opaque) and not canaccessvalue(out.opaque))
+        out.a.n=3
+        assert(child.n==2)
+        assert(not pcall(securecopy,t,{maxTraversalDepth=0}))
+        local frame=CreateFrame("Frame")
+        assert(not pcall(securecopy,{frame}))
+        local permitted=securecopy({frame,f},{permitScriptObjects=true,wrapUntrustedFunctions=false})
+        assert(permitted[1]==frame and permitted[2]==f)
+        return "ok"
+    end,FOREVER),"returned [ok]")
 end)
 
 test("client primitives: wrapping and scrubbing preserve arity, nil holes and nonsecret false", function()

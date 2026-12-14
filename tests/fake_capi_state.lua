@@ -973,12 +973,36 @@ return function(env)
     -- LocalizationDocumentation and DeclensionFrame. Each one-based page expands into separate strings.
     area("locale", nil, {})
     do
+        local european = { deDE=true, esES=true, frFR=true, itIT=true, ptBR=true, ptPT=true, ruRU=true }
+        st.activeLocale = function() return S.locale.active or "enUS" end
+        def("GetOSLocale", function() return S.locale.os or "enUS" end)
+        def("IsEuropeanNumbers", function()
+            local enabled = S.locale.europeanNumbers
+            if enabled ~= nil then return enabled end
+            return european[st.activeLocale()] == true
+        end)
+        def("SetEuropeanNumbers", function(enabled)
+            assert(type(enabled) == "boolean", "SetEuropeanNumbers requires a boolean")
+            S.locale.europeanNumbers = enabled
+        end)
+        if client == "forever" then
+            -- The ICU locale can be supplied explicitly when it differs from the WoW locale.
+            def("C_Intl.GetCurrentLocale", function()
+                return S.locale.intl or (st.activeLocale():gsub("^(%l%l)(%u%u)$", "%1_%2"))
+            end)
+        end
         -- LocaleDocumentation. The client supplies the ID and the order.
         -- Restricted rows appear only when ignoreLocaleRestrictions is true.
         local setLocale = capi.areas.locale
         capi.areas.locale = function(v)
             if v ~= false then
                 assert(type(v) == "table", "locale must be a table or false")
+                for _, key in ipairs({ "active", "os", "intl" }) do
+                    assert(v[key] == nil or (type(v[key]) == "string" and v[key] ~= ""),
+                        "locale." .. key .. " must be a nonempty string")
+                end
+                assert(v.europeanNumbers == nil or type(v.europeanNumbers) == "boolean",
+                    "locale.europeanNumbers must be a boolean")
                 if v.available ~= nil then
                     assert(type(v.available) == "table", "locale.available must be a list")
                     local count, last = 0, 0
@@ -994,12 +1018,18 @@ return function(env)
             end
             return setLocale(v)
         end
-        def("GetAvailableLocaleInfo", function(all)
+        local function locales(all)
             local out = {}
             for _, row in ipairs(S.locale.available or {}) do
                 if all or not row.restricted then out[#out+1] = {localeId=row.localeId,localeName=row.localeName} end
             end
             return out
+        end
+        def("GetAvailableLocaleInfo", locales)
+        def("GetAvailableLocales", function(all)
+            local out = locales(all)
+            for i, row in ipairs(out) do out[i] = row.localeName end
+            return unpack(out)
         end)
         local function pages(name, gender, part)
             for _, row in ipairs(S.locale.declensions or {}) do
