@@ -3,7 +3,7 @@ local st,installed,era=...
 local u=rawget(_G,"TalentButtonUtil")
 if not u then return end
 local s=u.BaseVisualState
--- TalentButtonCircleTemplate resolves this XML global before its first visual update.
+-- The circle templates resolve these XML globals before their first visual update.
 local sets=rawget(_G,"TalentButtonArtMixin") and TalentButtonArtMixin.ArtSet
 if sets and not sets.Circle then
     local prefix="talents-node-circle-"
@@ -12,6 +12,15 @@ if sets and not sets.Circle then
         disabled=prefix.."gray",selectable=prefix.."green",maxed=prefix.."yellow",
         refundInvalid=prefix.."red",displayError=prefix.."red",locked=prefix.."locked",
         glow=prefix.."greenglow",ghost=prefix.."ghost",spendFont="SystemFont16_Shadow_ThickOutline",
+    }
+end
+if sets and not sets.LargeCircle then
+    local prefix="talents-node-choiceflyout-circle-"
+    sets.LargeCircle={
+        iconMask="talents-node-circle-mask",shadow=prefix.."shadow",normal=prefix.."gray",
+        disabled=prefix.."gray",selectable=prefix.."green",maxed=prefix.."yellow",
+        refundInvalid=prefix.."red",displayError=prefix.."red",locked=prefix.."locked",
+        glow=prefix.."greenglow",ghost=prefix.."ghost",spendFont="SystemFont22_Shadow_ThickOutline",
     }
 end
 local function hook() end

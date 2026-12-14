@@ -1833,17 +1833,11 @@ return function(env)
         end
         return table.concat(out)
     end)
-    -- An ItemLocation names a bag slot or an equipment slot; the item there (nil for an empty place).
-    local function itemAtLocation(loc)
-        if type(loc) ~= "table" then return nil end
-        if loc.equipmentSlotIndex then return itemAt(-1, loc.equipmentSlotIndex) end
-        if loc.bagID and loc.slotIndex then return itemAt(loc.bagID, loc.slotIndex) end
-    end
     -- wiki: API C_Item.CanScrapItem(itemLoc): true when the item is in a bag and the scrapping state marks its item id scrappable (the character state's
     -- scrapping area, { items = { [itemID] = true } }). A worn item, an empty place and an item no state names are not (false).
     def("C_Item.CanScrapItem", function(loc)
         if type(loc) ~= "table" or loc.equipmentSlotIndex then return false end
-        local id = itemAtLocation(loc)
+        local id = call("C_Item.GetItemID", loc)
         local s = S() and S().scrapping
         return id ~= nil and type(s) == "table" and type(s.items) == "table" and s.items[id] == true
     end)
@@ -1851,9 +1845,9 @@ return function(env)
     -- item record is Enum.ItemBind.ToBnetAccountUntilEquipped); a worn item is bound already. False when the record has no bind type.
     def("C_Item.IsBoundToAccountUntilEquip", function(loc)
         if type(loc) ~= "table" or loc.equipmentSlotIndex then return false end
-        local id, link = itemAtLocation(loc)
+        local id = call("C_Item.GetItemID", loc)
         if id == nil then return false end
-        return call("C_Item.IsItemBindToAccountUntilEquip", link or id)
+        return call("C_Item.IsItemBindToAccountUntilEquip", call("C_Item.GetItemLink", loc) or id)
     end)
     -- CUF profile options and positions are independent per name. Older callers omit the left anchor.
     -- The legacy CUF panel saves one copy when it selects or applies a profile, then restores it on cancel.

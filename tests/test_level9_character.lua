@@ -5756,6 +5756,28 @@ test("item metadata: sockets, category limits and spec eligibility use the selec
     end
 end)
 
+test("item identity: location checks follow slot reuse while GUIDs follow their records", function()
+    T.eq(W.final(function(ctx, st)
+        ctx.character({bags={[0]={slots={{id=990020,bindType=8},{id=990021,bindType=9}}}}})
+        st.character.state().scrapping={items={[990021]=true}}
+        local a,b=ItemLocation:CreateFromBagAndSlot(0,1),ItemLocation:CreateFromBagAndSlot(0,2)
+        local c=C_Item
+        local guid=c.GetItemGUID(b)
+        local function check(loc)
+            return J(c.GetItemGUID(loc)==guid,c.IsBoundToAccountUntilEquip(loc),c.CanScrapItem(loc))
+        end
+        local before=check(b)
+        local function move(src,dest)
+            C_Container.PickupContainerItem(0,src)
+            C_Container.PickupContainerItem(0,dest)
+        end
+        move(1,3)
+        move(2,1)
+        move(3,2)
+        return J(before,check(a),check(b))
+    end, FOREVER), "returned [true|true|true|true|true|true|false|false|false]")
+end)
+
 test("item metadata: account-bound and until-equipped bind types are distinct", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ bags = { [0] = { slots = { { id = 990020, bindType = 8 }, { id = 990021, bindType = 9 } } } },
@@ -16464,6 +16486,8 @@ for _,client in ipairs({ERA,FOREVER}) do
         T.eq(ok(9,function()
             local frame,b,n,f=talentChoiceFixture()
             local a,c=unpack(frame.selectionFrameArray)
+            assert(a.artSet.normal=="talents-node-choiceflyout-circle-gray")
+            assert(c.artSet.spendFont=="SystemFont22_Shadow_ThickOutline")
             local start=J(frame:GetSelectionCount(),a:GetParent()==frame,c.layoutIndex,a:GetSpellID(),c:GetSpellID(),
                 a.SpendText:GetText(),c.SpendText:GetText(),c:GetCombinedCost()[1].amount,c:CanAffordChoice())
             frame:UpdateSelectionOptions(false,12,{{ID=1,amount=4}})
