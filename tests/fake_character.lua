@@ -4017,12 +4017,38 @@ return function(env)
         if before then return before() end
     end)
     -- ONE modified click store: the bindings area's modifiedClick (a test's value and what SetModifiedClick sets) over the defaults of
-    -- Blizzard_FrameXML Bindings_Vanilla.xml (Classic Era) and Bindings_Standard.xml (the other client), <ModifiedClick action= default=>.
-    local MODIFIED = { SELFCAST = "ALT", FOCUSCAST = "NONE", AUTOLOOTTOGGLE = "SHIFT", MAILAUTOLOOTTOGGLE = "SHIFT", STICKYCAMERA = "CTRL",
-        CHATLINK = "SHIFT-BUTTON1", DRESSUP = "CTRL-BUTTON1", EXPANDITEM = "SHIFT-BUTTON2", SPLITSTACK = "SHIFT", PICKUPACTION = "SHIFT",
-        PICKUPITEM = "SHIFT", COMPAREITEMS = "SHIFT", OPENALLBAGS = "SHIFT", QUESTWATCHTOGGLE = "SHIFT", TOKENWATCHTOGGLE = "SHIFT",
-        SHOWITEMFLYOUT = "ALT", SHOWMULTICASTFLYOUT = "ALT" }
-    if client ~= "era" then MODIFIED.EXPANDTOOLTIP, MODIFIED.MOUSEOVERCAST, MODIFIED.RECIPEWATCHTOGGLE = "SHIFT", "NONE", "SHIFT" end
+    -- Blizzard_FrameXML Bindings_Vanilla.xml and Bindings_Camelot.xml.
+    -- Numeric entries preserve declaration order. Named entries hold defaults.
+    local MODIFIED = st.modifiedClicks or {}
+    if not st.modifiedClicks then
+        local function add(action, key)
+            MODIFIED[#MODIFIED+1], MODIFIED[action] = action, key
+        end
+        add("SELFCAST", "ALT")
+        if client ~= "era" then add("EXPANDTOOLTIP", "SHIFT") end
+        add("FOCUSCAST", "NONE")
+        if client ~= "era" then add("MOUSEOVERCAST", "NONE") end
+        add("AUTOLOOTTOGGLE", "SHIFT")
+        add("MAILAUTOLOOTTOGGLE", "SHIFT")
+        add("STICKYCAMERA", "CTRL")
+        add("CHATLINK", "SHIFT-BUTTON1")
+        add("DRESSUP", "CTRL-BUTTON1")
+        add("EXPANDITEM", "SHIFT-BUTTON2")
+        add("SPLITSTACK", "SHIFT")
+        add("PICKUPACTION", "SHIFT")
+        add("PICKUPITEM", "SHIFT")
+        add("COMPAREITEMS", "SHIFT")
+        add("OPENALLBAGS", "SHIFT")
+        add("QUESTWATCHTOGGLE", "SHIFT")
+        if client ~= "era" then add("RECIPEWATCHTOGGLE", "SHIFT") end
+        add("TOKENWATCHTOGGLE", "SHIFT")
+        add("SHOWITEMFLYOUT", "ALT")
+        add("SHOWMULTICASTFLYOUT", "ALT")
+    end
+    d.GetNumModifiedClickActions = function() return #MODIFIED end
+    d.GetModifiedClickAction = function(i)
+        if type(i) == "number" then return MODIFIED[i] end
+    end
     d.GetModifiedClick = function(action)
         local key = type(action) == "string" and action:upper() or ""
         local set = S.bindings and S.bindings.modifiedClick
@@ -4037,10 +4063,16 @@ return function(env)
         S.bindings.modifiedClick = S.bindings.modifiedClick or {}
         S.bindings.modifiedClick[action:upper()] = key:upper()
     end
+    d.IsLeftMetaKeyDown = function()
+        local keys = S.input and S.input.keys
+        return (st.mods and st.mods.meta) == true or (keys and (keys.LMETA or keys.META)) == true
+    end
+    d.IsRightMetaKeyDown = function() return (S.input and S.input.keys and S.input.keys.RMETA) == true end
+    d.IsMetaKeyDown = function() return d.IsLeftMetaKeyDown() or d.IsRightMetaKeyDown() end
     local function keyDown(name)
         local m = st.mods or {}
         if name == "SHIFT" then return m.shift == true elseif name == "CTRL" then return m.ctrl == true
-        elseif name == "ALT" then return m.alt == true elseif name == "META" then return m.meta == true end
+        elseif name == "ALT" then return m.alt == true elseif name == "META" then return d.IsMetaKeyDown() end
         return false
     end
     d.IsKeyDown = function(key)
@@ -4055,7 +4087,6 @@ return function(env)
         for part in key:gmatch("[^-]+") do if not part:match("^BUTTON") and not keyDown(part) then return false end end -- SHIFT-BUTTON1: the click is the button
         return true
     end
-    d.IsMetaKeyDown = function() return keyDown("META") end
 
     -- ===== feat/bar-api: API answers that read the state (casting, cursor, stats, quest dialog, ...) =====
     -- Each function below answers from st.character (the areas casting, questgiver, craft, lootRolls, pvp, bindings, channels, bnet, mirror,

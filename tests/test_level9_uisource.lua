@@ -15,6 +15,47 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("modified click source: load only client declarations and keep overrides local",function()
+    local dir="Interface/AddOns/Blizzard_FrameXML/"
+    local root=W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"]="",
+        [dir.."Bindings_Vanilla.xml"]=[[
+            <!-- <ModifiedClick action="IGNORED" default="CTRL"/> -->
+            <ModifiedClick action="FIRST" default="ALT"/>
+            <ModifiedClick default="SHIFT" action="SECOND"/>
+        ]],
+        [dir.."Bindings_Camelot.xml"]=[[<ModifiedClick action="ONLY" default="NONE"/>]],
+    })
+    uisClient("era",root)
+    T.eq(GetNumModifiedClickActions(),2)
+    T.eq(GetModifiedClickAction(2),"SECOND")
+    SetModifiedClick("FIRST","CTRL")
+    T.eq(GetModifiedClick("FIRST"),"CTRL")
+    uisClient("forever",root)
+    T.eq(GetNumModifiedClickActions(),1)
+    T.eq(GetModifiedClickAction(1),"ONLY")
+    uisClient("era",root)
+    T.eq(GetModifiedClick("FIRST"),"ALT")
+end)
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("modified click source: "..client.." packaged catalog matches loaded bindings",function()
+            local function catalog(source)
+                local st=uisClient(client,source)
+                if source then T.ok(st.modifiedClicks,"missing client bindings XML") end
+                local rows={}
+                for i=1,GetNumModifiedClickActions() do
+                    local action=GetModifiedClickAction(i)
+                    rows[i]={action,GetModifiedClick(action)}
+                end
+                return rows
+            end
+            local packaged=catalog(false)
+            T.same(catalog(H.uiSourceDir(client)),packaged)
+        end)
+    end
+end
+
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
         test("display scale: "..client.." stock FrameUtil clamps automatic scale independently of UI scale",function()

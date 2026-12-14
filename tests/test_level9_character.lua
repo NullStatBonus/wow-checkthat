@@ -7071,6 +7071,31 @@ test("bar-capi: encounter timeline script events keep their state on the game's 
     end, FOREVER), "returned [false|false|0|1|2|true|0|1|1|2|2|3|2|false|0|1|nil|2|false|0|0|0|false]") -- gap I17: AddEditModeEvents adds nothing while Edit Mode is closed
 end)
 
+for _,toc in ipairs({ERA,FOREVER}) do
+    test("modified click catalog: "..toc.." uses client order across rebinds",function()
+        T.eq(ok(9,function(ctx)
+            local n=GetNumModifiedClickActions()
+            local second=GetModifiedClickAction(2)
+            local before=GetModifiedClick(second)
+            SetModifiedClick(second,"META")
+            SetModifiedClick("CUSTOM","CTRL")
+            return J(n,second,before,GetModifiedClick(GetModifiedClickAction(2)),GetNumModifiedClickActions(),
+                GetModifiedClickAction(n),GetModifiedClickAction(0)==nil,GetModifiedClickAction(n+1)==nil)
+        end,toc),toc==ERA and "returned [17|FOCUSCAST|NONE|META|17|SHOWMULTICASTFLYOUT|true|true]"
+            or "returned [20|EXPANDTOOLTIP|SHIFT|META|20|SHOWMULTICASTFLYOUT|true|true]")
+    end)
+    test("modified click catalog: "..toc.." side-specific Meta follows replacement input",function()
+        T.eq(ok(9,function(ctx)
+            SetModifiedClick("CHATLINK","META-BUTTON1")
+            local function sample(keys)
+                ctx.character({input={keys=keys}})
+                return J(IsLeftMetaKeyDown(),IsRightMetaKeyDown(),IsMetaKeyDown(),IsKeyDown("META"),IsModifiedClick("CHATLINK"))
+            end
+            return J(sample({"lmeta"}),sample({"RMETA"}),sample({}))
+        end,toc),"returned [true|false|true|true|true|false|true|true|true|true|false|false|false|false|false]")
+    end)
+end
+
 test("specialization queries: index and ID share role enums across tab changes", function()
     withRealData()
     local function f(ctx)

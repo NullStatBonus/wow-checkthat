@@ -421,6 +421,22 @@ end
 function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local index = { files = {}, byName = {}, text = {}, tutorials = {}, hooks = {} }
+    if not late then
+        local flavor = client == "era" and "Vanilla" or "Camelot"
+        local xml = readFile(folder .. "/Blizzard_FrameXML/Bindings_" .. flavor .. ".xml")
+        if xml then
+            local clicks = {}
+            for tag in xml:gsub("<!%-%-.-%-%->", ""):gmatch("<ModifiedClick%s+([^>]+)>") do
+                local action = tag:match([=[action%s*=%s*["']([%w_]+)["']]=])
+                local key = tag:match([=[default%s*=%s*["']([%w_%-]+)["']]=])
+                if action and key then
+                    if not clicks[action] then clicks[#clicks+1] = action end
+                    clicks[action] = key
+                end
+            end
+            if #clicks > 0 then index.modifiedClicks = clicks end
+        end
+    end
     local addons = M.ADDONS
     if late then addons = {}; for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end; for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end end
     for _, addon in ipairs(addons) do
@@ -915,6 +931,7 @@ function M.load(st, folder, client, env, late)
         index = M.index(root, client, late)
         indexes[key] = index
     end
+    if not late then st.modifiedClicks = index.modifiedClicks end
     if late and env and st.surface and st.surface.game and st.surface.game.templateNames then
         local known = st.surface.templates8 or {}
         local wanted = {}
