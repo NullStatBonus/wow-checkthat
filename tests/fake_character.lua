@@ -11666,6 +11666,26 @@ return function(env)
                     g.isSoloQueueParty == true, g.questSessionActive == true, g.leaderGUID
             end
         end
+        if client == "forever" then
+            d.ShouldDisplayRaidRolesInSocialFrame = function() return (S.social or {}).displayRaidRoles == true end
+            d.ShouldDisplayStoryModeTooltipInSocialFrame = function()
+                return (S.social or {}).displayStoryModeTooltip == true
+            end
+            -- A fixture supplies the request result. The model only records
+            -- what the client asked for and leaves the group unchanged.
+            d["C_SocialQueue.RequestToJoin"] = function(id, tank, healer, damage)
+                local g = group(id)
+                if not g then return false end
+                g.lastJoinRequest = { applyAsTank = tank == true, applyAsHealer = healer == true, applyAsDamage = damage == true }
+                return g.requestSuccessful == true
+            end
+            d["C_SocialQueue.SignalToastDisplayed"] = function(id, priority)
+                local g = group(id)
+                if g and type(priority) == "number" and priority > -math.huge and priority < math.huge then
+                    g.lastToastPriority = priority
+                end
+            end
+        end
     end
 
     -- FriendList, Club and ClubFinder documentation. Applications stay pending
@@ -15095,7 +15115,9 @@ return function(env)
         need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
         local out = copy(v)
         if client == "forever" then
-            for _, key in ipairs({ "socialUIEnabled", "quickJoinSupported", "quickJoinEnabled" }) do
+            for _, key in ipairs({
+                "socialUIEnabled", "quickJoinSupported", "quickJoinEnabled", "displayRaidRoles", "displayStoryModeTooltip",
+            }) do
                 need(out[key] == nil or type(out[key]) == "boolean", "social." .. key .. " must be boolean")
             end
         end

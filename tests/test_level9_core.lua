@@ -326,6 +326,25 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(QuestMapUpdateAllQuests(),0)
         T.eq(C_TaskQuest.GetQuestZoneID(12),nil)
     end)
+    if client=="forever" then
+        test("quest offer: reopening an auto-accepted area quest can be acknowledged",function()
+            local st=utilityClient()
+            st.character.set({quests={{id=42,title="An area quest",autoAccept=true,fromAreaTrigger=true}}})
+            local events={}
+            H.stub(st,"fireEvent",function(event) events[#events+1]=event end)
+            ShowQuestOffer(42)
+            T.same(events,{"QUEST_DETAIL"})
+            T.eq(GetQuestID(),42)
+            T.eq(QuestGetAutoAccept(),true)
+            T.eq(QuestIsFromAreaTrigger(),false)
+            AcknowledgeAutoAcceptQuest()
+            T.eq(GetQuestID(),0)
+            T.eq(#st.character.state().quests,1)
+            T.same(events,{"QUEST_DETAIL","QUEST_FINISHED"})
+            AcknowledgeAutoAcceptQuest()
+            T.same(events,{"QUEST_DETAIL","QUEST_FINISHED"})
+        end)
+    end
     test("quest offer: reads current rewards "..client,function()
         local st=utilityClient()
         local required={currencyID=9,name="Seal",texture=24,quality=2,requiredAmount=3}
@@ -4119,6 +4138,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local function start()
             local st=utilityClient()
             st.onUIFailure=function(path) error("quick join failed: "..path) end
+            return st
         end
         test(label.."entries retain unavailable slots and replace them by ID",function()
             start()
@@ -4184,23 +4204,52 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(panel.ActionButton:IsEnabled(),false)
         end)
         test(label.."join requests carry roles and close on cancel",function()
-            start()
+            local st=start()
+            st.character.set({social={quickJoinSupported=true,quickJoinEnabled=true,groups={
+                {groupGUID="g",canJoin=true,needHealer=true,requestSuccessful=true,queues={{clientID=21}}},
+                {groupGUID="h",canJoin=true},
+            }}})
             local dialog=Mixin(CreateFrame("Frame"),QuickJoinRoleSelectionMixin)
             dialog.QueueWarningText=dialog:CreateFontString()
-            local blocked,request
+            local blocked,errors
             function dialog:SetDisabledRoles(...) blocked={...} end
             function dialog:GetSelectedRoles() return false,true,false end
-            H.stub(C_SocialQueue,"GetGroupInfo",function() return true,1,false,true,false end)
-            H.stub(C_SocialQueue,"RequestToJoin",function(...) request={...} return true end)
+            H.stub(UIErrorsFrame,"AddMessage",function(_,text) errors=text end)
             dialog:ShowForGroup("g")
             T.same(blocked,{QUICK_JOIN_ROLE_NOT_NEEDED,false,QUICK_JOIN_ROLE_NOT_NEEDED})
             T.eq(dialog:GetHeight(),160)
             dialog:OnAccept()
-            T.same(request,{"g",false,true,false})
+            T.same(st.character.get().social.groups[1].lastJoinRequest,{applyAsTank=false,applyAsHealer=true,applyAsDamage=false})
+            T.eq(errors,nil)
             T.eq(dialog:IsShown(),false)
             dialog:ShowForGroup("h")
             dialog:OnCancel()
             T.eq(dialog:IsShown(),false)
+            T.eq(st.character.get().social.groups[2].lastJoinRequest,nil)
+            dialog:ShowForGroup("h")
+            dialog:OnAccept()
+            T.eq(errors,QUICK_JOIN_FAILED)
+            T.eq(dialog:IsShown(),false)
+            T.eq(C_SocialQueue.RequestToJoin("missing"),false)
+            T.eq(C_SocialQueue.RequestToJoin("g"),true)
+            T.same(st.character.get().social.groups[1].lastJoinRequest,{applyAsTank=false,applyAsHealer=false,applyAsDamage=false})
+        end)
+        test(label.."raid role display reads the social snapshot",function()
+            local st=start()
+            T.eq(ShouldDisplayRaidRolesInSocialFrame(),false)
+            st.character.set({social={displayRaidRoles=true}})
+            T.eq(ShouldDisplayRaidRolesInSocialFrame(),true)
+            st.character.set({social=false})
+            T.eq(ShouldDisplayRaidRolesInSocialFrame(),false)
+        end)
+        test("social frame story tooltip reads the social snapshot",function()
+            local st=start()
+            T.eq(ShouldDisplayStoryModeTooltipInSocialFrame(),false)
+            st.character.set({social={displayStoryModeTooltip=true}})
+            T.eq(ShouldDisplayStoryModeTooltipInSocialFrame(),true)
+            T.eq(ShouldDisplayRaidRolesInSocialFrame(),false)
+            st.character.set({social=false})
+            T.eq(ShouldDisplayStoryModeTooltipInSocialFrame(),false)
         end)
         test(label.."toast groups rank eligible queues and remember displayed IDs",function()
             start()
@@ -4246,7 +4295,7 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(row.Queues[6]:IsShown(),false)
         end)
         test(label.."toast display caches queues and marks them after animation",function()
-            start()
+            local st=start()
             local config=C_SocialQueue.GetConfig()
             T.eq(config.THROTTLE_PRIORITY_SPIKE,QUICK_JOIN_CONFIG.THROTTLE_PRIORITY_SPIKE)
             config.THROTTLE_PRIORITY_SPIKE=99
@@ -4259,9 +4308,8 @@ for _, client in ipairs({ "era", "forever" }) do
             toast.ToastActiveAnim,toast.FriendToToastAnim=toast:CreateAnimationGroup(),toast:CreateAnimationGroup()
             toast.throttle=CreateAndInitFromMixin(QuickJoinToastThrottleMixin)
             local queues={{queueData={queueType="pvp"}}}
-            local marked,signal
-            H.stub(C_SocialQueue,"GetGroupQueues",function() return queues end)
-            H.stub(C_SocialQueue,"SignalToastDisplayed",function(...) signal={...} end)
+            local marked
+            st.character.set({social={groups={{groupGUID="g",queues=queues}}}})
             local group={guid="g",GetNewQueues=function() return queues end,MarkAllAsDisplayed=function() marked=true end}
             function toast:GetCurrentText(update)
                 if update then self:SetCachedQueueData(group:GetNewQueues()) end
@@ -4270,7 +4318,7 @@ for _, client in ipairs({ "era", "forever" }) do
             toast:ShowToast(group,25)
             T.eq(toast:CachedQueueData(),queues)
             T.eq(toast.QueueButton:GetAtlas(),"quickjoin-button-quickjoin-up")
-            T.same(signal,{"g",25})
+            T.eq(st.character.get().social.groups[1].lastToastPriority,25)
             T.eq(marked,nil)
             toast:FriendToToastFinished()
             T.eq(marked,true)

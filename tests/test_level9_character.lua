@@ -12672,6 +12672,45 @@ test("auction snapshot: Era filters before paging and keeps owner selection sepa
     end, ERA), "returned [false|2|1|51|51|ore:51/34|1|0|Ore dust|72|true]")
 end)
 
+test("auction snapshot: Era sorts filtered browse rows before paging", function()
+    T.eq(ok(9, function(ctx)
+        local rows = { { name = "Dust", level = 1 } }
+        for i = 1, 51 do rows[#rows + 1] = { name = "Ore", itemID = i, level = i } end
+        ctx.state({ auctions = { rows = rows } })
+        SortAuctionSetSort("list", "name", false)
+        SortAuctionSetSort("list", "level", true)
+        local column, reverse = GetAuctionSort("list", 1)
+        QueryAuctionItems("Ore", nil, nil, 1)
+        ctx.advance(0)
+        local n, total = GetNumAuctionItems("list")
+        local relative = select(17, GetAuctionItemInfo("list", 1))
+        SortAuctionClearSort("list")
+        return J(column, reverse, n, total, relative, GetAuctionSort("list", 1) == nil)
+    end, ERA), "returned [level|true|1|51|1|true]")
+end)
+
+test("auction snapshot: Era owner and bidder requests publish independently", function()
+    T.eq(ok(9, function(ctx)
+        local ownerEvent = watch("AUCTION_OWNED_LIST_UPDATE")
+        local bidderEvent = watch("AUCTION_BIDDER_LIST_UPDATE")
+        local owner = {}
+        for i = 1, 51 do owner[i] = { name = "Ore", timeLeft = i, itemID = i } end
+        local bidder = { { name = "Cloth", count = 2, buyoutPrice = 10 }, { name = "Silk", count = 5, buyoutPrice = 20 } }
+        ctx.state({ auctions = { owner = owner, bidder = bidder } })
+        SortAuctionSetSort("owner", "duration", true)
+        GetOwnerAuctionItems(1)
+        GetBidderAuctionItems()
+        local before = #ownerEvent + #bidderEvent
+        ctx.advance(0)
+        local n, total = GetNumAuctionItems("owner")
+        local duration = GetAuctionItemTimeLeft("owner", 1)
+        SortAuctionSetSort("bidder", "unitprice", false)
+        SortAuctionApplySort("bidder")
+        ctx.advance(0)
+        return J(before, #ownerEvent, #bidderEvent, n, total, duration, (GetAuctionItemInfo("bidder", 1)), (CanSendAuctionQuery()))
+    end, ERA), "returned [0|1|2|1|51|1|Silk|true]")
+end)
+
 test("auction snapshot: Forever replication is throttled and clears stale rows", function()
     T.eq(ok(9, function(ctx)
         local a = C_AuctionHouse

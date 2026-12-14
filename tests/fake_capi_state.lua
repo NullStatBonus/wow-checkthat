@@ -888,7 +888,12 @@ return function(env)
     do
         area("auctions", nil, {})
         local function ready() return not S.auctions.pending and not S.auctions.query and S.auctions.ready ~= false end
-        local function row(kind, i) return (S.auctions[kind] or {})[i] end
+        local function rows(kind)
+            local a = S.auctions
+            local view = (a.views or {})[kind]
+            return view and view.rows or a[kind] or {}, view and view.total
+        end
+        local function row(kind, i) return (rows(kind))[i] end
         function st.character.tooltip.SetAuctionItem(kind, i) return st.character.tooltip.item(row(kind, i)) end
         function st.character.tooltip.SetAuctionSellItem() return st.character.tooltip.item(S.auctions.sell) end
         local function pet(r) if r then return r.creatureID, r.displayID end end
@@ -898,6 +903,8 @@ return function(env)
                 r.minBid, r.minIncrement, r.buyoutPrice, r.bidAmount, r.highBidder, r.bidderFullName,
                 r.owner, r.ownerFullName, r.saleStatus, r.itemID, r.hasAllInfo
         end
+        local requestKinds = { "owner", "bidder" }
+        local updates = { owner = "AUCTION_OWNED_LIST_UPDATE", bidder = "AUCTION_BIDDER_LIST_UPDATE" }
         local previous = st.beforeAdvance
         st.beforeAdvance = function(...)
             local a = S.auctions
@@ -906,9 +913,104 @@ return function(env)
                 if a.selection then a.selection.list = nil end
                 fire(client == "era" and "AUCTION_ITEM_LIST_UPDATE" or "REPLICATE_ITEM_LIST_UPDATE")
             end
+            if a.requests then
+                a.views = a.views or {}
+                for _, kind in ipairs(requestKinds) do
+                    local request = a.requests[kind]
+                    if request then
+                        a.views[kind] = request
+                        if a.selection then a.selection[kind] = nil end
+                        fire(updates[kind])
+                    end
+                end
+                a.requests = nil
+            end
             return previous(...)
         end
         if client == "era" then
+            local function bid(r)
+                return r.bidAmount and r.bidAmount > 0 and r.bidAmount or r.minBid
+            end
+            local function perUnit(value, r)
+                if value then return value / math.max(r.count or 1, 1) end
+            end
+            local sortFields = {
+                name = "name", quality = "qualityID", level = "level", duration = "timeLeft",
+                seller = "owner", buyout = "buyoutPrice", totalbuyout = "buyoutPrice",
+            }
+            local sortValues = {
+                bid = bid,
+                quantity = function(r) return r.count or 1 end,
+                status = function(r, kind)
+                    if kind == "owner" then return r.saleStatus end
+                    if r.highBidder ~= nil then return r.highBidder and 1 or 0 end
+                end,
+                minbidbuyout = function(r) return r.buyoutPrice and r.buyoutPrice > 0 and r.buyoutPrice or r.minBid end,
+                unitbid = function(r) return perUnit(bid(r), r) end,
+                unitprice = function(r) return perUnit(r.buyoutPrice, r) end,
+            }
+            local function sortValue(row, column, kind)
+                local value = sortValues[column]
+                if value then return value(row, kind) end
+                return row[sortFields[column]]
+            end
+            local function sortOrder(kind)
+                return (S.auctions.sorts or {})[kind] or {}
+            end
+            local function pageOf(kind, items, page, all)
+                local sort = sortOrder(kind)
+                local order = {}
+                for i = 1, #items do order[i] = i end
+                if #sort > 0 then
+                    table.sort(order, function(a, b)
+                        for _, entry in ipairs(sort) do
+                            local x = sortValue(items[a], entry.column, kind)
+                            local y = sortValue(items[b], entry.column, kind)
+                            if x ~= y then
+                                if x == nil then return false end
+                                if y == nil then return true end
+                                if entry.reverse then return x > y end
+                                return x < y
+                            end
+                        end
+                        return a < b
+                    end)
+                end
+                local size = global("NUM_AUCTION_ITEMS_PER_PAGE") or 50
+                local offset = all and 0 or math.max(0, math.floor((page or 0) * size))
+                local result = { rows = {}, total = #items, page = page }
+                for i = offset + 1, all and #items or math.min(#items, offset + size) do
+                    result.rows[#result.rows + 1] = items[order[i]]
+                end
+                return result
+            end
+            def("SortAuctionClearSort", function(kind)
+                if kind and S.auctions.sorts then S.auctions.sorts[kind] = nil end
+            end)
+            def("SortAuctionSetSort", function(kind, column, reverse)
+                if (kind ~= "list" and not updates[kind]) or not (sortFields[column] or sortValues[column]) then return end
+                local a = S.auctions
+                a.sorts = a.sorts or {}
+                a.sorts[kind] = a.sorts[kind] or {}
+                table.insert(a.sorts[kind], 1, { column = column, reverse = reverse == true })
+            end)
+            def("GetAuctionSort", function(kind, index)
+                local entry = sortOrder(kind)[index]
+                if entry then return entry.column, entry.reverse end
+            end)
+            local function request(kind, page)
+                local a = S.auctions
+                a.requests = a.requests or {}
+                if not a.requests[kind] then a.requests[kind] = pageOf(kind, a[kind] or {}, page) end
+            end
+            def("GetOwnerAuctionItems", function(page) request("owner", page) end)
+            def("GetBidderAuctionItems", function(page) request("bidder", page) end)
+            def("SortAuctionApplySort", function(kind)
+                if not updates[kind] then return end
+                local a = S.auctions
+                local view = (a.views or {})[kind]
+                request(kind, view and view.page)
+            end)
             local function category(r, filters)
                 if not filters or #filters == 0 then return true end
                 for _, f in ipairs(filters) do
@@ -919,9 +1021,7 @@ return function(env)
             def("CanSendAuctionQuery", function() return ready(), ready() and S.auctions.canGetAll ~= false end)
             def("QueryAuctionItems", function(text, low, high, page, usable, quality, all, exact, filters)
                 if not ready() or (all and S.auctions.canGetAll == false) then return end
-                local q = { rows = {}, total = 0 }
-                local size = global("NUM_AUCTION_ITEMS_PER_PAGE") or 50
-                local offset = (page or 0) * size
+                local items = {}
                 text = (text or ""):lower()
                 for _, r in ipairs(S.auctions.rows or {}) do
                     local name = (r.name or ""):lower()
@@ -930,15 +1030,14 @@ return function(env)
                         and (not high or high <= 0 or (r.level and r.level <= high))
                         and (not quality or quality < 0 or (r.qualityID and r.qualityID >= quality))
                         and category(r, filters)) then
-                        q.total = q.total + 1
-                        if all or (q.total > offset and #q.rows < size) then q.rows[#q.rows + 1] = r end
+                        items[#items + 1] = r
                     end
                 end
-                S.auctions.pending = q
+                S.auctions.pending = pageOf("list", items, page, all)
             end)
             def("GetNumAuctionItems", function(kind)
-                local n = #(S.auctions[kind] or {})
-                return n, kind == "list" and S.auctions.total or n
+                local items, total = rows(kind)
+                return #items, kind == "list" and S.auctions.total or total or #items
             end)
             def("GetAuctionItemInfo", function(kind, i) return info(row(kind, i)) end)
             def("GetAuctionItemTimeLeft", function(kind, i) local r = row(kind, i); return r and r.timeLeft end)

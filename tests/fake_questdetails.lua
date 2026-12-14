@@ -28,14 +28,22 @@ local function currency(kind,i)
 end
 -- Mainline AutoQuestPopUpTracker passes a quest ID. No Vanilla call site.
 if not era then
-    bind(nil,{ShowQuestOffer=function(id)
-        local q=logged(id)
-        if not q then return end
-        local state=st.character.state()
-        state.questgiver=state.questgiver or {available={},active={}}
-        state.questgiver.current=CopyTable(q)
-        st.fireEvent("QUEST_DETAIL")
-    end})
+    bind(nil,{
+        ShowQuestOffer=function(id)
+            local q=logged(id)
+            if not q then return end
+            local state=st.character.state()
+            state.questgiver=state.questgiver or {available={},active={}}
+            local offer=CopyTable(q)
+            -- The tracker click reopens the dialog without the original area trigger.
+            offer.fromAreaTrigger=nil
+            state.questgiver.current=offer
+            st.fireEvent("QUEST_DETAIL")
+        end,
+        AcknowledgeAutoAcceptQuest=function()
+            if QuestGetAutoAccept() then CloseQuest() end
+        end,
+    })
 end
 bind(nil,{
     IsAvailableQuestTrivial=function(i) return GetAvailableQuestInfo(i)==true end,

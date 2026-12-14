@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 54
+doc: 55
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -437,6 +437,10 @@ Level 9 `ctx.character` fixtures support these interactions on Era and Forever.
 - Set `location.maps[id].taxiTexture` to a file ID for the active `location.taxiMapID`. Benchmark mode persists when the map closes.
 - Supply `player.race`, `player.raceID` and `player.faction` together for faction queries. Other races return nil.
 
+Era auction browse sorting precedes page selection. After requesting owner or bidder rows, use `ctx.advance(0)` to publish that page. Native tie ordering is unverified.
+
+On Forever, set `social.displayRaidRoles` and `social.displayStoryModeTooltip` in `ctx.character`. Set `requestSuccessful=true` on a social group for a successful Quick Join request. Inspect `lastJoinRequest` and `lastToastPriority` on that group. No membership change follows.
+
 At level 9, use `ctx.state({scenario={displayInfo={themeColor={r=0.2,g=0.5,b=1},startSoundKitID=42}}})` on either client. Forever also accepts `scenario.iconsByMap[mapID]` lists with `x`, `y`, `atlas` and `description`. An empty list differs from a missing map.
 
 Forever `ctx.character` fixtures support these tracker and conversation fields.
@@ -602,6 +606,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 55 | Test Era auction order and Forever social roles and join results. |
 | doc 54 | Supply task widgets, scenario themes, timed choices and conversation animation data. |
 | doc 53 | Set minimap event results, unit loot interaction and item overlay flags. |
 | doc 52 | Supply scripted animation records and check synchronous settings events. |

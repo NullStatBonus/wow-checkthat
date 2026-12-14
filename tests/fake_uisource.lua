@@ -404,9 +404,28 @@ end
 
 -- Match explicit instructions inside a named method. The cached index keeps
 -- locations after compilation drops the text. Inherited functions retain them.
+-- Reviewed empty overrides. Require both the declaring method and its reason.
+-- The installed function must still match the file, declaration line and empty body.
+local emptyOverrides = {
+    ["TalentArmorSetMixin.SetAndApplySize"] = "overrides talentdisplaymixin.",
+    ["TalentRedButtonMixin.ApplyVisualState"] = "overrides talentdisplaymixin.",
+    ["TalentRedButtonMixin.SetAndApplySize"] = "overrides talentdisplaymixin.",
+    ["TalentButtonSelectExpandedButtonMixin.OnEnter"] = "overrides talentbuttonselectmixin.",
+    ["UIWidgetTemplateFillUpFramesMixin.ApplyEffects"] = "intentionally empty, we apply the effect on the frames themselves when they are full",
+    ["UIWidgetTemplateScenarioHeaderDelvesMixin.ApplyEffects"] = "intentionally empty, scenarioheaderdelves widgets apply effects to child spell frames (see updatespellframeeffects)",
+    ["UIWidgetTemplateTextColumnRowMixin.UpdateMouseEnabled"] = "do nothing, we want to mouse to stay enabled",
+    ["UIWidgetCenterScreenContainerMixin.Layout"] = "keep the size of the widget container the same because it's centered",
+    ["WorldMapZoneTimerMixin.Refresh"] = "nothing to do here",
+    ["WorldMapCoordsPanelMixin.Refresh"] = "intentionally blank",
+    ["MinimapClusterMixin.CreateInstanceDifficultyFrame"] = "intentionally omits instancedifficulty.",
+    ["AuraButtonMixin.SetupDebuffBorderTexture"] = "nothing by default",
+    ["ContainerFrameCombinedBagsMixin.UpdateBackground"] = "nop, the background never changes",
+}
 local function indexHooks(hooks, path, text)
     if not (text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")
-            or text:find("Implement this", 1, true)) then return end
+            or text:find("Implement this", 1, true) or path:find("Blizzard_UIWidgets/",1,true)
+            or path:match("/Blizzard_WorldMapTemplates%.lua$") or path:match("/MinimapInstanceDifficulty%.lua$")
+            or path:match("/BuffFrame%.lua$") or path:match("/ContainerFrame%.lua$")) then return end
     local source = "@" .. path
     local function mark(method, line)
         hooks[method] = hooks[method] or {}
@@ -435,7 +454,8 @@ local function indexHooks(hooks, path, text)
         single = note == "override in custom system." or note == "to be overriden"
             or note == "override in inherited mixins" or note == "to be overriden in inherited class"
         if method then
-            if note == "implement in your derived mixin." or note == "implement in derived mixins"
+            if emptyOverrides[methodOwner.."."..method] == note
+                or note == "implement in your derived mixin." or note == "implement in derived mixins"
                 or note == "implement in a derived system frame mixin to process setting changes."
                 or note == "implement in a base mixin specific to what kind of unit ui is displaying the bar"
                 or note:match("^override in your mixin%f[%A]") or note:match("^optionally override in your mixin%f[%A]")
