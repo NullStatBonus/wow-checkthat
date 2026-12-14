@@ -1,5 +1,6 @@
 local _, ns = ...
 ns.received = {}
+C_ChatInfo.RegisterAddonMessagePrefix("CTEventProbe")
 local frame = CreateFrame("Frame")
 frame:RegisterAllEvents()
 frame:SetScript("OnEvent", function(_, event, ...)

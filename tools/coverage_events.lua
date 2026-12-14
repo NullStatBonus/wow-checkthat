@@ -141,6 +141,25 @@ local function exercise(ctx)
     action("equip-set", C_EquipmentSet.UseEquipmentSet, C_EquipmentSet.GetEquipmentSetID("Travel"))
     change("friends", { social = { friends = { { name = "Friend", connected = true } } } })
     change("channels", { channels = { { name = "General" } } })
+    -- Explicit incoming messages exercise local routing and line lookup. No send loopback.
+    local lineID = 0
+    local function receive(distribution, sender)
+        lineID = lineID + 1
+        action("incoming-chat", ctx.state, { incomingChat = { distribution = distribution, text = "Ready",
+            lineID = lineID, name = sender.name, guid = sender.guid, channel = distribution == "CHANNEL" and "General" or nil } })
+    end
+    local member = { name = "Scout", guid = "Player-1-4" }
+    for _, kind in ipairs({ "SAY", "YELL", "EMOTE", "WHISPER", "CHANNEL", "GUILD", "OFFICER" }) do
+        receive(kind, member)
+    end
+    for _, group in ipairs({ { "party", 1 }, { "raid", 1 }, { "party", 2 } }) do
+        change("chat-roster", { group = { type = group[1], category = group[2], members = { invitation, member } } })
+        receive("GROUP", member)
+        receive("GROUP", invitation)
+        if group[1] == "raid" then receive("RAID_WARNING", invitation) end
+    end
+    action("incoming-addon", ctx.state, { incomingAddon = { prefix = "CTEventProbe", text = "Ready",
+        distribution = "INSTANCE_CHAT", sender = member.name } })
     change("bindings", { bindings = { list = { { command = "ACTIONBUTTON1", key1 = "1" } } } })
     change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })

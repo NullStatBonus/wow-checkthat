@@ -219,10 +219,13 @@ def event_delivery(client, usage):
             unchecked.add(name)
         elif not spec["required"] <= int(count) <= spec["payload"]:
             mismatches.add((name, trigger, int(count)))
+    inbound = {name for name, actions in triggers.items() if actions <= {"incoming-chat", "incoming-addon"}}
     total = sum(weights.values())
     return {"interface": surface["interface"], "build": surface["build"],
             "names": len(weights), "observed": len(triggers),
             "weightedShare": share(sum(weights[name] for name in triggers), total),
+            "inboundOnly": sorted(inbound),
+            "withoutInboundShare": share(sum(weights[name] for name in triggers.keys() - inbound), total),
             "payloadUnchecked": sorted(unchecked),
             "payloadMismatches": [
                 {"event": name, "trigger": trigger, "received": count,
@@ -343,6 +346,8 @@ def report(client, families, result, prev, top_rows):
         if delivery:
             lines.append("  Simulator events received by the fixture: %d/%d used names (%s weighted by use)."
                          % (delivery["observed"], delivery["names"], pct(delivery["weightedShare"])))
+            lines.append("  Without inbound message fixtures: %s weighted by use (%d names reached only by inbound fixtures)."
+                         % (pct(delivery["withoutInboundShare"]), len(delivery["inboundOnly"])))
             lines.append("  Callback argument counts: %d mismatches, %d names without a documented range."
                          % (len(delivery["payloadMismatches"]), len(delivery["payloadUnchecked"])))
             lines.append("  Use eventSequence to check your addon's handlers. This probe does not verify live behavior.")

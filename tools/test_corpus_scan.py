@@ -557,6 +557,11 @@ return function() return nil, nil, nil, nil, {
                    "ZONE_CHANGED_INDOORS": ["enter-building"], "PLAYER_UNGHOST": ["recover"],
                    "INSTANCE_ENCOUNTER_ENGAGE_UNIT": ["engage", "victory"],
                    "ENCOUNTER_START": ["engage"], "ENCOUNTER_END": ["victory"]}
+        inbound = {"CHAT_MSG_" + name: ["incoming-chat"] for name in (
+            "SAY", "YELL", "EMOTE", "WHISPER", "GUILD", "OFFICER", "CHANNEL", "PARTY", "PARTY_LEADER",
+            "RAID", "RAID_LEADER", "RAID_WARNING", "INSTANCE_CHAT", "INSTANCE_CHAT_LEADER")}
+        inbound["CHAT_MSG_ADDON"] = ["incoming-addon"]
+        actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
             if client == "forever":
@@ -568,6 +573,7 @@ return function() return nil, nil, nil, nil, {
             report = cov.event_delivery(client, weights)
             self.assertEqual(report["payloadMismatches"], [])
             self.assertEqual(report["payloadUnchecked"], [])
+            self.assertEqual(report["inboundOnly"], sorted(inbound))
             self.assertEqual(report["names"], 11 + len(expected))
             absent = {"UNIT_SPELLCAST_EMPOWER_START"}
             if client == "era":
@@ -575,6 +581,7 @@ return function() return nil, nil, nil, nil, {
             self.assertEqual(report["observed"], report["names"] - len(absent))
             total = sum(row[0] for row in weights.values())
             self.assertEqual(report["weightedShare"], round((total - len(absent)) / total, 4))
+            self.assertEqual(report["withoutInboundShare"], round((total - len(absent) - len(inbound)) / total, 4))
             for event, triggers in expected.items():
                 self.assertEqual(report["triggers"].get(event), None if event in absent else triggers, event)
             for event in ("PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP"):

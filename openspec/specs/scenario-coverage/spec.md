@@ -198,3 +198,10 @@ The listener fixture SHALL exercise indoor movement, player death and recovery, 
 #### Scenario: Encounter ends
 - **WHEN** a completed encounter clears its final boss slot
 - **THEN** the listener observes both the result and a roster change
+
+### Requirement: Distinguish explicit incoming message coverage
+The fixture report SHALL list names reached exclusively through inbound chat and addon messages and compute a second share without them.
+
+#### Scenario: Incoming packet
+- **WHEN** the fixture receives a message only because the scenario supplied an incoming packet
+- **THEN** the event contributes to overall receipt and does not increase the share that excludes inbound messages

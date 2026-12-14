@@ -569,6 +569,11 @@ function Runner.run(spec, opts)
             if model then
                 local ok, err = pcall(model.set, h[2])
                 if not ok then error(tostring(err), 0) end
+                if h.line then
+                    local chat = model.get().chat
+                    chat.lines = chat.lines or {}
+                    chat.lines[h.line.lineID] = copyValue(h.line)
+                end
             end
         end
     end
@@ -1627,7 +1632,17 @@ function Runner.run(spec, opts)
                 if type(c) ~= "table" then error("ctx.state: the state is a table such as { warMode = true, mounts = { ... } }", 2) end
                 local ok, evs = pcall(cur.st.capi.set, c)
                 if not ok then error(tostring(evs), 2) end
-                stateHistory[#stateHistory + 1] = { "capi", c }
+                -- Replay accepted history, never re-route a packet against a later roster or prefix list.
+                local record = { "capi", c }
+                if c.incomingChat or c.incomingAddon then
+                    record[2] = {}
+                    for k, v in pairs(c) do
+                        if k ~= "incomingChat" and k ~= "incomingAddon" then record[2][k] = v end
+                    end
+                    local lines = cur.st.capi.get().chat.lines
+                    if c.incomingChat and lines then record.line = copyValue(lines[c.incomingChat.lineID]) end
+                end
+                if record.line or next(record[2]) then stateHistory[#stateHistory + 1] = record end
                 for _, x in ipairs(evs) do
                     if not events or events[x[1]] then
                         local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))

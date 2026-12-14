@@ -10133,6 +10133,33 @@ return function(env)
     -- ChatInfoDocumentation, ItemRefHandlersShared and ClubDocumentation. A message
     -- line ID is distinct from a chat channel index or a community stream ID.
     area("chat", nil, {})
+    capi.areas.incomingChat = st.character.incomingChat
+    do
+        local distributions = { PARTY = true, RAID = true, GUILD = true, OFFICER = true, WHISPER = true, INSTANCE_CHAT = true }
+        local fields = { prefix = true, text = true, distribution = true, sender = true, target = true, instanceID = true }
+        capi.areas.incomingAddon = function(v)
+            assert(type(v) == "table", "incomingAddon needs a message table")
+            for key in pairs(v) do
+                assert(fields[key], "incomingAddon." .. tostring(key) .. " is not a message field")
+            end
+            assert(type(v.prefix) == "string" and #v.prefix > 0 and #v.prefix <= 16 and not v.prefix:find("%z"),
+                "incomingAddon.prefix needs a nonempty prefix of up to 16 bytes")
+            assert(type(v.text) == "string" and #v.text <= 255 and not v.text:find("%z"),
+                "incomingAddon.text needs a string of up to 255 bytes without a NUL")
+            assert(distributions[v.distribution], "incomingAddon.distribution needs a supported addon chat type")
+            assert(type(v.sender) == "string" and v.sender ~= "" and not v.sender:find("%z"),
+                "incomingAddon.sender needs a nonempty player name")
+            assert(v.target == nil or (type(v.target) == "string" and not v.target:find("%z")),
+                "incomingAddon.target needs a string")
+            assert(v.instanceID == nil or (type(v.instanceID) == "number" and v.instanceID >= 0 and v.instanceID % 1 == 0),
+                "incomingAddon.instanceID needs a nonnegative integer")
+            if not (st.prefixes and st.prefixes[v.prefix]) then return end
+            -- ChatInfoDocumentation gives nine arguments on both clients. These
+            -- distributions carry no zone channel ID, local channel ID or channel name.
+            local target = v.target or (v.distribution == "WHISPER" and v.sender or "")
+            return { { "CHAT_MSG_ADDON", v.prefix, v.text, v.distribution, v.sender, target, 0, 0, "", v.instanceID or 0, n = 10 } }
+        end
+    end
     -- ReportSystemDocumentation and SharedReportFrameMixin. The UI looks up
     -- global string keys. Category membership and order come from the fixture.
     do

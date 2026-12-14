@@ -180,10 +180,12 @@ end
 
 local function clubInvited(n) return n == 2 or n == 4 end
 
-local function chatPayload(client, text, channel, index)
-    local c = channel or {}
-    local payload = { text, "", "", c.name or "", "", "", c.zoneChannelID or 0, index or 0, c.name or "",
-        0, c.lineID or 0, "", 0, false, false, false, false }
+local function chatPayload(client, text, channel, index, line)
+    local c, msg = channel or {}, line or {}
+    local title = line and index and (index .. ". " .. c.name) or c.name or ""
+    local payload = { text, msg.name or "", msg.language or "", title, "", "", c.zoneChannelID or 0,
+        index or 0, c.name or "", msg.languageID or 0, msg.lineID or c.lineID or 0, msg.guid or "", 0,
+        false, false, false, false }
     if client == "forever" then payload[18] = copy(c.discordInfo or {}) end
     return unpack(payload)
 end
@@ -16063,6 +16065,53 @@ return function(env)
     function fires.macros() ev("UPDATE_MACROS") end
 
     local api = { dropMerchant = dropMerchant, cursorSource = cursorSource, removeQuest = removeQuest, questRow = questRow }
+    -- Simulate an inbound server line. Sending chat never calls this path.
+    do
+        local kinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD = true,
+            OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = true }
+        local fields = { distribution = true, text = true, name = true, guid = true, lineID = true,
+            language = true, languageID = true, channel = true }
+        function api.incomingChat(row)
+            need(type(row) == "table", "incomingChat needs a message table")
+            for key in pairs(row) do need(fields[key], "unknown incomingChat field " .. tostring(key)) end
+            local kind = row.distribution
+            need(kinds[kind], "incomingChat needs a supported distribution")
+            for _, key in ipairs({ "name", "guid", "text" }) do
+                need(type(row[key]) == "string" and row[key] ~= "" and not row[key]:find("%z"), "invalid incomingChat." .. key)
+            end
+            need(isID(row.lineID), "incomingChat needs a positive lineID")
+            need(row.language == nil or type(row.language) == "string", "incomingChat.language needs a string")
+            need(row.languageID == nil or row.languageID == 0 or isID(row.languageID), "invalid incomingChat.languageID")
+            local chat = st.capi.get().chat
+            need(not (chat.lines and chat.lines[row.lineID]), "incomingChat.lineID already exists")
+            local channel, index
+            if kind == "CHANNEL" then
+                need(type(row.channel) == "string" and row.channel ~= "", "incomingChat needs a channel name")
+                index = d.GetChannelName(row.channel)
+                channel = S.channels and S.channels[index]
+                if not channel or channel.disabled then return {} end
+            elseif kind == "GROUP" or kind == "RAID_WARNING" then
+                local sender
+                for _, member in ipairs(groupRoster()) do
+                    if member.rec.guid == row.guid then sender = member; break end
+                end
+                if not sender then return {} end
+                if kind == "RAID_WARNING" then
+                    if not inRaid() or not (sender.leader or sender.assist or S.group.everyoneAssist) then return {} end
+                else
+                    kind = S.group.category == 2 and "INSTANCE_CHAT" or inRaid() and "RAID" or "PARTY"
+                    if sender.leader then kind = kind .. "_LEADER" end
+                end
+            elseif (kind == "GUILD" or kind == "OFFICER") and not d.IsInGuild() then
+                return {}
+            end
+            local message = { "CHAT_MSG_" .. kind, chatPayload(client, row.text, channel, index, row) }
+            message.n = #message
+            chat.lines = chat.lines or {}
+            chat.lines[row.lineID] = copy(row)
+            return { message }
+        end
+    end
     api.AREAS = AREAS
     -- Replaces each area the spec names, clears an area given as false, and returns the events to fire. A bad area raises first, and
     -- changes nothing.

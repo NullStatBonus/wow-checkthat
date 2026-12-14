@@ -13418,6 +13418,82 @@ test("chat state: censorship and community metadata are tied to the current snap
     end
 end)
 
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("inbound chat: " .. toc .. " keeps raw lines separate from display filters", function()
+        T.eq(ok(9, function(ctx)
+            local got, f = {}, CreateFrame("Frame")
+            f:RegisterEvent("CHAT_MSG_SAY")
+            f:SetScript("OnEvent", function(_, _, ...)
+                local args = { ... }
+                local id = args[11]
+                got[#got + 1] = J(select("#", ...), args[1], args[2], args[12], type(args[18]),
+                    C_ChatInfo.GetChatLineText(id), C_ChatInfo.GetChatLineSenderGUID(id))
+            end)
+            ChatFrame_AddMessageEventFilter("CHAT_MSG_SAY", function(_, _, text, ...)
+                if text == "hidden" then return true end
+                return false, "shown", ...
+            end)
+            local function receive(id, text)
+                ctx.state({ incomingChat = { distribution = "SAY", text = text, name = "Scout", guid = "Player-1-2", lineID = id } })
+            end
+            receive(91, "original")
+            receive(92, "hidden")
+            local display = table.concat(ctx.said(), " ")
+            assert(display:find("shown") and not display:find("hidden") and not display:find("original"))
+            assert(not pcall(receive, 91, "replacement"))
+            assert(not pcall(receive, 0, "bad"))
+            assert(not pcall(ctx.state, { incomingChat = { distribution = "PLAYER_LOGIN", text = "bad", name = "Scout", guid = "Player-1-2", lineID = 93 } }))
+            assert(not C_ChatInfo.IsValidChatLine(93))
+            ctx.reload()
+            return J(#got, got[1], got[2], C_ChatInfo.GetChatLineText(91))
+        end, toc), toc == ERA and "returned [2|17|original|Scout|Player-1-2|nil|original|Player-1-2|17|hidden|Scout|Player-1-2|nil|hidden|Player-1-2|original]"
+            or "returned [2|18|original|Scout|Player-1-2|table|original|Player-1-2|18|hidden|Scout|Player-1-2|table|hidden|Player-1-2|original]")
+    end)
+
+    test("inbound chat: " .. toc .. " reload keeps the accepted lines when a packet is reused", function()
+        T.eq(ok(9, function(ctx)
+            local packet = { distribution = "WHISPER", text = "first", name = "Scout", guid = "Player-1-2", lineID = 1 }
+            ctx.state({ incomingChat = packet })
+            packet.lineID, packet.text = 2, "second"
+            ctx.state({ incomingChat = packet })
+            packet.text = "unsent"
+            ctx.reload()
+            return J(C_ChatInfo.GetChatLineText(1), C_ChatInfo.GetChatLineText(2))
+        end, toc), "returned [first|second]")
+    end)
+
+    test("inbound chat: " .. toc .. " uses roster roles and joined channel IDs", function()
+        T.eq(ok(9, function(ctx)
+            local f, got = CreateFrame("Frame"), {}
+            for _, kind in ipairs({ "PARTY", "PARTY_LEADER", "RAID", "RAID_LEADER", "RAID_WARNING",
+                "INSTANCE_CHAT", "INSTANCE_CHAT_LEADER", "CHANNEL" }) do f:RegisterEvent("CHAT_MSG_" .. kind) end
+            f:SetScript("OnEvent", function(_, event, ...)
+                local args = { ... }
+                got[#got + 1] = event:sub(10)
+                if args[8] ~= 0 then got[#got + 1] = J(args[4], args[7], args[8], args[9]) end
+            end)
+            local function receive(id, kind, channel)
+                ctx.state({ incomingChat = { distribution = kind, name = "Scout", guid = "Player-1-2",
+                    lineID = id, text = "ready", channel = channel } })
+            end
+            receive(1, "GROUP")
+            receive(2, "CHANNEL", "General")
+            assert(not C_ChatInfo.IsValidChatLine(1) and not C_ChatInfo.IsValidChatLine(2))
+            for i, group in ipairs({ { "party", 1 }, { "raid", 1 }, { "party", 2 } }) do
+                for j = 1, 2 do
+                    ctx.character({ group = { type = group[1], category = group[2],
+                        members = { { name = "Scout", guid = "Player-1-2", leader = j == 2 } } } })
+                    receive(i * 10 + j, "GROUP")
+                    if i == 2 then receive(50 + j, "RAID_WARNING") end
+                end
+            end
+            ctx.character({ channels = { { name = "Trade" }, { name = "General", zoneChannelID = 7 } } })
+            receive(70, "CHANNEL", "General")
+            return table.concat(got, ",")
+        end, toc), "returned [PARTY,PARTY_LEADER,RAID,RAID_LEADER,RAID_WARNING,INSTANCE_CHAT,INSTANCE_CHAT_LEADER,CHANNEL,2. General|7|2|General]")
+    end)
+end
+
 test("chat state: server channels differ from joined channels and list responses follow local index", function()
     T.eq(ok(9, function(ctx)
         ctx.state({ chat = { serverChannels = { "General", "Trade" } } })

@@ -782,6 +782,60 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return J(idle, temporary, result == r.Success, #ctx.addonSent() - before)
         end, toc), "returned [true|false|true|true|false|true|true|0|true|1]")
     end)
+    test("incoming addon messages: " .. toc .. " delivery, registration and outbound isolation", function()
+        T.eq(ok(9, function(ctx)
+            local received, logged = {}, 0
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("CHAT_MSG_ADDON")
+            frame:RegisterEvent("CHAT_MSG_ADDON_LOGGED")
+            frame:SetScript("OnEvent", function(_, event, ...)
+                if event == "CHAT_MSG_ADDON" then
+                    received[#received + 1] = select("#", ...) .. ":" .. table.concat({ ... }, "/")
+                else
+                    logged = logged + 1
+                end
+            end)
+            local message = { prefix = "CTReceive", text = "", distribution = "PARTY", sender = "Peer-Realm" }
+            ctx.state({ incomingAddon = message })
+            local beforeRegistration = #received
+            C_ChatInfo.RegisterAddonMessagePrefix("CTReceive")
+            ctx.state({ incomingAddon = message })
+            ctx.state({ incomingAddon = {
+                prefix = "CTReceive", text = "payload", distribution = "WHISPER", sender = "Peer-Realm",
+                instanceID = 12,
+            } })
+            ctx.state({ incomingAddon = {
+                prefix = "CTReceive", text = "reply", distribution = "WHISPER", sender = "Peer-Realm",
+                target = "Explicit-Realm",
+            } })
+            local beforeSend = #ctx.addonSent()
+            ctx.state({ chat = { addonRestricted = false } })
+            C_ChatInfo.SendAddonMessage("CTReceive", "outbound", "PARTY")
+            C_ChatInfo.SendAddonMessageLogged("CTReceive", "outbound", "PARTY")
+            ctx.advance(0.1)
+            frame:UnregisterEvent("CHAT_MSG_ADDON")
+            ctx.state({ incomingAddon = message })
+            return J(beforeRegistration, beforeSend, #ctx.addonSent(), logged, table.concat(received, ";"))
+        end, toc), "returned [0|0|2|0|9:CTReceive//PARTY/Peer-Realm//0/0//0"
+            .. ";9:CTReceive/payload/WHISPER/Peer-Realm/Peer-Realm/0/0//12"
+            .. ";9:CTReceive/reply/WHISPER/Peer-Realm/Explicit-Realm/0/0//0]")
+    end)
+    test("incoming addon messages: " .. toc .. " invalid fields are rejected", function()
+        T.eq(ok(9, function(ctx)
+            local function rejects(message, field)
+                local ok, err = pcall(ctx.state, { incomingAddon = message })
+                return not ok and tostring(err):find("incomingAddon." .. field, 1, true) ~= nil
+            end
+            local function bad(field, value)
+                local message = { prefix = "CTReceive", text = "", distribution = "PARTY", sender = "Peer-Realm" }
+                message[field] = value
+                return rejects(message, field)
+            end
+            return J(bad("prefix", {}), bad("prefix", string.rep("P", 17)), bad("text", nil),
+                bad("text", string.rep("x", 256)), bad("text", "\0"), bad("distribution", "SYSTEM"), bad("sender", ""),
+                bad("target", 2), bad("instanceID", math.huge), bad("event", "PLAYER_LOGIN"))
+        end, toc), "returned [true|true|true|true|true|true|true|true|true|true]")
+    end)
     test("chat windows census: " .. toc .. " allocation, defaults, dock order and close", function()
         local id = 4
         local font = toc == ERA and 14 or 18
