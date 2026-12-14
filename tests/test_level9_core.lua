@@ -326,6 +326,49 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(QuestMapUpdateAllQuests(),0)
         T.eq(C_TaskQuest.GetQuestZoneID(12),nil)
     end)
+    test("quest offer: reads current rewards "..client,function()
+        local st=utilityClient()
+        local required={currencyID=9,name="Seal",texture=24,quality=2,requiredAmount=3}
+        local reward={currencyID=41,name="Badge",texture=25,quality=1,totalRewardAmount=5}
+        local reputation={factionID=12,rewardAmount=100}
+        st.character.set({
+            quests={{id=77,title="Return",suggestedGroup=4,hideRequiredItems=true,
+                criteriaSpell={id=133,name="Spark",texture=45,finished=true},
+                rewardSkill={name="Cooking",icon=19,points=2},rewardArtifactXP=42,artifactCategory=7,
+                requiredCurrencies={required,8},reputationRewards={reputation},
+                choices={118,{lootType=1}},choiceCurrencies={[2]=reward},rewardCurrencies={reward}}},
+            questgiver={active={{id=77,title="Return"}}},
+        })
+        SelectActiveQuest(1)
+        T.same({GetCriteriaSpell()},{133,"Spark",45,true})
+        if client=="forever" then
+            T.eq(GetSuggestedGroupSize(),4)
+            T.same({GetRewardSkillPoints()},{"Cooking",19,2})
+            T.same({GetRewardArtifactXP()},{42,7})
+            T.eq(GetQuestItemInfoLootType("choice",1),0)
+            T.eq(GetQuestItemInfoLootType("choice",2),1)
+            T.eq(GetQuestItemInfoLootType("choice",3),nil)
+            T.eq(C_QuestOffer.GetHideRequiredItems(),true)
+            T.same(C_QuestOffer.GetQuestRequiredCurrencyInfo(1),required)
+            T.eq(C_QuestOffer.GetQuestRequiredCurrencyInfo(2),nil)
+            T.eq(GetQuestCurrencyID("required",2),8)
+            T.same(C_QuestOffer.GetQuestRewardCurrencyInfo("choice",2),reward)
+            T.same(C_QuestOffer.GetQuestRewardCurrencyInfo("reward",1),reward)
+            T.eq(C_QuestOffer.GetQuestRewardCurrencyInfo("unrecognized",1),nil)
+            local rows=C_QuestOffer.GetQuestOfferMajorFactionReputationRewards()
+            T.same(rows,{reputation})
+            rows[1].rewardAmount=2
+            T.same(C_QuestOffer.GetQuestOfferMajorFactionReputationRewards(),{reputation})
+        end
+        CloseQuest()
+        T.eq(GetCriteriaSpell(),nil)
+        if client=="forever" then
+            T.eq(GetSuggestedGroupSize(),0)
+            T.eq(GetRewardArtifactXP(),0)
+            T.eq(C_QuestOffer.GetHideRequiredItems(),false)
+            T.eq(C_QuestOffer.GetQuestOfferMajorFactionReputationRewards(),nil)
+        end
+    end)
     local function utilityTest(name,fn)
         test(name.." "..client,function()
             local source

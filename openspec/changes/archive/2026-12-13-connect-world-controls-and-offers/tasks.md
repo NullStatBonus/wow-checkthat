@@ -1,0 +1,3 @@
+- [x] Check both client inventories and source callers.
+- [x] Exercise movement, item and quest targets, vendors and offers before and after implementation.
+- [x] Document fixture choices and verify both runner modes.

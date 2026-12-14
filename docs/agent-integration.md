@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 45
+doc: 46
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -445,6 +445,12 @@ In level 9 `ctx.character`, set `stats.effectiveAttackPower` to five values (mai
 
 On Era, use `itemLevel`, `available` and `canSkillUp` in `tradeskill.recipes` to test filters. For a registrar interaction set `interaction.guildCharterCost` in copper and provide a free bag slot. Close the registrar explicitly when testing interaction state.
 
+At level 9, player movement uses `walkSpeed`, `runSpeed`, `swimSpeed` or `flightSpeed` unless you set `currentSpeed`. Use `player.sheathState` 1 for sheathed, 2 for melee or 3 for ranged. Ground jump checks can inspect `player.jumping` while the key is held. The runner does not simulate gravity or dispatch world clicks.
+
+For pending spells, set `targetItemID` or, on Forever, `targetQuestIDs = { [17] = true }`. Set `criteriaSpell` on the current quest offer to test criteria independently of the selected log entry. Forever offer reads also use `hideRequiredItems`, `suggestedGroup`, `rewardSkill`, `rewardCurrencies`, `choiceCurrencies` and `requiredCurrencies`. Use structured rows for currency detail checks.
+
+For Forever merchants, set `merchant.currencies` to a list of currency IDs. An item with `filters = { [LE_LOOT_FILTER_BOE] = true }` appears under that filter and All. Omit `filters` for a row visible under all filters. Set `refundable = false` for a nonrefundable item.
+
 Set `input.device` in `ctx.character` to `"mouse"`, `"gamepad"` or `"keyboard"` for the current device. An enabled gamepad alone does not select it. For offline movement, call paired functions such as `MoveForwardStart()` and `MoveForwardStop()`. Movement, strafing, move-and-steer and autorun share the moving flag. Left and right turns have separate events. An updated player snapshot replaces held directions. These calls simulate transitions only. They never drive hardware or advance coordinates.
 
 Vehicle next and previous seat calls cycle through empty eligible seats when the current seat permits switching. Root seats supply vehicle controls. `SaveRaidProfileCopy(name)` remembers one profile's options and position for dirty checks and restoration. Deleting that profile clears the copy.
@@ -552,6 +558,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 46 | Exercise world bindings, pending item and quest targets, merchant filters and current quest offers. |
 | doc 45 | Set character statistics, trade recipe filters and registrar prices for level 9 checks. |
 | doc 44 | Exercise movement, input device, vehicle seat and raid profile transitions at level 9. |
 | doc 43 | Drive player conditions, attack buttons, channel invites and scoreboard tabs from level 9 state. |

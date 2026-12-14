@@ -72,6 +72,20 @@ local function questRewards(q)
     end
 end
 
+local function criteriaSpell(q)
+    local r = q and q.criteriaSpell
+    if r then return r.id, r.name, r.texture, r.finished == true end
+end
+
+local function artifactXP(q)
+    return q and q.rewardArtifactXP or 0, q and q.artifactCategory
+end
+
+local function skillPoints(q)
+    local s = q and q.rewardSkill
+    if s then return s.name, s.icon, s.points end
+end
+
 local function validatePowerByType(rows)
     if rows == nil then return end
     if type(rows) ~= "table" then error("powerByType needs a table", 0) end
@@ -4045,10 +4059,19 @@ return function(env)
             input.yaw, input.pitch = view and view.yaw or 0, view and view.pitch or 0
             _G.SetCVar("cameraView", index)
         end
+        local function cycle(delta)
+            local current = tonumber(_G.GetCVar("cameraView")) or 1
+            d.SetView((current - 1 + delta) % 5 + 1)
+        end
+        d.NextView = function() cycle(1) end
+        d.PrevView = function() cycle(-1) end
     end
     d.MouselookStart = function() S.input = S.input or {}; S.input.mouselooking = true end
     d.MouselookStop = function() if S.input then S.input.mouselooking = false end end
-    d.IsMouselooking = function() return (S.input or {}).mouselooking == true end
+    d.IsMouselooking = function()
+        local input = S.input or {}
+        return input.mouselooking == true or input.worldLeft == true or input.worldRight == true
+    end
     -- Blizzard_NamePlates and GamepadActionBars query the result before displaying the icon.
     d.SetUnitCursorTexture = function(texture, unit, style, includeLowPriority, preferGamepadIcon)
         local u = unitRec(unit)
@@ -5005,6 +5028,21 @@ return function(env)
             fire(UNIT_AREAS[key])
             if key == "target" then spellRanges(fire) end
         end
+        -- World button bindings change the mouse state without dispatching a protected click.
+        for name, side in pairs({ CameraOrSelectOrMove = "Left", TurnOrAction = "Right" }) do
+            local key, button = "world" .. side, side .. "Button"
+            d[name.."Start"] = function()
+                S.input = S.input or {}
+                local input = S.input
+                input.buttons = input.buttons or {}
+                input[key], input.buttons[button] = true, true
+                selectUnit("mouseover", nil)
+            end
+            d[name.."Stop"] = function()
+                local input = S.input
+                if input and input[key] then input[key], input.buttons[button] = nil, nil end
+            end
+        end
         local function target(r) if r then selectUnit("target", r) end end
         -- TotemDocumentation. Use the same target history and events as TargetUnit.
         local units = setmetatable({}, { __mode = "k" })
@@ -5714,10 +5752,32 @@ return function(env)
             owner[field] = active
             fire((active and "PLAYER_STARTED_" or "PLAYER_STOPPED_") .. field:upper())
         end
-        for _, name in ipairs({"MoveForward","MoveBackward","StrafeLeft","StrafeRight","MoveAndSteer","TurnLeft","TurnRight"}) do
-            local turn = name == "TurnLeft" or name == "TurnRight"
+        for _, name in ipairs({"MoveForward","MoveBackward","StrafeLeft","StrafeRight","MoveAndSteer","TurnLeft","TurnRight","PitchUp","PitchDown"}) do
+            local turn = name == "TurnLeft" or name == "TurnRight" or name == "PitchUp" or name == "PitchDown"
             d[name.."Start"] = function() press(name, true, turn) end
             d[name.."Stop"] = function() press(name, false, turn) end
+        end
+        d.ToggleRun = function() S.player.walking = not S.player.walking end
+        d.ToggleSit = function() S.player.sitting = not S.player.sitting end
+        d.JumpOrAscendStart = function()
+            S.player.sitting = false
+            if d.IsFlying() or d.IsSwimming() then press("Ascend", true)
+            else S.player.jumping = true end
+        end
+        d.AscendStop = function()
+            S.player.jumping = false
+            press("Ascend", false)
+        end
+        d.SitStandOrDescendStart = function()
+            if d.IsFlying() or d.IsSwimming() then press("Descend", true)
+            else d.ToggleSit() end
+        end
+        d.DescendStop = function() press("Descend", false) end
+        d.GetSheathState = function() return S.player.sheathState or 1 end
+        d.ToggleSheath = function()
+            local p = S.player
+            if d.GetSheathState() == 1 then p.sheathState = p.drawnWeapon or 2
+            else p.drawnWeapon, p.sheathState = p.sheathState, 1 end
         end
         d.StartAutoRun = function() press("AutoRun", true) end
         d.StopAutoRun = function() press("AutoRun", false) end
@@ -6046,10 +6106,44 @@ return function(env)
     d.IsGuildMember = function(g) for _, m in ipairs(members()) do if m.guid == g then return true end end; return false end
     -- fix/final-regress: the number of items the open vendor lists; 0 with no vendor open (wiki: API GetMerchantNumItems). The merchant
     -- area's items list ({ { name =, ... } }) sets it; Ellesmere's merchant skin divides by it at login.
-    d.GetMerchantNumItems = function() local m = S.merchant; return m and type(m.items) == "table" and #m.items or 0 end
-    local function merchantRow(index)
-        local m = S.merchant
-        if m and type(m.items) == "table" then return m.items[tonumber(index) or 0] end
+    local merchantRow
+    do
+        local function merchantRows()
+            local m = S.merchant
+            if not m or type(m.items) ~= "table" then return {} end
+            if client ~= "forever" or not m.filter or m.filter == _G.LE_LOOT_FILTER_ALL then return m.items end
+            local rows = {}
+            for _, row in ipairs(m.items) do
+                if not row.filters or row.filters[m.filter] then rows[#rows + 1] = row end
+            end
+            return rows
+        end
+        d.GetMerchantNumItems = function() return #merchantRows() end
+        merchantRow = function(index)
+            return merchantRows()[tonumber(index) or 0]
+        end
+    end
+    if client == "forever" then
+        d.GetMerchantFilter = function()
+            return (S.merchant and S.merchant.filter) or _G.LE_LOOT_FILTER_ALL
+        end
+        d.SetMerchantFilter = function(filter)
+            if S.merchant and type(filter) == "number" and filter % 1 == 0
+                and filter >= _G.LE_LOOT_FILTER_ALL and filter <= _G.LE_LOOT_FILTER_BOE then
+                S.merchant.filter = filter
+            end
+        end
+        d.ResetSetMerchantFilter = function()
+            if S.merchant then S.merchant.filter = nil end
+        end
+        d["C_MerchantFrame.GetMerchantCurrencies"] = function()
+            return copy((S.merchant and S.merchant.currencies) or {})
+        end
+        d.GetMerchantCurrencies = function() return unpack(d["C_MerchantFrame.GetMerchantCurrencies"]()) end
+        d["C_MerchantFrame.IsMerchantItemRefundable"] = function(index)
+            local row = merchantRow(index)
+            return row ~= nil and row.refundable ~= false
+        end
     end
     local function hasExtendedCost(row)
         return row.extendedCost or (row.costs and #row.costs > 0) or false
@@ -6090,6 +6184,7 @@ return function(env)
             stackCount = row.quantity or 1, numAvailable = row.numAvailable or -1,
             isPurchasable = row.isPurchasable ~= false, isUsable = row.isUsable ~= false,
             hasExtendedCost = hasExtendedCost(row), currencyID = row.currencyID,
+            spellID = row.spellID, isQuestStartItem = row.isQuestStartItem == true,
         }
     end
     -- A merchant drag is a pending purchase. No stock or money changes before a successful drop.
@@ -6276,9 +6371,14 @@ return function(env)
     end
     -- wiki: API GetUnitSpeed: currentSpeed, runSpeed, flightSpeed, swimSpeed (yards per second; the base run speed is 7 and swim 4.722222)
     d.GetUnitSpeed = function(u)
-        local r = unitRec(u)
+        local r, token = unitRec(u)
         if not r then return 0, 0, 0, 0 end
-        return r.currentSpeed or 0, r.runSpeed or 7, r.flightSpeed or 7, r.swimSpeed or 4.722222
+        local speed = r.currentSpeed
+        if speed == nil and token == "player" and r.moving then
+            speed = r.flying and (r.flightSpeed or 7) or r.swimming and (r.swimSpeed or 4.722222)
+                or r.walking and (r.walkSpeed or 2.5) or r.runSpeed or 7
+        end
+        return speed or 0, r.runSpeed or 7, r.flightSpeed or 7, r.swimSpeed or 4.722222
     end
 
     -- ===== shapeshift forms, runes, totems (the player's forms, runes, totems lists) =====
@@ -6772,12 +6872,16 @@ return function(env)
         return not (s and (s.passive or s.disabled or s.noMana)), s ~= nil and s.noMana and true or false
     end
     -- SecureTemplates and SlashCommands issue casts by slot, name or ID.
-    -- A targeted spell waits for an eligible unit. Cast duration is in ms on
+    -- A targeted spell waits for an eligible unit, item or quest. Cast duration is in ms on
     -- the spell, seconds in the existing casting area. No macro is executed.
     do
+        local function needsNonUnitTarget(s)
+            return s.tradeEnchant or type(s.targetItemID) == "number"
+                or (client == "forever" and type(s.targetQuestIDs) == "table")
+        end
         local function acceptsTarget(s, unit)
             local r = unitRec(unit)
-            if s.tradeEnchant or not r or r.dead or r.outOfPhase or r.inRange == false then return false end
+            if needsNonUnitTarget(s) or not r or r.dead or r.outOfPhase or r.inRange == false then return false end
             if s.harmful and not s.helpful then return d.UnitCanAttack("player", unit) end
             if s.helpful and not s.harmful then return d.UnitCanAssist("player", unit) end
             return true
@@ -6797,7 +6901,7 @@ return function(env)
         end
         local function cast(s, unit)
             if not s or not d.IsUsableSpell(s.id) or castingNow("player") then return end
-            if s.tradeEnchant or (s.groundTarget and not unit) then S.pendingSpell = s; return end
+            if needsNonUnitTarget(s) or (s.groundTarget and not unit) then S.pendingSpell = s; return end
             if s.harmful or s.helpful or s.requiresTarget then
                 unit = unit or "target"
                 if not acceptsTarget(s, unit) then S.pendingSpell = s; return end
@@ -6831,6 +6935,44 @@ return function(env)
         d.CastSpellByName = d.CastSpellByID
         d.SpellIsTargeting = function() return S.pendingSpell ~= nil end
         d.SpellCanTargetItem = function() return S.pendingSpell ~= nil and S.pendingSpell.tradeEnchant == true end
+        d.SpellCanTargetItemID = function() return S.pendingSpell ~= nil and type(S.pendingSpell.targetItemID) == "number" end
+        local function commitTarget(s)
+            S.pendingSpell = nil
+            beginCast("player", s)
+        end
+        d.SpellTargetItem = function(item)
+            local s = S.pendingSpell
+            if not s then return end
+            local match = wanted(item)
+            if d.SpellCanTargetItemID() and match(knownItem(s.targetItemID) or { id = s.targetItemID }) then
+                commitTarget(s)
+                return
+            end
+            if not s.tradeEnchant then return end
+            local function enchant(items)
+                for _, it in pairs(items) do
+                    if it.enchantable ~= false and not it.locked and match(it) then
+                        it.enchantment = s.name
+                        commitTarget(s)
+                        return true
+                    end
+                end
+            end
+            if enchant(S.equipment) then return end
+            for bag = 0, 4 do
+                local b = bagOf(bag)
+                if b and enchant(b.slots) then return end
+            end
+        end
+        if client == "forever" then
+            d.SpellCanTargetQuest = function() return S.pendingSpell ~= nil and type(S.pendingSpell.targetQuestIDs) == "table" end
+            d.IsQuestIDValidSpellTarget = function(id)
+                return d.SpellCanTargetQuest() and S.pendingSpell.targetQuestIDs[id] == true
+            end
+            d.UseWorldMapActionButtonSpellOnQuest = function(id)
+                if d.IsQuestIDValidSpellTarget(id) then commitTarget(S.pendingSpell) end
+            end
+        end
         d.SpellCanTargetUnit = function(unit) return S.pendingSpell ~= nil and acceptsTarget(S.pendingSpell, unit) end
         d.SpellTargetUnit = function(unit) if d.SpellCanTargetUnit(unit) then cast(S.pendingSpell, unit) end end
         d.SpellStopTargeting = function()
@@ -6928,7 +7070,8 @@ return function(env)
         if logged then
             for _, key in ipairs({ "rewards", "choices", "rewardXP", "rewardMoney", "required", "requiredMoney", "requiredCurrencies",
                 "description", "objectiveText", "rewardText", "rewardHonor", "rewardTitle", "frequency", "weekly", "daily",
-                "rewardSpells", "showRewards", "rewardData", "trivial",
+                "rewardSpells", "showRewards", "rewardData", "trivial", "suggestedGroup", "criteriaSpell",
+                "rewardArtifactXP", "artifactCategory", "rewardSkill", "hideRequiredItems", "reputationRewards", "choiceCurrencies",
                 "rewardSpellInfo", "rewardCurrencies", "rewardFavor", "rewardFavorRemaining", "hasShortExpirationWarning", "shouldToastCompletion" }) do
                 if q[key] == nil then q[key] = logged[key] end
             end
@@ -6941,6 +7084,7 @@ return function(env)
     d.IsQuestCompletable = function() local q = current(); return q ~= nil and q.completable ~= false end
     d.GetNumQuestChoices = function() local q = current(); return q and q.choices and #q.choices or 0 end
     do
+        d.GetCriteriaSpell = function() return criteriaSpell(current()) end
         local function rewardQuest(id)
             if id == nil and S.quests.selected then return S.quests[S.quests.selected] end
             id = id or S.quests.selectedQuestID
@@ -7133,12 +7277,10 @@ return function(env)
             end
             d.GetQuestLogRewardTitle = function(id) return (rewardQuest(id) or {}).rewardTitle end
             d.GetQuestLogRewardArtifactXP = function(id)
-                local q = rewardQuest(id) or {}
-                return q.rewardArtifactXP or 0, q.artifactCategory
+                return artifactXP(rewardQuest(id))
             end
             d.GetQuestLogRewardSkillPoints = function(id)
-                local s = (rewardQuest(id) or {}).rewardSkill
-                if s then return s.name, s.icon, s.points end
+                return skillPoints(rewardQuest(id))
             end
             d.QuestLogRewardHasTreasurePicker = function(id) return (rewardQuest(id) or {}).treasurePicker == true end
             d.GetNumQuestLogRewardFactions = function(id) return #((rewardQuest(id) or {}).reputationRewards or {}) end
@@ -7154,8 +7296,7 @@ return function(env)
                 if r then return r.name, r.texture, r.totalRewardAmount or r.count, r.currencyID end
             end
             d.GetQuestLogCriteriaSpell = function(i)
-                local r = (questTextEntry(i) or {}).criteriaSpell
-                if r then return r.id, r.name, r.texture, r.finished == true end
+                return criteriaSpell(questTextEntry(i))
             end
         end
         installQuestQueries()
@@ -7397,6 +7538,23 @@ return function(env)
             return q ~= nil and q.shouldToastCompletion == true
         end
         if client == "forever" then
+            d.GetRewardArtifactXP = function() return artifactXP(current()) end
+            d.GetRewardSkillPoints = function() return skillPoints(current()) end
+            d.GetSuggestedGroupSize = function() return (current() or {}).suggestedGroup or 0 end
+            d["C_QuestOffer.GetHideRequiredItems"] = function() return (current() or {}).hideRequiredItems == true end
+            d["C_QuestOffer.GetQuestOfferMajorFactionReputationRewards"] = function()
+                local rows = (current() or {}).reputationRewards
+                if rows and #rows > 0 then return copy(rows) end
+            end
+            d["C_QuestOffer.GetQuestRequiredCurrencyInfo"] = function(i)
+                local rows = (current() or {}).requiredCurrencies or {}
+                if type(rows[i]) == "table" then return copy(rows[i]) end
+            end
+            d["C_QuestOffer.GetQuestRewardCurrencyInfo"] = function(kind, i)
+                local field = ({ choice = "choiceCurrencies", reward = "rewardCurrencies" })[kind]
+                local rows = (current() or {})[field]
+                if rows then return copy(rows[i]) end
+            end
             d["C_QuestInfoSystem.GetQuestLogRewardFavor"] = function(id, clamp)
                 local q = knownQuest(id)
                 local amount = q and q.rewardFavor or 0
@@ -7438,6 +7596,12 @@ return function(env)
         d.GetQuestLogRewardMoney = function(id) local q = rewardQuest(id); return q and q.rewardMoney or 0 end
         -- type "choice", "reward" or "required"; wiki: API GetQuestItemInfo: name, texture, numItems, quality, isUsable, itemID
         local function rewardList(q, kind) return q and ({ choice = q.choices, reward = q.rewards, required = q.required })[tostring(kind)] or {} end
+        if client == "forever" then
+            d.GetQuestItemInfoLootType = function(kind, i)
+                local row = rewardList(current(), kind)[i]
+                if row then return type(row) == "table" and row.lootType or 0 end
+            end
+        end
         local function rewardItem(q, kind, i)
             local x = rewardList(q, kind)[tonumber(i) or 0]
             return x and itemOf(x)
