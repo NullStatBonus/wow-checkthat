@@ -193,7 +193,10 @@ local chatKinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD
     CHANNEL_LEAVE = "channel", CHANNEL_NOTICE = "notice", CHANNEL_NOTICE_USER = "channel" }
 for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
 for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
-chatKinds.BN_WHISPER, chatKinds.BN_WHISPER_INFORM = "account", "account"
+for kind in ("BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT BN_INLINE_TOAST_BROADCAST"):gmatch("%S+") do
+    chatKinds[kind] = "account"
+end
+chatKinds.COMMUNITIES_CHANNEL, chatKinds.GUILD_ACHIEVEMENT = "channel", true
 
 local function deepEq(a, b, seen)
     if a == b then return true end
@@ -3028,6 +3031,15 @@ return function(env)
                 return rank > order(m) and d.CanGuildDemote()
             end
             api.IsGuildRankAssignmentAllowed = function(guid, rank) return allowed(find(guid), rank) end
+            local function nextRank(index, offset)
+                local m = members()[index]
+                if not m then return nil end
+                local rank = order(m) + offset
+                if allowed(m, rank) then return rank - 1 end
+                return nil
+            end
+            d.GetPromotionRank = function(index) return nextRank(index, -1) end
+            d.GetDemotionRank = function(index) return nextRank(index, 1) end
             local function change(m, rank) if allowed(m, rank) then assign(m, rank); update() end end
             api.SetGuildRankOrder = function(guid, rank) change(find(guid), rank) end
             api.Promote = function(name) local m = find(name, true); if m then change(m, order(m) - 1) end end
@@ -3430,6 +3442,9 @@ return function(env)
             if row then return row.type, row.name, row.amount, age(row) end
         end
         d.GetGuildBankMoney = function() local b = bank(); return b and b.money or 0 end
+        if client == "forever" then
+            d.GetGuildBankBonusDepositMoney = function() local b = bank(); return b and b.bonusDepositMoney or 0 end
+        end
         d.CanGuildBankRepair = function() return bank() and bank().canRepair == true or false end
         d.CanWithdrawGuildBankMoney = function() return bank() and bank().canWithdraw == true or false end
         d.GetGuildBankWithdrawMoney = function() return bank() and bank().withdrawLimit or 0 end
@@ -3504,9 +3519,9 @@ return function(env)
     d.IsTradeskillTrainer = function() return S.merchant ~= nil and S.merchant.tradeskillTrainer and true or false end
     d.NotifyInspect = function(u)
         S.inspecting = u
-        local request = {}
-        S.inspectRequest = request
         local id = d.CanInspect(u) and d.UnitGUID(u)
+        local request = { guid = id }
+        S.inspectRequest = request
         if id then
             _G.C_Timer.After(0, function()
                 if S.inspectRequest == request and d.CanInspect(u) and d.UnitGUID(u) == id then
@@ -6667,9 +6682,36 @@ return function(env)
             local r = (S.player.functionCPU or {})[fn] or {}
             return includeChildren and r.totalMS or r.ms or 0, r.calls or 0
         end
+        d.GetEventCPUUsage = function()
+            local sample = S.player.eventCPU or {}
+            return sample.ms or 0, sample.calls or 0
+        end
+        -- Frame totals attribute the samples of their current handlers.
+        local function frameCPU(frame, includeChildren)
+            local ms, calls = 0, 0
+            for script, handler in pairs(rawget(frame, "scripts")) do
+                if script ~= "OnUpdate" then
+                    local time, count = d.GetFunctionCPUUsage(handler)
+                    ms, calls = ms + time, calls + count
+                end
+            end
+            if includeChildren then
+                for _, child in ipairs({ frame:GetChildren() }) do
+                    local time, count = frameCPU(child, true)
+                    ms, calls = ms + time, calls + count
+                end
+            end
+            return ms, calls
+        end
+        d.GetFrameCPUUsage = function(frame, includeChildren)
+            need(type(frame) == "table" and rawget(frame, "_frames8") and frame:IsObjectType("Frame")
+                and (includeChildren == nil or type(includeChildren) == "boolean"),
+                "Usage: GetFrameCPUUsage(frame [, includeChildren])")
+            return frameCPU(frame, includeChildren)
+        end
         d.GetScriptCPUUsage = function() return S.player.scriptCPU or 0 end
         d.ResetCPUUsage = function()
-            S.player.functionCPU, S.player.addonCPU, S.player.scriptCPU = nil, nil, nil
+            S.player.functionCPU, S.player.addonCPU, S.player.scriptCPU, S.player.eventCPU = nil, nil, nil, nil
         end
     end
     d.GetAddOnCPUUsage = function(a) local m = S.player.addonCPU or {}; local k = type(a) == "number" and rawget(_G, "GetAddOnInfo") and (rawget(_G, "GetAddOnInfo")(a)) or a; return m[k] or 0 end
@@ -9861,6 +9903,24 @@ return function(env)
                 lifetime.honorableKills, lifetime.highestRank, r.honorLevel, r.honorCurrent, r.honorNextLevel
         end
         if client == "era" then
+            -- Vanilla's honor tab requests a separate update before showing the inspect fixture.
+            d.HasInspectHonorData = function()
+                local r, request = inspect(), S.inspectRequest
+                return r ~= nil and request ~= nil and request.honor == r
+                    and d.UnitGUID(S.inspecting) == request.guid
+            end
+            d.RequestInspectHonorData = function()
+                local r, request, unit = inspect(), S.inspectRequest, S.inspecting
+                if not r or not request or not request.guid or request.honor == r or request.pendingHonor == r then return end
+                request.pendingHonor = r
+                _G.C_Timer.After(0, function()
+                    if request.pendingHonor == r then request.pendingHonor = nil end
+                    if S.inspectRequest == request and inspect() == r and d.CanInspect(unit) and d.UnitGUID(unit) == request.guid then
+                        request.honor = r
+                        fire("INSPECT_HONOR_UPDATE")
+                    end
+                end)
+            end
             d.HonorSystemEnabled = function() return honor().enabled ~= false end
             d.GetPVPRankProgress = function() return honor().progress end
             d.GetInspectPVPRankProgress = function() local r = inspect(); return r and r.progress end
@@ -15378,6 +15438,13 @@ return function(env)
                 end
             end
         end
+        if v.eventCPU ~= nil then
+            local sample = v.eventCPU
+            need(type(sample) == "table", "player.eventCPU needs a sample table")
+            need(type(sample.ms) == "number" and sample.ms >= 0 and sample.ms < math.huge,
+                "player.eventCPU.ms needs a finite nonnegative number")
+            need(sample.calls == 0 or isID(sample.calls), "player.eventCPU.calls needs a nonnegative integer")
+        end
         local e = rawget(_G, "Enum")
         if type(v.profiler) == "table" and v.profiler.message ~= nil then
             local msg = v.profiler.message
@@ -17343,7 +17410,7 @@ return function(env)
             need(chatKinds[kind], "incomingChat needs a supported distribution")
             local account = chatKinds[kind] == "account"
             if account then need(isID(row.bnSenderID), "incomingChat needs a positive bnSenderID")
-            else need(row.bnSenderID == nil, "bnSenderID needs an account whisper") end
+            else need(row.bnSenderID == nil, "bnSenderID needs an account message") end
             for _, key in ipairs({ "name", "guid", "text", "playerName2" }) do
                 local optional = key == "playerName2" or (key ~= "text" and chatKinds[kind] == "notice") or (account and key == "guid")
                 local value = row[key]
@@ -17362,6 +17429,7 @@ return function(env)
                 index = d.GetChannelName(row.channel)
                 channel = S.channels and S.channels[index]
                 if not channel or channel.disabled then return {} end
+                if kind == "COMMUNITIES_CHANNEL" and not (channel.clubId and channel.streamId) then return {} end
             elseif kind == "GROUP" or kind == "RAID_WARNING" then
                 local sender
                 for _, member in ipairs(groupRoster()) do
@@ -17374,7 +17442,7 @@ return function(env)
                     kind = S.group.category == 2 and "INSTANCE_CHAT" or inRaid() and "RAID" or "PARTY"
                     if sender.leader then kind = kind .. "_LEADER" end
                 end
-            elseif (kind == "GUILD" or kind == "OFFICER") and not d.IsInGuild() then
+            elseif (kind == "GUILD" or kind == "GUILD_ACHIEVEMENT" or kind == "OFFICER") and not d.IsInGuild() then
                 return {}
             end
             local message = { "CHAT_MSG_" .. kind, chatPayload(client, row.text, channel, index, row) }

@@ -5549,3 +5549,14 @@ Level 9 SHALL read duel, pet and score details from their existing records and s
 #### Scenario: Confirm an Era pet reset
 - **WHEN** a pending reset is affordable and the trainer is in range
 - **THEN** the fee is charged once and pet commands remain
+
+### Requirement: Social and profiling fixture queries
+Level 9 SHALL resolve rank permissions and CPU samples from fixture state and deliver Era honor requests only for a current inspection.
+
+#### Scenario: Cancel an inspection
+- **WHEN** an Era inspection is cleared before its honor callback runs
+- **THEN** the pending result is discarded
+
+#### Scenario: Reset sampled CPU totals
+- **WHEN** a test resets CPU usage
+- **THEN** event and frame samples both return zero time and calls

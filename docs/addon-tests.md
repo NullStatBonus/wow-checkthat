@@ -378,12 +378,23 @@ For additional server lines use the following `distribution` values. Supply the 
 
 - For `CHANNEL_JOIN`, `CHANNEL_LEAVE`, `CHANNEL_NOTICE` and `CHANNEL_NOTICE_USER`, set `channel` to an active channel name. Join and leave accept empty text. Send notice codes in `text`. Only `CHANNEL_NOTICE` permits omitted sender fields among these four. Use `playerName2` for a second user. These messages do not edit the roster.
 - Player and creature messages use `name` and `guid`. Supported values include `TEXT_EMOTE`, `WHISPER_INFORM`, `AFK`, `DND`, `MONSTER_SAY`, `MONSTER_YELL`, `MONSTER_PARTY`, `MONSTER_EMOTE`, `MONSTER_WHISPER`, `RAID_BOSS_EMOTE` and `RAID_BOSS_WHISPER`. Optional `playerName2` supplies the fifth argument.
-- `BN_WHISPER` and `BN_WHISPER_INFORM` require a name and positive integer `bnSenderID`. The GUID is optional.
+- `COMMUNITIES_CHANNEL` requires an active channel with `clubId` and `streamId`. `GUILD_ACHIEVEMENT` requires guild membership.
+- `BN`, `BN_INLINE_TOAST_ALERT`, `BN_INLINE_TOAST_BROADCAST`, `BN_WHISPER` and `BN_WHISPER_INFORM` require a name and positive integer `bnSenderID`. The GUID is optional.
 - Sender fields are optional for `LOOT`, `MONEY`, `CURRENCY`, `SKILL`, `TRADESKILLS`, `COMBAT_HONOR_GAIN`, `COMBAT_FACTION_CHANGE`, `COMBAT_XP_GAIN`, `COMBAT_MISC_INFO`, `BG_SYSTEM_ALLIANCE`, `BG_SYSTEM_HORDE` and `BG_SYSTEM_NEUTRAL`.
 
 Each chat line needs a unique positive integer ID. The event handler can read the original line before display filters change what appears in chat. Accepted lines survive reload without another delivery. Use `SAY`, `YELL`, `EMOTE`, `WHISPER`, `GUILD`, `OFFICER`, `CHANNEL`, `GROUP` or `RAID_WARNING`. Optional fields are `language` and `languageID`. Guild messages need a guild. For `CHANNEL`, supply the name in `channel` and join that channel in the fixture. For `GROUP`, give the sender a matching GUID in the group roster. Roster type, category and leadership select the party, raid or instance chat event. A raid warning requires a leader or assistant.
 
 Addon messages require a registered prefix of 1–16 bytes, a sender and text of up to 255 bytes. Use `PARTY`, `RAID`, `INSTANCE_CHAT`, `GUILD`, `OFFICER` or `WHISPER`. You can supply `target` and `instanceID`. Set `logged = true` for `CHAT_MSG_ADDON_LOGGED` instead of `CHAT_MSG_ADDON`. A whisper defaults its target to the sender. Other messages default to an empty target. The fixture assumes server delivery and checks the local subscription. Outbound calls remain available through `ctx.sent()` and `ctx.addonSent()` and never loop back.
+
+For an incoming Battle.net addon whisper, set `distribution = "WHISPER"` and a positive `senderID`. Omit `sender`, `target`, `logged` and `instanceID`. The registered prefix receives `BN_CHAT_MSG_ADDON`.
+
+### Voice activity and profiling
+
+Supply successive `ctx.state` snapshots of `voice.channels`. Keep each `channelID` stable and identify members by `memberID` within each channel. Change `isTransmitting` on a channel or `isSpeaking` and `energy` on a member. Use false and zero to end activity. Adding or removing identified members updates the roster.
+
+Use `ctx.character` with `player.eventCPU = { ms = 15, calls = 8 }` for aggregate event time. Frame queries sum samples in `player.functionCPU` keyed by handler, excluding `OnUpdate`. Pass true as the second argument to include child frames. These are fixture values.
+
+Forever accepts `guild.bank.bonusDepositMoney` in copper. On Era, supply `pvp.inspect`, call `NotifyInspect` and `RequestInspectHonorData`, then advance the clock one tick. Clearing the inspection cancels pending delivery.
 
 ### Quest log rewards
 

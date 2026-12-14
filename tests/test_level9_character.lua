@@ -12897,6 +12897,38 @@ test("guild actions: guild info reports the guild in system chat", function()
     end
 end)
 
+test("guild queries: rank changes and bonus deposits use guild state", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local enabled = C_GuildBank.IsGuildBankEnabled()
+            if enabled then T.eq(GetGuildBankBonusDepositMoney(), 0) end
+            ctx.character({ guild = {
+                name = "Guild", rankIndex = 1, canPromote = true, canDemote = true,
+                ranks = { "Leader", "Officer", "Veteran", "Member", "Initiate" },
+                members = {
+                    { name = "Officer", rankIndex = 1, isSelf = true },
+                    { name = "Veteran", rankIndex = 2 },
+                    { name = "Member", rankIndex = 3 },
+                    { name = "Initiate", rankIndex = 4 },
+                },
+                bank = enabled and { money = 1000, bonusDepositMoney = 250 } or nil,
+            } })
+            T.eq(GetPromotionRank(1), nil)
+            T.eq(GetPromotionRank(2), nil)
+            T.eq(GetPromotionRank(3), 2)
+            T.eq(GetDemotionRank(3), 4)
+            T.eq(GetDemotionRank(4), nil)
+            T.eq(GetDemotionRank(99), nil)
+            if enabled then T.eq(GetGuildBankBonusDepositMoney(), 250) end
+            GuildPromote("Member")
+            T.eq(GetPromotionRank(3), nil)
+            T.eq(GetDemotionRank(3), 3)
+            ctx.character({ guild = false })
+            return not enabled or GetGuildBankBonusDepositMoney() == 0
+        end, client), "returned [true]")
+    end
+end)
+
 test("guild actions: impeach confirms and transfers the guild master rank", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
@@ -14597,6 +14629,34 @@ for _, toc in ipairs({ ERA, FOREVER }) do
         end, toc), "returned [CHAT_MSG_MONSTER_YELL|Guard|Scout|Creature-1|0,CHAT_MSG_LOOT||||0,CHAT_MSG_BN_WHISPER|Friend|||81,CHAT_MSG_WHISPER_INFORM|Scout||Player-1|0]")
     end)
 
+    test("inbound chat: "..toc.." route social lines by membership and account identity", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("CHAT_MSG_BN", "CHAT_MSG_BN_INLINE_TOAST_ALERT", "CHAT_MSG_BN_INLINE_TOAST_BROADCAST",
+                "CHAT_MSG_COMMUNITIES_CHANNEL", "CHAT_MSG_GUILD_ACHIEVEMENT", "BN_CHAT_MSG_ADDON")
+            local packet = { prefix = "Friend", text = "Ping", distribution = "WHISPER", senderID = 8 }
+            ctx.state({ incomingAddon = packet })
+            C_ChatInfo.RegisterAddonMessagePrefix("Friend")
+            ctx.state({ incomingAddon = packet })
+            packet.senderID = 0
+            assert(not pcall(ctx.state, { incomingAddon = packet }))
+            for id, kind in ipairs({ "BN", "BN_INLINE_TOAST_ALERT", "BN_INLINE_TOAST_BROADCAST" }) do
+                ctx.state({ incomingChat = { distribution = kind, text = "Note", lineID = id, name = "Peer", bnSenderID = 8 } })
+                assert(got[id + 1]:find("CHAT_MSG_" .. kind .. "|Note|Peer|", 1, true) == 1)
+            end
+            local line = { distribution = "GUILD_ACHIEVEMENT", text = "Win", lineID = 4, name = "Peer", guid = "Player-1" }
+            ctx.state({ incomingChat = line })
+            assert(not C_ChatInfo.IsValidChatLine(4))
+            ctx.character({ guild = { name = "Team" }, channels = { { name = "General" }, { name = "Club", clubId = 7, streamId = 9 } } })
+            ctx.state({ incomingChat = line })
+            line.distribution, line.channel, line.lineID = "COMMUNITIES_CHANNEL", "General", 5
+            ctx.state({ incomingChat = line })
+            assert(not C_ChatInfo.IsValidChatLine(5))
+            line.channel = "Club"
+            ctx.state({ incomingChat = line })
+            return J(#got, got[1], got[5]:match("^[^|]+"), got[6]:find("2. Club", 1, true) ~= nil)
+        end, toc), "returned [6|BN_CHAT_MSG_ADDON|Friend|Ping|WHISPER|8|CHAT_MSG_GUILD_ACHIEVEMENT|true]")
+    end)
+
     test("inbound chat: " .. toc .. " keeps raw lines separate from display filters", function()
         T.eq(ok(9, function(ctx)
             local got, f = {}, CreateFrame("Frame")
@@ -14818,6 +14878,28 @@ voiceTest("community stream identity, custom channels, transcription and discove
     return J(discover, v.ShouldDiscoverChannels(), pending, active, v.GetActiveChannelID(), v.IsTranscribing(),
         v.GetChannelForCommunityStream(91, 3) == nil, v.GetChannelForChannelType(1).name, v.CreateChannel("Party"))
 end, "true|false|true|false|8|true|false|1|false|true|Party|9")
+
+voiceTest("activity follows member IDs within a channel and ignores unchanged snapshots", function(ctx)
+    local got = watch("VOICE_CHAT_CHANNEL_MEMBER_SPEAKING_STATE_CHANGED", "VOICE_CHAT_CHANNEL_MEMBER_ENERGY_CHANGED",
+        "VOICE_CHAT_CHANNEL_TRANSMIT_CHANGED", "VOICE_CHAT_CHANNEL_MEMBER_REMOVED", "VOICE_CHAT_CHANNEL_MEMBER_ADDED")
+    local speaker = { memberID = 1, isSpeaking = false, energy = 0 }
+    local first = { channelID = 7, isTransmitting = false, members = { speaker, { memberID = 2 }, { name = "Unknown" } } }
+    local second = { channelID = 8, members = { { memberID = 1, isSpeaking = true } } }
+    ctx.state({ voice = { channels = { first, second } } })
+    first.members = { first.members[2], speaker }
+    first.isTransmitting, speaker.isSpeaking, speaker.energy = true, true, .75
+    local patch = { voice = { channels = { second, first } } }
+    ctx.state(patch)
+    ctx.state(patch)
+    first.isTransmitting, speaker.isSpeaking, speaker.energy = false, false, 0
+    ctx.state(patch)
+    first.members[2] = { memberID = 3 }
+    ctx.state(patch)
+    return J(C_VoiceChat.GetMemberInfo(1, 7) == nil, C_VoiceChat.GetMemberInfo(1, 8).isSpeaking, table.concat(got, ","))
+end, "true|true|VOICE_CHAT_CHANNEL_TRANSMIT_CHANGED|7|true,VOICE_CHAT_CHANNEL_MEMBER_SPEAKING_STATE_CHANGED|1|7|true,"
+    .. "VOICE_CHAT_CHANNEL_MEMBER_ENERGY_CHANGED|1|7|0.75,VOICE_CHAT_CHANNEL_TRANSMIT_CHANGED|7|false,"
+    .. "VOICE_CHAT_CHANNEL_MEMBER_SPEAKING_STATE_CHANGED|1|7|false,VOICE_CHAT_CHANNEL_MEMBER_ENERGY_CHANGED|1|7|0,"
+    .. "VOICE_CHAT_CHANNEL_MEMBER_REMOVED|1|7,VOICE_CHAT_CHANNEL_MEMBER_ADDED|3|7")
 
 voiceTest("location mute and volume separate channel-local IDs and moderator flags", function(ctx)
     local v = C_VoiceChat

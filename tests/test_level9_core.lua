@@ -12290,6 +12290,34 @@ test("addon queries: profiler values distinguish scopes, ranking and CPU reset",
     end
 end)
 
+test("CPU profiling reports event totals and current frame handlers", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        ok(9, function(ctx)
+            local parent = CreateFrame("Frame")
+            local child = CreateFrame("Frame", nil, parent)
+            local parentHandler = function() end
+            local childHandler = function() end
+            local updateHandler = function() end
+            parent:SetScript("OnEvent", parentHandler)
+            parent:SetScript("OnUpdate", updateHandler)
+            child:SetScript("OnShow", childHandler)
+            ctx.character({ player = { eventCPU = { ms = 15, calls = 8 }, functionCPU = {
+                [parentHandler] = { ms = 3, calls = 2 },
+                [childHandler] = { ms = 6, calls = 4 },
+                [updateHandler] = { ms = 90, calls = 60 },
+            } } })
+            T.same({ GetEventCPUUsage() }, { 15, 8 })
+            T.same({ GetFrameCPUUsage(parent) }, { 3, 2 })
+            T.same({ GetFrameCPUUsage(parent, true) }, { 9, 6 })
+            child:SetScript("OnShow", nil)
+            T.same({ GetFrameCPUUsage(parent, true) }, { 3, 2 })
+            ResetCPUUsage()
+            T.same({ GetEventCPUUsage() }, { 0, 0 })
+            T.same({ GetFrameCPUUsage(parent, true) }, { 0, 0 })
+        end, toc)
+    end
+end)
+
 test("level 9: C_AddOns.LoadAddOn loads an installed addon and answers MISSING for the rest", function()
     local f = function() return C_AddOns.LoadAddOn("CheckThat"), select("#", C_AddOns.LoadAddOn("Blizzard_Nothing")), select(2, C_AddOns.LoadAddOn("Blizzard_Nothing")) end
     T.eq(ok(9, f), "returned [true, 2, MISSING]")

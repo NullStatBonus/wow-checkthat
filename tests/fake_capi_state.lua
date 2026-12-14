@@ -10596,7 +10596,7 @@ return function(env)
     capi.areas.incomingChat = st.character.incomingChat
     do
         local distributions = { PARTY = true, RAID = true, GUILD = true, OFFICER = true, WHISPER = true, INSTANCE_CHAT = true }
-        local fields = { prefix = true, text = true, distribution = true, sender = true, target = true, instanceID = true, logged = true }
+        local fields = { prefix = true, text = true, distribution = true, sender = true, senderID = true, target = true, instanceID = true, logged = true }
         capi.areas.incomingAddon = function(v)
             assert(type(v) == "table", "incomingAddon needs a message table")
             for key in pairs(v) do
@@ -10607,6 +10607,13 @@ return function(env)
             assert(type(v.text) == "string" and #v.text <= 255 and not v.text:find("%z"),
                 "incomingAddon.text needs a string of up to 255 bytes without a NUL")
             assert(distributions[v.distribution], "incomingAddon.distribution needs a supported addon chat type")
+            if v.senderID ~= nil then
+                assert(type(v.senderID) == "number" and v.senderID > 0 and v.senderID % 1 == 0 and v.distribution == "WHISPER"
+                    and v.sender == nil and v.target == nil and v.instanceID == nil and v.logged == nil,
+                    "incomingAddon.senderID needs a positive Battle.net ID and a whisper without player fields")
+                if not (st.prefixes and st.prefixes[v.prefix]) then return end
+                return { { "BN_CHAT_MSG_ADDON", v.prefix, v.text, v.distribution, v.senderID, n = 5 } }
+            end
             assert(type(v.sender) == "string" and v.sender ~= "" and not v.sender:find("%z"),
                 "incomingAddon.sender needs a nonempty player name")
             assert(v.target == nil or (type(v.target) == "string" and not v.target:find("%z")),
@@ -11294,6 +11301,48 @@ return function(env)
         local function member(id, channelID)
             local c = channel("channelID", channelID)
             for _, m in ipairs(c and c.members or {}) do if m.memberID == id then return m end end
+        end
+        -- Compare joined channels by identity. A new channel supplies its initial roster.
+        local setVoice = capi.areas.voice
+        capi.areas.voice = function(v)
+            local out = {}
+            local function changed(event, ...)
+                out[#out + 1] = { "VOICE_CHAT_CHANNEL_" .. event, n = 1 + select("#", ...), ... }
+            end
+            for _, c in ipairs(v and v.channels or {}) do
+                local id = c.channelID
+                local old = id and channel("channelID", id)
+                if old then
+                    if type(c.isTransmitting) == "boolean" and c.isTransmitting ~= (old.isTransmitting == true) then
+                        changed("TRANSMIT_CHANGED", id, c.isTransmitting)
+                    end
+                    local previous, current = {}, {}
+                    for _, m in ipairs(c.members or {}) do
+                        if m.memberID then current[m.memberID] = m end
+                    end
+                    for _, m in ipairs(old.members or {}) do
+                        if m.memberID then
+                            previous[m.memberID] = m
+                            if not current[m.memberID] then changed("MEMBER_REMOVED", m.memberID, id) end
+                        end
+                    end
+                    for _, m in ipairs(c.members or {}) do
+                        local before = previous[m.memberID]
+                        if before then
+                            if type(m.isSpeaking) == "boolean" and m.isSpeaking ~= (before.isSpeaking == true) then
+                                changed("MEMBER_SPEAKING_STATE_CHANGED", m.memberID, id, m.isSpeaking)
+                            end
+                            if type(m.energy) == "number" and m.energy ~= (before.energy or 0) then
+                                changed("MEMBER_ENERGY_CHANGED", m.memberID, id, m.energy)
+                            end
+                        elseif m.memberID then
+                            changed("MEMBER_ADDED", m.memberID, id)
+                        end
+                    end
+                end
+            end
+            setVoice(v)
+            return out
         end
         def("C_VoiceChat.GetChannel", function(id) return copy(channel("channelID", id)) end)
         def("C_VoiceChat.GetChannelForChannelType", function(kind) return copy(channel("channelType", kind)) end)

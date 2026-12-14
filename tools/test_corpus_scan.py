@@ -601,8 +601,10 @@ return function() return nil, nil, nil, nil, {
         for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN "
                      "COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL MONSTER_YELL MONSTER_SAY "
                      "MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE "
-                     "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM").split():
+                     "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT "
+                     "BN_INLINE_TOAST_BROADCAST COMMUNITIES_CHANNEL GUILD_ACHIEVEMENT").split():
             inbound["CHAT_MSG_" + kind] = ["incoming-chat"]
+        inbound["BN_CHAT_MSG_ADDON"] = ["incoming-addon"]
         inbound["CHAT_MSG_ADDON"] = ["incoming-addon"]
         inbound["CHAT_MSG_ADDON_LOGGED"] = ["incoming-addon"]
         actions["CHAT_MSG_CHANNEL_LIST"] = ["channel-list"]
@@ -727,6 +729,13 @@ return function() return nil, nil, nil, nil, {
                        NEW_RECIPE_LEARNED=["learn-recipe"], TRADE_SKILL_NAME_UPDATE=["learn-recipe"])
         actions.update(PLAYER_AVG_ITEM_LEVEL_UPDATE=["inventory", "socket-items"], MASTERY_UPDATE=["stats"],
                        INSTANCE_GROUP_SIZE_CHANGED=["resize-instance"], SPELL_FLYOUT_UPDATE=["learn-flyout"])
+        actions.update(VOICE_CHAT_CHANNEL_TRANSMIT_CHANGED=["voice-speak", "voice-stop"],
+                       VOICE_CHAT_CHANNEL_MEMBER_SPEAKING_STATE_CHANGED=["voice-speak"],
+                       VOICE_CHAT_CHANNEL_MEMBER_ENERGY_CHANGED=["voice-speak"],
+                       VOICE_CHAT_CHANNEL_MEMBER_REMOVED=["voice-stop"],
+                       VOICE_CHAT_COMMUNICATION_MODE_CHANGED=["voice-mode"],
+                       VOICE_CHAT_CHANNEL_TRANSCRIBING_CHANGED=["leave-voice", "transcribe"],
+                       VOICE_CHAT_CHANNEL_DEACTIVATED=["leave-voice"], VOICE_CHAT_CHANNEL_REMOVED=["leave-voice"])
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()

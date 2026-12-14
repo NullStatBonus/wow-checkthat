@@ -308,22 +308,35 @@ local function exercise(ctx)
     action("status-message", C_BattleNet.SetCustomMessage, "Ready")
     action("favorite-friend", BNSetFriendFavoriteFlag, 42, true)
     action("decline-friend", BNDeclineFriendInvite, 7)
-    change("channels", { channels = { { name = "General", memberList = "Scout" } } })
+    change("channels", { channels = { { name = "General", memberList = "Scout" }, { name = "Club", clubId = 7, streamId = 9 } } })
     action("channel-list", ListChannelByName, "General")
+    do
+        local channel = { channelID = 71, channelType = 2, isActive = true, members = { { memberID = 7 } } }
+        local state = { voice = { enabled = true, loggedIn = true, transcriptionAllowed = true, channels = { channel } } }
+        action("voice", ctx.state, state)
+        channel.isTransmitting = true
+        channel.members[1].isSpeaking, channel.members[1].energy = true, .75
+        action("voice-speak", ctx.state, state)
+        channel.isTransmitting, channel.members = false, {}
+        action("voice-stop", ctx.state, state)
+        action("voice-mode", C_VoiceChat.SetCommunicationMode, 1)
+        action("transcribe", C_VoiceChat.ActivateChannelTranscription, 71)
+        action("leave-voice", C_VoiceChat.LeaveChannel, 71)
+    end
     -- Explicit incoming messages exercise local routing and line lookup. No send loopback.
     local lineID = 0
     local function receive(distribution, sender, text)
         lineID = lineID + 1
         action("incoming-chat", ctx.state, { incomingChat = { distribution = distribution, text = text or "Ready",
             lineID = lineID, name = sender.name, guid = sender.guid, bnSenderID = sender.bnSenderID,
-            channel = distribution:match("^CHANNEL") and "General" or nil } })
+            channel = distribution:match("^CHANNEL") and "General" or distribution == "COMMUNITIES_CHANNEL" and "Club" or nil } })
     end
     local member = { name = "Scout", guid = "Player-1-4" }
     receive("CHANNEL_JOIN", member, "")
     receive("CHANNEL_NOTICE", {}, "YOU_JOINED")
     receive("CHANNEL_NOTICE_USER", member, "MODERATOR")
     receive("CHANNEL_LEAVE", member, "")
-    for _, kind in ipairs({ "SAY", "YELL", "EMOTE", "WHISPER", "CHANNEL", "GUILD", "OFFICER", "TEXT_EMOTE", "WHISPER_INFORM", "AFK", "DND" }) do
+    for _, kind in ipairs({ "SAY", "YELL", "EMOTE", "WHISPER", "CHANNEL", "COMMUNITIES_CHANNEL", "GUILD", "GUILD_ACHIEVEMENT", "OFFICER", "TEXT_EMOTE", "WHISPER_INFORM", "AFK", "DND" }) do
         receive(kind, member)
     end
     for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do
@@ -332,7 +345,7 @@ local function exercise(ctx)
     for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER"):gmatch("%S+") do
         receive(kind, { name = "Keeper", guid = guard })
     end
-    for _, kind in ipairs({ "BN_WHISPER", "BN_WHISPER_INFORM" }) do
+    for _, kind in ipairs({ "BN_WHISPER", "BN_WHISPER_INFORM", "BN", "BN_INLINE_TOAST_ALERT", "BN_INLINE_TOAST_BROADCAST" }) do
         receive(kind, { name = "Friend", bnSenderID = 81 })
     end
     for _, group in ipairs({ { "party", 1 }, { "raid", 1 }, { "party", 2 } }) do
@@ -341,6 +354,8 @@ local function exercise(ctx)
         receive("GROUP", invitation)
         if group[1] == "raid" then receive("RAID_WARNING", invitation) end
     end
+    action("incoming-addon", ctx.state, { incomingAddon = { prefix = "CTEventProbe", text = "Ready",
+        distribution = "WHISPER", senderID = 81 } })
     action("incoming-addon", ctx.state, { incomingAddon = { prefix = "CTEventProbe", text = "Ready",
         distribution = "INSTANCE_CHAT", sender = member.name } })
     action("incoming-addon", ctx.state, { incomingAddon = { prefix = "CTEventProbe", text = "Ready",
