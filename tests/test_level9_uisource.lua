@@ -3533,6 +3533,47 @@ for _, client in ipairs({ "era", "forever" }) do
 end
 
 for _, client in ipairs({"era", "forever"}) do
+    test("queue status: "..client.." native inputs drive stock mode and party travel",function()
+        local ui
+        local st=uisClient(client,H.uiSourceDir(client),nil,function(_,env)
+            if rawget(env,"GetLFGMode") then ui=env end
+        end)
+        if H.uiSourceDir(client) then T.ok(ui) end
+        local spec={dungeons={[11]={name="Cave",category=1}},queue={category=1,id=11}}
+        st.character.set({lfg=spec})
+        if ui then
+            T.ok(ui.GetLFGMode~=GetLFGMode)
+            T.eq(ui.GetLFGMode(1),"queued")
+            T.eq(st.installedFrom.WillAcceptInviteRemoveQueues,"blizzard-ui")
+            T.ok(WillAcceptInviteRemoveQueues())
+            spec.queue.mode="suspended"
+            st.character.set({lfg=spec})
+            T.eq(ui.GetLFGMode(1),"suspended")
+        end
+        spec.queue=nil
+        spec.canTeleport=true
+        spec.serverControlledBackfill=true
+        st.character.set({lfg=spec,instance={lfgDungeonID=11}})
+        T.eq(IsInLFGDungeon(),false)
+        T.eq(IsAllowedToUserTeleport(),false)
+        st.character.set({group={lfg=true,members={{name="One"}}}})
+        T.ok(IsInLFGDungeon() and IsAllowedToUserTeleport() and IsServerControlledBackfill())
+        if ui then
+            T.same({ui.GetLFGMode(1)},{"lfgparty","teleport"})
+            T.same({GetLFGMode(1)},{"lfgparty","teleport"})
+            T.eq(WillAcceptInviteRemoveQueues(),false)
+        end
+        LFGTeleport(false)
+        T.eq(st.character.state().lfg.teleportOut,nil)
+        LFGTeleport(true)
+        T.eq(st.character.state().lfg.teleportOut,true)
+        T.ok(IsInLFGDungeon())
+        spec.partyID=11
+        st.character.set({lfg=spec,instance=false})
+        T.eq(IsInLFGDungeon(),false)
+        LFGTeleport(false)
+        T.eq(st.character.state().lfg.teleportOut,false)
+    end)
     test("area healer popup: " .. client .. " shows remaining time and permits cancellation", function()
         local st = uisClient(client,H.uiSourceDir(client))
         st.character.set({player={ghost=true,areaSpiritHealTime=8}})

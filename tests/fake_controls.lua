@@ -925,7 +925,7 @@ api("OnInviteToPartyConfirmation", function(name, convert, quest)
     elseif convert then StaticPopup_Show("CONVERT_TO_RAID", nil, nil, name)
     else C_PartyInfo.ConfirmInviteUnit(name) end
 end)
--- The source-local GetLFGMode does not read ctx.character queue state.
+-- Packaged fallback for the stock invite check.
 put(nil, _G, "WillAcceptInviteRemoveQueues", function()
     for i = 1, NUM_LE_LFG_CATEGORYS do
         local mode = GetLFGMode(i)
@@ -942,7 +942,7 @@ put(nil, _G, "WillAcceptInviteRemoveQueues", function()
         if (status == "queued" or status == "confirmed") and ((era and group) or (not era and not solo)) then return true end
     end
     return false
-end, true)
+end)
 -- Blizzard_UIPanels_Game/Shared/SocialQueue.lua. Format each dungeon
 -- separately before joining the queue's labels.
 api("SocialQueueUtil_GetQueueName", function(queue, fmt)

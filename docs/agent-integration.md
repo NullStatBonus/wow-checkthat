@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 41
+doc: 42
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -441,6 +441,10 @@ Use `account.allies.rows`, `account.raf` and `questSession` for social and party
 
 On either client, use `ctx.character({lfg={classRoles={PRIEST={healer=true,damage=true}},showSetRole=true,softRoles=false}})` to test role menus. Set `tank`, `healer` and `damage` per class token. Omitted flags are false. Missing units and unspecified classes return no roles. Set `softRoles=true` to allow choices outside the suggestions. Both menu flags default to false. Group permissions still apply. Listing roles and queue choices stay separate.
 
+On both clients, use `lfg.queue={id=11,category=1,mode="suspended",suspendedPlayers={"One"}}` for a paused queue. Optional fields include `comment`, `achievements` and `noPartialClear`. Mark the local proposal member with `isPlayer=true`. Use `lfg.readyCheck={isRequeue=true,battlegroundName="Basin"}` for a battlefield ready check. Omit the name for a dungeon. For an LFG group, `lfg.partyID` identifies its dungeon outside the instance. Set the dungeon's `category`, `lfg.canTeleport` and `lfg.serverControlledBackfill` as needed. A teleport request leaves arrival to the next `ctx.character` snapshot.
+
+Set `pvp.battlemasterIndex` to a one-based `pvp.battlegrounds` row with `groupsAllowed=true` and, on Era, `instances={21,32}`. Accepting a confirmed battlefield slot before its `portSeconds` countdown ends changes its status to active. Declining removes the slot. Set `canBeRaidTarget=false` on a unit to exclude it from raid targets. A pending trade enchant permits item targeting.
+
 On both clients, set `lfg.locks={{lfgID=11,reason=7}}` for the player or put the same list in `lfgLocks` on a `group.members` row. Optional fields are `subReason1`, `subReason2`, `secondReasonID` and `secondReasonString`. The player is first in lock queries. A blocked party member can prevent the group from joining while the player remains eligible.
 
 To block a tank in one of two slots, use `ctx.character({lfg={dungeons={[11]={roleLocks={[1]={{reason_id=7,reason_string="Level"}}}},[12]={}},roleCheck={slots={11,12}}}})`. Roles 1, 2 and 3 mean tank, healer and damage. Each reason needs a numeric `reason_id` and can include `sub_reason` and `reason_string`. The simulation warns when some slots block a role and disables it when all selected slots block it. An empty selection leaves roles available. Omit `roleCheck` from the next LFG snapshot to end the check.
@@ -536,6 +540,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 42 | Supply queue status, party travel, battlefield invitations and targeting in level 9 scenarios. |
 | doc 41 | Simulate area healing, duel invitations, mail attachments and session exit requests. |
 | doc 40 | Supply movie progress and account GUID links. Exercise aura and stance changes at level 9. |
 | doc 39 | Set level 9 unit, pet, vehicle and nameplate display flags. |

@@ -11,6 +11,49 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("battlefield port changes only the selected queue slot on " .. client, function()
+        local st = utilityClient()
+        st.character.set({ pvp = { queueLimit = 4, queues = {
+            { status = "queued", mapName = "First" },
+            { status = "confirm", mapName = "Second", portSeconds = 15 },
+            { status = "confirm", mapName = "Expired", portSeconds = 0 },
+            { status = "confirm", mapName = "Fourth", portSeconds = 15 },
+        } } })
+        local changes = {}
+        H.stub(st, "fireEvent", function(event, index)
+            if event == "UPDATE_BATTLEFIELD_STATUS" then changes[#changes + 1] = index end
+        end)
+        T.eq(AcceptBattlefieldPort(1, true), false)
+        T.eq(AcceptBattlefieldPort(3, true), false)
+        T.eq(AcceptBattlefieldPort(2, 1), true)
+        T.eq(GetBattlefieldStatus(2), "active")
+        T.eq(GetBattlefieldPortExpiration(2), 0)
+        T.eq(AcceptBattlefieldPort(2, false), false)
+        T.eq(AcceptBattlefieldPort(1), true)
+        T.eq(AcceptBattlefieldPort(4, false), true)
+        T.eq(GetBattlefieldStatus(1), "none")
+        T.eq(GetBattlefieldStatus(3), "confirm")
+        T.eq(GetBattlefieldStatus(4), "none")
+        T.same(changes, { 2, 1, 4 })
+    end)
+    test("battlefield instance queries use the battlemaster catalog row on " .. client, function()
+        local st = utilityClient()
+        if client == "era" then T.eq(GetNumBattlefields(), 0) end
+        T.raises(function() st.character.set({pvp={battlemasterIndex=2,battlegrounds={}}}) end,"battlemasterIndex")
+        T.raises(function() st.character.set({pvp={battlegrounds={{instances={-1}}}}}) end,"instances")
+        T.eq(CanJoinBattlefieldAsGroup(), false)
+        st.character.set({ pvp = { battlemasterIndex = 2, battlegrounds = {
+            { name = "First", instances = { 17 } },
+            { name = "Second", groupsAllowed = true, instances = { 21, 32 } },
+        } } })
+        if C_PvP.SetSelectedBattlefieldByIndex then C_PvP.SetSelectedBattlefieldByIndex(1) end
+        if client == "era" then
+            T.eq(GetNumBattlefields(), 2)
+            T.eq(GetBattlefieldInstanceInfo(2), 32)
+            T.eq(GetBattlefieldInstanceInfo(3), nil)
+        end
+        T.eq(CanJoinBattlefieldAsGroup(), true)
+    end)
     test("string extensions: concat and gfind on " .. client, function()
         utilityClient()
         T.eq(string.concat("a", 2, "b"), "a2b")

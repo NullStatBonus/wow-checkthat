@@ -1391,6 +1391,7 @@ function M.load(st, folder, client, env, late)
         end
         for member, fn in pairs(reg) do if wrapped[fn] then reg[member] = wrapped[fn] end end
     end
+    if type(rawget(E, "GetLFGMode")) == "function" then st.stockLFGMode = E.GetLFGMode end
     if late then
         st.uiSource = st.uiSource or { folder = folder, client = client, installed = {} }
         st.managedFrames = index.managed

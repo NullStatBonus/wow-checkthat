@@ -4713,6 +4713,28 @@ test("spell dispatch: targeting rejects invalid units, commits once and stops a 
     end
 end)
 
+test("spell dispatch: item targeting follows a pending enchant", function()
+    local function f(ctx)
+        ctx.character({ spellbook = { tabs = { { spells = {
+            { id = 91, name = "Enchant", tradeEnchant = true },
+            { id = 92, name = "Ground", groundTarget = true },
+            { id = 93, name = "Bolt", harmful = true },
+        } } } } })
+        local idle = SpellCanTargetItem()
+        CastSpellByID(91)
+        local enchant = SpellCanTargetItem()
+        SpellStopTargeting()
+        local stopped = SpellCanTargetItem()
+        CastSpellByID(92)
+        local ground = J(SpellIsTargeting(), SpellCanTargetItem())
+        CastSpellByID(93)
+        return J(idle, enchant, stopped, ground, SpellIsTargeting(), SpellCanTargetItem())
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, f, client), "returned [false|true|false|true|false|true|false]")
+    end
+end)
+
 test("spell dispatch: enabled range checks track changed targets and stop after unsubscribe", function()
     local function f(ctx)
         ctx.character({ spellbook = { tabs = { { spells = { { id = 99, name = "Bolt", hasRange = true } } } } },
@@ -19626,7 +19648,7 @@ for _,client in ipairs({"era","forever"}) do
             local m=CreateFrame("Frame")
             m.displayFrame,m.container=CreateFrame("Frame"),CreateFrame("Frame")
             H.stub(env,"CompactRaidFrameManager",m)
-            fn(env,m,m.displayFrame)
+            fn(env,m,m.displayFrame,st)
         end)
     end
     raidTest("role and group filters exclude duplicate main tanks",function(g,m)
@@ -19761,9 +19783,8 @@ for _,client in ipairs({"era","forever"}) do
         CompactRaidFrameManager_UpdateShown(m)
         T.eq(m:IsShown(),false)
     end)
-    raidTest("target and world marker selection",function(g,m,d)
+    raidTest("target and world marker selection",function(g,m,d,st)
         local target=2
-        H.stub(g,"CanBeRaidTarget",function() return true end)
         H.stub(g,"GetRaidTargetIndex",function() return target end)
         local markers={raidMarkerUnitTab={}}
         d.raidMarkers=markers
@@ -19780,6 +19801,16 @@ for _,client in ipairs({"era","forever"}) do
             else
                 Mixin(b,CRFManagerRaidIconButtonMixin)
             end
+        end
+        local unmarked=markers.raidMarker1
+        CompactRaidFrameManager_OnEvent(m,"PLAYER_TARGET_CHANGED")
+        T.eq(unmarked:IsEnabled(),false)
+        for _,case in ipairs({{{canBeRaidTarget=false},false},{{outOfPhase=true},false},{{visible=false},false},{{},true}}) do
+            local unit,enabled=unpack(case)
+            unit.name="Target"
+            st.character.set({target=unit})
+            CompactRaidFrameManager_OnEvent(m,"PLAYER_TARGET_CHANGED")
+            T.eq(unmarked:IsEnabled(),enabled)
         end
         CompactRaidFrameManager_OnEvent(m,"RAID_TARGET_UPDATE")
         local b=markers.raidMarker2
