@@ -57,20 +57,25 @@ def load_env():
                 if key:
                     os.environ.setdefault(key, os.path.expanduser(val.strip().strip("\"'")))
 
-def probe(client, names, *, root=ROOT, env=None):
+def probe(client, names, *, root=ROOT, env=None, ui_files=None):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
         for cat, name in names:
             f.write("%s\t%s\n" % (cat, name))
         path = f.name
     try:
-        out = subprocess.run(["luajit", os.path.join(HERE, "coverage_probe.lua"), client, path],
+        args = ["luajit", os.path.join(HERE, "coverage_probe.lua"), client, path]
+        if ui_files is not None:
+            args.append("--ui-files")
+        out = subprocess.run(args,
                              cwd=root, env=env, check=True, stdout=subprocess.PIPE, text=True).stdout
     finally:
         os.unlink(path)
     result = {}
     for line in out.splitlines():
         parts = line.split("\t")
-        if len(parts) >= 3:
+        if ui_files is not None and parts[0] == "@ui":
+            ui_files[parts[2]] = parts[1]
+        elif len(parts) >= 3:
             result[(parts[0], parts[1])] = (parts[2], parts[3] if len(parts) > 3 else "")
     return result
 
@@ -332,7 +337,7 @@ def report(client, families, result, prev, top_rows):
     return "\n".join(lines)
 
 
-def main(argv=None):
+def main(argv=None, *, ui_files=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--client", choices=("era", "forever"), action="append")
     p.add_argument("--inventory", action="store_true", help="include unused census APIs in separate inventory CSVs")
@@ -365,7 +370,8 @@ def main(argv=None):
             with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
                 surface = json.load(f)
             inventory = inventory_names(surface)
-            all_classes = probe(client, names + sorted(inventory.difference(names)))
+            all_classes = probe(client, names + sorted(inventory.difference(names)),
+                                ui_files=ui_files.setdefault(client, {}) if ui_files is not None else None)
             with open(os.path.join(ROOT, "tests", "fixtures", "CTProbe", client + "-inventory.json"), encoding="utf-8") as f:
                 deferred = deferred_features(surface["build"], inventory, json.load(f))
             totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage, deferred)

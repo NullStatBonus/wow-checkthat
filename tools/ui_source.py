@@ -4,10 +4,12 @@ import csv
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
 import coverage as cov
+import corpus_scan as corpus
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE = "https://github.com/Gethe/wow-ui-source.git"
@@ -75,6 +77,50 @@ def overlaps(source, after, before):
                        source[key][1] in ("client hook (nothing)", "blizzard-ui (nothing)")))
 
 
+def call_names(src):
+    """Candidate direct Lua calls. Keep receiver methods distinct from globals."""
+    code, _ = corpus.lex_lua(src)
+    reads = corpus.global_reads(code) - {"function"}
+    code = re.sub(r"\bfunction\s+[\w.:\s]+\(", "function(", code)
+    calls = {("widgetMethods", name) for name in corpus.METHOD.findall(code)}
+    for name in re.findall(r"(?<![\w.:])([A-Za-z_]\w*(?:\s*\.\s*\w+)*)\s*\(", code):
+        name = re.sub(r"\s+", "", name)
+        if name.startswith("_G."):
+            name = name[3:]
+        elif name.split(".", 1)[0] not in reads:
+            continue
+        if "." not in name:
+            calls.add(("api", name))
+        else:
+            calls.add(("cApi" if name.startswith("C_") else "tableMethods", name))
+    return calls
+
+
+def report_calls(out, client, root, files):
+    if "loaded" not in files.values():
+        raise ValueError(f"{client}: no loaded UI files reported")
+    with (out / f"{client}-inventory.csv").open() as stream:
+        gaps = {(r["category"], r["name"]) for r in csv.DictReader(stream)
+                if not r["deferredBy"] and r["class"] in ("stub", "defaulted")
+                and r["source"] not in ("client hook (nothing)", "blizzard-ui (nothing)")}
+    refs = {}
+    with (out / f"{client}-ui-files.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["status", "path"])
+        for path, status in sorted(files.items()):
+            writer.writerow([status, path])
+            if status == "loaded":
+                src = (root / path).read_text(encoding="utf-8-sig")
+                for key in gaps & call_names(src):
+                    refs.setdefault(key, []).append(path)
+    with (out / f"{client}-ui-calls.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["category", "name", "files", "paths"])
+        for key in sorted(refs, key=lambda k: (-len(refs[k]), k)):
+            writer.writerow([*key, len(refs[key]), "|".join(refs[key])])
+    print(f"{client}: {len(refs)} active gaps referenced in loaded UI files")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
@@ -95,13 +141,15 @@ def main():
     subprocess.run(["luajit", "tests/run.lua", "tests/test_level9_blizzlua.lua", "logout cancellation and browser dispatch"],
                    cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)
     out = build / "coverage-ui"
-    if cov.main(["--inventory", "--out", str(out), "--top", "0"]):
+    ui_files = {}
+    if cov.main(["--inventory", "--out", str(out), "--top", "0"], ui_files=ui_files):
         return 1
     failed = False
     for client in PINS:
         with (out / (client + "-inventory.csv")).open() as stream:
             rows = {(r["category"], r["name"]): (r["class"], r["source"]) for r in csv.DictReader(stream)}
         require_source(client, rows)
+        report_calls(out, client, build / PINS[client][0] / "Interface/AddOns", ui_files[client])
         if base:
             before = cov.standalone_inventory(client, base)
             after = cov.standalone_inventory(client, ROOT)

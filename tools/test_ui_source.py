@@ -1,3 +1,4 @@
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,46 @@ import ui_source as ui
 
 
 class UISourceTest(unittest.TestCase):
+    def test_loaded_calls_distinguish_methods_and_ignore_declarations_and_literals(self):
+        code = """
+            -- Missing()
+            local text = [=[Missing()]=]
+            function Missing() end
+            function T:Declared() end
+            local function Shadow() end
+            Shadow()
+            widget:SetCursorPosition(1)
+            _G.Equip(1)
+            C_Test . Ready ()
+            Kiosk.IsEnabled()
+        """
+        self.assertEqual(ui.call_names(code), {
+            ("api", "Equip"), ("cApi", "C_Test.Ready"), ("tableMethods", "Kiosk.IsEnabled"),
+            ("widgetMethods", "SetCursorPosition")})
+
+    def test_skipped_files_alone_do_not_establish_source_coverage(self):
+        with self.assertRaisesRegex(ValueError, "no loaded UI files"):
+            ui.report_calls(None, "era", None, {"A.lua": "skipped"})
+
+    def test_gap_report_uses_loaded_files_once_and_excludes_unavailable_and_supplied_names(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "A.lua").write_text("Shared() Shared() Solo() Supplied() Deferred() Hook() Empty()")
+            (root / "B.lua").write_text("Solo()")
+            (root / "Skip.lua").write_text("Skipped()")
+            with (root / "era-inventory.csv").open("w") as stream:
+                stream.write("category,name,class,source,deferredBy\n"
+                             "api,Shared,stub,census name,\napi,Solo,defaulted,typed,\n"
+                             "api,Supplied,modeled,state,\napi,Deferred,stub,census name,gate\n"
+                             "api,Hook,defaulted,client hook (nothing),\napi,Empty,defaulted,blizzard-ui (nothing),\n"
+                             "api,Skipped,stub,census name,\n")
+            ui.report_calls(root, "era", root, {"A.lua": "loaded", "B.lua": "loaded", "Skip.lua": "skipped"})
+            with (root / "era-ui-calls.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([(r["name"], r["files"]) for r in rows], [("Solo", "2"), ("Shared", "1")])
+            self.assertIn("B.lua", rows[0]["paths"])
+            self.assertIn("skipped,Skip.lua", (root / "era-ui-files.csv").read_text())
+
     def test_template_drift_stops_setup_without_rewriting_committed_data(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "ROOT", Path(folder)):
             templates = ui.ROOT / "tools/clients/templates.json"

@@ -8843,6 +8843,20 @@ local function trackingClient(client)
     return st
 end
 for _,client in ipairs({"era","forever"}) do
+    test("equipped item use: "..client.." records the slot and target",function()
+        local st=trackingClient(client)
+        st.character.set({equipment={[13]={id=2589}}})
+        local use=H.uiSourceDir(client) and function(slot,target)
+            SecureCmdUseItem(nil,nil,slot,target)
+        end or UseInventoryItem
+        use(14,"target")
+        use(13,"target")
+        use(13)
+        T.same(st.capi.get().used,{{slot=13,id=2589,target="target"},{slot=13,id=2589}})
+        T.eq(GetInventoryItemID("player",13),2589)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
     local label="spell search gaps: "..client.." "
     local function start()
         local st=trackingClient(client)

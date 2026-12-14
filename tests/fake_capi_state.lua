@@ -5469,6 +5469,11 @@ return function(env)
     def("PickupItem", d["C_Item.PickupItem"])
     def("C_Item.UseItemByName", function(x, target) S.used[#S.used + 1] = { id = itemId(x), name = type(x) == "string" and x or nil, target = target } end)
     def("UseItemByName", d["C_Item.UseItemByName"])
+    def("UseInventoryItem", function(slot, target)
+        local c = C()
+        local item = c and c.equipment[slot]
+        if item then S.used[#S.used + 1] = { slot = slot, id = item.id, target = target } end
+    end)
     def("IsEquippableItem", function(x) return _G.C_Item.IsEquippableItem(x) end)
     def("IsEquippedItem", function(x) return _G.C_Item.IsEquippedItem(x) end)
     -- Wiki: API C_Item.GetItemGem: the gem ids sit after the enchant in the link; the name comes from the item data.

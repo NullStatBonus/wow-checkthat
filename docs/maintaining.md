@@ -146,6 +146,10 @@ Setup regenerates level 9 templates in a temporary directory and checks both cli
 Supply both clients together. The extractor preserves earlier levels and retains entries absent from the source tree, so this check cannot prove that every old entry is still in use.
 Update the pins with each census build. See [local setup](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
+Use `build/coverage-ui/<client>-ui-files.csv` to check which Lua files loaded or were skipped during the early and late bootstrap. Start with `<client>-ui-calls.csv` in the same folder to find active stubs and defaults referenced in loaded files. It ranks each name by distinct file count and lists the paths. A repeated call in one file counts once. The scan separates global calls, dotted calls and colon methods. It skips deferred entries and empty hooks.
+
+These are static candidates. They do not show whether a branch ran, whether a method belongs to a particular widget or whether a feature is enabled. Aliases, dynamic lookups, XML and indirect callbacks can escape the scan. Neither file changes coverage credit.
+
 Compare `build/coverage-ui/*-inventory.csv` with CTProbe evidence. Exclude deferred features and
 intentional empty hooks. Test the supplied Lua first. When it fails, isolate the missing dependency.
 For a batch of uncommitted models, compare against a trusted pre-change tree with matching censuses.
