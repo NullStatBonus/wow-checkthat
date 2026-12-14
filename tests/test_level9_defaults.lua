@@ -2455,6 +2455,41 @@ test("unit selection: pet ownership, computer-controlled teammates and display i
     end
 end)
 
+for _,toc in ipairs({ERA,FOREVER}) do
+    test("vehicle seats: "..toc.." occupancy changes are guarded and visible to listeners",function()
+        T.eq(ok(9,function(ctx)
+            local events={}
+            local f=CreateFrame("Frame")
+            f:RegisterEvent("VEHICLE_PASSENGERS_CHANGED")
+            f:RegisterEvent("PLAYER_GAINS_VEHICLE_DATA")
+            f:RegisterEvent("PLAYER_LOSES_VEHICLE_DATA")
+            f:SetScript("OnEvent",function(_,event,unit,id)
+                if event=="VEHICLE_PASSENGERS_CHANGED" then
+                    events[#events+1]=select(2,UnitVehicleSeatInfo("player",2)) or "empty"
+                else events[#events+1]=J(unit,id) end
+            end)
+            ctx.character({player={name="Driver",vehicle=true,seats={
+                {occupantName="Driver",controlType="Root",canSwitchSeats=true,ejectable=true},
+                {occupantName="Guest",serverName="Other",canSwitchSeats=true,ejectable=true,controlType="None"},
+                {canSwitchSeats=false}},
+                vehicleIndicator={id=8,texture=123,positions={{seat=2,x=.25,y=.5}}}}})
+            local before=J(UnitInVehicleControlSeat(),UnitControllingVehicle("player"),
+                CanSwitchVehicleSeat(),CanEjectPassengerFromSeat(1),CanEjectPassengerFromSeat(2))
+            UnitSwitchToVehicleSeat("player",2)
+            UnitSwitchToVehicleSeat("player",3)
+            EjectPassengerFromSeat(1)
+            EjectPassengerFromSeat(2)
+            EjectPassengerFromSeat(2)
+            UnitSwitchToVehicleSeat("target",2)
+            UnitSwitchToVehicleSeat("player",2)
+            local _,name,realm=UnitVehicleSeatInfo("player",2)
+            local after=J(name,realm,UnitControllingVehicle("player"),CanEjectPassengerFromSeat(2))
+            VehicleExit()
+            return J(before,after,CanSwitchVehicleSeat(),UnitVehicleSeatCount("player"),table.concat(events,","))
+        end,toc),"returned [true|true|true|false|true|Driver|nil|false|false|false|0|player|8,empty,Driver,player|nil]")
+    end)
+end
+
 test("unit selection: cast targets expire and vehicle seats and partial power are unit-specific", function()
     local function f(ctx)
         ctx.character({ player = { powerType = 0, partialPower = 37, trialXP = 125, bankedLevels = 2, bankedLevelXP = 15, bankedLevelMaxXP = 110, vehicle = true, controllingVehicle = true, vehicleSkin = 43,

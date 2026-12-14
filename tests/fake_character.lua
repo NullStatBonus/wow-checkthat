@@ -24,6 +24,15 @@ end
 
 local function need(cond, text) if not cond then error(text, 0) end end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+local function seatList(rows, key)
+    need(type(rows) == "table", key.." needs a list")
+    local count, last = 0, 0
+    for i, row in pairs(rows) do
+        need(isID(i) and type(row) == "table", key.." needs a list of records")
+        count, last = count + 1, math.max(last, i)
+    end
+    need(count == last, key.." must be a list")
+end
 local function validateIDs(key,list)
     if list == nil then return end
     need(type(list) == "table",key.." needs a list of IDs")
@@ -5545,8 +5554,65 @@ return function(env)
         for _, m in ipairs(st.capi and st.capi.get().mounts or {}) do if m.isActive then return true end end
         return false
     end
+    do
+        local function playerSeat()
+            if not S.player.vehicle then return end
+            local name, realm = d.UnitName("player")
+            for _, seat in ipairs(S.player.seats or {}) do
+                if seat.occupantName == name and (not seat.serverName or seat.serverName == ""
+                    or seat.serverName == (realm or _G.GetNormalizedRealmName())) then return seat end
+            end
+        end
+        d.GetVehicleUIIndicator = function(id)
+            local layout = S.player.vehicleIndicator
+            if layout and layout.id == id then return layout.texture, #layout.positions end
+        end
+        d.GetVehicleUIIndicatorSeat = function(id, index)
+            local layout = S.player.vehicleIndicator
+            local pos = layout and layout.id == id and layout.positions[index]
+            if pos then return pos.seat, pos.x, pos.y end
+        end
+        d.UnitInVehicleControlSeat = function(unit)
+            local r = unitRec(unit or "player")
+            if not r or not r.vehicle then return false end
+            local seat = r.player and r.guid == guid and playerSeat()
+            if seat and seat.controlType == "Root" then return true end
+            if seat and (seat.controlType == "None" or seat.controlType == "Child") then return false end
+            return r.controllingVehicle == true
+        end
+        d.CanSwitchVehicleSeat = function()
+            local seat = playerSeat()
+            return seat ~= nil and seat.canSwitchSeats == true
+        end
+        d.CanEjectPassengerFromSeat = function(index)
+            local seat = S.player.seats and S.player.seats[index]
+            return S.player.vehicle == true and seat ~= nil and seat.ejectable == true
+                and seat.occupantName ~= nil and seat ~= playerSeat()
+        end
+        d.EjectPassengerFromSeat = function(index)
+            if not d.CanEjectPassengerFromSeat(index) then return end
+            local seat = S.player.seats[index]
+            seat.occupantName, seat.serverName = nil, nil
+            fire("VEHICLE_PASSENGERS_CHANGED")
+        end
+        d.UnitSwitchToVehicleSeat = function(unit, index)
+            if not same(unit, "player") or not d.CanSwitchVehicleSeat() then return end
+            local seat = S.player.seats[index]
+            if not seat or seat.occupantName or seat.canSwitchSeats ~= true then return end
+            local prev = playerSeat()
+            seat.occupantName, seat.serverName = prev.occupantName, prev.serverName
+            prev.occupantName, prev.serverName = nil, nil
+            S.player.controllingVehicle = seat.controlType == "Root"
+            fire("VEHICLE_PASSENGERS_CHANGED")
+        end
+    end
     d.VehicleExit = function()
-        if S.player.vehicle then S.player.vehicle = nil; fire("UNIT_EXITED_VEHICLE", "player") end
+        local p = S.player
+        if not p.vehicle then return end
+        local indicator = p.vehicleIndicator
+        p.vehicle, p.controllingVehicle, p.seats, p.vehicleIndicator, p.vehicleSkin = nil, nil, nil, nil, nil
+        fire("UNIT_EXITED_VEHICLE", "player")
+        if indicator then fire("PLAYER_LOSES_VEHICLE_DATA", "player") end
     end
     d.GetComboPoints = function() return S.player.comboPoints or 0 end
     d.PlayerHasToy = function(id) return S.player.toys ~= nil and S.player.toys[id] and true or false end
@@ -13100,6 +13166,19 @@ return function(env)
     local build = {}
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        if v.seats ~= nil then seatList(v.seats, "player.seats") end
+        if v.vehicleIndicator ~= nil then
+            local layout = v.vehicleIndicator
+            need(type(layout) == "table" and isID(layout.id) and isID(layout.texture) and v.seats,
+                "player.vehicleIndicator needs id, texture, positions and player.seats")
+            seatList(layout.positions, "player.vehicleIndicator.positions")
+            for _, pos in ipairs(layout.positions) do
+                need(isID(pos.seat) and v.seats[pos.seat]
+                    and type(pos.x) == "number" and pos.x >= 0 and pos.x <= 1
+                    and type(pos.y) == "number" and pos.y >= 0 and pos.y <= 1,
+                    "vehicleIndicator positions need a seat and coordinates from 0 to 1")
+            end
+        end
         validatePowerByType(v.powerByType)
         if v.totems then
             need(type(v.totems) == "table", "player.totems needs a slot table")
@@ -13897,6 +13976,11 @@ return function(env)
     function fires.money() ev("PLAYER_MONEY") end
     function fires.player(v, old)
         st.updateTotems(v, old)
+        if v.vehicle and v.seats and v.controllingVehicle == nil then
+            v.controllingVehicle = d.UnitInVehicleControlSeat("player")
+        end
+        if old.vehicleIndicator then ev("PLAYER_LOSES_VEHICLE_DATA", "player") end
+        if v.vehicleIndicator then ev("PLAYER_GAINS_VEHICLE_DATA", "player", v.vehicleIndicator.id) end
         ev("UNIT_HEALTH", "player"); ev("UNIT_MAXHEALTH", "player"); ev("UNIT_POWER_UPDATE", "player"); ev("UNIT_LEVEL", "player")
         if v.summon or old.summon then ev("INCOMING_SUMMON_CHANGED", "player") end
         if v.summon and v.summon.timeLeft > 0 then ev("CONFIRM_SUMMON", v.summon.reason or 0, v.summon.skippingStartExperience == true) end

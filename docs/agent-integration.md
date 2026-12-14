@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 33
+doc: 34
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -355,6 +355,8 @@ Use `ctx.character({trade={request="Visitor"}})` for an incoming trade. Use `tra
 
 For achievement comparisons, supply `target.guid` and `achievements.comparisons.target[id]` with `completed`, `month`, `day` and `year`. Set points on `achievements[id]`. Advance one frame after selecting the unit to observe the inspection event.
 
+For virtual seat changes, set `player.vehicle=true` and give `player.seats` an ordered list. Set the current seat’s `occupantName` to the player name. Set `canSwitchSeats=true` on the current and empty destination seats. Use `controlType="Root"` for the driver and `"None"` for a passenger. Only other occupants with `ejectable=true` can be removed. For the optional indicator, use `player.vehicleIndicator={id=8,texture=123,positions={{seat=2,x=.25,y=.5}}}`. Positions use seat indices starting at 1 and coordinates from zero to one. Era exposes the simulated calls without the Forever indicator frame.
+
 For a level 9 power bar timer, use `ctx.character({auras={player={{name="Heat",instanceID=7,powerBarID=82,duration=5,expires=GetTime()+5}}}})`. Supply positive integer IDs and positive seconds. The aura instance ID defaults to the generated ID and must be unique among the unit’s timers. Active timers follow aura order from index 1. Use `ctx.advance(5)` to expire the timer and its aura. An aura without `powerBarID` keeps its existing behavior.
 
 For dynamic difficulty tests, set `instance.isDynamic=true` and supply the current `instance.instanceID`, `type`, `difficultyID` and allowed `difficulties` through `ctx.character`. Set `difficultyCooldownUntil` to a future `GetTime()` value to test a pending cooldown. The model checks the active map and group leadership.
@@ -510,6 +512,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 34 | Simulate passenger and driver seats with the optional player vehicle indicator layout. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

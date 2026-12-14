@@ -45,7 +45,51 @@ test("source assignments span lines and exclude comparisons",function()
     T.same(names,{Tabs={"ui.lua"},Other={"ui.lua"}})
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    test("vehicle seats: "..client.." indicator positions validate before replacing the player",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        local function seed(pos)
+            st.character.set({player={vehicle=true,seats={{}},vehicleIndicator={id=5,texture=246,positions={pos}}}})
+        end
+        seed({seat=1,x=.5,y=.75})
+        T.raises(function() st.character.set({player={vehicle=true,seats={false}}}) end,"player.seats")
+        T.raises(function() seed({seat=2,x=0,y=0}) end,"vehicleIndicator")
+        T.raises(function() seed({seat=1,x=math.huge,y=0}) end,"vehicleIndicator")
+        T.same({GetVehicleUIIndicator(5)},{246,1})
+        T.same({GetVehicleUIIndicatorSeat(5,1)},{1,.5,.75})
+        T.eq(select("#",GetVehicleUIIndicatorSeat(5,2)),0)
+        T.eq(select("#",GetVehicleUIIndicator(99)),0)
+    end)
+end
 if H.uiSourceDir("forever") then
+    test("vehicle seats: stock indicator uses virtual seat IDs and refreshes player icons",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        st.onUIFailure=function(path) error(path) end
+        st.character.set({player={vehicle=true,seats={
+            {occupantName=UnitName("player"),controlType="None",canSwitchSeats=true},
+            {controlType="Root",canSwitchSeats=true}},
+            vehicleIndicator={id=8,texture=123,positions={{seat=2,x=.25,y=.5},{seat=1,x=.5,y=.25}}}}})
+        local frame=Mixin(CreateFrame("Frame",nil,UIParent),VehicleSeatIndicatorMixin)
+        frame.BackgroundTexture=frame:CreateTexture()
+        H.stub(DurabilityFrame,"SetAlerts",function() end)
+        -- EditModeUtil expects visible bars to have UIParent anchors (#808).
+        for _,bar in ipairs({MultiBarLeft,MultiBarRight,OverrideActionBar,MultiBarBottomLeft,MicroMenuContainer}) do
+            if not bar:GetPoint() then bar:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMRIGHT",0,0) end
+        end
+        frame:OnEvent("PLAYER_GAINS_VEHICLE_DATA","player",8)
+        local button=frame.buttons[1]
+        T.eq(button.virtualID,2)
+        T.same({select(4,button:GetPoint())},{32,-64})
+        T.ok(frame.buttons[2].PlayerIcon:IsShown())
+        button:OnClick("LeftButton")
+        frame:OnEvent("VEHICLE_PASSENGERS_CHANGED")
+        T.ok(button.PlayerIcon:IsShown())
+        T.eq(frame.buttons[2].PlayerIcon:IsShown(),false)
+        T.ok(UnitInVehicleControlSeat("player"))
+        T.ok(UnitControllingVehicle("player"))
+        frame:OnEvent("PLAYER_LOSES_VEHICLE_DATA","player")
+        T.eq(frame:IsShown(),false)
+    end)
     test("paper doll sidebars preserve existing providers and require source identity",function()
         local function custom() return "custom" end
         local st=uisClient("forever",H.uiSourceDir("forever"),nil,function(_,env)
