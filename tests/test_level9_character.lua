@@ -8575,6 +8575,38 @@ for _, toc in ipairs({ ERA, FOREVER }) do
         end, toc), "returned [22|0|-5|-12|-22|-5|15|-15]")
     end)
 
+    test("graphics census: " .. toc .. " display options separate monitor, DPI and UI scale", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ screen = { width = 2048, height = 1024, uiScale = 0.9 } })
+            local before = J(GetDefaultScale(), GetScreenDPIScale(), GetMonitorCount(), IsOutlineModeSupported())
+            ctx.state({ video = { dpiScale = 2, outline = true, monitors = {
+                { name = "Left", default = { x = 1920, y = 1080 } },
+                { name = "Right", primary = true, default = { x = 2560, y = 1440 } },
+            } } })
+            local options = {}
+            for index = 2, GetMonitorCount() do
+                local name, primary = GetMonitorName(index)
+                local size = C_VideoOptions.GetDefaultGameWindowSize(index - 1)
+                options[#options+1] = J(name, primary, size.x)
+            end
+            local shown = J(GetScreenDPIScale(), GetDefaultScale(), IsOutlineModeSupported(), GetMonitorName(4) == nil,
+                C_VideoOptions.GetDefaultGameWindowSize(0).x)
+            ctx.state({ video = { monitors = { [2] = { default = { x = 1024, y = 768 } } } } })
+            return J(before, table.concat(options, ","), shown, GetMonitorCount(), GetScreenDPIScale(),
+                GetMonitorName(3) == nil, IsOutlineModeSupported())
+        end, toc), "returned [0.75|1|2|false|Left|false|1920,Right|true|2560|2|0.75|true|true|2560|3|1|true|false]")
+    end)
+    test("graphics census: " .. toc .. " explicit default mode survives primary monitor mapping", function()
+        T.eq(ok(9, function(ctx)
+            ctx.state({ video = { dpiScale = -1, monitors = {
+                [0] = { default = { x = 1280, y = 720 } },
+                [1] = { default = { x = 1920, y = 1080 }, primary = true },
+            } } })
+            local v = C_VideoOptions
+            return J(GetScreenDPIScale(), GetMonitorCount(), v.GetDefaultGameWindowSize(0).x,
+                v.GetDefaultGameWindowSize(1).x, GetMonitorName(2))
+        end, toc), "returned [1|2|1280|1920|nil|true]")
+    end)
     test("graphics census: " .. toc .. " monitor and mode selection return isolated sizes", function()
         T.eq(ok(9, function(ctx)
             local v = C_VideoOptions

@@ -2973,13 +2973,16 @@ return function(env)
         end
         return 1920, 1080
     end
+    d.GetDefaultScale = function()
+        local _, h = physical()
+        return 768 / h
+    end
     local function uiScale()
         local s = S.screen or {}
         if s.uiScale then return s.uiScale end
         local use, scale = cvarValue("useUiScale"), tonumber(cvarValue("uiScale"))
         if use == "1" and scale and scale > 0 then return scale end
-        local _, h = physical()
-        return 768 / h
+        return d.GetDefaultScale()
     end
     -- SettingsPanel:FinalizeCommit treats RestartGx and UpdateWindow as separate operations.
     -- Capture the configuration at restart, without firing a window change or reloading the UI.

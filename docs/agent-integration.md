@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 29
+doc: 30
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -395,6 +395,8 @@ Level 9 uses the existing chat windows and channels for dock and subscription ch
 
 Level 9 `ctx.state` accepts `tokenMarket.listings`, `blackMarket.items`, `questChoice.options` and `scenario.steps[stepID]`. Use `ctx.character` with `gossip.options`, `widgets[optionID]` inside gossip and `location.maps[mapID].gossipPoi` for dialogue and map queries.
 
+Use `video.dpiScale` for the display density multiplier. It defaults to 1. Set `name` and `primary` on numbered `video.monitors` rows. The graphics menu reserves the first entry for automatic selection. Pass monitor ID plus one to `GetMonitorName` and the monitor ID to window mode queries. An explicit row at ID 0 still takes precedence for automatic selection.
+
 Set `video.monitors`, `textures.atlases`, `textures.files` and `photoSharing` through `ctx.state`. Use synthetic asset names and authorization responses. Recorded atlas dimensions take precedence over fixtures.
 
 Level 9 `ctx.state` accepts `accountStore` and `perks` for local checkout and refund tests. Supply `dyes.colors` for swatches and `modelInfo.scenes`, `actors`, `cameras` and `displays` for scene queries. For `GetUICameraInfo`, set `modelInfo.uiCameras[id]` to a record with `posX`, `posY`, `posZ`, `lookAtX`, `lookAtY`, `lookAtZ`, `animID`, `animVariation`, `animFrame` and `useModelCenter`. An unknown ID uses a reported default. Native camera transforms and rendered views still need client evidence. Use `ctx.character` with `journal.tiers[].instances`, `journal.sections`, `journal.entrances` and `stats.armorConstants` for journal and armor data.
@@ -498,6 +500,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 27 | Supply optional release and resurrection restrictions for a dead player. Existing fixtures need no change. |
 | doc 28 | Use optional Forever queue selections, role checks, random pools and encounter progress. Existing single-queue fixtures remain valid. |
 | doc 29 | Use an optional profiler message to test addon warnings. Existing profiler metrics need no changes. |
+| doc 30 | Supply optional monitor names, primary display flags and DPI scale. Existing window sizes still work. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

@@ -15,6 +15,25 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("display scale: "..client.." stock FrameUtil clamps automatic scale independently of UI scale",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            T.eq(st.installedFrom.ApplyDefaultScale,"blizzard-ui")
+            local frame=CreateFrame("Frame")
+            st.character.set({screen={width=2048,height=1024,uiScale=.9}})
+            ApplyDefaultScale(frame)
+            T.eq(frame:GetScale(),.75)
+            ApplyDefaultScale(frame,.8)
+            T.eq(frame:GetScale(),.8)
+            st.character.set({screen={width=1024,height=768}})
+            ApplyDefaultScale(frame,nil,.95)
+            T.eq(frame:GetScale(),.95)
+        end)
+    end
+end
+
 test("extension declarations: only the installed empty definition qualifies",function()
     local dir="Interface/AddOns/Blizzard_SharedXMLBase/"
     local root=W.tmpTree({

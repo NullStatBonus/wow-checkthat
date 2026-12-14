@@ -194,7 +194,35 @@ return function(env)
             end)
         end
         local function api(name, fn) def("C_VideoOptions." .. name, fn) end
-        local function monitor(id) return (S.video.monitors or {})[id] or {} end
+        -- Graphics.lua reserves option 1 for the primary selector (CVar 0).
+        -- Monitor names use the option index, window modes use the CVar value.
+        local function displays()
+            local last, primary = 1, nil
+            for id, row in pairs(S.video.monitors or {}) do
+                if type(id) == "number" and id > 0 and id % 1 == 0 then
+                    last = math.max(last, id)
+                    if row.primary == true and (not primary or id < primary) then primary = id end
+                end
+            end
+            return last, primary or 1
+        end
+        local function monitor(id)
+            local rows = S.video.monitors or {}
+            if id == 0 and not rows[0] then id = select(2, displays()) end
+            return rows[id] or {}
+        end
+        def("GetMonitorCount", function() return displays() + 1 end)
+        def("GetMonitorName", function(index)
+            local last, primary = displays()
+            if type(index) ~= "number" or index % 1 ~= 0 or index < 2 or index > last + 1 then return end
+            local id = index - 1
+            return monitor(id).name, id == primary
+        end)
+        def("GetScreenDPIScale", function()
+            local scale = S.video.dpiScale
+            if type(scale) == "number" and scale > 0 and scale < math.huge then return scale end
+            return 1
+        end)
         local function size(row)
             if row then return _G.CreateVector2D(row.x, row.y) end
             return _G.CreateVector2D(_G.GetPhysicalScreenSize())
@@ -219,6 +247,7 @@ return function(env)
             IsSpellVisualDensitySystemSupported = "spellVisualDensity" }) do
             api(name, function() return S.video[key] == true end)
         end
+        def("IsOutlineModeSupported", d["C_VideoOptions.IsOutlineModeSupported"])
     end
 
     -- PhotoSharingUI and ImageSharingConstants. Never capture pixels, inspect
