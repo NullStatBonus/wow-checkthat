@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 36
+doc: 37
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -307,6 +307,8 @@ On Forever, create an `AuraContainer` with `CustomAuraContainerTemplate`. Set it
 
 At level 9, check panel state after `ToggleCharacter`, `ToggleFriendsFrame`, `ToggleQuestLog` and bag actions. Seed equipped bags and quests with `ctx.character`. Check `IsBagOpen(id)` by truthiness because Era returns a frame index or nil and Forever returns a boolean. For gossip selection, set `GossipFrame.gossipOptions = C_GossipInfo.GetOptions()`, show the frame and call `SelectGossipOption(row)` with a one-based display row. Inspect the selected option ID in character state. These checks do not verify native layout or item-button clicks.
 
+On Forever at level 9, `ctx.fire("FRAME_MANAGER_UPDATE_FRAME", Enum.UIFrameType.InterruptTutorial, true)` sets the simulated visibility before listeners run. Use `false` to hide the frame. Visibility starts false for each type. With Blizzard UI source loaded, `ctx.fire("FRAME_MANAGER_UPDATE_ALL")` refreshes registered frames from that state.
+
 At level 9, use `AlertFrame` and its alert systems to test queue limits, priority and frame reuse. Deliver `VARIABLES_LOADED` and `PLAYER_ENTERING_WORLD` if your fixture has not done so. On Forever, also call `ctx.fire("FIRST_FRAME_RENDERED")` and `ctx.advance(0.1)`. Supply the records the alert reads, then inspect the frame from `alertFramePool:EnumerateActive()`. A missing achievement record or setup callback lowers confidence at display time. A queued alert alone does not prove display.
 
 With matching local UI source, test static chat configuration callbacks and combat audio preview timing directly. Forever also supports direct calls to loaded objective tracker modules and game event handlers. Supply required state and dialog definitions. These tests do not establish automatic registration, native rendering, sound or protected behavior.
@@ -516,6 +518,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 37 | Drive Forever managed frame visibility with frame manager events. |
 | doc 36 | Exercise pet action slots, autocast, pet target changes and timed casts in level 9 scenarios. |
 | doc 35 | Supply class role suggestions and control role menu visibility on both clients. |
 | doc 34 | Simulate passenger and driver seats with the optional player vehicle indicator layout. |

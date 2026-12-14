@@ -763,6 +763,12 @@ function Runner.run(spec, opts)
         if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then
             cur.st.inWorld = ev == "PLAYER_ENTERING_WORLD"
         end
+        if ev == "FRAME_MANAGER_UPDATE_FRAME" and cur.st.frameVisibility then
+            local kind, show = ...
+            if type(kind) == "number" and kind == kind and type(show) == "boolean" then
+                cur.st.frameVisibility[kind] = show
+            end
+        end
         -- level 7: Blizzard's item listener (ObjectAPI Item.lua) is registered for ITEM_DATA_LOAD_RESULT and gets it first (#310)
         if ev == "ITEM_DATA_LOAD_RESULT" and cur.st.itemLoadResult then cur.st.itemLoadResult(...) end
         if ev == "VARIABLES_LOADED" and cur.st.variablesLoaded then cur.st.variablesLoaded() end

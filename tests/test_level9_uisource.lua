@@ -443,6 +443,57 @@ test("slash source: failed and unrelated files cannot publish commands",function
     T.eq(SlashCmdList.RAID_INFO,st.generated["SlashCmdList.RAID_INFO"])
 end)
 
+test("managed visibility: Forever updates the query before addon listeners",function()
+    T.eq(ok(9,function(ctx)
+        local kind=Enum.UIFrameType.InterruptTutorial
+        local manager=C_FrameManager
+        local observer=CreateFrame("Frame")
+        local seen={}
+        observer:RegisterEvent("FRAME_MANAGER_UPDATE_FRAME")
+        observer:SetScript("OnEvent",function(_,_,id)
+            seen[#seen+1]=tostring(manager.GetFrameVisibilityState(id))
+        end)
+        local initial=manager.GetFrameVisibilityState(kind)
+        ctx.fire("FRAME_MANAGER_UPDATE_FRAME",kind,true)
+        ctx.fire("FRAME_MANAGER_UPDATE_ALL")
+        local current=manager.GetFrameVisibilityState(kind)
+        ctx.fire("FRAME_MANAGER_UPDATE_FRAME",kind,false)
+        return initial,current,manager.GetFrameVisibilityState(kind),table.concat(seen,",")
+    end,FOREVER),"returned [false, true, false, true,false]")
+end)
+
+if H.uiSourceDir("forever") then
+    test("managed visibility: stock manager registers the interrupt tutorial and refreshes late frames",function()
+        T.eq(ok(9,function(ctx)
+            local kind=Enum.UIFrameType.InterruptTutorial
+            local manager,tip=UIFrameManager,RPETutorialInterrupt_Frame
+            assert(manager:IsEventRegistered("FRAME_MANAGER_UPDATE_ALL"))
+            assert(manager:IsEventRegistered("FRAME_MANAGER_UPDATE_FRAME"))
+            assert(manager.registeredFrames[tip] and tip.frameType==kind)
+            assert(tip.NextID==1 and not tip:IsShown())
+            local text=tip.ContainerFrame.Text
+            text:SetText("Test")
+            text:SetHeight(80)
+            ctx.fire("FRAME_MANAGER_UPDATE_FRAME",kind,true)
+            assert(tip:IsShown() and text:GetText():find(RPE_SPELL_INTERRUPT,1,true))
+            assert(not tip.ContainerFrame.Icon:IsShown())
+            local second=Mixin(CreateFrame("Frame"),UIFrameManager_ManagedFrameMixin)
+            second:Hide()
+            second.frameType=kind
+            second:OnLoad()
+            assert(second:IsShown())
+            manager:RegisterFrameForFrameType(second,Enum.UIFrameType.JailersTowerBuffs)
+            ctx.fire("FRAME_MANAGER_UPDATE_FRAME",Enum.UIFrameType.JailersTowerBuffs,false)
+            assert(second:IsShown())
+            second:Hide()
+            ctx.fire("FRAME_MANAGER_UPDATE_ALL")
+            assert(second:IsShown())
+            ctx.fire("FRAME_MANAGER_UPDATE_FRAME",kind,false)
+            return tip:IsShown(),second:IsShown()
+        end,FOREVER),"returned [false, false]")
+    end)
+end
+
 for _,client in ipairs({"era","forever"}) do
     test("pet slot state: "..client.." attacks retain target identity and emit transitions once",function()
         local st=uisClient(client,H.uiSourceDir(client))

@@ -3057,6 +3057,13 @@ end
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs) or nil,
             generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
+        -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
+        for _, def in ipairs(st.managedFrames or {}) do
+            local frame = _G[def.name]
+            if frame and st.installedFrom[def.mixin[1] .. ".OnLoad"] == "blizzard-ui" then
+                H.xmlWidget(def, frame)
+            end
+        end
         if st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
@@ -4735,7 +4742,7 @@ function H.xmlChild(frames, parent, c, onLoads)
 end
 -- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
 -- templates and its inline definition, and its OnLoad runs. A Font element makes a font object (CreateFont, #371).
-function H.xmlWidget(def)
+function H.xmlWidget(def, existing)
     local frames = H.activeFrames
     if not frames then return end
     -- Level 9 (#390): a virtual Font is a named font object too (Blizzard_Fonts_Shared FontStyles.xml: <Font name="..." virtual="true">
@@ -4754,7 +4761,7 @@ function H.xmlWidget(def)
     local parent = def.parent and rawget(_G, def.parent) or (def.type ~= "GameTooltip" and rawget(_G, "UIParent")) or nil
     local onLoads = newOnLoads()
     local name = def.name and def.name:gsub("%$[pP]arent", parent and rawget(parent, "name") or "") or nil
-    local f = xmlMake(frames, def.inherits, name, def.type, parent)
+    local f = existing or xmlMake(frames, def.inherits, name, def.type, parent)
     if name then rawset(_G, name, f) end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
     frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts, id = def.id, historyLines = def.historyLines }

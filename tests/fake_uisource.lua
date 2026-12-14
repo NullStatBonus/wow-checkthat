@@ -177,7 +177,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_Notification", "Blizzard_SharedWidgetFrames", "Blizzard_MirrorTimer", "Blizzard_StableUI",
     "Blizzard_DelvesCompanionConfiguration", "Blizzard_GamepadSoftCursor",
     "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
-    "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager", "Blizzard_Tutorials",
+    "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_UIFrameManager", "Blizzard_TutorialManager", "Blizzard_Tutorials",
     "Blizzard_SplashFrame", "Blizzard_PerformanceBar", "Blizzard_FramerateFrame", "Blizzard_UIModes",
     "Blizzard_MawBuffs", "Blizzard_TieredEntranceTraits", "Blizzard_ArchaeologyUI",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
@@ -466,6 +466,22 @@ function M.index(folder, client, late)
     if late then addons = {}; for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end; for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end end
     for _, addon in ipairs(addons) do
         local toc = M.readToc(folder, addon, client, late)
+        if late and toc and client == "forever" and (addon == "Blizzard_UIFrameManager" or addon == "Blizzard_Tutorials") then
+            local file = addon == "Blizzard_UIFrameManager" and "Blizzard_UIFrameManager.xml" or "Blizzard_Tutorials_Managed.xml"
+            for _, rel in ipairs(M.tocFiles(toc, gameTypes, "xml")) do
+                if rel == file then
+                    local X = (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
+                    local tree = X.parse(readFile(folder .. "/" .. addon .. "/" .. rel) or "")
+                    for _, item in ipairs(tree and X.items(tree, false, true, true) or {}) do
+                        local def = item.def
+                        if def and def.mixin[1] and (def.name == "UIFrameManager" or def.name == "RPETutorialInterrupt_Frame") then
+                            index.managed = index.managed or {}
+                            index.managed[#index.managed+1] = def
+                        end
+                    end
+                end
+            end
+        end
         local skip = {}
         if late and not toc then
             -- An addon the first pass read from its plain TOC: the late pass adds the files of [Family] and [Game] folders it could not resolve.
@@ -494,7 +510,7 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_TransmogShared" or addon == "Blizzard_MajorFactions" then
                   include = client == "forever"
               elseif addon == "Blizzard_Tutorials" then
-                  include = client == "forever" and tutorialFiles[filename]
+                  include = client == "forever" and (tutorialFiles[filename] or filename == "Blizzard_Tutorials_Managed.lua")
               elseif addon == "Blizzard_TutorialManager" then
                   include = client == "forever" and (filename == "Blizzard_TutorialHelper.lua" or filename == "Blizzard_TutorialMainFrame.lua"
                       or filename == "Blizzard_TutorialPointerFrame.lua" or filename == "Blizzard_TutorialEffects.lua")
@@ -548,12 +564,12 @@ function M.index(folder, client, late)
                 end
                 if late and M.LATE_SKIP[id] then text = nil end
                 if text and not index.text[id] then
-                    local files = addon == "Blizzard_Tutorials" and index.tutorials or index.files
+                    local files = addon == "Blizzard_Tutorials" and tutorialFiles[filename] and index.tutorials or index.files
                     files[#files + 1] = id
                     index.text[id] = { text = text, path = path }
                     indexHooks(index.hooks, path, text)
                     local dialogs = addon == "Blizzard_StaticPopup_Game" and filename ~= "StaticPopupSpecial.lua"
-                    if not compatibility[addon] and not dialogs and addon ~= "Blizzard_Tutorials" then M.scan(text, id, index.byName) end
+                    if not compatibility[addon] and not dialogs and files == index.files then M.scan(text, id, index.byName) end
                 end
               end
             end
@@ -1373,6 +1389,7 @@ function M.load(st, folder, client, env, late)
     end
     if late then
         st.uiSource = st.uiSource or { folder = folder, client = client, installed = {} }
+        st.managedFrames = index.managed
         st.uiSource.late = { files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
         return installed
     end

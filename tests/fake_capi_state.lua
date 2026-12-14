@@ -13,6 +13,10 @@ return function(env)
     env.capiSources = src
     local S = capi.get()
     local function def(path, fn) d[path] = fn; src[path] = "capi-state" end
+    if client == "forever" then
+        st.frameVisibility = {}
+        def("C_FrameManager.GetFrameVisibilityState", function(kind) return st.frameVisibility[kind] == true end)
+    end
     local function copy(t) if type(t) ~= "table" then return t end; local c = {}; for k, v in pairs(t) do c[k] = copy(v) end; return c end
     local function C() local c = st.character; return c and c.state and c.state() or nil end
     local function now() local f = rawget(_G, "GetTime"); return type(f) == "function" and f() or 0 end
