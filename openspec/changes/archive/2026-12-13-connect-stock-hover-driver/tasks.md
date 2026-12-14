@@ -1,0 +1,4 @@
+- [x] Confirm both source paths and missing census providers.
+- [x] Test scalar filtering, child rectangles, movement, cancellation and timeouts.
+- [x] Exercise direct calls and frame handles with the stock driver.
+- [x] Verify packaged fallback and record boundaries.

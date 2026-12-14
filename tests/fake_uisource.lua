@@ -194,7 +194,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
-    "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse" }
+    "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse", "Blizzard_RestrictedAddOnEnvironment" }
 M.LATE_SKIP = {
     -- These files register input mode or group targeting on startup.
     ["Blizzard_Gamepad/Core.lua"] = true,
@@ -512,6 +512,8 @@ function M.index(folder, client, late)
               local include = true
               if compatibility[addon] then
                   include = rel == compatibility[addon]
+              elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
+                  include = rel == "SecureHoverDriver.lua"
               elseif addon == "Blizzard_CombatLog" then
                   include = rel == (client == "era" and "Classic/" or "Mainline/") .. "Blizzard_CombatLog.lua"
               elseif addon == "Blizzard_DelvesCompanionConfiguration" then
@@ -1032,6 +1034,9 @@ function M.load(st, folder, client, env, late)
     if late and st.installedFrom.TextToSpeech_Speak == "fake_blizzard.lua" then
         rawset(E, "TextToSpeech_Speak", _G.TextToSpeech_Speak)
         rawset(E, "TextToSpeech_StopAll", _G.TextToSpeech_StopAll)
+    end
+    if late and rawget(E, "RegisterAutoHide") and rawget(E, "UnregisterAutoHide") and rawget(E, "AddToAutoHide") then
+        st.hoverDriver = E
     end
     if late then st.unitPositionSecure = rawget(E,"UnitPositionFrameUpdateSecureMixin") end
     if env and env.inspectUISource then env.inspectUISource(index, E, report) end

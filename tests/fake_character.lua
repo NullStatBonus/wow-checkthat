@@ -389,6 +389,15 @@ return function(env)
         for i = 1, select("#", ...) do values[i] = makeSecret(select(i, ...)) end
         return unpack(values, 1, select("#", ...))
     end
+    d.scrub = function(...)
+        local values = { ... }
+        for i = 1, select("#", ...) do
+            local v = values[i]
+            local kind = type(v)
+            if SECRET_VALUES[v] or (kind ~= "number" and kind ~= "string" and kind ~= "boolean") then values[i] = nil end
+        end
+        return unpack(values, 1, select("#", ...))
+    end
     d.scrubsecretvalues = function(...)
         local values = { ... }
         for i = 1, select("#", ...) do if SECRET_VALUES[values[i]] then values[i] = nil end end

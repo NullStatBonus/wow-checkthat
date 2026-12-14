@@ -254,9 +254,18 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
         return out
     end
     function Handle:GetChildren() return unpack(childHandles(frameOf[self])) end
-    function Handle:RegisterAutoHide() end
-    function Handle:UnregisterAutoHide() end
-    function Handle:AddToAutoHide() end
+    -- RestrictedFrames forwards handles to the stock hover driver when it is loaded.
+    function Handle:RegisterAutoHide(duration)
+        if st.hoverDriver then st.hoverDriver.RegisterAutoHide(frameOf[self], tonumber(duration)) end
+    end
+    function Handle:UnregisterAutoHide()
+        if st.hoverDriver then st.hoverDriver.UnregisterAutoHide(frameOf[self]) end
+    end
+    function Handle:AddToAutoHide(handle)
+        if not st.hoverDriver then return end
+        if not frameOf[handle] then error("Invalid frame handle for AddToAutoHide", 2) end
+        st.hoverDriver.AddToAutoHide(frameOf[self], frameOf[handle])
+    end
     function Handle:GetChildList(tbl)
         for _, h in ipairs(childHandles(frameOf[self])) do tbl[#tbl + 1] = h end
         return tbl
