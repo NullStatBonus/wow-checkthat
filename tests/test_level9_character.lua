@@ -4284,6 +4284,58 @@ test("party census: Forever cross faction queue and one expansion confirmation",
     end, FOREVER), "returned [Hall|true|true|false|true|true|1]")
 end)
 
+for _, toc in ipairs({ERA, FOREVER}) do
+    test("finder responses: " .. toc .. " role and ready checks only accept one valid reply", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({lfg={roleCheck={battlegroundName="Basin"}, readyCheck={battlegroundName="Basin"}}})
+            ctx.advance(0)
+            local roles = watch("LFG_ROLE_CHECK_ROLE_CHOSEN")
+            local roleHide = watch("LFG_ROLE_CHECK_HIDE")
+            local ready = watch("LFG_READY_CHECK_DECLINED")
+            local readyHide = watch("LFG_READY_CHECK_HIDE")
+            local pvpUpdate = watch("PVP_ROLE_UPDATE")
+            SetLFGRoles(true, true, false, false)
+            local missing = CompleteLFGRoleCheck(true)
+            SetPVPRoles(false, true, true)
+            SetPVPRoles(false, true, true)
+            local accepted = CompleteLFGRoleCheck(true)
+            local repeatRole = CompleteLFGRoleCheck(false)
+            local name = UnitName("player")
+            CompleteLFGReadyCheck("yes")
+            local pending = GetLFGReadyCheckUpdate()
+            CompleteLFGReadyCheck(false)
+            CompleteLFGReadyCheck(true)
+            ctx.advance(0)
+            return J(missing, accepted, repeatRole, pending, GetLFGReadyCheckUpdate(),
+                J(GetPVPRoles()), J(GetLFGRoles()), #roles, #roleHide, #ready, #readyHide, #pvpUpdate,
+                roles[1] == J("LFG_ROLE_CHECK_ROLE_CHOSEN", name, false, true, true),
+                ready[1] == J("LFG_READY_CHECK_DECLINED", name))
+        end, toc), "returned [false|true|false|true|false|false|true|true|true|true|false|false|1|1|1|1|1|true|true]")
+    end)
+    test("finder responses: " .. toc .. " boot votes are counted once and cooldowns expire", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({lfg={deserterExpiration=GetTime()+2, randomCooldownExpiration=GetTime()+4,
+                bootProposal={targetName="Alice", totalVotes=2, bootVotes=1, reason="Absent", expiration=GetTime()+3}}})
+            ctx.advance(0)
+            local updates = watch("LFG_BOOT_PROPOSAL_UPDATE")
+            local expires = GetLFGDeserterExpiration() == GetTime()+2 and GetLFGRandomCooldownExpiration() == GetTime()+4
+            local function vote()
+                local active, didVote, votedYes, target, count, yes, left, reason = GetLFGBootProposal()
+                return J(active, didVote, votedYes, target, count, yes, left, reason)
+            end
+            local first = vote()
+            SetLFGBootVote(true)
+            SetLFGBootVote(false)
+            local second = vote()
+            ctx.advance(2)
+            local cooldown = GetLFGDeserterExpiration() == nil
+                and (GetLFGRandomCooldownExpiration() or 0) > GetTime()
+            ctx.advance(2)
+            return J(expires, first, second, cooldown, GetLFGRandomCooldownExpiration(), GetLFGBootProposal(), #updates)
+        end, toc), "returned [true|true|false|false|Alice|2|1|3|Absent|true|true|true|Alice|3|2|3|Absent|true|nil|false|1]")
+    end)
+end
+
 test("dungeon details: Forever links follow reward and shortage indices", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ lfg = { dungeons = { [80] = {
@@ -10696,6 +10748,30 @@ test("merchant fixture: junk sale excludes locked, worthless, bank and opted-out
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do
+    test("trade inventory: " .. toc .. " initiation opens one offer for a nearby player", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("TRADE_SHOW", "TRADE_CLOSED")
+            InitiateTrade("target")
+            InitiateTrade("player")
+            ctx.character({ target = { name = "Creature" } })
+            InitiateTrade("target")
+            ctx.character({ target = { name = "Far", player = true, distance = 12 } })
+            InitiateTrade("target")
+            ctx.character({ target = { name = "Enemy", player = true, hostile = true } })
+            InitiateTrade("target")
+            ctx.character({ money = 10, trade = { request = "Visitor" }, target = { name = "Partner", player = true, distance = 5 } })
+            InitiateTrade("target")
+            local pending = #got
+            CancelTrade()
+            InitiateTrade("target")
+            InitiateTrade("target")
+            local partner = UnitName("npc")
+            C_TradeInfo.SetTradeMoney(1)
+            local money = GetPlayerTradeMoney()
+            CloseTrade()
+            return J(pending, partner, money, UnitName("npc"), table.concat(got, ";"))
+        end, toc), "returned [0|Partner|1|nil|TRADE_SHOW;TRADE_CLOSED]")
+    end)
     test("trade inventory: " .. toc .. " partner acceptance and the warning are independent", function()
         T.eq(ok(9, function(ctx)
             local got = watch("TRADE_UPDATE_WARNINGS", "TRADE_ACCEPT_UPDATE")
@@ -13514,6 +13590,70 @@ test("social requests: guild authority and party threshold gate requests without
             ctx.advance(0)
             return J(names, ctx.character().guild.invites == nil, GetNumGuildMembers(), table.concat(got, ","))
         end, toc), "returned [First,Second|true|0|GUILD_PARTY_STATE_UPDATED|true,GUILD_PARTY_STATE_UPDATED|false]")
+    end
+end)
+
+test("guild gaps: requests can be declined, canceled and accepted on both clients", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local invitation = { inviter = "Inviter", guild = { name = "Guild", rank = "Recruit", members = { { name = "Inviter", online = true } } } }
+            local got = watch("GUILD_INVITE_REQUEST", "GUILD_INVITE_CANCEL", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE")
+            SetAutoDeclineGuildInvites(true)
+            ctx.character({ guildInvitation = invitation })
+            AcceptGuild()
+            local ignored = not IsInGuild() and #got == 0
+            SetAutoDeclineGuildInvites(false)
+            ctx.character({ guildInvitation = invitation })
+            DeclineGuild()
+            AcceptGuild()
+            local declined = IsInGuild()
+            ctx.character({ guildInvitation = invitation })
+            ctx.character({ guildInvitation = false })
+            AcceptGuild()
+            local canceled = IsInGuild()
+            ctx.character({ guildInvitation = invitation })
+            AcceptGuild()
+            AcceptGuild()
+            return J(ignored, declined, canceled, IsInGuild(), GetGuildInfo("player"), GetNumGuildMembers(), #got,
+                got[1], got[3], got[5], got[6])
+        end, toc), "returned [true|false|false|true|Guild|1|6|GUILD_INVITE_REQUEST|Inviter|Guild|0||nil|nil|GUILD_INVITE_CANCEL|PLAYER_GUILD_UPDATE|player|GUILD_ROSTER_UPDATE|false]")
+    end
+end)
+
+test("guild gaps: a leader buys the next bank tab with guild funds", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ money = 800, guild = { name = "Guild", rankIndex = 1,
+            bank = { money = 100, tabCost = 50, tabCosts = { [3] = 90 }, tabs = { { name = "Original" } } } } })
+        local got = watch("GUILDBANK_UPDATE_TABS", "GUILDBANK_UPDATE_MONEY", "PLAYER_MONEY")
+        BuyGuildBankTab()
+        local blocked = GetNumGuildBankTabs()
+        local guild = ctx.character().guild
+        guild.rankIndex = 0
+        ctx.character({ guild = guild })
+        BuyGuildBankTab()
+        BuyGuildBankTab()
+        return J(blocked, GetNumGuildBankTabs(), GetGuildBankTabInfo(1), GetGuildBankMoney(), GetMoney(),
+            GetGuildBankTabCost(), table.concat(got, ","))
+    end, FOREVER), "returned [1|2|Original|50|800|90|GUILDBANK_UPDATE_TABS,GUILDBANK_UPDATE_MONEY]")
+end)
+
+test("guild gaps: trade skill roster rows and reputation read from fixtures", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local idle = GetNumGuildTradeSkill()
+            ctx.character({ guild = { name = "Guild", tradeSkills = {
+                { skillID = 164, isCollapsed = false, headerName = "Blacksmithing", numOnline = 1, numVisible = 1, numPlayers = 1 },
+                { playerName = "Ari", playerNameWithRealm = "Ari-Realm", skill = 75 },
+            } }, tradeskill = { guildEnabled = true },
+                reputation = { factions = { { factionID = 1168, name = "Guild", description = "Guild standing",
+                    standingID = 4, min = 0, max = 3000, value = 120 } } } })
+            local got = watch("GUILD_TRADESKILL_UPDATE")
+            QueryGuildRecipes()
+            local faction = GetGuildFactionInfo and J(GetGuildFactionInfo()) or "absent"
+            return J(idle, GetNumGuildTradeSkill(), J(GetGuildTradeSkillInfo(1)), (select(8, GetGuildTradeSkillInfo(2))),
+                (select(13, GetGuildTradeSkillInfo(2))), GetGuildTradeSkillInfo(9) == nil, table.concat(got, ","), faction)
+        end, toc), "returned [0|2|164|false|nil|Blacksmithing|1|1|1|nil|nil|nil|nil|nil|nil|nil|nil|nil|Ari|75|true|GUILD_TRADESKILL_UPDATE|"
+            .. (toc == ERA and "Guild|Guild standing|4|0|3000|120" or "absent") .. "]")
     end
 end)
 

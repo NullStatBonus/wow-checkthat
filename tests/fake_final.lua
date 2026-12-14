@@ -1459,6 +1459,16 @@ return function(env)
         end
         return nil
     end, true)
+    if client == "era" then
+        -- Legacy tuple kept on Era. Both versions read the same faction state.
+        def("GetGuildFactionInfo", function()
+            local faction = call("C_Reputation.GetGuildFactionData")
+            if faction then
+                return faction.name, faction.description, faction.reaction,
+                    faction.currentReactionThreshold, faction.nextReactionThreshold, faction.currentStanding
+            end
+        end, true)
+    end
 
     ---------------------------------------------------------------- numbers and templates
     -- wiki: API AbbreviateLargeNumbers(number [, options]): options.breakpointData (largest first) of { breakpoint, abbreviation, significandDivisor,

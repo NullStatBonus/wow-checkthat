@@ -108,7 +108,7 @@ local SLOT_ART = { [0] = "Ammo", "Head", "Neck", "Shoulder", "Shirt", "Chest", "
 local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHANGED", mouseover = "UPDATE_MOUSEOVER_UNIT", pet = "UNIT_PET",
     targettarget = "UNIT_TARGET" }
 local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
-    "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "currencies", "cooldowns", "cursor",
+    "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
     "nameplates", "gossip", "interaction", "talkingHead", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
@@ -297,6 +297,7 @@ return function(env)
         u = lower(u)
         if not u then return nil end
         if u == "player" then return playerRec(), "player" end
+        if u == "npc" and S.trade and not S.trade.request and S.trade.partner then return S.trade.partner, "npc" end
         local a = UNIT_AREAS[u] and S[u]
         if a then
             if a.guid == guid then return playerRec(), "player" end
@@ -2482,6 +2483,15 @@ return function(env)
         table.insert(S.guild.invites, name)
     end
     d.GuildInvite = d["C_GuildInfo.Invite"]
+    -- The invite UI handles dismissal. Accepting consumes the pending invite and updates membership.
+    d.DeclineGuild = function() S.guildInvitation = nil end
+    d.AcceptGuild = function()
+        local invite = S.guildInvitation
+        if not invite or S.guild then return end
+        S.guild, S.guildInvitation = invite.guild, nil
+        fire("PLAYER_GUILD_UPDATE", "player")
+        fire("GUILD_ROSTER_UPDATE", false)
+    end
     -- GuildInfoDocumentation, Classic FriendsFrame and Communities/GuildRoster.
     -- Rank orders are one-based. Roster rank indices are zero-based.
     do
@@ -2809,6 +2819,21 @@ return function(env)
                 if not S.guild then return end
                 S.guild.memberRecipes = copy(m and (m.recipes or {})[skill] or {})
                 fire("GUILD_TRADESKILL_UPDATE")
+            end
+            -- Communities requests the roster's recipe data when it opens the guild.
+            local function tradeSkills()
+                return S.tradeskill.guildEnabled and guild().tradeSkills or {}
+            end
+            d.QueryGuildRecipes = function()
+                if S.guild and S.tradeskill.guildEnabled then fire("GUILD_TRADESKILL_UPDATE") end
+            end
+            d.GetNumGuildTradeSkill = function() return #tradeSkills() end
+            d.GetGuildTradeSkillInfo = function(index)
+                local row = tradeSkills()[index]
+                if row then
+                    return row.skillID, row.isCollapsed, row.iconTexture, row.headerName, row.numOnline, row.numVisible, row.numPlayers,
+                        row.playerName, row.playerNameWithRealm, row.class, row.online, row.zone, row.skill, row.classFileName, row.isMobile, row.isAway
+                end
             end
             d.GetGuildMemberRecipes = function() return copy(guild().memberRecipes) end
             api.QueryGuildMembersForRecipe = function(skill, recipe, level)
@@ -5341,6 +5366,16 @@ return function(env)
             fire("TRADE_ACCEPT_UPDATE", player and 1 or 0, target and 1 or 0)
         end
         local function resetAcceptance() acceptState(false, false) end
+        -- SlashCommands and UnitPopupTradeButtonMixin pass a unit token. The
+        -- offline partner auto-accepts so TradeFrame can read it through NPC.
+        d.InitiateTrade = function(unit)
+            if S.trade or same("player", unit) or not d.UnitIsHumanPlayer(unit) or not d.UnitCanCooperate("player", unit)
+                or not d.UnitIsConnected(unit) or d.UnitIsDeadOrGhost(unit) or d.UnitIsDeadOrGhost("player")
+                or not d.CheckInteractDistance(unit, 2) then return end
+            local partner = unitRec(unit)
+            S.trade = { partner = copy(partner) }
+            fire("TRADE_SHOW")
+        end
         d.BeginTrade = function()
             if not S.trade or not S.trade.request then return end
             S.trade.request = nil
@@ -6328,6 +6363,20 @@ return function(env)
     d.HideRepairCursor = function() if S.merchant then S.merchant.repairMode = nil end end
     d.InRepairMode = function() return S.merchant and S.merchant.repairMode end
     do
+        -- GuildBankFrameMixin:UpdateTabBuyingInfo checks the treasury, and UpdateTabs gates purchases to the leader.
+        d.BuyGuildBankTab = function()
+            local price = d.GetGuildBankTabCost()
+            if not d.IsGuildLeader() or not copper(price) or price > d.GetGuildBankMoney() then return end
+            local bank, index = S.guild.bank, d.GetNumGuildBankTabs() + 1
+            local limit = _G.MAX_BUY_GUILDBANK_TABS or 6
+            if index > limit then return end
+            bank.tabs = bank.tabs or {}
+            bank.tabs[index] = { slots = {} }
+            bank.money = d.GetGuildBankMoney() - price
+            bank.tabCost = index < limit and bank.tabCosts and bank.tabCosts[index + 1] or nil
+            fire("GUILDBANK_UPDATE_TABS")
+            fire("GUILDBANK_UPDATE_MONEY")
+        end
         local function transfer(action, amount)
             if not copper(amount) or amount == 0 or not d["C_GuildBank.IsGuildBankEnabled"]() then return false end
             local b = S.guild and S.guild.bank
@@ -11667,6 +11716,30 @@ return function(env)
     do
         local function lfg() return S.lfg or {} end
         local function dungeon(id) return list(lfg().dungeons)[id] end
+        local function activeExpiration(expiration)
+            if expiration and expiration > now() then return expiration end
+        end
+        d.GetLFGDeserterExpiration = function() return activeExpiration(lfg().deserterExpiration) end
+        d.GetLFGRandomCooldownExpiration = function() return activeExpiration(lfg().randomCooldownExpiration) end
+        -- LFDFrame reads the vote and GameDialogDefs supplies a boolean response.
+        local function bootProposal()
+            local vote = lfg().bootProposal
+            if vote and (not vote.expiration or activeExpiration(vote.expiration)) then return vote end
+        end
+        d.GetLFGBootProposal = function()
+            local vote = bootProposal()
+            if not vote then return false end
+            return true, vote.myVote ~= nil, vote.myVote == true, vote.targetName, vote.totalVotes or 0,
+                vote.bootVotes or 0, vote.expiration and vote.expiration - now(), vote.reason
+        end
+        d.SetLFGBootVote = function(accept)
+            local vote = bootProposal()
+            if not vote or vote.myVote ~= nil or type(accept) ~= "boolean" then return end
+            vote.myVote = accept
+            vote.totalVotes = (vote.totalVotes or 0) + 1
+            if accept then vote.bootVotes = (vote.bootVotes or 0) + 1 end
+            fire("LFG_BOOT_PROPOSAL_UPDATE")
+        end
         d.GetLFGRoleUpdate = function()
             local r = lfg().roleCheck
             if not r then return false end
@@ -11791,6 +11864,12 @@ return function(env)
             return check ~= nil, (check or {}).battlegroundName ~= nil
         end
         d.GetLFGReadyCheckUpdateBattlegroundInfo = function() return (lfg().readyCheck or {}).battlegroundName end
+        d.CompleteLFGReadyCheck = function(accept)
+            if not lfg().readyCheck or type(accept) ~= "boolean" then return end
+            lfg().readyCheck = nil
+            fire(accept and "LFG_READY_CHECK_PLAYER_IS_READY" or "LFG_READY_CHECK_DECLINED", (d.UnitName("player")))
+            fire("LFG_READY_CHECK_HIDE")
+        end
         d.IsLFGComplete = function()
             local id, completion = d.GetPartyLFGID(), lfg().completion
             return id ~= nil and completion ~= nil and completion.id == id
@@ -12036,6 +12115,31 @@ return function(env)
             S.lfg = S.lfg or {}
             S.lfg.queueRoles = { leader = leader, tank = tank, healer = healer, damage = damage }
             fire("LFG_ROLE_UPDATE")
+        end
+        d.GetPVPRoles = function()
+            local r = lfg().pvpRoles or {}
+            return r.tank == true, r.healer == true, r.damage == true
+        end
+        d.SetPVPRoles = function(tank, healer, damage)
+            if type(tank) ~= "boolean" or type(healer) ~= "boolean" or type(damage) ~= "boolean" then return end
+            local oldTank, oldHealer, oldDamage = d.GetPVPRoles()
+            if oldTank == tank and oldHealer == healer and oldDamage == damage then return end
+            S.lfg = S.lfg or {}
+            S.lfg.pvpRoles = {tank=tank, healer=healer, damage=damage}
+            fire("PVP_ROLE_UPDATE")
+        end
+        d.CompleteLFGRoleCheck = function(accept)
+            local check = lfg().roleCheck
+            if not check or type(accept) ~= "boolean" then return false end
+            local _, tank, healer, damage
+            if check.battlegroundName ~= nil then tank, healer, damage = d.GetPVPRoles()
+            else _, tank, healer, damage = d.GetLFGRoles() end
+            if accept and not (tank or healer or damage) then return false end
+            lfg().roleCheck = nil
+            if accept then fire("LFG_ROLE_CHECK_ROLE_CHOSEN", d.UnitName("player"), tank, healer, damage)
+            else fire("LFG_ROLE_CHECK_DECLINED") end
+            fire("LFG_ROLE_CHECK_HIDE")
+            return true
         end
         d.GetLFGCompletionReward = function()
             local c = lfg().completion
@@ -14586,9 +14690,28 @@ return function(env)
             need(type(out.queue.suspendedPlayers) == "table", "queue.suspendedPlayers needs names")
             for _, name in ipairs(out.queue.suspendedPlayers) do need(type(name) == "string", "queue.suspendedPlayers needs names") end
         end
-        if out.queueRoles ~= nil then
-            need(type(out.queueRoles) == "table", "lfg.queueRoles needs a record")
-            for _, flag in pairs(out.queueRoles) do need(type(flag) == "boolean", "lfg.queueRoles needs boolean flags") end
+        for _, key in ipairs({ "queueRoles", "pvpRoles" }) do
+            if out[key] ~= nil then
+                need(type(out[key]) == "table", "lfg." .. key .. " needs a record")
+                for _, flag in pairs(out[key]) do need(type(flag) == "boolean", "lfg." .. key .. " needs boolean flags") end
+            end
+        end
+        local function validExpiration(n) return n == nil or type(n) == "number" and n >= 0 and n < math.huge end
+        for _, key in ipairs({ "deserterExpiration", "randomCooldownExpiration" }) do
+            need(validExpiration(out[key]), "lfg." .. key .. " needs an expiration time")
+        end
+        if out.bootProposal ~= nil then
+            local vote = out.bootProposal
+            need(type(vote) == "table" and type(vote.targetName) == "string"
+                and (vote.reason == nil or type(vote.reason) == "string")
+                and (vote.myVote == nil or type(vote.myVote) == "boolean")
+                and validExpiration(vote.expiration),
+                "lfg.bootProposal needs a vote record")
+            local total = vote.totalVotes == nil and 0 or vote.totalVotes
+            local yes = vote.bootVotes == nil and 0 or vote.bootVotes
+            need(type(total) == "number" and type(yes) == "number" and total % 1 == 0 and yes % 1 == 0
+                and yes >= 0 and total >= yes,
+                "lfg.bootProposal needs valid vote counts")
         end
         if client == "forever" then
             references(out.choiceOrder, "lfg.choiceOrder", true)
@@ -14718,6 +14841,16 @@ return function(env)
                 and type(p.xpMultiplier) == "number", "guild.party needs present, required and xpMultiplier")
         end
         return copy(v)
+    end
+    function build.guildInvitation(v)
+        need(type(v) == "table" and type(v.inviter) == "string" and v.inviter ~= "", "guildInvitation needs an inviter name")
+        need(type(v.guild) == "table" and type(v.guild.name) == "string" and v.guild.name ~= "", "guildInvitation.guild needs a guild name")
+        need(v.oldGuildName == nil or type(v.oldGuildName) == "string", "guildInvitation.oldGuildName needs a string")
+        need(v.isNewGuild == nil or type(v.isNewGuild) == "boolean", "guildInvitation.isNewGuild needs a boolean")
+        need(v.tabardInfo == nil or type(v.tabardInfo) == "table", "guildInvitation.tabardInfo needs a table")
+        local out = copy(v)
+        out.guild = build.guild(v.guild)
+        return out
     end
     function build.currencies(v) need(type(v) == "table", "currencies is { list = { { id =, name =, count =, max =, header = true } } }"); return copy(v) end
     function build.cooldowns(v)
@@ -15039,6 +15172,19 @@ return function(env)
     function fires.tradeskill() ev("TRADE_SKILL_UPDATE") end
     function fires.mail() ev("UPDATE_PENDING_MAIL"); ev("MAIL_INBOX_UPDATE") end
     function fires.guild() ev("PLAYER_GUILD_UPDATE", "player"); ev("GUILD_ROSTER_UPDATE") end
+    function fires.guildInvitation(v, old)
+        if v.inviter then
+            if S.guild or S.player.autoDeclineGuild then
+                S.guildInvitation = nil
+                if old.inviter then ev("GUILD_INVITE_CANCEL") end
+                return
+            end
+            ev("GUILD_INVITE_REQUEST", v.inviter, v.guild.name, v.guild.achievementPoints or 0, v.oldGuildName or "",
+                v.isNewGuild, v.tabardInfo)
+        elseif old.inviter then
+            ev("GUILD_INVITE_CANCEL")
+        end
+    end
     function fires.currencies() ev("CURRENCY_DISPLAY_UPDATE") end
     function fires.cooldowns() ev("SPELL_UPDATE_COOLDOWN"); ev("BAG_UPDATE_COOLDOWN"); ev("ACTIONBAR_UPDATE_COOLDOWN") end
     function fires.cursor() ev("CURSOR_CHANGED") end
@@ -15105,6 +15251,10 @@ return function(env)
         if not deepEq(v.bnet, old.bnet) then ev("BN_FRIEND_LIST_SIZE_CHANGED") end
     end
     function fires.lfg(v, old)
+        if v.deserterExpiration ~= old.deserterExpiration or v.randomCooldownExpiration ~= old.randomCooldownExpiration then
+            ev("LFG_COOLDOWNS_UPDATED")
+        end
+        if not deepEq(v.bootProposal, old.bootProposal) then ev("LFG_BOOT_PROPOSAL_UPDATE") end
         if v.roleCheck and old.roleCheck then ev("LFG_ROLE_CHECK_UPDATE")
         elseif v.roleCheck then ev("LFG_ROLE_CHECK_SHOW", v.roleCheck.isRequeue == true)
         elseif old.roleCheck then ev("LFG_ROLE_CHECK_HIDE") end

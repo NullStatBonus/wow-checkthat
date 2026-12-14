@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 46
+doc: 47
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -397,6 +397,10 @@ For guild bank tests, set `guild.bank.money` and `withdrawLimit` in copper. A ne
 
 Achievement records in `ctx.character({achievements={...}})` accept `eligible`, `nextAchievementID`, `previousAchievementID`, `statistic`, `skip`, `guildRepLevel` and `guildMembers`. Category rows use `isStatistic` and `isGuild`. Use `comparisons[unit][id].statistic` for a comparison. Forever contributor lists load on the next tick unless `guildMembersLoaded` is true.
 
+Use `ctx.character({guildInvitation={inviter="Officer",guild={name="Guild"}}})` for a pending guild invitation. Accepting it installs the nested guild fixture. Set `guildInvitation=false` to cancel it. Use `guild.tradeSkills` with `tradeskill.guildEnabled=true` for guild recipe rows. On Forever, the guild leader buys the next tab from guild funds at `guild.bank.tabCost`. Set `guild.bank.tabCosts[index]` to supply later prices by tab number.
+
+A nearby eligible target accepts `InitiateTrade("target")` immediately offline. For a pending incoming offer, use a trade fixture with `request="Visitor"`. Level 9 finder checks use `lfg.roleCheck`, `lfg.readyCheck`, `lfg.pvpRoles` (tank, healer, damage) and `lfg.bootProposal` (targetName, totalVotes, bootVotes, reason, expiration). Set `expiration`, `lfg.deserterExpiration` and `lfg.randomCooldownExpiration` in seconds on the `GetTime()` clock. A local vote does not decide the group's result.
+
 Level 9 guild fixtures use `ctx.character({guild={rankIndex=0, ranks={"Leader","Member"}, bank={tabCost=5000, tabs={{name="Trade"}}, rankPermissions={[2]={goldLimit=7, tabs={{canView=true, canDeposit=true, canUpdateText=false, numWithdrawals=3}}}}}}})`. Member rank indices start at zero. Control and tab indices start at one. Supply the next tab price in copper when testing purchases. For Forever play settings, `guild.preferred` supplies `loaded`, `canChangeLocale`, `canChangeDatacenterLocality`, `preferredLocaleID`, `preferredDatacenterLocalityID`, `lastPreferredLocaleChangeDate`, `lastPreferredDatacenterLocalityChangeDate` and `changeCooldownDays`. Use `ctx.state({account={preferredPlay={localeIDs={1},localeNames={"English"},datacenterLocalityIDs={2},datacenterLocalityNames={"West"}}}})` for synthetic menu choices.
 
 At level 9, use `ctx.character({lockouts={boot=60, pending={duration=30, extending=true, encounters={{name="Guard", killed=true}, {name="Chief"}}}}})` for instance prompts. Both timers count down in seconds from the fixture change. The pending lock is separate from saved instances. Optional encounter fields are `texture` (string), `killed` and `ineligible` (booleans). Use `StaticPopup_Show("INSTANCE_BOOT")` or `StaticPopup_Show("INSTANCE_LOCK", nil, nil, {enforceTime=true})` to test the dialog directly. A reply ends the pending lock. Expiry sends no reply. These tests cannot establish that the server saved a lockout.
@@ -558,6 +562,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 47 | Exercise guild invitations, bank tab purchases, trades and finder responses at level 9. |
 | doc 46 | Exercise world bindings, pending item and quest targets, merchant filters and current quest offers. |
 | doc 45 | Set character statistics, trade recipe filters and registrar prices for level 9 checks. |
 | doc 44 | Exercise movement, input device, vehicle seat and raid profile transitions at level 9. |

@@ -196,10 +196,6 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
     "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse" }
 M.LATE_SKIP = {
-    -- Offline controls do not start a screen reader or load choice UI on login.
-    ["Blizzard_Narration/Blizzard_NarrationSourceMouse.lua"] = true,
-    ["Blizzard_Narration/Blizzard_NarrationManager.lua"] = true,
-    ["Blizzard_PlayerChoice/Blizzard_PlayerChoice_Bootstrap.lua"] = true,
     -- These files register input mode or group targeting on startup.
     ["Blizzard_Gamepad/Core.lua"] = true,
     ["Blizzard_Gamepad/UI/CinematicMovie.lua"] = true,
@@ -226,6 +222,7 @@ M.LATE_SET = {}
 for _, name in ipairs(M.LATE_ADDONS) do M.LATE_SET[name] = true end
 -- Reviewed load-on-demand addons expose entry points before their panels load.
 local bootstrap = {
+    "Blizzard_InspectUI", "Blizzard_BarbershopUI", "Blizzard_ClickBindingUI",
     "Blizzard_GMChatUI", "Blizzard_BehavioralMessaging", "Blizzard_WowSurveyUI",
     "Blizzard_MacroUI", "Blizzard_RaidUI", "Blizzard_CombatText", "Blizzard_EventTrace",
     "Blizzard_BattlefieldMap", "Blizzard_HybridMinimap", "Blizzard_MovePad", "Blizzard_Commentator",
@@ -543,6 +540,7 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_PlayerChoice" then
                   include = client == "forever" and (filename == "Blizzard_PlayerChoiceOptionBase.lua"
                       or filename:match("^Blizzard_PlayerChoice%w+Template%.lua$") or filename == "Blizzard_PlayerChoiceTimer.lua"
+                      or filename == "Blizzard_PlayerChoice_Bootstrap.lua"
                       or filename == "Blizzard_PlayerChoiceToggleButton.lua" or filename == "Blizzard_PlayerChoice.lua")
               elseif addon == "Blizzard_Gamepad" or addon == "Blizzard_GamepadActionBars" or addon == "Blizzard_GamepadTargeting" then
                   include = client == "forever"
@@ -1228,7 +1226,8 @@ function M.load(st, folder, client, env, late)
         if name == "StaticPopupDialogs" or name == "SlashCmdList" or M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function"
-            and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")) then
+            and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")
+                or (late and name == "InClickBindingMode" and st.installedFrom[name] == "character-state")) then
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
             if chatOptions[name] then

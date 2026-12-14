@@ -34,6 +34,45 @@ Panel.xml
     T.same(U.index(dir.."/Interface/AddOns","era",true).files,{})
 end)
 
+test("bootstrap scope: Forever inspect, barber, click binding and choice guards",function()
+    local source=H.uiSourceDir("forever")
+    if not source then return end
+    local scope
+    local st=uisClient("forever",source,nil,function(_,env)
+        if rawget(env,"ShowBarberShopFrame") then scope=env end
+    end)
+    for _,fn in ipairs({"InspectFrame_LoadUI","InspectUnit","BarberShopFrame_LoadUI","ShowBarberShopFrame",
+        "HideBarberShopFrame","PlayerChoice_LoadUI","PlayerChoiceFrame_TryShow","PlayerChoiceToggle_TryShow",
+        "ShowPendingPlayerChoiceResponseUI","ClickBindingFrame_LoadUI","ToggleClickBindingFrame","InClickBindingMode",
+        "NarrationManagerMixin.Init","NarrationSourceMouseMixin.OnSystemStatus"}) do
+        T.eq(st.installedFrom[fn],"blizzard-ui",fn)
+    end
+    local loaded,requested,inspected,shown,choices=false,nil,nil,nil,0
+    H.stub(_G,"LoadAddOnWithErrorHandling",function(name) requested=name return loaded end)
+    H.stub(_G,"InspectFrame_Show",function(unit) inspected=unit end)
+    H.stub(_G,"BarberShopFrame",{})
+    H.stub(scope,"ShowUIPanel",function(frame) shown=frame end)
+    H.stub(_G,"PlayerChoiceFrame",{TryShow=function() choices=choices+1 end})
+    InspectUnit("target")
+    T.eq(requested,"Blizzard_InspectUI")
+    T.eq(inspected,nil)
+    ShowBarberShopFrame()
+    T.eq(requested,"Blizzard_BarbershopUI")
+    T.eq(shown,nil)
+    PlayerChoiceFrame_TryShow()
+    T.eq(requested,"Blizzard_PlayerChoice")
+    T.eq(choices,0)
+    ClickBindingFrame_LoadUI()
+    T.eq(requested,"Blizzard_ClickBindingUI")
+    loaded=true
+    InspectUnit("target")
+    T.eq(inspected,"target")
+    ShowBarberShopFrame()
+    T.eq(shown,BarberShopFrame)
+    PlayerChoiceFrame_TryShow()
+    T.eq(choices,1)
+end)
+
 test("bootstrap scope: Forever forwards load requests and skips unavailable panels",function()
     local source=H.uiSourceDir("forever")
     if not source then return end
@@ -5394,6 +5433,25 @@ for _,client in ipairs({"era","forever"}) do
             frame.previousValues={r=1,g=0,b=0.4,a=0}
             T.same({frame:GetPreviousValues()},{1,0,0.4,0})
         end)
+        if H.uiSourceDir(client) then
+            helper("narration stock manager stays inactive in the addon UI",function()
+                T.eq(type(NarrationManagerMixin.Init),"function")
+                T.eq(type(NarrationSourceMouseMixin.OnSystemStatus),"function")
+                T.eq(NarrationManager.eventsRegistered == true,false)
+                H.stub(CVarCallbackRegistry,"GetCVarValueBool",function() return true end)
+                T.eq(NarrationUtil.ShouldBeEnabled(),false)
+                NarrationManager:OnCVarChanged()
+                T.eq(NarrationManager.eventsRegistered == true,false)
+                local mouse=CreateFromMixins(NarrationSourceMouseMixin)
+                mouse:Reset()
+                T.eq(mouse:AreCallbacksRegistered(),false)
+                mouse.lastSpokenNavigationKey="Choice"
+                mouse:OnNarrationInterrupted(NarrationUtil.TriggerType.Navigation)
+                T.eq(mouse.lastSpokenNavigationKey,"Choice")
+                mouse:OnNarrationInterrupted(nil)
+                T.eq(mouse.lastSpokenNavigationKey,nil)
+            end)
+        end
         helper("narration regions forward without losing description",function()
             local parent={}
             NarrationUtil.SetStaticName(parent,"Choice")
