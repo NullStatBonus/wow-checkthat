@@ -1204,6 +1204,10 @@ function Runner.run(spec, opts)
                 end
                 asAddon(cur.st.resolveDrivers)
                 if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
+                if l9 and not cur.st.character.state().player.combat then
+                    n, ferr = asAddon(fire, "PLAYER_IN_COMBAT_CHANGED", on)
+                    if not n then error("PLAYER_IN_COMBAT_CHANGED handler threw " .. tostring(ferr), 2) end
+                end
             end,
             -- Level 9: moveCursor(frame) puts the cursor at the frame's center with the frame as mouse focus; moveCursor(nil, x, y) puts
             -- it at a point with none; moveCursor() puts it back at the screen's center.

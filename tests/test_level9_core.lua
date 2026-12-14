@@ -9958,7 +9958,6 @@ test("combat display gaps: resource visibility follows combat and edit mode", fu
         f:SetVisibleSetting(mode.InCombat)
         assert(not f:IsShown(), "combat only")
         ctx.combat(true)
-        ctx.fire("PLAYER_IN_COMBAT_CHANGED", true)
         assert(f:IsShown() and f:IsEventRegistered("UNIT_HEALTH"), "combat")
         SetCVar("nameplateShowSelf", 0)
         assert(not f:IsShown() and not f:IsEventRegistered("UNIT_HEALTH"), "hidden")

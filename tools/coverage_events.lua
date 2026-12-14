@@ -55,7 +55,7 @@ local function exercise(ctx)
     ctx.advance(0)
     collect("transfer", ctx.ns)
     local guard = "Creature-0-0-0-0-2-0000000002"
-    change("units", { player = { health = 50, maxHealth = 100, level = 20,
+    change("units", { player = { health = 50, maxHealth = 100, level = 20, pvpRank = 3, chargedPowerPoints = { 2 },
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
         target = { name = "Guard", guid = guard, faction = "Horde" },
@@ -67,7 +67,7 @@ local function exercise(ctx)
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
-    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", xp = 5, happiness = 2, canRename = true,
+    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", xp = 5, totalPoints = 5, usedPoints = 1, happiness = 2, canRename = true,
         actions = { { name = "Bite", spellID = 17 } } } })
     action("drag-pet", PickupPetAction, 1)
     action("clear-pet", ClearCursor)
@@ -85,7 +85,7 @@ local function exercise(ctx)
     action("role-poll", InitiateRolePoll)
     action("ready", DoReadyCheck)
     action("countdown", C_PartyInfo.DoCountdown, 5)
-    change("disconnect", { group = { partyGUID = "Party-1-1", player = { leader = true }, members = { { name = "Member", connected = false } } } })
+    change("disconnect", { group = { partyGUID = "Party-1-1", player = { leader = true }, members = { { name = "Member", connected = false, outOfRange = true, otherParty = true } } } })
     change("reconnect", { group = { partyGUID = "Party-1-1", player = { leader = true }, members = { { name = "Member" } } } })
     change("leave-inn", { rest = { resting = false, id = 2, name = "Normal", multiplier = 1 } })
     change("flight-master", { location = { mapID = 1411, taxiMapID = 1411, maps = { [1411] = { taxiNodes = {
@@ -281,7 +281,7 @@ local function exercise(ctx)
         distribution = "INSTANCE_CHAT", sender = member.name, logged = true } })
     change("bindings", { bindings = { list = { { command = "ACTIONBUTTON1", key1 = "1" } } } })
     change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
-    change("arena", { pvp = { arena = { { crowdControl = { spellID = 42292, itemID = 18854 } } } } })
+    change("arena", { pvp = { timerMS = 5000, honor = { lifetime = { honorableKills = 5 } }, arena = { { specID = 71, crowdControl = { spellID = 42292, itemID = 18854 } } } } })
     action("arena-cc", C_PvP.RequestCrowdControlSpell, "arena1")
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })
     change("display", { screen = { width = 1280, height = 720, uiScale = 0.8 } })
@@ -294,9 +294,7 @@ local function exercise(ctx)
     action("form", CastShapeshiftForm, 1)
     change("form-locked", { player = { forms = { { formID = 1, spellID = 768, castable = false } } } })
     change("form-cooldown", { cooldowns = { petactions = { { start = 1, duration = 2 } }, spells = { [768] = { start = 1, duration = 5 } } } })
-    if SetPVP then
-        action("pvp", SetPVP, true)
-    end
+    action("pvp", SetPVP or C_PvP.SetPVP, true)
     if C_PvP and C_PvP.SetWarModeDesired then
         action("zone-pvp", ctx.state, { warMode = false, zonePvP = { canEnable = true } })
         action("war-mode", C_PvP.SetWarModeDesired, true)
@@ -435,7 +433,7 @@ local function exercise(ctx)
         target = { name = "Enemy", hostile = true, inRange = true, swingRange = { [0] = true } } })
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
-    change("move", { player = { moving = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
+    change("move", { player = { moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
         incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
     change("halt", { player = {} })
     change("submerge", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100 } } })

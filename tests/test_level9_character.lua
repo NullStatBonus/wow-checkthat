@@ -16533,6 +16533,72 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return table.concat(got, ",")
         end, toc), "returned [GROUP_FORMED|1|Party-1-3,GROUP_LEFT|1|Party-1-3]")
     end)
+    test("unit transitions: " .. toc .. " roster identity, role and range changes", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ROLE_CHANGED_INFORM", "UNIT_IN_RANGE_UPDATE", "UNIT_OTHER_PARTY_CHANGED")
+            local ann = { name = "Ann", class = "PRIEST", role = "DAMAGER" }
+            local group = { members = { ann, { name = "Bob" } } }
+            ctx.character({ player = { name = "Chris" }, group = group })
+            UnitSetRole("party1", "HEALER")
+            UnitSetRole("party1", "HEALER")
+            group.members = { group.members[2], ann }
+            ann.outOfRange, ann.otherParty = true, true
+            ctx.character({ group = group })
+            assert(not UnitInRange("party2") and UnitInOtherParty("party2"))
+            ctx.character({ group = group })
+            ann.outOfRange, ann.otherParty = nil, nil
+            ctx.character({ group = group })
+            return table.concat(got, ",")
+        end, toc), "returned [ROLE_CHANGED_INFORM|Ann|Chris|DAMAGER|HEALER,UNIT_IN_RANGE_UPDATE|party2|false,UNIT_OTHER_PARTY_CHANGED|party2,UNIT_IN_RANGE_UPDATE|party2|true,UNIT_OTHER_PARTY_CHANGED|party2]")
+    end)
+    test("unit transitions: " .. toc .. " combat has one effective state", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("PLAYER_IN_COMBAT_CHANGED")
+            ctx.character({ player = { combat = true } })
+            ctx.combat(true)
+            ctx.character({ player = {} })
+            assert(PlayerIsInCombat())
+            ctx.character({ player = { combat = true } })
+            ctx.combat(false)
+            assert(PlayerIsInCombat())
+            ctx.character({ player = {} })
+            return table.concat(got, ",")
+        end, toc), "returned [PLAYER_IN_COMBAT_CHANGED|true,PLAYER_IN_COMBAT_CHANGED|false]")
+    end)
+    test("unit transitions: " .. toc .. " combat and vehicle events carry state", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("PLAYER_IN_COMBAT_CHANGED", "UNIT_ENTERING_VEHICLE", "UNIT_ENTERED_VEHICLE", "UPDATE_STEALTH")
+            ctx.combat(true)
+            ctx.combat(true)
+            ctx.combat(false)
+            local patch = { player = { stealthed = true, vehicle = true, controllingVehicle = false,
+                vehicleEntry = { showVehicleFrame = true, vehicleGUID = "Vehicle-1", vehicleUIIndicatorID = 3,
+                    mayChooseExit = false, hasPitch = true } } }
+            ctx.character(patch)
+            ctx.character(patch)
+            ctx.character({ player = {} })
+            return table.concat(got, ",")
+        end, toc), "returned [PLAYER_IN_COMBAT_CHANGED|true,PLAYER_IN_COMBAT_CHANGED|false,UPDATE_STEALTH,"
+            .. "UNIT_ENTERING_VEHICLE|player|true|false|3|Vehicle-1|false|true,UNIT_ENTERED_VEHICLE|player|true|false|3|Vehicle-1|false|true,UPDATE_STEALTH]")
+    end)
+    test("unit transitions: " .. toc .. " pet training, arena preparation and honor", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("UNIT_PET_TRAINING_POINTS", "ARENA_PREP_OPPONENT_SPECIALIZATIONS", "PVP_TIMER_UPDATE", "PLAYER_PVP_KILLS_CHANGED")
+            ctx.character({ pet = { name = "Pet", guid = "Pet-1", totalPoints = 5, usedPoints = 0 } })
+            local patch = { pet = { name = "Pet", guid = "Pet-1", totalPoints = 5, usedPoints = 1 },
+                pvp = { arena = { { specID = 71 } }, timerMS = 1000, honor = { lifetime = { honorableKills = 5 } } } }
+            ctx.character(patch)
+            patch.pvp.arena[1].crowdControl = { spellID = 42292 }
+            ctx.character(patch)
+            patch.pet.usedPoints, patch.pvp.honor.lifetime.honorableKills = 2, 6
+            patch.pvp.arena[1].specID, patch.pvp.timerMS = 72, 0
+            ctx.character(patch)
+            table.sort(got)
+            return table.concat(got, ",")
+        end, toc), "returned [ARENA_PREP_OPPONENT_SPECIALIZATIONS,ARENA_PREP_OPPONENT_SPECIALIZATIONS,"
+            .. "PLAYER_PVP_KILLS_CHANGED|player,PLAYER_PVP_KILLS_CHANGED|player,PVP_TIMER_UPDATE|player,PVP_TIMER_UPDATE|player,"
+            .. "UNIT_PET_TRAINING_POINTS|pet,UNIT_PET_TRAINING_POINTS|pet]")
+    end)
     test("unit transitions: " .. toc .. " death records a filterable combat log row before delivery", function()
         T.eq(ok(9, function(ctx)
             local log, got, f = C_CombatLog, {}, CreateFrame("Frame")
@@ -16581,6 +16647,32 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             .. "UNIT_PORTRAIT_UPDATE|player,UNIT_POWER_BAR_HIDE|player,UNIT_POWER_BAR_SHOW|player]")
     end)
 end
+
+test("unit transitions: Era health and rank follow actual changes", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UNIT_HEALTH_FREQUENT", "PLAYER_PVP_RANK_CHANGED")
+        local patch = { player = { health = 50, pvpRank = 3 } }
+        ctx.character(patch)
+        ctx.character(patch)
+        patch.player.dead = true
+        ctx.character(patch)
+        return table.concat(got, ",")
+    end, ERA), "returned [PLAYER_PVP_RANK_CHANGED|player,UNIT_HEALTH_FREQUENT|player,UNIT_HEALTH_FREQUENT|player]")
+end)
+
+test("unit transitions: Forever charged points and PvP flags ignore unchanged requests", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UNIT_POWER_POINT_CHARGE", "PLAYER_PVP_FLAG_CHANGED")
+        local patch = { player = { chargedPowerPoints = { 2 } } }
+        ctx.character(patch)
+        ctx.character(patch)
+        ctx.character({ player = {} })
+        C_PvP.SetPVP(true)
+        C_PvP.SetPVP(true)
+        C_PvP.SetPVP(false)
+        return table.concat(got, ",")
+    end, FOREVER), "returned [UNIT_POWER_POINT_CHARGE|player,UNIT_POWER_POINT_CHARGE|player,PLAYER_PVP_FLAG_CHANGED|true,PLAYER_PVP_FLAG_CHANGED|false]")
+end)
 
 test("combat log census: deprecated text alias and floating chat frame identity", function()
     for _, toc in ipairs({ ERA, FOREVER }) do

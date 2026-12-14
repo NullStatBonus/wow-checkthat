@@ -5067,7 +5067,9 @@ return function(env)
     d.UnitSetRole = function(u, role)
         local r, k = unitRec(u)
         if not r then return false end
+        local priorRole = r.role or "NONE"
         if k == "player" then S.player.role = role else r.role = role end
+        if role and role ~= priorRole then fire("ROLE_CHANGED_INFORM", r.name, d.UnitName("player"), priorRole, role) end
         fire("PLAYER_ROLES_ASSIGNED")
         return true
     end
@@ -6650,6 +6652,7 @@ return function(env)
             if inRange then fire("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
             fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
             fire("UNIT_HEALTH", "player")
+            if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
             if choices then fire("SELF_RES_SPELL_CHANGED") end
         end
         -- UIParent accepts the next wave on entering range. The popup can cancel it.
@@ -9923,7 +9926,11 @@ return function(env)
                 on = on == true
                 S.player.pvpDesired = on
                 if not on and (d.IsPVPTimerRunning() or pvpMap()) then return end
-                if (S.player.pvp == true) ~= on then S.player.pvp = on; fire("UNIT_FLAGS", "player") end
+                if (S.player.pvp == true) ~= on then
+                    S.player.pvp = on
+                    fire("UNIT_FLAGS", "player")
+                    if client == "forever" then fire("PLAYER_PVP_FLAG_CHANGED", on) end
+                end
             end
             d.TogglePVP = function() d.SetPVP(not d.GetPVPDesired()) end
             api("SetPVP", d.SetPVP)
@@ -16234,6 +16241,15 @@ return function(env)
     end
     function fires.player(v, old)
         fires.unitChanges("player", v, old)
+        if client == "era" then
+            if (v.pvpRank or 0) ~= (old.pvpRank or 0) then ev("PLAYER_PVP_RANK_CHANGED", "player") end
+            if (v.dead and 0 or v.health or 100) ~= (old.dead and 0 or old.health or 100) then ev("UNIT_HEALTH_FREQUENT", "player") end
+        else
+            if not deepEq(v.chargedPowerPoints or {}, old.chargedPowerPoints or {}) then ev("UNIT_POWER_POINT_CHARGE", "player") end
+            if (v.pvp == true) ~= (old.pvp == true) then ev("PLAYER_PVP_FLAG_CHANGED", v.pvp == true) end
+        end
+        if (not v.stealthed) ~= (not old.stealthed) then ev("UPDATE_STEALTH") end
+        if not st.combat and (not v.combat) ~= (not old.combat) then ev("PLAYER_IN_COMBAT_CHANGED", v.combat == true) end
         if (not v.xpDisabled) ~= (not old.xpDisabled) then ev(v.xpDisabled and "DISABLE_XP_GAIN" or "ENABLE_XP_GAIN") end
         if (not v.afk) ~= (not old.afk) or (not v.dnd) ~= (not old.dnd) then ev("PLAYER_FLAGS_CHANGED", "player") end
         if not deepEq(v.weaponEnchants or {}, old.weaponEnchants or {}) then ev("WEAPON_ENCHANT_CHANGED") end
@@ -16259,8 +16275,10 @@ return function(env)
         if v.vehicle and not old.vehicle and v.vehicleEntry then
             local entry = v.vehicleEntry
             local indicatorID = v.vehicleIndicator and v.vehicleIndicator.id or entry.vehicleUIIndicatorID
-            ev("UNIT_ENTERED_VEHICLE", "player", entry.showVehicleFrame, v.controllingVehicle,
-                indicatorID, entry.vehicleGUID, entry.mayChooseExit, entry.hasPitch)
+            for _, event in ipairs({ "UNIT_ENTERING_VEHICLE", "UNIT_ENTERED_VEHICLE" }) do
+                ev(event, "player", entry.showVehicleFrame, v.controllingVehicle,
+                    indicatorID, entry.vehicleGUID, entry.mayChooseExit, entry.hasPitch)
+            end
         elseif old.vehicle and not v.vehicle then
             ev("UNIT_EXITING_VEHICLE", "player")
             ev("UNIT_EXITED_VEHICLE", "player")
@@ -16505,15 +16523,17 @@ return function(env)
         for _, entry in ipairs(groupRoster(old)) do
             local id = identity(entry.rec)
             if entry.leader and not oldLeader then oldLeader = id end
-            if not entry.isPlayer then previous[id] = enabled(entry.rec) end
+            if not entry.isPlayer then previous[id] = entry.rec end
         end
         for _, entry in ipairs(groupRoster()) do
             local id = identity(entry.rec)
             if entry.leader and not leader then leader = id end
-            local active = enabled(entry.rec)
-            if not entry.isPlayer and previous[id] ~= nil and previous[id] ~= active then
+            local prior, rec = previous[id], entry.rec
+            if not entry.isPlayer and prior then
                 local unit = g.type == "raid" and "raid" .. entry.index or "party" .. entry.party
-                ev(active and "PARTY_MEMBER_ENABLE" or "PARTY_MEMBER_DISABLE", unit)
+                if enabled(prior) ~= enabled(rec) then ev(enabled(rec) and "PARTY_MEMBER_ENABLE" or "PARTY_MEMBER_DISABLE", unit) end
+                if (not prior.outOfRange) ~= (not rec.outOfRange) then ev("UNIT_IN_RANGE_UPDATE", unit, not rec.outOfRange) end
+                if (prior.otherParty == true) ~= (rec.otherParty == true) then ev("UNIT_OTHER_PARTY_CHANGED", unit) end
             end
         end
         if oldLeader ~= leader then ev("PARTY_LEADER_CHANGED") end
@@ -16536,6 +16556,7 @@ return function(env)
             if key == "pet" then
                 local xp = v.xp ~= old.xp or v.xpMax ~= old.xpMax
                 local mood = v.happiness ~= old.happiness
+                if v.totalPoints ~= old.totalPoints or v.usedPoints ~= old.usedPoints then ev("UNIT_PET_TRAINING_POINTS", "pet") end
                 if xp then ev("UNIT_PET_EXPERIENCE", "player") end
                 if mood then ev("UNIT_HAPPINESS", "pet") end
                 if xp or mood then ev("PET_UI_UPDATE") end
@@ -16637,6 +16658,19 @@ return function(env)
     function fires.questgiver() ev("QUEST_GREETING") end
     function fires.lootRolls(v) for i, r in ipairs(v) do ev("START_LOOT_ROLL", i, r.timeLeft or 0) end end
     function fires.pvp(v, old)
+        if (v.timerMS or 0) ~= (old.timerMS or 0) then ev("PVP_TIMER_UPDATE", "player") end
+        local lifetime = (v.honor or {}).lifetime
+        local prior = (old.honor or {}).lifetime or {}
+        if lifetime and (lifetime.honorableKills ~= prior.honorableKills or lifetime.dishonorableKills ~= prior.dishonorableKills) then
+            ev("PLAYER_PVP_KILLS_CHANGED", "player")
+        end
+        for i, opponent in ipairs(v.arena or {}) do
+            local before = (old.arena or {})[i] or {}
+            if opponent.specID and (opponent.specID ~= before.specID or (opponent.gender or 2) ~= (before.gender or 2)) then
+                ev("ARENA_PREP_OPPONENT_SPECIALIZATIONS")
+                break
+            end
+        end
         ev("UPDATE_BATTLEFIELD_STATUS", 1)
         ev("UPDATE_BATTLEFIELD_SCORE")
         if not (st.surface.namespaces.C_PvP and st.surface.namespaces.C_PvP.GetActiveMatchState) then return end

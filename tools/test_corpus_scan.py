@@ -689,6 +689,11 @@ return function() return nil, nil, nil, nil, {
             LFG_LIST_ACTIVE_ENTRY_UPDATE=["list-group", "unlist-group"],
             LFG_LIST_APPLICANT_UPDATED=["invite-applicant"],
             EDIT_MODE_LAYOUTS_UPDATED=["activate-layout", "save-layout"],
+            PLAYER_IN_COMBAT_CHANGED=["combat"], ROLE_CHANGED_INFORM=["role"],
+            UNIT_IN_RANGE_UPDATE=["disconnect", "reconnect"], UNIT_OTHER_PARTY_CHANGED=["disconnect", "reconnect"],
+            UNIT_ENTERING_VEHICLE=["character"], UPDATE_STEALTH=["halt", "move"],
+            UNIT_PET_TRAINING_POINTS=["pet-training"], ARENA_PREP_OPPONENT_SPECIALIZATIONS=["arena"],
+            PVP_TIMER_UPDATE=["arena", "battleground"], PLAYER_PVP_KILLS_CHANGED=["arena"],
             GAME_PAD_ACTIVE_CHANGED=["gamepad", "keyboard"],
             GAME_PAD_CONFIGS_CHANGED=["apply-gamepad"],
             SOCKET_INFO_UPDATE=["accept-gem", "open-socket", "preview-gem"],
@@ -711,6 +716,8 @@ return function() return nil, nil, nil, nil, {
             if client == "era":
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
                 expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
+                expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"],
+                                UNIT_HEALTH_FREQUENT=["bind-setup", "death", "questgiver", "recover", "units"])
                 expected["UNIT_POWER_UPDATE"] = ["bind-setup"] + expected["UNIT_POWER_UPDATE"]
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
@@ -722,7 +729,7 @@ return function() return nil, nil, nil, nil, {
                                 LFG_PROPOSAL_DONE=["reject-offer"], LFG_PROPOSAL_FAILED=["group-failed"],
                                 LFG_PROPOSAL_SUCCEEDED=["group-ready"], LFG_UPDATE_RANDOM_INFO=["finder", "leave-finder"])
                 expected.update(QUEST_POI_UPDATE=["refresh-poi"], COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
-                expected["UNIT_FLAGS"] = ["unit-status"]
+                expected.update(UNIT_POWER_POINT_CHARGE=["questgiver", "units"], PLAYER_PVP_FLAG_CHANGED=["death", "pvp"])
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
                                 PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],
                                 USER_WAYPOINT_UPDATED=["waypoint"], QUEST_DATA_LOAD_RESULT=["quest-data"],

@@ -306,3 +306,18 @@ The listener SHALL exercise premade group and input changes on both clients and 
 #### Scenario: Change gamepad activity
 - **WHEN** the current input crosses between gamepad and mouse or keyboard
 - **THEN** the active flag changes once per crossing
+
+### Requirement: Observe unit and combat state changes
+The harness SHALL deliver unit, vehicle, combat, role and PvP transitions through fixture changes and actions.
+
+#### Scenario: Reorder a party
+- **WHEN** an existing party member changes slot and leaves range
+- **THEN** the range callback identifies the new slot and reports false
+
+#### Scenario: Enter combat from two sources
+- **WHEN** a player fixture overlaps a combat lockdown
+- **THEN** the listener receives one combat start and one end after both sources clear
+
+#### Scenario: Enter a vehicle
+- **WHEN** a vehicle entry fixture becomes active
+- **THEN** both entering and entered callbacks carry the seven documented arguments

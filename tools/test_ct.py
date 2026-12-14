@@ -1116,7 +1116,7 @@ local ct = ...
 ct.test("camera", function(ctx)
     ctx.ok(ctx.ns.refresh(), "custom camera")
     local model = CreateFrame("PlayerModel")
-    model:FreezeAnimation(12, 0, 10)
+    model:AdvanceTime()
 end)
 """}, bare=True)
         code, out, err = self.run_test(folder, "--strict", "--format", "json", "--confidence-min", "HIGH")

@@ -429,25 +429,33 @@ function X.GetScaledRect(self)
     local r = rectOf(self)
     if r then return r.l, r.b, r.w, r.h end
 end
+local function includeBounds(memo, l, b, right, top, ...)
+    for i = 1, select("#", ...) do
+        local f = select(i, ...)
+        local box = rawget(f, "shown") ~= false and rectOf(f, 0, memo)
+        if box then
+            l, b = math.min(l, box.l), math.min(b, box.b)
+            right, top = math.max(right, box.l + box.w), math.max(top, box.b + box.h)
+        end
+    end
+    return l, b, right, top
+end
 function X.GetBoundsRect(self)
     local memo = {}
     local r = rectOf(self, 0, memo)
     if not r then return end
-    local l, b, right, top = r.l, r.b, r.l + r.w, r.b + r.h
-    local function include(...)
-        for i = 1, select("#", ...) do
-            local f = select(i, ...)
-            local box = rawget(f, "shown") ~= false and rectOf(f, 0, memo)
-            if box then
-                l, b = math.min(l, box.l), math.min(b, box.b)
-                right, top = math.max(right, box.l + box.w), math.max(top, box.b + box.h)
-            end
-        end
-    end
-    include(self:GetRegions())
-    include(self:GetChildren())
+    local l, b, right, top = includeBounds(memo, r.l, r.b, r.l + r.w, r.b + r.h, self:GetRegions())
+    l, b, right, top = includeBounds(memo, l, b, right, top, self:GetChildren())
     local scale = effScale(self)
     return l / scale, b / scale, (right - l) / scale, (top - b) / scale
+end
+-- Forever documents resize to child bounds. Use the same shown-rectangle rule as GetBoundsRect.
+function X.ResizeToBoundsRect(self)
+    local l, b, right, top = includeBounds({}, math.huge, math.huge, -math.huge, -math.huge, self:GetChildren())
+    if l ~= math.huge then
+        local scale = effScale(self)
+        self:SetSize((right - l) / scale, (top - b) / scale)
+    end
 end
 function X.GetRect(self) local r = rectOf(self); if r then local s = effScale(self); return r.l / s, r.b / s, r.w / s, r.h / s end end
 -- Alpha of the frame and its parents multiplied, up to a frame that ignores its parent's alpha.
@@ -1423,6 +1431,26 @@ function X.GetWorldScale(self)
 end
 function X.HasAnimation(self, id) return (modelInfo(self).animations or {})[id] == true end
 function X.HasAttachmentPoints(self) return modelInfo(self).hasAttachmentPoints == true end
+-- Model_ApplyUICamera selects either a frozen pose or SetAnimation. Reuse the
+-- generated SetAnimation slot so playback replaces the frozen pose.
+function X.FreezeAnimation(self, ...)
+    record(self, "FreezeAnimation", ...)
+    slots(self)["Animation!"] = pack(...)
+end
+-- TalkingHeadFrameModelMixin stops the current kit before switching lines.
+function X.PlayAnimKit(self, ...)
+    record(self, "PlayAnimKit", ...)
+    local id, loop = ...
+    slots(self).animationKit = { id, loop == true }
+end
+function X.StopAnimKit(self)
+    record(self, "StopAnimKit")
+    slots(self).animationKit = nil
+end
+function M.modelAnimationState(self)
+    local s = slots(self)
+    return s["Animation!"], s.animationKit
+end
 
 -- CollectionsUtil checks geometry, eligibility and visibility separately. DressUpFrames indexes
 -- its list by inventory slot. Keep each preview independent of equipment and other actors.

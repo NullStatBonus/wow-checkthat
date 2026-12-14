@@ -8163,7 +8163,7 @@ for _,client in ipairs({"era","forever"}) do
         m:MakeCurrentCameraCustom()
         m:RefreshCamera()
         Model_OnEvent(m,"UI_SCALE_CHANGED")
-        m:FreezeAnimation(47,0,100)
+        m:AdvanceTime()
         m:TransformCameraSpaceToModelSpace({x=1,y=2,z=3})
         local seen={}
         for _,e in ipairs(stop()) do
@@ -8173,12 +8173,33 @@ for _,client in ipairs({"era","forever"}) do
                 seen[e.name]=e.count
             end
         end
-        T.same(seen,{["widgetMethods.RefreshCamera"]=2,["widgetMethods.FreezeAnimation"]=1,
+        T.same(seen,{["widgetMethods.RefreshCamera"]=2,["widgetMethods.AdvanceTime"]=1,
             ["widgetMethods.TransformCameraSpaceToModelSpace"]=1})
         local ignored=H.recordEmptyCalls(st,{"@another-addon/"})
         m:RefreshCamera()
         Model_OnEvent(m,"UI_SCALE_CHANGED")
         T.eq(#ignored(),0)
+    end)
+    test("model controls: "..client.." keeps frozen animation and active kit per model",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        local m, other=CreateFrame("PlayerModel"), CreateFrame("PlayerModel")
+        local state=H.state9.modelAnimationState
+        m:FreezeAnimation(47,2,-1)
+        T.eq(H.memberClass(st.frames,"FreezeAnimation"),"modeled")
+        T.same(state(m),{n=3,47,2,-1})
+        m:PlayAnimKit(125,true)
+        local anim, kit=state(m)
+        T.same(anim,{n=3,47,2,-1})
+        T.same(kit,{125,true})
+        m:PlayAnimKit(126)
+        T.same(select(2,state(m)),{126,false})
+        T.eq(select(2,state(other)),nil)
+        other:PlayAnimKit(127,true)
+        m:StopAnimKit()
+        T.eq(select(2,state(m)),nil)
+        T.same(select(2,state(other)),{127,true})
+        m:SetAnimation(0,0)
+        T.same(state(m),{n=2,0,0})
     end)
     test("model controls: "..client.." zoom limits and both rotation directions",function()
         local st=uisClient(client,H.uiSourceDir(client))

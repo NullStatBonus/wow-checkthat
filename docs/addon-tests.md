@@ -426,6 +426,12 @@ Use level 9 character snapshots for these checks.
 
 At level 9, change `player.moving`, `displayID`, `phaseReason`, `incomingRes` or `powerBarID` to test movement, model and portrait refresh, phase, resurrection and alternate power callbacks. Keep a target’s GUID stable when changing its `targetable` flag. Use `player.actionBar.bonusOffset`, `override` and `extra` for bar changes. Change `usable` or `noMana` for the same action in a slot. Change `cooldowns.spells[id].charges` for charge updates.
 
+Use `ctx.combat(true)` and `ctx.combat(false)` to exercise `PLAYER_IN_COMBAT_CHANGED`. A separate `player.combat` fixture keeps the player in combat until both sources clear. Supply `player.vehicleEntry` to observe entering and entered callbacks with the same vehicle data. Toggle `player.stealthed` to refresh stealth listeners.
+
+Keep a group member’s GUID stable when changing `outOfRange` or `otherParty`. The callback uses the member’s current roster slot. Use `UnitSetRole` for role changes. Keep the pet GUID stable when changing `totalPoints` or `usedPoints`.
+
+Set `pvp.arena[i].specID`, `pvp.timerMS` and `pvp.honor.lifetime.honorableKills` to exercise arena preparation, timer and kill callbacks. Era reports changes to player health and `pvpRank`. Forever reports changes to `chargedPowerPoints` and the PvP flag.
+
 For a breath timer, set `mirror = { { timer = "BREATH", value = 30000, maxvalue = 60000 } }`. Set `paused = 1` on that row to pause it. Clear the list to stop it.
 
 On Era, entering the dead state records a synthetic `UNIT_DIED` combat log entry when unrestricted. Read it in the callback with `CombatLogGetCurrentEventInfo()`. Enable filtered events and set a matching filter for the filtered callback. Forever lacks this public reader. The fixture does not simulate a complete combat stream.

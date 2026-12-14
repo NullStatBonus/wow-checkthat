@@ -428,7 +428,7 @@ local BLOCKED_IN_COMBAT = { SetAttribute = true, Show = true, Hide = true, SetSh
     ClearAllPoints = true, SetSize = true, SetWidth = true, SetHeight = true, SetParent = true, SetScale = true }
 local function combatRestricted(frames,k)
     return BLOCKED_IN_COMBAT[k] or frames.l9 and (k=="ClearAttribute" or k=="ClearAttributes"
-        or k=="SetCollapsesLayout" or k=="FocusEnter" or k=="FocusExit")
+        or k=="SetCollapsesLayout" or k=="ResizeToBoundsRect" or k=="FocusEnter" or k=="FocusExit")
 end
 local function inCombat() return _G.InCombatLockdown and _G.InCombatLockdown() end
 
