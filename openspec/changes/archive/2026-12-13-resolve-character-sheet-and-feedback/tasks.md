@@ -1,0 +1,3 @@
+- [x] Test character, macro, trade and registrar state transitions.
+- [x] Implement missing bindings and check packaged and source-backed fixtures.
+- [x] Document evidence limits.

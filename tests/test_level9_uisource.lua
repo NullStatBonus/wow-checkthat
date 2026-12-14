@@ -144,6 +144,34 @@ test("AnimatedShine: Forever stock ticker moves active shines and stops removed 
 end)
 
 for _, client in ipairs({ "era", "forever" }) do
+    test("macro feedback: " .. client .. " overrides and clears the selected spell or item", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        local body = "/cast Default Spell"
+        st.character.set({
+            macros = { { name = "Account", body = body }, { name = "Character", character = true, item = "Red" } },
+            spellbook = { tabs = { { spells = { { id = 71, name = "Default Spell" }, { id = 72, name = "Other Spell" } } } } },
+            bags = { [0] = { slots = { { id = 951, name = "Red", link = "item:951" } } } },
+        })
+        T.eq(GetMacroSpell(1), 71)
+        SetMacroSpell("Account", "Other Spell", "player")
+        T.eq(GetMacroSpell(1), 72)
+        SetMacroItem(1, "item:951")
+        T.same({ GetMacroItem("Account") }, { "Red", "item:951" })
+        T.eq(GetMacroSpell("Account"), nil)
+        SetMacroSpell(1, "")
+        T.eq(GetMacroSpell(1), 71)
+        T.eq(GetMacroItem(1), nil)
+        T.eq(GetMacroBody(1), body)
+
+        SetMacroSpell(121, 72)
+        SetMacroItem("Missing", "item:951")
+        T.eq(GetMacroSpell("Character"), 72)
+        T.eq(GetMacroItem(121), nil)
+        SetMacroItem("Character", nil)
+        T.same({ GetMacroItem(121) }, { "Red", "item:951" })
+        T.eq(GetMacroSpell(121), nil)
+    end)
+
     test("toy and action requests: " .. client .. " records usable toys and occupied slots", function()
         local st = uisClient(client, H.uiSourceDir(client))
         st.character.set({

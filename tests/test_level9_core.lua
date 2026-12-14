@@ -3169,6 +3169,57 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(filter("",0,0,0,0,12,42),true)
         end)
     end
+    test("guild registrar: " .. client .. " quote, purchase, and close", function()
+        local st = utilityClient()
+        local types = Enum.PlayerInteractionType
+        local closeRegistrar = client == "era" and ClosePetitionRegistrar or CloseGuildRegistrar
+        local manager = C_PlayerInteractionManager
+        st.character.set({ money = 1500, bags = { [0] = { size = 1, slots = { 6948 } } },
+            interaction = { type = types.Registrar, guildCharterCost = 1100 } })
+        T.eq(GetGuildCharterCost(), 1100)
+        BuyGuildCharter("Order")
+        T.eq(GetMoney(), 1500)
+        st.character.set({ bags = { [0] = { size = 1 } }, money = 1000 })
+        BuyGuildCharter("Order")
+        T.eq(C_Container.GetContainerItemID(0, 1), nil)
+        T.eq(GetMoney(), 1000)
+        st.character.set({ money = 1500 })
+        BuyGuildCharter("   ")
+        T.eq(GetMoney(), 1500)
+        if H.uiSourceDir(client) then
+            ShowUIPanel(GuildRegistrarFrame)
+            T.ok(GuildRegistrarFrame:IsShown())
+            GuildRegistrar_ShowPurchaseFrame()
+            T.eq(GuildRegistrarMoneyFrame.staticMoney, 1100)
+            GuildRegistrarFrameEditBox:SetText("Order")
+            GuildRegistrar_PurchaseCharter(true)
+            T.eq(GuildRegistrarFrame:IsShown(), false)
+        else
+            BuyGuildCharter("Order")
+        end
+        T.eq(GetMoney(), 400)
+        T.eq(C_Container.GetContainerItemID(0, 1), 5863)
+        T.eq(st.character.state().bags[0].slots[1].guildCharterName, "Order")
+        st.character.set({ money = 1500, bags = { [0] = { size = 2, slots = { 5863 } } },
+            interaction = { type = types.Registrar, guildCharterCost = 1100 } })
+        BuyGuildCharter("Another Order")
+        T.eq(GetMoney(), 1500)
+        T.eq(C_Container.GetContainerItemID(0, 2), nil)
+        local hides = 0
+        st.fireEvent = function(event, ...)
+            if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and ... == types.Registrar then
+                hides = hides + 1
+            end
+        end
+        closeRegistrar()
+        closeRegistrar()
+        T.eq(hides, 1)
+        T.eq(manager.IsInteractingWithNpcOfType(types.Registrar), false)
+        T.eq(GetGuildCharterCost(), 0)
+        st.character.set({ interaction = { type = types.GuildBanker } })
+        closeRegistrar()
+        T.eq(manager.IsInteractingWithNpcOfType(types.GuildBanker), true)
+    end)
     if client=="era" then
         local label="guild status gaps: "
         local function start()

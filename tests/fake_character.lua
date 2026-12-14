@@ -2346,12 +2346,25 @@ return function(env)
     -- Classic addresses the visible list by row. Keep the selection on the recipe across list changes.
     local function recipes()
         local t = S.tradeskill
-        if not t.subFilter and not t.slotFilter and not t.hasHeaders then return t.recipes or {} end
+        local search, minLevel, maxLevel = "", 0, 0
+        local makeable, skillUp
+        if client == "era" then
+            search = (t.nameFilter or ""):lower()
+            minLevel, maxLevel = t.minLevel or 0, t.maxLevel or 0
+            makeable, skillUp = t.makeable, t.skillUp
+        end
+        if not t.subFilter and not t.slotFilter and not t.hasHeaders
+            and search == "" and minLevel == 0 and maxLevel == 0 and not makeable and not skillUp then return t.recipes or {} end
         local rows, hidden = {}, false
         for _, r in ipairs(t.recipes or {}) do
             if r.header then hidden = r.expanded == false end
+            local level = r.itemLevel or 0
             if r.header or (not hidden and (not t.subFilter or t.subFilter[r.subClass])
-                and (not t.slotFilter or t.slotFilter[r.invSlot])) then rows[#rows + 1] = r end
+                and (not t.slotFilter or t.slotFilter[r.invSlot])
+                and (search == "" or (r.name or ""):lower():find(search, 1, true))
+                and level >= minLevel and (maxLevel == 0 or level <= maxLevel)
+                and (not makeable or (r.available or 0) > 0)
+                and (not skillUp or r.canSkillUp)) then rows[#rows + 1] = r end
         end
         return rows
     end
@@ -5619,10 +5632,30 @@ return function(env)
         end
         return 0
     end, true)
-    d.GetMacroItem = function(i)
+    -- These setters select macro feedback. Clearing restores the snapshot or body default.
+    d.SetMacroSpell = function(i, spell)
         local m = macroAt(i)
         if not m then return end
-        local token = m.item or (m.body or ""):match("/use%s+([^\n;]+)")
+        local id = spellFrom(spell)
+        if id and id > 0 and id % 1 == 0 then
+            m.feedbackSpell, m.feedbackItem = id, nil
+        elseif spell == nil or spell == "" then
+            m.feedbackSpell, m.feedbackItem = nil, nil
+        end
+    end
+    d.SetMacroItem = function(i, item)
+        local m = macroAt(i)
+        if not m then return end
+        if item == nil or item == "" then
+            m.feedbackSpell, m.feedbackItem = nil, nil
+        elseif type(item) == "string" or (type(item) == "number" and item > 0 and item % 1 == 0) then
+            m.feedbackSpell, m.feedbackItem = nil, item
+        end
+    end
+    d.GetMacroItem = function(i)
+        local m = macroAt(i)
+        if not m or m.feedbackSpell then return end
+        local token = m.feedbackItem or m.item or (m.body or ""):match("/use%s+([^\n;]+)")
         if not token then return end
         token = tostring(token):gsub("^%b[]%s*", ""):gsub("%s+$", "")
         local id = tonumber(token:match("item:(%d+)") or token)
@@ -5650,7 +5683,9 @@ return function(env)
     end
     d.GetMacroSpell = function(i)
         local m = macroAt(i)
-        local name = m and m.body and (m.body:match("/cast%s+%b[]%s*([^\n;]+)") or m.body:match("/cast%s+([^\n;]+)"))
+        if not m or m.feedbackItem then return end
+        if m.feedbackSpell then return m.feedbackSpell end
+        local name = m.body and (m.body:match("/cast%s+%b[]%s*([^\n;]+)") or m.body:match("/cast%s+([^\n;]+)"))
         if name then return spellFrom((name:gsub("%s+$", ""))) end
     end
     d.PickupMacro = function(i) local m = macroAt(i); if m then setCursor({ type = "macro", id = tonumber(i) or i, text = m.name }) end end
@@ -6341,7 +6376,8 @@ return function(env)
         end
         for path, key in pairs({ GetCritChanceFromAgility = "critFromAgility", GetSpellCritChanceFromIntellect = "spellCritFromIntellect",
             GetUnitHealthRegenRateFromSpirit = "spiritHealthRegen", GetUnitManaRegenRateFromSpirit = "spiritManaRegen",
-            GetUnitMaxHealthModifier = "maxHealthModifier" }) do
+            GetUnitHealthModifier = "healthModifier", GetUnitPowerModifier = "powerModifier",
+            UnitHPPerStamina = "hpPerStamina", GetUnitMaxHealthModifier = "maxHealthModifier" }) do
             onUnit(path, function(r, unit)
                 local stats = same(unit, "player") and S.stats or r.stats
                 return stats and stats[key]
@@ -6351,6 +6387,7 @@ return function(env)
             local row = (S.stats[key] or {})[index]
             if row then return row[value] end
         end
+        d.GetCritChanceFromStat = function(index, value) return sample("critByStat", index, value) end
         d.GetAttackPowerForStat = function(index, value) return sample("attackPowerByStat", index, value) end
         d.GetMaxCombatRatingBonus = function(index) return (S.stats.maxRatingBonus or {})[index] end
         d.GetCombatRatingBonusForCombatRatingValue = function(index, value)
@@ -6453,6 +6490,44 @@ return function(env)
     end
     listStat("GetExpertise", "expertiseList", 3)
     listStat("GetManaRegen", "manaRegen", 2)
+    listStat("GetHealthRegen", "healthRegen", 2)
+    listStat("PlayerEffectiveAttackPower", "effectiveAttackPower", 5)
+    listStat("UnitWeaponAttackPower", "weaponAttackPower", 3, true)
+    d.PlayerIsInCombat = function() return d.UnitAffectingCombat("player") end
+    d.UnitPercentHealthFromGUID = function(id)
+        local unit = d.UnitTokenFromGUID(id)
+        if not unit then return nil end
+        local fraction = d.UnitHealthPercent(unit)
+        return client == "forever" and makeSecret(fraction) or fraction
+    end
+    d.GetHealthRegenFromSpirit = function() return statv("spiritHealthRegen"), statv("combatSpiritHealthRegen") end
+    d.GetManaRegenFromSpirit = function() return statv("spiritManaRegen"), statv("combatSpiritManaRegen") end
+    for path, key in pairs({ HasDualWieldPenalty = "dualWieldPenalty", HasIgnoreDualWieldWeapon = "ignoreDualWieldWeapon",
+        GetCritChanceProvidesParryEffect = "critProvidesParry", HasAPEffectsSpellPower = "apAffectsSpellPower",
+        HasSPEffectsAttackPower = "spAffectsAttackPower", GetPVPGearStatRules = "pvpGearRules" }) do
+        d[path] = function() return (S.stats or {})[key] == true end
+    end
+    do
+        local function restricted(...)
+            if (...) ~= nil and isSecRestricted(client, S, "stats") then return d.secretwrap(...) end
+            return ...
+        end
+        for _, path in ipairs({ "GetCritChanceFromStat", "PlayerEffectiveAttackPower", "UnitWeaponAttackPower" }) do
+            local read = d[path]
+            d[path] = function(...) return restricted(read(...)) end
+        end
+        for path, key in pairs({ GetDodgeChanceFromAttribute = "dodgeFromAttribute", GetParryChanceFromAttribute = "parryFromAttribute",
+            GetOffhandHitModifier = "offhandHit", GetSturdiness = "sturdiness", GetOverrideAPBySpellPower = "overrideAPBySpellPower",
+            GetOverrideSpellPowerByAP = "overrideSpellPowerByAP" }) do
+            d[path] = function() return restricted(statv(key)) end
+        end
+        local function petStat(key) return S.pet and S.pet.stats and S.pet.stats[key] or 0 end
+        for path, key in pairs({ GetPetMeleeHaste = "meleeHaste", GetPetSpellBonusDamage = "spellDamage",
+            GetPetDodgeChance = "dodge", GetPetHitChanceModifier = "hit", GetPetSpellHitChanceModifier = "spellHit" }) do
+            d[path] = function() return restricted(petStat(key)) end
+        end
+        d.GetPetCritChance = function() return restricted(petStat("crit"), petStat("spellCrit")) end
+    end
     listStat("GetRangedHaste", "rangedHasteList", 2)
     listStat("GetMasteryEffect", "masteryEffect", 2)
     -- UnitArmor answers five values on Era and four on Forever (measured, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15).
@@ -7475,6 +7550,25 @@ return function(env)
             if next(changes) then fire("BAG_UPDATE_DELAYED") end
         end
 
+        -- Both GuildRegistrarFrame.lua variants display copper and submit the guild name.
+        local function charterCost()
+            if d["C_PlayerInteractionManager.IsValidNPCInteraction"](_G.Enum.PlayerInteractionType.Registrar) then
+                return S.interaction.guildCharterCost
+            end
+        end
+        d.GetGuildCharterCost = function() return charterCost() or 0 end
+        d.BuyGuildCharter = function(name)
+            local cost = charterCost()
+            if cost == nil or S.guild or type(name) ~= "string" or not name:find("%S") then return end
+            if spendable() < cost or d.GetItemCount(5863) > 0 then return end
+            local changes = {}
+            if not place(changes, { id = 5863, maxStack = 1, bound = true, guildCharterName = name }) then return end
+            commitBags(changes)
+            S.money = S.money - cost
+            if cost > 0 then fire("PLAYER_MONEY") end
+            bagEvents(changes)
+        end
+
         -- MerchantFrame indexes the oldest buyback row first. Recheck its identity after simulated latency.
         local function buyback() return S.merchant and S.merchant.buyback or {} end
         d.GetNumBuybackItems = function() return #buyback() end
@@ -8009,6 +8103,20 @@ return function(env)
         end
         filters("SubClass", "subClasses", "subFilter")
         filters("InvSlot", "invSlots", "slotFilter")
+        if client == "era" then
+            local function changed() fire("TRADE_SKILL_FILTER_UPDATE") end
+            d.GetTradeSkillItemNameFilter = function() return S.tradeskill.nameFilter or "" end
+            d.SetTradeSkillItemNameFilter = function(name) S.tradeskill.nameFilter = name; changed() end
+            d.GetTradeSkillItemLevelFilter = function() return S.tradeskill.minLevel or 0, S.tradeskill.maxLevel or 0 end
+            d.SetTradeSkillItemLevelFilter = function(lo, hi)
+                S.tradeskill.minLevel, S.tradeskill.maxLevel = tonumber(lo) or 0, tonumber(hi) or 0
+                changed()
+            end
+            for suffix, key in pairs({ Makeable = "makeable", SkillUps = "skillUp" }) do
+                d["GetOnlyShow" .. suffix] = function() return S.tradeskill[key] == true end
+                d["TradeSkillOnlyShow" .. suffix] = function(on) S.tradeskill[key] = on == true or on == 1; changed() end
+            end
+        end
         d.GetTradeSkillSubClasses = function() return unpack(S.tradeskill.subClasses or {}) end
         d.GetTradeSkillInvSlots = function() return unpack(S.tradeskill.invSlots or {}) end
         d.GetTradeSkillIcon = function(i)
@@ -10111,6 +10219,8 @@ return function(env)
         d["C_PlayerInteractionManager.IsValidNPCInteraction"] = function(kind) return active(kind) and S.interaction.valid ~= false end
         d["C_PlayerInteractionManager.ClearInteraction"] = close
         d.CloseGuildBankFrame = function() close(_G.Enum.PlayerInteractionType.GuildBanker) end
+        local closeRegistrar = client == "era" and "ClosePetitionRegistrar" or "CloseGuildRegistrar"
+        d[closeRegistrar] = function() close(_G.Enum.PlayerInteractionType.Registrar) end
         d["C_PlayerInteractionManager.ConfirmationInteraction"] = function(kind)
             if active(kind) then S.interaction.confirmed = true end
         end
@@ -14201,6 +14311,8 @@ return function(env)
     function build.interaction(v)
         need(type(v) == "table" and type(v.type) == "number", "interaction.type is an Enum.PlayerInteractionType")
         if v.choice then need(type(v.choice) == "table" and type(v.choice.options) == "table", "interaction.choice needs options") end
+        local cost = v.guildCharterCost
+        need(cost == nil or (type(cost) == "number" and cost >= 0 and cost % 1 == 0), "interaction.guildCharterCost needs integer copper")
         return copy(v)
     end
     build.talkingHead = tableArea("talkingHead is a conversation line")

@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 44
+doc: 45
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -441,6 +441,10 @@ Use `account.allies.rows`, `account.raf` and `questSession` for social and party
 
 On either client, use `ctx.character({lfg={classRoles={PRIEST={healer=true,damage=true}},showSetRole=true,softRoles=false}})` to test role menus. Set `tank`, `healer` and `damage` per class token. Omitted flags are false. Missing units and unspecified classes return no roles. Set `softRoles=true` to allow choices outside the suggestions. Both menu flags default to false. Group permissions still apply. Listing roles and queue choices stay separate.
 
+In level 9 `ctx.character`, set `stats.effectiveAttackPower` to five values (main hand, off hand, ranged, base melee, base ranged). Set `stats.weaponAttackPower` on the player or a unit to the first three types. Use `stats.critByStat[index][value]` for exact samples. Set `stats.healthRegen` to normal and combat rates. Use `pet.stats` for `crit`, `spellCrit`, `hit`, `spellHit`, `dodge`, `meleeHaste` and `spellDamage`. These values are fixtures. The runner does not calculate gear bonuses.
+
+On Era, use `itemLevel`, `available` and `canSkillUp` in `tradeskill.recipes` to test filters. For a registrar interaction set `interaction.guildCharterCost` in copper and provide a free bag slot. Close the registrar explicitly when testing interaction state.
+
 Set `input.device` in `ctx.character` to `"mouse"`, `"gamepad"` or `"keyboard"` for the current device. An enabled gamepad alone does not select it. For offline movement, call paired functions such as `MoveForwardStart()` and `MoveForwardStop()`. Movement, strafing, move-and-steer and autorun share the moving flag. Left and right turns have separate events. An updated player snapshot replaces held directions. These calls simulate transitions only. They never drive hardware or advance coordinates.
 
 Vehicle next and previous seat calls cycle through empty eligible seats when the current seat permits switching. Root seats supply vehicle controls. `SaveRaidProfileCopy(name)` remembers one profile's options and position for dirty checks and restoration. Deleting that profile clears the copy.
@@ -548,6 +552,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 45 | Set character statistics, trade recipe filters and registrar prices for level 9 checks. |
 | doc 44 | Exercise movement, input device, vehicle seat and raid profile transitions at level 9. |
 | doc 43 | Drive player conditions, attack buttons, channel invites and scoreboard tabs from level 9 state. |
 | doc 42 | Supply queue status, party travel, battlefield invitations and targeting in level 9 scenarios. |

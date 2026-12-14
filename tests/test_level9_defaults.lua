@@ -4191,6 +4191,36 @@ test("PvP fixture: zone changes affect War Mode independently of the saved prefe
     end, FOREVER), "returned [true|false|false|false|true|15|true|true|true|true|20]")
 end)
 
+test("Era trade skill filters update visible recipes and keep selection on the same recipe", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ tradeskill = { name = "Tailoring", recipes = {
+            { name = "Linen [Boots]", itemLevel = 8, available = 1, canSkillUp = false },
+            { name = "Linen Belt", itemLevel = 12, available = 0, canSkillUp = true },
+            { name = "Wool Boots", itemLevel = 18, available = 2, canSkillUp = true },
+        } } })
+        SelectTradeSkill(3)
+        local initial = J(GetTradeSkillItemLevelFilter(), GetOnlyShowMakeable(), GetOnlyShowSkillUps(), GetTradeSkillItemNameFilter() == "")
+        local updates = 0
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("TRADE_SKILL_FILTER_UPDATE")
+        f:SetScript("OnEvent", function() updates = updates + 1 end)
+        SetTradeSkillItemNameFilter("[BOOTS]")
+        local search = J(GetTradeSkillItemNameFilter(), GetNumTradeSkills(), (GetTradeSkillInfo(1)), GetTradeSkillSelectionIndex())
+        SetTradeSkillItemNameFilter(nil)
+        SetTradeSkillItemLevelFilter("12", "18")
+        local lo, hi = GetTradeSkillItemLevelFilter()
+        local range = J(lo == 12, hi == 18, GetNumTradeSkills(), GetTradeSkillSelectionIndex())
+        TradeSkillOnlyShowMakeable(true)
+        local count = J(GetOnlyShowMakeable(), GetNumTradeSkills(), GetTradeSkillSelectionIndex())
+        SetTradeSkillItemLevelFilter(0, 0)
+        TradeSkillOnlyShowSkillUps(true)
+        local skill = J(GetOnlyShowSkillUps(), GetNumTradeSkills(), (GetTradeSkillInfo(1)))
+        TradeSkillOnlyShowMakeable(false)
+        TradeSkillOnlyShowSkillUps(false)
+        return J(initial, search, range, count, skill, GetNumTradeSkills(), GetTradeSkillSelectionIndex(), updates)
+    end, ERA), "returned [0|false|false|true|[BOOTS]|1|Linen [Boots]|0|true|true|2|2|true|1|1|true|1|Wool Boots|3|3|8]")
+end)
+
 test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channels, Battle.net friends, mirror timers and the Encounter Journal selection", function()
     T.eq(ok(9, function(ctx)
         local idle = J(GetNumCrafts(), GetBattlefieldStatus(1), GetNumBattlefieldScores(), GetNumBindings(), GetModifiedClick("AUTOLOOTTOGGLE"), GetChannelName(1), BNGetNumFriends(),
