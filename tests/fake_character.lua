@@ -63,7 +63,13 @@ local function validateIDs(key,list)
 end
 
 local function questRewards(q)
-    for _, key in ipairs({ "hasShortExpirationWarning", "shouldToastCompletion" }) do
+    if q.widgetSets ~= nil then
+        need(type(q.widgetSets) == "table", "quest.widgetSets needs a map of widget set types to IDs")
+        for kind, id in pairs(q.widgetSets) do
+            need((kind == 0 or kind == 1 or kind == 2) and isID(id), "quest.widgetSets needs a MapIconUIWidgetSetType and a positive ID")
+        end
+    end
+    for _, key in ipairs({ "hasShortExpirationWarning", "shouldToastCompletion", "inArea", "fromAreaTrigger" }) do
         need(q[key] == nil or type(q[key]) == "boolean", "quest." .. key .. " must be boolean")
     end
     for _, key in ipairs({ "rewardFavor", "rewardFavorRemaining" }) do
@@ -1431,7 +1437,22 @@ return function(env)
             local t = d["C_TaskQuest.GetQuestTimeLeftSeconds"](id)
             if t then return math.ceil(t / 60) end
         end
-        d["C_TaskQuest.IsActive"] = function(id) local _, q = byId(id); return task(q) and timeLeft(q) ~= 0 end
+        local function activeTask(q) return task(q) and timeLeft(q) ~= 0 end
+        d["C_TaskQuest.IsActive"] = function(id) local _, q = byId(id); return activeTask(q) end
+        -- BonusObjectiveTracker reads all five results. WorldQuestObjectiveTracker sorts the first two.
+        d.GetTasksTable = function()
+            local ids = {}
+            for _, q in ipairs(S.quests) do
+                if q.id and not q.header and activeTask(q) then ids[#ids+1] = q.id end
+            end
+            return ids
+        end
+        d.GetTaskInfo = function(id)
+            local _, q = byId(id)
+            if activeTask(q) then
+                return q.inArea == true, onMap(q), #(q.objectives or {}), q.title, q.displayAsObjective == true
+            end
+        end
         d["C_TaskQuest.GetQuestInfoByQuestID"] = function(id)
             local _, q = byId(id)
             if task(q) then return q.title, q.factionID, q.capped == true, q.displayAsObjective == true end
@@ -7635,6 +7656,11 @@ return function(env)
         local function adventure(id)
             for _, q in ipairs(listOf("available")) do if q.adventure and q.id == id then return q end end
         end
+        d["C_TaskQuest.GetQuestUIWidgetSetByType"] = function(id, kind)
+            local _, q = byId(id)
+            q = q or adventure(id)
+            if q and q.widgetSets and q.widgetSets[kind] then return q.widgetSets[kind] end
+        end
         d["C_AdventureMap.GetQuestInfo"] = function(id)
             local q = adventure(id)
             if q then return q.title, q.description, q.objectiveText end
@@ -7886,6 +7912,8 @@ return function(env)
         d.GetRewardXP = function() local q = current(); return q and q.rewardXP or 0 end
         d.GetQuestMoneyToGet = function() local q = current(); return q and q.requiredMoney or 0 end
         d.GetNumQuestCurrencies = function() local q = current(); return q and #(q.requiredCurrencies or {}) or 0 end
+        d.QuestIsFromAdventureMap = function() local q = current(); return q ~= nil and q.adventure == true end
+        d.QuestIsFromAreaTrigger = function() local q = current(); return q ~= nil and q.fromAreaTrigger == true end
         d.QuestGetAutoAccept = function() local q = current(); return q ~= nil and q.autoAccept == true end
         d.QuestIsDaily = function() local q = current(); return q ~= nil and (q.daily == true or q.frequency == _G.Enum.QuestFrequency.Daily) end
         d.QuestIsWeekly = function() local q = current(); return q ~= nil and (q.weekly == true or q.frequency == _G.Enum.QuestFrequency.Weekly) end
@@ -10790,8 +10818,21 @@ return function(env)
             if active(kind) then S.interaction.confirmed = true end
         end
         local function choice() if active() then return S.interaction.choice end end
+        local function waitingForResponse()
+            return not not choice() and S.interaction.waitingForResponse == true
+        end
+        local function remainingTime()
+            local expiresAt = choice() and S.interaction.expiresAt
+            local remaining = expiresAt and expiresAt - now()
+            if remaining and remaining > 0 then return remaining end
+            return nil
+        end
         d["C_PlayerChoice.GetCurrentPlayerChoiceInfo"] = function() return copy((choice())) end
-        d["C_PlayerChoice.OnUIClosed"] = function() if choice() then close() end end
+        d["C_PlayerChoice.GetRemainingTime"] = remainingTime
+        d["C_PlayerChoice.IsWaitingForPlayerChoiceResponse"] = waitingForResponse
+        d["C_PlayerChoice.OnUIClosed"] = function()
+            if choice() and not waitingForResponse() and not remainingTime() then close() end
+        end
         d["C_PlayerChoice.SendPlayerChoiceResponse"] = function(id)
             local info = choice()
             if not info or not id then return end
@@ -10799,6 +10840,7 @@ return function(env)
                 for _, button in ipairs(option.buttons or {}) do
                     if button.id == id and not button.disabled and not option.disabledOption then
                         S.interaction.responseID = id
+                        if S.interaction.waitingForResponse then S.interaction.waitingForResponse = false end
                         if not info.keepOpenAfterChoice then close() end
                         return
                     end
@@ -10806,16 +10848,29 @@ return function(env)
             end
         end
         -- TalkingHeadUI.lua requests the current line after the splash screen releases deferred conversations.
+        local function currentTalkingHead()
+            local line = S.talkingHead
+            if line and not line.ignored and not S.conversationsDeferred then return line end
+        end
         d["C_TalkingHead.SetConversationsDeferred"] = function(defer)
             local old = S.conversationsDeferred
             S.conversationsDeferred = defer == true
-            if old and not defer and S.talkingHead then fire("TALKINGHEAD_REQUESTED") end
+            local line = currentTalkingHead()
+            if old and line and next(line) then fire("TALKINGHEAD_REQUESTED") end
         end
         d["C_TalkingHead.GetCurrentLineInfo"] = function()
-            local r = S.talkingHead
-            if r and not S.conversationsDeferred then
+            local r = currentTalkingHead()
+            if r then
                 return r.displayInfo, r.cameraID, r.vo, r.duration, r.lineNumber, r.numLines, r.name, r.text, r.isNewTalkingHead, r.textureKit
             end
+        end
+        d["C_TalkingHead.GetCurrentLineAnimationInfo"] = function()
+            local line = currentTalkingHead()
+            if line and line.animKit ~= nil then return line.animKit, line.animIntro, line.animLoop, line.duration end
+        end
+        d["C_TalkingHead.IgnoreCurrentTalkingHead"] = function()
+            local line = S.talkingHead
+            if line and next(line) then line.ignored = true end
         end
     end
     def("C_GossipInfo.SelectAvailableQuest", function(_, id) selected().available = id end)
@@ -15011,6 +15066,10 @@ return function(env)
     function build.interaction(v)
         need(type(v) == "table" and type(v.type) == "number", "interaction.type is an Enum.PlayerInteractionType")
         if v.choice then need(type(v.choice) == "table" and type(v.choice.options) == "table", "interaction.choice needs options") end
+        need(v.waitingForResponse == nil or type(v.waitingForResponse) == "boolean", "interaction.waitingForResponse needs a boolean")
+        local expiresAt = v.expiresAt
+        need(expiresAt == nil or (type(expiresAt) == "number" and expiresAt >= 0 and expiresAt < math.huge),
+            "interaction.expiresAt needs a finite virtual time")
         local cost = v.guildCharterCost
         need(cost == nil or (type(cost) == "number" and cost >= 0 and cost % 1 == 0), "interaction.guildCharterCost needs integer copper")
         return copy(v)
@@ -15735,7 +15794,11 @@ return function(env)
     end
     function fires.talkingHead(v, old)
         if S.conversationsDeferred then return end
-        if next(v) then ev("TALKINGHEAD_REQUESTED") elseif next(old) then ev("TALKINGHEAD_CLOSE") end
+        if next(v) then
+            if not v.ignored then ev("TALKINGHEAD_REQUESTED") end
+        elseif next(old) then
+            ev("TALKINGHEAD_CLOSE")
+        end
     end
     function fires.gossip(v) if next(v) ~= nil then ev("GOSSIP_SHOW") else ev("GOSSIP_CLOSED") end end
     function fires.macros() ev("UPDATE_MACROS") end

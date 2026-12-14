@@ -9657,6 +9657,47 @@ return function(env)
                 type = s.type, area = s.area, uiTextureKit = s.uiTextureKit }
         end
         def("C_ScenarioInfo.GetScenarioInfo", scenarioInfo)
+        local setScenario = capi.areas.scenario
+        local function finite(n) return type(n) == "number" and math.abs(n) < math.huge end
+        capi.areas.scenario = function(v)
+            if type(v) ~= "table" then return setScenario(v) end
+            local info = v.displayInfo
+            if info ~= nil then
+                assert(type(info) == "table", "scenario.displayInfo needs a table")
+                local color = info.themeColor
+                assert(color == nil or type(color) == "table" and finite(color.r) and finite(color.g) and finite(color.b),
+                    "scenario themeColor needs RGB values")
+                assert(info.startSoundKitID == nil or finite(info.startSoundKitID), "scenario startSoundKitID needs a number")
+            end
+            if v.iconsByMap ~= nil then
+                assert(type(v.iconsByMap) == "table", "scenario.iconsByMap needs a map of icon lists")
+                for id, icons in pairs(v.iconsByMap) do
+                    assert(finite(id) and id > 0 and id % 1 == 0 and type(icons) == "table", "scenario icons need a map ID")
+                    local count = 0
+                    for i, icon in pairs(icons) do
+                        count = count + 1
+                        assert(finite(i) and i % 1 == 0 and i > 0 and i <= #icons and type(icon) == "table"
+                            and finite(icon.x) and finite(icon.y) and type(icon.atlas) == "string" and type(icon.description) == "string",
+                            "scenario icons need a list of x, y, atlas and description records")
+                    end
+                    assert(count == #icons, "scenario icons need consecutive indices")
+                end
+            end
+            return setScenario(v)
+        end
+        def("C_ScenarioInfo.GetDisplayInfo", function()
+            local info = (S.scenario or {}).displayInfo
+            if not info then return end
+            local color = info.themeColor
+            return { startSoundKitID = info.startSoundKitID,
+                themeColor = color and _G.CreateColor(color.r, color.g, color.b, 1) }
+        end)
+        if client == "forever" then
+            def("C_ScenarioInfo.GetScenarioIconInfo", function(mapID)
+                local icons = ((S.scenario or {}).iconsByMap or {})[mapID]
+                if icons then return copy(icons) end
+            end)
+        end
         def("C_Scenario.IsInScenario", function()
             local c = C()
             return not not S.scenario or (c and c.instance or {}).type == "scenario"

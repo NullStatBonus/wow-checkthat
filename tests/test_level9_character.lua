@@ -10403,6 +10403,41 @@ test("dialog fixture: a player choice accepts enabled response IDs and respects 
     end, FOREVER), "returned [Choose|nil|22|1|true|PLAYER_CHOICE_UPDATE,PLAYER_CHOICE_CLOSE,PLAYER_CHOICE_UPDATE,PLAYER_CHOICE_CLOSE]")
 end)
 
+test("dialog fixture: player choice pending response survives hiding the UI", function()
+    T.eq(ok(9, function(ctx)
+        local api = C_PlayerChoice
+        local events = watch("PLAYER_CHOICE_UPDATE", "PLAYER_CHOICE_CLOSE")
+        ctx.character({ interaction = { type = Enum.PlayerInteractionType.PlayerChoice, waitingForResponse = true,
+            choice = { choiceID = 1, keepOpenAfterChoice = true, options = {
+                { buttons = { { id = 21, disabled = true }, { id = 22 } } },
+            } } } })
+        api.OnUIClosed()
+        api.SendPlayerChoiceResponse(21)
+        assert(api.IsWaitingForPlayerChoiceResponse() and api.GetCurrentPlayerChoiceInfo().choiceID == 1)
+        api.SendPlayerChoiceResponse(22)
+        assert(not api.IsWaitingForPlayerChoiceResponse() and api.GetCurrentPlayerChoiceInfo().choiceID == 1)
+        api.OnUIClosed()
+        return J(api.GetCurrentPlayerChoiceInfo(), api.IsWaitingForPlayerChoiceResponse(), table.concat(events, ","))
+    end, FOREVER), "returned [nil|false|PLAYER_CHOICE_UPDATE,PLAYER_CHOICE_CLOSE]")
+end)
+
+test("dialog fixture: player choice timer uses the virtual clock", function()
+    T.eq(ok(9, function(ctx)
+        local api = C_PlayerChoice
+        assert(api.GetRemainingTime() == nil)
+        ctx.character({ interaction = { type = Enum.PlayerInteractionType.PlayerChoice, expiresAt = GetTime() + 6,
+            choice = { choiceID = 1, options = {} } } })
+        assert(api.GetRemainingTime() == 6 and not api.IsWaitingForPlayerChoiceResponse())
+        api.OnUIClosed()
+        ctx.advance(2.5)
+        assert(api.GetRemainingTime() == 3.5 and api.GetCurrentPlayerChoiceInfo().choiceID == 1)
+        ctx.advance(3.5)
+        assert(api.GetRemainingTime() == nil)
+        api.OnUIClosed()
+        return J(api.GetCurrentPlayerChoiceInfo(), api.GetRemainingTime())
+    end, FOREVER), "returned [nil|nil]")
+end)
+
 test("dialog fixture: quest headers, sharing, reward preload and client completion identifiers", function()
     local function run(ctx)
         local events = watch("QUEST_COMPLETE")
@@ -10513,6 +10548,48 @@ test("adventure guides: missing evidence lowers confidence and invalid slot acti
     end, FOREVER), "returned [AJ_PVP_ACTION|79,AJ_OPEN_COLLECTIONS_ACTION,AJ_RAID_ACTION|14]")
 end)
 
+test("task tracker: active tasks keep log order and use area, map and expiry independently", function()
+    local source = H.uiSourceDir("forever")
+    T.eq(W.withState(9, function(ctx)
+        ctx.character({location={mapID=1411},quests={
+            {id=10,title="Ordinary"},
+            {id=11,title="Far",isWorldQuest=true,mapID=1412,worldWatchType=1},
+            {id=12,title="Near",isWorldQuest=true,mapID=1411,worldWatchType=1},
+            {id=13,title="Here",isWorldQuest=true,mapID=1411,worldWatchType=1,inArea=true},
+            {id=14,title="Bonus",isTask=true,mapID=1411,inArea=true,displayAsObjective=true,
+                timeLeft=2,objectives={{text="Explore"}}},
+        }})
+        local ids = GetTasksTable()
+        if source then
+            local sorted = WorldQuestObjectiveTrackerMixin:GetSortedWorldQuests()
+            assert(table.concat(sorted,",")=="13,12,11")
+        end
+        local initial = J(table.concat(ids,","),J(GetTaskInfo(14)),J(GetTaskInfo(11)),GetTaskInfo(10)==nil)
+        ids[1] = 0
+        C_QuestLog.SetMapForQuestPOIs(1412)
+        ctx.advance(2)
+        return J(initial,table.concat(GetTasksTable(),","),select(2,GetTaskInfo(11))==true,GetTaskInfo(14)==nil)
+    end, FOREVER, nil, source), "returned [11,12,13,14|true|true|1|Bonus|true|false|false|0|Far|false|true|11,12,13|true|true]")
+end)
+
+test("task tracker: widget sets follow task and offered adventure IDs and dialog sources clear", function()
+    T.eq(ok(9, function(ctx)
+        local k, get = Enum.MapIconUIWidgetSetType, C_TaskQuest.GetQuestUIWidgetSetByType
+        ctx.character({quests={{id=18,title="Locate",isTask=true,widgetSets={[k.Tooltip]=51,[k.BehindIcon]=52}}},
+            questgiver={available={{id=19,title="Scout",adventure=true,widgetSets={[k.AdventureMapDetails]=53}},
+                {id=20,title="Visit",autoAccept=true,fromAreaTrigger=true}}}})
+        local a = J(get(18,k.Tooltip),get(18,k.BehindIcon),get(19,k.AdventureMapDetails),select("#",get(19,k.Tooltip)))
+        SelectAvailableQuest(1)
+        local first = J(QuestIsFromAdventureMap(),QuestIsFromAreaTrigger())
+        CloseQuest()
+        local closed = QuestIsFromAdventureMap()
+        SelectAvailableQuest(2)
+        local second = J(QuestIsFromAdventureMap(),QuestIsFromAreaTrigger(),QuestGetAutoAccept())
+        local valid = pcall(ctx.character,{quests={{id=21,title="Bad",widgetSets={[3]=100}}}})
+        return J(a,first,closed,second,valid)
+    end, FOREVER), "returned [51|52|53|0|true|false|false|false|true|true|false]")
+end)
+
 test("dialog fixture: adventure map accepts a listed quest once and watches sort locally without changing log order", function()
     T.eq(ok(9, function(ctx)
         local api = C_AdventureMap
@@ -10544,6 +10621,28 @@ test("dialog fixture: deferred conversation is announced on release and cleared"
         ctx.character({ talkingHead = false })
         return J(a, b, api.GetCurrentLineInfo() == nil, table.concat(got, ","))
     end, FOREVER), "returned [0|9|3|4|5|1|2|Guard|Halt|true|Stone|true|TALKINGHEAD_REQUESTED,TALKINGHEAD_CLOSE]")
+end)
+
+test("dialog fixture: talking head animation and dismissal share the current line", function()
+    T.eq(ok(9, function(ctx)
+        local api = C_TalkingHead
+        local got = watch("TALKINGHEAD_REQUESTED")
+        api.IgnoreCurrentTalkingHead()
+        assert(api.GetCurrentLineAnimationInfo() == nil)
+        api.SetConversationsDeferred(true)
+        ctx.character({ talkingHead = { displayInfo = 9, text = "Halt", duration = 5, animKit = 0, animIntro = 0, animLoop = 60 } })
+        assert(api.GetCurrentLineAnimationInfo() == nil)
+        api.SetConversationsDeferred(false)
+        local animation = J(api.GetCurrentLineAnimationInfo())
+        api.IgnoreCurrentTalkingHead()
+        api.IgnoreCurrentTalkingHead()
+        assert(api.GetCurrentLineInfo() == nil and api.GetCurrentLineAnimationInfo() == nil)
+        api.SetConversationsDeferred(true)
+        api.SetConversationsDeferred(false)
+        local requests = #got
+        ctx.character({ talkingHead = { displayInfo = 12, text = "Go" } })
+        return J(animation, requests, #got, api.GetCurrentLineInfo(), api.GetCurrentLineAnimationInfo() == nil)
+    end, FOREVER), "returned [0|0|60|5|1|2|12|true]")
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
@@ -12683,6 +12782,55 @@ test("scenario and widgets: step IDs differ from stage numbers and bonus criteri
                 c.GetCriteriaInfoByStep(92, 1).description, c.GetScenarioStepInfo(2) == nil, c.GetCriteriaInfoByStep(90, 2) == nil)
         end, toc), "returned [Trial|55|2|3|false|90|Defend|1|0|4|2|true|Explore|true|true]")
     end
+end)
+
+test("scenario display: color and sound follow the current scenario", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local c = C_ScenarioInfo
+            local idle = select("#", c.GetDisplayInfo())
+            ctx.state({ scenario = { name = "Trial" } })
+            local unthemed = select("#", c.GetDisplayInfo())
+            ctx.state({ scenario = { name = "Trial", displayInfo = {
+                themeColor = { r = 0.25, g = 0.5, b = 0.75 }, startSoundKitID = 42,
+            } } })
+            local info = c.GetDisplayInfo()
+            info.themeColor.r = 1
+            local fresh = c.GetDisplayInfo()
+            ctx.state({ scenario = false })
+            return J(idle, unthemed, fresh.startSoundKitID, J(fresh.themeColor:GetRGB()), select("#", c.GetDisplayInfo()))
+        end, toc), "returned [0|0|42|0.25|0.5|0.75|0]")
+    end
+end)
+
+test("scenario display: malformed themes and icon lists cannot replace a valid scenario", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({scenario={displayInfo={startSoundKitID=5}}})
+        local function valid(s)
+            return (pcall(ctx.state,{scenario=s}))
+        end
+        local color = valid({displayInfo={themeColor={r=1,b=0}}})
+        local sound = valid({displayInfo={startSoundKitID="noise"}})
+        local icons = valid({iconsByMap={[11]={{x=1,y=0,atlas="Icon"}}}})
+        local sparse = valid({iconsByMap={[11]={[2]={x=1,y=0,atlas="Icon",description="Place"}}}})
+        return J(color,sound,icons,sparse,(C_ScenarioInfo.GetDisplayInfo() or {}).startSoundKitID)
+    end, FOREVER), "returned [false|false|false|false|5]")
+end)
+
+test("scenario map: Forever icons are scoped to the scenario and map", function()
+    T.eq(ok(9, function(ctx)
+        local c = C_ScenarioInfo
+        ctx.state({ scenario = { name = "Trial", iconsByMap = {
+            [210] = { { x = 0.25, y = 0.75, atlas = "ScenarioIcon", description = "Defend" } },
+            [211] = {},
+        } } })
+        local icons = c.GetScenarioIconInfo(210)
+        icons[1].atlas = "changed"
+        local pin = c.GetScenarioIconInfo(210)[1]
+        local empty, missing = #c.GetScenarioIconInfo(211), select("#", c.GetScenarioIconInfo(212))
+        ctx.state({ scenario = false })
+        return J(pin.x, pin.y, pin.atlas, pin.description, empty, missing, select("#", c.GetScenarioIconInfo(210)))
+    end, FOREVER), "returned [0.25|0.75|ScenarioIcon|Defend|0|0|0]")
 end)
 
 test("scenario and widgets: legacy criteria, progress tuples and scenario removal", function()

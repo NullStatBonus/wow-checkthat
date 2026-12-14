@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 53
+doc: 54
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -437,6 +437,14 @@ Level 9 `ctx.character` fixtures support these interactions on Era and Forever.
 - Set `location.maps[id].taxiTexture` to a file ID for the active `location.taxiMapID`. Benchmark mode persists when the map closes.
 - Supply `player.race`, `player.raceID` and `player.faction` together for faction queries. Other races return nil.
 
+At level 9, use `ctx.state({scenario={displayInfo={themeColor={r=0.2,g=0.5,b=1},startSoundKitID=42}}})` on either client. Forever also accepts `scenario.iconsByMap[mapID]` lists with `x`, `y`, `atlas` and `description`. An empty list differs from a missing map.
+
+Forever `ctx.character` fixtures support these tracker and conversation fields.
+
+- Set `isTask` or `isWorldQuest` on quest rows. Use `inArea` independently of `mapID` and `timeLeft`. Supply `widgetSets` keyed by `Enum.MapIconUIWidgetSetType` with positive set IDs on logged quests or available adventures. Set `questgiver.available` row flags `adventure` or `fromAreaTrigger` to identify the dialog source.
+- Set `interaction.waitingForResponse=true` or `interaction.expiresAt=GetTime()+6` with a player choice to retain it when hidden. The latter supplies a six-second countdown.
+- Set `talkingHead.animKit`, `animIntro`, `animLoop` and `duration` for the animation tuple. Ignoring the current line suppresses it until a replacement arrives.
+
 Use `ctx.character({location={minimap={externalEvent={hasURL=true,isNew=true,canShow=true,launchResult=false}}}})` to test the event button. A launch records `launchRequested=true` on the event without opening a browser. Forever supports `canShow` and sends a result only when `launchResult` is present. No URL is needed.
 
 On Forever, set `lootInteraction=true` on a unit to offer a loot interaction. This flag is independent of loot ownership. `C_LootFrame.TryAutoLoot()` processes the current loot window. Use `relic` and `decor` on bag items for overlays and `matchesSpellItemCondition` for a live item location.
@@ -594,6 +602,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 54 | Supply task widgets, scenario themes, timed choices and conversation animation data. |
 | doc 53 | Set minimap event results, unit loot interaction and item overlay flags. |
 | doc 52 | Supply scripted animation records and check synchronous settings events. |
 | doc 51 | Model pending equipment, per-mob threat, friends of friends, flight maps and player race faction. |
