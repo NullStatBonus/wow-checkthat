@@ -471,7 +471,8 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_Tutorials" then
                   include = client == "forever" and tutorialFiles[filename]
               elseif addon == "Blizzard_TutorialManager" then
-                  include = client == "forever" and (filename == "Blizzard_TutorialHelper.lua" or filename == "Blizzard_TutorialMainFrame.lua")
+                  include = client == "forever" and (filename == "Blizzard_TutorialHelper.lua" or filename == "Blizzard_TutorialMainFrame.lua"
+                      or filename == "Blizzard_TutorialPointerFrame.lua" or filename == "Blizzard_TutorialEffects.lua")
               elseif addon == "Blizzard_MawBuffs" or addon == "Blizzard_TieredEntranceTraits" then
                   include = client == "forever"
               elseif addon == "Blizzard_ArchaeologyUI" then
@@ -1219,6 +1220,24 @@ function M.load(st, folder, client, env, late)
     -- ColorManager builds a private palette before the client color overrides load.
     if late and client == "forever" and rawget(E, "ITEM_QUALITY_COLORS") and _G.ITEM_QUALITY_COLORS then
         rawset(E, "ITEM_QUALITY_COLORS", _G.ITEM_QUALITY_COLORS)
+    end
+    -- The census records the icon but omits the translation in Blizzard_TutorialEffects.xml.
+    if late and st.installedFrom["TutorialDragButton.Show"] == "blizzard-ui" then
+        local frame = _G.TutorialDragAnimationFrame
+        if frame and (not rawget(frame, "Anim") or not rawget(frame.Anim, "Move")) then
+            if not rawget(frame, "Anim") or not rawget(frame.Anim, "CreateAnimation") then
+                frame.Anim = frame:CreateAnimationGroup()
+            end
+            frame.Anim:SetLooping("REPEAT")
+            frame.Anim.Move = frame.Anim:CreateAnimation("Translation")
+            frame.Anim.Move:SetOrder(1)
+            frame.Anim.Move:SetDuration(2)
+            frame.Anim.Move:SetEndDelay(1)
+        end
+        for _, cue in ipairs({_G.TutorialDragOriginFrame, _G.TutorialDragTargetFrame, frame}) do
+            cue:SetSize(76,76)
+            cue:Hide()
+        end
     end
     -- Classic/StaticPopupSpecial.xml binds the captured children to the source mixin.
     if late and st.installedFrom["PlayerReportFrameMixin.OnLoad"] == "blizzard-ui" and _G.PlayerReportFrame then

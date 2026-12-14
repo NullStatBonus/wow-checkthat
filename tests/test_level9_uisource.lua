@@ -40,6 +40,79 @@ for _,client in ipairs({"era","forever"}) do
 end
 
 if H.uiSourceDir("forever") then
+    test("tutorial effects reuse quest glow and retarget drag cues",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        T.eq(st.installedFrom["TutorialQuestBangGlow.Show"],"blizzard-ui")
+        T.eq(st.installedFrom["TutorialDragButton.Show"],"blizzard-ui")
+        local button=CreateFrame("Button",nil,UIParent)
+        button.Icon=button:CreateTexture()
+        local glow=TutorialQuestBangGlow
+        glow:Show(button)
+        local active=glow:GetExisting(button)
+        T.ok(active.GlowAnim:IsPlaying())
+        glow:Show(button)
+        T.eq(glow:GetExisting(button),active)
+        glow:Hide(button)
+        T.eq(glow:GetExisting(button),nil)
+        T.eq(active.GlowAnim:IsPlaying(),false)
+        local target=CreateFrame("Button",nil,UIParent)
+        function button:GetCenter() return 10,20 end
+        function target:GetCenter() return 80,90 end
+        button.icon=button.Icon
+        button.icon:SetTexture(12345)
+        local drag=TutorialDragButton
+        T.eq(TutorialDragOriginFrame:IsShown(),false)
+        T.eq(TutorialDragTargetFrame:IsShown(),false)
+        T.eq(TutorialDragAnimationFrame:IsShown(),false)
+        T.same({TutorialDragAnimationFrame:GetSize()},{76,76})
+        T.eq(TutorialDragAnimationFrame.Anim:GetLooping(),"REPEAT")
+        T.eq(TutorialDragAnimationFrame.Anim:GetDuration(),3)
+        drag:Show(button,target)
+        T.eq(TutorialDragAnimationFrame.Icon:GetTexture(),12345)
+        T.ok(TutorialDragAnimationFrame.Anim:IsPlaying())
+        T.eq(drag.tx,80*target:GetEffectiveScale())
+        function target:GetCenter() return 120,90 end
+        drag:OnUpdate()
+        T.eq(drag.tx,120*target:GetEffectiveScale())
+        local dx,dy=TutorialDragAnimationFrame.Anim.Move:GetOffset()
+        T.eq(dx,(drag.tx-drag.ox)/TutorialDragAnimationFrame:GetEffectiveScale())
+        T.eq(dy,(drag.ty-drag.oy)/TutorialDragAnimationFrame:GetEffectiveScale())
+        drag:Hide()
+        T.eq(TutorialDragAnimationFrame:IsShown(),false)
+        T.eq(TutorialDragTargetFrame:IsShown(),false)
+        T.eq(TutorialDragOriginFrame:IsShown(),false)
+    end)
+
+    test("tutorial pointer tracks visibility, cancels delayed arrows and reuses frames",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        T.eq(st.installedFrom["TutorialPointerFrame.Show"],"blizzard-ui")
+        local anchor=CreateFrame("Frame",nil,UIParent)
+        anchor:SetPoint("CENTER")
+        local pointer=TutorialPointerFrame
+        local id=pointer:Show("First","UP",anchor)
+        local frame=pointer.InUseFrames[id]
+        T.eq(frame.Content.Text:GetText(),"First")
+        T.eq(frame.Arrow_UP1:IsShown(),true)
+        T.eq(frame.Arrow_UP2:IsShown(),false)
+        anchor:Hide()
+        T.eq(frame:IsShown(),false)
+        anchor:Show()
+        T.eq(frame:IsShown(),true)
+        pointer:Hide(id)
+        T.eq(anchor.currentNPEPointer,nil)
+        local nextID=pointer:Show("Second","LEFT",anchor)
+        T.eq(pointer.InUseFrames[nextID],frame)
+        T.eq(frame.Content.Text:GetText(),"Second")
+        st.advance(.5)
+        T.eq(frame.Arrow_UP2:IsShown(),false)
+        T.eq(frame.Arrow_LEFT2:IsShown(),true)
+        pointer:Hide(nextID)
+        T.eq(frame.Arrow_LEFT2:IsShown(),false)
+        T.eq(#pointer.FramePool,1)
+    end)
+
     test("cooldown options inherit stock settings checks and keep distinct anchors",function()
         local st=uisClient("forever",H.uiSourceDir("forever"))
         st.onUIFailure=function(path) error(path) end

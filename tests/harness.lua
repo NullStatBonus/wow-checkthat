@@ -4486,6 +4486,14 @@ function H.makeAnimGroup(frames, parent)
     rawset(g, "CreateAnimation", function(_, animType, name)
         local a = stubFrame(frames, nil, name, animType or "Animation", g)
         state.anims[#state.anims + 1] = a
+        if animType == "Translation" then
+            local x, y = 0, 0
+            function a:SetOffset(dx, dy)
+                assert(type(dx) == "number" and type(dy) == "number", "SetOffset requires two numbers")
+                x, y = dx, dy
+            end
+            function a:GetOffset() return x, y end
+        end
         -- A directly controlled child uses its own clock until the next
         -- group play, stop or finish. Leave sibling timing untouched.
         local function control()
