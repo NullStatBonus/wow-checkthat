@@ -161,6 +161,21 @@ local function exercise(ctx)
     action("talent-group", C_SpecializationInfo.SetActiveSpecGroup, 2)
     change("skills", { skills = { { name = "Cooking", rank = 10, max = 75 } } })
     change("reputation", { reputation = { factions = { { name = "City", standingID = 4, value = 50 } } } })
+    do
+        local criterion = { criteriaID = 3, criteriaString = "Explore", quantity = 0 }
+        local a = { available = true, [7] = { criteria = { criterion } } }
+        change("achievements", { achievements = a })
+        if AddTrackedAchievement then
+            action("track-achievement", AddTrackedAchievement, 7)
+            a.tracked = { 7 }
+        else
+            action("track-achievement", C_ContentTracking.StartTracking, Enum.ContentTrackingType.Achievement, 7)
+        end
+        criterion.completed, criterion.quantity = true, 1
+        change("criterion", { achievements = a })
+        a[7].completed = true
+        change("earn-achievement", { achievements = a })
+    end
     change("quests", { quests = { { id = 7, title = "Quest", objectives = {} } } })
     if AddQuestWatch then
         AddQuestWatch(1)
@@ -392,9 +407,12 @@ local function exercise(ctx)
             action("calendar-response", cal.ContextMenuInviteAvailable)
         end
     end
-    change("profession", { tradeskill = { open = true, name = "Tailoring", recipes = {
-        { recipeID = 11, name = "Cloth", item = 2996, learned = true },
-    } } })
+    local profession = { open = true, name = "Tailoring", recipes = {
+        { recipeID = 11, name = "Cloth", item = 2996, learned = false },
+    } }
+    change("profession", { tradeskill = profession })
+    profession.name, profession.recipes[1].learned = "Tailoring II", true
+    change("learn-recipe", { tradeskill = profession })
     if SetTradeSkillSubClassFilter then action("profession-filter", SetTradeSkillSubClassFilter, 0) end
     if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then
         action("open-recipe", C_TradeSkillUI.OpenRecipe, 11)

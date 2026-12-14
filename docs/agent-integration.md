@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 79
+doc: 80
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 80 | Drive [achievement and recipe progress](addon-tests.md#achievement-and-recipe-progress) with successive level 9 snapshots. |
 | doc 79 | Configure [combat samples and Battle.net requests](addon-tests.md#combat-samples-and-battlenet-requests) for level 9. |
 | doc 78 | Exercise [loot history changes and tutorial navigation](addon-tests.md#loot-history-and-tutorial-navigation) at level 9. |
 | doc 77 | Set [trainer links and ranks or Era auction quotes](addon-tests.md#trainer-and-auction-queries) in level 9 fixtures. |

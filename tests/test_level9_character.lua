@@ -10036,6 +10036,65 @@ test("player records: category counts, criteria and search use the same IDs", fu
     end
 end)
 
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("recipe events: "..toc.." only a learned personal recipe triggers an alert", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("NEW_RECIPE_LEARNED", "TRADE_SKILL_NAME_UPDATE")
+            local r = { recipeID = 23, learned = false }
+            local other = { recipeID = 20, info = { learned = false } }
+            local t = { open = true, name = "A", recipes = { r, other } }
+            ctx.character({ tradeskill = t })
+            t.recipes, t.name = { other, r }, "B"
+            r.learned = true
+            ctx.character({ tradeskill = t })
+            ctx.character({ tradeskill = t })
+            t.linked, other.info.learned = true, true
+            ctx.character({ tradeskill = t })
+            return table.concat(got, ",")
+        end, toc), "returned [TRADE_SKILL_NAME_UPDATE,NEW_RECIPE_LEARNED|23]")
+    end)
+end
+
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("achievement events: "..toc.." tracked criterion progress and completion", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("CRITERIA_UPDATE", "TRACKED_ACHIEVEMENT_UPDATE", "CRITERIA_EARNED", "ACHIEVEMENT_EARNED")
+            local c = { criteriaID = 45, criteriaString = "Find", quantity = 1 }
+            local row = { criteria = { c } }
+            local a = { available = true, [7] = row }
+            ctx.character({ achievements = a })
+            if AddTrackedAchievement then
+                AddTrackedAchievement(7)
+                a.tracked = { 7 }
+            else
+                C_ContentTracking.StartTracking(Enum.ContentTrackingType.Achievement, 7)
+            end
+            c.quantity, c.completed = 2, true
+            ctx.character({ achievements = a })
+            ctx.character({ achievements = a })
+            row.completed = true
+            ctx.character({ achievements = a })
+            ctx.character({ achievements = a })
+            return table.concat(got, ",")
+        end, toc), "returned [CRITERIA_UPDATE,TRACKED_ACHIEVEMENT_UPDATE|7|45,CRITERIA_EARNED|7|Find"
+            .. (toc == FOREVER and "|false" or "") .. ",ACHIEVEMENT_EARNED|7|false]")
+    end)
+    test("achievement events: "..toc.." distinguish existing account credit from first completion", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ACHIEVEMENT_EARNED", "TRACKED_ACHIEVEMENT_UPDATE", "CRITERIA_UPDATE")
+            local a = { available = true, [7] = { completed = true }, [2] = { completed = false },
+                [3] = { isGuild = true }, [4] = { criteria = { { quantity = 0 } } } }
+            ctx.character({ achievements = a })
+            a[7].wasEarnedByMe, a[2].completed, a[3].completed = true, true, true
+            a[4].criteria[1].quantity = 1
+            ctx.character({ achievements = a })
+            a.available, a[4].completed = false, true
+            ctx.character({ achievements = a })
+            return table.concat(got, ",")
+        end, toc), "returned [ACHIEVEMENT_EARNED|2|false,CRITERIA_UPDATE,ACHIEVEMENT_EARNED|7|true]")
+    end)
+end
+
 test("player records: Era tracks distinct achievement IDs in insertion order", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ achievements = { [5] = { name = "A" }, [3] = { name = "B" } } })

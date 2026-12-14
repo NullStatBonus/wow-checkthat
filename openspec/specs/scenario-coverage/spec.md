@@ -358,3 +358,14 @@ The event probe SHALL exercise level 9 loot history transitions through fixture 
 #### Scenario: Update and clear a Forever encounter
 - **WHEN** the test changes one drop in an existing encounter and then clears history
 - **THEN** the listener receives the encounter ID and drop key followed by a clear notification
+
+### Requirement: Achievement and recipe progress callbacks
+The event probe SHALL observe achievement and recipe callbacks from successive level 9 snapshots.
+
+#### Scenario: Progress on a tracked personal achievement
+- **WHEN** a tracked criterion completes with a description
+- **THEN** listeners receive a progress refresh, the tracked IDs and the client-specific criterion payload
+
+#### Scenario: Learn a personal recipe
+- **WHEN** the same personal recipe changes from explicitly unlearned to learned
+- **THEN** listeners receive its recipe ID once

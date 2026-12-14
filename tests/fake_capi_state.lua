@@ -1290,19 +1290,50 @@ return function(env)
         local scoped = {}
         local function textMethod(path, fn)
             scoped[path:sub(8)] = fn
-            def(path, function(...) return fn(S.locale.intl or st.activeLocale(), ...) end)
+            def(path, function(...)
+                local current = d["C_Intl.GetCurrentLocale"]
+                return fn(current and current() or st.activeLocale(), ...)
+            end)
         end
         local function english(locale)
             return locale == "enUS" or locale == "en_US"
         end
+        local function characterBreaks(text)
+            local offsets, index = { 1 }, 1
+            while index <= #text do
+                local unit = text:match("^" .. pair, index)
+                if not compose[unit] then
+                    unit = text:match("^" .. multi, index) or text:sub(index, index)
+                    if unit == "\r" and text:sub(index + 1, index + 1) == "\n" then unit = "\r\n" end
+                    if not decompose[unit] and not compatibility[unit] and unit:find("[%z\128-\255]") then return end
+                end
+                index = index + #unit
+                offsets[#offsets + 1] = index
+            end
+            return offsets
+        end
         textMethod("C_Intl.Length", function(locale, text)
-            -- Count character breaks for the known Latin forms and the ASCII CRLF pair.
-            local breaks = text:gsub(pair, compose):gsub(multi, function(char)
-                if decompose[char] or compatibility[char] then return "x" end
-            end)
-            if breaks:find("[%z\128-\255]") then return fallback("C_Intl.Length", text) end
-            return #(breaks:gsub("\r\n", "\n"))
+            local offsets = characterBreaks(text)
+            if offsets then return #offsets - 1 end
+            fallback("C_Intl.Length", text)
         end)
+        if client == "forever" then
+            textMethod("C_Intl.FindBreaks", function(locale, text, kind)
+                if kind == 0 then
+                    local offsets = characterBreaks(text)
+                    if offsets then return offsets end
+                elseif kind == 1 and not text:find("[^A-Za-z0-9 ]") then
+                    local offsets, index = { 1 }, 1
+                    while index <= #text do
+                        local unit = text:match("^ +", index) or text:match("^[A-Za-z0-9]+", index)
+                        index = index + #unit
+                        offsets[#offsets + 1] = index
+                    end
+                    return offsets
+                end
+                fallback("C_Intl.FindBreaks", text, kind)
+            end)
+        end
         local lowercase, uppercase, fold = { ["ẞ"] = "ß", ["ß"] = "ß" }, { ["ß"] = "SS", ["ẞ"] = "ẞ" },
             { ["ß"] = "ss", ["ẞ"] = "ss" }
         for char, decomposed in pairs(decompose) do
@@ -1380,12 +1411,24 @@ return function(env)
             return 0
         end)
         local ascii = { ["Æ"] = "AE", ["æ"] = "ae", ["Ø"] = "O", ["ø"] = "o", ["ß"] = "ss", ["Ł"] = "L", ["ł"] = "l" }
+        local function latinASCII(text, form)
+            local nfd = normalize(text:gsub(multi, ascii), form)
+            if nfd then return (nfd:gsub("\204[\128-\191]", "")) end
+        end
+        local quotes = { ["«"] = '"', ["»"] = '"' }
+        def("CaseAccentInsensitiveParse", function(text)
+            assert(type(text) == "string", "CaseAccentInsensitiveParse requires a string")
+            local plain = latinASCII(text:gsub(multi, quotes), 1)
+            if plain then return plain:lower() end
+            fallback("CaseAccentInsensitiveParse", text)
+            return text
+        end)
         def("C_Intl.Transliterate", function(text, id)
             local given = ((S.locale.transliterations or {})[id] or {})[text]
             if given ~= nil then return given end
             if id == "Latin-ASCII" then
-                local nfd = normalize(text:gsub(multi, ascii), 3)
-                if nfd then return (nfd:gsub("\204[\128-\191]", "")) end
+                local plain = latinASCII(text, 3)
+                if plain then return plain end
             end
             fallback("C_Intl.Transliterate", text, id)
         end)
@@ -1393,6 +1436,29 @@ return function(env)
         -- IntlDocumentation and LuaLocaleContextAPI. Only the listed locale
         -- conventions are modeled. WoW's EuropeanNumbers override is separate.
         if client == "forever" then
+            local categories = {}
+            for category, chars in pairs({
+                Po = [[!"#%&'*,./:;?@\]], Ps = "([{", Pe = ")]}", Sc = "$", Pc = "_", Pd = "-",
+                Sm = "+<=>|~", Sk = "^`", Zs = " ",
+            }) do
+                for char in chars:gmatch(".") do categories[char] = category end
+            end
+            def("C_Intl.GetCharacterProperties", function(text)
+                local char = text:match("^" .. multi) or text:sub(1, 1)
+                local base = decompose[char] and decompose[char]:sub(1, 1) or char
+                local code, trailing = char:byte(1, 2)
+                if not code or (code >= 128 and not decompose[char]) then
+                    return fallback("C_Intl.GetCharacterProperties", text)
+                end
+                if trailing then code = (code - 192) * 64 + trailing - 128 end
+                local category = base:match("[A-Z]") and "Lu" or base:match("[a-z]") and "Ll"
+                    or base:match("[0-9]") and "Nd" or categories[char] or "Cc"
+                local letter = category == "Lu" or category == "Ll"
+                return { codePoint = code, isAlphabetic = letter, isDigit = category == "Nd",
+                    isWhitespace = code == 32 or code >= 9 and code <= 13, generalCategory = category,
+                    scriptCode = letter and "Latn" or "Zyyy",
+                    blockCode = code < 128 and "ASCII" or code < 256 and "Latin_1_Sup" or "Latin_Ext_A" }
+            end)
             local space = " "
             local formats = {
                 en_US={",", ".", "", USD="$", EUR="€", GBP="£", JPY="¥"},
@@ -1400,6 +1466,93 @@ return function(env)
                 de_DE={".", ",", space, USD="$", EUR="€", GBP="£", JPY="¥"},
                 fr_FR={" ", ",", space, USD="$US", EUR="€", GBP="£GB", JPY="JPY"},
             }
+            local englishCurrencies = { USD="US Dollar", EUR="Euro", GBP="British Pound", JPY="Japanese Yen" }
+            local currencyNames = {
+                en_US=englishCurrencies, en_GB=englishCurrencies,
+                de_DE={ USD="US-Dollar", EUR="Euro", GBP="Britisches Pfund", JPY="Japanischer Yen" },
+                fr_FR={ USD="dollar des États-Unis", EUR="euro", GBP="livre sterling", JPY="yen japonais" },
+            }
+            textMethod("C_Intl.GetCurrencyName", function(locale, code, style)
+                local names = currencyNames[locale]
+                if names and code:match("^[A-Z][A-Z][A-Z]$") then
+                    if style == 0 or style == 3 or style == 4 then return formats[locale][code] or code end
+                    if style == 1 then return formats.en_US[code] or code end
+                    if style == 2 then return names[code] or code end
+                end
+                fallback("C_Intl.GetCurrencyName", code, style)
+            end)
+            local englishDisplay = { en_US="English (United States)", en_GB="English (United Kingdom)",
+                de_DE="German (Germany)", fr_FR="French (France)" }
+            local displays = {
+                en_US=englishDisplay, en_GB=englishDisplay,
+                de_DE={ en_US="Englisch (Vereinigte Staaten)", en_GB="Englisch (Vereinigtes Königreich)",
+                    de_DE="Deutsch (Deutschland)", fr_FR="Französisch (Frankreich)" },
+                fr_FR={ en_US="anglais (États-Unis)", en_GB="anglais (Royaume-Uni)",
+                    de_DE="allemand (Allemagne)", fr_FR="français (France)" },
+            }
+            textMethod("C_Intl.GetDisplayName", function(locale, displayLocale)
+                local name = (displays[displayLocale] or {})[locale]
+                if name then return name end
+                fallback("C_Intl.GetDisplayName", displayLocale)
+            end)
+            local defaultRegion = { en="US", fr="FR", de="DE" }
+            textMethod("C_Intl.TransformLocale", function(locale, transform)
+                local lang, script, region = locale:match("^(%a%a)[_-](%a%a%a%a)[_-](%a%a)$")
+                if not lang then lang, region = locale:match("^(%a%a)[_-](%a%a)$") end
+                lang = lang or locale:match("^(%a%a)$")
+                if not lang then return fallback("C_Intl.TransformLocale", transform) end
+                lang, script, region = lang:lower(), script and script:sub(1, 1):upper() .. script:sub(2):lower(),
+                    region and region:upper()
+                local canonical = lang .. (script and "_" .. script or "") .. (region and "_" .. region or "")
+                if transform == 0 then return canonical end
+                if transform == 3 then return lang end
+                if transform == 4 then return script or "" end
+                if transform == 5 then return region or "" end
+                if transform == 6 then return "" end
+                if transform == 7 then return canonical:match("^(.*)_") or "" end
+                if defaultRegion[lang] and (not script or script == "Latn") then
+                    if transform == 1 then return lang .. "_Latn_" .. (region or defaultRegion[lang]) end
+                    if transform == 2 then return region and region ~= defaultRegion[lang] and lang .. "_" .. region or lang end
+                end
+                fallback("C_Intl.TransformLocale", transform)
+            end)
+            -- The simulated default time zone is UTC. Only short date and time patterns are modeled.
+            local function shortDateTime(locale, seconds, dateStyle, timeStyle, zone)
+                if not formats[locale] or seconds ~= seconds or math.abs(seconds) > 253402300799
+                    or (zone ~= "" and zone ~= "UTC" and zone ~= "Etc/UTC" and zone ~= "GMT")
+                    or (dateStyle ~= 0 and dateStyle ~= 1) or (timeStyle ~= 0 and timeStyle ~= 1) then return end
+                local t = env.calendarAt(math.floor(seconds))
+                if not t or t.year < 1 then return end
+                local day, time = "", ""
+                if dateStyle == 1 then
+                    if locale == "en_US" then
+                        day = ("%d/%d/%02d"):format(t.month, t.monthDay, t.year % 100)
+                    elseif locale == "de_DE" then
+                        day = ("%02d.%02d.%02d"):format(t.monthDay, t.month, t.year % 100)
+                    else
+                        day = ("%02d/%02d/%04d"):format(t.monthDay, t.month, t.year)
+                    end
+                end
+                if timeStyle == 1 then
+                    if locale == "en_US" then
+                        time = ("%d:%02d %s"):format((t.hour - 1) % 12 + 1, t.minute, t.hour < 12 and "AM" or "PM")
+                    else
+                        time = ("%02d:%02d"):format(t.hour, t.minute)
+                    end
+                end
+                if day ~= "" and time ~= "" then return day .. (locale == "fr_FR" and " " or ", ") .. time end
+                return day .. time
+            end
+            textMethod("C_Intl.FormatDateTime", function(locale, seconds, dateStyle, timeStyle, zone)
+                return shortDateTime(locale, seconds, dateStyle, timeStyle, zone)
+                    or fallback("C_Intl.FormatDateTime", seconds, dateStyle, timeStyle, zone)
+            end)
+            textMethod("C_Intl.FormatDate", function(locale, seconds, style, zone)
+                return shortDateTime(locale, seconds, style, 0, zone) or fallback("C_Intl.FormatDate", seconds, style, zone)
+            end)
+            textMethod("C_Intl.FormatTime", function(locale, seconds, style, zone)
+                return shortDateTime(locale, seconds, 0, style, zone) or fallback("C_Intl.FormatTime", seconds, style, zone)
+            end)
             local digits = { USD=2, EUR=2, GBP=2, JPY=0 }
             local function render(f, value, places, fixed)
                 local whole, fraction = string.format("%."..places.."f", math.abs(value)):match("^(%d+)%.?(%d*)$")

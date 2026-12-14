@@ -422,6 +422,12 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Achievement and recipe progress
+
+Use two `ctx.character` snapshots with `achievements.available = true` and the same numeric achievement ID. Change a criterion's `quantity` or `completed` flag to refresh progress. Set `criteriaID` when rows can move. Supply `criteriaString` for completion alerts. Keep tracked IDs in `achievements.tracked` on Era. Use `C_ContentTracking.StartTracking` on Forever. Changing `completed` to true on the achievement awards it. Set `wasEarnedByMe` on an already completed achievement to simulate personal credit after account credit.
+
+For professions, change a personal recipe's `learned` flag from false to true while keeping its `recipeID`. Changing `tradeskill.name` while the window stays open refreshes its title.
+
 ### Combat samples and Battle.net requests
 
 On Forever, use `ctx.character` with `stats.rangedAttackPowerByStat[index][value]` and `stats.spellCritByStat[index][value]`. Missing samples return nil. Supply `stats.glancingChanceBySkill[weaponSkill][defenseSkill]` and `stats.glancingPenaltyBySkill[weaponSkill][defenseSkill]` as fractions. An omitted weapon skill uses `stats.mainHandWeaponSkill`. Missing glancing samples return zero. Set `secrets.stats` to test restricted results.

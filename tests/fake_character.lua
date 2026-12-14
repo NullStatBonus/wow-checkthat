@@ -102,6 +102,12 @@ local function questRewards(q)
     end
 end
 
+local function recipeField(r, key)
+    if not r then return end
+    if r[key] ~= nil then return r[key] end
+    return (r.info or {})[key]
+end
+
 local function criteriaSpell(q)
     local r = q and q.criteriaSpell
     if r then return r.id, r.name, r.texture, r.finished == true end
@@ -9292,11 +9298,7 @@ return function(env)
             local function api(name, fn) d["C_TradeSkillUI." .. name] = fn end
             local function t() return S.tradeskill end
             local function rows() return t().recipes or {} end
-            local function field(r, key)
-                if not r then return end
-                if r[key] ~= nil then return r[key] end
-                return (r.info or {})[key]
-            end
+            local field = recipeField
             local function find(key, id)
                 if id == nil then return end
                 for _, r in ipairs(rows()) do if field(r, key) == id then return r end end
@@ -16651,6 +16653,40 @@ return function(env)
             end
         end
     end
+    function fires.achievements(v, old)
+        if v.available ~= true or old.available ~= true then return end
+        local ids, tracked, refreshed = {}, {}
+        if client == "forever" then
+            local catalog = st.capi.get().contentTracking
+            tracked = (catalog.tracked or {})[_G.Enum.ContentTrackingType.Achievement] or {}
+        else
+            for _, id in ipairs(v.tracked or {}) do tracked[id] = true end
+        end
+        for id, row in pairs(v) do
+            if type(id) == "number" and type(row) == "table" and type(old[id]) == "table"
+                and not row.isGuild and not old[id].isGuild then ids[#ids + 1] = id end
+        end
+        table.sort(ids)
+        for _, id in ipairs(ids) do
+            local row, before, previous = v[id], old[id], {}
+            for i, c in ipairs(before.criteria or {}) do previous[c.criteriaID or i] = c end
+            for i, c in ipairs(row.criteria or {}) do
+                local key = c.criteriaID or i
+                local prior = previous[key]
+                if prior and ((prior.quantity or 0) ~= (c.quantity or 0) or (prior.completed == true) ~= (c.completed == true)) then
+                    if not refreshed then ev("CRITERIA_UPDATE"); refreshed = true end
+                    if tracked[id] then ev("TRACKED_ACHIEVEMENT_UPDATE", id, key) end
+                    if c.completed and not prior.completed and c.criteriaString then
+                        if client == "forever" then ev("CRITERIA_EARNED", id, c.criteriaString, before.completed == true)
+                        else ev("CRITERIA_EARNED", id, c.criteriaString) end
+                    end
+                end
+            end
+            if row.completed and (not before.completed or row.wasEarnedByMe and not before.wasEarnedByMe) then
+                ev("ACHIEVEMENT_EARNED", id, before.completed == true)
+            end
+        end
+    end
     function fires.quests(v, old)
         local previous = {}
         for _, q in ipairs(old) do if q.id and not q.header then previous[q.id] = q end end
@@ -16807,6 +16843,19 @@ return function(env)
     function fires.tradeskill(v, old)
         if v.open == true and old.open ~= true then ev("TRADE_SKILL_SHOW") end
         if old.open == true and v.open ~= true then ev("TRADE_SKILL_CLOSE") end
+        if v.open and old.open and v.name ~= old.name then ev("TRADE_SKILL_NAME_UPDATE") end
+        if not v.linked and not old.linked and v.learned ~= false then
+            local unknown = {}
+            for _, row in ipairs(old.recipes or {}) do
+                if isID(row.recipeID) and recipeField(row, "learned") == false then unknown[row.recipeID] = true end
+            end
+            for _, row in ipairs(v.recipes or {}) do
+                if unknown[row.recipeID] and recipeField(row, "learned") == true then
+                    ev("NEW_RECIPE_LEARNED", row.recipeID)
+                    unknown[row.recipeID] = nil
+                end
+            end
+        end
         ev("TRADE_SKILL_UPDATE")
     end
     function fires.trainer(v, old)

@@ -720,10 +720,14 @@ return function() return nil, nil, nil, nil, {
             UNIT_SPELLCAST_EMPOWER_UPDATE=["empower-delay"],
             UNIT_SPELLCAST_EMPOWER_STOP=["empower"],
         )
+        actions.update(CRITERIA_UPDATE=["criterion"], CRITERIA_EARNED=["criterion"],
+                       TRACKED_ACHIEVEMENT_UPDATE=["criterion"], ACHIEVEMENT_EARNED=["earn-achievement"],
+                       NEW_RECIPE_LEARNED=["learn-recipe"], TRADE_SKILL_NAME_UPDATE=["learn-recipe"])
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
             if client == "era":
+                expected["TRACKED_ACHIEVEMENT_LIST_CHANGED"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_FULL_UPDATE=["history", "resolve-roll"],
                                 LOOT_HISTORY_ROLL_CHANGED=["resolve-roll"], LOOT_HISTORY_ROLL_COMPLETE=["resolve-roll"])
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
@@ -736,6 +740,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])
                 expected.update(PLAYER_MAP_CHANGED=["zone"], SPELL_UPDATE_USES=["spell-usability"],

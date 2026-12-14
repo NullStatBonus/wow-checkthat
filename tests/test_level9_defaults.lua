@@ -4315,6 +4315,50 @@ test("locale fixture: supplied transforms and collation override built-in subset
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("auction name parsing: " .. toc .. " removes case and Latin accents", function()
+        T.eq(ok(9, function()
+            return J(CaseAccentInsensitiveParse("ÉcOle"), CaseAccentInsensitiveParse("ÉCOLE"),
+                CaseAccentInsensitiveParse("«Ångström»"), CaseAccentInsensitiveParse(""))
+        end, toc), 'returned [ecole|ecole|"angstrom"|]')
+    end)
+end
+
+test("locale boundary and character properties preserve UTF-8 byte positions", function()
+    T.eq(ok(9, function()
+        local i, b = C_Intl, Enum.BreakType
+        local c = i.CreateLocaleContext("de_DE")
+        local letter = i.GetCharacterProperties("é9")
+        local digit = i.GetCharacterProperties("9é")
+        return J(table.concat(i.FindBreaks("Aé\r\n", b.Character), ","),
+            table.concat(c:FindBreaks("a b", b.Word), ","), table.concat(c:FindBreaks("", b.Character), ","),
+            letter.codePoint, letter.isAlphabetic, letter.generalCategory, letter.scriptCode, letter.blockCode,
+            digit.isDigit, digit.isWhitespace, i.GetCharacterProperties(" ").isWhitespace)
+    end, FOREVER), "returned [1,2,5,7|1,2,3,4|1|233|true|Ll|Latn|Latin_1_Sup|true|false|true]")
+end)
+
+test("locale metadata uses context currency names, display language and subtags", function()
+    T.eq(ok(9, function()
+        local i, n, t = C_Intl, Enum.CurrencyNameStyle, Enum.LocaleTransform
+        local c = i.CreateLocaleContext("de_DE")
+        return J(i.GetCurrencyName("USD", n.Long), c:GetCurrencyName("USD", n.Long),
+            c:GetCurrencyName("JPY", n.NarrowSymbol), c:GetCurrencyName("ZZZ", n.Symbol),
+            i.GetDisplayName("de_DE"), c:GetDisplayName("en_US"),
+            c:TransformLocale(t.AddLikelySubtags), c:TransformLocale(t.RemoveLikelySubtags),
+            c:TransformLocale(t.Region), c:TransformLocale(t.ParentLocale))
+    end, FOREVER), "returned [US Dollar|US-Dollar|¥|ZZZ|Englisch (Vereinigte Staaten)|German (Germany)|de_Latn_DE|de|DE|de]")
+end)
+
+test("locale short UTC date and time formatting respects the locale context", function()
+    T.eq(ok(9, function()
+        local i, s = C_Intl, Enum.DateTimeStyle
+        local c = i.CreateLocaleContext("fr_FR")
+        return J(i.FormatDate(0, s.Short, "UTC"), c:FormatTime(-60, s.Short, "UTC"),
+            c:FormatDateTime(0, s.Short, s.Short, "UTC"), c:FormatDateTime(0, s.None, s.Short, "UTC"),
+            c:FormatDate(0, s.Full, "Unknown") == nil)
+    end, FOREVER), "returned [1/1/70|23:59|01/01/1970 00:00|00:00|true]")
+end)
+
+for _, toc in ipairs({ ERA, FOREVER }) do
     test("social census: " .. toc .. " cache loads once and changes persist only through setters", function()
         T.eq(ok(9, function(ctx)
             local a = C_RecentAllies
