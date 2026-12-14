@@ -40,6 +40,28 @@ for _,client in ipairs({"era","forever"}) do
 end
 
 if H.uiSourceDir("forever") then
+    test("cooldown options inherit stock settings checks and keep distinct anchors",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        st.onUIFailure=function(path) error(path) end
+        for name,anchor in pairs({CooldownViewerSettingsTabWithNewOptionMixin="TOPRIGHT",
+                CooldownViewerSettingsCategoryNewOptionMixin="LEFT"}) do
+            for method in ("CheckNewTagID GetNewOptionDisplay GetNewTagID HideNewOptionDisplay MarkSeen NDCM_OnHide NDCM_OnShow SetNewTagID"):gmatch("%S+") do
+                T.eq(st.installedFrom[name.."."..method],"blizzard-ui")
+            end
+            local option=CreateFromMixins(_G[name])
+            option:SetNewTagID("test")
+            T.eq(option:GetNewTagID(),"test")
+            local badge=CreateFrame("Frame")
+            option.NewOptionsFrame=badge
+            local title=badge:CreateFontString()
+            function option:GetTitleRegion() return title end
+            option:SetNewOptionAnchor()
+            T.eq(badge:GetPoint(),anchor)
+            option:SetNewTagID(nil)
+            T.eq(badge:IsShown(),false)
+        end
+    end)
+
     test("totem lifetime: stock cooldown tick and dismissal use active slot",function()
         local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
         st.onUIFailure=function(path) error(path) end
