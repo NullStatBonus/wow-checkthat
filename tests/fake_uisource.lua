@@ -188,7 +188,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_TokenUI", "Blizzard_BuffFrame", "Blizzard_StatusTrackingBar", "Blizzard_SwingTimer", "Blizzard_MailFrame",
     "Blizzard_GameTooltip", "Blizzard_AutoComplete", "Blizzard_GroupFinder", "Blizzard_GroupFinder_VanillaStyle",
     "Blizzard_QueueStatusFrame", "Blizzard_WorldMap", "Blizzard_NamePlates", "Blizzard_GamepadSmartNavigation",
-    "Blizzard_MicroMenu", "Blizzard_Gamepad", "Blizzard_GamepadActionBars", "Blizzard_GamepadTargeting",
+    "Blizzard_MicroMenu", "Blizzard_Flyout", "Blizzard_Gamepad", "Blizzard_GamepadActionBars", "Blizzard_GamepadTargeting",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
     "Blizzard_GameMenuEsc" }

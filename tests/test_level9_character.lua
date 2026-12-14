@@ -18637,6 +18637,39 @@ do
             fn(f,b,st)
         end)
     end
+    if H.uiSourceDir("forever") then
+        radial("stock popup methods reach both radial descendants",function(_,b,st)
+            b.popupCrossAxisSize=38
+            function b:GetPopupDirection() return self.direction end
+            function b:ClosePopup() self.closed=true end
+            for _,name in ipairs({"GamepadFlyoutMixin","GamepadSpellFlyoutMixin"}) do
+                for method in ("IsAttachedToButton GetDirection IsHorizontal GetCrossAxisSize SetBorderColor Close"):gmatch("%S+") do
+                    T.eq(st.installedFrom[name.."."..method],"blizzard-ui")
+                end
+                local popup=CreateFromMixins(_G[name])
+                popup.flyoutButton=b
+                T.ok(popup:IsAttachedToButton(b))
+                T.eq(popup:GetCrossAxisSize(),38)
+                b.direction="RIGHT"
+                T.ok(popup:IsHorizontal())
+                b.direction="UP"
+                T.eq(popup:GetDirection(),"UP")
+                T.eq(popup:IsHorizontal(),false)
+                popup.Background={}
+                for _,key in ipairs({"Start","HorizontalMiddle","VerticalMiddle","End"}) do
+                    popup.Background[key]=b:CreateTexture()
+                end
+                popup:SetBorderColor(.25,.5,.75)
+                for _,texture in pairs(popup.Background) do
+                    local r,g,blue=texture:GetVertexColor()
+                    T.same({r,g,blue},{.25,.5,.75})
+                end
+                b.closed=false
+                popup:Close()
+                T.ok(b.closed)
+            end
+        end)
+    end
     radial("sparse layout and attachment preserve parent and frame size",function(f,b)
         f:SetSize(180,170)
         local parent=CreateFrame("Frame")
