@@ -10037,6 +10037,42 @@ test("player records: category counts, criteria and search use the same IDs", fu
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("gear progress: "..toc.." compare effective level and instance size", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("PLAYER_AVG_ITEM_LEVEL_UPDATE", "INSTANCE_GROUP_SIZE_CHANGED")
+            local patch = { equipment = { [1] = { id = 12640, itemLevel = 48 } },
+                instance = { instanceID = 5, groupSize = 3 } }
+            ctx.character(patch)
+            patch.equipment[4] = { id = 38, itemLevel = 20 }
+            ctx.character(patch)
+            patch.instance.groupSize = 4
+            ctx.character(patch)
+            local size = select(9, GetInstanceInfo())
+            local avg = GetAverageItemLevel()
+            PickupInventoryItem(1)
+            PutItemInBackpack()
+            return J(avg, size, (GetAverageItemLevel()), table.concat(got, ","))
+        end, toc), "returned [3|4|0|PLAYER_AVG_ITEM_LEVEL_UPDATE,INSTANCE_GROUP_SIZE_CHANGED,PLAYER_AVG_ITEM_LEVEL_UPDATE]")
+    end)
+    test("gear progress: "..toc.." flyout changes use spell IDs across slot moves", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("SPELL_FLYOUT_UPDATE")
+            local slot = { spellID = 78, isKnown = false }
+            local patch = { flyouts = { [12] = { slots = { slot, 99 } } } }
+            ctx.character(patch)
+            patch.flyouts[12].slots = { 99, slot }
+            ctx.character(patch)
+            slot.isKnown = true
+            ctx.character(patch)
+            ctx.character(patch)
+            slot.isKnown = false
+            ctx.character(patch)
+            return table.concat(got, ",")
+        end, toc), "returned [SPELL_FLYOUT_UPDATE|12|78|true,SPELL_FLYOUT_UPDATE|12|78|false]")
+    end)
+end
+
+for _, toc in ipairs({ ERA, FOREVER }) do
     test("recipe events: "..toc.." only a learned personal recipe triggers an alert", function()
         T.eq(ok(9, function(ctx)
             local got = watch("NEW_RECIPE_LEARNED", "TRADE_SKILL_NAME_UPDATE")
@@ -11338,6 +11374,43 @@ test("dialog fixture: player choice timer uses the virtual clock", function()
         api.OnUIClosed()
         return J(api.GetCurrentPlayerChoiceInfo(), api.GetRemainingTime())
     end, FOREVER), "returned [nil|nil]")
+end)
+
+test("dialog fixture: player choice only requests rerolls with an active allowance", function()
+    T.eq(ok(9, function(ctx)
+        local api = C_PlayerChoice
+        assert(api.GetNumRerolls() == 0)
+        local interaction = { type = Enum.PlayerInteractionType.PlayerChoice,
+            choice = { choiceID = 1, uiTextureKit = "jailerstower", options = {} } }
+        ctx.character({ interaction = interaction })
+        api.RequestRerollPlayerChoice()
+        assert(not ctx.character().interaction.rerollRequested)
+        interaction.numRerolls = 2
+        ctx.character({ interaction = interaction })
+        assert(api.GetNumRerolls() == 2)
+        api.RequestRerollPlayerChoice()
+        assert(ctx.character().interaction.rerollRequested)
+        assert(api.GetNumRerolls() == 2 and api.GetCurrentPlayerChoiceInfo().choiceID == 1)
+        api.OnUIClosed()
+        return api.GetNumRerolls()
+    end, FOREVER), "returned [0]")
+end)
+
+test("dialog fixture: splash acknowledgement preserves menu eligibility", function()
+    T.eq(ok(9, function(ctx)
+        local api = C_SplashScreen
+        assert(not api.CanViewSplashScreen())
+        api.AcknowledgeSplash()
+        ctx.character({ splashScreen = { canView = true } })
+        assert(GameRulesUtil.ShouldShowSplashScreen())
+        api.AcknowledgeSplash()
+        assert(ctx.character().splashScreen.acknowledged)
+        assert(GameRulesUtil.ShouldShowSplashScreen())
+        ctx.character({ player = { newlyBoosted = true } })
+        assert(not GameRulesUtil.ShouldShowSplashScreen())
+        ctx.character({ splashScreen = false })
+        return api.CanViewSplashScreen()
+    end, FOREVER), "returned [false]")
 end)
 
 test("dialog fixture: quest headers, sharing, reward preload and client completion identifiers", function()

@@ -43,7 +43,7 @@ local function exercise(ctx)
     ctx.advance(0)
     collect("settings", ctx.ns)
     change("inventory", { bags = { [0] = { slots = { { id = 2589, isNew = true } } }, [1] = {} },
-        money = 100, equipment = { [1] = { id = 12640, durability = 20, maxDurability = 30 } } })
+        money = 100, equipment = { [1] = { id = 12640, itemLevel = 48, durability = 20, maxDurability = 30 } } })
     action("clear-new", C_NewItems.RemoveNewItem, 0, 1)
     action("pickup", C_Container.PickupContainerItem, 0, 1)
     action("return-item", C_Container.PickupContainerItem, 0, 1)
@@ -97,12 +97,26 @@ local function exercise(ctx)
     action("landing", ctx.advance, 2)
     C_CombatText.SetActiveUnit("player")
     change("stats", { stats = { combatText = { unit = "player", kind = "HEAL", data = { "Scout", 12 } },
+        mastery = 5, avoidance = GetAvoidance and 2, lifesteal = GetLifesteal and 3,
         attributes = { 4, 8 }, attackSpeed = { 2, 3 }, attackBothHands = { 5 },
         attackPower = { 8 }, damage = { 9 }, rangedDamage = { 10 }, rangedAttackPower = { 11 },
         resistance = { [2] = { 13 } }, defense = { 14 }, spellHaste = 15, rating = { 16 }, spellDamage = { 20 } } })
     change("travel", { instance = { loading = true } })
     change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false },
-        instance = { name = "Dungeon", type = "party", isDynamic = true, difficultyID = 1 } })
+        instance = { name = "Dungeon", type = "party", isDynamic = true, difficultyID = 1, instanceID = 5, groupSize = 3 } })
+    change("resize-instance", { instance = { name = "Dungeon", type = "party", isDynamic = true,
+        difficultyID = 1, instanceID = 5, groupSize = 4 } })
+    change("flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = false } } } } })
+    change("learn-flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = true } } } } })
+    if C_TalkingHead and C_TalkingHead.GetCurrentLineInfo then
+        change("dialogue", { talkingHead = { displayInfo = 9, text = "Halt", duration = 5, lineNumber = 1, numLines = 1 } })
+        change("end-dialogue", { talkingHead = false })
+    end
+    if C_PlayerChoice and C_PlayerChoice.OnUIClosed then
+        change("player-choice", { interaction = { type = Enum.PlayerInteractionType.PlayerChoice,
+            choice = { choiceID = 5, options = { { id = 1, text = "Continue" } } } } })
+        action("close-choice", C_PlayerChoice.OnUIClosed)
+    end
     action("difficulty", SetDungeonDifficultyID, 2)
     change("enter-building", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true } })
     change("explore", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true,
@@ -215,7 +229,7 @@ local function exercise(ctx)
         merchant = { canRepair = true, items = { { id = 118, price = 10 } } } })
     action("purchase", BuyMerchantItem, 1)
     action("sell", C_Container.UseContainerItem, 0, 1)
-    change("repair-funds", { money = 100, equipment = { [1] = { id = 12640, durability = 0, maxDurability = 20, repairCost = 1 } } })
+    change("repair-funds", { money = 100, equipment = { [1] = { id = 12640, itemLevel = 48, durability = 0, maxDurability = 20, repairCost = 1 } } })
     action("repair", RepairAllItems)
     action("close-merchant", CloseMerchant)
     change("gossip", { gossip = { options = { { name = "Train" } } } })

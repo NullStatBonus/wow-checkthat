@@ -723,6 +723,8 @@ return function() return nil, nil, nil, nil, {
         actions.update(CRITERIA_UPDATE=["criterion"], CRITERIA_EARNED=["criterion"],
                        TRACKED_ACHIEVEMENT_UPDATE=["criterion"], ACHIEVEMENT_EARNED=["earn-achievement"],
                        NEW_RECIPE_LEARNED=["learn-recipe"], TRADE_SKILL_NAME_UPDATE=["learn-recipe"])
+        actions.update(PLAYER_AVG_ITEM_LEVEL_UPDATE=["inventory", "socket-items"], MASTERY_UPDATE=["stats"],
+                       INSTANCE_GROUP_SIZE_CHANGED=["resize-instance"], SPELL_FLYOUT_UPDATE=["learn-flyout"])
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -740,6 +742,10 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
+                                TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],
+                                PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],
+                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-choice"])
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])

@@ -147,7 +147,7 @@ local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
-    "nameplates", "gossip", "interaction", "talkingHead", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
+    "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
 
 local function atLeast(tiers, amount)
     local best
@@ -299,6 +299,14 @@ local alertSlots = { 1, 3, 5, 6, 7, 8, 9, 10, 16, 17, 18 }
 local function alertStatus(item)
     if item and item.durability == 0 then return 2 end
     return item and item.alertStatus or 0
+end
+
+local function averageItemLevel(items)
+    local sum = 0
+    for slot, item in pairs(items) do
+        if slot ~= 4 and slot ~= 19 then sum = sum + (item.itemLevel or 0) end
+    end
+    return math.floor(sum / 16 * 100 + 0.5) / 100
 end
 
 return function(env)
@@ -5951,7 +5959,9 @@ return function(env)
                     if next(bag.slots) then return end
                     S.bags[from.equip - 19] = nil
                 else
+                    local before = averageItemLevel(S.equipment)
                     S.equipment[from.equip] = nil
+                    if before ~= averageItemLevel(S.equipment) then fire("PLAYER_AVG_ITEM_LEVEL_UPDATE") end
                 end
             end
             return it
@@ -7366,9 +7376,7 @@ return function(env)
     listStat("UnitDefenseSkill", "defenseSkill", 2, true)
     listStat("UnitResistance", "resistance", 4, "school")
     d.GetAverageItemLevel = function()
-        local sum = 0
-        for slot, i in pairs(S.equipment) do if slot ~= 4 and slot ~= 19 then sum = sum + (i.itemLevel or 0) end end
-        local avg = math.floor(sum / 16 * 100 + 0.5) / 100
+        local avg = averageItemLevel(S.equipment)
         return avg, avg
     end
 
@@ -11480,6 +11488,19 @@ return function(env)
             return nil
         end
         d["C_PlayerChoice.GetCurrentPlayerChoiceInfo"] = function() return copy((choice())) end
+        if client == "forever" then
+            local function numRerolls() return choice() and S.interaction.numRerolls or 0 end
+            d["C_PlayerChoice.GetNumRerolls"] = numRerolls
+            d["C_PlayerChoice.RequestRerollPlayerChoice"] = function()
+                if numRerolls() > 0 then S.interaction.rerollRequested = true end
+            end
+            d["C_SplashScreen.CanViewSplashScreen"] = function()
+                return (S.splashScreen or {}).canView == true
+            end
+            d["C_SplashScreen.AcknowledgeSplash"] = function()
+                if S.splashScreen then S.splashScreen.acknowledged = true end
+            end
+        end
         d["C_PlayerChoice.GetRemainingTime"] = remainingTime
         d["C_PlayerChoice.IsWaitingForPlayerChoiceResponse"] = waitingForResponse
         d["C_PlayerChoice.OnUIClosed"] = function()
@@ -15813,6 +15834,9 @@ return function(env)
     function build.interaction(v)
         need(type(v) == "table" and type(v.type) == "number", "interaction.type is an Enum.PlayerInteractionType")
         if v.choice then need(type(v.choice) == "table" and type(v.choice.options) == "table", "interaction.choice needs options") end
+        local count = v.numRerolls
+        need(count == nil or (type(count) == "number" and count >= 0 and count % 1 == 0),
+            "interaction.numRerolls needs a nonnegative integer")
         need(v.waitingForResponse == nil or type(v.waitingForResponse) == "boolean", "interaction.waitingForResponse needs a boolean")
         local expiresAt = v.expiresAt
         need(expiresAt == nil or (type(expiresAt) == "number" and expiresAt >= 0 and expiresAt < math.huge),
@@ -15827,6 +15851,10 @@ return function(env)
         return copy(v)
     end
     build.talkingHead = tableArea("talkingHead is a conversation line")
+    function build.splashScreen(v)
+        need(type(v) == "table" and type(v.canView) == "boolean", "splashScreen.canView needs a boolean")
+        return copy(v)
+    end
     build.gossip = tableArea("gossip is { options = { { name, icon } }, availableQuests = { { title, questID } }, activeQuests = {}, friendship = {} }")
     -- A Battle.net friend is an account { bnetAccountID, accountName, battleTag, isFavorite, online, games = { { gameAccountID, characterName,
     -- isOnline, playerGuid } } }; the ctx.state shape { account = {...}, gameAccounts = {...} } is read as the same account.
@@ -16492,6 +16520,7 @@ return function(env)
         if v.selfResurrectOptions or old.selfResurrectOptions then ev("SELF_RES_SPELL_CHANGED") end
     end
     function fires.equipment(v, old)
+        if averageItemLevel(v) ~= averageItemLevel(old) then ev("PLAYER_AVG_ITEM_LEVEL_UPDATE") end
         for _, slot in ipairs(alertSlots) do
             if alertStatus(v[slot]) ~= alertStatus(old[slot]) then ev("UPDATE_INVENTORY_ALERTS"); break end
         end
@@ -16701,6 +16730,24 @@ return function(env)
         ev("QUEST_LOG_UPDATE")
         ev("UNIT_QUEST_LOG_CHANGED", "player")
     end
+    function fires.flyouts(v, old)
+        local ids = {}
+        for id in pairs(v) do if old[id] then ids[#ids + 1] = id end end
+        table.sort(ids)
+        for _, id in ipairs(ids) do
+            local known = {}
+            for _, slot in ipairs(old[id].slots or {}) do
+                if type(slot) == "table" and type(slot.isKnown) == "boolean" then known[slot.spellID] = slot.isKnown end
+            end
+            for _, slot in ipairs(v[id].slots or {}) do
+                if type(slot) == "table" and type(slot.isKnown) == "boolean"
+                    and known[slot.spellID] ~= nil and known[slot.spellID] ~= slot.isKnown then
+                    ev("SPELL_FLYOUT_UPDATE", id, slot.spellID, slot.isKnown)
+                    known[slot.spellID] = nil
+                end
+            end
+        end
+    end
     function fires.spellbook(v, old)
         local previous, seen, usabilityChanged = {}, {}, false
         for _, tab in ipairs(old.tabs or {}) do
@@ -16894,6 +16941,8 @@ return function(env)
             end
             return
         end
+        if not old.loading and v.instanceID and v.instanceID == old.instanceID
+            and old.groupSize and v.groupSize and v.groupSize ~= old.groupSize then ev("INSTANCE_GROUP_SIZE_CHANGED") end
         if old.loading then ev("PLAYER_ENTERING_WORLD", false, false) end
         ev("ZONE_CHANGED_NEW_AREA")
         if old.loading then ev("LOADING_SCREEN_DISABLED") end

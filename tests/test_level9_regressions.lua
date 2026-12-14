@@ -1316,4 +1316,16 @@ end
     T.eq(index.hooks.ApplyVisualState, nil)
 end)
 
+W.both("ExecuteAttribute dispatches only stored callbacks", function()
+    local frame = CreateFrame("Frame")
+    frame:SetAttribute("menu-function", function(owner, unit, button)
+        return owner == frame, unit, button, "tail"
+    end)
+    local called = J(frame:ExecuteAttribute("MENU-FUNCTION", frame, "player", nil))
+    frame:SetAttribute("menu-function", "error('attribute text must stay inert')")
+    local inert = J(frame:ExecuteAttribute("menu-function"))
+    frame:SetAttribute("menu-function", nil)
+    return J(called, inert, frame:ExecuteAttribute("menu-function"))
+end, "returned [true|true|player|nil|tail|false|false]", "returned [false|nil|false|nil|false|nil]")
+
 W.finish()

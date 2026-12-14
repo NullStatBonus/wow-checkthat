@@ -520,6 +520,12 @@ function X.Lower(self)
     stackSequence = stackSequence + 1
     slots(self).stackOrder = -stackSequence
 end
+-- SecureTemplates.lua passes a function attribute and supplies its frame argument explicitly.
+function X.ExecuteAttribute(self, name, ...)
+    local callback = self:GetAttribute(name)
+    if type(callback) ~= "function" then return false end
+    return pcall(callback, ...)
+end
 local function stackOf(frame)
     if stackSequence == 0 then return end
     local path
@@ -1347,6 +1353,31 @@ function X.GetCameraForward(self) return unpack(slots(self).axes or axes, 1, 3) 
 function X.GetCameraRight(self) return unpack(slots(self).axes or axes, 4, 6) end
 function X.GetCameraUp(self) return unpack(slots(self).axes or axes, 7, 9) end
 
+-- ModelSceneMixin anchors shadows from BOTTOMLEFT using projected pixels and depth.
+-- Use a perspective camera with chosen defaults until the native projection is measured.
+function X.Project3DPointTo2D(self, x, y, z)
+    local s = slots(self)
+    local basis, position = s.axes or axes, s.CameraPosition or {0, 0, 0}
+    x, y, z = x - position[1], y - position[2], z - position[3]
+    local forward = x*basis[1] + y*basis[2] + z*basis[3]
+    local near = s.CameraNearClip and s.CameraNearClip[1] or .1
+    local far = s.CameraFarClip and s.CameraFarClip[1] or 1000
+    if forward <= 0 or forward < near or forward > far or far <= near then return end
+    local fov = s.CameraFieldOfView and s.CameraFieldOfView[1] or math.pi/4
+    local left, right, top, bottom = self:GetViewInsets()
+    local offsetX, offsetY = self:GetViewTranslation()
+    local width, height = self:GetSize()
+    width, height = width - left - right, height - top - bottom
+    if width <= 0 or height <= 0 or fov <= 0 or fov >= math.pi then return end
+    local screenRight = x*basis[4] + y*basis[5] + z*basis[6]
+    local screenUp = x*basis[7] + y*basis[8] + z*basis[9]
+    local focal = height / (2 * forward * math.tan(fov/2))
+    local scale = self:GetEffectiveScale()
+    return (left + width/2 + offsetX + screenRight*focal)*scale,
+        (bottom + height/2 + offsetY + screenUp*focal)*scale,
+        far * (forward - near) / (forward * (far - near))
+end
+
 local MODEL = { "DisplayInfo!", "Creature!", "Model!", "Unit!", "Appearance!" }
 local sources = { ["DisplayInfo!"] = "displays", ["Creature!"] = "creatures", ["Model!"] = "files", ["Appearance!"] = "appearances" }
 local function character(self)
@@ -1398,6 +1429,12 @@ function X.SetUnit(self, unit, ...)
     showModel(self, "Unit!", unit, ...)
     if kindOf(self) == "dressupmodel" and slots(self).autoDress ~= false then X.Dress(self) end
     return true
+end
+-- Inspect and Wardrobe refresh the selected unit on UNIT_MODEL_CHANGED.
+function X.RefreshUnit(self)
+    record(self, "RefreshUnit")
+    local unit = slots(self)["Unit!"]
+    if unit then X.SetUnit(self, unpack(unit, 1, unit.n)) end
 end
 function X.SetModelByUnit(self, unit, sheathe, dress, hide)
     if not X.SetUnit(self, unit) then return false end

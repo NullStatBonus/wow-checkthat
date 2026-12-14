@@ -422,6 +422,12 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Gear, flyouts and player choices
+
+At level 9, change equipped item levels to test average item level callbacks. Change `instance.groupSize` with the same explicit `instanceID` to test a group resize. To simulate learning a flyout spell, change `isKnown` from false to true on a slot with the same `spellID` under the same flyout ID.
+
+On Forever, set `interaction.numRerolls` beside an active `interaction.choice`. A request with a positive allowance sets `interaction.rerollRequested`. Supply the next choice and remaining count in another snapshot. Set `splashScreen.canView` for menu eligibility. Acknowledging the splash sets `splashScreen.acknowledged` and preserves eligibility.
+
 ### Achievement and recipe progress
 
 Use two `ctx.character` snapshots with `achievements.available = true` and the same numeric achievement ID. Change a criterion's `quantity` or `completed` flag to refresh progress. Set `criteriaID` when rows can move. Supply `criteriaString` for completion alerts. Keep tracked IDs in `achievements.tracked` on Era. Use `C_ContentTracking.StartTracking` on Forever. Changing `completed` to true on the achievement awards it. Set `wasEarnedByMe` on an already completed achievement to simulate personal credit after account credit.
