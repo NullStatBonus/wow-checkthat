@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 51
+doc: 52
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -425,6 +425,10 @@ Level 9 uses the existing chat windows and channels for dock and subscription ch
 
 Level 9 `ctx.state` accepts `tokenMarket.listings`, `blackMarket.items`, `questChoice.options` and `scenario.steps[stepID]`. Use `ctx.character` with `gossip.options`, `widgets[optionID]` inside gossip and `location.maps[mapID].gossipPoi` for dialogue and map queries.
 
+At level 9, `C_SettingsUtil.NotifySettingsLoaded()` sends `SETTINGS_LOADED` before returning. `OpenSettingsPanel` sends `SETTINGS_PANEL_OPEN` with the category and element, including nil positions.
+
+Use `ctx.state({scriptedAnimations={{id=9201,visual=100,trajectory=Enum.ScriptedAnimationTrajectory.Straight}}})` to test effect lookup. Each row needs a distinct positive integer ID and a trajectory. Optional `startBehavior` and `finishBehavior` use `Enum.ScriptedAnimationBehavior`. Supply the fields the consumer reads. Clear with `ctx.state({scriptedAnimations=false})`. Only Forever sends `SCRIPTED_ANIMATIONS_UPDATE`. When using Blizzard UI source, call `ScriptedAnimationEffectsUtil.ReloadDB()` to refresh the UI cache if its event handler is inactive. The harness does not render effects.
+
 Level 9 `ctx.character` fixtures support these interactions on Era and Forever.
 
 - Give an unbound bag item `bindType=Enum.ItemBind.OnEquip` to test named equipment confirmation. Accept or cancel by destination slot. Replacing the source item invalidates acceptance.
@@ -584,6 +588,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 52 | Supply scripted animation records and check synchronous settings events. |
 | doc 51 | Model pending equipment, per-mob threat, friends of friends, flight maps and player race faction. |
 | doc 50 | Configure unit loot access, dungeon resets, raid preference and Forever quest items and loot history. |
 | doc 49 | Supply current and OS locales, alternate chat language, realm identity and expansion level caps. |

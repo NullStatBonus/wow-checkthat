@@ -1669,6 +1669,7 @@ test("event dialogs: incomplete and duplicate prompt fixtures fail validation",f
 end)
 
 test("game events: startup and resize reach real frame callbacks and preserve nested gaps", function()
+    local source, requested = H.uiSourceDir("forever")
     local result, run = ok(9, function(ctx)
         GameEvent.InitEvents()
         ctx.fire("VARIABLES_LOADED")
@@ -1680,7 +1681,10 @@ test("game events: startup and resize reach real frame callbacks and preserve ne
         RegisterUIPanel(frame,{area="left"})
         ShowUIPanel(frame)
         ctx.fire("UI_SCALE_CHANGED")
+        local load = LoadAddOnWithErrorHandling
+        if source then LoadAddOnWithErrorHandling = function(name) requested = name; return false end end
         GameEvent.HandleGMChatWhisper(nil, "CHAT_MSG_WHISPER", "fixture message", "fixture sender")
+        if source then LoadAddOnWithErrorHandling = load end
         local scale = frame:GetScale()
         ctx.fire("PLAYER_ENTERING_WORLD", true, false)
         return J(scale, frame:IsShown(), GetUIPanel("left")==nil, not StaticPopup_Visible("RESURRECT_NO_TIMER"))
@@ -1691,8 +1695,13 @@ test("game events: startup and resize reach real frame callbacks and preserve ne
     T.eq(empty["GameEvent.HandlePlayerEnteringWorld"], nil)
     T.eq(empty["GameEvent.HandleUiScaleChanged"], nil)
     T.eq(empty.GetSpellConfirmationPromptsInfo, nil, "the pending prompt list is modeled")
-    T.ok(empty.GMChatFrame_OnWhisperFromGM, "missing whisper destination remains visible")
-    T.eq(empty.GMChatFrame_OnWhisperFromGM.args, nil, "internal event calls omit payloads")
+    if source then
+        T.eq(requested, "Blizzard_GMChatUI")
+        T.eq(empty.GMChatFrame_OnWhisperFromGM, nil)
+    else
+        T.ok(empty.GMChatFrame_OnWhisperFromGM, "missing whisper destination remains visible")
+        T.eq(empty.GMChatFrame_OnWhisperFromGM.args, nil, "internal event calls omit payloads")
+    end
 end)
 
 test("game events: dispatched camp cancellation and quest item confirmation", function()
@@ -1841,7 +1850,8 @@ for _, client in ipairs({ "era", "forever" }) do
             H.stub(EventUtil, "TriggerOnVariablesLoaded", function() trace[#trace+1] = "ready" end)
             GameEvent.HandleVariablesLoaded(nil, "VARIABLES_LOADED")
             GameEvent.HandlePlayerLogin(nil, "PLAYER_LOGIN")
-            T.same(trace, {"LocalizeFrames","Blizzard_TimeManager","CooldownBroadcaster_LoadUI","RestoreGMChatFrameSessionX",
+            local restore = H.uiSourceDir(client) and "Blizzard_GMChatUI" or "RestoreGMChatFrameSessionX"
+            T.same(trace, {"LocalizeFrames","Blizzard_TimeManager","CooldownBroadcaster_LoadUI",restore,
                 "CheckActiveStoreForFreeVARIABLES_LOADED","ready","Blizzard_TimeManager","CombatLog_LoadUI"})
         end)
 
@@ -10893,6 +10903,51 @@ test("bar-capi state: CVar bit fields read and write the bits of a CVar, the dai
         GetServerTime = real
         return J(a, set, r > 0 and r <= 86400, atReset, before, custom)
     end, ERA), "returned [true|false|true|nil|true|true|false|6|true|86399|3599|50400]") -- the reset moment is the measured Era one (one second before the hour)
+end)
+
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("scripted effects: "..toc.." snapshots survive stock callback conversion and reset", function()
+        local source = H.uiSourceDir(toc == ERA and "era" or "forever")
+        T.eq(W.withState(9, function(ctx)
+            local events = toc == FOREVER and watch("SCRIPTED_ANIMATIONS_UPDATE") or {}
+            local effects = C_ScriptedAnimations.GetAllScriptedAnimationEffects
+            local trajectory = Enum.ScriptedAnimationTrajectory.Straight
+            ctx.state({scriptedAnimations={{id=9201,visual=100,trajectory=trajectory}}})
+            local rows = effects()
+            rows[1].visual = 1
+            if source then
+                ScriptedAnimationEffectsUtil.ReloadDB()
+                local effect = ScriptedAnimationEffectsUtil.GetEffectByID(9201)
+                assert(type(effect.trajectory) == "function" and effect.visual == 100)
+            end
+            local row = effects()[1]
+            local valid = pcall(ctx.state, {scriptedAnimations={{id=1,trajectory=trajectory},{id=1,trajectory=trajectory}}})
+            local retained = effects()[1].id
+            ctx.state({scriptedAnimations=false})
+            return J(row.visual, row.trajectory == trajectory, valid, retained, #effects(), #events)
+        end, toc, nil, source), toc == FOREVER and "returned [100|true|false|9201|0|2]" or "returned [100|true|false|9201|0|0]")
+    end)
+end
+
+test("settings events: registration and panel notifications arrive synchronously with exact payloads", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local f, seen = CreateFrame("Frame"), {}
+            f:RegisterEvent("SETTINGS_LOADED")
+            f:RegisterEvent("SETTINGS_PANEL_OPEN")
+            f:SetScript("OnEvent", function(_, event, ...)
+                seen[#seen+1] = J(event, select("#", ...), ...)
+            end)
+            C_SettingsUtil.NotifySettingsLoaded()
+            seen[#seen+1] = "registered"
+            C_SettingsUtil.OpenSettingsPanel(12, "Example")
+            C_SettingsUtil.OpenSettingsPanel(nil, "Search")
+            C_SettingsUtil.OpenSettingsPanel()
+            seen[#seen+1] = "done"
+            ctx.advance(0)
+            return table.concat(seen, ",")
+        end, toc), "returned [SETTINGS_LOADED|0,registered,SETTINGS_PANEL_OPEN|2|12|Example,SETTINGS_PANEL_OPEN|2|nil|Search,SETTINGS_PANEL_OPEN|2|nil|nil,done]")
+    end
 end)
 
 test("bar-capi state: calls that change the game record it, and flags answer from ctx.state", function()

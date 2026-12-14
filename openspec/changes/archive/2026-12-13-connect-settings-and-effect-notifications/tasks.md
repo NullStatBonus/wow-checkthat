@@ -1,0 +1,3 @@
+- [x] Exercise immediate settings notifications with nil arguments.
+- [x] Verify effect snapshots, input checks and stock callback resolution.
+- [x] Check existing settings, combat log and adventure guide paths.

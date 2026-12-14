@@ -1,7 +1,7 @@
 -- Offline level 9 (feat/bar-capi, second file): C_* functions that keep a list or a flag a test can fill (st.capi.set / ctx.state), or that
 -- read the character state (tests/fake_character.lua) and the harvested maps. Every area is empty or off by default, as for an idle character.
 -- return function(env) -> defs; env.capiSources[path] = "capi-state" (modeled). Areas it adds to st.capi.set:
---   mounts, equipmentSets, lossOfControl, lootHistory, engravings, keystone, challenge, azerite, scenario, uiWidgets, bnet, areas, mapGroups, tracking,
+--   mounts, equipmentSets, lossOfControl, lootHistory, engravings, keystone, challenge, azerite, scenario, scriptedAnimations, uiWidgets, bnet, areas, mapGroups, tracking,
 --   toyBox, restrictions, secrets, flags, overlays, summons, petSpells, zonePvP, editMode, garrison, calendar, worldTimers
 -- Calls that change the game (pick up, use, abandon, slot a keystone, whisper) change the state and queue the events the game fires; the
 -- queue is delivered at the start of the next frame, like the item events (st.beforeAdvance).
@@ -28,6 +28,12 @@ return function(env)
     -- Events a call fires: delivered before the next frame, after the item events.
     S.queue = S.queue or {}
     local function fire(name, ...) local e = { name, ... }; e.n = select("#", ...) + 1; S.queue[#S.queue + 1] = e end
+    -- Events marked synchronous in the client documentation run before the call returns.
+    local function event(name, ...)
+        if not st.fireEvent then return end
+        local n, err = st.fireEvent(name, ...)
+        if not n then error(err, 0) end
+    end
     local function deliver()
         local q = S.queue
         if #q == 0 then return end
@@ -89,11 +95,6 @@ return function(env)
             end
         end)
         -- Blizzard_AdventureMap and Blizzard_AdventureMapInset enumerate insets and tiles from 1.
-        local function event(name, ...)
-            if not st.fireEvent then return end
-            local n, err = st.fireEvent(name, ...)
-            if not n then error(err, 0) end
-        end
         capi.areas.adventureMap = function(v)
             S.adventureMap = v and copy(v) or nil
             if v and v.followerTypeID then return { { "ADVENTURE_MAP_OPEN", v.followerTypeID, n = 2 } } end
@@ -9556,6 +9557,33 @@ return function(env)
     end
 
     -- Blizzard_UIWidgetManager.lua: a snapshot refresh enumerates the set, while a single
+    -- Stock ScriptedAnimationEffects replaces numeric enums with callbacks in place.
+    do
+        area("scriptedAnimations", client == "forever" and "SCRIPTED_ANIMATIONS_UPDATE", {})
+        local set = capi.areas.scriptedAnimations
+        local function integer(n, low, high)
+            return type(n) == "number" and n % 1 == 0 and n >= low and n <= high
+        end
+        capi.areas.scriptedAnimations = function(rows)
+            if rows == false then return set(rows) end
+            assert(type(rows) == "table", "scriptedAnimations needs a list")
+            local ids, count = {}, 0
+            for i, row in pairs(rows) do
+                count = count + 1
+                assert(integer(i, 1, #rows) and type(row) == "table" and integer(row.id, 1, math.huge)
+                    and not ids[row.id], "scriptedAnimations needs a list of distinct positive IDs")
+                assert(integer(row.trajectory, 0, 6), "scriptedAnimations needs a trajectory")
+                for _, key in ipairs({"startBehavior", "finishBehavior"}) do
+                    assert(row[key] == nil or integer(row[key], 0, 5), "invalid scripted animation behavior")
+                end
+                ids[row.id] = true
+            end
+            assert(count == #rows, "scriptedAnimations needs consecutive indices")
+            return set(rows)
+        end
+        def("C_ScriptedAnimations.GetAllScriptedAnimationEffects", function() return copy(S.scriptedAnimations) end)
+    end
+
     -- UPDATE_UI_WIDGET carries only UIWidgetInfo and the consumer reads the typed payload.
     do
         S.uiWidgets = {}
@@ -9701,7 +9729,11 @@ return function(env)
     def("C_Map.GetUserWaypoint", function() return copy(S.waypoint) end)
 
     -- ===== settings, reload, edit mode, party, guild, chat =====
-    def("C_SettingsUtil.OpenSettingsPanel", function(category, element) S.settingsPanel = { category = category, element = element } end)
+    def("C_SettingsUtil.NotifySettingsLoaded", function() event("SETTINGS_LOADED") end)
+    def("C_SettingsUtil.OpenSettingsPanel", function(category, element)
+        S.settingsPanel = { category = category, element = element }
+        event("SETTINGS_PANEL_OPEN", category, element)
+    end)
     def("C_UI.Reload", function() S.reloadRequested = true end)
     local before = global("C_EditMode.GetLayouts")
     def("C_EditMode.GetLayouts", function()
@@ -10282,11 +10314,6 @@ return function(env)
         local function api(name, fn, legacy)
             def("C_CombatLog." .. name, fn)
             if legacy then def("CombatLog" .. legacy, fn) end
-        end
-        local function event(name, ...)
-            if not st.fireEvent then return end
-            local n, err = st.fireEvent(name, ...)
-            if not n then error(err, 0) end
         end
         local function log() return S.combatLog end
         capi.areas.combatLog = function(v)
