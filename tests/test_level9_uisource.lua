@@ -15,6 +15,26 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+if H.uiSourceDir("forever") then
+    test("totem lifetime: stock cooldown tick and dismissal use active slot",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        T.eq(st.installedFrom["TotemButtonMixin.OnUpdate"],"blizzard-ui")
+        st.character.set({player={totems={{name="Ward",start=1,duration=8,modRate=2,cannotDismiss=true}}}})
+        local button=CreateFrame("Button")
+        button.slot=1
+        button.Duration=button:CreateFontString()
+        SetCVar("buffDurations","1")
+        st.advance(1.25)
+        TotemButtonMixin.OnUpdate(button,0)
+        T.eq(button.Duration:GetText(),string.format(SecondsToTimeAbbrev(7)))
+        TotemButtonMixin.OnClick(button,"RightButton")
+        T.ok(GetTotemInfo(1))
+        st.advance(6.75)
+        T.eq(GetTotemInfo(1),false)
+    end)
+end
+
 test("modified click source: load only client declarations and keep overrides local",function()
     local dir="Interface/AddOns/Blizzard_FrameXML/"
     local root=W.tmpTree({

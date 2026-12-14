@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 30
+doc: 31
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -355,6 +355,8 @@ Use `ctx.character({trade={request="Visitor"}})` for an incoming trade. Use `tra
 
 For achievement comparisons, supply `target.guid` and `achievements.comparisons.target[id]` with `completed`, `month`, `day` and `year`. Set points on `achievements[id]`. Advance one frame after selecting the unit to observe the inspection event.
 
+On both clients, seed a timed totem with `start=GetTime()` and a positive `duration` in seconds. Set `cannotDismiss=true` to prevent early dismissal. Advancing the virtual clock to expiration removes the totem even when dismissal is disabled. Replacing the player publishes `PLAYER_TOTEM_UPDATE` for each old or new slot in slot order.
+
 For a Forever cooldown viewer test, supply a totem with `ctx.character({player={totemSlots=1,totems={{name="Ward",start=GetTime(),duration=10,modRate=1,spellID=51}}}})`. The last two fields populate the sixth and seventh results of `GetTotemInfo`. Omit both for the original five results. Advance the frame or invalidate the viewer cache before checking a same-frame change.
 
 For level 9 spell diminishing returns, supply `ctx.state({spellDiminish={supported=true,categories={{category=0,name="Root",icon=123,rulesets={[2]=true}}}}})`. Category order follows the list. Ruleset 1 is PvE and 2 is PvP. Use `{supported=false}` for a known unsupported system. Use `ctx.state({spellDiminish=false})` to clear the fixture. Reads without a fixture lower confidence. Only Forever has the status tray.
@@ -501,6 +503,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 28 | Use optional Forever queue selections, role checks, random pools and encounter progress. Existing single-queue fixtures remain valid. |
 | doc 29 | Use an optional profiler message to test addon warnings. Existing profiler metrics need no changes. |
 | doc 30 | Supply optional monitor names, primary display flags and DPI scale. Existing window sizes still work. |
+| doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

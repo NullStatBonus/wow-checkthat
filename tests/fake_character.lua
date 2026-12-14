@@ -4836,6 +4836,61 @@ return function(env)
             if key == "target" then spellRanges(fire) end
         end
         local function target(r) if r then selectUnit("target", r) end end
+        -- TotemDocumentation. Use the same target history and events as TargetUnit.
+        local units = setmetatable({}, { __mode = "k" })
+        local function totem(slot) return (S.player.totems or {})[slot] end
+        d.TargetTotem = function(slot)
+            local t = totem(slot)
+            if not t or not t.name then return end
+            units[t] = units[t] or unitOf({name=t.name, guid=t.guid}, "totem")
+            target(units[t])
+        end
+        local function detach(t)
+            local unit = units[t]
+            if not unit then return end
+            if S.target == unit then selectUnit("target", nil) end
+            if S.focus == unit then selectUnit("focus", nil) end
+            if S.lastTarget == unit then S.lastTarget = nil end
+            units[t] = nil
+        end
+        local function remove(slot, t)
+            if totem(slot) ~= t then return end
+            S.player.totemSlots = d.GetNumTotemSlots()
+            S.player.totems[slot] = nil
+            detach(t)
+            fire("PLAYER_TOTEM_UPDATE", slot)
+        end
+        d.DestroyTotem = function(slot)
+            local t = totem(slot)
+            if t and not t.cannotDismiss then remove(slot, t) end
+        end
+        d.GetTotemCannotDismiss = function(slot)
+            local t = totem(slot)
+            if t then return t.cannotDismiss == true end
+        end
+        d.GetTotemTimeLeft = function(slot)
+            local duration = _G.GetTotemDuration(slot)
+            if duration then return duration:GetRemainingDuration() end
+        end
+        function st.updateTotems(player, old)
+            if not old.totems and not player.totems then return end
+            local slots = {}
+            for slot, t in pairs(old.totems or {}) do
+                detach(t)
+                if not totem(slot) then slots[#slots+1] = slot end
+            end
+            for slot in pairs(player.totems or {}) do slots[#slots+1] = slot end
+            table.sort(slots)
+            for _, slot in ipairs(slots) do
+                ev("PLAYER_TOTEM_UPDATE", slot)
+                local t = totem(slot)
+                if t and t.duration and t.duration > 0 and _G.C_Timer and _G.C_Timer.After then
+                    -- CooldownViewerItemData caches start + duration separately from modRate.
+                    local delay = (t.start or 0) + t.duration - now()
+                    _G.C_Timer.After(math.max(0, delay), function() remove(slot, t) end)
+                end
+            end
+        end
         d.TargetUnit = function(u) target(unitRec(u)) end
         d.FocusUnit = function(u)
             local r = unitRec(u or "target")
@@ -5948,12 +6003,6 @@ return function(env)
         if id == 0 and not old or old and old.type == "spell" and old.id == id then return end
         S.actionbars[slot] = id ~= 0 and { type = "spell", id = id } or nil
         fire("ACTIONBAR_SLOT_CHANGED", slot)
-    end
-    d.DestroyTotem = function(slot)
-        if not (S.player.totems or {})[slot] then return end
-        S.player.totemSlots = d.GetNumTotemSlots()
-        S.player.totems[slot] = nil
-        fire("PLAYER_TOTEM_UPDATE", slot)
     end
     -- totems = { [slot] = { name =, start =, duration =, icon = } }; wiki: API GetTotemInfo: haveTotem, name, startTime, duration, icon
     d.GetTotemInfo = function(slot)
@@ -12992,6 +13041,17 @@ return function(env)
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
         validatePowerByType(v.powerByType)
+        if v.totems then
+            need(type(v.totems) == "table", "player.totems needs a slot table")
+            for slot, t in pairs(v.totems) do
+                need(isID(slot) and type(t) == "table", "player.totems needs positive slot IDs and records")
+                need(t.cannotDismiss == nil or type(t.cannotDismiss) == "boolean", "totem.cannotDismiss needs a boolean")
+                for _, key in ipairs({"start", "duration"}) do
+                    local n = t[key]
+                    need(n == nil or type(n) == "number" and math.abs(n) < math.huge, "totem." .. key .. " needs a finite number")
+                end
+            end
+        end
         local e = rawget(_G, "Enum")
         if type(v.profiler) == "table" and v.profiler.message ~= nil then
             local msg = v.profiler.message
@@ -13761,6 +13821,7 @@ return function(env)
     end
     function fires.money() ev("PLAYER_MONEY") end
     function fires.player(v, old)
+        st.updateTotems(v, old)
         ev("UNIT_HEALTH", "player"); ev("UNIT_MAXHEALTH", "player"); ev("UNIT_POWER_UPDATE", "player"); ev("UNIT_LEVEL", "player")
         if v.summon or old.summon then ev("INCOMING_SUMMON_CHANGED", "player") end
         if v.summon and v.summon.timeLeft > 0 then ev("CONFIRM_SUMMON", v.summon.reason or 0, v.summon.skippingStartExperience == true) end
