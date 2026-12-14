@@ -191,3 +191,10 @@ The fixture SHALL exercise player resources, healing, death, vehicle entry, spel
 #### Scenario: A spell becomes interruptible
 - **WHEN** an active cast loses its interruption protection
 - **THEN** the fixture records the resulting interruptible callback with its triggering action
+
+### Requirement: Exercise world and encounter changes
+The listener fixture SHALL exercise indoor movement, player death and recovery, changes to unit identity attributes and threat, boss roster changes and encounter results.
+
+#### Scenario: Encounter ends
+- **WHEN** a completed encounter clears its final boss slot
+- **THEN** the listener observes both the result and a roster change

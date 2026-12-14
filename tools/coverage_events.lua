@@ -33,11 +33,16 @@ local function exercise(ctx)
     PutItemInBag(20)
     ctx.advance(0)
     collect("transfer", ctx.ns)
+    local guard = "Creature-0-0-0-0-2-0000000002"
     change("units", { player = { health = 50, maxHealth = 100, level = 20,
-        absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120 }, target = { name = "Target" },
+        absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
+        threatByMob = { [guard] = { status = 2, value = 50 } } },
+        target = { name = "Guard", guid = guard, faction = "Horde" },
         pet = { name = "Pet", canRename = true }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
-    change("focus", { focus = { name = "Focus" }, targettarget = { name = "Target of target" } })
+    change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
+    change("unit-status", { target = { name = "Guard", guid = guard, faction = "Alliance", classification = "elite" },
+        focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
     action("pet-rename", C_PetInfo.PetRename or PetRename, "Scout")
@@ -49,9 +54,14 @@ local function exercise(ctx)
     action("role", UnitSetRole, "player", "TANK")
     action("role-poll", InitiateRolePoll)
     action("ready", DoReadyCheck)
-    change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429 },
+    change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false },
         instance = { name = "Dungeon", type = "party", isDynamic = true, difficultyID = 1 } })
     action("difficulty", SetDungeonDifficultyID, 2)
+    change("enter-building", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true } })
+    change("engage", { encounters = { bosses = { { name = "Keeper", guid = "Creature-0-0-0-0-300-0000000001" } },
+        lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2 } } })
+    change("victory", { encounters = { lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2,
+        success = 1, encounterUnitStatus = { { creatureID = 300, creatureName = "Keeper", remainingHealthPercent = 0 } } } } })
     action("leave-party", C_PartyInfo.LeaveParty or LeaveParty)
     local invitation = { name = "Leader", guid = "Player-1-2", partyGUID = "Party-1-2", leader = true }
     change("party-invite", { invitation = invitation })
@@ -154,8 +164,9 @@ local function exercise(ctx)
         action("specialization", C_ClassTalents.SwitchToSpecializationByIndex, 2)
         if C_ClassTalents.RenameConfig then action("rename-config", C_ClassTalents.RenameConfig, 3, "Travel") end
     end
-    change("death", { player = { dead = true } })
+    change("death", { player = { dead = true }, location = { corpse = { recoveryDelay = 0 } } })
     action("release", RepopMe)
+    action("recover", RetrieveCorpse)
     local old = ctx.ns
     ctx.reload()
     collect("logout", old)

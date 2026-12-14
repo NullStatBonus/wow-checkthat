@@ -11543,6 +11543,78 @@ test("frame callback delivery: unit filters accept either unit until UnregisterA
     for _, client in ipairs({ERA, FOREVER}) do T.eq(ok(9, run, client), "returned [true, playertarget]") end
 end)
 
+both("level 9: boss roster events follow slot identity and expose the updated units", function(ctx)
+    local seen, f = {}, CreateFrame("Frame")
+    f:RegisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+    f:SetScript("OnEvent", function(_, _, ...)
+        seen[#seen + 1] = { select("#", ...), UnitExists("boss1"), UnitExists("boss5") }
+    end)
+    local boss = { name = "Keeper", guid = "Creature-0-0-0-0-42-0000000001", health = 80, target = "player" }
+    local function roster(slots) ctx.character({ encounters = { bosses = slots } }) end
+    roster({ [5] = boss })
+    T.eq(UnitGUID("boss5"), boss.guid)
+    T.eq(UnitTokenFromGUID(boss.guid), "boss5")
+    T.ok(UnitIsUnit("boss5target", "player"))
+    if UnitIsBossMob then T.ok(UnitIsBossMob("boss5")) end
+    T.eq(UnitExists("boss05"), false)
+    boss.health = 40
+    roster({ [5] = boss })
+    T.eq(UnitHealth("boss5"), 40)
+    T.eq(pcall(roster, { [6] = boss }), false)
+    T.eq(pcall(roster, { boss, boss }), false)
+    T.eq(pcall(roster, { { name = "No identity" } }), false)
+    T.eq(UnitHealth("boss5"), 40)
+    roster({ boss })
+    ctx.character({ encounters = false })
+    roster({ boss })
+    ctx.character({ reset = true })
+    T.same(seen, { { 0, false, true }, { 0, true, false }, { 0, false, false },
+        { 0, true, false }, { 0, false, false } })
+    return #seen
+end, "returned [5]")
+
+both("level 9: encounter transitions update the flag before dispatching the documented payloads", function(ctx)
+    local seen = {}
+    local frame = CreateFrame("Frame")
+    frame:RegisterEvent("ENCOUNTER_START")
+    frame:RegisterEvent("ENCOUNTER_END")
+    frame:SetScript("OnEvent", function(_, name, ...)
+        seen[#seen + 1] = { name, C_InstanceEncounter.IsEncounterInProgress(), select("#", ...), ... }
+    end)
+    ctx.state({ flags = { encounterSuppressingRelease = true } })
+    local encounter = { encounterID = 42, encounterName = "Keeper", difficultyID = 3, groupSize = 10 }
+    ctx.character({ encounters = { lifecycle = encounter } })
+    ctx.character({ encounters = { lifecycle = encounter } })
+    encounter.success = 0
+    local valid, err = pcall(ctx.character, { encounters = { lifecycle = encounter } })
+    T.eq(valid, false)
+    T.ok(tostring(err):find("encounterUnitStatus", 1, true))
+    T.eq(C_InstanceEncounter.IsEncounterInProgress(), true)
+    encounter.encounterUnitStatus = { { creatureID = 300, creatureName = "Keeper", remainingHealthPercent = 40 } }
+    ctx.character({ encounters = { lifecycle = encounter } })
+    encounter.encounterUnitStatus[1].remainingHealthPercent = 0
+    T.same(seen, {
+        { "ENCOUNTER_START", true, 4, 42, "Keeper", 3, 10 },
+        { "ENCOUNTER_END", false, 6, 42, "Keeper", 3, 10, 0, {
+            { creatureID = 300, creatureName = "Keeper", remainingHealthPercent = 40 },
+        } },
+    })
+    T.eq(C_InstanceEncounter.IsEncounterSuppressingRelease(), true)
+    encounter.success, encounter.encounterUnitStatus = nil, nil
+    ctx.character({ encounters = { lifecycle = encounter } })
+    ctx.character({ reset = true })
+    T.eq(C_InstanceEncounter.IsEncounterInProgress(), false)
+    T.eq(#seen, 3)
+    ctx.character({ encounters = { lifecycle = encounter } })
+    encounter.success, encounter.encounterUnitStatus = 1, {}
+    ctx.character({ encounters = { lifecycle = encounter } })
+    T.same(seen[5], { "ENCOUNTER_END", false, 6, 42, "Keeper", 3, 10, 1, {} })
+    ctx.character({ encounters = false })
+    ctx.state({ flags = { encounterInProgress = true } })
+    T.eq(C_InstanceEncounter.IsEncounterInProgress(), true)
+    return #seen
+end, "returned [5]")
+
 -- === #386, #392 and the Blizzard tables (branch feat/l9-blizzard-state) ===
 
 -- #386: Blizzard_MapCanvas (MapCanvasMixin:AddDataProvider, RemoveDataProvider, AcquirePin; MapCanvas_DataProviderBase.lua)

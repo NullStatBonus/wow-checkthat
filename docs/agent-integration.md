@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 58
+doc: 59
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -436,7 +436,8 @@ Use `ctx.state({scriptedAnimations={{id=9201,visual=100,trajectory=Enum.Scripted
 Level 9 `ctx.character` fixtures support these interactions on Era and Forever.
 
 - Give an unbound bag item `bindType=Enum.ItemBind.OnEquip` to test named equipment confirmation. Accept or cancel by destination slot. Replacing the source item invalidates acceptance.
-- Set `threatByMob[guid]` on a unit with `status`, `tanking`, `scaledPct`, `rawPct`, `value`, `leadStatus`, `leading` and `percentageOfLead` as needed. Supply the lead values directly. A nonleader reports lead status 3.
+- Use [encounter fixtures](addon-tests.md) for start and end callbacks and `encounters.bosses` for slot changes. Supply stable GUIDs for target, focus, mouseover, pet or target-of-target updates to exercise connection, PvP, faction and classification changes.
+- Set `threatByMob[guid]` on a unit with `status`, `tanking`, `scaledPct`, `rawPct`, `value`, `leadStatus`, `leading` and `percentageOfLead` as needed. Supply the lead values directly. A nonleader reports lead status 3. Changed rows notify visible mobs. Status transitions notify the actor.
 - Set `social.friendsOfFriends[accountID]={{friendID=31,accountName="Ada",isMutual=true}}`. After requesting, call `ctx.advance(0)` to deliver the response. An empty list succeeds. An absent account gives no response.
 - Set `location.maps[id].taxiTexture` to a file ID for the active `location.taxiMapID`. Benchmark mode persists when the map closes.
 - Supply `player.race`, `player.raceID` and `player.faction` together for faction queries. Other races return nil.
@@ -610,6 +611,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 59 | Set encounter results, boss slots and stable unit identities to exercise state transitions. |
 | doc 58 | Supply vehicle entry details, reuse cast IDs for updates and check player resource transitions. |
 | doc 57 | Check collection additions and client-specific quest removal arguments. |
 | doc 56 | Check delivered argument values outside the event handler. |

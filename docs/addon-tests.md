@@ -327,6 +327,21 @@ At level 9, test a named `GameTooltipTemplate` with `SetTooltipMoney`, `GameTool
 
 On Era, `CastingInfo()` and `ChannelInfo()` forward to the current `UnitCastingInfo("player")` and `UnitChannelInfo("player")` functions. Use the unit functions for tests that run on both clients.
 
+At level 9, set `encounters.lifecycle` to start an encounter. Keep the same encounter ID, name, difficulty and group size in each update. Supply `success=1` for a kill or `success=0` for a wipe and include the final status list to end it. Clearing the encounter discards it without a result.
+
+```lua
+ctx.character({ encounters = {
+    lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 5 },
+    bosses = { [1] = { name = "Keeper", guid = "Creature-0-0-0-0-300-0000000001", health = 100 } },
+} })
+ctx.character({ encounters = { lifecycle = {
+    encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 5, success = 1,
+    encounterUnitStatus = { { creatureID = 300, creatureName = "Keeper", remainingHealthPercent = 0 } },
+} } })
+```
+
+Use slots 1 through 5 with a distinct GUID and name for each boss. In the roster callback, read `UnitGUID("boss1")` and related unit queries. A change to the GUID in any slot triggers one roster notification. The final status list describes all engaged bosses. The test supplies that history.
+
 At level 9, change `player.absorb`, `healAbsorb`, `incomingHeal`, `dead`, `power`, `maxPower` or `powerType` to exercise the corresponding player events. Each player patch replaces the previous record. Keep unchanged fields in the patch to avoid testing a reset by accident.
 
 To update a running cast, supply the same explicit `castID`, spell ID, unit and channel mode. Changing the duration, start time or delay updates the bar. Changing `notInterruptible` sends a separate callback. The original start time stays in effect unless you set `startTime` or `elapsed`. Anonymous casts and expired casts start again. For vehicle entry, see the [fixture fields](agent-integration.md).

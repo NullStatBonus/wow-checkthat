@@ -549,10 +549,18 @@ return function() return nil, nil, nil, nil, {
                    "EQUIPMENT_SETS_CHANGED": ["save-set"], "EQUIPMENT_SWAP_FINISHED": ["equip-set"],
                    "QUEST_REMOVED": ["abandon"], "PLAYER_INTERACTION_MANAGER_FRAME_HIDE": ["close-bank"],
                    "ACTIVE_TALENT_GROUP_CHANGED": ["talent-group"],
-                   "UNIT_FLAGS": ["pvp"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"]}
+                   "UNIT_FLAGS": ["pvp", "unit-status"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"],
+                   "UNIT_CONNECTION": ["unit-status"], "UNIT_DIED": ["death"],
+                   "UNIT_FACTION": ["unit-status"], "UNIT_CLASSIFICATION_CHANGED": ["unit-status"],
+                   "UNIT_THREAT_LIST_UPDATE": ["questgiver", "units"],
+                   "UNIT_THREAT_SITUATION_UPDATE": ["questgiver", "units"],
+                   "ZONE_CHANGED_INDOORS": ["enter-building"], "PLAYER_UNGHOST": ["recover"],
+                   "INSTANCE_ENCOUNTER_ENGAGE_UNIT": ["engage", "victory"],
+                   "ENCOUNTER_START": ["engage"], "ENCOUNTER_END": ["victory"]}
         for client in ("era", "forever"):
             expected = actions.copy()
             if client == "forever":
+                expected["UNIT_FLAGS"] = ["unit-status"]
                 expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]
                 expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["war-mode", "zone-pvp"])
             weights = usage.copy()
@@ -561,11 +569,14 @@ return function() return nil, nil, nil, nil, {
             self.assertEqual(report["payloadMismatches"], [])
             self.assertEqual(report["payloadUnchecked"], [])
             self.assertEqual(report["names"], 11 + len(expected))
-            self.assertEqual(report["observed"], 9 + len(expected))
-            self.assertEqual(report["weightedShare"], round((19 + len(expected)) / (21 + len(expected)), 4))
-            absent = "PLAYER_SPECIALIZATION_CHANGED" if client == "era" else "UNIT_FLAGS"
+            absent = {"UNIT_SPELLCAST_EMPOWER_START"}
+            if client == "era":
+                absent.add("PLAYER_SPECIALIZATION_CHANGED")
+            self.assertEqual(report["observed"], report["names"] - len(absent))
+            total = sum(row[0] for row in weights.values())
+            self.assertEqual(report["weightedShare"], round((total - len(absent)) / total, 4))
             for event, triggers in expected.items():
-                self.assertEqual(report["triggers"].get(event), None if event == absent else triggers, event)
+                self.assertEqual(report["triggers"].get(event), None if event in absent else triggers, event)
             for event in ("PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP"):
                 self.assertEqual(report["triggers"][event], ["turn-in"])
             self.assertEqual(report["triggers"]["QUEST_WATCH_LIST_CHANGED"], ["watch"])
@@ -575,7 +586,7 @@ return function() return nil, nil, nil, nil, {
             for outcome in ("succeeded", "interrupted", "failed"):
                 self.assertEqual(report["triggers"]["UNIT_SPELLCAST_" + outcome.upper()], [outcome])
             self.assertNotIn("NO_SUCH_EVENT", report["triggers"])
-            self.assertEqual(report["unobserved"], sorted([absent, "UNIT_SPELLCAST_EMPOWER_START"]))
+            self.assertEqual(report["unobserved"], sorted(absent))
             self.assertEqual(report["interface"], 11509 if client == "era" else 16001)
 
     @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")

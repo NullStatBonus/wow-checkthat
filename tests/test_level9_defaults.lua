@@ -6,6 +6,45 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local J, watch, charError = W.J, W.watch, W.charError
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("indoor transition: " .. toc .. " reports each known boundary", function()
+        T.eq(ok(9, function(ctx)
+            local events = {}
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("ZONE_CHANGED_INDOORS")
+            frame:SetScript("OnEvent", function(_, _, ...)
+                assert(select("#", ...) == 0)
+                events[#events + 1] = J(IsIndoors(), IsOutdoors(), GetSubZoneText())
+            end)
+            ctx.character({ location = { indoors = false, zone = "Town" } })
+            ctx.character({ location = { indoors = true, zone = "Town", subzone = "Inn" } })
+            ctx.character({ location = { indoors = true, zone = "Town", subzone = "Cellar" } })
+            ctx.character({ location = { indoors = false, zone = "Town", subzone = "Square" } })
+            ctx.character({ location = false })
+            return table.concat(events, ",")
+        end, toc), "returned [true|false|Inn,false|true|Square]")
+    end)
+
+    test("ghost transition: " .. toc .. " reports return to life", function()
+        T.eq(ok(9, function(ctx)
+            local events = {}
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("PLAYER_UNGHOST")
+            frame:SetScript("OnEvent", function(_, _, ...)
+                assert(select("#", ...) == 0)
+                events[#events + 1] = J(UnitIsGhost("player"), UnitIsDead("player"), UnitHealth("player"))
+            end)
+            ctx.character({ player = { ghost = true, health = 0 } })
+            ctx.character({ player = { ghost = true, health = 0 } })
+            ctx.character({ player = { ghost = false, health = 20 } })
+            ctx.character({ player = { health = 30 } })
+            ctx.character({ player = { dead = true, health = 0 } })
+            ctx.character({ player = { health = 40 } })
+            ctx.character({ player = { ghost = true, health = 0 } })
+            ctx.character({ player = { health = 50 } })
+            return table.concat(events, ",")
+        end, toc), "returned [false|false|20,false|false|50]")
+    end)
+
     test("player health events: " .. toc .. " report only changed state", function()
         T.eq(ok(9, function(ctx)
             local events = {}

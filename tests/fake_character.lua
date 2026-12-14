@@ -365,6 +365,11 @@ return function(env)
             if source and type(source.target) == "string" then return unitRec(source.target, (depth or 0) + 1) end
             return nil
         end
+        local slot = u:match("^boss([1-5])$")
+        if slot and S.encounters and S.encounters.bosses then
+            local boss = S.encounters.bosses[tonumber(slot)]
+            if boss then return boss, u end
+        end
         local plate = u:match("^nameplate(%d+)$")
         if plate then
             local p = S.nameplates and S.nameplates[tonumber(plate)]
@@ -667,6 +672,9 @@ return function(env)
         end
         for i, plate in ipairs(S.nameplates or {}) do if plate.guid == g then return "nameplate" .. i end end
         if S.targettarget and S.targettarget.guid == g then return "targettarget" end
+        for slot, boss in pairs(S.encounters and S.encounters.bosses or {}) do
+            if boss.guid == g then return "boss" .. slot end
+        end
     end)
     -- MainActionBarFrame queries the interaction offered by the addressed unit.
     onUnit("UnitHasLootInteraction", function(r) return r.lootInteraction == true end, false)
@@ -15314,9 +15322,54 @@ return function(env)
         need(type(v) == "table" and type(v.tiers) == "table", "journal needs a list of tiers")
         return copy(v)
     end
-    function build.encounters(v)
+    function build.encounters(v, reset)
         need(type(v) == "table", "encounters is { events = { { id, spellID, spellName, duration, elapsed, state } }, viewType }")
         local out = copy(v)
+        -- TargetFrame uses five numbered boss tokens on both supported clients.
+        if out.bosses ~= nil then
+            need(type(out.bosses) == "table", "encounters.bosses needs numbered unit slots")
+            local seen = {}
+            for slot, boss in pairs(out.bosses) do
+                need(isID(slot) and slot <= 5, "encounters.bosses slots must be 1 to 5")
+                need(type(boss) == "table" and type(boss.guid) == "string" and boss.guid:find("%S")
+                    and not seen[boss.guid], "each encounter boss needs a distinct GUID")
+                seen[boss.guid] = true
+                local row = unitOf(boss, "boss" .. slot)
+                row.boss = true
+                out.bosses[slot] = row
+            end
+        end
+        local life = out.lifecycle
+        if life ~= nil then
+            local before = not reset and S.encounters and S.encounters.lifecycle
+            need(type(life) == "table" and type(life.encounterName) == "string" and life.encounterName:find("%S"),
+                "encounters.lifecycle needs a named encounter")
+            for _, key in ipairs({ "encounterID", "difficultyID", "groupSize" }) do
+                local n = life[key]
+                need(type(n) == "number" and n >= 0 and n < math.huge and n % 1 == 0,
+                    "encounters.lifecycle needs a nonnegative integer " .. key)
+                need(not before or before.success ~= nil or before[key] == n,
+                    "encounters.lifecycle must match the active " .. key)
+            end
+            need(not before or before.success ~= nil or before.encounterName == life.encounterName,
+                "encounters.lifecycle must match the active encounterName")
+            if life.success ~= nil then
+                need(life.success == 0 or life.success == 1, "encounters.lifecycle.success must be 0 or 1")
+                need(before and before.success == nil, "encounters.lifecycle can only end an active encounter")
+                need(type(life.encounterUnitStatus) == "table", "encounters.lifecycle needs an encounterUnitStatus list")
+                local count = 0
+                for i, status in pairs(life.encounterUnitStatus) do
+                    need(type(i) == "number" and i % 1 == 0 and i >= 1 and i <= #life.encounterUnitStatus
+                        and type(status) == "table" and type(status.creatureID) == "number"
+                        and status.creatureID > 0 and status.creatureID < math.huge and status.creatureID % 1 == 0
+                        and type(status.creatureName) == "string" and type(status.remainingHealthPercent) == "number"
+                        and status.remainingHealthPercent >= 0 and status.remainingHealthPercent <= 100,
+                        "encounterUnitStatus entries need a creatureID, creatureName and remainingHealthPercent")
+                    count = count + 1
+                end
+                need(count == #life.encounterUnitStatus, "encounterUnitStatus must be a dense list")
+            end
+        end
         need(out.tracks == nil or type(out.tracks) == "table", "encounters.tracks must be a list")
         local catalog = {}
         for _, e in ipairs(out.eventInfo or {}) do
@@ -15643,7 +15696,8 @@ return function(env)
         if (v.absorb or 0) ~= (old.absorb or 0) then ev("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.healAbsorb or 0) ~= (old.healAbsorb or 0) then ev("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.incomingHeal or 0) ~= (old.incomingHeal or 0) then ev("UNIT_HEAL_PREDICTION", "player") end
-        if v.dead and not old.dead then ev("PLAYER_DEAD") end
+        if v.dead and not old.dead then ev("UNIT_DIED", guid); ev("PLAYER_DEAD") end
+        if old.ghost and not v.ghost and not v.dead then ev("PLAYER_UNGHOST") end
         ev("UNIT_POWER_UPDATE", "player", powerToken); ev("UNIT_LEVEL", "player")
         fires.power(v, old)
         if v.summon or old.summon then ev("INCOMING_SUMMON_CHANGED", "player") end
@@ -15728,7 +15782,27 @@ return function(env)
             end
         end
     end
+    function fires.bosses(bosses, prior)
+        for slot = 1, 5 do
+            if (bosses[slot] and bosses[slot].guid) ~= (prior[slot] and prior[slot].guid) then
+                ev("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+                break
+            end
+        end
+    end
     function fires.encounters(v, old)
+        local life, previous = v.lifecycle, old.lifecycle
+        local inProgress = life ~= nil and life.success == nil
+        local wasInProgress = previous ~= nil and previous.success == nil
+        if st.capi and (life or wasInProgress) then
+            st.capi.get().flags.encounterInProgress = inProgress
+        end
+        if inProgress and not wasInProgress then
+            ev("ENCOUNTER_START", life.encounterID, life.encounterName, life.difficultyID, life.groupSize)
+        elseif life and wasInProgress and not inProgress then
+            ev("ENCOUNTER_END", life.encounterID, life.encounterName, life.difficultyID, life.groupSize,
+                life.success, copy(life.encounterUnitStatus))
+        end
         local m, before = v.damageMeter or {}, old.damageMeter or {}
         if m.currentID ~= before.currentID then ev("DAMAGE_METER_CURRENT_SESSION_UPDATED") end
         for _, session in ipairs(m.sessions or {}) do
@@ -15751,6 +15825,9 @@ return function(env)
         end
         if v.mapID ~= old.mapID or v.zone ~= old.zone then ev("ZONE_CHANGED_NEW_AREA") end
         if v.subzone ~= old.subzone then ev("ZONE_CHANGED") end
+        if type(v.indoors) == "boolean" and type(old.indoors) == "boolean" and v.indoors ~= old.indoors then
+            ev("ZONE_CHANGED_INDOORS")
+        end
         if client == "forever" then
             local a, b = externalEvent(v) or {}, externalEvent(old) or {}
             for _, key in ipairs({ "canShow", "hasURL", "isNew" }) do
@@ -15788,8 +15865,13 @@ return function(env)
         elseif old.name then ev("PARTY_INVITE_CANCEL") end
     end
     for key, name in pairs(UNIT_AREAS) do
-        fires[key] = function()
+        fires[key] = function(v, old)
             if key == "pet" then ev(name, "player") elseif key == "targettarget" then ev(name, "target") else ev(name) end
+            if not v.guid or v.guid ~= old.guid then return end
+            if (v.connected == false) ~= (old.connected == false) then ev("UNIT_CONNECTION", key, v.connected ~= false) end
+            if (not v.pvp) ~= (not old.pvp) then ev("UNIT_FLAGS", key) end
+            if v.faction ~= old.faction then ev("UNIT_FACTION", key) end
+            if (v.classification or "normal") ~= (old.classification or "normal") then ev("UNIT_CLASSIFICATION_CHANGED", key) end
         end
     end
     function fires.reputation() ev("UPDATE_FACTION") end
@@ -15872,6 +15954,57 @@ return function(env)
         for k, x in pairs(a) do if not deepEq(x, b[k]) then return false end end
         for k in pairs(b) do if a[k] == nil then return false end end
         return true
+    end
+    function fires.threatSnapshot()
+        local rows, seen = {}, {}
+        local function add(rec)
+            if not rec or not rec.guid or seen[rec.guid] then return end
+            seen[rec.guid] = true
+            rows[rec.guid] = rec.threatByMob
+        end
+        for _, unit in ipairs({ "player", "target", "focus", "mouseover", "pet" }) do add(unitRec(unit)) end
+        for _, entry in ipairs(groupRoster()) do add(entry.rec) end
+        for _, plate in ipairs(S.nameplates or {}) do add(plate) end
+        add(S.targettarget)
+        for _, boss in pairs(S.encounters and S.encounters.bosses or {}) do add(boss) end
+        return rows
+    end
+    function fires.threat(before)
+        local changedMobs, changedActors = {}, {}
+        local after = fires.threatSnapshot()
+        if not next(before) and not next(after) then return end
+        local fields = { "status", "leadStatus", "tanking", "leading", "scaledPct", "rawPct", "value", "percentageOfLead" }
+        local function rowChanged(old, new)
+            if old == new then return false end
+            if not old or not new then return true end
+            for _, key in ipairs(fields) do if old[key] ~= new[key] then return true end end
+            return false
+        end
+        local function compare(actor, mob, old, new)
+            if rowChanged(old, new) then
+                changedMobs[mob] = true
+                if (old and old.status) ~= (new and new.status) then changedActors[actor] = true end
+            end
+        end
+        for actor, rows in pairs(before) do
+            for mob, old in pairs(rows) do compare(actor, mob, old, after[actor] and after[actor][mob]) end
+        end
+        for actor, rows in pairs(after) do
+            for mob, new in pairs(rows) do
+                if not (before[actor] and before[actor][mob]) then compare(actor, mob, nil, new) end
+            end
+        end
+        local function emit(event, changed)
+            local tokens = {}
+            for id in pairs(changed) do
+                local token = d.UnitTokenFromGUID(id)
+                if token then tokens[#tokens + 1] = token end
+            end
+            table.sort(tokens)
+            for _, token in ipairs(tokens) do ev(event, token) end
+        end
+        emit("UNIT_THREAT_LIST_UPDATE", changedMobs)
+        emit("UNIT_THREAT_SITUATION_UPDATE", changedActors)
     end
     function fires.social(v, old)
         local invites = {}
@@ -15995,7 +16128,7 @@ return function(env)
         local nextS, olds = {}, {}
         for _, a in ipairs(AREAS) do
             if spec[a] ~= nil then
-                local ok, v = pcall(function() if spec[a] == false then return idle()[a] end; return build[a](spec[a]) end)
+                local ok, v = pcall(function() if spec[a] == false then return idle()[a] end; return build[a](spec[a], spec.reset) end)
                 if not ok then error(("ctx.character: %s: %s"):format(a, tostring(v)), 0) end
                 nextS[a] = { v = v }
             end
@@ -16008,8 +16141,16 @@ return function(env)
             if nextS[area] then nextS.cursor = {} end
         end
         pending = {}
+        local oldBosses = S.encounters and S.encounters.bosses
+        local oldThreat
+        if spec.reset or nextS.player or nextS.group or nextS.encounters or nextS.nameplates or nextS.target or nextS.focus
+            or nextS.mouseover or nextS.pet or nextS.targettarget then
+            oldThreat = fires.threatSnapshot()
+        end
         if spec.reset then
             fires.nameplates({}, S.nameplates or {})
+            local life = S.encounters and S.encounters.lifecycle
+            if st.capi and life and life.success == nil then st.capi.get().flags.encounterInProgress = false end
             S.conversationsDeferred = nil
             S.lastPointerX, S.lastPointerY = nil, nil
             local fresh = idle()
@@ -16037,6 +16178,11 @@ return function(env)
             st.pollPerformance(p and p.enabled ~= false and p.message)
         end
         if nextS.target then spellRanges(ev) end
+        -- A single update can replace both the threat records and the mob's unit token.
+        if spec.reset or nextS.encounters then
+            fires.bosses(S.encounters and S.encounters.bosses or {}, oldBosses or {})
+        end
+        if oldThreat then fires.threat(oldThreat) end
         local out = pending
         pending = nil
         if forward then

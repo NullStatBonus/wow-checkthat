@@ -5995,6 +5995,69 @@ for _, toc in ipairs({ERA, FOREVER}) do
             .. "UNIT_MAXPOWER|player|MANA,UNIT_POWER_FREQUENT|player|MANA]")
     end)
 
+    test("character event payloads: " .. toc .. " unit changes require stable identity", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("UNIT_CONNECTION", "UNIT_FLAGS", "UNIT_FACTION", "UNIT_CLASSIFICATION_CHANGED", "UNIT_DIED")
+            local target = { name = "Target", guid = "Player-1-2", player = true, faction = "Alliance" }
+            local mob = { name = "Guard", guid = "Creature-0-0-0-0-1-0000000001", faction = "Alliance" }
+            ctx.character({ target = target, focus = mob })
+            target.connected, target.pvp = false, true
+            mob.classification, mob.faction = "elite", "Horde"
+            ctx.character({ target = target, focus = mob })
+            ctx.character({ target = target, focus = mob })
+            target.guid, target.connected, target.pvp = "Player-1-3", true, false
+            ctx.character({ target = target, focus = false })
+            target.connected = false
+            ctx.character({ target = target })
+            target.connected = nil
+            ctx.character({ target = target })
+            ctx.character({ player = { dead = true } })
+            ctx.character({ player = { dead = true } })
+            assert(got[7] == "UNIT_DIED|" .. UnitGUID("player"))
+            got[7] = nil
+            return table.concat(got, ",")
+        end, toc), "returned [UNIT_CONNECTION|target|false,UNIT_FLAGS|target,UNIT_FACTION|focus,"
+            .. "UNIT_CLASSIFICATION_CHANGED|focus,UNIT_CONNECTION|target|false,UNIT_CONNECTION|target|true]")
+    end)
+
+    test("character event payloads: " .. toc .. " mob threat transitions", function()
+        T.eq(ok(9, function(ctx)
+            local boar = "Creature-0-0-0-0-1-0000000001"
+            local wolf = "Creature-0-0-0-0-2-0000000002"
+            local list, situation = "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE"
+            local all = watch(list, situation)
+            local got = {}
+            local frame = CreateFrame("Frame")
+            frame:RegisterUnitEvent(list, "target", "nameplate1")
+            frame:RegisterUnitEvent(situation, "player", "party1")
+            frame:SetScript("OnEvent", function(_, event, unit, ...)
+                assert(select("#", ...) == 0)
+                local status
+                if event == list then status = UnitThreatSituation("player", unit)
+                else status = UnitThreatSituation(unit) end
+                got[#got + 1] = J(event == list and "list" or "situation", unit, status)
+            end)
+            local function threat(status, value)
+                ctx.character({ player = { threatByMob = { [boar] = { status = status, value = value },
+                    [wolf] = { status = 1 } } } })
+            end
+            ctx.character({ target = { name = "Boar", guid = boar }, focus = { name = "Boar", guid = boar },
+                nameplates = { { name = "Wolf", guid = wolf } },
+                player = { threatByMob = { [boar] = { status = 3, value = 40 }, [wolf] = { status = 1 } } } })
+            threat(3, 40)
+            threat(3, 50)
+            threat(2, 50)
+            local member = { name = "Friend", guid = "Player-0000-0000BEEF", threatByMob = { [boar] = { status = 1 } } }
+            ctx.character({ group = { members = { member } } })
+            ctx.character({ group = { members = { member } } })
+            ctx.character({ player = false })
+            assert(#all == #got, "each changed GUID uses one event token")
+            return table.concat(got, ",")
+        end, toc), "returned [list|nameplate1|1,list|target|3,situation|player|3,list|target|3,"
+            .. "list|target|2,situation|player|2,list|target|2,situation|party1|1,"
+            .. "list|nameplate1|nil,list|target|nil,situation|player|nil]")
+    end)
+
     test("character event payloads: " .. toc .. " player power token", function()
         T.eq(ok(9, function(ctx)
             local got = watch("UNIT_POWER_UPDATE")
