@@ -5554,6 +5554,44 @@ test("level 9 character: bags answer item info, free slots and counts, and fire 
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do
+    test("power timers: "..toc.." active aura order, expiry and stale deadlines",function()
+        T.eq(ok(9,function(ctx)
+            local f,events=CreateFrame("Frame"),{}
+            f:RegisterUnitEvent("UNIT_POWER_BAR_TIMER_UPDATE","player")
+            f:SetScript("OnEvent",function(_,_,unit)
+                events[#events+1]=UnitNumPowerBarTimers(unit)
+            end)
+            local function timer(id,seconds)
+                return {name="Power",instanceID=id,duration=seconds,expires=GetTime()+seconds,powerBarID=80+id}
+            end
+            ctx.character({auras={player={{name="Other"},timer(2,2),timer(3,4)}}})
+            local first=J(UnitPowerBarTimerInfo("player",1))
+            local missing=J(UnitNumPowerBarTimers("target"),select("#",UnitPowerBarTimerInfo("player",3)))
+            ctx.advance(2)
+            local nextTimer=J(UnitPowerBarTimerInfo("player",1))
+            ctx.character({auras={player={timer(3,5)}}})
+            ctx.advance(2)
+            local count=UnitNumPowerBarTimers("player")
+            ctx.character({auras=false})
+            ctx.advance(4)
+            return J(first,missing,nextTimer,count,table.concat(events,","))
+        end,toc),"returned [2|3|82|2|0|0|4|5|83|3|1|2,1,1,0]")
+    end)
+    test("power timers: "..toc.." simultaneous deadlines remove both auras before notification",function()
+        T.eq(ok(9,function(ctx)
+            local f,seen=CreateFrame("Frame"),{}
+            f:RegisterUnitEvent("UNIT_POWER_BAR_TIMER_UPDATE","player")
+            f:SetScript("OnEvent",function()
+                seen[#seen+1]=J(UnitNumPowerBarTimers("player"),C_UnitAuras.GetAuraDataByIndex("player",2)~=nil)
+            end)
+            ctx.character({auras={player={{name="Other"},
+                {name="A",duration=1,expires=2,powerBarID=81},
+                {name="B",duration=1,expires=2,powerBarID=82}}}})
+            ctx.advance(1)
+            return table.concat(seen,",")
+        end,toc),"returned [2|true,0|false]")
+    end)
+
     test("aura inventory: " .. toc .. " blocking signals private displays and leaves ordinary buffs intact", function()
         T.eq(ok(9, function(ctx)
             ctx.character({ spellbook = {tabs = {{spells = {{id = 100, bigDefensive = true}}}}},
@@ -5581,6 +5619,19 @@ for _, toc in ipairs({ERA, FOREVER}) do
             or "returned [true|false|true|false|player|true,player|nil]")
     end)
 end
+
+test("power timers: Forever cancellation removes the timer without a second expiry",function()
+    T.eq(ok(9,function(ctx)
+        local f,updates=CreateFrame("Frame"),0
+        f:RegisterUnitEvent("UNIT_POWER_BAR_TIMER_UPDATE","player")
+        f:SetScript("OnEvent",function() updates=updates+1 end)
+        ctx.character({auras={player={{name="Shield",powerBarID=72,instanceID=8,duration=2,expires=3}}}})
+        C_UnitAuras.CancelAuraByInstanceID("player",8)
+        local remaining=UnitNumPowerBarTimers("player")
+        ctx.advance(3)
+        return J(remaining,updates)
+    end,FOREVER),"returned [0|2]")
+end)
 
 test("aura inventory: Forever only removes the selected cancelable buff", function()
     T.eq(ok(9, function(ctx)

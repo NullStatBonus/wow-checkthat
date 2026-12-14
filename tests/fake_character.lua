@@ -6085,6 +6085,25 @@ return function(env)
     -- UnitPowerBarAlt.lua reads the same bar by unit token or bar ID.
     -- Texture selection can refer to a timer rather than the main bar.
     do
+        local function timers(unit, index)
+            local count, time = 0, now()
+            for _, a in ipairs(auraList(unit)) do
+                if a.powerBarID and a.expires > time then
+                    count = count + 1
+                    if count == index then return a end
+                end
+            end
+            if not index then return count end
+        end
+        d.UnitNumPowerBarTimers = function(unit) return timers(unit) end
+        d.UnitPowerBarTimerInfo = function(unit, index)
+            local a = timers(unit, index or 0)
+            if not a then return end
+            if isSecRestricted(client, S, "auras") then
+                return d.secretwrap(a.duration, a.expires, a.powerBarID, a.instanceID)
+            end
+            return a.duration, a.expires, a.powerBarID, a.instanceID
+        end
         local function bar(id) return (S.stats.powerBars or {})[id] end
         d.GetUnitPowerBarInfoByID = function(id)
             local b = bar(id)
@@ -6104,9 +6123,12 @@ return function(env)
         end
         onUnit("GetUnitPowerBarInfo", function(r) return d.GetUnitPowerBarInfoByID(r.powerBarID) end)
         onUnit("GetUnitPowerBarStrings", function(r) return d.GetUnitPowerBarStringsByID(r.powerBarID) end)
-        onUnit("GetUnitPowerBarTextureInfo", function(r, _, index, timer)
+        onUnit("GetUnitPowerBarTextureInfo", function(r, unit, index, timer)
             local id = r.powerBarID
-            if timer then id = r.timerBarIDs and r.timerBarIDs[timer] end
+            if timer then
+                local a = timers(unit, timer)
+                id = a and a.powerBarID or r.timerBarIDs and r.timerBarIDs[timer]
+            end
             return d.GetUnitPowerBarTextureInfoByID(id, index)
         end)
     end
@@ -6327,6 +6349,7 @@ return function(env)
                 if a.instanceID == id and accepts(a, "CANCELABLE") then
                     table.remove(rows, i)
                     fire("UNIT_AURA", u, {isFullUpdate = false, removedAuraInstanceIDs = {id}})
+                    if a.powerBarID then fire("UNIT_POWER_BAR_TIMER_UPDATE",u) end
                     return
                 end
             end
@@ -13199,11 +13222,20 @@ return function(env)
             local list = v[unit]
             need(type(unit) == "string" and type(list) == "table", "auras: " .. tostring(unit) .. " is a list of { name =, spellId =, harmful =, count =, duration =, expires = }")
             out[unit] = {}
+            local timerIDs = {}
             for i, spec in ipairs(list) do
                 need(type(spec) == "table" and spec.name, "an aura needs a name")
                 local a = copy(spec)
                 id = id + 1
                 a.instanceID = a.instanceID or id
+                if a.powerBarID ~= nil then
+                    need(isID(a.powerBarID) and isID(a.instanceID)
+                        and type(a.duration)=="number" and a.duration>0 and a.duration<math.huge
+                        and type(a.expires)=="number" and a.expires>0 and a.expires<math.huge,
+                        "powerBarID requires positive bar and instance IDs, duration and expires")
+                    need(not timerIDs[a.instanceID], "duplicate power bar timer instanceID")
+                    timerIDs[a.instanceID] = true
+                end
                 a.icon = a.icon or (a.spellId and spells[a.spellId] and spells[a.spellId].icon) or QM
                 a.count = a.count or 0
                 a.duration = a.duration or 0
@@ -13895,7 +13927,31 @@ return function(env)
         for unit in pairs(old) do seen[unit] = true end
         for unit in pairs(seen) do order[#order + 1] = unit end
         table.sort(order)
-        for _, unit in ipairs(order) do ev("UNIT_AURA", unit) end
+        for _, unit in ipairs(order) do
+            ev("UNIT_AURA", unit)
+            local rows, deadlines = v[unit] or {}, {}
+            for _, a in ipairs(rows) do
+                if a.powerBarID then deadlines[a.expires] = true end
+            end
+            -- Remove simultaneous expirations before notifying the stock timer manager.
+            for deadline in pairs(deadlines) do
+                _G.C_Timer.After(math.max(0, deadline - now()), function()
+                    if S.auras[unit] ~= rows then return end
+                    local count = #rows
+                    for i = count, 1, -1 do
+                        local a = rows[i]
+                        if a.powerBarID and a.expires == deadline then table.remove(rows, i) end
+                    end
+                    if #rows ~= count then
+                        fire("UNIT_AURA", unit)
+                        fire("UNIT_POWER_BAR_TIMER_UPDATE", unit)
+                    end
+                end)
+            end
+            local notify = next(deadlines) ~= nil
+            for _, a in ipairs(old[unit] or {}) do if a.powerBarID then notify = true; break end end
+            if notify then ev("UNIT_POWER_BAR_TIMER_UPDATE", unit) end
+        end
     end
     function fires.nameplates(v, old)
         -- Plate frames belong to token slots. A GUID moving to another

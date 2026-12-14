@@ -7748,6 +7748,27 @@ for _,client in ipairs({"era","forever"}) do
         st.onUIFailure=function(path) error("power callback failed: "..path) end
         return st
     end
+    test("power timers: "..client.." validate before replacement and respect aura restrictions",function()
+        local st=powerClient()
+        local function set(a)
+            st.character.set({secrets={auras=true},auras={player={a}}})
+        end
+        set({name="Heat",powerBarID=82,duration=4,expires=5})
+        T.raises(function()
+            st.character.set({auras={player={{name="First",powerBarID=82,duration=1,expires=2,instanceID=3},
+                {name="Second",powerBarID=83,duration=2,expires=3,instanceID=3}}}})
+        end,"duplicate")
+        for _,bad in ipairs({{powerBarID=0},{powerBarID=82,duration=-1,expires=5},
+                {powerBarID=82,duration=1,expires=math.huge},{powerBarID=82,instanceID=0,duration=1,expires=2}}) do
+            bad.name="Invalid"
+            T.raises(function() set(bad) end,"powerBarID")
+        end
+        T.eq(UnitNumPowerBarTimers("player"),1)
+        local values={UnitPowerBarTimerInfo("player",1)}
+        T.eq(#values,4)
+        for _,value in ipairs(values) do T.eq(issecretvalue(value),client=="forever") end
+        T.eq(select("#",UnitPowerBarTimerInfo("player",0)),0)
+    end)
     local function bar(kind,opts)
         local st=powerClient()
         local info=opts or {}
@@ -7761,6 +7782,25 @@ for _,client in ipairs({"era","forever"}) do
         local f=CreateFrame("Frame","CTEnergyBar",parent,"UnitPowerBarAltTemplate")
         UnitPowerBarAlt_Initialize(f,"player",1,"PLAYER_TARGET_CHANGED")
         return f,st
+    end
+    if H.uiSourceDir(client) then
+        test("power timers: "..client.." stock buff timer loop retires the expired row",function()
+            local _,st=bar(0)
+            st.character.set({auras={player={{name="Short",powerBarID=82,duration=1,expires=2},
+                {name="Long",powerBarID=82,duration=3,expires=4}}}})
+            local function update()
+                PlayerBuffTimerManager_OnEvent({unit="player"},"UNIT_POWER_BAR_TIMER_UPDATE","player")
+            end
+            update()
+            T.eq(GetUnitPowerBarTextureInfo("player",1,2),801)
+            T.eq(BuffTimer2.timerExpiration,4)
+            st.advance(1)
+            update()
+            T.eq(BuffTimer1:IsShown(),false)
+            T.eq(BuffTimer2.timerIndex,1)
+            T.eq(GetUnitPowerBarTextureInfo("player",1,2),nil)
+            T.eq(BuffTimer3,nil)
+        end)
     end
     test("power frame gaps: "..client.." resource selection survives primary and target changes",function()
         local st=powerClient()
