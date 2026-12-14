@@ -13261,7 +13261,6 @@ return function(env)
         -- Blizzard_SharedXMLBase/Color.lua and Blizzard_SharedXML/ColorUtil.lua.
         defs.WrapTextInColorCode = function(text, colorHexString) return ("|c%s%s|r"):format(colorHexString, text) end
         defs["C_ColorUtil.WrapTextInColorCode"] = defs.WrapTextInColorCode
-        defs["C_ColorUtil.GenerateTextColorCode"] = env.generateTextColorCode
         defs["C_ColorUtil.WrapTextInColor"] = function(text, color)
             return defs.WrapTextInColorCode(text, env.generateTextColorCode(color))
         end

@@ -4853,18 +4853,24 @@ return function(env)
         def("C_TransmogOutfitInfo.IsEquippedGearOutfitLocked", function() return locked(S.transmog.equippedOutfitID) end)
         -- ItemDocumentation distinguishes identifier queries from live ItemLocation
         -- queries. Comparisons are supplied for ordered pairs of exact links.
-        for method, field in pairs({ IsAnimaItemByID = "anima", IsArtifactPowerItem = "artifactPower", IsCurioItem = "curio",
-            IsCorruptedItem = "corrupted" }) do
+        for method, field in pairs({ IsAnimaItemByID = "anima", IsArtifactPowerItem = "artifactPower", IsCurioItem = "curio" }) do
             def("C_Item." .. method, function(x)
                 local it = metadata(x)
-                if not it and method == "IsCorruptedItem" then return nil end
                 return it ~= nil and it[field] == true
+            end)
+        end
+        for method, field in pairs({ IsCorruptedItem = "corrupted", IsDecorItem = "decor", IsRelicItem = "relic" }) do
+            def("C_Item." .. method, function(x)
+                local it = metadata(x)
+                if not it then return nil end
+                return it[field] == true
             end)
         end
         for method, field in pairs({ IsItemCorrupted = "corrupted", IsItemConduit = "conduit", IsItemCorruptionRelated = "corruptionRelated",
             IsItemCorruptionResistant = "corruptionResistant", CanViewItemPowers = "viewablePowers",
             DoesItemMatchBonusTreeReplacement = "matchesBonusTreeReplacement", DoesItemMatchTrackJump = "matchesTrackJump",
-            DoesItemMatchTargetEnchantingSpell = "matchesTargetEnchantingSpell" }) do
+            DoesItemMatchTargetEnchantingSpell = "matchesTargetEnchantingSpell",
+            DoesItemMatchSpellItemCondition = "matchesSpellItemCondition" }) do
             def("C_Item." .. method, function(loc)
                 local it = itemAt(loc)
                 return it ~= nil and it[field] == true

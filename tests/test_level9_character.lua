@@ -14535,6 +14535,32 @@ test("item interactions: inventory flags distinguish item links from live locati
     end, FOREVER), "returned [true|true|true|true|true|true|true|true|true|true|true|false|true|-5|0]")
 end)
 
+test("item interactions: Forever overlays and spell condition use item state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { slots = {
+            { id = 91101, name = "Relic", relic = true, matchesSpellItemCondition = true },
+            { id = 91102, link = "item:91102:2", decor = true },
+            { id = 91103 },
+        } } }, spellbook = { tabs = { { spells = {
+            { id = 92, name = "Apply", targetItemID = 91101, checksItemCondition = true },
+        } } } } })
+        local c, u = C_Item, ItemButtonUtil
+        assert(select("#", c.IsCorruptedItem(99999)) == 1)
+        local button = CreateFrame("ItemButton", nil, UIParent)
+        SetItemButtonOverlay(button, 91101, 3)
+        local relic = button.IconOverlay:GetAtlas()
+        SetItemButtonOverlay(button, "item:91102:2", 3)
+        local decor = button.IconOverlay:GetAtlas()
+        CastSpellByID(92)
+        local result = u.ItemContextMatchResult
+        local function match(slot)
+            return u.GetItemContextMatchResultForItem(ItemLocation:CreateFromBagAndSlot(0, slot))
+        end
+        return J(relic, decor, c.IsRelicItem("Relic"), c.IsDecorItem(91103), c.IsRelicItem(99999), c.IsDecorItem(99999),
+            match(1) == result.Match, match(2) == result.Mismatch, c.DoesItemMatchSpellItemCondition(ItemLocation:CreateFromBagAndSlot(0, 4)))
+    end, FOREVER), "returned [delves-curios-icon-border|housing-item-wood-frame_64|true|false|nil|nil|true|true|false]")
+end)
+
 test("item interactions: cursor drops need an existing unit and record the target once", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ target = { name = "Other" }, bags = { [0] = { slots = { 1111 } } } })
@@ -14653,6 +14679,35 @@ test("sorting and loot: matching confirmation consumes exactly one slot or roll"
             return J(before, LootSlotHasItem(1), C_Item.GetItemCount(2589), #GetActiveLootRollIDs(), table.concat(got, ","))
         end, toc), "returned [true|99|false|1|0|LOOT_BIND_CONFIRM|1,CONFIRM_LOOT_ROLL|1|1|bind,CANCEL_LOOT_ROLL|1]")
     end
+end)
+
+test("sorting and loot: loot all uses the open slots and preserves loot restrictions", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { size = 1 } }, loot = {
+            { id = 2589 }, { money = 7 }, { id = 2592, locked = true },
+            { id = 4306, bindConfirm = true }, { id = 4338 },
+        } })
+        local got = watch("LOOT_SLOT_CLEARED", "LOOT_BIND_CONFIRM")
+        local before = GetMoney()
+        C_LootFrame.TryAutoLoot()
+        C_LootFrame.TryAutoLoot()
+        return J(C_Container.GetContainerItemID(0, 1), GetMoney() - before,
+            GetLootSlotType(1), GetLootSlotType(2), GetLootSlotType(3), GetLootSlotType(4), GetLootSlotType(5),
+            table.concat(got, ","))
+    end, FOREVER), "returned [2589|7|0|0|1|1|1|LOOT_SLOT_CLEARED|1,LOOT_SLOT_CLEARED|2,LOOT_BIND_CONFIRM|4]")
+    T.eq(ok(9, function()
+        return J(C_LootFrame and C_LootFrame.TryAutoLoot, UnitHasLootInteraction)
+    end, ERA), "returned [nil|nil]")
+end)
+
+test("sorting and loot: loot interaction follows the addressed unit", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ target = { name = "Cache", lootInteraction = true },
+            focus = { name = "Corpse", hasLoot = true, canLoot = false } })
+        local before = J(UnitHasLootInteraction("target"), UnitHasLootInteraction("focus"), UnitHasLootInteraction("mouseover"))
+        ctx.character({ target = false, focus = { name = "Cache", lootInteraction = true } })
+        return J(before, UnitHasLootInteraction("target"), UnitHasLootInteraction("focus"))
+    end, FOREVER), "returned [true|false|false|false|true]")
 end)
 
 test("sorting and loot: master requests and encounter keys preserve distinct roll histories", function()

@@ -5253,6 +5253,31 @@ function H.level8(st, env)
         for k, v in pairs(rec.v or {}) do local i = tonumber(k); if i then vals[i] = v end end
         measured[name] = function() return unpack(vals, 1, n) end
     end
+    -- SharedXMLBase/Color.lua consumes the palette during the first source pass.
+    -- Recover only paired ColorMixin globals and matching text codes. Text codes ignore alpha.
+    if st.level9 and st.surface and st.surface.game then
+        local game, tags = st.surface.game
+        put("C_ColorUtil.GenerateTextColorCode", env.generateTextColorCode)
+        put("C_UIColor.GetColors", function()
+            if not tags then
+                tags = {}
+                for name, c in pairs(game.fields or {}) do
+                    local methods = (game.tables or {})[name]
+                    if methods and methods.GenerateHexColorMarkup == "function" and c.r and c.g and c.b and c.a
+                        and (game.strings or {})[name.."_CODE"] == ("|c"..env.generateTextColorCode(c)) then
+                        tags[#tags+1] = name
+                    end
+                end
+                table.sort(tags)
+            end
+            local rows = {}
+            for i, name in ipairs(tags) do
+                local c = game.fields[name]
+                rows[i] = {baseTag=name, color=HELPERS.CreateColor(c.r,c.g,c.b,c.a)}
+            end
+            return rows
+        end, "census-data")
+    end
     -- Level 9 (#157): Blizzard's own Lua for the names still census stubs, from a local source (tests/fake_uisource.lua). Before the hand
     -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
     if st.level9 and env.uiSource then

@@ -10877,6 +10877,46 @@ test("UI helpers: minimap label uses zone and PvP state and zoom controls honor 
     for _, c in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, c), "returned [Bridge, 0.41, 0.8, 0.94, 5, 4, 0]") end
 end)
 
+test("external event URL: explicit minimap state drives native calls and Forever events", function()
+    local function f(ctx)
+        local api = C_ExternalEventURL
+        local idle = not api.HasURL() and not api.IsNew() and (not api.CanShow or not api.CanShow())
+        local changes, results = 0, {}
+        if api.CanShow then
+            local listener = CreateFrame("Frame")
+            listener:RegisterEvent("EXTERNAL_EVENT_URL_CHANGED")
+            listener:RegisterEvent("EXTERNAL_EVENT_LAUNCH_URL_RESULT")
+            listener:SetScript("OnEvent", function(_, event, result)
+                if event == "EXTERNAL_EVENT_URL_CHANGED" then
+                    changes = changes + 1
+                else
+                    results[#results + 1] = tostring(result)
+                end
+            end)
+        end
+        local function set(event)
+            ctx.character({ location = { minimap = { externalEvent = event } } })
+        end
+        api.LaunchURL()
+        set({ canShow = true, hasURL = true, isNew = true, launchResult = false })
+        local shown = not api.CanShow or api.CanShow()
+        local available, new = api.HasURL(), api.IsNew()
+        local noReturn = select("#", api.LaunchURL()) == 0
+        local requested = ctx.character().location.minimap.externalEvent.launchRequested
+        set({ canShow = true, hasURL = true, isNew = true, launchResult = true })
+        api.LaunchURL()
+        set({ canShow = true, hasURL = true })
+        api.LaunchURL()
+        local seen = not api.IsNew()
+        local valid = pcall(set, { hasURL = "yes" })
+        ctx.character({ location = false })
+        api.LaunchURL()
+        return idle, shown, available, new, noReturn, requested, seen, valid, api.HasURL(), changes, table.concat(results, "/")
+    end
+    T.eq(ok(9, f, ERA), "returned [true, true, true, true, true, true, true, false, false, 0, ]")
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true, true, true, true, true, false, false, 3, false/true]")
+end)
+
 test("UI helpers: inline links anchor, hide and distinguish currency clicks from item references", function()
     local function f()
         local owner = CreateFrame("Frame")

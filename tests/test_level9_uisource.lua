@@ -16,6 +16,32 @@ local function uisClient(client, source, clock, inspect)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    test("palette export: "..client.." rebuilds each captured color and its text code",function()
+        local source = H.uiSourceDir(client)
+        local loaded
+        local st = uisClient(client,source,nil,function(_,env)
+            loaded = rawget(env,"NORMAL_FONT_COLOR_CODE") or loaded
+        end)
+        local data = st.surface.game
+        local rows = C_UIColor.GetColors()
+        local seen = {}
+        for _, row in ipairs(rows) do
+            local tag, color = row.baseTag, row.color
+            T.eq(seen[tag],nil,tag)
+            seen[tag] = true
+            local sample = data.fields[tag]
+            T.eq(color:GenerateHexColorMarkup(),data.strings[tag.."_CODE"],tag)
+            T.same({color:GetRGBA()},{sample.r,sample.g,sample.b,sample.a})
+        end
+        T.eq(#rows,client=="era" and 201 or 330)
+        T.ok(seen.NORMAL_FONT_COLOR and seen.CASTBAR_CLASSIC_GRAY)
+        if source then T.eq(loaded,data.strings.NORMAL_FONT_COLOR_CODE) end
+        local tag = rows[1].baseTag
+        rows[1].color.r, rows[1].baseTag = -1, "mutated"
+        local fresh = C_UIColor.GetColors()
+        T.eq(fresh[1].baseTag,tag)
+        T.eq(fresh[1].color.r,data.fields[tag].r)
+    end)
     test("hover driver: "..client.." scrub preserves primitive positions",function()
         uisClient(client,H.uiSourceDir(client))
         local function check(...)

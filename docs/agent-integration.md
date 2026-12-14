@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 52
+doc: 53
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -437,6 +437,10 @@ Level 9 `ctx.character` fixtures support these interactions on Era and Forever.
 - Set `location.maps[id].taxiTexture` to a file ID for the active `location.taxiMapID`. Benchmark mode persists when the map closes.
 - Supply `player.race`, `player.raceID` and `player.faction` together for faction queries. Other races return nil.
 
+Use `ctx.character({location={minimap={externalEvent={hasURL=true,isNew=true,canShow=true,launchResult=false}}}})` to test the event button. A launch records `launchRequested=true` on the event without opening a browser. Forever supports `canShow` and sends a result only when `launchResult` is present. No URL is needed.
+
+On Forever, set `lootInteraction=true` on a unit to offer a loot interaction. This flag is independent of loot ownership. `C_LootFrame.TryAutoLoot()` processes the current loot window. Use `relic` and `decor` on bag items for overlays and `matchesSpellItemCondition` for a live item location.
+
 At level 9, use `ctx.character` to set `hasLoot` and `canLoot` on a unit, `player.allowLowLevelRaid` for the raid preference and `resettable=true` on individual `lockouts.instances` rows. Reset preserves raids, locked saves and extended saves.
 
 On Forever, set a quest's `specialItem={id=9,cooldown=30}` to start a 30-second item cooldown on use. Set `inRange=false` on the item to block use. Supply `ctx.state({lootHistory={encounterInfos={{encounterID=99,encounterName="Hall",startTime=0,duration=30}},encounters={[99]={{lootListKey=1}}}}})` for encounter queries. The fixture controls encounter order and the fake clock supplies loot history time.
@@ -590,6 +594,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 53 | Set minimap event results, unit loot interaction and item overlay flags. |
 | doc 52 | Supply scripted animation records and check synchronous settings events. |
 | doc 51 | Model pending equipment, per-mob threat, friends of friends, flight maps and player race faction. |
 | doc 50 | Configure unit loot access, dungeon resets, raid preference and Forever quest items and loot history. |

@@ -246,7 +246,7 @@ return function(env)
     local function unitOf(spec, who, isPlayer)
         validatePowerByType(spec.powerByType)
         validateMobThreat(spec.threatByMob)
-        for _, key in ipairs({ "hasLoot", "canLoot" }) do
+        for _, key in ipairs({ "hasLoot", "canLoot", "lootInteraction" }) do
             need(spec[key] == nil or type(spec[key]) == "boolean", who .. "." .. key .. " needs a boolean")
         end
         local r = copy(spec)
@@ -636,6 +636,8 @@ return function(env)
         for i, plate in ipairs(S.nameplates or {}) do if plate.guid == g then return "nameplate" .. i end end
         if S.targettarget and S.targettarget.guid == g then return "targettarget" end
     end)
+    -- MainActionBarFrame queries the interaction offered by the addressed unit.
+    onUnit("UnitHasLootInteraction", function(r) return r.lootInteraction == true end, false)
     -- PlayerScriptDocumentation: known units report loot and eligibility separately.
     d.CanLootUnit = function(targetGUID)
         local r = unitRec(d.UnitTokenFromGUID(targetGUID))
@@ -3275,6 +3277,30 @@ return function(env)
     -- texts follow it unless the state gives them. x and y are the position on that map (0 to 1, y down); the world position comes
     -- from the map's rectangle (C_Map.GetWorldPosFromMapPos) and goes back to any other map of the same instance.
     local function loc() return S.location or {} end
+    local function externalEvent(location)
+        local minimap = location.minimap
+        if type(minimap) == "table" then return minimap.externalEvent end
+    end
+    do
+        local function flag(key)
+            local event = externalEvent(loc())
+            return event ~= nil and event[key] == true
+        end
+        if client == "forever" then
+            d["C_ExternalEventURL.CanShow"] = function() return flag("canShow") end
+        end
+        d["C_ExternalEventURL.HasURL"] = function() return flag("hasURL") end
+        d["C_ExternalEventURL.IsNew"] = function() return flag("isNew") end
+        d["C_ExternalEventURL.LaunchURL"] = function()
+            local event = externalEvent(loc())
+            if not event or not event.hasURL then return end
+            -- A fixture supplies the outcome. A request never opens anything or changes novelty.
+            event.launchRequested = true
+            if client == "forever" and event.launchResult ~= nil then
+                fire("EXTERNAL_EVENT_LAUNCH_URL_RESULT", event.launchResult)
+            end
+        end
+    end
     d.IsIndoors = function() return loc().indoors == true end
     d.IsOutdoors = function() return loc().indoors == false end
     d["C_PlayerInfo.GetGlidingInfo"] = function()
@@ -8377,6 +8403,14 @@ return function(env)
         end
         d.LootSlot = function(slot) loot(slot, false) end
         d.ConfirmLootSlot = function(slot) loot(slot, true) end
+        -- The Forever LootFrame footer offers this action as Loot All.
+        d["C_LootFrame.TryAutoLoot"] = function()
+            local window = lootSlots()
+            for slot = 1, #window do
+                if S.loot ~= window then break end
+                loot(slot, false)
+            end
+        end
     end
     d.CloseLoot = function() if S.loot ~= nil then S.loot = nil; fire("LOOT_CLOSED") end end
     d.GetLootSlotType = function(slot)
@@ -14830,6 +14864,14 @@ return function(env)
         need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
         for _, k in ipairs({ "mapID", "x", "y", "facing" }) do need(v[k] == nil or type(v[k]) == "number", "location." .. k .. " is a number") end
         for _, k in ipairs({ "zone", "subzone", "minimapZone" }) do need(v[k] == nil or type(v[k]) == "string", "location." .. k .. " is text") end
+        local event = externalEvent(v)
+        if event ~= nil then
+            need(type(event) == "table", "location.minimap.externalEvent is a table")
+            for key, value in pairs(event) do
+                need((key == "canShow" or key == "hasURL" or key == "isNew" or key == "launchResult")
+                    and type(value) == "boolean", "location.minimap.externalEvent takes canShow, hasURL, isNew and launchResult booleans")
+            end
+        end
         if v.hearthDestination ~= nil then
             local dest = v.hearthDestination
             need(type(dest) == "table" and dest.hearthDestination == nil and (dest.zone or dest.mapID),
@@ -15540,6 +15582,15 @@ return function(env)
         end
         if v.mapID ~= old.mapID or v.zone ~= old.zone then ev("ZONE_CHANGED_NEW_AREA") end
         if v.subzone ~= old.subzone then ev("ZONE_CHANGED") end
+        if client == "forever" then
+            local a, b = externalEvent(v) or {}, externalEvent(old) or {}
+            for _, key in ipairs({ "canShow", "hasURL", "isNew" }) do
+                if (a[key] == true) ~= (b[key] == true) then
+                    ev("EXTERNAL_EVENT_URL_CHANGED")
+                    break
+                end
+            end
+        end
     end
     function fires.quests() ev("QUEST_LOG_UPDATE"); ev("UNIT_QUEST_LOG_CHANGED", "player") end
     function fires.spellbook() ev("SPELLS_CHANGED") end
