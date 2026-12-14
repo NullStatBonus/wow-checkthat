@@ -63,6 +63,16 @@ local function exercise(ctx)
     action("role", UnitSetRole, "player", "TANK")
     action("role-poll", InitiateRolePoll)
     action("ready", DoReadyCheck)
+    change("disconnect", { group = { player = { leader = true }, members = { { name = "Member", connected = false } } } })
+    change("reconnect", { group = { player = { leader = true }, members = { { name = "Member" } } } })
+    change("leave-inn", { rest = { resting = false, id = 2, name = "Normal", multiplier = 1 } })
+    change("flight-master", { location = { mapID = 1411, taxiMapID = 1411, maps = { [1411] = { taxiNodes = {
+        { nodeID = 5, state = 0 }, { nodeID = 6, state = 1, cost = 0, legSeconds = 2 } } } } } })
+    action("flight", TakeTaxiNode, 2)
+    action("landing", ctx.advance, 2)
+    change("stats", { stats = { attributes = { 4, 8 }, attackSpeed = { 2, 3 }, attackBothHands = { 5 },
+        attackPower = { 8 }, damage = { 9 }, rangedDamage = { 10 }, rangedAttackPower = { 11 },
+        resistance = { [2] = { 13 } }, defense = { 14 }, spellHaste = 15, rating = { 16 }, spellDamage = { 20 } } })
     change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false },
         instance = { name = "Dungeon", type = "party", isDynamic = true, difficultyID = 1 } })
     action("difficulty", SetDungeonDifficultyID, 2)
@@ -71,6 +81,7 @@ local function exercise(ctx)
         lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2 } } })
     change("victory", { encounters = { lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2,
         success = 1, encounterUnitStatus = { { creatureID = 300, creatureName = "Keeper", remainingHealthPercent = 0 } } } } })
+    change("promote", { group = { members = { { name = "Member", leader = true } } } })
     action("leave-party", C_PartyInfo.LeaveParty or LeaveParty)
     local invitation = { name = "Leader", guid = "Player-1-2", partyGUID = "Party-1-2", leader = true }
     change("party-invite", { invitation = invitation })
@@ -82,6 +93,9 @@ local function exercise(ctx)
     action("bar", ChangeActionBarPage, 2)
     change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
         cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
+    change("learn-spell", { spellbook = { tabs = { { spells = { 100 } } } } })
+    action("instant-cast", CastSpellByID, 100)
+    change("spell-usability", { spellbook = { tabs = { { spells = { { id = 100, disabled = true } } } } } })
     for _, kind in ipairs({ "cast", "channel" }) do
         local cast = { name = "Spell", spellID = 78, castID = "Cast-" .. kind, channel = kind == "channel", duration = 2 }
         change(kind, { casting = { player = cast } })

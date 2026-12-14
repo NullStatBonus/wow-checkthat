@@ -526,6 +526,15 @@ return function() return nil, nil, nil, nil, {
                  "UNIT_SPELLCAST_FAILED": [1], "UNIT_SPELLCAST_EMPOWER_START": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"GET_ITEM_INFO_RECEIVED": ["item-info"], "ITEM_DATA_LOAD_RESULT": ["item-load"],
+                   "PLAYER_UPDATE_RESTING": ["leave-inn"], "UPDATE_EXHAUSTION": ["leave-inn"],
+                   "TAXIMAP_OPENED": ["flight-master"], "TAXIMAP_CLOSED": ["flight"],
+                   "PLAYER_CONTROL_LOST": ["flight"], "PLAYER_CONTROL_GAINED": ["landing"],
+                   "MERCHANT_SHOW": ["merchant"], "UNIT_STATS": ["stats"], "UNIT_ATTACK_SPEED": ["stats"],
+                   "COMBAT_RATING_UPDATE": ["stats"], "PARTY_MEMBER_DISABLE": ["disconnect"],
+                   "PARTY_MEMBER_ENABLE": ["reconnect"], "PARTY_LEADER_CHANGED": ["promote"],
+                   "UNIT_SPELLCAST_SENT": ["instant-cast"],
+                   "LEARNED_SPELL_IN_SKILL_LINE": ["learn-spell"], "SPELL_UPDATE_USABLE": ["spell-usability"],
+                   "UPDATE_SHAPESHIFT_FORMS": ["character", "death"],
                    "BANKFRAME_OPENED": ["open-personal-bank"], "BANKFRAME_CLOSED": ["close-personal-bank"],
                    "ITEM_TEXT_BEGIN": ["read"], "ITEM_TEXT_READY": ["next-page", "read"], "ITEM_TEXT_CLOSED": ["close-book"],
                    "ITEM_UNLOCKED": ["return-item"], "INVENTORY_SEARCH_UPDATE": ["bag-search"],
@@ -600,7 +609,8 @@ return function() return nil, nil, nil, nil, {
             self.assertIn("transfer", report["triggers"]["BAG_UPDATE"])
             self.assertEqual(report["triggers"]["PLAYER_REGEN_ENABLED"], ["combat"])
             for outcome in ("succeeded", "interrupted", "failed"):
-                self.assertEqual(report["triggers"]["UNIT_SPELLCAST_" + outcome.upper()], [outcome])
+                self.assertEqual(report["triggers"]["UNIT_SPELLCAST_" + outcome.upper()],
+                                 ["instant-cast", outcome] if outcome == "succeeded" else [outcome])
             self.assertNotIn("NO_SUCH_EVENT", report["triggers"])
             self.assertEqual(report["unobserved"], sorted(absent))
             self.assertEqual(report["interface"], 11509 if client == "era" else 16001)

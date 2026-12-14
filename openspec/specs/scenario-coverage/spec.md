@@ -216,3 +216,10 @@ The event probe SHALL distinguish an uncached item query from an explicit load a
 #### Scenario: Confirmation and completion
 - **WHEN** the fixture confirms a binding item or a pending loot roll
 - **THEN** the report separates the request and confirmation callbacks
+
+### Requirement: Observe character actions
+The probe SHALL exercise character transitions through level 9 actions.
+
+#### Scenario: Flight
+- **WHEN** a timed flight starts and lands
+- **THEN** the addon records control loss and recovery under distinct triggers

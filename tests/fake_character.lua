@@ -204,6 +204,8 @@ local function channelStop(dispatch, unit, cast)
     end
 end
 
+local generatedGroupGUID = setmetatable({}, { __mode = "k" })
+
 return function(env)
     local st, client = env.st, env.client
     local p = env.profile or {}
@@ -320,8 +322,8 @@ return function(env)
         return out
     end
     -- the group: members (others), the player's slot, and the unit tokens
-    local function groupRoster() -- { { rec, isPlayer, leader, assist, subgroup, index, party } ... } in raid order, the player included
-        local g = S.group
+    local function groupRoster(g) -- { { rec, isPlayer, leader, assist, subgroup, index, party } ... } in raid order, the player included
+        g = g or S.group
         if not g then return {} end
         local pr = playerRec()
         pr.role = (g.player and g.player.role) or pr.role
@@ -3817,6 +3819,7 @@ return function(env)
             S.money, l.taxi, l.taxiEarlyLanding, l.taxiMapID = S.money - r.cost, true, nil, nil
             if r.cost > 0 then fire("PLAYER_MONEY") end
             fire("TAXIMAP_CLOSED")
+            fire("PLAYER_CONTROL_LOST")
             if not r.legSeconds then return end
             for i, stop in ipairs(stops) do
                 _G.C_Timer.After(i * r.legSeconds, function()
@@ -7218,11 +7221,13 @@ return function(env)
     d.GetSpellSubtext = function(spell) local s = bookSpell(spell); return s and s.rank end
     -- The passive flag a test gave a spell; nil when no state has it (the recorded spell flags answer then, tests/fake_recorded.lua).
     d.IsPassiveSpell = function(spell) local s = bookSpell(spell); if s and s.passive ~= nil then return s.passive and true or false end; return nil end
+    function st.spellUsability(s)
+        return not (s and (s.passive or s.disabled or s.noMana)), s ~= nil and s.noMana and true or false
+    end
     d.IsUsableSpell = function(spell)
         local id = spellFrom(spell)
         if not id or not knows(id) then return false, false end
-        local s = bookSpell(id)
-        return not (s and (s.passive or s.disabled or s.noMana)), s ~= nil and s.noMana and true or false
+        return st.spellUsability(bookSpell(id))
     end
     -- SecureTemplates and SlashCommands issue casts by slot, name or ID.
     -- A targeted spell waits for an eligible unit, item or quest. Cast duration is in ms on
@@ -7243,6 +7248,7 @@ return function(env)
             local r = unitRec(unit)
             S.castSequence = (S.castSequence or 0) + 1
             local id = ("Cast-3-0-0-0-%d-%010X"):format(s.id, S.castSequence)
+            if caster == "player" then fire("UNIT_SPELLCAST_SENT", caster, r and r.name or "", id, s.id) end
             if not s.castTime or s.castTime <= 0 then
                 fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id)
                 return
@@ -14903,6 +14909,7 @@ return function(env)
     function build.invitation(v)
         need(type(v) == "table", "invitation needs an inviter")
         local r = unitOf(v, "inviter", true)
+        if not v.guid then generatedGroupGUID[r] = true end
         r.leader = true
         return r
     end
@@ -14973,6 +14980,7 @@ return function(env)
         need(g.type == "party" or g.type == "raid", "group type is \"party\" or \"raid\"")
         for i, m in ipairs(v.members) do
             g.members[i] = unitOf(m, "group member " .. i, true)
+            if not m.guid then generatedGroupGUID[g.members[i]] = true end
             if m.lfgLocks ~= nil then
                 recordList(m.lfgLocks, "lfgLocks")
                 for _, lock in ipairs(m.lfgLocks) do
@@ -15641,10 +15649,6 @@ return function(env)
 
     -- the events each area fires (a candidate the client lacks is dropped by the caller)
     local fires = {}
-    function fires.stats(v)
-        local event = v.combatText
-        if event and event.unit == S.combatTextUnit then ev("COMBAT_TEXT_UPDATE", event.kind) end
-    end
     function fires.trade(v, old)
         if v.request then ev("TRADE_REQUEST", v.request)
         elseif S.trade and v.offerChanged ~= old.offerChanged then ev("TRADE_UPDATE_WARNINGS") end
@@ -15673,7 +15677,23 @@ return function(env)
             end
         end
     end
+    function fires.formList(forms, old)
+        local count = d.GetNumShapeshiftForms()
+        local previous = type(old) == "number" and old or type(old) == "table" and #old or 0
+        if count ~= previous then ev("UPDATE_SHAPESHIFT_FORMS"); return end
+        if type(forms) ~= "table" or type(old) ~= "table" then return end
+        for i, form in ipairs(forms) do
+            local was = old[i]
+            if type(form) == "table" and type(was) == "table"
+                and (form.spellID ~= was.spellID or form.formID ~= was.formID
+                    or (form.spellID == nil and form.formID == nil and form.name ~= was.name)) then
+                ev("UPDATE_SHAPESHIFT_FORMS")
+                return
+            end
+        end
+    end
     function fires.player(v, old)
+        fires.formList(v.forms, old.forms)
         if v.alternativeDefaultLanguageID ~= old.alternativeDefaultLanguageID then
             ev("ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED")
         end
@@ -15841,7 +15861,29 @@ return function(env)
         end
     end
     function fires.quests() ev("QUEST_LOG_UPDATE"); ev("UNIT_QUEST_LOG_CHANGED", "player") end
-    function fires.spellbook() ev("SPELLS_CHANGED") end
+    function fires.spellbook(v, old)
+        local previous, seen, usabilityChanged = {}, {}, false
+        for _, tab in ipairs(old.tabs or {}) do
+            for _, spell in ipairs(tab.spells) do previous[spell.id] = previous[spell.id] or spell end
+        end
+        ev("SPELLS_CHANGED")
+        for line, tab in ipairs(v.tabs or {}) do
+            for _, spell in ipairs(tab.spells) do
+                local id = spell.id
+                if not seen[id] then
+                    seen[id] = true
+                    if previous[id] then
+                        local usable, noMana = st.spellUsability(spell)
+                        local wasUsable, wasNoMana = st.spellUsability(previous[id])
+                        usabilityChanged = usabilityChanged or usable ~= wasUsable or noMana ~= wasNoMana
+                    elseif not S.known[id] then
+                        ev("LEARNED_SPELL_IN_SKILL_LINE", id, line, spell.isGuildPerkSpell == true)
+                    end
+                end
+            end
+        end
+        if usabilityChanged then ev("SPELL_UPDATE_USABLE") end
+    end
     function fires.known() ev("SPELLS_CHANGED") end
     function fires.talents() ev("PLAYER_TALENT_UPDATE"); ev("CHARACTER_POINTS_CHANGED", 0) end
     function fires.actionbars(v, old)
@@ -15852,9 +15894,32 @@ return function(env)
         table.sort(order)
         for _, slot in ipairs(order) do ev("ACTIONBAR_SLOT_CHANGED", slot) end
     end
-    function fires.group(g)
+    function fires.group(g, old)
         ev("GROUP_ROSTER_UPDATE"); ev("PARTY_MEMBERS_CHANGED"); ev("RAID_ROSTER_UPDATE")
         if g.readyInitiator then startReady(g.readyInitiator, ev) end
+        if not g.members or not old.members or g.category ~= old.category then return end
+        local function identity(rec)
+            -- An omitted GUID gets a new synthetic value on every fixture update.
+            if generatedGroupGUID[rec] then return tostring(rec.name) .. "-" .. tostring(rec.realm or "") end
+            return rec.guid
+        end
+        local function enabled(rec) return rec.connected ~= false and not (rec.dead or rec.ghost) end
+        local previous, oldLeader, leader = {}
+        for _, entry in ipairs(groupRoster(old)) do
+            local id = identity(entry.rec)
+            if entry.leader and not oldLeader then oldLeader = id end
+            if not entry.isPlayer then previous[id] = enabled(entry.rec) end
+        end
+        for _, entry in ipairs(groupRoster()) do
+            local id = identity(entry.rec)
+            if entry.leader and not leader then leader = id end
+            local active = enabled(entry.rec)
+            if not entry.isPlayer and previous[id] ~= nil and previous[id] ~= active then
+                local unit = g.type == "raid" and "raid" .. entry.index or "party" .. entry.party
+                ev(active and "PARTY_MEMBER_ENABLE" or "PARTY_MEMBER_DISABLE", unit)
+            end
+        end
+        if oldLeader ~= leader then ev("PARTY_LEADER_CHANGED") end
     end
     function fires.invitation(v, old)
         if v.name then
@@ -15899,7 +15964,14 @@ return function(env)
     function fires.cooldowns() ev("SPELL_UPDATE_COOLDOWN"); ev("BAG_UPDATE_COOLDOWN"); ev("ACTIONBAR_UPDATE_COOLDOWN") end
     function fires.cursor() ev("CURSOR_CHANGED") end
     function fires.instance() ev("ZONE_CHANGED_NEW_AREA") end
-    function fires.rest() ev("UPDATE_EXHAUSTION") end
+    function fires.rest(_, old, present)
+        ev("UPDATE_EXHAUSTION")
+        if (not present or not not old.resting) ~= d.IsResting() then ev("PLAYER_UPDATE_RESTING") end
+    end
+    function fires.merchant(_, _, present)
+        if S.merchant then ev(present and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
+        elseif present then ev("MERCHANT_CLOSED") end
+    end
     function fires.loot() if client == "era" then ev("LOOT_OPENED", false) else ev("LOOT_OPENED", false, false) end end -- Forever has a second argument, isFromItem (measured, gap I9)
     function fires.casting(v, old)
         local seen, order = {}, {}
@@ -15951,11 +16023,42 @@ return function(env)
         ev("CHANNEL_UI_UPDATE")
         for _, invite in ipairs(v.invites or {}) do ev("CHANNEL_INVITE_REQUEST", invite.channel, invite.inviter) end
     end
-    local function deepEq(a, b)
-        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-        for k, x in pairs(a) do if not deepEq(x, b[k]) then return false end end
+    local function deepEq(a, b, seen)
+        if a == b then return true end
+        if type(a) ~= "table" or type(b) ~= "table" then return false end
+        seen = seen or {}
+        seen[a] = seen[a] or {}
+        if seen[a][b] then return true end
+        seen[a][b] = true
+        for k, x in pairs(a) do if not deepEq(x, b[k], seen) then return false end end
         for k in pairs(b) do if a[k] == nil then return false end end
         return true
+    end
+    function fires.stats(v, old)
+        local function changed(key)
+            return not deepEq(v[key], old[key])
+        end
+        -- UnitDocumentation and PaperDollInfoDocumentation give the event
+        -- payloads. Compare snapshots because each set copies table values.
+        if changed("attributes") then ev("UNIT_STATS", "player") end
+        if changed("attackSpeed") then ev("UNIT_ATTACK_SPEED", "player") end
+        if changed("attackBothHands") or changed("rangedAttack") then ev("UNIT_ATTACK", "player") end
+        if changed("attackPower") or changed("weaponAttackPower") or changed("effectiveAttackPower") then ev("UNIT_ATTACK_POWER", "player") end
+        if changed("damage") then ev("UNIT_DAMAGE", "player") end
+        if changed("rangedDamage") then ev("UNIT_RANGEDDAMAGE", "player") end
+        if changed("rangedAttackPower") then ev("UNIT_RANGED_ATTACK_POWER", "player") end
+        if changed("armorList") or changed("resistance") then ev("UNIT_RESISTANCES", "player") end
+        if changed("defense") or changed("defenseSkill") then ev("UNIT_DEFENSE", "player") end
+        if changed("spellHaste") then ev("UNIT_SPELL_HASTE", "player") end
+        if changed("rating") or changed("ratingBonus") then ev("COMBAT_RATING_UPDATE") end
+        if changed("mastery") or changed("masteryEffect") then ev("MASTERY_UPDATE") end
+        if changed("spellDamage") or changed("spellHealing") then ev("SPELL_POWER_CHANGED") end
+        if changed("speed") then ev("SPEED_UPDATE") end
+        if changed("lifesteal") then ev("LIFESTEAL_UPDATE") end
+        if changed("avoidance") then ev("AVOIDANCE_UPDATE") end
+        if changed("sturdiness") then ev("STURDINESS_UPDATE") end
+        local event = v.combatText
+        if event and event.unit == S.combatTextUnit then ev("COMBAT_TEXT_UPDATE", event.kind) end
     end
     function fires.threatSnapshot()
         local rows, seen = {}, {}
@@ -16215,7 +16318,7 @@ return function(env)
                 S[a] = nextS[a].v
                 if fires[a] then
                     local before = pending; pending = {}
-                    fires[a](S[a] or {}, olds[a] or {})
+                    fires[a](S[a] or {}, olds[a] or {}, olds[a] ~= nil)
                     for _, e in ipairs(pending) do before[#before + 1] = e end
                     pending = before
                 end

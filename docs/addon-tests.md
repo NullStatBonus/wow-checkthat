@@ -297,6 +297,17 @@ A skipped, filtered, missing, duplicated, failed or unchecked case fails the gat
 | `ctx.reports()` | Returns a list of `[addon] key=value` strings recorded by `CheckThat.Report` in the current load. |
 | `ctx.run(event, info)` | `ct test` only. `"start"` opens a run of a plan for your addon; `"end"` ends it, firing `CheckThat.OnRun`, updating `CheckThat.ActiveRun`, and toggling `CheckThat.Report`. `info` may set `plan` (default `"Test plan"`), `digest`, `runId`, `addon` (default yours), and `reason` for `"end"` (`"ended"`, `"replaced"`, or `"deleted"`). An open run survives `ctx.reload()`. |
 
+### Character event delivery
+
+At level 9, register addon handlers before you change a fixture. Assert the value read inside each handler. These transitions simulate client behavior. Their timing and order have not been measured in game.
+
+- Change `stats.attributes`, `stats.attackSpeed` or `stats.rating` to exercise `UNIT_STATS`, `UNIT_ATTACK_SPEED` or `COMBAT_RATING_UPDATE`. Repeating a snapshot leaves those events quiet.
+- An accepted player cast sends `UNIT_SPELLCAST_SENT` before start or instant success. Match the cast GUID across callbacks. A pending target does not send a request.
+- Add an unknown ID to `spellbook.tabs[i].spells` to exercise `LEARNED_SPELL_IN_SKILL_LINE`. The first matching tab supplies the skill line index. Change an existing spell's `disabled`, `passive` or `noMana` flag to change usability. Change the number or identity of `player.forms` to refresh the shapeshift list.
+- Keep each member's GUID stable across group updates. Disconnect and reconnect a member to exercise the disable and enable events. Transfer leadership to exercise `PARTY_LEADER_CHANGED`.
+- Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it.
+- Select a reachable flight with `TakeTaxiNode` to lose control. Give the route a positive `legSeconds` and advance time to land and regain control.
+
 ### Incoming messages
 
 Use level 9 to test receipt separately from sending. Have the addon register its event handlers and addon message prefix before the test supplies a message.

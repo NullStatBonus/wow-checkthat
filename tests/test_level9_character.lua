@@ -4963,6 +4963,41 @@ test("spell dispatch: targeting rejects invalid units, commits once and stops a 
     end
 end)
 
+test("spell dispatch: accepted player requests share a GUID with their cast", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ spellbook = { tabs = { { spells = {
+                { id = 99, harmful = true, castTime = 2000 }, 100, { id = 101, passive = true } } } } },
+                focus = { name = "Foe", hostile = true } })
+            local seen, request = {}, nil
+            local f = CreateFrame("Frame")
+            for _, name in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED" }) do
+                f:RegisterEvent(name)
+            end
+            f:SetScript("OnEvent", function(_, event, unit, a, b, c)
+                assert(unit == "player")
+                if event == "UNIT_SPELLCAST_SENT" then
+                    assert(not request and type(b) == "string" and b ~= "")
+                    request = { guid = b, id = c }
+                    seen[#seen + 1] = a .. ":" .. c
+                else
+                    assert(request and request.guid == a and request.id == b)
+                    request = nil
+                    seen[#seen + 1] = event
+                end
+            end)
+            CastSpellByID(101)
+            CastSpellByID(99)
+            SpellTargetUnit("player")
+            assert(#seen == 0)
+            SpellTargetUnit("focus")
+            SpellStopCasting()
+            CastSpellByID(100)
+            return table.concat(seen, ",")
+        end, client), "returned [Foe:99,UNIT_SPELLCAST_START,:100,UNIT_SPELLCAST_SUCCEEDED]")
+    end
+end)
+
 test("spell dispatch: item targeting follows a pending enchant", function()
     local function f(ctx)
         ctx.character({ spellbook = { tabs = { { spells = {
@@ -6273,6 +6308,43 @@ test("level 9 character: the spellbook, known spells and talents answer from the
     end, ERA), "returned [2|Arms|2|1|General|132219|0|2|false|0|false|nil|Charge|Rank 1|SPELL|772|true|true|false|1|Arms|134400|2|Arms|0|Deflection|134400|1|2|2|5|false|true|2|true|3|SPELLS_CHANGED,SPELLS_CHANGED]")
 end)
 
+for _, client in ipairs({ ERA, FOREVER }) do
+    test("level 9 spell delivery: spellbook learns IDs and reports usability changes " .. client, function()
+        T.eq(ok(9, function(ctx)
+            local function book(first, second)
+                ctx.character({ spellbook = { tabs = { { spells = first }, { spells = second } } } })
+            end
+            book({ 78 })
+            local got = watch("LEARNED_SPELL_IN_SKILL_LINE", "SPELL_UPDATE_USABLE")
+            book({}, { 78, { id = 100, isGuildPerkSpell = true }, 772 })
+            book({ 78, { id = 100, passive = true } }, { { id = 772, noMana = true } })
+            book({ 78, { id = 100, disabled = true } }, { { id = 772, noMana = true } })
+            book({ 78, { id = 100, disabled = true } }, { { id = 772, disabled = true } })
+            ctx.character({ known = { 2457 } })
+            book({ 2457 })
+            ctx.character({ spellbook = false })
+            return table.concat(got, ",")
+        end, client), "returned [LEARNED_SPELL_IN_SKILL_LINE|100|2|true,LEARNED_SPELL_IN_SKILL_LINE|772|2|false,SPELL_UPDATE_USABLE,SPELL_UPDATE_USABLE]")
+    end)
+
+    test("level 9 spell delivery: the shapeshift list changes independently of availability " .. client, function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("UPDATE_SHAPESHIFT_FORMS")
+            local function forms(value)
+                ctx.character({ player = { name = "Test", forms = value } })
+            end
+            forms({ { spellID = 2457 } })
+            forms({ { spellID = 2457, castable = false, active = true } })
+            forms({ { spellID = 71 } })
+            forms(2)
+            forms(2)
+            forms(false)
+            forms(nil)
+            return table.concat(got, ",")
+        end, client), "returned [UPDATE_SHAPESHIFT_FORMS,UPDATE_SHAPESHIFT_FORMS,UPDATE_SHAPESHIFT_FORMS,UPDATE_SHAPESHIFT_FORMS]")
+    end)
+end
+
 test("level 9 character: action bar slots answer type, id, texture and count", function()
     T.eq(ok(9, function(ctx)
         local got = watch("ACTIONBAR_SLOT_CHANGED")
@@ -6701,6 +6773,50 @@ test("level 9 character: a party answers the roster, roles and unit tokens, and 
             UnitGroupRolesAssigned("player"), UnitHealth("party1"), UnitHealthMax("party1"), UnitInParty("party2"), UnitInParty("target"), UnitInRaid("party1"), UnitExists("party3"),
             UnitIsUnit("party1", "party1"), UnitIsUnit("party1", "party2"), UnitIsGroupLeader("player"), UnitLevel("party1"), (got[1]))
     end, ERA), "returned [true|false|3|2|Anna|PRIEST|HEALER|NONE|40|80|true|false|nil|false|true|false|true|58|GROUP_ROSTER_UPDATE]")
+end)
+
+test("party events: availability edges follow the same member through roster changes", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local a, b = { name = "A" }, { name = "B", guid = "Player-1-2" }
+            ctx.character({ group = { members = { a, b } } })
+            local got = watch("PARTY_MEMBER_ENABLE", "PARTY_MEMBER_DISABLE")
+            a.connected, b.connected = false, false
+            ctx.character({ group = { members = { b, a } } })
+            ctx.character({ group = { members = { b, a } } })
+            b.connected = true
+            ctx.character({ group = { type = "raid", members = { b, a } } })
+            b.dead = true
+            ctx.character({ group = { type = "raid", members = { b, a } } })
+            b.dead, b.ghost = nil, true
+            ctx.character({ group = { type = "raid", members = { b, a } } })
+            b.ghost = nil
+            ctx.character({ group = { type = "raid", members = { b, a } } })
+            ctx.character({ group = { members = { { name = "A", guid = "Player-1-3" } } } })
+            ctx.character({ group = false })
+            return table.concat(got, ",")
+        end, client), "returned [PARTY_MEMBER_DISABLE|party1,PARTY_MEMBER_DISABLE|party2,PARTY_MEMBER_ENABLE|raid2,PARTY_MEMBER_DISABLE|raid2,PARTY_MEMBER_ENABLE|raid2]")
+    end
+end)
+
+test("party events: leader follows identity through fixture and promotion", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local a, b = { name = "A" }, { name = "B" }
+            ctx.character({ group = { members = { a, b } } })
+            local got = watch("PARTY_LEADER_CHANGED")
+            a.leader = true
+            ctx.character({ group = { members = { a, b } } })
+            assert(UnitIsGroupLeader("party1") and #got == 1, "fixture promotion")
+            ctx.character({ group = { members = { b, a } } })
+            assert(UnitIsGroupLeader("party2") and #got == 1, "same leader after reorder")
+            ctx.character({ group = { members = { b } } })
+            assert(UnitIsGroupLeader("player") and #got == 2, "leader left the roster")
+            C_PartyInfo.PromoteToLeader("B")
+            C_PartyInfo.PromoteToLeader("B")
+            return table.concat(got, ",")
+        end, client), "returned [PARTY_LEADER_CHANGED,PARTY_LEADER_CHANGED,PARTY_LEADER_CHANGED]")
+    end
 end)
 
 test("raid roster index: tokens round trip through the roster and role assignment sorting", function()
@@ -10428,6 +10544,38 @@ test("Battle.net friends of friends respond from the requested account fixture",
             ctx.advance(0)
             return J(unknown, pending, loaded, #events, (BNGetFOFInfo(true, true, 1)))
         end, client), "returned [0|nil|0|nil|BN_REQUEST_FOF_SUCCEEDED|1|1|0|0|32|Bea|false|31|Ada|true|32|Bea|false|nil|nil|2|nil]")
+    end
+end)
+
+test("travel fixture: rest, vendor and flight events see the new state once", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local seen = {}
+            local frame = CreateFrame("Frame")
+            local reads = { PLAYER_UPDATE_RESTING = IsResting, MERCHANT_SHOW = GetMerchantNumItems,
+                MERCHANT_CLOSED = GetMerchantNumItems, MERCHANT_UPDATE = GetMerchantNumItems,
+                PLAYER_CONTROL_LOST = UnitOnTaxi, PLAYER_CONTROL_GAINED = UnitOnTaxi }
+            for name in pairs(reads) do frame:RegisterEvent(name) end
+            frame:SetScript("OnEvent", function(_, name, ...)
+                assert(select("#", ...) == 0)
+                seen[#seen + 1] = name .. "=" .. tostring(reads[name]("player"))
+            end)
+            ctx.character({ rest = { resting = true } })
+            ctx.character({ rest = { resting = false } })
+            ctx.character({ rest = { resting = false, exhaustion = 35 } })
+            ctx.character({ rest = false })
+            ctx.character({ merchant = { items = { { id = 118 } } } })
+            ctx.character({ merchant = { items = { { id = 118 }, { id = 159 } } } })
+            ctx.character({ merchant = false })
+            ctx.character({ merchant = false })
+            ctx.character({ location = { mapID = 1411, taxiMapID = 1411, maps = { [1411] = { taxiNodes = {
+                { nodeID = 5, state = 0 }, { nodeID = 6, state = 1, cost = 0, legSeconds = 2 } } } } } })
+            TakeTaxiNode(1)
+            TakeTaxiNode(2)
+            TakeTaxiNode(2)
+            ctx.advance(2)
+            return table.concat(seen, ",")
+        end, client), "returned [PLAYER_UPDATE_RESTING=false,PLAYER_UPDATE_RESTING=true,MERCHANT_SHOW=1,MERCHANT_UPDATE=2,MERCHANT_CLOSED=0,PLAYER_CONTROL_LOST=true,PLAYER_CONTROL_GAINED=false]")
     end
 end)
 
@@ -22830,4 +22978,64 @@ for _, client in ipairs({ERA, FOREVER}) do
         end, client), "returned [false|true|false|true]")
     end)
 end
+test("level 9 character: player stat changes deliver client events after state updates", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local unitEvents = { "UNIT_STATS", "UNIT_ATTACK_SPEED", "UNIT_ATTACK", "UNIT_ATTACK_POWER",
+                "UNIT_DAMAGE", "UNIT_RANGEDDAMAGE", "UNIT_RANGED_ATTACK_POWER", "UNIT_RESISTANCES",
+                "UNIT_DEFENSE", "UNIT_SPELL_HASTE" }
+            local globalEvents = { "COMBAT_RATING_UPDATE", "MASTERY_UPDATE", "SPELL_POWER_CHANGED",
+                "SPEED_UPDATE", "LIFESTEAL_UPDATE", "AVOIDANCE_UPDATE", "STURDINESS_UPDATE" }
+            local player, target, global = CreateFrame("Frame"), CreateFrame("Frame"), CreateFrame("Frame")
+            local unitSeen, globalSeen, targetCount, updated = {}, {}, 0, false
+            for _, name in ipairs(unitEvents) do
+                player:RegisterUnitEvent(name, "player")
+                target:RegisterUnitEvent(name, "target")
+            end
+            for _, name in ipairs(globalEvents) do if C_EventUtils.IsEventValid(name) then global:RegisterEvent(name) end end
+            target:SetScript("OnEvent", function() targetCount = targetCount + 1 end)
+            player:SetScript("OnEvent", function(_, name, ...)
+                assert(select("#", ...) == 1 and (...) == "player")
+                unitSeen[#unitSeen + 1] = name
+                if name == "UNIT_ATTACK_SPEED" and UnitAttackSpeed("player") == 2 then updated = true end
+            end)
+            global:SetScript("OnEvent", function(_, name, ...)
+                assert(select("#", ...) == 0)
+                globalSeen[#globalSeen + 1] = name
+            end)
+            local stats = { attributes = { 4, 8 }, attackSpeed = { 2, 3 }, attackBothHands = { 5 },
+                rangedAttack = { 1 }, attackPower = { 8 }, weaponAttackPower = { 4 }, damage = { 9 },
+                rangedDamage = { 10 }, rangedAttackPower = { 11 }, armorList = { 12 }, resistance = { [2] = { 13 } },
+                defense = { 14 }, defenseSkill = { 14 }, spellHaste = 15, rating = { 16 }, ratingBonus = { 17 },
+                mastery = 18, masteryEffect = { 19 }, spellDamage = { 20 }, spellHealing = 21, speed = 22,
+                lifesteal = 23, avoidance = 24, sturdiness = 25 }
+            local expected = 0
+            for _, name in ipairs(globalEvents) do if C_EventUtils.IsEventValid(name) then expected = expected + 1 end end
+            ctx.character({ stats = stats })
+            assert(#unitSeen == #unitEvents and #globalSeen == expected and updated)
+            local function checkOnce(names, seen)
+                for _, name in ipairs(names) do
+                    if C_EventUtils.IsEventValid(name) then
+                        local count = 0
+                        for _, item in ipairs(seen) do if item == name then count = count + 1 end end
+                        assert(count == 1, name)
+                    end
+                end
+            end
+            checkOnce(unitEvents, unitSeen)
+            checkOnce(globalEvents, globalSeen)
+            unitSeen, globalSeen = {}, {}
+            ctx.character({ stats = stats })
+            assert(#unitSeen == 0 and #globalSeen == 0)
+            stats.rating[1] = 26
+            ctx.character({ stats = stats })
+            assert(#unitSeen == 0 and #globalSeen == 1 and globalSeen[1] == "COMBAT_RATING_UPDATE")
+            globalSeen = {}
+            ctx.character({ stats = false })
+            return J(#unitSeen, #unitEvents, #globalSeen, expected, targetCount, updated,
+                UnitAttackSpeed("player"), GetCombatRating(1))
+        end, client), client == ERA and "returned [10|10|3|3|0|true|0|0]" or "returned [10|10|7|7|0|true|0|0]")
+    end
+end)
+
 W.finish()
