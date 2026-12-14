@@ -11717,6 +11717,41 @@ for _, toc in ipairs({ ERA, FOREVER }) do
         end, toc), "returned [2|240|283|1|0|283|51|1|0]")
     end)
 
+    test("world session: transitions precede handlers and reload preserves elapsed time "..toc,function()
+        local seen={}
+        local function prepare()
+            local function record(ev)
+                seen[#seen+1]=J(ev,IsLoggedIn(),IsPlayerInWorld(),GetSessionTime())
+            end
+            record("load")
+            local f=CreateFrame("Frame")
+            for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}) do
+                f:RegisterEvent(event)
+            end
+            f:SetScript("OnEvent",function(_,ev) record(ev) end)
+        end
+        local r=Runner.run({toc=toc,level=9,groups={{steps={{hook="travel"}}},{steps={{hook="fresh"}}}}},{
+            prepare=prepare,hooks={travel=function(ctx)
+                ctx.advance(2)
+                ctx.fire("PLAYER_LEAVING_WORLD")
+                ctx.advance(1)
+                ctx.fire("PLAYER_ENTERING_WORLD",false,false)
+                ctx.reload()
+                ctx.advance(1)
+                return J(IsPlayerInWorld(),GetSessionTime())
+            end,fresh=function() return J(IsPlayerInWorld(),GetSessionTime()) end},
+        })
+        T.eq(r.steps[1].detail,"returned [true|4]")
+        T.eq(r.steps[2].detail,"returned [true|0]")
+        T.same(seen,{
+            "load|false|false|0","PLAYER_LOGIN|true|false|0","PLAYER_ENTERING_WORLD|true|true|0",
+            "PLAYER_LEAVING_WORLD|true|false|2","PLAYER_ENTERING_WORLD|true|true|3",
+            "PLAYER_LEAVING_WORLD|true|false|3","load|false|false|3",
+            "PLAYER_LOGIN|true|false|3","PLAYER_ENTERING_WORLD|true|true|3",
+            "load|false|false|0","PLAYER_LOGIN|true|false|0","PLAYER_ENTERING_WORLD|true|true|0",
+        })
+    end)
+
     test("idle inventory: variable loading precedes login and releases callbacks once " .. toc, function()
         local events = {}
         local function probe()

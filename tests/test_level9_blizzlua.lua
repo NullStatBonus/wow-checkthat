@@ -11465,17 +11465,17 @@ do
 end
 for _,client in ipairs({"era","forever"}) do
     local label="social toast gaps: "..client.." "
-    local function start()
+    local function start(clock)
         T.finally(H.snapshot())
         local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
-            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+            level8=true,level9=true,uiSource=H.uiSourceDir(client),clock=clock})
         st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
         local c=Mixin(CreateFrame("Frame"),AlertContainerMixin,ChatAlertFrameMixin)
         H.stub(_G,"ChatAlertFrame",c)
         H.stub(DEFAULT_CHAT_FRAME,"buttonFrame",CreateFrame("Frame"))
         DEFAULT_CHAT_FRAME.buttonFrame:SetWidth(23)
         c:OnLoad()
-        return c
+        return c,st
     end
     local function alert(m)
         local f=Mixin(CreateFrame("Button"),ContainedAlertFrameMixin,SocialToastMixin,m)
@@ -11609,10 +11609,12 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(b:IsShown(),false)
     end)
     test(label.."session alert defers outro until after expiry",function()
-        start()
+        local _,st=start({start=100})
+        T.eq(GetSessionTime(),0)
+        T.eq(IsPlayerInWorld(),true)
+        st.advance(3600)
         local f=alert(BNetTimeAlertMixin)
         f.Text=f:CreateFontString()
-        H.stub(_G,"GetSessionTime",function() return 3600 end)
         f:OnLoad()
         T.ok(f:IsEventRegistered("SESSION_TIME_ALERT"))
         f:OnEvent("SESSION_TIME_ALERT",2000)
@@ -11620,6 +11622,7 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(f.timer,2)
         T.eq(f:ManagesOwnOutroAnimation(),false)
         f:OnUpdate(2)
+        T.eq(f.Text:GetText(),TIME_PLAYED_ALERT:format(SecondsToTime(3600,true,true)))
         T.eq(f.timer,0)
         T.eq(f.waitAndAnimOut:IsPlaying(),false)
         f:OnUpdate(.1)

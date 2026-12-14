@@ -639,6 +639,9 @@ return function(env)
     d.IsActiveBattlefieldArena = function() local i = S.instance; return i ~= nil and i.type == "arena" or false, nil end
     d.IsArenaSkirmish = function() local i = S.instance; return i ~= nil and i.skirmish and true or false end
     d.GetGameTime = function() local t = S.time or {}; return t.hour or 12, t.minute or 0 end
+    st.inWorld = st.loggedIn
+    d.IsPlayerInWorld = function() return st.inWorld end
+    d.GetSessionTime = function() return st.now and st.now - st.sessionStart or 0 end
     d.GetRealmID = function() return (S.player.realmID) or 1 end
     d.GetTickTime = function() return S.player.tick or (1 / 32) end
 

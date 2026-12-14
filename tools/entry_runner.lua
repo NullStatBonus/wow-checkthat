@@ -760,6 +760,9 @@ function Runner.run(spec, opts)
     -- Fires an event at each frame that registered it. Returns the number of frames, or nil and the error.
     local function dispatch(source, ev, ...)
         local fired, observed = 0, false
+        if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then
+            cur.st.inWorld = ev == "PLAYER_ENTERING_WORLD"
+        end
         -- level 7: Blizzard's item listener (ObjectAPI Item.lua) is registered for ITEM_DATA_LOAD_RESULT and gets it first (#310)
         if ev == "ITEM_DATA_LOAD_RESULT" and cur.st.itemLoadResult then cur.st.itemLoadResult(...) end
         if ev == "VARIABLES_LOADED" and cur.st.variablesLoaded then cur.st.variablesLoaded() end
@@ -839,7 +842,7 @@ function Runner.run(spec, opts)
         return true
     end
 
-    local clockStart -- GetTime goes on across a reload; a group starts again at 1
+    local clockStart, sessionStart -- Preserve both the clock and its origin across UI reloads.
     -- Level 7: the addons C_AddOns answers for. The addon is loading from its first file and loaded once its files and saved
     -- variables are in, as its ADDON_LOADED fires; CheckThat is loaded before the addon, after it ("late", once its own
     -- ADDON_LOADED fires) or not installed ("missing"). An offline block's fake CheckThat counts as loaded before the addon.
@@ -871,7 +874,7 @@ function Runner.run(spec, opts)
     local function client()
         H.budgetFakeFree = l9 and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
+            clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
@@ -1937,7 +1940,7 @@ function Runner.run(spec, opts)
             local n, ferr = fire(unpack(ev, 1, #ev))
             if not n then return false, ("%s handler threw %s"):format(ev[1], ferr) end
         end
-        clockStart = cur.st.now
+        clockStart, sessionStart = cur.st.now, cur.st.sessionStart
         local saved = {}
         for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n)) end
         if character then -- level 7: the per-character variables go to this character's store, the next character's come back
@@ -2023,7 +2026,7 @@ function Runner.run(spec, opts)
         for api, r in pairs(g.mocks or {}) do mocks[api] = r end
         local counts = {}
         mockCalls[gi] = counts
-        clockStart = nil
+        clockStart, sessionStart = nil, nil
         resetStateHistory()
         local sv = g.savedVariables or spec.savedVariables
         if real then -- level 7: each group starts with the block's character and stores, and its uncached item ids

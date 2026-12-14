@@ -4032,6 +4032,7 @@ function H.clock(st, clock)
     local epoch = clock.epoch or 1764028800 -- 2025-11-25 00:00 UTC
     local ostime = os.time -- read now: the runner hides os from addon code
     st.now, st.queue, st.seq = start, {}, 0
+    st.sessionStart = clock.sessionStart or start
     local function add(seconds, fn, handle, level)
         if type(seconds) ~= "number" or type(fn) ~= "function" then error("Usage: C_Timer(seconds, callback)", level) end
         st.seq = st.seq + 1
