@@ -2,6 +2,10 @@
 
 What a client or another addon provides, as measured or source-reviewed. Add a row whenever a probe or source review measures it.
 
+## Client crash evidence
+
+On Classic Era 1.15.9.71313, a development inventory scan terminated during a native call inside Lua `pcall` (#844). The stack identifies the third query in a frame, before the optional catalog phase. It does not identify the function or prove which precondition failed. Both prior saved inventories contain 352 queries. The simulator can check dispatch order, argument counts and Lua error handling. It cannot certify native client safety.
+
 ## Measured from saved variables
 
 | Source | Fact | Checked |

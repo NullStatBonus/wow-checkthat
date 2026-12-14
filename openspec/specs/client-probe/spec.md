@@ -1,7 +1,7 @@
 # client-probe Specification
 
 ## Purpose
-TBD - created by archiving change ctprobe-v19-gap-collection. Update Purpose after archive.
+Collect bounded client evidence for offline comparisons and preserve prior measurements when collection fails.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ The gap readers SHALL run in parts on both clients, and on Forever the values an
 - **THEN** the probe builds the list and runs its first part again in two halves
 
 ### Requirement: Gap importer
-`ct.py gaps --src <CTProbe.lua>` SHALL reject a key that is not an A, B or C gap of that client in the manifest. It SHALL drop private field names, except a `name` with a text value in the gaps whose names are game text (S3 and U12). It SHALL unpack `ns.packRow` strings in C1 (`rows`), C2 (`chunks`) and W13 (`frames`) before validating their values, require `complete = true` to count W13 as collected, mask ids and merge the readings into `tools/clients/measured-gaps.json` without removing readings an earlier run saved.
+`ct.py gaps --src <CTProbe.lua>` SHALL accept only the client's A, B and C manifest keys. It SHALL drop private fields except text `name` in S3 and U12, mask IDs, and merge into `tools/clients/measured-gaps.json` without deleting earlier readings. It SHALL unpack `ns.packRow` strings in C1 (`rows`), C2 (`chunks`) and W13 (`frames`) before validation and count W13 only with `complete = true`.
 
 #### Scenario: A stray key
 - **WHEN** the saved variables hold a gap id the manifest does not list
@@ -55,3 +55,17 @@ The gap readers SHALL run in parts on both clients, and on Forever the values an
 #### Scenario: Talent names are game text
 - **WHEN** an S3 reading holds talent names and an I7 reading holds a bank tab name
 - **THEN** the merged S3 reading keeps the talent names and the I7 reading has no name
+
+### Requirement: Passive inventory dispatch guard
+
+The development inventory SHALL limit dispatch to its reviewed catalog and retain the query name and index in the caller while each query executes.
+
+#### Scenario: Extra call
+
+- **WHEN** the inventory attempts a call outside either completed reference catalog
+- **THEN** the offline dispatch check fails even if the result would be discarded
+
+#### Scenario: Diagnostic context
+
+- **WHEN** a native query is invoked
+- **THEN** the Lua caller has the current query name and one-based index available for diagnostics

@@ -1,5 +1,7 @@
 # CTProbe
 
+**Do not run the withdrawn 485-query inventory.** A native call crashed Classic Era build 71313. The restored inventory uses the earlier 352 queries. No repeat capture is requested. See [inventory safety](../../docs/maintaining.md#single-session-inventory).
+
 A development addon that calls the game and saves what it answers. Plan authors use `/ctp record <call>` to record a call their addon reads, for offline mocks ([Record your own calls](../../docs/offline-and-recordings.md#record-your-own-calls)). The maintainer also uses it to measure the client behaviour that `tests/harness.lua` models; those results go in `docs/contracts.md` and `tools/recordings/`.
 
 It ships in the skill bundle, the plugin and the toolkit zip (`ct/tools/ctprobe/CTProbe`), beside `!CTEarly`, the load-order probe below. It is not on CurseForge or Wago.

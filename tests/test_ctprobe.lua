@@ -15,6 +15,69 @@ local function probe(opts)
 end
 local function has(pattern) for _, l in ipairs(CTProbeDB.log) do if l:find(pattern, 1, true) then return l end end end
 
+-- Observe dispatch itself. An extra query must fail even if the probe discards
+-- its result or the offline census lacks that API on both tracks.
+test("inventory dispatch matches both completed captures and names the active query", function()
+    local j = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", j)
+    local calls, tick, stepCount = {}, nil, 0
+    local function owner(prefix)
+        return setmetatable({}, {__index = function(_, member)
+            return function(...)
+                stepCount = stepCount + 1
+                calls[#calls+1] = {path=prefix.."."..member, argc=select("#", ...)}
+            end
+        end})
+    end
+    local frame = owner("Frame")
+    function frame:SetScript(_, fn) tick = fn end
+    local env = setmetatable({
+        CTProbeDB={}, CreateFrame=function() return frame end,
+        GetBuildInfo=function() return "1.15.9", "71313", nil, 11509 end,
+        InCombatLockdown=function() return false end,
+        _G=setmetatable({}, {__index=function(_, key) return owner(key) end}),
+    }, {__index=_G})
+    local active = {}
+    env.pcall = function(fn, ...)
+        local row = {}
+        for i=1,30 do
+            local name,value = debug.getlocal(2,i)
+            if not name then break end
+            if name=="queryName" or name=="queryIndex" then row[name]=value end
+        end
+        active[#active+1] = row
+        return pcall(fn,...)
+    end
+    local probe = {say=function() end}
+    setfenv(assert(loadfile("tools/ctprobe/CTProbe/Inventory.lua")),env)("CTProbe",probe)
+    probe.inventory("refresh")
+    for i=1,400 do
+        if not tick then break end
+        stepCount=0
+        tick()
+        T.ok(stepCount<=3)
+    end
+    T.eq(tick,nil)
+    T.eq(#calls,352)
+    for _,client in ipairs({"era","forever"}) do
+        local f=assert(io.open("tests/fixtures/CTProbe/"..client.."-inventory.json"))
+        local data=assert(j.Json.Decode(f:read("*a")))
+        f:close()
+        local pending={}
+        for key,group in pairs(data) do
+            if key~="build" then for path in pairs(group) do pending[path]=true end end
+        end
+        for i,call in ipairs(calls) do
+            T.ok(pending[call.path],call.path)
+            pending[call.path]=nil
+            T.eq(call.argc,call.path:match("^Frame%.") and 1 or 0)
+            T.eq(active[i].queryName,call.path)
+            T.eq(active[i].queryIndex,i)
+        end
+        T.eq(next(pending),nil)
+    end
+end)
+
 test("the probe file is Lua 5.1", function()
     T.same(L51.check(PATH), {}, "Lua 5.1 findings")
 end)

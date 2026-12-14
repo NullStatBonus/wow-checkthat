@@ -123,7 +123,8 @@ end
 local function step()
     if InCombatLockdown() then return end
     for _ = 1, 3 do
-        local job = jobs[run.checked + 1]
+        local queryIndex = run.checked + 1
+        local job = jobs[queryIndex]
         if not job then
             frame:SetScript("OnUpdate", nil)
             run.complete = true
@@ -133,9 +134,12 @@ local function step()
             ns.say(("inventory: done, %d checked. Type /reload to save."):format(count))
             return
         end
+        -- Native faults bypass pcall. Keep both scalars live in the caller
+        -- so a client stack can identify the query without another attempt.
+        local queryName = job[3]
         local ok, result = pcall(read, job)
-        run.calls[job[3]] = ok and result or { error = true }
-        run.checked = run.checked + 1
+        run.calls[queryName] = ok and result or { error = true }
+        run.checked = queryIndex
     end
 end
 

@@ -17,6 +17,10 @@ Quick fixes for the most common CheckThat errors and warnings.
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
 | Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
 
+## WoW closes during CTProbe inventory
+
+Disable CTProbe before logging back in. Do not repeat the 485-query development scan on either client. Keep existing saved variables and the crash report. The Classic Era report is under `_classic_era_/Errors`. Share only a redacted Lua stack if needed. The full report and memory dump can contain private information.
+
 ## `ct doctor` exits 1 even though Python and LuaJIT are ready
 
 **Symptom:** `ct doctor` prints `result: collect would find nothing` and exits `1`, even though the `tools:` section at the end says `Python packages: PyYAML and jsonschema found` and prints a path for `luajit`.

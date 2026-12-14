@@ -50,6 +50,10 @@ The process rules in `AGENTS.md` that govern a change as a whole are checked by 
 
 ## Single-session inventory
 
+**The 485-query development scan is withdrawn (#844).** It crashed Classic Era build 71313 during a native call. Do not retry it on either client. The previous 352-query captures are sufficient for offline comparison. No new collection is requested.
+
+The inventory dispatch test checks the calls against both completed fixtures. A zero-argument signature and a passing simulation cannot establish that a native call is safe in the current game state. Keep new calls out of the default scan until their preconditions and safety have independent evidence. Lua error handling and combat pauses do not contain a native access violation. If a client terminates, keep the report local and check its Lua stack for the active query and index. Do not use the multipart collection recovery command for inventory.
+
 Enable only CheckThat and CTProbe. In a quiet place out of combat, run `/ct census` first if the client needs a new clean census. Wait for completion. If it reports other addons or an unknown list, keep the previous clean inventory. Run `/ctp inventory` and wait for `inventory: done`. Run `/reload` once to save both. Restore your normal addons.
 
 The scan runs up to three queries per frame. It pauses in combat. A second request on the same build reuses the completed scan. `/ctp inventory status` shows progress. `/ctp inventory stop` cancels the current scan and preserves prior results. `/ctp inventory refresh` requests a replacement. The older multipart `/ctp collect` harvest is separate.
