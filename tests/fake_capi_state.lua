@@ -252,6 +252,72 @@ return function(env)
             api(name, function() return S.video[key] == true end)
         end
         def("IsOutlineModeSupported", d["C_VideoOptions.IsOutlineModeSupported"])
+        if client == "era" then
+            def("AreHighResTexturesAvailable", d["C_VideoOptions.AreHighResTexturesAvailable"])
+        end
+
+        -- The shared Graphics settings use gxMonitor for the CVar monitor ID and
+        -- gxMaximize for borderless fullscreen. Reuse the C_VideoOptions size model.
+        local function selectedMonitor() return tonumber(_G.GetCVar("gxMonitor")) or 0 end
+        local function fullscreen() return _G.GetCVarBool("gxMaximize") end
+        def("GetMonitorAspectRatio", function()
+            local dimensions = d["C_VideoOptions.GetDefaultGameWindowSize"](selectedMonitor())
+            if dimensions.y > 0 then return dimensions.x / dimensions.y end
+        end)
+        def("GetCurrentScaledResolution", function()
+            local dimensions = d["C_VideoOptions.GetCurrentGameWindowSize"]()
+            local scale = tonumber(_G.GetCVar("RenderScale")) or 1
+            return math.floor(dimensions.x * scale), math.floor(dimensions.y * scale)
+        end)
+        def("SetSelectedScreenResolutionIndex", function(index)
+            if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then return end
+            local modes = monitor(selectedMonitor())[fullscreen() and "fullscreen" or "windowed"]
+            local selected = modes and modes[index]
+            if selected then d["C_VideoOptions.SetGameWindowSize"](selected.x, selected.y) end
+        end)
+        def("ToggleWindowed", function() _G.SetCVar("gxMaximize", fullscreen() and 0 or 1) end)
+
+        -- Hardware-dependent values come from the video profile. The requested
+        -- gxapi CVar can differ from the running graphics backend.
+        def("GetGraphicsAPIs", function() return unpack(S.video.graphicsAPIs or { "auto" }) end)
+        def("GetCurrentGraphicsAPI", function() return S.video.currentGraphicsAPI or "" end)
+        def("GetMinRenderScale", function() return S.video.renderScaleMin or 1 / 3 end)
+        def("GetMaxRenderScale", function() return S.video.renderScaleMax or 2 end)
+        def("AntiAliasingSupported", function()
+            return S.video.fxaa == true, S.video.cmaa == true, S.video.cmaa2 == true
+        end)
+        def("MultiSampleAntiAliasingSupported", function() return S.video.msaa == true end)
+        def("GetVideoCaps", function(capability)
+            return (S.video.capabilities or {})[capability] == true
+        end)
+        local function qualityCVar(raid) return raid and "raidGraphicsQuality" or "graphicsQuality" end
+        def("GetCurrentGraphicsSetting", function(raid) return tonumber(_G.GetCVar(qualityCVar(raid))) end)
+        def("SetCurrentGraphicsSetting", function(value, raid)
+            -- Graphics.lua displays slider values 0–9 as quality levels 1–10.
+            if type(value) == "number" and value >= 0 and value <= 9 and value % 1 == 0 then
+                _G.SetCVar(qualityCVar(raid), value)
+            end
+        end)
+        def("AutoChooseCurrentGraphicsSetting", function()
+            local value = S.video.recommendedGraphicsQuality or tonumber(_G.GetCVarDefault("graphicsQuality"))
+            d.SetCurrentGraphicsSetting(value)
+        end)
+        local function lookup(values, cvar, value)
+            local row = values and values[cvar]
+            return row and row[value]
+        end
+        def("GetGraphicsCVarValueForQualityLevel", function(cvar, quality)
+            local value = lookup(S.video.graphicsPresets, cvar, quality)
+            if value ~= nil then return value end
+            if st.onChosen then st.onChosen("GetGraphicsCVarValueForQualityLevel") end
+            return tonumber(_G.GetCVar(cvar)) or -1
+        end)
+        def("IsGraphicsCVarValueSupported", function(cvar, value)
+            return lookup(S.video.graphicsErrors, cvar, value)
+        end)
+        def("IsGraphicsSettingValueSupported", function(cvar, value)
+            return lookup(S.video.graphicsSettingErrors, cvar, value)
+        end)
     end
 
     -- PhotoSharingUI and ImageSharingConstants. Never capture pixels, inspect

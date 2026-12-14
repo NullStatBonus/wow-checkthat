@@ -493,6 +493,45 @@ for _, client in ipairs({ "era", "forever" }) do
         for _, v in ipairs(list) do if v == value then return true end end
         return false
     end
+    test("widget queries: " .. client .. " button metatable and named click cache", function()
+        local st = widgets()
+        local count = #st.frames
+        local mt = GetButtonMetatable()
+        T.eq(#st.frames, count)
+        T.eq(GetClickFrame("TestLookupButton"), nil)
+        local b = CreateFrame("Button", "TestLookupButton", UIParent)
+        T.eq(mt, getmetatable(b))
+        T.ok(mt ~= GetFrameMetatable())
+        T.eq(mt.__index.GetName(b), "TestLookupButton")
+        _G.TestClickAlias = b
+        T.eq(GetClickFrame("TestClickAlias"), nil)
+        T.eq(GetClickFrame("TestLookupButton"), b)
+        local other = CreateFrame("Button", "TestClickAlias", UIParent)
+        _G.TestLookupButton = other
+        T.eq(GetClickFrame("TestLookupButton"), b)
+        T.eq(GetClickFrame("TestClickAlias"), other)
+        _G.TestNotAFrame = {name="TestNotAFrame"}
+        T.eq(GetClickFrame("TestNotAFrame"), nil)
+    end)
+    test("widget queries: " .. client .. " template enumeration follows the census and addon registry", function()
+        local st = widgets()
+        local census = st.frames.surface.game.templateNames
+        local list = C_XMLUtil.GetTemplates()
+        local seen = {}
+        for _,row in ipairs(list) do
+            T.eq(seen[row.name],nil)
+            seen[row.name] = row.type
+        end
+        for name,kind in pairs(census) do T.eq(seen[name],kind,name) end
+        T.eq(seen.SecureActionButtonTemplate,"Button")
+        list[1].type = "changed"
+        st.frames.addonTemplates.TestLookupTemplate = {type="CheckButton"}
+        local fresh = {}
+        for _,row in ipairs(C_XMLUtil.GetTemplates()) do fresh[row.name] = row.type end
+        T.eq(fresh.TestLookupTemplate,C_XMLUtil.GetTemplateInfo("TestLookupTemplate").type)
+        T.eq(fresh[list[1].name],seen[list[1].name])
+        T.eq(census.TestLookupTemplate,nil)
+    end)
     test("widget queries: " .. client .. " frame identity and visible stack", function()
         widgets()
         local f = CreateFrame("Frame", nil, UIParent)

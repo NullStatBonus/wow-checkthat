@@ -7981,6 +7981,31 @@ test("pet inventory: numbered commands update only the selected pet, including a
     end, FOREVER), "returned [Active|Renamed|First|First|true|false|true]")
 end)
 
+test("level 9 character: companion unit queries and a temporary pet timer use character state", function()
+    local function f(ctx)
+        local idle = J(UnitBattlePetSpeciesID("target") == nil, UnitIsOtherPlayersBattlePet("target"),
+            UnitCanPetBattle("player", "target"), GetPetTimeRemaining() == nil)
+        ctx.character({
+            player = { canPetBattle = true },
+            target = { name = "Companion", battlePetSpeciesID = 42, otherPlayersBattlePet = true },
+            focus = { name = "Challenger", canPetBattle = true },
+            pet = { name = "Temporary", expiresAt = GetTime() + 3 },
+        })
+        local active = J(UnitBattlePetSpeciesID("target"), UnitIsOtherPlayersBattlePet("target"),
+            UnitCanPetBattle("player", "focus"), UnitCanPetBattle("player", "target"),
+            UnitCanPetBattle("player", "player"), GetPetTimeRemaining())
+        ctx.advance(1)
+        local remaining = GetPetTimeRemaining()
+        ctx.advance(3)
+        local expired = GetPetTimeRemaining()
+        PetDismiss()
+        return J(idle, active, remaining, expired, GetPetTimeRemaining() == nil)
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, f, client), "returned [true|false|false|true|42|true|true|false|false|3000|2000|0|true]")
+    end
+end)
+
 test("pet state: active unit and stable slots follow each client's food and info shapes", function()
     local function f(ctx)
         ctx.character({ pet = { name = "Paws", level = 42, icon = 99, spells = 2, familyName = "Cat", loyaltyName = "Best Friend",
@@ -9294,6 +9319,63 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return J(before.x, v.GetCurrentGameWindowSize().y, v.GetDefaultGameWindowSize(2).x, v.GetGameWindowSizes(2, true)[1].x,
                 v.GetGameWindowSizes(2, false)[1].x, v.GetGxAdapterInfo()[1].name, v.IsSpellVisualDensitySystemSupported(), #got)
         end, toc), "returned [900|720|1600|1280|800|GPU|true|1]")
+    end)
+    test("graphics settings model: " .. toc .. " display selection and rendering use independent state", function()
+        T.eq(ok(9, function(ctx)
+            ctx.state({ video = { current = { x = 900, y = 600 }, renderScaleMin = 0.25, renderScaleMax = 1.5,
+                monitors = { [2] = {
+                    default = { x = 1600, y = 1000 },
+                    fullscreen = { { x = 1400, y = 900 } },
+                    windowed = { { x = 800, y = 500 } },
+                } } } })
+            SetCVar("gxMonitor", 2)
+            SetCVar("gxMaximize", 1)
+            SetCVar("RenderScale", 0.5)
+            local events = watch("DISPLAY_SIZE_CHANGED")
+            SetSelectedScreenResolutionIndex(2)
+            local before = J(C_VideoOptions.GetCurrentGameWindowSize().x, GetMonitorAspectRatio(),
+                GetMinRenderScale(), GetMaxRenderScale(), GetCurrentScaledResolution())
+            SetSelectedScreenResolutionIndex(1)
+            SetSelectedScreenResolutionIndex(1)
+            local fullscreen = J(C_VideoOptions.GetCurrentGameWindowSize().x, GetCurrentScaledResolution())
+            ToggleWindowed()
+            SetSelectedScreenResolutionIndex(1)
+            ctx.advance(0)
+            return J(before, fullscreen, GetCVarBool("gxMaximize"), #events, GetCurrentScaledResolution())
+        end, toc), "returned [900|1.6|0.25|1.5|450|300|1400|700|450|false|2|400|250]")
+    end)
+    test("graphics settings model: " .. toc .. " capabilities and presets follow hardware profiles", function()
+        T.eq(ok(9, function(ctx)
+            ctx.state({ video = {
+                graphicsAPIs = { "MTL", "auto" }, currentGraphicsAPI = "MTL", highResTextures = true,
+                fxaa = true, cmaa2 = true, msaa = true, capabilities = { example = true },
+                recommendedGraphicsQuality = 7,
+                graphicsPresets = {
+                    graphicsShadowQuality = { [7] = 4 },
+                    raidGraphicsShadowQuality = { [5] = 2 },
+                },
+                graphicsErrors = { VrsMode = { [2] = 11 } },
+                graphicsSettingErrors = { raidGraphicsShadowQuality = { [5] = 3 } },
+            } })
+            SetCVar("gxapi", "auto")
+            SetCVar("graphicsQuality", 1)
+            local api = J(GetCurrentGraphicsAPI(), GetGraphicsAPIs())
+            local aa = J(MultiSampleAntiAliasingSupported(), AntiAliasingSupported())
+            local caps = J(GetVideoCaps("example"), GetVideoCaps("missing"))
+            local start = GetCurrentGraphicsSetting()
+            SetCurrentGraphicsSetting(10)
+            local rejected = GetCurrentGraphicsSetting()
+            SetCurrentGraphicsSetting(5, true)
+            local raid = GetCurrentGraphicsSetting(true)
+            AutoChooseCurrentGraphicsSetting()
+            local highRes = toc == ERA and AreHighResTexturesAvailable or C_VideoOptions.AreHighResTexturesAvailable
+            return J(api, aa, caps, highRes(), start, rejected, raid, GetCurrentGraphicsSetting(),
+                GetGraphicsCVarValueForQualityLevel("graphicsShadowQuality", 7, false),
+                GetGraphicsCVarValueForQualityLevel("raidGraphicsShadowQuality", 5, true),
+                IsGraphicsCVarValueSupported("VrsMode", 2),
+                IsGraphicsSettingValueSupported("raidGraphicsShadowQuality", 5, true),
+                IsGraphicsCVarValueSupported("VrsMode", 0))
+        end, toc), "returned [MTL|MTL|auto|true|true|false|true|true|false|true|1|1|5|7|4|2|11|3|nil]")
     end)
     test("graphics census: " .. toc .. " atlas identity is independent of texture file ID", function()
         T.eq(ok(9, function(ctx)

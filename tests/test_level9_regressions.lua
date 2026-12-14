@@ -74,6 +74,73 @@ test("client runtime: console edits use the CVar store and reject unsupported co
     end
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test("client runtime #639: " .. client .. " console output, settings, and logging", function()
+        T.finally(H.snapshot())
+        local st = H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+        local events = {}
+        st.fireEvent = function(...) events[#events + 1] = { ... } end
+
+        T.eq(ConsoleGetFontHeight(), 14)
+        ConsoleSetFontHeight(18)
+        ConsoleSetFontHeight(18)
+        T.eq(ConsoleGetFontHeight(), 18)
+        SetConsoleKey("F9")
+        T.eq(st.consoleKey, "F9")
+
+        local text = "reloadUI"
+        T.eq(ConsoleEcho(text, true, "> "), true)
+        T.same(st.consoleHistory, { text })
+        T.eq(st.reloadRequested, nil)
+        ConsolePrintAllMatchingCommands("WHOIS")
+        local colors = Enum.ConsoleColorType
+        T.same(events, {
+            { "CONSOLE_FONT_SIZE_CHANGED" },
+            { "CONSOLE_MESSAGE", "> " .. text, colors.EchoColor },
+            { "CONSOLE_MESSAGE", "whois", colors.DefaultColor },
+        })
+
+        if client == "forever" then
+            local console = CreateFrame("Frame")
+            H.stub(_G, "DeveloperConsole", console)
+            console:Hide()
+            T.eq(ConsoleIsActive(), false)
+            console:Show()
+            T.eq(ConsoleIsActive(), true)
+        end
+
+        local priority = Enum.LogPriority
+        C_Log.LogMessage("normal")
+        C_Log.LogErrorMessage("error")
+        C_Log.LogWarningMessage("warning")
+        C_Log.LogMessageWithPriority(priority.Debug, "debug")
+        T.same(st.consoleLog, {
+            { priority = priority.Normal, message = "normal" },
+            { priority = priority.Error, message = "error" },
+            { priority = priority.Warning, message = "warning" },
+            { priority = priority.Debug, message = "debug" },
+        })
+        T.same(events[4], { "CONSOLE_LOG", "normal" })
+    end)
+
+    test("client runtime #639: " .. client .. " error callstack height can be set and cleared", function()
+        T.finally(H.snapshot())
+        H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+        local function inner()
+            local height = GetCallstackHeight()
+            return height
+        end
+        local outerHeight = GetCallstackHeight()
+        local innerHeight = inner()
+        T.eq(innerHeight, outerHeight + 1)
+        T.eq(GetErrorCallstackHeight(), nil)
+        SetErrorCallstackHeight(outerHeight)
+        T.eq(GetErrorCallstackHeight(), outerHeight)
+        SetErrorCallstackHeight(nil)
+        T.eq(GetErrorCallstackHeight(), nil)
+    end)
+end
+
 test("client runtime: Era translates static constants from a fresh census snapshot", function()
     T.eq(ok(9, function()
         local a, b = { other = 7 }, {}
@@ -596,6 +663,11 @@ test("fix/fake-client-bugs: C_XMLUtil.GetTemplateInfo returns keyValues from XML
     T.finally(function() os.execute("rm -rf " .. dir) end)
     local out = Runner.run({ toc = dir .. "/KvAddon.toc", client = "forever", level = 9, steps = { { hook = "t" } } }, {
         hooks = { t = function()
+            local matches = 0
+            for _, row in ipairs(C_XMLUtil.GetTemplates()) do
+                if row.name == "KvTpl" and row.type == "Frame" then matches = matches + 1 end
+            end
+            assert(matches == 1, "XML template must be listed exactly once")
             local info = C_XMLUtil.GetTemplateInfo("KvTpl")
             local kv = info and info.keyValues and info.keyValues[1]
             return J(info and info.type, info and info.width, info and info.height, kv and kv.key, kv and kv.value, kv and kv.type)

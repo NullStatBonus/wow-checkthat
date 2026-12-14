@@ -432,6 +432,20 @@ return function(env)
     def("C_StringUtil.EscapeLuaPatterns", function(text) return (text:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")) end)
     -- RestrictedExecution copies GetFrameMetatable().__index. Use the same method table as CreateFrame.
     def("GetFrameMetatable", function() return st.frames.meta8.frame or getmetatable(_G.UIParent) end)
+    def("GetButtonMetatable", function() return env.sharedMeta(st.frames, "Button") end)
+    -- SlashCommands checks type and visibility restrictions after resolving the name.
+    do
+        local clicks = {}
+        def("GetClickFrame", function(name)
+            if type(name) ~= "string" or name == "" then return nil end
+            if clicks[name] then return clicks[name] end
+            local frame = rawget(_G, name)
+            if d["C_Widget.IsWidget"](frame) and rawget(frame, "name") == name and call("C_Widget.IsFrameWidget", frame) then
+                clicks[name] = frame
+                return frame
+            end
+        end)
+    end
     def("C_Widget.IsWidget", function(o) return type(o) == "table" and rawget(o, "_frames8") == st.frames end)
     -- SystemDocumentation returns ScriptRegions, including ones that do not receive mouse clicks.
     def("C_System.GetFrameStack", function() return env.state9.mouseFoci(true) end, true)
@@ -1520,6 +1534,20 @@ return function(env)
     def("C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor", rarityColor, true)
     def("C_ChallengeMode.GetSpecificDungeonScoreRarityColor", function(score) return rarityColor(score, "dungeonColors") end, true)
     def("C_ChallengeMode.GetKeystoneLevelRarityColor", function(level) return rarityColor(level, "levelColors") end, true)
+    -- Enumerate the client census, not the subset of templates with parsed XML.
+    def("C_XMLUtil.GetTemplates", function()
+        local frames, rows = st.frames, {}
+        local game = frames.surface.game
+        local addon = frames.addonTemplates or {}
+        for name, kind in pairs(game and game.templateNames or {}) do
+            if not rawget(addon, name) then rows[#rows + 1] = { name = name, type = kind } end
+        end
+        for name, defn in pairs(addon) do
+            rows[#rows + 1] = { name = name, type = defn.type }
+        end
+        table.sort(rows, function(a, b) return a.name < b.name end)
+        return rows
+    end)
     -- wiki: API C_XMLUtil.GetTemplateInfo(name): the template's frame type, size and key values from the census templates the fake client builds from.
     def("C_XMLUtil.GetTemplateInfo", function(name)
         local frames = st.frames
@@ -1786,6 +1814,68 @@ return function(env)
         for _, row in pairs(measured) do out[#out + 1] = { command = row.command, help = row.help or "", category = row.category, commandType = row.commandType } end
         table.sort(out, function(a, b) return a.command:lower() < b.command:lower() end)
         return out
+    end)
+    -- ConsoleDocumentation gives the event payloads. Blizzard_Console starts at 14 pixels
+    -- and feeds the font event back through the setter, so only changes emit the event.
+    def("ConsoleGetFontHeight", function() return st.consoleFontHeight or 14 end)
+    def("ConsoleSetFontHeight", function(height)
+        if type(height) ~= "number" or height <= 0 or height >= math.huge or height ~= height then return end
+        if height == (st.consoleFontHeight or 14) then return end
+        st.consoleFontHeight = height
+        fire("CONSOLE_FONT_SIZE_CHANGED")
+    end)
+    def("SetConsoleKey", function(key)
+        if type(key) == "string" then st.consoleKey = key end
+    end)
+    def("ConsoleIsActive", function()
+        local console = rawget(_G, "DeveloperConsole")
+        if not console then return false end
+        local saved = rawget(console, "savedVars")
+        if saved then return saved.isShown == true end
+        return console:IsShown()
+    end)
+    def("ConsoleEcho", function(text, history, prefix)
+        if type(text) ~= "string" then return false end
+        if history then
+            st.consoleHistory = st.consoleHistory or {}
+            st.consoleHistory[#st.consoleHistory + 1] = text
+        end
+        fire("CONSOLE_MESSAGE", (prefix or "") .. text, Enum.ConsoleColorType.EchoColor)
+        return true
+    end)
+    def("ConsolePrintAllMatchingCommands", function(partial)
+        if type(partial) ~= "string" then return end
+        partial = partial:lower()
+        for _, row in ipairs(ConsoleGetAllCommands()) do
+            if row.command:sub(1, #partial):lower() == partial then
+                fire("CONSOLE_MESSAGE", row.command, Enum.ConsoleColorType.DefaultColor)
+            end
+        end
+    end)
+    do
+        -- LogDocumentation gives priorities and message types. Retain the records in the
+        -- fake session and publish the ConsoleDocumentation text payload.
+        local function log(priority, message)
+            if type(priority) ~= "number" or type(message) ~= "string" then return end
+            st.consoleLog = st.consoleLog or {}
+            st.consoleLog[#st.consoleLog + 1] = { priority = priority, message = message }
+            fire("CONSOLE_LOG", message)
+        end
+        def("C_Log.LogMessageWithPriority", log)
+        def("C_Log.LogMessage", function(message) log(Enum.LogPriority.Normal, message) end)
+        def("C_Log.LogErrorMessage", function(message) log(Enum.LogPriority.Error, message) end)
+        def("C_Log.LogWarningMessage", function(message) log(Enum.LogPriority.Warning, message) end)
+    end
+    -- ErrorUtil sets an override relative to the current stack and then clears it
+    -- with nil. ScriptErrors uses the same frame numbering as debugstack.
+    def("GetCallstackHeight", function()
+        local height = 0
+        while debug.getinfo(height + 2, "f") do height = height + 1 end
+        return height
+    end)
+    def("GetErrorCallstackHeight", function() return st.errorCallstackHeight end)
+    def("SetErrorCallstackHeight", function(height)
+        if height == nil or type(height) == "number" then st.errorCallstackHeight = height end
     end)
     -- wiki: API C_Traits.GenerateImportString(configID); the layout of Blizzard_ClassTalentImportExport (ClassTalentImportExportMixin:WriteLoadoutContent):
     -- serialization version 2 (8 bits), specID (16), the tree hash (128 bits), then for every node of the tree in the tree's order: selected (1);

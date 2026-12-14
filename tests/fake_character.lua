@@ -473,6 +473,13 @@ return function(env)
     end
     -- UnitIsBattlePet answers one nil for a unit that is no battle pet (measured: CTProbe v16, Era 1.15.9, gap U5), true for one the state marks.
     onUnit("UnitIsBattlePet", function(r) return r.battlePet and true or nil end)
+    -- UnitDocumentation and the unit popup: look up a species or check duel eligibility.
+    onUnit("UnitBattlePetSpeciesID", function(r) return r.battlePetSpeciesID end)
+    onUnit("UnitIsOtherPlayersBattlePet", function(r) return r.otherPlayersBattlePet == true end, false)
+    def("UnitCanPetBattle", function(before, unit, target)
+        local a, b = unitRec(unit), unitRec(target)
+        return a ~= nil and b ~= nil and a.canPetBattle == true and b.canPetBattle == true and not same(unit, target)
+    end)
     onUnit("UnitThreatSituation", function(r) return r.threat end)
     onUnit("UnitThreatPercentageOfLead", function() return nil end)
     local function hostile(r) return r.hostile and true or false end
@@ -6728,6 +6735,10 @@ return function(env)
     -- pet = { name =, actions = { { name =, texture =, isToken =, active =, autoCastAllowed =, autoCastEnabled =, spellID = } }, spells = n, xp =, xpMax = }
     d.IsPetActive = function() return S.pet ~= nil end
     d.GetPetIcon = function() return S.pet and S.pet.icon end
+    d.GetPetTimeRemaining = function()
+        if S.pet and S.pet.expiresAt then return math.max(0, (S.pet.expiresAt - st.now) * 1000) end
+        return nil
+    end
     d.PetHasSpellbook = function() return S.pet ~= nil and (S.pet.spells or 0) > 0 end
     d.UnitBattlePetType = function(unit) local r = unitRec(unit); return r and r.battlePetType end
     d.PetDismiss = function()
@@ -15009,6 +15020,8 @@ return function(env)
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
     function build.pet(v)
         local pet = buildUnit(v)
+        need(pet.expiresAt == nil or (type(pet.expiresAt) == "number" and pet.expiresAt >= 0 and pet.expiresAt < math.huge),
+            "pet.expiresAt needs a nonnegative GetTime timestamp")
         for _, a in pairs(pet.actions or {}) do
             need(type(a) == "table", "pet.actions needs action records")
             need(a.castTime == nil or (type(a.castTime) == "number" and a.castTime >= 0 and a.castTime < math.huge),

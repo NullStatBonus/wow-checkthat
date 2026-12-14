@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 47
+doc: 48
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -425,6 +425,12 @@ Level 9 uses the existing chat windows and channels for dock and subscription ch
 
 Level 9 `ctx.state` accepts `tokenMarket.listings`, `blackMarket.items`, `questChoice.options` and `scenario.steps[stepID]`. Use `ctx.character` with `gossip.options`, `widgets[optionID]` inside gossip and `location.maps[mapID].gossipPoi` for dialogue and map queries.
 
+At level 9, `C_XMLUtil.GetTemplates()` returns fresh name and type rows from the selected client census and current addon templates. The runner sorts them by name for repeatable checks. A template name alone does not establish that the runner can render its contents.
+
+Set `pet.expiresAt` in `ctx.character` to a deadline in `GetTime()` seconds. The simulated `GetPetTimeRemaining()` reports milliseconds, floors the remaining duration at zero and returns nil for pets without timers. Unit fixtures accept `battlePetSpeciesID`, `otherPlayersBattlePet` and `canPetBattle`. The eligibility query requires two distinct units with `canPetBattle=true`. It does not start a battle.
+
+Use `ctx.state({video={...}})` for a simulated hardware profile. Set `graphicsAPIs`, `currentGraphicsAPI`, `renderScaleMin`, `renderScaleMax`, `fxaa`, `cmaa`, `cmaa2`, `msaa` and `capabilities` for backend and quality checks. Use `recommendedGraphicsQuality` for automatic selection. Supply `graphicsPresets[cvar][quality]`, `graphicsErrors[cvar][value]` and `graphicsSettingErrors[cvar][value]` for specific presets or unsupported values. The simulated window mode follows `gxMaximize`.
+
 Use `video.dpiScale` for the display density multiplier. It defaults to 1. Set `name` and `primary` on numbered `video.monitors` rows. The graphics menu reserves the first entry for automatic selection. Pass monitor ID plus one to `GetMonitorName` and the monitor ID to window mode queries. An explicit row at ID 0 still takes precedence for automatic selection.
 
 Set `video.monitors`, `textures.atlases`, `textures.files` and `photoSharing` through `ctx.state`. Use synthetic asset names and authorization responses. Recorded atlas dimensions take precedence over fixtures.
@@ -562,6 +568,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 48 | Supply graphics capabilities, companion metadata and pet timers. Enumerate captured and addon XML templates. |
 | doc 47 | Exercise guild invitations, bank tab purchases, trades and finder responses at level 9. |
 | doc 46 | Exercise world bindings, pending item and quest targets, merchant filters and current quest offers. |
 | doc 45 | Set character statistics, trade recipe filters and registrar prices for level 9 checks. |
