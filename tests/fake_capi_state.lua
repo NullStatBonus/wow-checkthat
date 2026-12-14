@@ -5788,6 +5788,12 @@ return function(env)
 
     -- ===== action bars: the slots of ctx.character({ actionbars = ... }) =====
     local function action(slot) local c = C(); return c and c.actionbars[tonumber(slot)] or nil end
+    -- SecureTemplates supplies an already resolved action slot.
+    def("UseAction", function(slot, unit, button, isKeyPress)
+        if action(slot) then
+            S.used[#S.used + 1] = { kind = "action", slot = tonumber(slot), unit = unit, button = button, isKeyPress = isKeyPress }
+        end
+    end)
     def("C_ActionBar.HasAction", function(slot) return action(slot) ~= nil end)
     def("C_ActionBar.GetActionTexture", function(slot)
         local f = global("GetActionTexture")
@@ -11883,11 +11889,30 @@ return function(env)
         api("CanTrackBattlePets", function() return pets() ~= nil end)
         api("IsTrackingBattlePets", function() return (pets() or {}).active == true end)
     end
-    -- Blizzard_ToyBox starts a drag by item ID. An owned toy may be unusable.
-    def("C_ToyBox.IsToyUsable", function(id)
-        local toy = S.toyBox[id]
-        return _G.PlayerHasToy(id) and (not toy or toy.usable ~= false)
-    end)
+    -- Blizzard_ToyBox uses item IDs. SecureTemplates also accepts a toy name.
+    do
+        local function toyUsable(id)
+            local toy = S.toyBox[id]
+            return _G.PlayerHasToy(id) and (not toy or toy.usable ~= false)
+        end
+        def("C_ToyBox.IsToyUsable", toyUsable)
+        def("UseToy", function(id)
+            if type(id) == "number" and toyUsable(id) then
+                S.used[#S.used + 1] = { kind = "toy", id = id }
+            end
+        end)
+        def("UseToyByName", function(name)
+            if type(name) ~= "string" or name == "" then return end
+            local id
+            for candidate, toy in pairs(S.toyBox) do
+                if type(candidate) == "number" and toy.name == name and toyUsable(candidate) and (not id or candidate < id) then
+                    id = candidate
+                end
+            end
+            if id then S.used[#S.used + 1] = { kind = "toy", id = id, name = name } end
+        end)
+    end
+    -- An owned toy may be unusable. Starting a drag still transfers its ID.
     def("C_ToyBox.PickupToyBoxItem", function(id)
         if _G.PlayerHasToy(id) and not C().cursor then
             C().cursor = { type = "toy", id = id }

@@ -15,6 +15,37 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+for _, client in ipairs({ "era", "forever" }) do
+    test("toy and action requests: " .. client .. " records usable toys and occupied slots", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        st.character.set({
+            player = { toys = { [102] = true, [103] = true, [104] = true } },
+            actionbars = { [1] = { type = "macro", id = 5 } },
+        })
+        st.capi.set({ toyBox = {
+            [101] = { name = "Ball" },
+            [102] = { name = "Ball" },
+            [103] = { name = "Blocked Toy", usable = false },
+            [104] = { name = "Ball" },
+        } })
+        UseToy(104)
+        UseToyByName("Ball")
+        UseToy(101)
+        UseToy(103)
+        UseToyByName("Blocked Toy")
+        UseToyByName("Missing Toy")
+        UseAction(1, "focus", "RightButton", false)
+        UseAction(1)
+        UseAction(2, "player", "LeftButton", true)
+        T.same(st.capi.get().used, {
+            { kind = "toy", id = 104 },
+            { kind = "toy", id = 102, name = "Ball" },
+            { kind = "action", slot = 1, unit = "focus", button = "RightButton", isKeyPress = false },
+            { kind = "action", slot = 1 },
+        })
+    end)
+end
+
 for _,client in ipairs({"era","forever"}) do
     test("raid difficulty: "..client.." menu uses engine legacy size and toggle rules",function()
         local source=H.uiSourceDir(client)

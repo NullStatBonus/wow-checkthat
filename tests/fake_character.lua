@@ -1739,6 +1739,44 @@ return function(env)
         end
     end
     do
+        local function removeCancelableAura(unit, row)
+            if not row or not accepts(row, "CANCELABLE") then return end
+            local rows = auraList(unit)
+            for i, aura in ipairs(rows) do
+                if aura == row then
+                    table.remove(rows, i)
+                    fire("UNIT_AURA", unit, { isFullUpdate = row.instanceID == nil,
+                        removedAuraInstanceIDs = row.instanceID and { row.instanceID } or nil })
+                    if row.powerBarID then fire("UNIT_POWER_BAR_TIMER_UPDATE", unit) end
+                    return
+                end
+            end
+        end
+        -- BuffFrame and SecureTemplates supply an index in the caller's filtered list.
+        d.CancelUnitBuff = function(unit, index, filter)
+            if same(unit, "player") then removeCancelableAura(unit, pick(unit, index, filter, "helpful")) end
+        end
+        d.CancelSpellByName = function(name)
+            if type(name) ~= "string" or name == "" then return end
+            local key = name:lower()
+            for _, aura in ipairs(auraList("player")) do
+                if aura.name and aura.name:lower() == key and accepts(aura, "CANCELABLE") then
+                    removeCancelableAura("player", aura)
+                    return
+                end
+            end
+        end
+        d["C_UnitAuras.CancelAuraByInstanceID"] = function(u, id)
+            if not (same(u, "player") or same(u, "pet") or same(u, "vehicle")) then return end
+            for _, a in ipairs(auraList(u)) do
+                if a.instanceID == id and accepts(a, "CANCELABLE") then
+                    removeCancelableAura(u, a)
+                    return
+                end
+            end
+        end
+    end
+    do
         -- Indices address visible rows. ID, watch and selection queries refer to the underlying records.
         -- An addon commonly scans every row after an update. Rebuild once per changed list.
         local visible = setmetatable({}, { __mode = "k" })
@@ -4013,6 +4051,45 @@ return function(env)
         S.cinematic.playing = true
         fire("CINEMATIC_START", S.cinematic.canBeCancelled ~= false, S.cinematic.forcedAspectRatio or 0)
     end
+    -- MovieFrame can still be playing when an opening cinematic stops.
+    do
+        local function movie(id)
+            local c = S.cinematic
+            return c and c.movies and c.movies[id]
+        end
+        d.CinematicStarted = function(kind, id, canCancel)
+            S.cinematic = S.cinematic or {}
+            S.cinematic.currentMovie = { kind = kind, id = id, canCancel = canCancel ~= false }
+        end
+        d.CinematicFinished = function(kind, canceled, failed)
+            local c = S.cinematic
+            local current = c and c.currentMovie
+            if not current or current.kind ~= kind then return end
+            current.userCanceled, current.didError = canceled == true, failed == true
+            c.lastMovie, c.currentMovie = current, nil
+        end
+        d.GetCurrentCinematicSummary = function()
+            local current = S.cinematic and S.cinematic.currentMovie
+            local row = current and movie(current.id)
+            return row and row.summary or ""
+        end
+        d.GetMovieDownloadProgress = function(id)
+            local row = movie(id)
+            if not row then return false, 0, 0 end
+            return row.inProgress == true, row.downloaded or 0, row.total or 0
+        end
+        d.PreloadMovie = function(id)
+            local row = movie(id)
+            if row and not row.isLocal and (row.downloaded or 0) < (row.total or 0) then row.inProgress = true end
+        end
+        d.CancelPreloadingMovie = function(id)
+            local row = movie(id)
+            if row then row.inProgress = false end
+        end
+        for name, field in pairs({ IsMovieLocal = "isLocal", IsMoviePlayable = "playable", IsMovieReadable = "readable" }) do
+            d[name] = function(id) return (movie(id) or {})[field] == true end
+        end
+    end
     -- The pointer lives in the input state; the widget model (tests/fake_widgetstate.lua) reads and writes it, so ctx.moveCursor and
     -- ctx.character({ input = { pointer = ... } }) move the one cursor, and its mouse focus answers GetMouseFoci.
     def("GetMouseFoci", function(before)
@@ -6074,14 +6151,33 @@ return function(env)
     end
     d.GetShapeshiftFormInfo = function(i)
         local f = forms()[tonumber(i) or 0]
-        if f then return f.icon or QM, f.name, f.active and true or false, f.castable ~= false, f.spellID end
+        if f then return f.icon or QM, f.name, d.GetShapeshiftForm() == tonumber(i), f.castable ~= false, f.spellID end
     end
-    d.GetShapeshiftFormID = function() for _, f in ipairs(forms()) do if f.active then return f.formID end end end
+    d.GetShapeshiftFormID = function()
+        local form = forms()[d.GetShapeshiftForm()]
+        if form then return form.formID end
+    end
     d.GetShapeshiftFormCooldown = function(i)
         local f = forms()[tonumber(i) or 0]
         if not f then return 0, 0, 0 end
         local a, b = cdOf("spells", f.spellID)
         return a, b, 1
+    end
+    do
+        local function changeForm(index)
+            if d.GetShapeshiftForm() == index then return end
+            S.player.form = index
+            for i, form in ipairs(forms()) do form.active = i == index end
+            fire("UPDATE_SHAPESHIFT_FORM")
+        end
+        d.CastShapeshiftForm = function(index)
+            index = tonumber(index)
+            local form = forms()[index]
+            if not form or form.castable == false then return end
+            local start, duration = d.GetShapeshiftFormCooldown(index)
+            if duration <= 0 or now() >= start + duration then changeForm(index) end
+        end
+        d.CancelShapeshiftForm = function() changeForm(0) end
     end
     -- runes = { { start =, duration =, ready = true, type = 1 } }; wiki: API GetRuneCooldown: start, duration, runeReady; GetRuneType
     d.GetRuneCooldown = function(i) local r = (S.player.runes or {})[tonumber(i) or 0]; if r then return r.start or 0, r.duration or 0, r.ready ~= false end end
@@ -6453,18 +6549,6 @@ return function(env)
             local state = private()
             if state.blocked then state.blocked[key] = nil end
             fire("UNIT_AURA_BLOCK_LIST_CLEARED", u)
-        end
-        d["C_UnitAuras.CancelAuraByInstanceID"] = function(u, id)
-            if not (same(u, "player") or same(u, "pet") or same(u, "vehicle")) then return end
-            local rows = auraList(u)
-            for i, a in ipairs(rows) do
-                if a.instanceID == id and accepts(a, "CANCELABLE") then
-                    table.remove(rows, i)
-                    fire("UNIT_AURA", u, {isFullUpdate = false, removedAuraInstanceIDs = {id}})
-                    if a.powerBarID then fire("UNIT_POWER_BAR_TIMER_UPDATE",u) end
-                    return
-                end
-            end
         end
 
         -- GroupBuffFilter.lua sets preferences by spell. The client reports linked ranks in both getters and events.
@@ -10196,6 +10280,27 @@ return function(env)
     end
     do
         local function selfAccount() return (S.social or {}).self or {} end
+        -- Account GUIDs are explicitly linked to Battle.net IDs in the social fixture.
+        d["C_AccountInfo.GetIDFromBattleNetAccountGUID"] = function(guid)
+            if type(guid) ~= "string" or guid == "" then return nil end
+            local own = selfAccount()
+            if own.guid == guid then return own.bnetAccountID end
+            for _, account in ipairs(bnet()) do
+                if account.guid == guid then return account.bnetAccountID end
+            end
+        end
+        d["C_AccountInfo.IsGUIDBattleNetAccountType"] = function(guid)
+            return d["C_AccountInfo.GetIDFromBattleNetAccountGUID"](guid) ~= nil
+        end
+        d["C_AccountInfo.IsGUIDRelatedToLocalAccount"] = function(guid)
+            if type(guid) ~= "string" or guid == "" then return false end
+            local own = selfAccount()
+            if guid == d.UnitGUID("player") or guid == own.guid then return true end
+            for _, game in ipairs(list(own.games)) do
+                if game.playerGuid == guid then return true end
+            end
+            return false
+        end
         d.BNConnected = function() return (S.social or {}).connected == true end
         d.BNFeaturesEnabled = function() return (S.social or {}).featuresEnabled == true end
         d.BNIsSelf = function(id) return id ~= nil and selfAccount().bnetAccountID == id end
@@ -13782,7 +13887,23 @@ return function(env)
         end
         return out
     end
-    build.cinematic = tableArea("cinematic is { playing, scene, canBeCancelled, forcedAspectRatio }")
+    function build.cinematic(v)
+        need(type(v) == "table", "cinematic needs a record")
+        if v.movies ~= nil then
+            need(type(v.movies) == "table", "cinematic.movies needs a movie ID map")
+            for id, row in pairs(v.movies) do
+                need(isID(id) and type(row) == "table", "cinematic.movies needs movie records keyed by ID")
+                local done, total = row.downloaded, row.total
+                need((done == nil or done == 0 or isID(done)) and (total == nil or total == 0 or isID(total))
+                    and (done or 0) <= (total or 0), "movie downloaded bytes must be between zero and total")
+                need(row.summary == nil or type(row.summary) == "string", "movie summary needs a string")
+                for _, field in ipairs({ "inProgress", "isLocal", "playable", "readable" }) do
+                    need(row[field] == nil or type(row[field]) == "boolean", "movie " .. field .. " needs a boolean")
+                end
+            end
+        end
+        return copy(v)
+    end
     function build.interaction(v)
         need(type(v) == "table" and type(v.type) == "number", "interaction.type is an Enum.PlayerInteractionType")
         if v.choice then need(type(v.choice) == "table" and type(v.choice.options) == "table", "interaction.choice needs options") end

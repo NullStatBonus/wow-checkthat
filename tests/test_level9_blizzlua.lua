@@ -6960,6 +6960,44 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(l:GetJustifyH(),"RIGHT")
         T.eq(l.enabledState,Enum.WidgetEnabledState.Red)
     end)
+    test("movie state: "..client.." downloads and playback stay separate from opening cinematics",function()
+        local from,_,st=alertClient()
+        st.character.set({cinematic={playing=true,scene=true,movies={
+            [1]={downloaded=25,total=100,summary="First",playable=true,readable=true},
+            [2]={downloaded=60,total=60,isLocal=true,summary="Second"},
+        }}})
+        local function progress(id) return {GetMovieDownloadProgress(id)} end
+        T.same(progress(99),{false,0,0})
+        PreloadMovie(1)
+        PreloadMovie(2)
+        T.same(progress(1),{true,25,100})
+        T.same(progress(2),{false,60,60})
+        T.eq(IsMovieLocal(1),false)
+        T.eq(IsMovieLocal(2),true)
+        T.eq(IsMoviePlayable(1),true)
+        T.eq(IsMoviePlayable(2),false)
+        if client=="forever" then T.eq(IsMovieReadable(1),true) end
+        if H.uiSourceDir(client) then
+            T.eq(from.MainMenu_GetMovieDownloadProgress,"blizzard-ui")
+            T.same({MainMenu_GetMovieDownloadProgress(1)},{true,85,160})
+        end
+        CancelPreloadingMovie(1)
+        T.same(progress(1),{false,25,100})
+        CinematicStarted(Enum.CinematicType.GameMovie,1,false)
+        T.eq(GetCurrentCinematicSummary(),"First")
+        CinematicFinished(Enum.CinematicType.GlueMovie)
+        T.eq(GetCurrentCinematicSummary(),"First")
+        CinematicStarted(Enum.CinematicType.GameMovie,2)
+        StopCinematic()
+        T.eq(GetCurrentCinematicSummary(),"Second")
+        CinematicFinished(Enum.CinematicType.GameMovie)
+        T.eq(GetCurrentCinematicSummary(),"")
+        T.ok(IsInCinematicScene())
+        T.raises(function() st.character.set({cinematic={movies={[1]={downloaded=11,total=10}}}}) end,"downloaded")
+        T.same(progress(1),{false,25,100})
+        st.character.set({cinematic=false})
+        T.same(progress(1),{false,0,0})
+    end)
     test("petition actions: "..client.." sign and rename through the UI",function()
         local _,_,st=alertClient()
         local p={petitionType="guild",title="Order",originatorName="Founder",minSignatures=2,maxSignatures=2,signatures={}}

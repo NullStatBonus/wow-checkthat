@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 39
+doc: 40
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -363,6 +363,12 @@ At level 9, set `pvpInactive`, `unconscious`, `controlling` or `worldLootObject`
 
 For virtual seat changes, set `player.vehicle=true` and give `player.seats` an ordered list. Set the current seat’s `occupantName` to the player name. Set `canSwitchSeats=true` on the current and empty destination seats. Use `controlType="Root"` for the driver and `"None"` for a passenger. Only other occupants with `ejectable=true` can be removed. For the optional indicator, use `player.vehicleIndicator={id=8,texture=123,positions={{seat=2,x=.25,y=.5}}}`. Positions use seat indices starting at 1 and coordinates from zero to one. Era exposes the simulated calls without the Forever indicator frame.
 
+For movie status, use `ctx.character({cinematic={movies={[1]={total=100,downloaded=25,summary="Intro",playable=true}}}})`. Optional flags include `isLocal`, `readable` and `inProgress`. Preloading and cancellation change the progress flag. Supply byte counts explicitly. Starting and finishing a movie changes the current summary independently of opening cinematics and scenes.
+
+For account identity, pair `guid` with `bnetAccountID` in `social.self` or a `social.bnet` entry. Put character GUIDs in `social.self.games[].playerGuid` to identify other characters on the same account. The simulation uses explicit links and the current player GUID.
+
+For buff cancellation, the index refers to the filtered player aura list. A harmful aura or one with `cancelable=false` stays in place. For stances, `player.form` takes precedence over `active` on a `player.forms` row. Casting respects `castable=false` and spell cooldowns.
+
 For a level 9 power bar timer, use `ctx.character({auras={player={{name="Heat",instanceID=7,powerBarID=82,duration=5,expires=GetTime()+5}}}})`. Supply positive integer IDs and positive seconds. The aura instance ID defaults to the generated ID and must be unique among the unit’s timers. Active timers follow aura order from index 1. Use `ctx.advance(5)` to expire the timer and its aura. An aura without `powerBarID` keeps its existing behavior.
 
 For dynamic difficulty tests, set `instance.isDynamic=true` and supply the current `instance.instanceID`, `type`, `difficultyID` and allowed `difficulties` through `ctx.character`. Set `difficultyCooldownUntil` to a future `GetTime()` value to test a pending cooldown. The model checks the active map and group leadership.
@@ -524,6 +530,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 40 | Supply movie progress and account GUID links. Exercise aura and stance changes at level 9. |
 | doc 39 | Set level 9 unit, pet, vehicle and nameplate display flags. |
 | doc 38 | Set party and role restrictions for dungeon finder checks on both clients. |
 | doc 37 | Drive Forever managed frame visibility with frame manager events. |

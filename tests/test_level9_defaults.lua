@@ -1805,6 +1805,50 @@ for _, toc in ipairs({ ERA, FOREVER }) do
                 C_SpellBook.FindFlyoutSlotBySpellID(777704), C_SpellBook.FindFlyoutSlotBySpellID(777701) == nil, s.GetVisibilityInfo(777701, 1))
         end, toc), "returned [7|2|true|true|false|true|true|2|true|true|true|false]")
     end)
+    test("aura actions: " .. toc .. " cancel only the selected cancelable buff", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ auras = { player = {
+                { name = "Curse", instanceID = 1, harmful = true },
+                { name = "Fixed", instanceID = 2, cancelable = false },
+                { name = "Guard", instanceID = 3, source = "player" },
+                { name = "Ward", instanceID = 4 },
+            } } })
+            local updates = watch("UNIT_AURA")
+            CancelUnitBuff("player", 1, "HELPFUL")
+            CancelUnitBuff("player", 1, "HARMFUL")
+            assert(#updates == 0)
+            CancelUnitBuff("player", 2, "HELPFUL")
+            assert(C_UnitAuras.GetAuraDataByIndex("player", 2, "HELPFUL").name == "Ward")
+            CancelSpellByName("Ward")
+            CancelSpellByName("Curse")
+            assert(C_UnitAuras.GetAuraDataByIndex("player", 1, "HARMFUL").name == "Curse")
+            assert(C_UnitAuras.GetAuraDataByIndex("player", 2, "HELPFUL") == nil)
+            return #updates
+        end, toc), "returned [2]")
+    end)
+    test("form actions: " .. toc .. " update the form index and active row", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ player = { form = 1, forms = {
+                { formID = 10 },
+                { formID = 20, active = true },
+                { formID = 30, castable = false },
+                { formID = 40, spellID = 768 },
+            } }, cooldowns = { spells = { [768] = { duration = 10, remaining = 10 } } } })
+            local updates = watch("UPDATE_SHAPESHIFT_FORM")
+            CastShapeshiftForm(4)
+            assert(GetShapeshiftFormID() == 10 and select(3, GetShapeshiftFormInfo(1)))
+            CastShapeshiftForm(3)
+            assert(GetShapeshiftForm() == 1 and #updates == 0)
+            CastShapeshiftForm(2)
+            assert(GetShapeshiftForm() == 2 and GetShapeshiftFormID() == 20)
+            assert(not select(3, GetShapeshiftFormInfo(1)) and select(3, GetShapeshiftFormInfo(2)))
+            CancelShapeshiftForm()
+            CancelShapeshiftForm()
+            assert(GetShapeshiftForm() == 0 and GetShapeshiftFormID() == nil)
+            assert(not select(3, GetShapeshiftFormInfo(2)))
+            return #updates
+        end, toc), "returned [2]")
+    end)
     test("spell banks: " .. toc .. " targeting flags and cancellation are spell-specific", function()
         T.eq(ok(9, function(ctx)
             ctx.character({ spellbook = { tabs = { { spells = { { id = 777701, tradeEnchant = true, jumpsUpgradeTrack = true },
