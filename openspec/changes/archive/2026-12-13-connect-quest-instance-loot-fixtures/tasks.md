@@ -1,0 +1,4 @@
+- [x] Connect quest cache and cooldown state on Forever.
+- [x] Exercise reset confirmation and raid preference on both clients.
+- [x] Test unit eligibility and Forever encounter lookup.
+- [x] Document fixture limits and run focused tests.

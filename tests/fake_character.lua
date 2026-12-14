@@ -227,6 +227,9 @@ return function(env)
     local nextGuid = 0
     local function unitOf(spec, who, isPlayer)
         validatePowerByType(spec.powerByType)
+        for _, key in ipairs({ "hasLoot", "canLoot" }) do
+            need(spec[key] == nil or type(spec[key]) == "boolean", who .. "." .. key .. " needs a boolean")
+        end
         local r = copy(spec)
         if r.name == nil then error(who .. " needs a name", 0) end
         if r.player == nil then r.player = r.class ~= nil or isPlayer or false end
@@ -616,6 +619,13 @@ return function(env)
         for i, plate in ipairs(S.nameplates or {}) do if plate.guid == g then return "nameplate" .. i end end
         if S.targettarget and S.targettarget.guid == g then return "targettarget" end
     end)
+    -- PlayerScriptDocumentation: known units report loot and eligibility separately.
+    d.CanLootUnit = function(targetGUID)
+        local r = unitRec(d.UnitTokenFromGUID(targetGUID))
+        if not r then return end
+        local hasLoot = r.hasLoot == true
+        return hasLoot, hasLoot and r.canLoot == true
+    end
     -- A unit that is not there has no name, class or race (wiki: API UnitName: nil when the unit does not exist).
     -- (unmeasured, chosen; matches UnitNameUnmodified gap U7): Forever returns the normalized realm for the player; Era returns nil.
     def("UnitName", function(before, u)
@@ -7240,6 +7250,23 @@ return function(env)
             local q = index == nil and rewardQuest() or logEntry(index)
             if q and not q.header then return q end
         end
+        if client == "forever" then
+            -- QuestMapFrame refreshes the map icons after changing the POI map.
+            d.QuestPOIUpdateIcons = function()
+                if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
+                fire("QUEST_POI_UPDATE")
+            end
+            -- ObjectiveTrackerShared uses a visible quest log row and reads back its item cooldown.
+            d.UseQuestLogSpecialItem = function(index)
+                local item = index and (questTextEntry(index) or {}).specialItem
+                if type(item) ~= "table" or item.inRange == false or not item.cooldown then return end
+                local start, duration = cdOf("items", item.id)
+                if start + duration > now() then return end
+                S.cooldowns.items = S.cooldowns.items or {}
+                S.cooldowns.items[item.id] = { start = now(), duration = item.cooldown }
+                fire("BAG_UPDATE_COOLDOWN")
+            end
+        end
         -- QuestInfo.lua reads log status from the selection, but offer fields from the open dialog.
         local function knownQuest(id)
             local q = current()
@@ -10064,6 +10091,20 @@ return function(env)
             if row and not row.extendDisabled and extensionEnabled() then row.extended = extend == true end
         end
         d.GetNumSavedInstances = function() return active("instances", "count") end
+        -- Both clients hide the self-menu action in instances and for non-leaders.
+        d.CanShowResetInstances = function()
+            return not d.IsInInstance() and (not d.IsInGroup() or d.UnitIsGroupLeader("player"))
+        end
+        d.ResetInstances = function()
+            if not d.CanShowResetInstances() or _G.HasLFGRestrictions() then return end
+            local rows = (S.lockouts or {}).instances or {}
+            for i = #rows, 1, -1 do
+                local row = rows[i]
+                if row.resettable == true and not (row.isRaid or row.locked or row.extended) then
+                    table.remove(rows, i)
+                end
+            end
+        end
         d.GetNumSavedWorldBosses = function() return active("bosses", "count") end
         d.GetSavedWorldBossInfo = function(i)
             local b, reset = active("bosses", i)
@@ -10195,6 +10236,8 @@ return function(env)
     d.GetAutoDeclineNeighborhoodInvites = function() return S.player.autoDeclineNeighborhood == true end
     d.SetAutoDeclineGuildInvites = function(v) S.player.autoDeclineGuild = v and true or false end
     d.GetAutoDeclineGuildInvites = function() return S.player.autoDeclineGuild and true or false end
+    d.GetAllowLowLevelRaid = function() return S.player.allowLowLevelRaid == true end
+    d.SetAllowLowLevelRaid = function(allow) S.player.allowLowLevelRaid = allow == true end
 
     -- ===== data from the census and Blizzard's source =====
     -- The classes the client has, in class id order: the census's LOCALIZED_CLASS_NAMES_MALE lists them.
@@ -14217,7 +14260,7 @@ return function(env)
                 validateIDs("player.levelFeatures", spells)
             end
         end
-        for _, key in ipairs({"fullControl", "newlyBoosted", "outOfBounds", "threatWarnings"}) do
+        for _, key in ipairs({"fullControl", "newlyBoosted", "outOfBounds", "threatWarnings", "allowLowLevelRaid"}) do
             need(v[key] == nil or type(v[key]) == "boolean", "player."..key.." needs a boolean")
         end
         need(v.playTime == nil or v.playTime == "partial" or v.playTime == "none", "player.playTime needs partial or none")
@@ -14395,6 +14438,12 @@ return function(env)
             need(type(q) == "table" and q.title, "quest " .. i .. " needs a title")
             out[i] = copy(q)
             questRewards(out[i])
+            if type(q.specialItem) == "table" and q.specialItem.cooldown ~= nil then
+                itemOf(q.specialItem)
+                local duration = q.specialItem.cooldown
+                need(type(duration) == "number" and duration > 0 and duration < math.huge,
+                    "quest.specialItem.cooldown needs positive seconds")
+            end
             if q.timeLeft ~= nil then
                 need(type(q.timeLeft) == "number" and q.timeLeft >= 0, "quest.timeLeft is seconds remaining")
                 need(q.totalTime == nil or type(q.totalTime) == "number" and q.totalTime >= q.timeLeft, "quest.totalTime must cover timeLeft")
@@ -14544,6 +14593,7 @@ return function(env)
         for _, key in ipairs({ "instances", "bosses" }) do
             for _, r in ipairs(out[key] or {}) do
                 need(type(r.reset) == "number" and r.reset >= 0, "lockout reset is seconds remaining")
+                need(r.resettable == nil or type(r.resettable) == "boolean", "lockout resettable must be boolean")
                 r.resetAt = now() + r.reset
             end
         end

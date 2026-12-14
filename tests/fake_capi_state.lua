@@ -1953,6 +1953,26 @@ return function(env)
     def("ClosePetition", function() S.petition = nil end)
     area("mounts", "NEW_MOUNT_ADDED", {}); area("lossOfControl", "LOSS_OF_CONTROL_UPDATE", {})
     area("lootHistory", "LOOT_HISTORY_FULL_UPDATE", {}); area("engravings", "RUNE_UPDATED", {})
+    do
+        local set = capi.areas.lootHistory
+        local function finite(n) return type(n) == "number" and n > -math.huge and n < math.huge end
+        capi.areas.lootHistory = function(v)
+            if type(v) ~= "table" or v.encounterInfos == nil then return set(v) end
+            assert(type(v.encounterInfos) == "table", "lootHistory.encounterInfos needs a list")
+            local seen, count = {}, 0
+            for i, info in pairs(v.encounterInfos) do
+                count = count + 1
+                assert(type(i) == "number" and i >= 1 and i % 1 == 0 and type(info) == "table",
+                    "lootHistory.encounterInfos needs a list of records")
+                assert(finite(info.encounterID) and not seen[info.encounterID] and type(info.encounterName) == "string"
+                    and finite(info.startTime) and finite(info.duration) and info.duration >= 0,
+                    "lootHistory.encounterInfos needs distinct encounter IDs, names, start times and durations")
+                seen[info.encounterID] = true
+            end
+            for i = 1, count do assert(v.encounterInfos[i], "lootHistory.encounterInfos needs a dense list") end
+            return set(v)
+        end
+    end
     capi.areas.keystone = function(v)
         local k = v ~= false and copy(v) or nil
         local slotted = S.challenge.slotted
@@ -6531,25 +6551,52 @@ return function(env)
         local pl = it and it.players and it.players[tonumber(p)]
         if pl then return pl.name, pl.class, pl.rollType, pl.roll, pl.isWinner == true, pl.isMe == true end
     end)
-    -- LootHistoryDocumentation. A lootListKey is scoped to one encounter.
-    -- Use the documented roll state order, descending roll and stable input order for ties.
-    def("C_LootHistory.GetSortedInfoForDrop", function(encounterID, lootListKey)
-        for _, drop in ipairs((S.lootHistory.encounters or {})[encounterID] or {}) do
-            if drop.lootListKey == lootListKey then
-                local info, order = copy(drop), {}
-                info.rollInfos = info.rollInfos or {}
-                for i, r in ipairs(info.rollInfos) do order[r] = i end
-                table.sort(info.rollInfos, function(a, b)
-                    local left, right = a.state or 4, b.state or 4
-                    if left ~= right then return left < right end
-                    if a.roll ~= b.roll then return (a.roll or -1) > (b.roll or -1) end
-                    return order[a] < order[b]
-                end)
-                return info
-            end
+    do
+        -- LootHistoryDocumentation. A lootListKey is scoped to one encounter.
+        local function sortedDrop(drop)
+            local info, order = copy(drop), {}
+            info.rollInfos = info.rollInfos or {}
+            for i, r in ipairs(info.rollInfos) do order[r] = i end
+            table.sort(info.rollInfos, function(a, b)
+                local left, right = a.state or 4, b.state or 4
+                if left ~= right then return left < right end
+                if a.roll ~= b.roll then return (a.roll or -1) > (b.roll or -1) end
+                return order[a] < order[b]
+            end)
+            return info
         end
-        return nil
-    end)
+        local function dropsFor(encounterID)
+            return (S.lootHistory.encounters or {})[encounterID]
+        end
+        def("C_LootHistory.GetSortedInfoForDrop", function(encounterID, lootListKey)
+            for _, drop in ipairs(dropsFor(encounterID) or {}) do
+                if drop.lootListKey == lootListKey then return sortedDrop(drop) end
+            end
+            return nil
+        end)
+        if client == "forever" then
+            -- Encounter dropdown order comes from the fixture. The stock frame inserts one header before all passes.
+            def("C_LootHistory.GetAllEncounterInfos", function() return copy(S.lootHistory.encounterInfos or {}) end)
+            def("C_LootHistory.GetInfoForEncounter", function(encounterID)
+                for _, info in ipairs(S.lootHistory.encounterInfos or {}) do
+                    if info.encounterID == encounterID then return copy(info) end
+                end
+                return nil
+            end)
+            def("C_LootHistory.GetLootHistoryTime", now)
+            def("C_LootHistory.GetSortedDropsForEncounter", function(encounterID)
+                local rows = dropsFor(encounterID)
+                if not rows and not d["C_LootHistory.GetInfoForEncounter"](encounterID) then return nil end
+                local drops, passed = {}, {}
+                for _, row in ipairs(rows or {}) do
+                    local group = row.playerRollState == 5 and passed or drops
+                    group[#group + 1] = sortedDrop(row)
+                end
+                for _, drop in ipairs(passed) do drops[#drops + 1] = drop end
+                return drops
+            end)
+        end
+    end
     -- Wiki: engraving exists in the Season of Discovery only; the state overrides (engravings.enabled).
     def("C_Engraving.IsEngravingEnabled", function()
         if S.engravings.enabled ~= nil then return S.engravings.enabled == true end

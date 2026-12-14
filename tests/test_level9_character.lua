@@ -10609,6 +10609,43 @@ test("quest census: Era selected reward currency, group size and special item us
     end, ERA), "returned [3|true|1|0|1|Badge|24|5|41]")
 end)
 
+test("quest refresh: Forever POI updates invalidate the current cached quest list", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = { { id = 7, title = "Portal", mapID = 1411, x = .4, y = .6, timeLeft = 1 } } })
+        C_QuestLog.SetMapForQuestPOIs(1411)
+        local initial = GetQuestsOnMapCached(1411)[1].questID
+        ctx.advance(2)
+        local cached = #GetQuestsOnMapCached(1411)
+        local got = watch("QUEST_POI_UPDATE")
+        QuestPOIUpdateIcons()
+        return J(initial, cached, #GetQuestsOnMapCached(1411), got[1])
+    end, FOREVER), "returned [7|1|0|QUEST_POI_UPDATE]")
+end)
+
+test("quest refresh: Forever special item starts its configured cooldown through a visible quest row", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = {
+            { header = true, collapsed = true, title = "Hidden" },
+            { id = 7, title = "Hidden item", specialItem = { id = 333, cooldown = 10 } },
+            { header = true, title = "Visible" },
+            { id = 8, title = "Visible item", specialItem = { id = 334, cooldown = 5 } },
+            { id = 9, title = "Out of range", specialItem = { id = 335, cooldown = 5, inRange = false } },
+        } })
+        local got = watch("BAG_UPDATE_COOLDOWN")
+        UseQuestLogSpecialItem(1)
+        UseQuestLogSpecialItem(4)
+        UseQuestLogSpecialItem(3)
+        local started = GetQuestLogSpecialItemCooldown(3)
+        ctx.advance(1)
+        UseQuestLogSpecialItem(3)
+        local start, duration = GetQuestLogSpecialItemCooldown(3)
+        ctx.advance(4)
+        UseQuestLogSpecialItem(3)
+        return J(select(2, C_Item.GetItemCooldown(333)), select(2, C_Item.GetItemCooldown(335)), duration,
+            started == start, GetQuestLogSpecialItemCooldown(3) - start, #got)
+    end, FOREVER), "returned [0|0|5|true|5|2]")
+end)
+
 test("quest census: Forever promotion and eviction keep ordinary watches independent", function()
     T.eq(ok(9, function(ctx)
         local q, w = C_QuestLog, Enum.QuestWatchType
@@ -14435,6 +14472,45 @@ test("sorting and loot: slash roll numeric strings obey bounds and use the confi
             local r = ctx.character().player.lastRoll
             return J(r.min, r.max, r.result)
         end, toc), "returned [1|20|17]")
+    end
+end)
+
+test("loot history: Forever encounter lists isolate state and group passes after other drops", function()
+    T.eq(ok(9, function(ctx)
+        local h = C_LootHistory
+        local idle = #h.GetAllEncounterInfos()
+        ctx.state({ lootHistory = {
+            encounterInfos = {
+                { encounterID = 99, encounterName = "Hall", startTime = GetTime(), duration = 20 },
+                { encounterID = 97, encounterName = "Yard", startTime = GetTime(), duration = 0 },
+            },
+            encounters = { [99] = {
+                { lootListKey = 2, itemHyperlink = "A", playerRollState = 5 },
+                { lootListKey = 1, itemHyperlink = "B", playerRollState = 0, rollInfos = { { state = 0, roll = 1 }, { state = 0, roll = 9 } } },
+            } },
+        } })
+        local info = h.GetAllEncounterInfos()
+        info[1].encounterName = "Changed"
+        local drops = h.GetSortedDropsForEncounter(99)
+        drops[1].rollInfos[1].roll = 3
+        ctx.advance(2)
+        local encounter = h.GetInfoForEncounter(99)
+        local valid = pcall(ctx.state, { lootHistory = { encounterInfos = { "Hall" } } })
+        return J(idle, encounter.encounterName, h.GetLootHistoryTime() - encounter.startTime,
+            drops[1].lootListKey, drops[2].lootListKey, h.GetSortedDropsForEncounter(99)[1].rollInfos[1].roll,
+            #h.GetSortedDropsForEncounter(97), h.GetInfoForEncounter(98), h.GetSortedDropsForEncounter(98), valid)
+    end, FOREVER), "returned [0|Hall|2|1|2|9|0|nil|nil|false]")
+end)
+
+test("loot history: CanLootUnit distinguishes an inaccessible corpse from no loot", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ target = { name = "Boar", dead = true, hasLoot = true, canLoot = false },
+                nameplates = { { name = "Wolf", dead = true, hasLoot = true, canLoot = true } } })
+            local valid = pcall(ctx.character, { target = { name = "Rat", hasLoot = "true" } })
+            return J(J(CanLootUnit(UnitGUID("target"))), J(CanLootUnit(UnitGUID("nameplate1"))),
+                J(CanLootUnit(UnitGUID("player"))), select("#", CanLootUnit("unknown")), valid)
+        end, toc), "returned [true|false|true|true|false|false|0|false]")
     end
 end)
 
@@ -22010,6 +22086,50 @@ if renownSource then
         T.eq(toast.RewardIconRing:IsShown(), false)
         T.eq(toast.RewardIconMouseOver:IsShown(), false)
         T.eq(toast.RewardDescription:GetText(), nil)
+    end)
+end
+for _, client in ipairs({ERA, FOREVER}) do
+    local title = "instance reset API: " .. (client == ERA and "era " or "forever ")
+    test(title .. "confirmation resets only eligible dungeon saves", function()
+        local source = H.uiSourceDir(client == ERA and "era" or "forever")
+        T.eq(W.withState(9, function(ctx)
+            ctx.character({lockouts={instances={
+                {name="Cavern", reset=600, resettable=true},
+                {name="Raid", reset=3600, isRaid=true, locked=true},
+            }}, instance={type="party"}})
+            local inside = CanShowResetInstances()
+            ResetInstances()
+            local afterInside = GetNumSavedInstances()
+            ctx.character({instance=false, group={members={{name="Leader",leader=true}}}})
+            local member = CanShowResetInstances()
+            ResetInstances()
+            local afterMember = GetNumSavedInstances()
+            ctx.character({group={player={leader=true},members={{name="Friend"}}}})
+            local leader = CanShowResetInstances()
+            local afterCancel = GetNumSavedInstances()
+            if source then
+                UnitPopupResetInstancesButtonMixin:OnClick()
+                StaticPopup_FindVisible("CONFIRM_RESET_INSTANCES"):GetButton2():Click()
+                afterCancel = GetNumSavedInstances()
+                UnitPopupResetInstancesButtonMixin:OnClick()
+                StaticPopup_FindVisible("CONFIRM_RESET_INSTANCES"):GetButton1():Click()
+            else
+                ResetInstances()
+            end
+            return J(inside, afterInside, member, afterMember, leader, afterCancel,
+                GetNumSavedInstances(), (GetSavedInstanceInfo(1)))
+        end, client, nil, source), "returned [false|2|false|2|true|2|1|Raid]")
+    end)
+    test(title .. "low-level raid preference starts false and accepts the documented default", function()
+        T.eq(ok(9, function(ctx)
+            local unset = GetAllowLowLevelRaid()
+            ctx.character({player={allowLowLevelRaid=true}})
+            local seeded = GetAllowLowLevelRaid()
+            SetAllowLowLevelRaid()
+            local cleared = GetAllowLowLevelRaid()
+            SetAllowLowLevelRaid(true)
+            return J(unset, seeded, cleared, GetAllowLowLevelRaid())
+        end, client), "returned [false|true|false|true]")
     end)
 end
 W.finish()
