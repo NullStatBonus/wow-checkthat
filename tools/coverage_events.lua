@@ -42,8 +42,9 @@ local function exercise(ctx)
     SetCVar("autoLootDefault", "1")
     ctx.advance(0)
     collect("settings", ctx.ns)
-    change("inventory", { bags = { [0] = { slots = { 2589 } }, [1] = {} },
+    change("inventory", { bags = { [0] = { slots = { { id = 2589, isNew = true } } }, [1] = {} },
         money = 100, equipment = { [1] = { id = 12640, durability = 20, maxDurability = 30 } } })
+    action("clear-new", C_NewItems.RemoveNewItem, 0, 1)
     action("pickup", C_Container.PickupContainerItem, 0, 1)
     action("return-item", C_Container.PickupContainerItem, 0, 1)
     action("bag-search", C_Container.SetItemSearch, "cloth")
@@ -58,19 +59,21 @@ local function exercise(ctx)
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
         target = { name = "Guard", guid = guard, faction = "Horde" },
-        pet = { name = "Pet", canRename = true }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
+        pet = { name = "Pet", guid = "Pet-1", canRename = true }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
     change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
+    action("inspect", NotifyInspect, "focus")
     change("unit-status", { target = { name = "Guard", guid = guard, faction = "Alliance", classification = "elite", targetable = false },
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
+    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", xp = 5, happiness = 2, canRename = true } })
     action("pet-rename", C_PetInfo.PetRename or PetRename, "Scout")
     action("pet-mode", PetPassiveMode)
     action("mount-collection", ctx.state, { mounts = { { mountID = 10, name = "Horse" } } })
     action("mount", C_MountJournal.SummonByID, 10)
     action("dismount", Dismount)
-    change("group", { group = { type = "party", player = { leader = true }, members = { { name = "Member", class = "PRIEST" } } } })
+    change("group", { group = { type = "party", partyGUID = "Party-1-1", player = { leader = true }, members = { { name = "Member", class = "PRIEST" } } } })
     action("place-raid-marker", PlaceRaidMarker, 1)
     action("clear-raid-marker", ClearRaidMarker, 1)
     action("summon", ctx.state, { summons = { party1 = true } })
@@ -79,8 +82,8 @@ local function exercise(ctx)
     action("role-poll", InitiateRolePoll)
     action("ready", DoReadyCheck)
     action("countdown", C_PartyInfo.DoCountdown, 5)
-    change("disconnect", { group = { player = { leader = true }, members = { { name = "Member", connected = false } } } })
-    change("reconnect", { group = { player = { leader = true }, members = { { name = "Member" } } } })
+    change("disconnect", { group = { partyGUID = "Party-1-1", player = { leader = true }, members = { { name = "Member", connected = false } } } })
+    change("reconnect", { group = { partyGUID = "Party-1-1", player = { leader = true }, members = { { name = "Member" } } } })
     change("leave-inn", { rest = { resting = false, id = 2, name = "Normal", multiplier = 1 } })
     change("flight-master", { location = { mapID = 1411, taxiMapID = 1411, maps = { [1411] = { taxiNodes = {
         { nodeID = 5, state = 0 }, { nodeID = 6, state = 1, cost = 0, legSeconds = 2 } } } } } })
@@ -91,6 +94,7 @@ local function exercise(ctx)
         attributes = { 4, 8 }, attackSpeed = { 2, 3 }, attackBothHands = { 5 },
         attackPower = { 8 }, damage = { 9 }, rangedDamage = { 10 }, rangedAttackPower = { 11 },
         resistance = { [2] = { 13 } }, defense = { 14 }, spellHaste = 15, rating = { 16 }, spellDamage = { 20 } } })
+    change("travel", { instance = { loading = true } })
     change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false },
         instance = { name = "Dungeon", type = "party", isDynamic = true, difficultyID = 1 } })
     action("difficulty", SetDungeonDifficultyID, 2)
@@ -99,7 +103,7 @@ local function exercise(ctx)
         lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2 } } })
     change("victory", { encounters = { lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2,
         success = 1, encounterUnitStatus = { { creatureID = 300, creatureName = "Keeper", remainingHealthPercent = 0 } } } } })
-    change("promote", { group = { members = { { name = "Member", leader = true } } } })
+    change("promote", { group = { partyGUID = "Party-1-1", members = { { name = "Member", leader = true } } } })
     action("leave-party", C_PartyInfo.LeaveParty or LeaveParty)
     local invitation = { name = "Leader", guid = "Player-1-2", partyGUID = "Party-1-2", leader = true }
     change("party-invite", { invitation = invitation })
@@ -111,7 +115,9 @@ local function exercise(ctx)
     action("bar", ChangeActionBarPage, 2)
     change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
         cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
-    change("action-unusable", { actionbars = { [1] = { type = "spell", id = 78, usable = false } } })
+    C_ActionBar.EnableActionRangeCheck(1, true)
+    change("action-unusable", { actionbars = { [1] = { type = "spell", id = 78, usable = false, inRange = false } } })
+    C_ActionBar.EnableActionRangeCheck(1, false)
     change("charges", { cooldowns = { spells = { [78] = { charges = { current = 1, max = 2 } } } } })
     change("learn-spell", { spellbook = { tabs = { { spells = { 100, { id = 75, autoRepeat = true } } } } } })
     action("instant-cast", CastSpellByID, 100)
@@ -273,10 +279,12 @@ local function exercise(ctx)
     change("display", { screen = { width = 1280, height = 720, uiScale = 0.8 } })
     change("character", { player = { randomRoll = 42, vehicle = true, controllingVehicle = true,
         vehicleEntry = { showVehicleFrame = true, vehicleGUID = "Vehicle-0-0-0-0-1-0000000001",
-            vehicleUIIndicatorID = 0, mayChooseExit = true, hasPitch = false }, forms = { { formID = 1 } } } })
+            vehicleUIIndicatorID = 0, mayChooseExit = true, hasPitch = false }, forms = { { formID = 1, spellID = 768 } } } })
     action("random-roll", RandomRoll, 1, 100)
     action("vehicle-exit", VehicleExit)
     action("form", CastShapeshiftForm, 1)
+    change("form-locked", { player = { forms = { { formID = 1, spellID = 768, castable = false } } } })
+    change("form-cooldown", { cooldowns = { petactions = { { start = 1, duration = 2 } }, spells = { [768] = { start = 1, duration = 5 } } } })
     if SetPVP then
         action("pvp", SetPVP, true)
     end
@@ -418,7 +426,7 @@ local function exercise(ctx)
         target = { name = "Enemy", hostile = true, inRange = true, swingRange = { [0] = true } } })
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
-    change("move", { player = { moving = true, powerBarID = 3, displayID = 22, phaseReason = 1,
+    change("move", { player = { moving = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
         incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
     change("halt", { player = {} })
     change("submerge", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100 } } })

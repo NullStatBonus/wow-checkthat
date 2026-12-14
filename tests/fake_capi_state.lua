@@ -5406,6 +5406,7 @@ return function(env)
             local rows = enchants[key].enchants
             if rows then table.remove(rows, index) end
             if not rows or #rows == 0 then enchants[key] = nil end
+            event("WEAPON_ENCHANT_CHANGED")
         end
         def("C_PaperDollInfo.GetTemporaryEnchantmentInfo", function(slot)
             local chosen = pick(slot - 16)
@@ -12045,7 +12046,14 @@ return function(env)
     def("C_SpellBook.HasPetSpells", function() if S.petSpells and S.petSpells > 0 then return S.petSpells, "PET" end end)
     -- PetStable.lua (Era) and Blizzard_StableUI.lua (Forever): slot one
     -- represents the current pet. An explicit stable snapshot can outlive it.
-    area("stable", nil, {})
+    S.stable = {}
+    capi.areas.stable = function(v)
+        local before = S.stable.atMaster == true
+        S.stable = copy(v or {})
+        local after = S.stable.atMaster == true
+        if before ~= after then return { { after and "PET_STABLE_SHOW" or "PET_STABLE_CLOSED", n = 1 } } end
+        return {}
+    end
     do
         local function pet(i) return type(i) == "number" and (S.stable[i] or (i == 1 and C().pet or nil)) or nil end
         def("C_PlayerInfo.GetPetStableCreatureDisplayInfoID", function(i)

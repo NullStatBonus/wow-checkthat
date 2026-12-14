@@ -187,6 +187,18 @@ for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FAC
 for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
 chatKinds.BN_WHISPER, chatKinds.BN_WHISPER_INFORM = "account", "account"
 
+local function deepEq(a, b, seen)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    seen = seen or {}
+    seen[a] = seen[a] or {}
+    if seen[a][b] then return true end
+    seen[a][b] = true
+    for k, x in pairs(a) do if not deepEq(x, b[k], seen) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
 local function mirrorInfo(m)
     return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer
 end
@@ -563,6 +575,16 @@ return function(env)
         return isSecRestricted(client, S, "health") and makeSecret(v) or v
     end, 0)
     onUnit("UnitHealthMax", function(r) return r.maxHealth end, 0)
+    if client == "era" then
+        -- Original Era UI shows percentages for units whose exact health was hidden.
+        onUnit("ShouldKnowUnitHealth", function(r, unit)
+            if r.shouldKnowHealth ~= nil then return r.shouldKnowHealth == true end
+            return same(unit, "player") or same(unit, "pet") or entryOf(unit) ~= nil
+        end, false)
+        onUnit("UnitIsCivilian", function(r) return r.civilian == true end, false)
+        onUnit("UnitIgnoresVehicleComboPoints", function(r) return r.ignoresVehicleComboPoints == true end, false)
+        onUnit("UnitVehicleSkinType", function(r) return r.vehicleSkinType end)
+    end
     d.UnitHealthPercent = function(unit, _, curve)
         local r = unitRec(unit)
         local pct = r and (r.maxHealth > 0 and (r.dead and 0 or r.health) / r.maxHealth or 0) or 0
@@ -1054,18 +1076,6 @@ return function(env)
             if last % 4 == 0 and count < last then return last end
             return math.min(b.size, last + 4 - last % 4)
         end
-    end
-    -- NewItemsDocumentation and ContainerFrame: the highlight belongs to a copy.
-    d["C_NewItems.IsNewItem"] = function(bag, slot)
-        local it = slotItem(bag, slot)
-        return it and it.isNew == true or false
-    end
-    d["C_NewItems.RemoveNewItem"] = function(bag, slot)
-        local it = slotItem(bag, slot)
-        if it then it.isNew = nil end
-    end
-    d["C_NewItems.ClearAll"] = function()
-        for _, bag in pairs(S.bags) do for _, it in pairs(bag.slots) do it.isNew = nil end end
     end
     local function bagSize(bag)
         local b = bagOf(bag)
@@ -2004,6 +2014,24 @@ return function(env)
             end
         end
     end
+    -- NewItemsDocumentation and ContainerFrame: the highlight belongs to a copy.
+    d["C_NewItems.IsNewItem"] = function(bag, slot)
+        local it = slotItem(bag, slot)
+        return it and it.isNew == true or false
+    end
+    d["C_NewItems.RemoveNewItem"] = function(bag, slot)
+        local it = slotItem(bag, slot)
+        if it and it.isNew then it.isNew = nil; fire("BAG_NEW_ITEMS_UPDATED") end
+    end
+    d["C_NewItems.ClearAll"] = function()
+        local changed
+        for _, bag in pairs(S.bags) do
+            for _, it in pairs(bag.slots) do
+                if it.isNew then it.isNew, changed = nil, true end
+            end
+        end
+        if changed then fire("BAG_NEW_ITEMS_UPDATED") end
+    end
     do
         local function removeCancelableAura(unit, row)
             if not row or not accepts(row, "CANCELABLE") then return end
@@ -2718,6 +2746,17 @@ return function(env)
         return nil
     end
     local function members() return S.guild and S.guild.members or {} end
+    -- /ginfo prints the guild name and creation statistics in system chat.
+    d.GuildInfo = function()
+        local g = S.guild
+        if not g then return end
+        fire("CHAT_MSG_SYSTEM", chatPayload(client, GUILD_NAME_TEMPLATE:format(g.name)))
+        local date = g.creationDate
+        if date then
+            local text = GUILD_INFO_TEMPLATE:format(date[1], date[2], date[3], #members(), g.accountCount)
+            fire("CHAT_MSG_SYSTEM", chatPayload(client, text))
+        end
+    end
     -- Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15): a character in no guild gets two values, 0 and 0, not three.
     d.GetNumGuildMembers = function()
         if not S.guild then return 0, 0 end
@@ -2817,10 +2856,10 @@ return function(env)
             d.IsInGuildGroup = function() return (d.InGuildParty()) end
             api.CanEditOfficerNote = function() return can("canEditOfficerNote") end
             for name, key in pairs({ CanEditMOTD = "canEditMOTD", CanEditGuildInfo = "canEditGuildInfo", CanEditPublicNote = "canEditPublicNote", CanEditGuildEvent = "canEditGuildEvent",
-                CanGuildPromote = "canPromote", CanGuildDemote = "canDemote", CanGuildRemove = "canRemove", CanViewGuildRecipes = "canViewRecipes",
-                CanReplaceGuildMaster = "canReplaceMaster" }) do
+                CanGuildPromote = "canPromote", CanGuildDemote = "canDemote", CanGuildRemove = "canRemove", CanViewGuildRecipes = "canViewRecipes" }) do
                 d[name] = function() return can(key) end
             end
+            d.CanReplaceGuildMaster = function() return not leader() and guild().canReplaceMaster == true end
             for name, key in pairs({ AreGuildEventsEnabled = "eventsEnabled", IsEncounterGuildNewsEnabled = "encounterNewsEnabled",
                 IsGuildReputationEnabled = "reputationEnabled", IsDiscordStreamSeparate = "discordStreamSeparate" }) do
                 api[name] = function() return guild()[key] == true end
@@ -2909,14 +2948,27 @@ return function(env)
             end
             api.RemoveFromGuild = function(guid) remove(find(guid)) end
             api.Uninvite = function(name) remove(find(name, true)) end
+            local function leaderChanged()
+                fire("GUILD_RANKS_UPDATE_ACTIVE_PLAYER")
+                update()
+            end
             api.SetLeader = function(name)
                 local m = find(name, true)
                 if not leader() or not m or self(m) then return end
                 for _, row in ipairs(members()) do if order(row) == 1 then assign(row, 2) end end
                 assign(S.guild, 2)
                 assign(m, 1)
-                fire("GUILD_RANKS_UPDATE_ACTIVE_PLAYER")
-                update()
+                leaderChanged()
+            end
+            d.ReplaceGuildMaster = function()
+                if not d.CanReplaceGuildMaster() or #ranks() < 2 then return end
+                for _, row in ipairs(members()) do
+                    if self(row) then assign(row, 1)
+                    elseif order(row) == 1 then assign(row, #ranks()) end
+                end
+                assign(S.guild, 1)
+                S.guild.canReplaceMaster = false
+                leaderChanged()
             end
             local function leave()
                 S.guild = nil
@@ -3336,8 +3388,20 @@ return function(env)
     end
     d.GetLootSlotLink = function(slot) local x = lootAt(slot); return x and not x.money and itemOf(x).link or nil end
     d.IsTradeskillTrainer = function() return S.merchant ~= nil and S.merchant.tradeskillTrainer and true or false end
-    d.NotifyInspect = function(u) S.inspecting = u end
-    d.ClearInspectPlayer = function() S.inspecting = nil end
+    d.NotifyInspect = function(u)
+        S.inspecting = u
+        local request = {}
+        S.inspectRequest = request
+        local id = d.CanInspect(u) and d.UnitGUID(u)
+        if id then
+            _G.C_Timer.After(0, function()
+                if S.inspectRequest == request and d.CanInspect(u) and d.UnitGUID(u) == id then
+                    fire("INSPECT_READY", id)
+                end
+            end)
+        end
+    end
+    d.ClearInspectPlayer = function() S.inspecting, S.inspectRequest = nil, nil end
     d.IsFalling = function() return S.player.falling and true or false end
     d.IsWindowsClient = function() return (S.player.platform or "windows") == "windows" end
     d.IsMacClient = function() return S.player.platform == "mac" end
@@ -4990,7 +5054,7 @@ return function(env)
             local invite = S.invitation
             if not invite or inGroup() then return end
             S.invitation = nil
-            S.group = { type = "party", category = 1, player = {}, members = { invite } }
+            S.group = { type = "party", category = 1, player = {}, members = { invite }, partyGUID = invite.partyGUID }
             if invite.partyGUID then fire("GROUP_JOINED", 1, invite.partyGUID) end
             changed()
         end
@@ -5085,7 +5149,13 @@ return function(env)
             for _, m in ipairs(S.group.members) do m.assist, m.subgroup = nil, nil end
             changed()
         end
-        d["C_PartyInfo.LeaveParty"] = function(category) if inGroup(category) then S.group = nil; changed() end end
+        d["C_PartyInfo.LeaveParty"] = function(category)
+            if not inGroup(category) then return end
+            local group = S.group
+            S.group = nil
+            if group.partyGUID then fire("GROUP_LEFT", group.category, group.partyGUID) end
+            changed()
+        end
         d.LeaveParty = d["C_PartyInfo.LeaveParty"]
         d["C_PartyInfo.GetRestrictPings"] = function() return S.group and S.group.restrictPings or _G.Enum.RestrictPingsTo.None end
         d["C_PartyInfo.SetRestrictPings"] = function(mode)
@@ -6295,9 +6365,10 @@ return function(env)
     d.VehicleExit = function()
         local p = S.player
         if not p.vehicle then return end
+        fire("UNIT_EXITING_VEHICLE", "player")
         local indicator = p.vehicleIndicator
         p.vehicle, p.controllingVehicle, p.seats, p.vehicleIndicator, p.vehicleSkin = nil, nil, nil, nil, nil
-        p.vehicleEntry = nil
+        p.vehicleEntry, p.vehicleSkinType = nil, nil
         fire("UNIT_EXITED_VEHICLE", "player")
         fire("UPDATE_VEHICLE_ACTIONBAR")
         fire("VEHICLE_UPDATE")
@@ -8560,6 +8631,8 @@ return function(env)
             if money > 0 then fire("PLAYER_MONEY") end
             bagEvents(changes)
             for l = start + 1, lvl do
+                if client == "era" then fire("PLAYER_LEVEL_CHANGED", l - 1, l)
+                else fire("PLAYER_LEVEL_CHANGED", l - 1, l, true) end
                 fire("PLAYER_LEVEL_UP", l, 0, 0, 0, 0, 0, 0, 0, 0, 0)
                 fire("UNIT_LEVEL", "player")
             end
@@ -10651,7 +10724,10 @@ return function(env)
     if client == "era" then
         d.CancelItemTempEnchantment = function(index)
             local key = ({ "main", "off", "thrown" })[index]
-            if key and S.player.weaponEnchants then S.player.weaponEnchants[key] = nil end
+            if key and S.player.weaponEnchants and S.player.weaponEnchants[key] then
+                S.player.weaponEnchants[key] = nil
+                fire("WEAPON_ENCHANT_CHANGED")
+            end
         end
     end
     d.GetWeaponEnchantInfo = function()
@@ -15223,7 +15299,8 @@ return function(env)
         need(type(v) == "table" and type(v.members) == "table", "group is { type = \"party\"|\"raid\", members = { { name =, class =, role = } } }")
         local g = { type = v.type or "party", members = {}, player = copy(v.player or {}), everyoneAssist = v.everyoneAssist,
             category = v.category or ((v.lfg or v.walkIn) and 2 or 1), lfg = v.lfg, walkIn = v.walkIn, restrictPings = v.restrictPings,
-            worldPVP = v.worldPVP }
+            worldPVP = v.worldPVP, partyGUID = v.partyGUID }
+        need(g.partyGUID == nil or type(g.partyGUID) == "string" and g.partyGUID ~= "", "group.partyGUID needs a nonempty GUID")
         need(g.worldPVP == nil or type(g.worldPVP) == "boolean", "group.worldPVP must be a boolean")
         for _, key in ipairs({ "lootMethod", "lootMethods", "lootMethodStyle", "lootMaster", "canInvite", "canCrossFaction", "crossFaction",
             "confirmations", "abandonVote", "keystoneOwner", "challengeRestrictions", "raidListEnabled", "raidListSupported" }) do
@@ -15737,6 +15814,12 @@ return function(env)
     end
     function build.guild(v)
         need(type(v) == "table" and v.name, "guild is { name =, rank =, rankIndex =, ranks = {}, members = {}, bank = { tabs = {}, money = n } }")
+        if v.creationDate ~= nil then
+            local date = v.creationDate
+            need(type(date) == "table" and isID(date[1]) and date[1] <= 12 and isID(date[2]) and date[2] <= 31
+                and isID(date[3]) and (v.accountCount == 0 or isID(v.accountCount)),
+                "guild.creationDate needs month, day and year and guild.accountCount needs a nonnegative integer")
+        end
         if v.party then
             local p = v.party
             need(type(p) == "table" and type(p.present) == "number" and p.present >= 0 and type(p.required) == "number" and p.required > 0
@@ -15767,6 +15850,7 @@ return function(env)
     function build.cursor(v) need(type(v) == "table" and v.type, "cursor is { type = \"item\", id = n }"); local c = copy(v); if c.type == "item" then c.id = itemOf(c.id).id end; return c end
     function build.instance(v)
         need(type(v) == "table", "instance is { name =, type = \"party\", difficultyID =, maxPlayers =, instanceID = }")
+        need(v.loading == nil or type(v.loading) == "boolean", "instance.loading needs a boolean")
         local untilTime = v.difficultyCooldownUntil
         need(untilTime == nil or type(untilTime) == "number" and untilTime >= 0 and untilTime < math.huge,
             "instance.difficultyCooldownUntil needs a nonnegative time")
@@ -15952,6 +16036,7 @@ return function(env)
         local previous = type(old) == "number" and old or type(old) == "table" and #old or 0
         if count ~= previous then ev("UPDATE_SHAPESHIFT_FORMS"); return end
         if type(forms) ~= "table" or type(old) ~= "table" then return end
+        local usabilityChanged
         for i, form in ipairs(forms) do
             local was = old[i]
             if type(form) == "table" and type(was) == "table"
@@ -15960,7 +16045,11 @@ return function(env)
                 ev("UPDATE_SHAPESHIFT_FORMS")
                 return
             end
+            if type(form) == "table" and type(was) == "table" and (form.castable == false) ~= (was.castable == false) then
+                usabilityChanged = true
+            end
         end
+        if usabilityChanged then ev("UPDATE_SHAPESHIFT_USABLE") end
     end
     function fires.unitChanges(unit, v, old)
         if v.phaseReason ~= old.phaseReason then ev("UNIT_PHASE", unit) end
@@ -15978,6 +16067,9 @@ return function(env)
     end
     function fires.player(v, old)
         fires.unitChanges("player", v, old)
+        if (not v.xpDisabled) ~= (not old.xpDisabled) then ev(v.xpDisabled and "DISABLE_XP_GAIN" or "ENABLE_XP_GAIN") end
+        if (not v.afk) ~= (not old.afk) or (not v.dnd) ~= (not old.dnd) then ev("PLAYER_FLAGS_CHANGED", "player") end
+        if not deepEq(v.weaponEnchants or {}, old.weaponEnchants or {}) then ev("WEAPON_ENCHANT_CHANGED") end
         if (not v.moving) ~= (not old.moving) then ev(v.moving and "PLAYER_STARTED_MOVING" or "PLAYER_STOPPED_MOVING") end
         local bar, prior = v.actionBar or {}, old.actionBar or {}
         if (bar.bonusOffset or 0) ~= (prior.bonusOffset or 0) then ev("UPDATE_BONUS_ACTIONBAR") end
@@ -16003,6 +16095,7 @@ return function(env)
             ev("UNIT_ENTERED_VEHICLE", "player", entry.showVehicleFrame, v.controllingVehicle,
                 indicatorID, entry.vehicleGUID, entry.mayChooseExit, entry.hasPitch)
         elseif old.vehicle and not v.vehicle then
+            ev("UNIT_EXITING_VEHICLE", "player")
             ev("UNIT_EXITED_VEHICLE", "player")
         end
         if old.vehicleIndicator then ev("PLAYER_LOSES_VEHICLE_DATA", "player") end
@@ -16126,6 +16219,7 @@ return function(env)
         if inProgress and not wasInProgress then
             ev("ENCOUNTER_START", life.encounterID, life.encounterName, life.difficultyID, life.groupSize)
         elseif life and wasInProgress and not inProgress then
+            if life.success == 1 then ev("BOSS_KILL", life.encounterID, life.encounterName) end
             ev("ENCOUNTER_END", life.encounterID, life.encounterName, life.difficultyID, life.groupSize,
                 life.success, copy(life.encounterUnitStatus))
         end
@@ -16209,16 +16303,28 @@ return function(env)
         for slot in pairs(old) do seen[slot] = true end
         for slot in pairs(seen) do order[#order + 1] = slot end
         table.sort(order)
-        local changed
+        local changes = {}
+        local checks = st.capi and st.capi.get().rangeChecks or {}
         for _, slot in ipairs(order) do
             ev("ACTIONBAR_SLOT_CHANGED", slot)
             local a, b = v[slot], old[slot]
+            if checks[slot] and (a or {}).inRange ~= (b or {}).inRange then
+                ev("ACTION_RANGE_CHECK_UPDATE", slot, a ~= nil and a.inRange == true, a ~= nil and a.inRange ~= nil)
+            end
             if a and b and a.type == b.type and a.id == b.id and
-                ((a.usable == false) ~= (b.usable == false) or (not a.noMana) ~= (not b.noMana)) then changed = true end
+                ((a.usable == false) ~= (b.usable == false) or (not a.noMana) ~= (not b.noMana)) then
+                local usable, noMana = d.IsUsableAction(slot)
+                changes[#changes + 1] = { slot = slot, usable = usable, noMana = noMana }
+            end
         end
-        if changed then ev("ACTIONBAR_UPDATE_USABLE") end
+        if #changes > 0 then
+            ev("ACTION_USABLE_CHANGED", changes)
+            ev("ACTIONBAR_UPDATE_USABLE")
+        end
     end
     function fires.group(g, old)
+        if old.partyGUID and not g.members then ev("GROUP_LEFT", old.category, old.partyGUID) end
+        if g.partyGUID and not old.members then ev("GROUP_FORMED", g.category, g.partyGUID) end
         ev("GROUP_ROSTER_UPDATE"); ev("PARTY_MEMBERS_CHANGED"); ev("RAID_ROSTER_UPDATE")
         if g.readyInitiator then startReady(g.readyInitiator, ev) end
         if not g.members or not old.members or g.category ~= old.category then return end
@@ -16260,6 +16366,13 @@ return function(env)
             if key == "pet" then ev(name, "player") elseif key == "targettarget" then ev(name, "target") else ev(name) end
             if not v.guid or v.guid ~= old.guid then return end
             fires.unitChanges(key, v, old)
+            if key == "pet" then
+                local xp = v.xp ~= old.xp or v.xpMax ~= old.xpMax
+                local mood = v.happiness ~= old.happiness
+                if xp then ev("UNIT_PET_EXPERIENCE", "player") end
+                if mood then ev("UNIT_HAPPINESS", "pet") end
+                if xp or mood then ev("PET_UI_UPDATE") end
+            end
             if (v.connected == false) ~= (old.connected == false) then ev("UNIT_CONNECTION", key, v.connected ~= false) end
             if (not v.pvp) ~= (not old.pvp) then ev("UNIT_FLAGS", key) end
             if v.faction ~= old.faction then ev("UNIT_FACTION", key) end
@@ -16297,7 +16410,18 @@ return function(env)
     end
     function fires.currencies() ev("CURRENCY_DISPLAY_UPDATE") end
     function fires.cursor() ev("CURSOR_CHANGED") end
-    function fires.instance() ev("ZONE_CHANGED_NEW_AREA") end
+    function fires.instance(v, old)
+        if v.loading then
+            if not old.loading then
+                ev("LOADING_SCREEN_ENABLED")
+                ev("PLAYER_LEAVING_WORLD")
+            end
+            return
+        end
+        if old.loading then ev("PLAYER_ENTERING_WORLD", false, false) end
+        ev("ZONE_CHANGED_NEW_AREA")
+        if old.loading then ev("LOADING_SCREEN_DISABLED") end
+    end
     function fires.rest(_, old, present)
         ev("UPDATE_EXHAUSTION")
         if (not present or not not old.resting) ~= d.IsResting() then ev("PLAYER_UPDATE_RESTING") end
@@ -16360,19 +16484,16 @@ return function(env)
         ev("CHANNEL_UI_UPDATE")
         for _, invite in ipairs(v.invites or {}) do ev("CHANNEL_INVITE_REQUEST", invite.channel, invite.inviter) end
     end
-    local function deepEq(a, b, seen)
-        if a == b then return true end
-        if type(a) ~= "table" or type(b) ~= "table" then return false end
-        seen = seen or {}
-        seen[a] = seen[a] or {}
-        if seen[a][b] then return true end
-        seen[a][b] = true
-        for k, x in pairs(a) do if not deepEq(x, b[k], seen) then return false end end
-        for k in pairs(b) do if a[k] == nil then return false end end
-        return true
-    end
     function fires.cooldowns(v, old)
         ev("SPELL_UPDATE_COOLDOWN"); ev("BAG_UPDATE_COOLDOWN"); ev("ACTIONBAR_UPDATE_COOLDOWN")
+        if not deepEq(v.petactions or {}, old.petactions or {}) then ev("PET_BAR_UPDATE_COOLDOWN") end
+        for _, form in ipairs(forms()) do
+            local id = type(form) == "table" and form.spellID
+            if id and not deepEq((v.spells or {})[id], (old.spells or {})[id]) then
+                ev("UPDATE_SHAPESHIFT_COOLDOWN")
+                break
+            end
+        end
         local function charges(state)
             local out = {}
             for id, row in pairs(state.spells or {}) do
@@ -16418,6 +16539,7 @@ return function(env)
         if changed("spellHaste") then ev("UNIT_SPELL_HASTE", "player") end
         if changed("rating") or changed("ratingBonus") then ev("COMBAT_RATING_UPDATE") end
         if changed("mastery") or changed("masteryEffect") then ev("MASTERY_UPDATE") end
+        if changed("spellDamage") then ev("PLAYER_DAMAGE_DONE_MODS", "player") end
         if changed("spellDamage") or changed("spellHealing") then ev("SPELL_POWER_CHANGED") end
         if changed("speed") then ev("SPEED_UPDATE") end
         if changed("lifesteal") then ev("LIFESTEAL_UPDATE") end

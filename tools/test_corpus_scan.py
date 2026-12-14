@@ -559,7 +559,7 @@ return function() return nil, nil, nil, nil, {
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["pickup", "return-item", "transfer"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["character", "death", "halt", "move", "place-totem", "possess", "questgiver", "units"],
+                   "UNIT_POWER_UPDATE": ["character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
@@ -652,12 +652,39 @@ return function() return nil, nil, nil, nil, {
             MIRROR_TIMER_START=["submerge"],
             MIRROR_TIMER_PAUSE=["pause-breath"],
             MIRROR_TIMER_STOP=["surface"],
-            SPELL_UPDATE_CHARGES=["charges"],
+            SPELL_UPDATE_CHARGES=["charges", "form-cooldown"],
             ACTIONBAR_UPDATE_USABLE=["action-unusable"],
             LOOT_READY=["loot"],
             UNIT_SPELLCAST_FAILED_QUIET=["failed_quiet"],
         )
         actions["CHAT_MSG_MONEY"] = inbound.pop("CHAT_MSG_MONEY") + ["money-notice"]
+        actions.update(
+            ACTION_RANGE_CHECK_UPDATE=["action-unusable"],
+            ACTION_USABLE_CHANGED=["action-unusable"],
+            PLAYER_LEVEL_CHANGED=["turn-in"],
+            GROUP_FORMED=["group"],
+            GROUP_LEFT=["leave-party"],
+            INSPECT_READY=["inspect"],
+            BOSS_KILL=["victory"],
+            UNIT_EXITING_VEHICLE=["vehicle-exit"],
+            WEAPON_ENCHANT_CHANGED=["halt", "move"],
+            DISABLE_XP_GAIN=["move"],
+            ENABLE_XP_GAIN=["halt"],
+            BAG_NEW_ITEMS_UPDATED=["clear-new"],
+            PET_STABLE_SHOW=["open-stable"],
+            UPDATE_SHAPESHIFT_COOLDOWN=["form-cooldown"],
+            UPDATE_SHAPESHIFT_USABLE=["form-locked"],
+            PLAYER_FLAGS_CHANGED=["halt", "move"],
+        )
+        actions.update(
+            LOADING_SCREEN_ENABLED=["travel"],
+            LOADING_SCREEN_DISABLED=["zone"],
+            PLAYER_DAMAGE_DONE_MODS=["stats"],
+            PET_BAR_UPDATE_COOLDOWN=["form-cooldown"],
+            PET_UI_UPDATE=["pet-training"],
+            UNIT_PET_EXPERIENCE=["pet-training"],
+            UNIT_HAPPINESS=["pet-training"],
+        )
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -675,7 +702,7 @@ return function() return nil, nil, nil, nil, {
                                 USER_WAYPOINT_UPDATED=["waypoint"], QUEST_DATA_LOAD_RESULT=["quest-data"],
                                 TRADE_SKILL_SHOW=["open-recipe", "profession"], REPLICATE_ITEM_LIST_UPDATE=["auction-replicate"])
                 expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]
-                expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["war-mode", "zone-pvp"])
+                expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["halt", "move", "war-mode", "zone-pvp"])
             weights = usage.copy()
             weights.update({name: [1] for name in expected})
             report = cov.event_delivery(client, weights)

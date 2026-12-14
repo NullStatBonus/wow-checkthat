@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 69
+doc: 70
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 70 | Use [character services](addon-tests.md#character-services) to model instance travel, asynchronous inspection, party identity and guild actions. |
 | doc 69 | Use [unit transitions](addon-tests.md#unit-transitions) for movement, timers, action bars and Era death logs. Use `failed_quiet` for a silent cast failure on this toolkit. |
 | doc 68 | Use [dialog and account fixtures](addon-tests.md#dialog-and-account-fixtures) for tabards, book layout, widget buttons and Battle.net callbacks. Countdown handlers receive the player GUID and name. |
 | doc 67 | Use [incoming messages](addon-tests.md#incoming-messages) for channel notices and logged addon traffic. Seed an interaction unit for NPC dialogs. |

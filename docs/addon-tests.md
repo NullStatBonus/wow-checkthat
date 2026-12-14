@@ -411,6 +411,17 @@ At level 9, test a named `GameTooltipTemplate` with `SetTooltipMoney`, `GameTool
 
 `ChatFrameUtil.GetAuctionHouseNotificationText` formats messages with the current client's localized strings. For a sale, compare the result with `ERR_AUCTION_SOLD_S:format(link)`. Formatting a notice does not perform an auction transaction.
 
+### Character services
+
+Use level 9 character snapshots for these checks.
+
+- Start travel with `ctx.character({ instance = { loading = true } })`. Supply the destination in a second `instance` snapshot or use `instance = false` for the outdoor world. The runner updates `IsPlayerInWorld()` during departure and entry. It keeps the same login session.
+- Give an inspectable player a stable GUID. Call `NotifyInspect("target")` and advance time with `ctx.advance(0)`. Clearing inspection, changing the target GUID or losing range cancels delivery.
+- Supply the same `group.partyGUID` across roster updates to observe group formation and departure. An accepted invitation uses the invitation GUID.
+- For guild creation statistics, provide `guild.creationDate = { month, day, year }` and `guild.accountCount`. Set `guild.canReplaceMaster` for an eligible officer and supply ordered ranks and members. Confirmation promotes the player and moves the previous leader to the lowest rank.
+- For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
+- On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
+
 ### Unit transitions
 
 At level 9, change `player.moving`, `displayID`, `phaseReason`, `incomingRes` or `powerBarID` to test movement, model and portrait refresh, phase, resurrection and alternate power callbacks. Keep a target’s GUID stable when changing its `targetable` flag. Use `player.actionBar.bonusOffset`, `override` and `extra` for bar changes. Change `usable` or `noMana` for the same action in a slot. Change `cooldowns.spells[id].charges` for charge updates.

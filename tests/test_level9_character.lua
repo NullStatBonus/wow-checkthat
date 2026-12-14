@@ -12263,6 +12263,47 @@ test("social queries: guild roster permissions, guild party and bank follow memb
     end
 end)
 
+test("guild actions: guild info reports the guild in system chat", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local messages = W.watch("CHAT_MSG_SYSTEM")
+            SlashCmdList.GUILD_INFO("")
+            T.eq(#messages, 0)
+            assert(not pcall(ctx.character, { guild = { name = "Bad", creationDate = { 13, 1, 2020 }, accountCount = -1 } }))
+            ctx.character({ guild = { name = "Old fixture" } })
+            SlashCmdList.GUILD_INFO("")
+            T.eq(#messages, 1)
+            T.eq(messages[1]:match("^CHAT_MSG_SYSTEM|([^|]*)"), "Guild: Old fixture")
+            ctx.character({ guild = { name = "Guild", creationDate = { 1, 2, 2024 }, accountCount = 1,
+                members = { { name = "One" }, { name = "Two" } } } })
+            SlashCmdList.GUILD_INFO("")
+            T.eq(#messages, 3)
+            return messages[2]:match("^CHAT_MSG_SYSTEM|([^|]*)"), messages[3]:match("^CHAT_MSG_SYSTEM|([^|]*)")
+        end, client), "returned [Guild: Guild, Guild created 1-2-2024, 2 players, 1 accounts]")
+    end
+end)
+
+test("guild actions: impeach confirms and transfers the guild master rank", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ guild = { name = "Guild", rank = "Officer", rankIndex = 1, canReplaceMaster = true,
+                ranks = { "Guild Master", "Officer", "Member" },
+                members = { { name = "Old", rankIndex = 0 }, { name = "New", rankIndex = 1, isSelf = true } } } })
+            local events = W.watch("GUILD_ROSTER_UPDATE")
+            StaticPopup_Show("GUILD_IMPEACH"):GetButton2():Click()
+            T.eq(IsGuildLeader(), false)
+            StaticPopup_Show("GUILD_IMPEACH"):GetButton1():Click()
+            T.eq(IsGuildLeader(), true)
+            ReplaceGuildMaster()
+            T.same(events, { "GUILD_ROSTER_UPDATE|false" })
+            local _, previousRank = GetGuildRosterInfo(1)
+            local _, currentRank = GetGuildRosterInfo(2)
+            local _, playerRank = GetGuildInfo("player")
+            return IsGuildLeader(), CanReplaceGuildMaster(), previousRank, currentRank, playerRank
+        end, client), "returned [true, false, Member, Guild Master, Guild Master]")
+    end
+end)
+
 test("social queries: friend notes, who list snapshots and reset", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
@@ -16175,6 +16216,98 @@ test("display queries: Forever paper doll color follows equipped item level", fu
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("service transitions: " .. toc .. " travel preserves login and enters a new instance once", function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("LOADING_SCREEN_ENABLED", "PLAYER_LEAVING_WORLD", "PLAYER_ENTERING_WORLD", "LOADING_SCREEN_DISABLED")
+            assert(not pcall(ctx.character, { instance = { loading = 1 } }))
+            ctx.character({ instance = { loading = true } })
+            ctx.character({ instance = { loading = true } })
+            assert(IsLoggedIn() and not IsPlayerInWorld())
+            ctx.character({ instance = { name = "Cave", type = "party" } })
+            assert(IsPlayerInWorld())
+            return table.concat(events, ",")
+        end, toc), "returned [LOADING_SCREEN_ENABLED,PLAYER_LEAVING_WORLD,PLAYER_ENTERING_WORLD|false|false,LOADING_SCREEN_DISABLED]")
+    end)
+    test("service transitions: " .. toc .. " pet updates require a continuing pet", function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("UNIT_HAPPINESS", "UNIT_PET_EXPERIENCE", "PET_UI_UPDATE", "PET_BAR_UPDATE_COOLDOWN")
+            local pet = { name = "Scout", guid = "Pet-1", happiness = 1, xp = 1 }
+            ctx.character({ pet = pet })
+            pet.xp, pet.happiness = 3, 2
+            local patch = { pet = pet, cooldowns = { petactions = { { start = 1, duration = 2 } } } }
+            ctx.character(patch)
+            ctx.character(patch)
+            pet.guid, pet.xp = "Pet-2", 0
+            ctx.character({ pet = pet })
+            table.sort(events)
+            return table.concat(events, ",")
+        end, toc), "returned [PET_BAR_UPDATE_COOLDOWN,PET_UI_UPDATE,UNIT_HAPPINESS|pet,UNIT_PET_EXPERIENCE|player]")
+    end)
+    test("service transitions: " .. toc .. " action subscriptions and sorted usability changes", function()
+        T.eq(ok(9, function(ctx)
+            local a, log = C_ActionBar, {}
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("ACTION_RANGE_CHECK_UPDATE")
+            f:RegisterEvent("ACTION_USABLE_CHANGED")
+            f:SetScript("OnEvent", function(_, event, ...)
+                if event == "ACTION_RANGE_CHECK_UPDATE" then
+                    log[#log + 1] = J(...)
+                else
+                    for _, row in ipairs((...)) do
+                        log[#log + 1] = J(row.slot, row.usable, row.noMana)
+                    end
+                end
+            end)
+            local slots = { [4] = { type = "spell", id = 17, inRange = true },
+                [1] = { type = "spell", id = 78, inRange = true } }
+            ctx.character({ actionbars = slots })
+            a.EnableActionRangeCheck(4, true)
+            slots[1].usable, slots[4].usable, slots[4].noMana = false, false, true
+            slots[1].inRange, slots[4].inRange = false, false
+            ctx.character({ actionbars = slots })
+            ctx.character({ actionbars = slots })
+            slots[4].inRange = nil
+            ctx.character({ actionbars = slots })
+            a.EnableActionRangeCheck(4, false)
+            slots[4].inRange = true
+            ctx.character({ actionbars = slots })
+            return table.concat(log, ",")
+        end, toc), "returned [4|false|true,1|false|false,4|false|true,4|false|false]")
+    end)
+    test("service transitions: " .. toc .. " inspection cancellation and stable snapshots", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("INSPECT_READY", "PET_STABLE_SHOW", "PET_STABLE_CLOSED", "BAG_NEW_ITEMS_UPDATED")
+            ctx.character({ target = { name = "Scout", player = true, guid = "Player-1-4", distance = 10 },
+                bags = { [0] = { slots = { { id = 118, isNew = true } } } } })
+            NotifyInspect("target")
+            ClearInspectPlayer()
+            ctx.advance(0)
+            NotifyInspect("target")
+            ctx.character({ target = { name = "Peer", player = true, guid = "Player-1-5", distance = 10 } })
+            ctx.advance(0)
+            NotifyInspect("target")
+            ctx.advance(0)
+            ctx.state({ stable = { atMaster = true } })
+            ctx.state({ stable = { atMaster = true } })
+            ctx.state({ stable = false })
+            C_NewItems.RemoveNewItem(0, 1)
+            C_NewItems.RemoveNewItem(0, 1)
+            C_NewItems.ClearAll()
+            return table.concat(got, ",")
+        end, toc), "returned [INSPECT_READY|Player-1-5,PET_STABLE_SHOW,PET_STABLE_CLOSED,BAG_NEW_ITEMS_UPDATED]")
+    end)
+    test("service transitions: " .. toc .. " party GUID persists through roster changes", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("GROUP_FORMED", "GROUP_LEFT")
+            ctx.character({ group = { partyGUID = "Party-1-3", members = { { name = "Scout" } } } })
+            ctx.character({ group = { partyGUID = "Party-1-3", members = { { name = "Healer" } } } })
+            local leave = C_PartyInfo.LeaveParty or LeaveParty
+            leave(2)
+            leave(1)
+            leave(1)
+            return table.concat(got, ",")
+        end, toc), "returned [GROUP_FORMED|1|Party-1-3,GROUP_LEFT|1|Party-1-3]")
+    end)
     test("unit transitions: " .. toc .. " death records a filterable combat log row before delivery", function()
         T.eq(ok(9, function(ctx)
             local log, got, f = C_CombatLog, {}, CreateFrame("Frame")
@@ -18230,6 +18363,26 @@ test("equipment manager gaps: equip set moves worn ring into second slot and sto
     end,FOREVER),"returned [203|201|202]")
 end)
 
+test("Era unit frame gaps: civilian, vehicle skin, combo unit and known health follow unit state",function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({player={maxHealth=240,vehicle=true,vehicleSkin=43,vehicleSkinType="Natural",ignoresVehicleComboPoints=true},
+            target={name="Vendor",civilian=true,maxHealth=250}})
+        local combo={unit="player"}
+        ComboFrame_SetUnit(combo,"vehicle")
+        local bar=CreateFrame("StatusBar")
+        bar.UpdateTextString=function() end
+        bar.unit="target"
+        UnitFrameHealthBar_Update(bar,"target")
+        local before=J(UnitIsCivilian("target"),UnitIsCivilian("focus"),UnitVehicleSkinType("player"),
+            UnitVehicleSkin("player"),combo.unit,ShouldKnowUnitHealth("player"),bar.showPercentage)
+        ctx.character({target={name="Guard",maxHealth=250,shouldKnowHealth=true}})
+        UnitFrameHealthBar_Update(bar,"target")
+        local after=J(UnitIsCivilian("target"),bar.showPercentage,ShouldKnowUnitHealth("focus"))
+        VehicleExit()
+        return J(before,after,UnitVehicleSkinType("player"))
+    end,ERA),"returned [true|false|Natural|43|player|true|true|false|false|false|nil]")
+end)
+
 test("multicast gaps: Era combo cap resets stale points and chains shine fades",function()
     T.eq(ok(9,function()
         local f=CreateFrame("Frame")
@@ -18242,7 +18395,6 @@ test("multicast gaps: Era combo cap resets stale points and chains shine fades",
         local points,max=2,3
         H.stub(_G,"GetComboPoints",function() return points end)
         H.stub(_G,"UnitPowerMax",function(_,power) if power==Enum.PowerType.ComboPoints then return max end end)
-        H.stub(_G,"UnitIgnoresVehicleComboPoints",function() return false end)
         local fades={}
         H.stub(_G,"UIFrameFade",function(_,info) fades[#fades+1]=info.timeToFade; info.finishedFunc(info.finishedArg1) end)
         H.stub(_G,"UIFrameFadeOut",function(_,time) fades[#fades+1]=time end)
