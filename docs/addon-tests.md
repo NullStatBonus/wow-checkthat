@@ -422,6 +422,16 @@ Use level 9 character snapshots for these checks.
 - For subscribed action slots, change `inRange` to test range callbacks. Omit it to end the current check. Usability changes arrive in slot order. Change `pet.xp` or `pet.happiness` with a stable pet GUID to test pet updates.
 - On Era, unit records accept `civilian`, `vehicleSkinType`, `ignoresVehicleComboPoints` and `shouldKnowHealth`. The health flag controls the exact-health predicate.
 
+### Quest progress and player queries
+
+Keep quest IDs stable across `ctx.character` snapshots. Objective changes notify quest watchers. Completing a quest marked `isAutoComplete` sends its ID once. Era treats a watched row as a hard watch unless `hardWatched = false`. Forever accepts `isStory`, `isBreadcrumb`, `expansion`, `poiBlobCount` and `hasLocalPOI` on logged and offered quests.
+
+Changing `location.maps[id].explored` or `pois` refreshes the corresponding layer. Forever reports map changes between explicit map IDs. Spellbook icon and text changes use stable spell IDs. Set `spellbook.overrides[baseID]` to the replacement ID. Forever reports both IDs when the replacement's `useCount` changes.
+
+Set `input.gamepad.devices` to a map of numeric IDs to device records. Adding or removing a device changes connection state. To test pet action availability, change `usable` in the same slot and keep the pet GUID stable.
+
+Set `social.bnLogin` separately from connectivity and `group.raidMarkerSystemEnabled` for the marker availability query. Use `submerged` on unit records. Era tracks the melee target between attack and stop. Forever checks `vehicleAimAngleAdjustable` and `vehicleAimPowerAdjustable` while the player controls a vehicle.
+
 ### Storage and inspect fixtures
 
 At level 9, set `mail.open` to show or close the mailbox. Changing draft money, clearing a draft or completing a paid send refreshes money listeners. A failed send retains the draft. Change `trade.targetMoney` or `trade.targetItems[slot]` for recipient updates.

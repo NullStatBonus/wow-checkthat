@@ -315,6 +315,28 @@ for _,client in ipairs({"era","forever"}) do
 end
 
 local J, watch, charError, withState = W.J, W.watch, W.charError, W.withState
+W.both("player queries follow faction, guild rank, Battle.net login and raid marker availability", function(ctx)
+    local function read()
+        return J(IsPlayerNeutral(), IsInAuthenticatedRank(), IsBNLogin(), BNConnected(), IsRaidMarkerSystemEnabled())
+    end
+    local idle = read()
+    ctx.character({ player = { faction = "Neutral" }, guild = { name = "Team", rankIndex = 1,
+        rankFlags = { [2] = { [18] = true } } }, social = { bnLogin = true, featuresEnabled = false, connected = false },
+        group = { members = {}, raidMarkerSystemEnabled = true } })
+    local enabled = read()
+    ctx.character({ player = { faction = "Horde" }, guild = { name = "Team", rankIndex = 0,
+        rankFlags = { [2] = { [18] = true } } }, social = { bnLogin = false, featuresEnabled = true, connected = true },
+        group = { members = {}, raidMarkerSystemEnabled = false } })
+    return J(idle, enabled, read())
+end, "returned [false|false|false|false|false|true|true|true|false|true|false|false|false|true|false]", nil, true)
+
+W.both("UnitSexBase uses Enum.UnitSex and resolves existing unit tokens", function(ctx)
+    local idle = UnitSexBase("player")
+    ctx.character({ player = { sex = 3 }, target = { name = "Boar", sex = 1 } })
+    local configured = J(UnitSexBase("player"), UnitSex("player"), UnitSexBase("target"))
+    ctx.character({ target = false })
+    return J(idle, configured, UnitSexBase("target"))
+end, "returned [0|1|3|2|nil]", nil, true)
 
 for _,client in ipairs({"era","forever"}) do
     local era=client=="era"
@@ -954,6 +976,34 @@ for _,client in ipairs({"era","forever"}) do
         if era then T.eq(value,.25) else T.ok(issecretvalue(value)) end
         st.character.set({target=false})
         T.eq(UnitPercentHealthFromGUID(id),nil)
+    end)
+    playerTest("movement predicates: submerged units and client-specific controls", function(_, _, st)
+        T.eq(IsSubmerged(), false)
+        st.character.set({player={submerged=true}, target={name="Enemy", hostile=true},
+            mouseover={name="Other", hostile=true, submerged=true}})
+        T.eq(IsSubmerged(), true)
+        T.eq(IsSubmerged("target"), false)
+        T.eq(IsSubmerged("mouseover"), true)
+        T.eq(IsSubmerged("focus"), false)
+        if era then
+            T.eq(IsPlayerAttacking("mouseover"), false)
+            StartAttack("mouseover")
+            T.eq(IsPlayerAttacking("mouseover"), true)
+            T.eq(IsPlayerAttacking("target"), false)
+            StopAttack()
+            T.eq(IsPlayerAttacking("mouseover"), false)
+        else
+            T.eq(IsVehicleAimAngleAdjustable(), false)
+            T.eq(IsVehicleAimPowerAdjustable(), false)
+            st.character.set({player={vehicle=true, controllingVehicle=true, vehicleAimAngleAdjustable=true}})
+            T.eq(IsVehicleAimAngleAdjustable(), true)
+            T.eq(IsVehicleAimPowerAdjustable(), false)
+            st.character.set({player={vehicle=true, controllingVehicle=true, vehicleAimPowerAdjustable=true}})
+            T.eq(IsVehicleAimAngleAdjustable(), false)
+            T.eq(IsVehicleAimPowerAdjustable(), true)
+            st.character.set({player={vehicle=true, vehicleAimPowerAdjustable=true}})
+            T.eq(IsVehicleAimPowerAdjustable(), false)
+        end
     end)
     playerTest("binding motion: pitch, swimming and ground intent",function(_,_,st)
         local function p() return st.character.state().player end
@@ -11669,6 +11719,45 @@ test("quest refresh: Forever special item starts its configured cooldown through
     end, FOREVER), "returned [0|0|5|true|5|2]")
 end)
 
+test("progress events: reject malformed device lists, login flags and quest metadata", function()
+    charError({ input = { gamepad = { devices = 3 } } }, "input.gamepad.devices")
+    charError({ social = { bnLogin = 1 } }, "social.bnLogin")
+    charError({ quests = { { title = "Test", poiBlobCount = -1 } } }, "quest.poiBlobCount")
+    charError({ questgiver = { available = { { title = "Test", isStory = 1 } } } }, "quest.isStory")
+end)
+
+test("remaining quest queries: Era reads hard watches by visible log row", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = {
+            { header = true, title = "Hidden", collapsed = true },
+            { id = 70, title = "Hidden quest", watched = true },
+            { header = true, title = "Visible" },
+            { id = 71, title = "Soft watch", watched = true, hardWatched = false },
+            { id = 72, title = "Existing watch", watched = true },
+            { id = 73, title = "Unwatched" },
+        } })
+        local before = J(IsQuestHardWatched(1), IsQuestWatched(3), IsQuestHardWatched(3),
+            IsQuestHardWatched(4), IsQuestHardWatched(5), IsQuestHardWatched(72))
+        RemoveQuestWatch(4)
+        AddQuestWatch(5)
+        return J(before, IsQuestHardWatched(4), IsQuestHardWatched(5))
+    end, ERA), "returned [false|true|false|true|false|false|false|true]")
+end)
+
+test("remaining quest queries: Forever quest metadata uses IDs across log and offers", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = {
+            { header = true, title = "Hidden", collapsed = true },
+            { id = 71, title = "Story", isStory = true, expansion = 0, poiBlobCount = 2 },
+            { id = 72, title = "Side quest", hasLocalPOI = true },
+        }, questgiver = { available = { { id = 73, title = "Lead-in", isBreadcrumb = true, expansion = 1 } } } })
+        return J(IsStoryQuest(71), IsStoryQuest(73), IsBreadcrumbQuest(71), IsBreadcrumbQuest(73),
+            IsStoryQuest(99), IsBreadcrumbQuest(99), GetQuestExpansion(71), GetQuestExpansion(73),
+            GetQuestExpansion(99) == nil, QuestHasPOIInfo(71), QuestHasPOIInfo(72), QuestHasPOIInfo(73),
+            GetQuestPOIBlobCount(71), GetQuestPOIBlobCount(72), GetQuestPOIBlobCount(99))
+    end, FOREVER), "returned [true|false|false|true|false|false|0|1|true|true|true|false|2|0|0]")
+end)
+
 test("quest census: Forever promotion and eviction keep ordinary watches independent", function()
     T.eq(ok(9, function(ctx)
         local q, w = C_QuestLog, Enum.QuestWatchType
@@ -16643,6 +16732,67 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return table.concat(got, ",")
         end, toc), "returned [GROUP_FORMED|1|Party-1-3,GROUP_LEFT|1|Party-1-3]")
     end)
+    test("progress events: " .. toc .. " quest identity survives reordering and repeated completion", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("QUEST_WATCH_UPDATE", "QUEST_AUTOCOMPLETE")
+            local objective = { text = "Collect", done = false }
+            local q = { id = 7, title = "Gather", objectives = { objective }, isAutoComplete = true }
+            local other = { id = 8, title = "Talk" }
+            ctx.character({ quests = { q, other } })
+            ctx.character({ quests = { other, q } })
+            objective.done = true
+            ctx.character({ quests = { other, q } })
+            ctx.character({ quests = { q } })
+            return table.concat(got, ",")
+        end, toc), "returned [QUEST_WATCH_UPDATE|7,QUEST_AUTOCOMPLETE|7]")
+    end)
+    test("progress events: " .. toc .. " map exploration and points refresh independently", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("MAP_EXPLORATION_UPDATED", "AREA_POIS_UPDATED")
+            local layer = { pois = { { areaPoiID = 11 } } }
+            local place = { location = { mapID = 1411, maps = { [1411] = layer } } }
+            ctx.character(place)
+            layer.explored = { { areaID = 8, left = 0, top = 0, right = 1, bottom = 1 } }
+            ctx.character(place)
+            ctx.character(place)
+            layer.pois = {}
+            ctx.character(place)
+            return table.concat(got, ",")
+        end, toc), "returned [AREA_POIS_UPDATED,MAP_EXPLORATION_UPDATED,AREA_POIS_UPDATED]")
+    end)
+    test("progress events: " .. toc .. " connected devices and pet bar changes", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "PET_BAR_UPDATE_USABLE")
+            local device = { name = "Pad" }
+            local input = { input = { gamepad = { devices = { [1] = device } } } }
+            ctx.character(input)
+            device.name = "Renamed"
+            ctx.character(input)
+            ctx.character({ input = false })
+            local a = { name = "Bite" }
+            local patch = { pet = { name = "Pet", guid = "Pet-1", actions = { a } } }
+            ctx.character(patch)
+            a.usable = false
+            ctx.character(patch)
+            assert(not GetPetActionSlotUsable(1))
+            ctx.character(patch)
+            a.usable = true
+            ctx.character(patch)
+            return table.concat(got, ",")
+        end, toc), "returned [GAME_PAD_CONNECTED,GAME_PAD_DISCONNECTED,PET_BAR_UPDATE_USABLE,PET_BAR_UPDATE_USABLE]")
+    end)
+    test("progress events: " .. toc .. " changed spell icon names the base spell", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("SPELL_UPDATE_ICON", "SPELL_TEXT_UPDATE")
+            local spell = { id = 100, icon = 1, rank = "One" }
+            local patch = { spellbook = { tabs = { { spells = { spell } } }, overrides = { [78] = 100 } } }
+            ctx.character(patch)
+            spell.icon, spell.rank = 2, "Two"
+            ctx.character(patch)
+            ctx.character(patch)
+            return table.concat(got, ",")
+        end, toc), "returned [SPELL_UPDATE_ICON|78,SPELL_TEXT_UPDATE|100]")
+    end)
     test("unit transitions: " .. toc .. " roster identity, role and range changes", function()
         T.eq(ok(9, function(ctx)
             local got = watch("ROLE_CHANGED_INFORM", "UNIT_IN_RANGE_UPDATE", "UNIT_OTHER_PARTY_CHANGED")
@@ -16757,6 +16907,24 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             .. "UNIT_PORTRAIT_UPDATE|player,UNIT_POWER_BAR_HIDE|player,UNIT_POWER_BAR_SHOW|player]")
     end)
 end
+
+test("progress events: Forever map and spell use payloads preserve identifiers", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_MAP_CHANGED", "SPELL_UPDATE_USES")
+        local spell = { id = 100, useCount = 2 }
+        local patch = { spellbook = { tabs = { { spells = { spell } } }, overrides = { [78] = 100 } } }
+        ctx.character({ location = { mapID = 1411 } })
+        ctx.character({ location = { mapID = 1429 } })
+        ctx.character(patch)
+        spell.useCount = 1
+        ctx.character(patch)
+        ctx.character(patch)
+        patch.spellbook.overrides = nil
+        spell.useCount = 0
+        ctx.character(patch)
+        return table.concat(got, ",")
+    end, FOREVER), "returned [PLAYER_MAP_CHANGED|1411|1429,SPELL_UPDATE_USES|100|78,SPELL_UPDATE_USES|100|nil]")
+end)
 
 test("unit transitions: Era health and rank follow actual changes", function()
     T.eq(ok(9, function(ctx)

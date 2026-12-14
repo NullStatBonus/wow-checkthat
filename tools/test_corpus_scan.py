@@ -580,7 +580,7 @@ return function() return nil, nil, nil, nil, {
                    "UNIT_MAXPOWER": ["questgiver", "units"], "UNIT_POWER_FREQUENT": ["questgiver", "units"],
                    "UNIT_DISPLAYPOWER": ["questgiver", "units"], "UNIT_ENTERED_VEHICLE": ["character"],
                    "UNIT_EXITED_VEHICLE": ["vehicle-exit"], "UPDATE_SHAPESHIFT_FORM": ["form"],
-                   "UNIT_NAME_UPDATE": ["pet-rename"], "PET_BAR_UPDATE": ["pet-mode"],
+                   "UNIT_NAME_UPDATE": ["pet-rename"], "PET_BAR_UPDATE": ["pet-attack", "pet-mode", "pet-stop"],
                    "NEW_MOUNT_ADDED": ["mount-collection"], "PLAYER_MOUNT_DISPLAY_CHANGED": ["dismount", "mount"],
                    "GROUP_JOINED": ["accept-invite"], "READY_CHECK_CONFIRM": ["confirm-ready"],
                    "PARTY_INVITE_REQUEST": ["party-invite"], "PARTY_INVITE_CANCEL": ["cancel-invite"],
@@ -699,6 +699,11 @@ return function() return nil, nil, nil, nil, {
             UNIT_ENTERING_VEHICLE=["character"], UPDATE_STEALTH=["halt", "move"],
             UNIT_PET_TRAINING_POINTS=["pet-training"], ARENA_PREP_OPPONENT_SPECIALIZATIONS=["arena"],
             PVP_TIMER_UPDATE=["arena", "battleground"], PLAYER_PVP_KILLS_CHANGED=["arena"],
+            QUEST_WATCH_UPDATE=["quest-progress"], QUEST_AUTOCOMPLETE=["quest-progress"],
+            AREA_POIS_UPDATED=["death", "explore"], MAP_EXPLORATION_UPDATED=["death", "explore"],
+            GAME_PAD_CONNECTED=["gamepad"], GAME_PAD_DISCONNECTED=["keyboard"],
+            PET_ATTACK_START=["pet-attack"], PET_ATTACK_STOP=["pet-stop"], PET_BAR_UPDATE_USABLE=["pet-training"],
+            SPELL_UPDATE_ICON=["spell-usability"], SPELL_TEXT_UPDATE=["spell-usability"],
             GAME_PAD_ACTIVE_CHANGED=["gamepad", "keyboard"],
             GAME_PAD_CONFIGS_CHANGED=["apply-gamepad"],
             SOCKET_INFO_UPDATE=["accept-gem", "open-socket", "preview-gem"],
@@ -729,6 +734,8 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(PLAYER_MAP_CHANGED=["zone"], SPELL_UPDATE_USES=["spell-usability"],
+                                TRACKED_RECIPE_UPDATE=["track-recipe"])
                 expected.update(BANK_TABS_CHANGED=["buy-tab"], BANK_TAB_SETTINGS_UPDATED=["rename-tab"],
                                 GUILDBANKBAGSLOTS_CHANGED=["bank", "query-bank"], GUILDBANKFRAME_OPENED=["bank"],
                                 GUILDBANKFRAME_CLOSED=["close-bank"])

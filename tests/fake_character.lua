@@ -73,9 +73,11 @@ local function questRewards(q)
             need((kind == 0 or kind == 1 or kind == 2) and isID(id), "quest.widgetSets needs a MapIconUIWidgetSetType and a positive ID")
         end
     end
-    for _, key in ipairs({ "hasShortExpirationWarning", "shouldToastCompletion", "inArea", "fromAreaTrigger" }) do
+    for _, key in ipairs({ "hasShortExpirationWarning", "shouldToastCompletion", "inArea", "fromAreaTrigger",
+        "hardWatched", "isStory", "isBreadcrumb", "hasLocalPOI" }) do
         need(q[key] == nil or type(q[key]) == "boolean", "quest." .. key .. " must be boolean")
     end
+    need(q.poiBlobCount == nil or q.poiBlobCount == 0 or isID(q.poiBlobCount), "quest.poiBlobCount needs a nonnegative integer")
     for _, key in ipairs({ "rewardFavor", "rewardFavorRemaining" }) do
         local value = q[key]
         need(value == nil or (type(value) == "number" and value >= 0 and value < math.huge),
@@ -530,6 +532,15 @@ return function(env)
     onUnit("UnitLevel", function(r) return r.level end, 0)
     onUnit("UnitEffectiveLevel", function(r) return r.level end, 0)
     onUnit("UnitSex", function(r) return r.sex or 2 end)
+    -- UnitDocumentation distinguishes the legacy UnitSex numbers from Enum.UnitSex.
+    d.UnitSexBase = function(u)
+        local sex = d.UnitSex(u)
+        local values = _G.Enum.UnitSex
+        if sex == 2 then return values.Male end
+        if sex == 3 then return values.Female end
+        if sex == 1 then return values.None end
+        return nil
+    end
     def("issecretvalue", function(_, v) return SECRET_VALUES[v] ~= nil end)
     def("canaccessvalue", function(_, v) return SECRET_VALUES[v] == nil end)
 
@@ -824,6 +835,7 @@ return function(env)
         if lower(u) == "player" and before then return before(u) end
         if r.player and before then return before("player") end
     end, true)
+    d.IsPlayerNeutral = function() return d.UnitFactionGroup("player") == "Neutral" end
 
     -- ===== group =====
     -- PartyInfoDocumentation: an omitted category selects the active party. The fixture holds one roster.
@@ -1731,6 +1743,12 @@ return function(env)
     end
     d.GetQuestIndexForWatch = function(n) return questRow(watched()[n]) end
     d.IsQuestWatched = function(i) local q = logEntry(i); return q ~= nil and not q.header and q.watched and true or false end
+    if client == "era" then
+        d.IsQuestHardWatched = function(i)
+            local q = logEntry(i)
+            return q ~= nil and not q.header and q.watched == true and q.hardWatched ~= false
+        end
+    end
     d.GetQuestLogSelectedID = function() local q = S.quests[S.quests.selected]; return q and q.id end
     d.GetQuestLogSelection = function() return questRow(S.quests.selected) or 0 end
     d.GetQuestLink = function(id) -- Era takes the log index, the current client the quest id
@@ -2787,6 +2805,12 @@ return function(env)
     end
     d.GetInboxItemLink = function(i, n) local m = mails()[i]; local x = m and m.items and m.items[n]; return x and itemOf(x).link end
     d.IsInGuild = function() return S.guild ~= nil end
+    d.IsInAuthenticatedRank = function()
+        local g = S.guild or {}
+        -- Blizzard_GuildControlUI assigns rank permission 18 to the authenticator checkbox.
+        local flags = (g.rankFlags or {})[(g.rankIndex or 1) + 1]
+        return flags ~= nil and flags[18] == true
+    end
     d.GetGuildInfo = function(u)
         local r = unitRec(u)
         if not r then return nil end
@@ -4816,6 +4840,11 @@ return function(env)
             buttons[frame] = { slot = slot, cooldown = cooldown }
         end
         d["C_ActionBar.UnregisterActionUIButton"] = function(frame) buttons[frame] = nil end
+        d.IsPlayerAttacking = function(unit)
+            local target = unitRec(unit)
+            return target ~= nil and target.exists ~= false and S.player.meleeTargetGUID == target.guid
+                and target.guid ~= nil
+        end
         local function setAttack(active)
             local changed = false
             for slot, a in pairs(S.actionbars) do
@@ -4848,11 +4877,15 @@ return function(env)
             end
             if target and target.exists ~= false and not target.dead and not target.ghost
                 and not target.outOfPhase and d.UnitCanAttack("player", name) then
+                S.player.meleeTargetGUID = target.guid
                 setAttack(true)
             end
         end
         d.AttackTarget = function() d.StartAttack() end
-        d.StopAttack = function() setAttack(false) end
+        d.StopAttack = function()
+            S.player.meleeTargetGUID = nil
+            setAttack(false)
+        end
         d.IsPossessBarVisible = function() return bar().possess == true end
         for name, key in pairs({ Bonus = "bonusIndex", Extra = "extraIndex", Override = "overrideIndex", Vehicle = "vehicleIndex",
             TempShapeshift = "tempShapeshiftIndex", MultiCast = "multiCastIndex" }) do
@@ -5165,6 +5198,7 @@ return function(env)
         d.RequestInviteFromUnit = d["C_PartyInfo.RequestInviteFromUnit"]
         -- The compact raid manager refreshes world markers on RAID_TARGET_UPDATE.
         local function canManageRaidMarkers() return leader() or d.UnitIsGroupAssistant("player") end
+        d.IsRaidMarkerSystemEnabled = function() return inGroup() and S.group.raidMarkerSystemEnabled == true end
         d.IsRaidMarkerActive = function(i) return inGroup() and S.group.raidMarkers ~= nil and S.group.raidMarkers[i] == true end
         d.PlaceRaidMarker = function(i)
             if type(i) ~= "number" or i < 1 or i > 8 or i % 1 ~= 0
@@ -6353,6 +6387,10 @@ return function(env)
         IsTrialAccount = "trial", IsXPUserDisabled = "xpDisabled", CanExitVehicle = "vehicle", PlayerVehicleHasComboPoints = "vehicleComboPoints" }) do
         d[path] = function() return S.player[key] and true or false end
     end
+    d.IsSubmerged = function(unit)
+        local target = unitRec(unit or "player")
+        return target ~= nil and target.exists ~= false and target.submerged == true
+    end
     -- Binding scripts pair key down/up. A player snapshot supersedes held keys.
     do
         local owner, moving, turning
@@ -6443,6 +6481,12 @@ return function(env)
         end
         d.CanSwitchVehicleSeats = d.CanSwitchVehicleSeat
         d.IsUsingVehicleControls = function() return d.UnitInVehicleControlSeat("player") end
+        d.IsVehicleAimAngleAdjustable = function()
+            return d.IsUsingVehicleControls() and S.player.vehicleAimAngleAdjustable == true
+        end
+        d.IsVehicleAimPowerAdjustable = function()
+            return d.IsUsingVehicleControls() and S.player.vehicleAimPowerAdjustable == true
+        end
         d.CanEjectPassengerFromSeat = function(index)
             local seat = S.player.seats and S.player.seats[index]
             return S.player.vehicle == true and seat ~= nil and seat.ejectable == true
@@ -7827,6 +7871,16 @@ return function(env)
             if logged then return logged end
             for _, key in ipairs({ "available", "active" }) do
                 for _, entry in ipairs(listOf(key)) do if entry.id == id then return entry end end
+            end
+        end
+        if client == "forever" then
+            d.IsStoryQuest = function(id) return id ~= nil and (knownQuest(id) or {}).isStory == true end
+            d.IsBreadcrumbQuest = function(id) return id ~= nil and (knownQuest(id) or {}).isBreadcrumb == true end
+            d.GetQuestExpansion = function(id) if id ~= nil then return (knownQuest(id) or {}).expansion end end
+            d.GetQuestPOIBlobCount = function(id) return id ~= nil and (knownQuest(id) or {}).poiBlobCount or 0 end
+            d.QuestHasPOIInfo = function(id)
+                local q = id ~= nil and knownQuest(id) or {}
+                return (q.poiBlobCount or 0) > 0 or q.hasLocalPOI == true or (q.mapID ~= nil and q.x ~= nil and q.y ~= nil)
             end
         end
         -- QuestLogDocumentation, QuestMapFrame and QuestObjectiveTracker. Log indices
@@ -11825,6 +11879,7 @@ return function(env)
         end
         d.BNConnected = function() return (S.social or {}).connected == true end
         d.BNFeaturesEnabled = function() return (S.social or {}).featuresEnabled == true end
+        d.IsBNLogin = function() return (S.social or {}).bnLogin == true end
         d.BNIsSelf = function(id) return id ~= nil and selfAccount().bnetAccountID == id end
         d.BNGetInfo = function()
             local a = selfAccount()
@@ -15519,8 +15574,9 @@ return function(env)
             worldPVP = v.worldPVP, partyGUID = v.partyGUID }
         need(g.partyGUID == nil or type(g.partyGUID) == "string" and g.partyGUID ~= "", "group.partyGUID needs a nonempty GUID")
         need(g.worldPVP == nil or type(g.worldPVP) == "boolean", "group.worldPVP must be a boolean")
+        need(v.raidMarkerSystemEnabled == nil or type(v.raidMarkerSystemEnabled) == "boolean", "group.raidMarkerSystemEnabled must be a boolean")
         for _, key in ipairs({ "lootMethod", "lootMethods", "lootMethodStyle", "lootMaster", "canInvite", "canCrossFaction", "crossFaction",
-            "confirmations", "abandonVote", "keystoneOwner", "challengeRestrictions", "raidListEnabled", "raidListSupported" }) do
+            "confirmations", "abandonVote", "keystoneOwner", "challengeRestrictions", "raidListEnabled", "raidListSupported", "raidMarkerSystemEnabled" }) do
             g[key] = copy(v[key])
         end
         if g.abandonVote then
@@ -15629,6 +15685,12 @@ return function(env)
         need(v.device == nil or v.device == "mouse" or v.device == "gamepad" or v.device == "keyboard",
             "input.device must be mouse, gamepad, or keyboard")
         need(v.gamepad == nil or type(v.gamepad) == "table", "input.gamepad is { activeDeviceID, enabled, bindings, devices }")
+        if v.gamepad and v.gamepad.devices ~= nil then
+            need(type(v.gamepad.devices) == "table", "input.gamepad.devices needs a device map")
+            for id, row in pairs(v.gamepad.devices) do
+                need(type(id) == "number" and type(row) == "table", "input.gamepad.devices needs numeric IDs and records")
+            end
+        end
         if client=="forever" and v.gamepad then
             for _,key in ipairs({"firstPetStorageSlot","firstActiveStanceSlot"}) do
                 need(v.gamepad[key]==nil or isID(v.gamepad[key]),"input.gamepad."..key.." needs a positive slot index")
@@ -15740,6 +15802,7 @@ return function(env)
     end
     function build.social(v)
         need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
+        need(v.bnLogin == nil or type(v.bnLogin) == "boolean", "social.bnLogin must be boolean")
         local out = copy(v)
         if client == "forever" then
             for _, key in ipairs({
@@ -16253,6 +16316,9 @@ return function(env)
     end
     function fires.money() ev("PLAYER_MONEY") end
     function fires.input(v, old)
+        local devices, previous = (v.gamepad or {}).devices or {}, (old.gamepad or {}).devices or {}
+        for id in pairs(previous) do if not devices[id] then ev("GAME_PAD_DISCONNECTED") end end
+        for id in pairs(devices) do if not previous[id] then ev("GAME_PAD_CONNECTED") end end
         local active = v.device == "gamepad"
         if active ~= (old.device == "gamepad") then ev("GAME_PAD_ACTIVE_CHANGED", active) end
     end
@@ -16512,6 +16578,20 @@ return function(env)
     function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
     function fires.markers() ev("RAID_TARGET_UPDATE") end
     function fires.location(v, old)
+        local function changed(key)
+            for id, map in pairs(v.maps or {}) do
+                local before = (old.maps or {})[id] or {}
+                if not deepEq(map[key] or {}, before[key] or {}) then return true end
+            end
+            for id, map in pairs(old.maps or {}) do
+                if not (v.maps or {})[id] and next(map[key] or {}) then return true end
+            end
+        end
+        if changed("explored") then ev("MAP_EXPLORATION_UPDATED") end
+        if changed("pois") then ev("AREA_POIS_UPDATED") end
+        if client == "forever" and old.mapID and v.mapID and old.mapID ~= v.mapID then
+            ev("PLAYER_MAP_CHANGED", old.mapID, v.mapID)
+        end
         if v.taxiMapID ~= old.taxiMapID then
             if v.taxiMapID then ev("TAXIMAP_OPENED", _G.Enum.UIMapSystem.Taxi) else ev("TAXIMAP_CLOSED") end
         end
@@ -16530,7 +16610,20 @@ return function(env)
             end
         end
     end
-    function fires.quests() ev("QUEST_LOG_UPDATE"); ev("UNIT_QUEST_LOG_CHANGED", "player") end
+    function fires.quests(v, old)
+        local previous = {}
+        for _, q in ipairs(old) do if q.id and not q.header then previous[q.id] = q end end
+        for _, q in ipairs(v) do
+            local before = previous[q.id]
+            if before and not q.header then
+                local was, ready = complete(before), complete(q)
+                if was ~= ready or not deepEq(before.objectives or {}, q.objectives or {}) then ev("QUEST_WATCH_UPDATE", q.id) end
+                if q.isAutoComplete and not was and ready and not q.failed then ev("QUEST_AUTOCOMPLETE", q.id) end
+            end
+        end
+        ev("QUEST_LOG_UPDATE")
+        ev("UNIT_QUEST_LOG_CHANGED", "player")
+    end
     function fires.spellbook(v, old)
         local previous, seen, usabilityChanged = {}, {}, false
         for _, tab in ipairs(old.tabs or {}) do
@@ -16543,6 +16636,12 @@ return function(env)
                 if not seen[id] then
                     seen[id] = true
                     if previous[id] then
+                        local prior = previous[id]
+                        if prior.icon ~= spell.icon then ev("SPELL_UPDATE_ICON", _G.FindBaseSpellByID(id) or id) end
+                        if prior.rank ~= spell.rank or prior.description ~= spell.description then ev("SPELL_TEXT_UPDATE", id) end
+                        if client == "forever" and prior.useCount ~= spell.useCount then
+                            ev("SPELL_UPDATE_USES", id, _G.FindBaseSpellByID(id))
+                        end
                         local usable, noMana = st.spellUsability(spell)
                         local wasUsable, wasNoMana = st.spellUsability(previous[id])
                         usabilityChanged = usabilityChanged or usable ~= wasUsable or noMana ~= wasNoMana
@@ -16641,6 +16740,13 @@ return function(env)
             if not v.guid or v.guid ~= old.guid then return end
             fires.unitChanges(key, v, old)
             if key == "pet" then
+                for slot, action in pairs(v.actions or {}) do
+                    local prior = (old.actions or {})[slot]
+                    if prior and (prior.usable ~= false and old.actionsUsable ~= false and not old.dead) ~= d.GetPetActionSlotUsable(slot) then
+                        ev("PET_BAR_UPDATE_USABLE")
+                        break
+                    end
+                end
                 local xp = v.xp ~= old.xp or v.xpMax ~= old.xpMax
                 local mood = v.happiness ~= old.happiness
                 if v.totalPoints ~= old.totalPoints or v.usedPoints ~= old.usedPoints then ev("UNIT_PET_TRAINING_POINTS", "pet") end

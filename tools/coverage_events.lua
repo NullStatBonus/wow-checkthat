@@ -62,7 +62,7 @@ local function exercise(ctx)
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
         target = { name = "Guard", guid = guard, faction = "Horde" },
-        pet = { name = "Pet", guid = "Pet-1", canRename = true }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
+        pet = { name = "Pet", guid = "Pet-1", canRename = true, actions = { { name = "Bite", spellID = 17, usable = false } } }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
     change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
     action("inspect", NotifyInspect, "focus")
@@ -105,6 +105,9 @@ local function exercise(ctx)
         instance = { name = "Dungeon", type = "party", isDynamic = true, difficultyID = 1 } })
     action("difficulty", SetDungeonDifficultyID, 2)
     change("enter-building", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true } })
+    change("explore", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true,
+        maps = { [1429] = { pois = { { areaPoiID = 11 } },
+            explored = { { areaID = 8, left = 0, top = 0, right = 1, bottom = 1 } } } } } })
     change("engage", { encounters = { bosses = { { name = "Keeper", guid = "Creature-0-0-0-0-300-0000000001" } },
         lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2 } } })
     change("victory", { encounters = { lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2,
@@ -131,7 +134,7 @@ local function exercise(ctx)
     action("instant-cast", CastSpellByID, 100)
     action("reticle", CastSpellByID, 92)
     action("cancel-reticle", SpellStopTargeting)
-    change("spell-usability", { spellbook = { tabs = { { spells = { { id = 100, disabled = true }, { id = 75, autoRepeat = true } } } } } })
+    change("spell-usability", { spellbook = { tabs = { { spells = { { id = 100, disabled = true, icon = 42, rank = "Two", useCount = 3 }, { id = 75, autoRepeat = true } } } } } })
     change("auto-start", { active = { 75 } })
     change("auto-stop", { active = false })
     for _, kind in ipairs({ "cast", "channel", "empower" }) do
@@ -168,6 +171,8 @@ local function exercise(ctx)
     end
     ctx.advance(0)
     collect("watch", ctx.ns)
+    change("quest-progress", { quests = { { id = 7, title = "Quest", isAutoComplete = true,
+        objectives = { { text = "Gather", done = true } } } } })
     change("questgiver", { player = { level = 9, xp = 95, xpMax = 100 },
         questgiver = { active = { { id = 7, title = "Quest", rewardXP = 25, rewardMoney = 10, rewards = { 118 } } } } })
     SelectActiveQuest(1)
@@ -380,6 +385,7 @@ local function exercise(ctx)
     if SetTradeSkillSubClassFilter then action("profession-filter", SetTradeSkillSubClassFilter, 0) end
     if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then
         action("open-recipe", C_TradeSkillUI.OpenRecipe, 11)
+        if C_TradeSkillUI.SetRecipeTracked then action("track-recipe", C_TradeSkillUI.SetRecipeTracked, 11, true) end
         if C_TradeSkillUI.SetRecipeFavorite then
             action("favorite-recipe", C_TradeSkillUI.SetRecipeFavorite, 11, true)
         end
@@ -450,6 +456,8 @@ local function exercise(ctx)
     if C_SwingTimer then C_SwingTimer.EnableRangeCheck(0, true) end
     change("attack-target", { actionbars = { [2] = { type = "spell", id = 6603, attack = true, current = false } },
         target = { name = "Enemy", hostile = true, inRange = true, swingRange = { [0] = true } } })
+    action("pet-attack", PetAttack, "target")
+    action("pet-stop", PetStopAttack)
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
     change("move", { player = { moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
@@ -497,7 +505,7 @@ local function exercise(ctx)
     end
     action("save-layout", C_EditMode.SaveLayouts, { activeLayout = 1, layouts = { { layoutName = "Local" } } })
     action("activate-layout", C_EditMode.SetActiveLayout, 3)
-    change("gamepad", { input = { device = "gamepad", gamepad = { enabled = true } } })
+    change("gamepad", { input = { device = "gamepad", gamepad = { enabled = true, devices = { { name = "Pad" } } } } })
     action("apply-gamepad", C_GamePad.ApplyConfigs)
     change("keyboard", { input = { device = "keyboard", gamepad = { enabled = true } } })
     if QuestPOIUpdateIcons then action("refresh-poi", QuestPOIUpdateIcons) end
