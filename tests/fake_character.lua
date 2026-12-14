@@ -10428,7 +10428,12 @@ return function(env)
     end
     d.AbandonQuest = function()
         local i = S.quests.abandon
-        if i and S.quests[i] and not S.quests[i].header then removeQuest(i); fire("QUEST_LOG_UPDATE") end
+        local quest = S.quests[i]
+        if quest and not quest.header then
+            removeQuest(i)
+            if quest.id then fire("QUEST_REMOVED", quest.id) end
+            fire("QUEST_LOG_UPDATE")
+        end
     end
     -- weaponEnchants = { main = { expires = ms, charges =, id = }, off = {...} }; wiki: API GetWeaponEnchantInfo: hasMainHandEnchant, mainHandExpiration,
     -- mainHandCharges, mainHandEnchantID, hasOffHandEnchant, offHandExpiration, offHandCharges, offHandEnchantID, then the same four for thrown

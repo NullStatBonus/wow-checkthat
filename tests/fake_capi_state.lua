@@ -2226,7 +2226,22 @@ return function(env)
         if p and p.petitionType == "guild" and p.isOriginator and type(title) == "string" and title:find("%S") then p.title = title end
     end)
     def("ClosePetition", function() S.petition = nil end)
-    area("mounts", "NEW_MOUNT_ADDED", {}); area("lossOfControl", "LOSS_OF_CONTROL_UPDATE", {})
+    S.mounts = {}
+    capi.areas.mounts = function(v)
+        local owned, events = {}, {}
+        for _, m in ipairs(S.mounts) do
+            if m.mountID and m.isCollected ~= false then owned[m.mountID] = true end
+        end
+        S.mounts = copy(v or {})
+        for _, m in ipairs(S.mounts) do
+            if type(m.mountID) == "number" and m.isCollected ~= false and not owned[m.mountID] then
+                events[#events + 1] = { "NEW_MOUNT_ADDED", m.mountID, n = 2 }
+                owned[m.mountID] = true
+            end
+        end
+        return events
+    end
+    area("lossOfControl", "LOSS_OF_CONTROL_UPDATE", {})
     area("lootHistory", "LOOT_HISTORY_FULL_UPDATE", {}); area("engravings", "RUNE_UPDATED", {})
     do
         local set = capi.areas.lootHistory

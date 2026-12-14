@@ -34,11 +34,16 @@ local function exercise(ctx)
     ctx.advance(0)
     collect("transfer", ctx.ns)
     change("units", { player = { health = 50, maxHealth = 100, level = 20 }, target = { name = "Target" },
-        pet = { name = "Pet" }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
+        pet = { name = "Pet", canRename = true }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
     change("focus", { focus = { name = "Focus" }, targettarget = { name = "Target of target" } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
+    action("pet-rename", C_PetInfo.PetRename or PetRename, "Scout")
+    action("pet-mode", PetPassiveMode)
+    action("mount-collection", ctx.state, { mounts = { { mountID = 10, name = "Horse" } } })
+    action("mount", C_MountJournal.SummonByID, 10)
+    action("dismount", Dismount)
     change("group", { group = { type = "party", player = { leader = true }, members = { { name = "Member", class = "PRIEST" } } } })
     action("role", UnitSetRole, "player", "TANK")
     action("role-poll", InitiateRolePoll)
@@ -46,6 +51,14 @@ local function exercise(ctx)
     change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429 },
         instance = { name = "Dungeon", type = "party", isDynamic = true, difficultyID = 1 } })
     action("difficulty", SetDungeonDifficultyID, 2)
+    action("leave-party", C_PartyInfo.LeaveParty or LeaveParty)
+    local invitation = { name = "Leader", guid = "Player-1-2", partyGUID = "Party-1-2", leader = true }
+    change("party-invite", { invitation = invitation })
+    change("cancel-invite", { invitation = false })
+    change("party-invite", { invitation = invitation })
+    action("accept-invite", AcceptGroup)
+    change("incoming-ready", { group = { members = { invitation }, readyInitiator = invitation.name } })
+    action("confirm-ready", C_PartyInfo.ConfirmReadyCheck, true)
     action("bar", ChangeActionBarPage, 2)
     change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
         cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
@@ -59,6 +72,8 @@ local function exercise(ctx)
             interruptedBy = outcome == "interrupted" and "Creature-1" or nil } })
     end
     change("talents", { talents = { tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } } } } })
+    action("talent-groups", ctx.state, { numSpecGroups = 2 })
+    action("talent-group", C_SpecializationInfo.SetActiveSpecGroup, 2)
     change("skills", { skills = { { name = "Cooking", rank = 10, max = 75 } } })
     change("reputation", { reputation = { factions = { { name = "City", standingID = 4, value = 50 } } } })
     change("quests", { quests = { { id = 7, title = "Quest", objectives = {} } } })
@@ -81,6 +96,15 @@ local function exercise(ctx)
     change("available", { questgiver = { available = { { id = 8, title = "Follow-up" } } } })
     action("offer", SelectAvailableQuest, 1)
     action("accept", AcceptQuest)
+    if C_QuestLog and C_QuestLog.AbandonQuest then
+        C_QuestLog.SetSelectedQuest(8)
+        C_QuestLog.SetAbandonQuest()
+        action("abandon", C_QuestLog.AbandonQuest)
+    else
+        SelectQuestLogEntry(1)
+        SetAbandonQuest()
+        action("abandon", AbandonQuest)
+    end
     change("merchant", { money = 0, merchant = { items = { { id = 118, price = 10 } } } })
     action("purchase", BuyMerchantItem, 1)
     action("close-merchant", CloseMerchant)
@@ -91,6 +115,10 @@ local function exercise(ctx)
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
     change("mail", { mail = { { sender = "Sender", subject = "Mail", money = 50 } } })
     change("guild", { guild = { name = "Guild" } })
+    change("bank", { interaction = { type = Enum.PlayerInteractionType.GuildBanker } })
+    action("close-bank", CloseGuildBankFrame)
+    action("save-set", C_EquipmentSet.CreateEquipmentSet, "Travel", 132345)
+    action("equip-set", C_EquipmentSet.UseEquipmentSet, C_EquipmentSet.GetEquipmentSetID("Travel"))
     change("friends", { social = { friends = { { name = "Friend", connected = true } } } })
     change("channels", { channels = { { name = "General" } } })
     change("bindings", { bindings = { list = { { command = "ACTIONBUTTON1", key1 = "1" } } } })
@@ -104,10 +132,15 @@ local function exercise(ctx)
     if SetPVP then
         action("pvp", SetPVP, true)
     end
+    if C_PvP and C_PvP.SetWarModeDesired then
+        action("zone-pvp", ctx.state, { warMode = false, zonePvP = { canEnable = true } })
+        action("war-mode", C_PvP.SetWarModeDesired, true)
+    end
     if C_ClassTalents and C_ClassTalents.SwitchToSpecializationByIndex then
         change("traits", { talents = { tabs = { { id = 71 }, { id = 72 } } }, traits = {
-            activeConfigID = 1, configs = { { specID = 71 }, { specID = 72 } }, combatConfigs = { 1, 2 } } })
+            activeConfigID = 1, configs = { { specID = 71 }, { specID = 72 }, { specID = 72, name = "Tank" } }, combatConfigs = { 1, 2 } } })
         action("specialization", C_ClassTalents.SwitchToSpecializationByIndex, 2)
+        if C_ClassTalents.RenameConfig then action("rename-config", C_ClassTalents.RenameConfig, 3, "Travel") end
     end
     change("death", { player = { dead = true } })
     action("release", RepopMe)

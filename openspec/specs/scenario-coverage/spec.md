@@ -177,3 +177,10 @@ The coverage report SHALL compare every observed callback for a used event with 
 #### Scenario: No documented range
 - **WHEN** the listener receives a used name without an argument range
 - **THEN** the report lists the name as unchecked
+
+### Requirement: Observe collection and group actions
+The fixture SHALL exercise pet changes, mount use, party invitations and ready checks, equipment sets, bank close, quest abandonment and available talent and PvP actions.
+
+#### Scenario: Accept an invitation
+- **WHEN** the addon receives a group join after accepting a party invitation
+- **THEN** the coverage report associates that event with acceptance

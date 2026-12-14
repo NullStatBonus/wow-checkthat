@@ -526,7 +526,7 @@ return function() return nil, nil, nil, nil, {
                  "UNIT_SPELLCAST_FAILED": [1], "UNIT_SPELLCAST_DELAYED": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"CHAT_MSG_SYSTEM": ["random-roll"], "PLAYER_ROLES_ASSIGNED": ["role"],
-                   "ROLE_POLL_BEGIN": ["role-poll"], "READY_CHECK": ["ready"],
+                   "ROLE_POLL_BEGIN": ["role-poll"], "READY_CHECK": ["incoming-ready", "ready"],
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
                    "UI_ERROR_MESSAGE": ["purchase"], "MERCHANT_CLOSED": ["close-merchant"],
@@ -535,17 +535,30 @@ return function() return nil, nil, nil, nil, {
                    "GUILD_ROSTER_UPDATE": ["guild"], "GOSSIP_CLOSED": ["gossip"],
                    "UNIT_POWER_UPDATE": ["character", "death", "questgiver", "units"],
                    "UNIT_EXITED_VEHICLE": ["vehicle-exit"], "UPDATE_SHAPESHIFT_FORM": ["form"],
+                   "UNIT_NAME_UPDATE": ["pet-rename"], "PET_BAR_UPDATE": ["pet-mode"],
+                   "NEW_MOUNT_ADDED": ["mount-collection"], "PLAYER_MOUNT_DISPLAY_CHANGED": ["dismount", "mount"],
+                   "GROUP_JOINED": ["accept-invite"], "READY_CHECK_CONFIRM": ["confirm-ready"],
+                   "PARTY_INVITE_REQUEST": ["party-invite"], "PARTY_INVITE_CANCEL": ["cancel-invite"],
+                   "EQUIPMENT_SETS_CHANGED": ["save-set"], "EQUIPMENT_SWAP_FINISHED": ["equip-set"],
+                   "QUEST_REMOVED": ["abandon"], "PLAYER_INTERACTION_MANAGER_FRAME_HIDE": ["close-bank"],
+                   "ACTIVE_TALENT_GROUP_CHANGED": ["talent-group"],
                    "UNIT_FLAGS": ["pvp"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"]}
-        usage.update({name: [1] for name in actions})
         for client in ("era", "forever"):
-            report = cov.event_delivery(client, usage)
+            expected = actions.copy()
+            if client == "forever":
+                expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]
+                expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["war-mode", "zone-pvp"])
+            weights = usage.copy()
+            weights.update({name: [1] for name in expected})
+            report = cov.event_delivery(client, weights)
             self.assertEqual(report["payloadMismatches"], [])
-            self.assertEqual(report["names"], 11 + len(actions))
-            self.assertEqual(report["observed"], 9 + len(actions))
-            self.assertEqual(report["weightedShare"], round((19 + len(actions)) / (21 + len(actions)), 4))
+            self.assertEqual(report["payloadUnchecked"], [])
+            self.assertEqual(report["names"], 11 + len(expected))
+            self.assertEqual(report["observed"], 9 + len(expected))
+            self.assertEqual(report["weightedShare"], round((19 + len(expected)) / (21 + len(expected)), 4))
             absent = "PLAYER_SPECIALIZATION_CHANGED" if client == "era" else "UNIT_FLAGS"
-            for event, triggers in actions.items():
-                self.assertEqual(report["triggers"].get(event), None if event == absent else triggers)
+            for event, triggers in expected.items():
+                self.assertEqual(report["triggers"].get(event), None if event == absent else triggers, event)
             for event in ("PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP"):
                 self.assertEqual(report["triggers"][event], ["turn-in"])
             self.assertEqual(report["triggers"]["QUEST_WATCH_LIST_CHANGED"], ["watch"])

@@ -26,8 +26,7 @@ return function(env)
         warMode = false, petBattle = false, challengeMode = false }
     local api = {}
     local AREAS = { "gameRules", "specGroup", "numSpecGroups", "warMode", "petBattle", "challengeMode" }
-    local FIRES = { specGroup = "ACTIVE_TALENT_GROUP_CHANGED", warMode = "PLAYER_FLAGS_CHANGED",
-        petBattle = "PET_BATTLE_OPENING_START", challengeMode = "CHALLENGE_MODE_START" }
+    local FIRES = { petBattle = "PET_BATTLE_OPENING_START", challengeMode = "CHALLENGE_MODE_START" }
     -- Areas the second file (tests/fake_capi_state.lua) adds: name -> function(value) that applies it and returns events.
     api.areas = {}
     function api.set(spec)
@@ -49,8 +48,13 @@ return function(env)
                     if a == "gameRules" then v = {} elseif a == "specGroup" or a == "numSpecGroups" then v = 1 end
                 end
                 if a == "gameRules" and type(v) ~= "table" then error("gameRules must be a table or false", 0) end
+                local previous = S[a]
                 S[a] = copy(v)
-                if a == "gameRules" then
+                if a == "specGroup" then
+                    out[#out + 1] = { "ACTIVE_TALENT_GROUP_CHANGED", v, previous, n = 3 }
+                elseif a == "warMode" then
+                    out[#out + 1] = { "PLAYER_FLAGS_CHANGED", "player", n = 2 }
+                elseif a == "gameRules" then
                     -- Measured-value precedence also checks numeric keys.
                     for name, id in pairs(_G.Enum.GameRule or {}) do
                         if v[id] == nil and v[name] ~= nil then S[a][id] = v[name] end

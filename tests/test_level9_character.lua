@@ -8466,7 +8466,7 @@ test("bar-capi state: ctx.state fires the events of an area at the addon's frame
         local got = watch("MOUNT_JOURNAL_USABILITY_CHANGED", "NEW_MOUNT_ADDED", "FRIENDLIST_UPDATE")
         ctx.state({ mounts = { { mountID = 1, name = "Horse", spellID = 458 } }, friends = { { guid = "Player-1" } } })
         return table.concat(got, ",")
-    end, FOREVER), "returned [FRIENDLIST_UPDATE,NEW_MOUNT_ADDED]")
+    end, FOREVER), "returned [FRIENDLIST_UPDATE,NEW_MOUNT_ADDED|1]")
 end)
 
 test("bag state: slot flags are independent and search updates both bag views without deleting items", function()
@@ -9911,6 +9911,41 @@ test("bar-capi state: equipment sets are a store that compares its items with th
         return J(full, part, lost) .. "#" .. J(emptyEquipped, #ids, ids[2], used, C_EquipmentSet.UseEquipmentSet(99), cursor, #C_EquipmentSet.GetEquipmentSetIDs(), C_EquipmentSet.GetEquipmentSetID("Tank"),
             C_EquipmentSet.GetItemIDs(ids[2])[1], (C_EquipmentSet.GetEquipmentSetInfo(99)), table.concat(got, ","))
     end, FOREVER), "returned [Tank|132345|0|true|2|2|0|0|0|Tank|132345|0|false|2|1|1|0|0|Tank|132345|0|false|2|0|0|2|0#false|2|1|true|false|equipmentset|1|nil|nil|nil|EQUIPMENT_SETS_CHANGED,EQUIPMENT_SETS_CHANGED,EQUIPMENT_SWAP_FINISHED|true|0,EQUIPMENT_SETS_CHANGED]")
+end)
+
+test("state callbacks preserve current and previous talent groups and the flag unit", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local got = watch("ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_FLAGS_CHANGED")
+            ctx.state({ specGroup = 2, numSpecGroups = 2, warMode = true })
+            ctx.state({ specGroup = false })
+            return table.concat(got, ",")
+        end, toc), "returned [ACTIVE_TALENT_GROUP_CHANGED|2|1,PLAYER_FLAGS_CHANGED|player,ACTIVE_TALENT_GROUP_CHANGED|1|2]")
+    end
+end)
+
+test("collection callbacks report new mount IDs and abandoned quest IDs", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local got = watch("NEW_MOUNT_ADDED", "QUEST_REMOVED")
+            ctx.state({ mounts = { { mountID = 4 }, { mountID = 5, isCollected = false } } })
+            ctx.state({ mounts = { { mountID = 4 }, { mountID = 5 }, { mountID = 6 } } })
+            ctx.state({ mounts = false })
+            ctx.character({ quests = { { id = 8, title = "Quest" } } })
+            if C_QuestLog and C_QuestLog.AbandonQuest then
+                C_QuestLog.SetSelectedQuest(8)
+                C_QuestLog.SetAbandonQuest()
+                C_QuestLog.AbandonQuest()
+            else
+                SelectQuestLogEntry(1)
+                SetAbandonQuest()
+                AbandonQuest()
+            end
+            ctx.advance(0)
+            return table.concat(got, ",")
+        end, toc), "returned [NEW_MOUNT_ADDED|4,NEW_MOUNT_ADDED|5,NEW_MOUNT_ADDED|6,QUEST_REMOVED|8" ..
+            (toc == FOREVER and "|false" or "") .. "]")
+    end
 end)
 
 test("bar-capi state: a mount list the test fills answers the journal, and summoning marks one mount active", function()
