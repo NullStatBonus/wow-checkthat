@@ -5974,6 +5974,42 @@ test("level 9 character: bags answer item info, free slots and counts, and fire 
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do
+    test("character event payloads: " .. toc .. " player power token", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("UNIT_POWER_UPDATE")
+            ctx.character({player = {class = "WARRIOR", power = 12}})
+            ctx.character({player = {class = "ROGUE", power = 20}})
+            ctx.character({player = {class = "DRUID", powerType = 3}})
+            ctx.character({player = {}})
+            local _, token = UnitPowerType("player")
+            assert(got[4] == "UNIT_POWER_UPDATE|player|" .. token)
+            got[4] = nil
+            return table.concat(got, ",")
+        end, toc), "returned [UNIT_POWER_UPDATE|player|RAGE,UNIT_POWER_UPDATE|player|ENERGY,UNIT_POWER_UPDATE|player|ENERGY]")
+    end)
+
+    test("character event payloads: " .. toc .. " aura refresh and expiry", function()
+        T.eq(ok(9, function(ctx)
+            local frame, got = CreateFrame("Frame"), {}
+            frame:RegisterEvent("UNIT_AURA")
+            frame:SetScript("OnEvent", function(_, _, unit, update)
+                got[#got + 1] = J(unit, type(update), update and update.isFullUpdate, UnitNumPowerBarTimers(unit))
+            end)
+            ctx.character({auras = {player = {{name = "Timer", duration = 1, expires = GetTime() + 1, powerBarID = 81}}}})
+            ctx.advance(1)
+            return table.concat(got, ",")
+        end, toc), "returned [player|table|true|1,player|table|true|0]")
+    end)
+
+    test("character event payloads: " .. toc .. " guild roster and gossip close flags", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("GUILD_ROSTER_UPDATE", "GOSSIP_SHOW", "GOSSIP_CLOSED")
+            ctx.character({guild = {name = "Guild"}, gossip = {text = "Hello"}})
+            ctx.character({gossip = false})
+            return table.concat(got, ",")
+        end, toc), "returned [GUILD_ROSTER_UPDATE|false,GOSSIP_SHOW,GOSSIP_CLOSED|false]")
+    end)
+
     test("power timers: "..toc.." active aura order, expiry and stale deadlines",function()
         T.eq(ok(9,function(ctx)
             local f,events=CreateFrame("Frame"),{}
@@ -6110,7 +6146,11 @@ end)
 
 test("level 9 character: auras answer UnitAura, UnitBuff, UnitDebuff and the C_UnitAuras forms with their filters", function()
     T.eq(ok(9, function(ctx)
-        local got = watch("UNIT_AURA")
+        local frame, got = CreateFrame("Frame"), {}
+        frame:RegisterEvent("UNIT_AURA")
+        frame:SetScript("OnEvent", function(_, event, unit, update)
+            got[#got + 1] = J(event, unit, update and update.isFullUpdate)
+        end)
         ctx.character({ target = { name = "Defias Thug", level = 12, hostile = true }, auras = { player = { { name = "Power Word: Fortitude", spellId = 1243, count = 1,
             duration = 1800, expires = 1900, source = "player" }, { name = "Weakened Soul", spellId = 6788, harmful = true, dispelName = "Magic", duration = 15, expires = 20 },
             { name = "Arcane Intellect", spellId = 1459, source = "party1" } }, target = { { name = "Rend", harmful = true, spellId = 772, source = "player" } } } })
@@ -6120,7 +6160,7 @@ test("level 9 character: auras answer UnitAura, UnitBuff, UnitDebuff and the C_U
         return J(n1, count, (UnitDebuff("player", 1)), (UnitBuff("player", 2)), data.name, data.isHelpful, byName.dispelName, byName.isHarmful, UnitAura("player", 4),
             (UnitDebuff("target", 1)), UnitBuff("target", 1), #C_UnitAuras.GetUnitAuras("player", "HELPFUL|PLAYER"), C_UnitAuras.GetPlayerAuraBySpellID(1459).auraInstanceID,
             table.concat(got, ","))
-    end, ERA), "returned [Power Word: Fortitude|1|Weakened Soul|Arcane Intellect|Arcane Intellect|true|Magic|true|nil|Rend|nil|1|3|UNIT_AURA|player,UNIT_AURA|target]")
+    end, ERA), "returned [Power Word: Fortitude|1|Weakened Soul|Arcane Intellect|Arcane Intellect|true|Magic|true|nil|Rend|nil|1|3|UNIT_AURA|player|true,UNIT_AURA|target|true]")
 end)
 
 test("level 9 character: quests answer the quest log, objectives and watch list", function()
@@ -14919,8 +14959,19 @@ test("sorting and loot: slash roll numeric strings obey bounds and use the confi
     for _, toc in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
             ctx.character({ player = { randomRoll = 17 } })
+            local frame, received = CreateFrame("Frame"), {}
+            frame:RegisterEvent("CHAT_MSG_SYSTEM")
+            frame:SetScript("OnEvent", function(_, _, ...)
+                received[#received + 1] = { n = select("#", ...), ... }
+            end)
             RandomRoll("1", "20")
             RandomRoll(20, 1)
+            ctx.advance(0)
+            assert(#received == 1)
+            local args = received[1]
+            assert(args.n == (toc == ERA and 17 or 18), "short chat payload")
+            assert(args[1]:find("17") and args[2] == "" and args[8] == 0 and args[14] == false)
+            if toc == FOREVER then assert(type(args[18]) == "table") end
             local r = ctx.character().player.lastRoll
             return J(r.min, r.max, r.result)
         end, toc), "returned [1|20|17]")

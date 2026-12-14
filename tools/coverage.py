@@ -206,15 +206,28 @@ def event_delivery(client, usage):
     run = subprocess.run(["luajit", "tools/coverage_events.lua", str(surface["interface"])],
                          cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
     weights = {name: row[0] for name, row in usage.items() if row[0]}
-    triggers = {}
+    with open(os.path.join(HERE, "events", client + ".json"), encoding="utf-8") as f:
+        catalog = json.load(f)["events"]
+    triggers, mismatches, unchecked = {}, set(), set()
     for line in run.stdout.splitlines():
-        trigger, name = line.split("\t")
-        if name in weights:
-            triggers.setdefault(name, set()).add(trigger)
+        trigger, name, count = line.split("\t")
+        if name not in weights:
+            continue
+        triggers.setdefault(name, set()).add(trigger)
+        spec = catalog.get(name, {})
+        if "payload" not in spec:
+            unchecked.add(name)
+        elif not spec["required"] <= int(count) <= spec["payload"]:
+            mismatches.add((name, trigger, int(count)))
     total = sum(weights.values())
     return {"interface": surface["interface"], "build": surface["build"],
             "names": len(weights), "observed": len(triggers),
             "weightedShare": share(sum(weights[name] for name in triggers), total),
+            "payloadUnchecked": sorted(unchecked),
+            "payloadMismatches": [
+                {"event": name, "trigger": trigger, "received": count,
+                 "required": catalog[name]["required"], "maximum": catalog[name]["payload"]}
+                for name, trigger, count in sorted(mismatches)],
             "triggers": {name: sorted(actions) for name, actions in triggers.items()},
             "unobserved": sorted(weights.keys() - triggers.keys(), key=lambda name: (-weights[name], name))}
 
@@ -330,6 +343,8 @@ def report(client, families, result, prev, top_rows):
         if delivery:
             lines.append("  Simulator events received by the fixture: %d/%d used names (%s weighted by use)."
                          % (delivery["observed"], delivery["names"], pct(delivery["weightedShare"])))
+            lines.append("  Callback argument counts: %d mismatches, %d names without a documented range."
+                         % (len(delivery["payloadMismatches"]), len(delivery["payloadUnchecked"])))
             lines.append("  Use eventSequence to check your addon's handlers. This probe does not verify live behavior.")
     lines.append("  top uncovered (uses, category, name, class, source):")
     for uses, cat, name, cls, src in top_rows:

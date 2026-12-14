@@ -11174,10 +11174,10 @@ test("level 9: an undocumented number answers its typed default, level 8 answers
     T.eq(ok(8, f), "returned [nil]")
 end)
 
-test("level 9: an undocumented function with no return counts as answered, marked defaulted (feat/l9-undoc)", function()
-    local _, r = ok(9, function() return BuyGuildBankTab() end)
+test("level 9: a no-op function counts as answered, marked defaulted (feat/l9-undoc)", function()
+    local _, r = ok(9, function() return RunScript("") end)
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "BuyGuildBankTab" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "RunScript" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 

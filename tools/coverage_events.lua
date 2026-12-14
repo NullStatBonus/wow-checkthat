@@ -6,7 +6,7 @@ local rows = {}
 local function exercise(ctx)
     local function collect(trigger, ns)
         for _, event in ipairs(ns.received) do
-            rows[#rows + 1] = trigger .. "\t" .. event .. "\n"
+            rows[#rows + 1] = trigger .. "\t" .. event.name .. "\t" .. event.count .. "\n"
         end
         ns.received = {}
     end

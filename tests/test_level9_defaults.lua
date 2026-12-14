@@ -2566,7 +2566,26 @@ test("level 9 bar-api: the cursor keeps what is picked up, an action swap goes t
         PickupAction(3)
         ClearCursor()
         return table.concat({ a, b, c, d, J(GetCursorInfo(), HasAction(3)), table.concat(got, ",") }, "#")
-    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118::::::::60::::::::::|h[Minor Healing Potion]|h|r#false|19|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
+    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118::::::::60::::::::::|h[Minor Healing Potion]|h|r#false|19|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED|true|0|1|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
+end)
+
+test("bag transfer cursor events carry the item-to-default payload", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ bags = { [0] = { size = 1, slots = { 118 } }, [1] = { size = 1 } } })
+            ctx.advance(0)
+            local got = watch("CURSOR_CHANGED")
+            C_Container.PickupContainerItem(0, 1)
+            ctx.advance(0)
+            PutItemInBackpack() -- full destination leaves the cursor alone
+            PutItemInBag(20)
+            C_Container.PickupContainerItem(1, 1)
+            ctx.advance(0)
+            PutItemInBackpack()
+            ctx.advance(0)
+            return table.concat(got, ",")
+        end, client), "returned [CURSOR_CHANGED|false|1|0|0,CURSOR_CHANGED|true|0|1|0,CURSOR_CHANGED|false|1|0|0,CURSOR_CHANGED|true|0|1|0]")
+    end
 end)
 
 test("level 9 bar-api: unit flags, absorbs, range, interact distance, threat and the GUID registry answer from the unit state", function()

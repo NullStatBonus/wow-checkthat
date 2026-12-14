@@ -11,6 +11,32 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("channel stop forwards cast identity and stop fields on " .. client, function()
+        local st = utilityClient()
+        local event = "UNIT_SPELLCAST_CHANNEL_STOP"
+        local fired
+        H.stub(st, "fireEvent", function(...)
+            fired = { n = select("#", ...), ... }
+        end)
+        local cast = { name = "Drain Life", spellID = 689, castID = "Cast-3-0-0-0-689-0000000001",
+            duration = 5, channel = true }
+        local expected = { event, "player", cast.castID, cast.spellID, n = 5 }
+        local function checkStops()
+            st.character.set({ casting = { player = cast } })
+            T.same(st.character.set({ casting = false }), { expected })
+            st.character.set({ casting = { player = cast } })
+            T.eq(SpellStopCasting(), true)
+            T.same(fired, expected)
+            T.eq(UnitChannelInfo("player"), nil)
+        end
+        checkStops()
+        cast.castBarID = 22
+        expected[6], expected.n = cast.castBarID, 6
+        checkStops()
+        cast.interruptedBy = "Creature-0-0-0-0-123-0000000001"
+        expected[5] = cast.interruptedBy
+        checkStops()
+    end)
     test("raid profile copy restores only the saved profile on " .. client, function()
         local st = utilityClient()
         st.character.set({ raidProfiles = {

@@ -112,6 +112,19 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_event_payload_checks_cover_every_callback_and_optional_arguments(self):
+        rows = ("cast\tUNIT_SPELLCAST_CHANNEL_STOP\t4\ncast\tUNIT_SPELLCAST_CHANNEL_STOP\t5\n"
+                "cast\tUNIT_SPELLCAST_CHANNEL_STOP\t3\nload\tPLAYER_LOGIN\t1\n"
+                "load\tPLAYER_LOGIN\t0\nload\tIGNORED\t4\nload\tUNKNOWN\t2\n")
+        with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)):
+            report = cov.event_delivery("era", {"UNIT_SPELLCAST_CHANNEL_STOP": [1], "PLAYER_LOGIN": [2], "UNKNOWN": [1]})
+        self.assertEqual(report["observed"], 3)
+        self.assertEqual(report["payloadUnchecked"], ["UNKNOWN"])
+        self.assertEqual(report["payloadMismatches"], [
+            {"event": "PLAYER_LOGIN", "trigger": "load", "received": 1, "required": 0, "maximum": 0},
+            {"event": "UNIT_SPELLCAST_CHANNEL_STOP", "trigger": "cast", "received": 3, "required": 4, "maximum": 5},
+        ])
+
     def test_finder_choices_follow_separate_gates_and_keep_shared_queries(self):
         lfd, lfr = "C_LFGInfo.IsLFDEnabled", "C_LFGInfo.IsLFREnabled"
         dungeon = {("api", name): lfd for name in ("GetLFDChoiceOrder", "DungeonAppearsInRandomLFD")}
@@ -313,11 +326,13 @@ class CoverageTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_probe_counts_a_nothing_source_as_defaulted(self):
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels"),
-                                    ("api", "GetResSicknessDuration"), ("api", "BuyGuildBankTab"), ("api", "GetCurrentEnvironment"),
+                                    ("api", "GetResSicknessDuration"), ("api", "BuyGuildBankTab"), ("api", "RunScript"),
+                                    ("api", "GetCurrentEnvironment"),
                                     ("api", "GetStatisticsCategoryList")])
         self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetResSicknessDuration")], ("modeled", "character-state"))
-        self.assertEqual(got[("api", "BuyGuildBankTab")], ("defaulted", "fake_typed.lua (nothing)"))
+        self.assertEqual(got[("api", "BuyGuildBankTab")], ("modeled", "character-state"))
+        self.assertEqual(got[("api", "RunScript")], ("defaulted", "fake_typed.lua (nothing)"))
         self.assertEqual(got[("api", "GetCurrentEnvironment")], ("defaulted", "fake_defaults.lua"))
         self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("modeled", "fake_guildachievements.lua"))
         self.assertEqual(got[("api", "GetNumDisplayChannels")], ("modeled", "character-state"))
@@ -515,12 +530,16 @@ return function() return nil, nil, nil, nil, {
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
                    "UI_ERROR_MESSAGE": ["purchase"], "MERCHANT_CLOSED": ["close-merchant"],
-                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"],
+                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["transfer"],
+                   "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
+                   "GUILD_ROSTER_UPDATE": ["guild"], "GOSSIP_CLOSED": ["gossip"],
+                   "UNIT_POWER_UPDATE": ["character", "death", "questgiver", "units"],
                    "UNIT_EXITED_VEHICLE": ["vehicle-exit"], "UPDATE_SHAPESHIFT_FORM": ["form"],
                    "UNIT_FLAGS": ["pvp"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"]}
         usage.update({name: [1] for name in actions})
         for client in ("era", "forever"):
             report = cov.event_delivery(client, usage)
+            self.assertEqual(report["payloadMismatches"], [])
             self.assertEqual(report["names"], 11 + len(actions))
             self.assertEqual(report["observed"], 9 + len(actions))
             self.assertEqual(report["weightedShare"], round((19 + len(actions)) / (21 + len(actions)), 4))

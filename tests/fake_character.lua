@@ -15,8 +15,12 @@ local QM = 134400 -- INV_Misc_QuestionMark
 local QUAL = { [0] = "ff9d9d9d", [1] = "ffffffff", [2] = "ff1eff00", [3] = "ff0070dd", [4] = "ffa335ee", [5] = "ffff8000", [6] = "ffe6cc80", [7] = "ff00ccff", [8] = "ff00ccff" }
 local CLASS_ID = { WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, DEATHKNIGHT = 6, SHAMAN = 7, MAGE = 8, WARLOCK = 9, MONK = 10,
     DRUID = 11, DEMONHUNTER = 12, EVOKER = 13 }
-local POWER = { WARRIOR = { 1, "RAGE" }, ROGUE = { 3, "ENERGY" }, DEATHKNIGHT = { 6, "RUNIC_POWER" } }
-local function powerOf(r) local t = POWER[r.class or ""] or { 0, "MANA" }; return r.powerType or t[1], t[2] end
+local POWER = { WARRIOR = 1, ROGUE = 3, DEATHKNIGHT = 6 }
+local POWER_TOKEN = { [0] = "MANA", "RAGE", "FOCUS", "ENERGY", [6] = "RUNIC_POWER" }
+local function powerOf(r)
+    local id = r.powerType or POWER[r.class] or 0
+    return id, POWER_TOKEN[id] or POWER_TOKEN[POWER[r.class] or 0]
+end
 local function resource(r, kind)
     if not r or kind == nil or kind == powerOf(r) then return r end
     return r.powerByType and r.powerByType[kind]
@@ -176,6 +180,23 @@ end
 
 local function clubInvited(n) return n == 2 or n == 4 end
 
+local function chatPayload(client, text, channel, index)
+    local c = channel or {}
+    local payload = { text, "", "", c.name or "", "", "", c.zoneChannelID or 0, index or 0, c.name or "",
+        0, c.lineID or 0, "", 0, false, false, false, false }
+    if client == "forever" then payload[18] = copy(c.discordInfo or {}) end
+    return unpack(payload)
+end
+
+local function channelStop(dispatch, unit, cast)
+    -- Both CastingBarFrame handlers use nil interruptedBy to mean completion.
+    if cast.castBarID ~= nil then
+        dispatch("UNIT_SPELLCAST_CHANNEL_STOP", unit, cast.castID, cast.spellID, cast.interruptedBy, cast.castBarID)
+    else
+        dispatch("UNIT_SPELLCAST_CHANNEL_STOP", unit, cast.castID, cast.spellID, cast.interruptedBy)
+    end
+end
+
 return function(env)
     local st, client = env.st, env.client
     local p = env.profile or {}
@@ -278,7 +299,7 @@ return function(env)
         local _, file = BASE_CLASS and BASE_CLASS("player")
         local class = rec.class or file or "WARRIOR"
         -- A fresh Warrior has no rage: 0 of 100 (measured, Era 1.15.9 CTProbe v19, level 1; gap U4). The other powers start full.
-        local rage = (rec.powerType or (POWER[class] or {})[1]) == 1
+        local rage = (rec.powerType or POWER[class]) == 1
         local out = {
             exists = true, name = rec.name or name("player"), level = rec.level or level, guid = guid, player = true, connected = true,
             health = rec.health or 100, maxHealth = rec.maxHealth or rec.health or 100, power = rec.power or (rage and 0 or 100), maxPower = rec.maxPower or rec.power or 100,
@@ -5872,7 +5893,7 @@ return function(env)
     end
     d.PickupPetAction = function(i) if S.pet and S.pet.actions and S.pet.actions[tonumber(i) or 0] then setCursor({ type = "petaction", id = i }) end end
     -- a bag's first empty slot takes the item the cursor holds
-    local function putInBag(bag)
+    local function putInBag(bag, autoStore)
         local c = S.cursor
         local b = c and c.type == "item" and bagOf(bag)
         if not b or (c.from and c.from.equip == 19 + bag and bag > 0) then return end
@@ -5893,7 +5914,9 @@ return function(env)
                 elseif from and tonumber(from.bag) ~= bag then fire("BAG_UPDATE", tonumber(from.bag)) end
                 fire("BAG_UPDATE", bag)
                 fire("BAG_UPDATE_DELAYED")
-                fire("CURSOR_CHANGED")
+                -- Explicit placement has the same item-to-default transition as a slot drop (I10).
+                if autoStore then fire("CURSOR_CHANGED")
+                else fire("CURSOR_CHANGED", true, 0, 1, 0) end
                 return
             end
         end
@@ -5907,7 +5930,7 @@ return function(env)
             local b = bagOf(bag)
             if b and (b.family or 0) == 0 then
                 S.cursor = { type = "item", id = item.id, from = { guildTab = tab, slot = slot } }
-                putInBag(bag)
+                putInBag(bag, true)
                 if not S.cursor then return end
                 S.cursor = nil
             end
@@ -7298,7 +7321,8 @@ return function(env)
             local c = castingNow("player")
             if not c then return false end
             if S.casting and S.casting.player == c then S.casting.player = nil else S.player.cast = nil end
-            fire(c.channel and "UNIT_SPELLCAST_CHANNEL_STOP" or "UNIT_SPELLCAST_STOP", "player", c.castID, c.spellID)
+            if c.channel then channelStop(fire, "player", c)
+            else fire("UNIT_SPELLCAST_STOP", "player", c.castID, c.spellID) end
             return true
         end
         d.IsSelectedSpellBookItem = function(i, bank)
@@ -8520,7 +8544,7 @@ return function(env)
         if type(result) ~= "number" or result < low or result > high or result % 1 ~= 0 then result = math.random(low, high) end
         S.player.lastRoll = { min = low, max = high, result = result }
         local format = rawget(_G, "RANDOM_ROLL_RESULT") or "%s rolls %d (%d-%d)"
-        fire("CHAT_MSG_SYSTEM", format:format(d.UnitName("player"), result, low, high))
+        fire("CHAT_MSG_SYSTEM", chatPayload(client, format:format(d.UnitName("player"), result, low, high)))
     end
 
     -- ===== crafts and trade skills (the craft area has the shape of tradeskill) =====
@@ -9941,10 +9965,7 @@ return function(env)
         d.ListChannelByName = function(which)
             local c, i = channel(which)
             if c and c.memberList then
-                local payload = { c.memberList, "", "", c.name, "", "", c.zoneChannelID or 0, i, c.name,
-                    0, c.lineID or 0, "", 0, false, false, false, false }
-                if client == "forever" then payload[18] = copy(c.discordInfo or {}) end
-                fire("CHAT_MSG_CHANNEL_LIST", unpack(payload))
+                fire("CHAT_MSG_CHANNEL_LIST", chatPayload(client, c.memberList, c, i))
             end
         end
         local function byZone(id)
@@ -15557,7 +15578,9 @@ return function(env)
         end
         if old.vehicleIndicator then ev("PLAYER_LOSES_VEHICLE_DATA", "player") end
         if v.vehicleIndicator then ev("PLAYER_GAINS_VEHICLE_DATA", "player", v.vehicleIndicator.id) end
-        ev("UNIT_HEALTH", "player"); ev("UNIT_MAXHEALTH", "player"); ev("UNIT_POWER_UPDATE", "player"); ev("UNIT_LEVEL", "player")
+        local _, powerToken = d.UnitPowerType("player")
+        ev("UNIT_HEALTH", "player"); ev("UNIT_MAXHEALTH", "player")
+        ev("UNIT_POWER_UPDATE", "player", powerToken); ev("UNIT_LEVEL", "player")
         if v.summon or old.summon then ev("INCOMING_SUMMON_CHANGED", "player") end
         if v.summon and v.summon.timeLeft > 0 then ev("CONFIRM_SUMMON", v.summon.reason or 0, v.summon.skippingStartExperience == true) end
         if v.selfResurrectOptions or old.selfResurrectOptions then ev("SELF_RES_SPELL_CHANGED") end
@@ -15588,7 +15611,7 @@ return function(env)
         for unit in pairs(seen) do order[#order + 1] = unit end
         table.sort(order)
         for _, unit in ipairs(order) do
-            ev("UNIT_AURA", unit)
+            ev("UNIT_AURA", unit, { isFullUpdate = true })
             local rows, deadlines = v[unit] or {}, {}
             for _, a in ipairs(rows) do
                 if a.powerBarID then deadlines[a.expires] = true end
@@ -15603,7 +15626,7 @@ return function(env)
                         if a.powerBarID and a.expires == deadline then table.remove(rows, i) end
                     end
                     if #rows ~= count then
-                        fire("UNIT_AURA", unit)
+                        fire("UNIT_AURA", unit, { isFullUpdate = true })
                         fire("UNIT_POWER_BAR_TIMER_UPDATE", unit)
                     end
                 end)
@@ -15709,7 +15732,7 @@ return function(env)
     function fires.professions() ev("SKILL_LINES_CHANGED") end
     function fires.tradeskill() ev("TRADE_SKILL_UPDATE") end
     function fires.mail() ev("UPDATE_PENDING_MAIL"); ev("MAIL_INBOX_UPDATE") end
-    function fires.guild() ev("PLAYER_GUILD_UPDATE", "player"); ev("GUILD_ROSTER_UPDATE") end
+    function fires.guild() ev("PLAYER_GUILD_UPDATE", "player"); ev("GUILD_ROSTER_UPDATE", false) end
     function fires.guildInvitation(v, old)
         if v.inviter then
             if S.guild or S.player.autoDeclineGuild then
@@ -15740,7 +15763,8 @@ return function(env)
             if c then
                 if c.channel then ev("UNIT_SPELLCAST_CHANNEL_START", unit, nil, c.spellID) else ev("UNIT_SPELLCAST_START", unit, c.castID, c.spellID) end
             elseif was then
-                if was.channel then ev("UNIT_SPELLCAST_CHANNEL_STOP", unit, nil, was.spellID) else ev("UNIT_SPELLCAST_STOP", unit, was.castID, was.spellID) end
+                if was.channel then channelStop(ev, unit, was)
+                else ev("UNIT_SPELLCAST_STOP", unit, was.castID, was.spellID) end
             end
         end
     end
@@ -15822,7 +15846,7 @@ return function(env)
             ev("TALKINGHEAD_CLOSE")
         end
     end
-    function fires.gossip(v) if next(v) ~= nil then ev("GOSSIP_SHOW") else ev("GOSSIP_CLOSED") end end
+    function fires.gossip(v) if next(v) ~= nil then ev("GOSSIP_SHOW") else ev("GOSSIP_CLOSED", false) end end
     function fires.macros() ev("UPDATE_MACROS") end
 
     local api = { dropMerchant = dropMerchant, cursorSource = cursorSource, removeQuest = removeQuest, questRow = questRow }
