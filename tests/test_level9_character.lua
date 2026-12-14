@@ -7071,6 +7071,42 @@ test("bar-capi: encounter timeline script events keep their state on the game's 
     end, FOREVER), "returned [false|false|0|1|2|true|0|1|1|2|2|3|2|false|0|1|nil|2|false|0|0|0|false]") -- gap I17: AddEditModeEvents adds nothing while Edit Mode is closed
 end)
 
+test("specialization queries: index and ID share role enums across tab changes", function()
+    withRealData()
+    local function f(ctx)
+        local roles = Enum.LFGRole
+        ctx.character({ talents = { tabs = {
+            { id = 1491, name = "Shield", role = "TANK", talents = {} },
+            { id = 71, name = "Light", role = "HEALER", talents = {} },
+            { id = 90, name = "Fire", role = "DAMAGER", talents = {} },
+        } } })
+        local first = J(GetSpecializationNameForSpecID(1491, 2), GetSpecializationRoleByID(1491),
+            GetSpecializationRoleEnum(1) == roles.Tank, GetSpecializationRoleEnumByID(71) == roles.Healer,
+            GetSpecializationRoleEnum(3) == roles.Damage, GetSpecializationRoleEnumByID(1) == nil,
+            GetSpecializationRoleEnum(71) == nil, GetSpecializationNameForSpecID(99999) == nil)
+        ctx.character({ talents = { tabs = { { id = 71, name = "Changed", role = "TANK", talents = {} } } } })
+        return J(first, GetSpecializationNameForSpecID(71), GetSpecializationRoleEnumByID(71) == roles.Tank,
+            GetSpecializationRoleByID(90) == nil)
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, f, client), "returned [Shield|TANK|true|true|true|true|true|true|Changed|true|true]")
+    end
+end)
+
+test("specialization queries: captured rows exclude redacted names, stale builds and unmatched IDs", function()
+    withRealData()
+    T.eq(ok(9, function()
+        return J(GetSpecializationNameForSpecID(164), GetSpecializationNameForSpecID(361),
+            GetSpecializationNameForSpecID(161) == nil, GetSpecializationRoleByID(161),
+            GetSpecializationRoleEnumByID(161) == nil, GetSpecializationNameForSpecID(1491) == nil)
+    end, ERA), "returned [Fury|Beast Mastery|true|NONE|true|true]")
+    T.eq(ok(9, function()
+        return J(GetSpecializationNameForSpecID(1491), GetSpecializationRoleByID(1491),
+            GetSpecializationRoleEnumByID(1491) == Enum.LFGRole.Damage,
+            GetSpecializationNameForSpecID(1482) == nil, GetSpecializationNameForSpecID(164) == nil)
+    end, FOREVER), "returned [Warrior|DAMAGER|true|true|true]")
+end)
+
 test("talent state: specializations, groups, tiers and loot selection share explicit state", function()
     local function f(ctx)
         ctx.character({ player = { level = 20 }, talents = { groups = 2, unspent = 3, tiers = { { level = 15, column = 2 }, { level = 30 } },

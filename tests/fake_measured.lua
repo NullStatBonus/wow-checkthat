@@ -172,6 +172,23 @@ local CAPI_AREA = { ["C_CooldownViewer.GetCooldownViewerCooldownInfo"] = "cooldo
 local SPECIAL_OVER = { ["fake_blizzard.lua"] = true, ["capi-state"] = true }
 
 return function(st, data)
+    -- Index only the stable ID, name and role. Do not synthesize a name
+    -- from a redacted string or borrow a specialization from another build.
+    st.specByID = {}
+    for _, path in ipairs({"C_SpecializationInfo.GetSpecializationInfo", "GetSpecializationInfoForClassID"}) do
+        local pattern = path == "GetSpecializationInfoForClassID" and "^%d+,%d+$" or "^%d+$"
+        for key, row in pairs(data and data[path] or {}) do
+            local v = row.v or {}
+            local id = v["1"]
+            if st.surface and row.build == st.surface.build and type(id) == "number" and id > 0
+                and key:match(pattern) then
+                local spec = st.specByID[id] or {}
+                if type(v["2"]) == "string" then spec.name = v["2"] end
+                if type(v["5"]) == "string" then spec.role = v["5"] end
+                st.specByID[id] = spec
+            end
+        end
+    end
     local installed = {}
     for path, templates in pairs(data or {}) do
         local ns, member = path:match("^([^.]+)%.(.+)$")

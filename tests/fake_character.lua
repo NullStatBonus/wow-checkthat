@@ -4378,10 +4378,26 @@ return function(env)
             if role ~= nil and not key then return false end
             return d.UnitSetRole(u,key)
         end
-        d.UnitGroupRolesAssignedEnum = function(u)
+        local function roleEnum(role)
             local roles = _G.Enum.LFGRole
-            return ({ TANK = roles.Tank, HEALER = roles.Healer, DAMAGER = roles.Damage })[d.UnitGroupRolesAssigned(u)]
+            return ({ TANK = roles.Tank, HEALER = roles.Healer, DAMAGER = roles.Damage })[role]
         end
+        d.UnitGroupRolesAssignedEnum = function(u) return roleEnum(d.UnitGroupRolesAssigned(u)) end
+        local function specialization(id, gender)
+            local found, name, _, _, role = _G.GetSpecializationInfoForSpecID(id, gender)
+            if found then return name, role end
+            local spec = st.specByID and st.specByID[id]
+            if spec then return spec.name, spec.role end
+        end
+        d.GetSpecializationNameForSpecID = function(id, gender)
+            return (specialization(id, gender))
+        end
+        d.GetSpecializationRoleByID = function(id)
+            local _, role = specialization(id)
+            return role
+        end
+        d.GetSpecializationRoleEnumByID = function(id) return roleEnum(d.GetSpecializationRoleByID(id)) end
+        d.GetSpecializationRoleEnum = function(index) return roleEnum(_G.GetSpecializationRole(index)) end
         d.UnitInSubgroup = function(u, category)
             local e = entryOf(u)
             return inGroup(category) and e ~= nil and (not inRaid() or e.subgroup == (S.group.player.subgroup or 1))
