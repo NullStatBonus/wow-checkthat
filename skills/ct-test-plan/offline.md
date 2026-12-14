@@ -2,6 +2,14 @@
 
 Read this file only when the scope has logic that can run in the fake client (`offline:` block) or needs recorded game calls (`CTProbe`). For full details see `$CT/docs/offline-and-recordings.md` and `$CT/docs/addon-tests.md`.
 
+## Check Blizzard UI Lua before level 9 tests
+
+For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accumulate` or use `--prepare forever`. Replace the example helper with the exact census name each test depends on. Repeat `--helper` as needed. Git downloads missing pinned UI files once. The probe checks the client build and loads providers through the harness.
+
+Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to both `ct test` and `ct offline` in the same environment. Set both for a combined run. Quote paths and never evaluate command output. See `$CT/docs/offline-and-recordings.md` for setup and recovery.
+
+If setup fails, report the affected client and reason. For packaged checks set its variable to an empty string so settings cannot silently select another tree. Label those results packaged only. Report each required helper's provider, fallback or unknown status and any runtime UI source failures. Count behavior as exercised only with a test that asserts it. A provider count cannot prove live behavior.
+
 ## What the fake client can prove
 
 A plan's `offline:` block calls the addon's `CheckThat.Entry` functions in the fake client (`$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`) and is cheaper than a player step. Draft offline steps first, then ask for player steps only for what a fake game cannot prove.

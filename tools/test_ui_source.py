@@ -126,3 +126,19 @@ class UISourceTest(unittest.TestCase):
     def test_empty_source_cannot_pass_as_real_coverage(self):
         with self.assertRaisesRegex(ValueError, "Blizzard"):
             ui.require_source("era", {("api", "GetTime"): ("modeled", "clock")})
+
+    def test_author_preparation_checks_only_requested_pin_and_actual_providers(self):
+        for client, (folder, pin) in ui.PINS.items():
+            with self.subTest(client=client), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(ui, "checkout") as checkout, mock.patch.object(ui.cov, "probe") as probe:
+                probe.return_value = {("api", "GetTime"): ("modeled", "clock")}
+                with self.assertRaisesRegex(ValueError, "no Blizzard"):
+                    ui.prepare(client, Path(tmp), [])
+                checkout.assert_called_once_with(Path(tmp) / folder, pin, mock.ANY)
+                self.assertEqual(probe.call_args.kwargs["env"]["CT_UI_SOURCE_" + client.upper()], str(Path(tmp) / folder))
+                probe.return_value[("api", "Accumulate")] = ("modeled", "Blizzard UI Lua")
+                with mock.patch("builtins.print") as output:
+                    ui.prepare(client, Path(tmp), ["Accumulate", "GetTime", "UnknownHelper"])
+                lines = str(output.call_args_list)
+                for text in ("Accumulate", "Blizzard UI Lua", "GetTime", "clock", "UnknownHelper", "unclassified"):
+                    self.assertIn(text, lines)

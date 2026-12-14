@@ -160,12 +160,39 @@ def report_calls(out, client, root, files):
     print(f"{client}: {len(refs)} active gaps referenced in loaded UI files")
 
 
+def prepare(client, build, helpers):
+    folder, pin = PINS[client]
+    path = build / folder
+    surface = json.loads((ROOT / "tools/clients" / (client + ".json")).read_text())
+    checkout(path, pin, surface["build"])
+    key = "CT_UI_SOURCE_" + client.upper()
+    rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
+    require_source(client, rows)
+    for name in helpers:
+        matches = [(category, kind, source) for (category, label), (kind, source) in rows.items() if label == name]
+        if not matches:
+            print(f"{name}: unclassified")
+        for category, kind, source in matches:
+            print(f"{category} {name}: {kind} ({source})")
+    print(f"{client}: verified {surface['build']} at {pin}")
+    print(f"{key}={path}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
-    base = parser.parse_args().base
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--prepare", choices=PINS, help="prepare one pinned client and check level 9 providers")
+    parser.add_argument("--helper", action="append", default=[], help="show a census name with --prepare (repeatable)")
+    modes.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
+    args = parser.parse_args()
+    if args.helper and not args.prepare:
+        parser.error("--helper needs --prepare")
+    base = args.base
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
+    if args.prepare:
+        prepare(args.prepare, build, args.helper)
+        return 0
     env = {}
     for client, (folder, pin) in PINS.items():
         name = Path("tools/clients") / (client + ".json")

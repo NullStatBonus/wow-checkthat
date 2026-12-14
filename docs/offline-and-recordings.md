@@ -256,6 +256,10 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 
 ## Run Blizzard's own UI Lua (optional)
 
+For one client, run `python3 tools/ui_source.py --prepare era --helper Accumulate --helper GetTime` from the tools root. Use `--prepare forever` for Forever. This works in the installed skill bundle with Git and LuaJIT. It downloads missing pinned files, verifies the checkout and reports available level 9 providers for the requested names. An unclassified name has no matching inventory entry. A successful probe cannot show which code the addon exercised.
+
+Set the printed variable for subsequent commands. For example, from the tools root in a POSIX shell, use `export CT_UI_SOURCE_ERA="$PWD/build/wus-classic_era"` or `export CT_UI_SOURCE_FOREVER="$PWD/build/wus-forever"` after the corresponding check succeeds. If a checkout fails verification, preserve it by moving it aside and retry. If loading fails, report the error. Set the affected variable to an empty string to run packaged checks.
+
 From a development checkout with Git, LuaJIT and the project Python environment, run `make ui-source`.
 The first run downloads the pinned Classic Era and Forever UI files. Later runs reuse clean copies.
 The command checks the commit and census build for each client, runs a dialog test on both,
