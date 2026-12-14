@@ -3414,6 +3414,12 @@ return function(env)
     -- ===== loot window, trainer, inspect, platform, movement =====
     local function lootSlots() return S.loot or {} end
     local function lootAt(slot) local x = lootSlots()[slot]; if x and x.looted then return nil end; return x end -- a taken slot stays empty
+    if client == "forever" then
+        -- GamepadActionBars sets the override before interacting and expects it to reset after autoloot.
+        d["C_AutoLoot.SetUseAutoLootToggle"] = function(enabled)
+            if type(enabled) == "boolean" then S.useAutoLootToggle = enabled end
+        end
+    end
     tipSource.SetLootCurrency = function(slot)
         local x = lootAt(slot)
         if x and x.currencyID then return tipSource.SetCurrencyTokenByID(x.currencyID) or tipSource.title(x) end
@@ -3429,6 +3435,22 @@ return function(env)
         -- Forever answers a tenth value, false.
         if client == "era" then return it.texture, it.name, it.count, nil, it.quality, it.locked and true or false, false, nil, nil end
         return it.texture, it.name, it.count, nil, it.quality, it.locked and true or false, false, nil, nil, false
+    end
+    -- Warcraft Wiki GetLootInfo and the slot-indexed AutoLootTable fields in Classic LootFrame.lua.
+    d.GetLootInfo = function()
+        local rows = {}
+        for slot = 1, d.GetNumLootItems() do
+            local x = lootAt(slot)
+            if x then
+                local texture, name, quantity, _, quality, locked, isQuestItem = d.GetLootSlotInfo(slot)
+                rows[slot] = {
+                    texture = texture, item = x.money and d.GetCoinText(x.money) or name,
+                    quantity = x.money and 0 or quantity, quality = quality, locked = locked,
+                    roll = x.roll == true, isQuestItem = isQuestItem,
+                }
+            end
+        end
+        return rows
     end
     d.GetLootSlotLink = function(slot) local x = lootAt(slot); return x and not x.money and itemOf(x).link or nil end
     d.IsTradeskillTrainer = function() return S.merchant ~= nil and S.merchant.tradeskillTrainer and true or false end
@@ -4303,6 +4325,8 @@ return function(env)
             return S.input.gamepad
         end
         d["C_GamePad.IsEnabled"] = function() return pad().enabled == true end
+        -- Global cursor capability and free-look controls (9.0.1 Consolidated UI Changes).
+        d.CanGamePadControlCursor = d["C_GamePad.IsEnabled"]
         d.IsGamePadCursorControlEnabled = function() return pad().cursorControl == true end
         d.SetGamePadCursorControl = function(enabled)
             local p = pad()
@@ -4312,6 +4336,8 @@ return function(env)
             return d["C_GamePad.IsEnabled"]() and _G.GetCVarBool("GamePadCursorAutoEnable")
                 and d.IsGamePadCursorControlEnabled() ~= enabled
         end
+        d.IsGamePadFreelookEnabled = function() return pad().freeLook == true end
+        d.SetGamePadFreeLook = function(enabled) pad().freeLook = enabled == true end
         d["C_GamePad.GetActiveDeviceID"] = function() return pad().activeDeviceID or 0 end
         local function installPad()
             local function api(name, fn) d["C_GamePad." .. name] = fn end
@@ -15779,6 +15805,10 @@ return function(env)
                 "lfg.bootProposal needs valid vote counts")
         end
         if client == "forever" then
+            if out.proposalResult ~= nil then
+                need(not out.proposal and (out.proposalResult == "failed" or out.proposalResult == "succeeded"),
+                    "lfg.proposalResult needs failed or succeeded without a current proposal")
+            end
             references(out.choiceOrder, "lfg.choiceOrder", true)
             if out.bestChoice ~= nil then references({out.bestChoice}, "lfg.bestChoice") end
             for _, row in pairs(list(out.dungeons)) do
@@ -16141,6 +16171,10 @@ return function(env)
         elseif S.trade and v.offerChanged ~= old.offerChanged then ev("TRADE_UPDATE_WARNINGS") end
     end
     function fires.money() ev("PLAYER_MONEY") end
+    function fires.input(v, old)
+        local active = v.device == "gamepad"
+        if active ~= (old.device == "gamepad") then ev("GAME_PAD_ACTIVE_CHANGED", active) end
+    end
     function fires.power(v, old)
         local current, previous = playerRec(v), playerRec(old)
         local kind, token = powerOf(current)
@@ -16564,8 +16598,10 @@ return function(env)
         elseif present then ev("MERCHANT_CLOSED") end
     end
     function fires.loot()
-        ev("LOOT_READY", false)
-        if client == "era" then ev("LOOT_OPENED", false) else ev("LOOT_OPENED", false, false) end -- isFromItem on Forever
+        local autoLoot = S.useAutoLootToggle == true
+        S.useAutoLootToggle = nil
+        ev("LOOT_READY", autoLoot)
+        if client == "era" then ev("LOOT_OPENED", false) else ev("LOOT_OPENED", autoLoot, false) end -- isFromItem on Forever
     end
     function fires.casting(v, old)
         local seen, order = {}, {}
@@ -16779,6 +16815,7 @@ return function(env)
         end
     end
     function fires.lfg(v, old)
+        local finder = client == "forever" and _G.C_LFGInfo.IsLFDEnabled()
         if v.deserterExpiration ~= old.deserterExpiration or v.randomCooldownExpiration ~= old.randomCooldownExpiration then
             ev("LFG_COOLDOWNS_UPDATED")
         end
@@ -16788,7 +16825,12 @@ return function(env)
         elseif old.roleCheck then ev("LFG_ROLE_CHECK_HIDE") end
         if v.queue then ev("LFG_QUEUE_STATUS_UPDATE") end
         if v.proposal then ev(old.proposal and "LFG_PROPOSAL_UPDATE" or "LFG_PROPOSAL_SHOW")
-        elseif old.proposal then ev("LFG_PROPOSAL_DONE") end
+        elseif old.proposal then
+            if finder and v.proposalResult == "failed" then ev("LFG_PROPOSAL_FAILED")
+            elseif finder and v.proposalResult == "succeeded" then ev("LFG_PROPOSAL_SUCCEEDED")
+            else ev("LFG_PROPOSAL_DONE") end
+        end
+        if finder and not deepEq(v.random or {}, old.random or {}) then ev("LFG_UPDATE_RANDOM_INFO") end
         if v.readyCheck and old.readyCheck then ev("LFG_READY_CHECK_UPDATE")
         elseif v.readyCheck then ev("LFG_READY_CHECK_SHOW", v.readyCheck.isRequeue == true)
         elseif old.readyCheck then ev("LFG_READY_CHECK_HIDE") end
@@ -16970,6 +17012,7 @@ return function(env)
             local fresh = idle()
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following = nil, nil, nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
+            S.useAutoLootToggle = nil
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end

@@ -15920,6 +15920,39 @@ test("sorting and loot: loot all uses the open slots and preserves loot restrict
     end, ERA), "returned [nil|nil]")
 end)
 
+test("sorting and loot: loot info snapshots retain slot indices and coin text", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local idle = #GetLootInfo()
+            ctx.character({ loot = { { id = 2589, count = 3 }, { money = 65 },
+                { id = 2592, locked = true, roll = true } } })
+            local snapshot = GetLootInfo()
+            snapshot[1].item = "changed"
+            local before = GetLootInfo()
+            LootSlot(1)
+            local after = GetLootInfo()
+            CloseLoot()
+            return J(idle, before[1].item, before[1].quantity, before[1].quality, before[1].locked,
+                before[1].texture == snapshot[1].texture, before[2].item, before[2].quantity,
+                after[1], after[3].item, after[3].locked, after[3].roll, #GetLootInfo())
+        end, toc), "returned [0|Linen Cloth|3|1|false|true|65 Copper|0|nil|Wool Cloth|true|true|0]")
+    end
+end)
+
+test("sorting and loot: Forever gamepad autoloot toggle applies to the next loot window", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LOOT_READY", "LOOT_OPENED")
+        local loot = { loot = { { id = 2589 } } }
+        C_AutoLoot.SetUseAutoLootToggle(true)
+        ctx.character(loot)
+        ctx.character(loot)
+        C_AutoLoot.SetUseAutoLootToggle(true)
+        C_AutoLoot.SetUseAutoLootToggle(false)
+        ctx.character(loot)
+        return table.concat(got, ",")
+    end, FOREVER), "returned [LOOT_READY|true,LOOT_OPENED|true|false,LOOT_READY|false,LOOT_OPENED|false|false,LOOT_READY|false,LOOT_OPENED|false|false]")
+end)
+
 test("sorting and loot: loot interaction follows the addressed unit", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ target = { name = "Cache", lootInteraction = true },

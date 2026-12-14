@@ -389,9 +389,15 @@ return function(env)
     d["C_CVar.GetCVarDefault"] = default
     d["C_CVar.SetCVar"] = set
     if env.level9 then
+        -- Blizzard_Gamepad/Core.lua applies input-mode overrides and removes them on return to mouse and keyboard.
         d["C_CVar.SetTempCVar"] = function(name, value)
             temporary[key(name)] = value ~= nil and tostring(value) or nil
         end
+        d["C_CVar.RemoveTempCVar"] = function(name)
+            temporary[key(name)] = nil
+        end
+        env.behaviorNames["C_CVar.SetTempCVar"] = true
+        env.behaviorNames["C_CVar.RemoveTempCVar"] = true
     end
 
     -- Sound plays and gives a handle (wiki: API PlaySound: willPlay, soundHandle).

@@ -432,6 +432,14 @@ On Era, entering the dead state records a synthetic `UNIT_DIED` combat log entry
 
 Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK requests append roster GUIDs to `pvp.afkReports`. The server verdict is unknown. On Forever set `pvp.season` and `pvp.seasonSecondsLeft` to test the season countdown.
 
+### Group finder, gamepad and loot fixtures
+
+Use `ctx.character({ lfg = ... })` at level 9. On Forever, supply a known dungeon and a proposal. Calling `AcceptProposal()` records the local response. Replace the proposal with `proposalResult = "succeeded"` or `"failed"` on the next finder snapshot to model the server result. Clearing a pending proposal without a result delivers `LFG_PROPOSAL_DONE`. A change to the random dungeon ID list refreshes random dungeon information.
+
+Set `input.device` to `"gamepad"` and back to `"keyboard"` or `"mouse"` to exercise hotkey refreshes. The harness uses `input.gamepad.enabled` for cursor capability. Free look and cursor control have separate switches. On Forever, removing a temporary CVar reveals its saved value.
+
+`GetLootInfo()` returns a separate table indexed by loot slot. Forever's `C_AutoLoot.SetUseAutoLootToggle(true)` changes the auto-loot flag for the next loot window. The fixture still controls item transfers.
+
 ### Local client feedback
 
 At level 9, `HasKey()` checks occupied keyring slots. `SendSystemMessage(text)` delivers `CHAT_MSG_SYSTEM`. `CopyToClipboard(text, true)` strips markup and returns the byte count. Inspect `ctx.character().clipboardText` in the fake client. Native clipboard access and permission checks require the game.
@@ -440,7 +448,7 @@ Forever models the cursor center as the physical screen midpoint. Mouse look hid
 
 Saving or activating a layout sends a separate layout snapshot and a false reconciliation flag with `EDIT_MODE_LAYOUTS_UPDATED`. Use `ctx.advance(0)` to drain queued callbacks.
 
-## Spell and cursor fixtures
+### Spell and cursor fixtures
 
 At level 9, set `casting.player.queuedSpellID` to a positive spell ID. During the cast, `C_Spell.IsCurrentSpell` recognizes both IDs. `SpellCancelQueuedSpell()` clears only the queued ID. Tests supply the next cast explicitly.
 

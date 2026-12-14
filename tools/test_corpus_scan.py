@@ -686,7 +686,10 @@ return function() return nil, nil, nil, nil, {
             UNIT_HAPPINESS=["pet-training"],
         )
         actions.update(
+            LFG_LIST_ACTIVE_ENTRY_UPDATE=["list-group", "unlist-group"],
+            LFG_LIST_APPLICANT_UPDATED=["invite-applicant"],
             EDIT_MODE_LAYOUTS_UPDATED=["activate-layout", "save-layout"],
+            GAME_PAD_ACTIVE_CHANGED=["gamepad", "keyboard"],
             GAME_PAD_CONFIGS_CHANGED=["apply-gamepad"],
             SOCKET_INFO_UPDATE=["accept-gem", "open-socket", "preview-gem"],
             SOCKET_INFO_SUCCESS=["accept-gem"],
@@ -712,6 +715,12 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"],
+                                LFG_ROLE_CHECK_SHOW=["role-check"], LFG_READY_CHECK_SHOW=["ready-check"],
+                                LFG_PROPOSAL_SHOW=["offer", "retry-offer", "third-offer"],
+                                LFG_PROPOSAL_UPDATE=["accept-offer", "accept-retry"],
+                                LFG_PROPOSAL_DONE=["reject-offer"], LFG_PROPOSAL_FAILED=["group-failed"],
+                                LFG_PROPOSAL_SUCCEEDED=["group-ready"], LFG_UPDATE_RANDOM_INFO=["finder", "leave-finder"])
                 expected.update(QUEST_POI_UPDATE=["refresh-poi"], COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
                 expected["UNIT_FLAGS"] = ["unit-status"]
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],

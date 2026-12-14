@@ -257,6 +257,48 @@ test("finder queue: Forever choices reuse output tables without sharing state", 
     end,FOREVER),"returned [-7,22,11, true, true]")
 end)
 
+test("input activity: gamepad hotkeys refresh only on device transitions", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local got = watch("GAME_PAD_ACTIVE_CHANGED")
+            for _, device in ipairs({ "keyboard", "mouse", "gamepad", "gamepad", "keyboard" }) do
+                ctx.character({ input = { device = device, gamepad = { enabled = true } } })
+            end
+            return table.concat(got, ",")
+        end, toc), "returned [GAME_PAD_ACTIVE_CHANGED|true,GAME_PAD_ACTIVE_CHANGED|false]")
+    end
+end)
+
+test("finder queue: reject invalid and contradictory server results", function()
+    for _, row in ipairs({ { proposalResult = true }, { proposalResult = "failed",
+        dungeons = { [11] = {} }, proposal = { id = 11, category = 1 } } }) do
+        local _, step = at(9, function(ctx) ctx.character({ lfg = row }) end, FOREVER)
+        T.eq(step.ok, false)
+        T.ok(tostring(step.detail):find("lfg.proposalResult", 1, true), tostring(step.detail))
+    end
+end)
+
+test("finder queue: Forever distinguishes server results from local responses", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LFG_PROPOSAL_DONE", "LFG_PROPOSAL_FAILED", "LFG_PROPOSAL_SUCCEEDED", "LFG_UPDATE_RANDOM_INFO")
+        local pool = { dungeons = { [11] = { category = 1 } }, random = { 11 } }
+        local offer = { dungeons = pool.dungeons, random = pool.random, proposal = { category = 1, id = 11 } }
+        ctx.character({ lfg = offer })
+        AcceptProposal()
+        assert(GetLFGProposal())
+        for _, outcome in ipairs({ "failed", "succeeded" }) do
+            pool.proposalResult = outcome
+            ctx.character({ lfg = pool })
+            assert(not GetLFGProposal())
+            ctx.character({ lfg = pool })
+            ctx.character({ lfg = offer })
+            AcceptProposal()
+        end
+        ctx.character({ lfg = false })
+        return table.concat(got, ",")
+    end, FOREVER), "returned [LFG_UPDATE_RANDOM_INFO,LFG_PROPOSAL_FAILED,LFG_PROPOSAL_SUCCEEDED,LFG_PROPOSAL_DONE,LFG_UPDATE_RANDOM_INFO]")
+end)
+
 test("finder queue: Forever joins, clears choices and leaves without losing other categories", function()
     T.eq(ok(9,function(ctx)
         local got=watch("LFG_UPDATE","LFG_QUEUE_STATUS_UPDATE")

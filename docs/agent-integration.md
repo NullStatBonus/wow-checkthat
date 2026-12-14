@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 72
+doc: 73
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 73 | Use [group finder, gamepad and loot fixtures](addon-tests.md#group-finder-gamepad-and-loot-fixtures) for proposal results, hotkey refreshes and loot preferences. |
 | doc 72 | See [local client feedback](addon-tests.md#local-client-feedback) for clipboard, system messages, keyring, cursor and layout callbacks. |
 | doc 71 | Use [spell and cursor fixtures](addon-tests.md#spell-and-cursor-fixtures) for queued spells, targeting, staged channels and refundable mail attachments. |
 | doc 70 | Use [character services](addon-tests.md#character-services) to model instance travel, asynchronous inspection, party identity and guild actions. |

@@ -450,9 +450,39 @@ local function exercise(ctx)
     action("pet-collection", ctx.state, { petJournal = { pets = { { petID = "Pet-A", speciesID = 7 } } } })
     action("summon-companion", C_PetJournal.SummonPetByGUID, "Pet-A")
     change("place-totem", { player = { totems = { { name = "Ward" } } } })
+    if C_LFGList.IsPremadeGroupFinderEnabled() then
+        change("premade", { lfg = { activities = { [7] = { fullName = "Hall", categoryID = 2 } } } })
+        action("list-group", C_LFGList.CreateListing, { activityIDs = { 7 } })
+        change("applicant", { lfg = { activeEntry = C_LFGList.GetActiveEntryInfo(),
+            applicants = { [4] = { members = { { name = "Healer" } } } } } })
+        action("invite-applicant", C_LFGList.InviteApplicant, 4)
+        action("unlist-group", C_LFGList.RemoveListing)
+    end
+    if C_LFGInfo.IsLFDEnabled() then
+        local function finder(trigger, row)
+            row.dungeons, row.random = { [11] = { name = "Cave", category = 1 } }, { 11 }
+            change(trigger, { lfg = row })
+        end
+        finder("finder", {})
+        finder("role-check", { roleCheck = { slots = { 11 } } })
+        finder("ready-check", { readyCheck = { isRequeue = true } })
+        action("queue-dungeon", JoinSingleLFG, 1, 11)
+        local proposal = { category = 1, id = 11, members = { { isPlayer = true } } }
+        finder("offer", { proposal = proposal })
+        action("accept-offer", AcceptProposal)
+        finder("group-failed", { proposalResult = "failed" })
+        finder("retry-offer", { proposal = proposal })
+        action("accept-retry", AcceptProposal)
+        finder("group-ready", { proposalResult = "succeeded" })
+        finder("third-offer", { proposal = proposal })
+        action("reject-offer", RejectProposal, 1)
+        change("leave-finder", { lfg = false })
+    end
     action("save-layout", C_EditMode.SaveLayouts, { activeLayout = 1, layouts = { { layoutName = "Local" } } })
     action("activate-layout", C_EditMode.SetActiveLayout, 3)
+    change("gamepad", { input = { device = "gamepad", gamepad = { enabled = true } } })
     action("apply-gamepad", C_GamePad.ApplyConfigs)
+    change("keyboard", { input = { device = "keyboard", gamepad = { enabled = true } } })
     if QuestPOIUpdateIcons then action("refresh-poi", QuestPOIUpdateIcons) end
     change("socket-items", { equipment = { [5] = { id = 80, socketTypes = { "Red" } } },
         bags = { [0] = { slots = { { id = 82, gemType = "Red" } } } } })
