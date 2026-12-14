@@ -327,6 +327,10 @@ At level 9, test a named `GameTooltipTemplate` with `SetTooltipMoney`, `GameTool
 
 On Era, `CastingInfo()` and `ChannelInfo()` forward to the current `UnitCastingInfo("player")` and `UnitChannelInfo("player")` functions. Use the unit functions for tests that run on both clients.
 
+At level 9, change `player.absorb`, `healAbsorb`, `incomingHeal`, `dead`, `power`, `maxPower` or `powerType` to exercise the corresponding player events. Each player patch replaces the previous record. Keep unchanged fields in the patch to avoid testing a reset by accident.
+
+To update a running cast, supply the same explicit `castID`, spell ID, unit and channel mode. Changing the duration, start time or delay updates the bar. Changing `notInterruptible` sends a separate callback. The original start time stays in effect unless you set `startTime` or `elapsed`. Anonymous casts and expired casts start again. For vehicle entry, see the [fixture fields](agent-integration.md).
+
 At level 9 with `ct.API >= 8`, start a non-channel cast in `casting`. Finish it in a separate call. Supply a distinct `castID` when a test must distinguish repeated casts of the same spell.
 
 ```lua

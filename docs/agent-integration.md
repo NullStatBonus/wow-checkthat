@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 57
+doc: 58
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -369,6 +369,8 @@ For achievement comparisons, supply `target.guid` and `achievements.comparisons.
 
 At level 9, set `pvpInactive`, `unconscious`, `controlling` or `worldLootObject` on a unit record to exercise its UI state. Each flag defaults to false. Set `vehicle=true` with `vehicleHidesPet` or `targetsVehicleInRaidUI` to exercise vehicle display choices. Use `ctx.character({pet={name="Cat",usesPetFrame=true},nameplates={{name="Guard",behindCamera=true}}})` for a pet frame and a plate behind the camera. Camera queries use the plate token, such as `nameplate1`.
 
+For a level 9 vehicle entry callback, set `player.vehicle=true` and `player.controllingVehicle` or supply seats. Add `player.vehicleEntry={showVehicleFrame=true,vehicleGUID="Vehicle-1",mayChooseExit=true,hasPitch=false,vehicleUIIndicatorID=0}`. Omit the indicator ID when `player.vehicleIndicator` supplies it. The boolean alone still sets vehicle state without an entry callback.
+
 For virtual seat changes, set `player.vehicle=true` and give `player.seats` an ordered list. Set the current seat’s `occupantName` to the player name. Set `canSwitchSeats=true` on the current and empty destination seats. Use `controlType="Root"` for the driver and `"None"` for a passenger. Only other occupants with `ejectable=true` can be removed. For the optional indicator, use `player.vehicleIndicator={id=8,texture=123,positions={{seat=2,x=.25,y=.5}}}`. Positions use seat indices starting at 1 and coordinates from zero to one. Era exposes the simulated calls without the Forever indicator frame.
 
 For movie status, use `ctx.character({cinematic={movies={[1]={total=100,downloaded=25,summary="Intro",playable=true}}}})`. Optional flags include `isLocal`, `readable` and `inProgress`. Preloading and cancellation change the progress flag. Supply byte counts explicitly. Starting and finishing a movie changes the current summary independently of opening cinematics and scenes.
@@ -608,6 +610,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 58 | Supply vehicle entry details, reuse cast IDs for updates and check player resource transitions. |
 | doc 57 | Check collection additions and client-specific quest removal arguments. |
 | doc 56 | Check delivered argument values outside the event handler. |
 | doc 55 | Test Era auction order and Forever social roles and join results. |

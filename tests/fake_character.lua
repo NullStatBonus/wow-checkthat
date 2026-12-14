@@ -188,6 +188,11 @@ local function chatPayload(client, text, channel, index)
     return unpack(payload)
 end
 
+local function continuingCast(c, old, time)
+    return old and c.castID and c.castID == old.castID and c.spellID == old.spellID
+        and (not not c.channel) == (not not old.channel) and time < old.startTime + old.duration
+end
+
 local function channelStop(dispatch, unit, cast)
     -- Both CastingBarFrame handlers use nil interruptedBy to mean completion.
     if cast.castBarID ~= nil then
@@ -293,8 +298,8 @@ return function(env)
         end
         return r
     end
-    local function playerRec()
-        local rec = S.player
+    local function playerRec(rec)
+        rec = rec or S.player
         local name = BASE_NAME or function() return "Tester" end
         local _, file = BASE_CLASS and BASE_CLASS("player")
         local class = rec.class or file or "WARRIOR"
@@ -6187,6 +6192,7 @@ return function(env)
         if not p.vehicle then return end
         local indicator = p.vehicleIndicator
         p.vehicle, p.controllingVehicle, p.seats, p.vehicleIndicator, p.vehicleSkin = nil, nil, nil, nil, nil
+        p.vehicleEntry = nil
         fire("UNIT_EXITED_VEHICLE", "player")
         if indicator then fire("PLAYER_LOSES_VEHICLE_DATA", "player") end
     end
@@ -14601,6 +14607,22 @@ return function(env)
                     "vehicleIndicator positions need a seat and coordinates from 0 to 1")
             end
         end
+        if v.vehicleEntry ~= nil then
+            local entry = v.vehicleEntry
+            need(v.vehicle == true and type(entry) == "table", "player.vehicleEntry needs a table and player.vehicle = true")
+            need(type(v.controllingVehicle) == "boolean" or v.controllingVehicle == nil and v.seats ~= nil,
+                "player.vehicleEntry needs player.controllingVehicle or player.seats")
+            for _, key in ipairs({ "showVehicleFrame", "mayChooseExit", "hasPitch" }) do
+                need(type(entry[key]) == "boolean", "player.vehicleEntry." .. key .. " needs a boolean")
+            end
+            need(type(entry.vehicleGUID) == "string" and entry.vehicleGUID ~= "", "player.vehicleEntry.vehicleGUID needs a nonempty string")
+            if v.vehicleIndicator then
+                need(entry.vehicleUIIndicatorID == nil, "player.vehicleEntry.vehicleUIIndicatorID comes from player.vehicleIndicator.id")
+            else
+                need(entry.vehicleUIIndicatorID == 0 or isID(entry.vehicleUIIndicatorID),
+                    "player.vehicleEntry.vehicleUIIndicatorID needs a nonnegative integer")
+            end
+        end
         validatePowerByType(v.powerByType)
         if v.totems then
             need(type(v.totems) == "table", "player.totems needs a slot table")
@@ -15448,10 +15470,12 @@ return function(env)
             local c = copy(spec)
             need(c.empower == nil or type(c.empower) == "table" and type(c.empower.stages) == "table", "casting: empower is { stages = { seconds, ... }, hold = seconds }")
             c.duration = c.duration or 1.5
-            c.startTime = c.startTime or (now() - (c.elapsed or 0))
             c.spellID = c.spellID or 0
+            local old = S.casting and S.casting[unit:lower()]
+            if c.elapsed == nil and continuingCast(c, old, now()) then c.startTime = c.startTime or old.startTime end
+            c.startTime = c.startTime or (now() - (c.elapsed or 0))
             c.texture = c.texture or (spells[c.spellID] and spells[c.spellID].icon) or QM
-            if not c.channel then c.castID = c.castID or ("Cast-3-0-0-0-%d-0000000000"):format(c.spellID) end
+            if not c.channel and not c.castID then need(tonumber(c.spellID), "casting needs a numeric spellID") end
             out[unit:lower()] = c
         end
         return out
@@ -15571,6 +15595,29 @@ return function(env)
         elseif S.trade and v.offerChanged ~= old.offerChanged then ev("TRADE_UPDATE_WARNINGS") end
     end
     function fires.money() ev("PLAYER_MONEY") end
+    function fires.power(v, old)
+        local current, previous = playerRec(v), playerRec(old)
+        local kind, token = powerOf(current)
+        local oldKind = powerOf(previous)
+        if kind ~= oldKind then ev("UNIT_DISPLAYPOWER", "player") end
+        if current.maxPower ~= previous.maxPower then ev("UNIT_MAXPOWER", "player", token) end
+        if current.power ~= previous.power then ev("UNIT_POWER_FREQUENT", "player", token) end
+        local before, after = previous.powerByType or {}, current.powerByType or {}
+        local ids = {}
+        for id in pairs(POWER_TOKEN) do
+            if id ~= kind and id ~= oldKind and (before[id] or after[id]) then ids[#ids + 1] = id end
+        end
+        table.sort(ids)
+        for _, id in ipairs(ids) do
+            local prior, updated = resource(previous, id), resource(current, id)
+            if (updated and updated.maxPower or 0) ~= (prior and prior.maxPower or 0) then
+                ev("UNIT_MAXPOWER", "player", POWER_TOKEN[id])
+            end
+            if (updated and updated.power or 0) ~= (prior and prior.power or 0) then
+                ev("UNIT_POWER_FREQUENT", "player", POWER_TOKEN[id])
+            end
+        end
+    end
     function fires.player(v, old)
         if v.alternativeDefaultLanguageID ~= old.alternativeDefaultLanguageID then
             ev("ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED")
@@ -15581,11 +15628,24 @@ return function(env)
         if v.vehicle and v.seats and v.controllingVehicle == nil then
             v.controllingVehicle = d.UnitInVehicleControlSeat("player")
         end
+        if v.vehicle and not old.vehicle and v.vehicleEntry then
+            local entry = v.vehicleEntry
+            local indicatorID = v.vehicleIndicator and v.vehicleIndicator.id or entry.vehicleUIIndicatorID
+            ev("UNIT_ENTERED_VEHICLE", "player", entry.showVehicleFrame, v.controllingVehicle,
+                indicatorID, entry.vehicleGUID, entry.mayChooseExit, entry.hasPitch)
+        elseif old.vehicle and not v.vehicle then
+            ev("UNIT_EXITED_VEHICLE", "player")
+        end
         if old.vehicleIndicator then ev("PLAYER_LOSES_VEHICLE_DATA", "player") end
         if v.vehicleIndicator then ev("PLAYER_GAINS_VEHICLE_DATA", "player", v.vehicleIndicator.id) end
         local _, powerToken = d.UnitPowerType("player")
         ev("UNIT_HEALTH", "player"); ev("UNIT_MAXHEALTH", "player")
+        if (v.absorb or 0) ~= (old.absorb or 0) then ev("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
+        if (v.healAbsorb or 0) ~= (old.healAbsorb or 0) then ev("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player") end
+        if (v.incomingHeal or 0) ~= (old.incomingHeal or 0) then ev("UNIT_HEAL_PREDICTION", "player") end
+        if v.dead and not old.dead then ev("PLAYER_DEAD") end
         ev("UNIT_POWER_UPDATE", "player", powerToken); ev("UNIT_LEVEL", "player")
+        fires.power(v, old)
         if v.summon or old.summon then ev("INCOMING_SUMMON_CHANGED", "player") end
         if v.summon and v.summon.timeLeft > 0 then ev("CONFIRM_SUMMON", v.summon.reason or 0, v.summon.skippingStartExperience == true) end
         if v.selfResurrectOptions or old.selfResurrectOptions then ev("SELF_RES_SPELL_CHANGED") end
@@ -15766,7 +15826,22 @@ return function(env)
         for _, unit in ipairs(order) do
             local c, was = v[unit], old[unit]
             if c then
-                if c.channel then ev("UNIT_SPELLCAST_CHANNEL_START", unit, nil, c.spellID) else ev("UNIT_SPELLCAST_START", unit, c.castID, c.spellID) end
+                local function notify(name)
+                    if c.castBarID ~= nil then ev(name, unit, c.castID, c.spellID, c.castBarID)
+                    else ev(name, unit, c.castID, c.spellID) end
+                end
+                if continuingCast(c, was, now()) then
+                    if c.startTime ~= was.startTime or c.duration ~= was.duration or (c.delay or 0) ~= (was.delay or 0) then
+                        notify(c.channel and "UNIT_SPELLCAST_CHANNEL_UPDATE" or "UNIT_SPELLCAST_DELAYED")
+                    end
+                    if (not c.notInterruptible) ~= (not was.notInterruptible) then
+                        ev(c.notInterruptible and "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" or "UNIT_SPELLCAST_INTERRUPTIBLE", unit)
+                    end
+                else
+                    -- Only supplied identities can link two fixture rows. Repeated anonymous casts still start anew.
+                    if not c.channel and not c.castID then c.castID = ("Cast-3-0-0-0-%d-0000000000"):format(c.spellID) end
+                    notify(c.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START")
+                end
             elseif was then
                 if was.channel then channelStop(ev, unit, was)
                 else ev("UNIT_SPELLCAST_STOP", unit, was.castID, was.spellID) end

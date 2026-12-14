@@ -5974,6 +5974,27 @@ test("level 9 character: bags answer item info, free slots and counts, and fire 
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do
+    test("character event payloads: " .. toc .. " player power changes", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({player = {class = "DRUID", power = 20, maxPower = 100}})
+            local got = watch("UNIT_DISPLAYPOWER", "UNIT_MAXPOWER", "UNIT_POWER_FREQUENT")
+            ctx.character({player = {class = "DRUID", power = 20, maxPower = 100, level = 10}})
+            assert(#got == 0)
+            ctx.character({player = {class = "DRUID", power = 20, maxPower = 120}})
+            assert(J(UnitPower("player"), UnitPowerMax("player")) == "20|120")
+            ctx.character({player = {class = "DRUID", power = 18, maxPower = 120}})
+            ctx.character({player = {class = "DRUID", powerType = 3, power = 18, maxPower = 120}})
+            ctx.character({player = {class = "DRUID", powerType = 3, power = 18, maxPower = 120,
+                powerByType = {[0] = {power = 2, maxPower = 5}}}})
+            ctx.character({player = {class = "DRUID", powerType = 3, power = 18, maxPower = 120,
+                powerByType = {[0] = {power = 2, maxPower = 5}}}})
+            ctx.character({player = {class = "DRUID", powerType = 3, power = 18, maxPower = 120}})
+            return table.concat(got, ",")
+        end, toc), "returned [UNIT_MAXPOWER|player|MANA,UNIT_POWER_FREQUENT|player|MANA,UNIT_DISPLAYPOWER|player,"
+            .. "UNIT_MAXPOWER|player|MANA,UNIT_POWER_FREQUENT|player|MANA,"
+            .. "UNIT_MAXPOWER|player|MANA,UNIT_POWER_FREQUENT|player|MANA]")
+    end)
+
     test("character event payloads: " .. toc .. " player power token", function()
         T.eq(ok(9, function(ctx)
             local got = watch("UNIT_POWER_UPDATE")

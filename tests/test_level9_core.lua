@@ -11,6 +11,37 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("cast updates preserve the active bar and emit changes once on " .. client, function()
+        local st = utilityClient()
+        local time = 10
+        H.stub(_G, "GetTime", function() return time end)
+        local function set(cast)
+            return st.character.set({ casting = { player = cast } })
+        end
+        local cast = { name = "Test", spellID = 42, castID = "Cast-1", duration = 2, castBarID = 9 }
+        T.same(set(cast), { { "UNIT_SPELLCAST_START", "player", "Cast-1", 42, 9, n = 5 } })
+        time = 11
+        cast.duration, cast.delay, cast.notInterruptible = 3, 1000, true
+        T.same(set(cast), { { "UNIT_SPELLCAST_DELAYED", "player", "Cast-1", 42, 9, n = 5 },
+            { "UNIT_SPELLCAST_NOT_INTERRUPTIBLE", "player", n = 2 } })
+        T.eq(select(4, UnitCastingInfo("player")), 10000)
+        T.eq(select(11, UnitCastingInfo("player")), 1000)
+        T.same(set(cast), {})
+        cast.notInterruptible = false
+        T.same(set(cast), { { "UNIT_SPELLCAST_INTERRUPTIBLE", "player", n = 2 } })
+        cast.castID, cast.channel, cast.castBarID = "Cast-2", true, nil
+        T.same(set(cast), { { "UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-2", 42, n = 4 } })
+        cast.duration = 4
+        T.same(set(cast), { { "UNIT_SPELLCAST_CHANNEL_UPDATE", "player", "Cast-2", 42, n = 4 } })
+        cast.castID = "Cast-3"
+        T.eq(set(cast)[1][1], "UNIT_SPELLCAST_CHANNEL_START")
+        time = 15
+        T.eq(set(cast)[1][1], "UNIT_SPELLCAST_CHANNEL_START")
+        cast.castID, cast.channel = nil, nil
+        T.eq(set(cast)[1][1], "UNIT_SPELLCAST_START")
+        T.eq(set(cast)[1][1], "UNIT_SPELLCAST_START")
+    end)
+
     test("channel stop forwards cast identity and stop fields on " .. client, function()
         local st = utilityClient()
         local event = "UNIT_SPELLCAST_CHANNEL_STOP"
@@ -13990,6 +14021,51 @@ if H.uiSourceDir("forever") then
         T.eq(container[1],info)
         T.eq(container[2],false)
         T.eq(container[3],option)
+    end)
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("vehicle entry and exit events: " .. client, function()
+        T.finally(H.snapshot())
+        local st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+            level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+        local function vehicleEvents(player)
+            local events = {}
+            for _, event in ipairs(st.character.set({ player = player })) do
+                if event[1] == "UNIT_ENTERED_VEHICLE" or event[1] == "UNIT_EXITED_VEHICLE" then
+                    events[#events + 1] = event
+                end
+            end
+            return events
+        end
+        local entry = { showVehicleFrame = true, vehicleGUID = "Vehicle-0-0-0-0-123-0",
+            mayChooseExit = false, hasPitch = true }
+        local rider = { vehicle = true, controllingVehicle = false, vehicleEntry = entry, seats = {},
+            vehicleIndicator = { id = 57, texture = 123, positions = {} } }
+        T.same(vehicleEvents(rider), {
+            { "UNIT_ENTERED_VEHICLE", "player", true, false, 57, entry.vehicleGUID, false, true, n = 8 },
+        })
+        T.same(vehicleEvents(rider), {})
+        T.same(vehicleEvents({}), { { "UNIT_EXITED_VEHICLE", "player", n = 2 } })
+        T.same(vehicleEvents({ vehicle = true }), {})
+        local exited = {}
+        st.fireEvent = function(event, unit)
+            if event == "UNIT_EXITED_VEHICLE" then exited[#exited + 1] = { unit, UnitInVehicle(unit) } end
+        end
+        VehicleExit()
+        T.same(exited, { { "player", false } })
+        T.same(vehicleEvents({}), {})
+        rider.vehicleIndicator = nil
+        rider.controllingVehicle = nil
+        rider.name = "Driver"
+        rider.seats = { { occupantName = "Driver", controlType = "Root" } }
+        entry.vehicleUIIndicatorID = 0
+        T.same(vehicleEvents(rider), {
+            { "UNIT_ENTERED_VEHICLE", "player", true, true, 0, entry.vehicleGUID, false, true, n = 8 },
+        })
+        entry.hasPitch = nil
+        T.raises(function() vehicleEvents(rider) end, "player.vehicleEntry.hasPitch needs a boolean")
+        T.eq(UnitInVehicle("player"), true)
     end)
 end
 

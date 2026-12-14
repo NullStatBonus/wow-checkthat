@@ -5,6 +5,44 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local J, watch, charError = W.J, W.watch, W.charError
 
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("player health events: " .. toc .. " report only changed state", function()
+        T.eq(ok(9, function(ctx)
+            local events = {}
+            local frame = CreateFrame("Frame")
+            local readers = {
+                UNIT_ABSORB_AMOUNT_CHANGED = UnitGetTotalAbsorbs,
+                UNIT_HEAL_ABSORB_AMOUNT_CHANGED = UnitGetTotalHealAbsorbs,
+                UNIT_HEAL_PREDICTION = UnitGetIncomingHeals,
+                PLAYER_DEAD = UnitIsDead,
+            }
+            for event in pairs(readers) do frame:RegisterEvent(event) end
+            frame:SetScript("OnEvent", function(_, event, ...)
+                assert(select("#", ...) == (event == "PLAYER_DEAD" and 0 or 1))
+                if event ~= "PLAYER_DEAD" then assert((...) == "player") end
+                events[#events + 1] = J(event, readers[event]("player"))
+            end)
+            ctx.character({ player = { absorb = 0, healAbsorb = 0, incomingHeal = 0, ghost = true, health = 0 } })
+            ctx.character({ target = { name = "Target", absorb = 20, healAbsorb = 15, incomingHeal = 10, dead = true } })
+            assert(#events == 0)
+            ctx.character({ player = { absorb = 20 } })
+            ctx.character({ player = { absorb = 20, healAbsorb = 15 } })
+            ctx.character({ player = { absorb = 20, healAbsorb = 15, incomingHeal = 10 } })
+            ctx.character({ player = { absorb = 20, healAbsorb = 15, incomingHeal = 10, dead = true } })
+            ctx.character({ player = { absorb = 20, healAbsorb = 15, incomingHeal = 10, dead = true } })
+            ctx.character({ player = { absorb = 20, healAbsorb = 15, incomingHeal = 10 } })
+            assert(#events == 4, "expected one event per change, got " .. table.concat(events, ","))
+            ctx.character({ player = { absorb = 20, healAbsorb = 15 } })
+            ctx.character({ player = { absorb = 20 } })
+            ctx.character({ player = false })
+            ctx.character({ player = { dead = true } })
+            return table.concat(events, ",")
+        end, toc), "returned [UNIT_ABSORB_AMOUNT_CHANGED|20,UNIT_HEAL_ABSORB_AMOUNT_CHANGED|15,"
+            .. "UNIT_HEAL_PREDICTION|10,PLAYER_DEAD|true,UNIT_HEAL_PREDICTION|0,"
+            .. "UNIT_HEAL_ABSORB_AMOUNT_CHANGED|0,UNIT_ABSORB_AMOUNT_CHANGED|0,PLAYER_DEAD|true]")
+    end)
+end
+
 for _, toc in ipairs({ERA, FOREVER}) do
     test("queue status: "..toc.." server rows, suspended players and proposals",function()
         T.eq(ok(9,function(ctx)

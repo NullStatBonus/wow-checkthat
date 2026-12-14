@@ -523,7 +523,7 @@ return function() return nil, nil, nil, nil, {
     def test_event_delivery_uses_addon_observations_and_counts_each_name_once(self):
         usage = {"PLAYER_LOGIN": [5], "BAG_UPDATE": [3], "PLAYER_REGEN_ENABLED": [2],
                  "UNIT_SPELLCAST_SUCCEEDED": [1], "UNIT_SPELLCAST_INTERRUPTED": [1],
-                 "UNIT_SPELLCAST_FAILED": [1], "UNIT_SPELLCAST_DELAYED": [1], "NO_SUCH_EVENT": [0],
+                 "UNIT_SPELLCAST_FAILED": [1], "UNIT_SPELLCAST_EMPOWER_START": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"CHAT_MSG_SYSTEM": ["random-roll"], "PLAYER_ROLES_ASSIGNED": ["role"],
                    "ROLE_POLL_BEGIN": ["role-poll"], "READY_CHECK": ["incoming-ready", "ready"],
@@ -534,6 +534,13 @@ return function() return nil, nil, nil, nil, {
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["guild"], "GOSSIP_CLOSED": ["gossip"],
                    "UNIT_POWER_UPDATE": ["character", "death", "questgiver", "units"],
+                   "UNIT_SPELLCAST_DELAYED": ["cast-delay"], "UNIT_SPELLCAST_CHANNEL_UPDATE": ["channel-delay"],
+                   "UNIT_SPELLCAST_NOT_INTERRUPTIBLE": ["shield-cast"], "UNIT_SPELLCAST_INTERRUPTIBLE": ["unshield-cast"],
+                   "UNIT_ABSORB_AMOUNT_CHANGED": ["questgiver", "units"],
+                   "UNIT_HEAL_ABSORB_AMOUNT_CHANGED": ["questgiver", "units"],
+                   "UNIT_HEAL_PREDICTION": ["questgiver", "units"], "PLAYER_DEAD": ["death"],
+                   "UNIT_MAXPOWER": ["questgiver", "units"], "UNIT_POWER_FREQUENT": ["questgiver", "units"],
+                   "UNIT_DISPLAYPOWER": ["questgiver", "units"], "UNIT_ENTERED_VEHICLE": ["character"],
                    "UNIT_EXITED_VEHICLE": ["vehicle-exit"], "UPDATE_SHAPESHIFT_FORM": ["form"],
                    "UNIT_NAME_UPDATE": ["pet-rename"], "PET_BAR_UPDATE": ["pet-mode"],
                    "NEW_MOUNT_ADDED": ["mount-collection"], "PLAYER_MOUNT_DISPLAY_CHANGED": ["dismount", "mount"],
@@ -568,7 +575,7 @@ return function() return nil, nil, nil, nil, {
             for outcome in ("succeeded", "interrupted", "failed"):
                 self.assertEqual(report["triggers"]["UNIT_SPELLCAST_" + outcome.upper()], [outcome])
             self.assertNotIn("NO_SUCH_EVENT", report["triggers"])
-            self.assertEqual(report["unobserved"], sorted([absent, "UNIT_SPELLCAST_DELAYED"]))
+            self.assertEqual(report["unobserved"], sorted([absent, "UNIT_SPELLCAST_EMPOWER_START"]))
             self.assertEqual(report["interface"], 11509 if client == "era" else 16001)
 
     @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")

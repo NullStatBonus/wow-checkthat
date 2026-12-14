@@ -33,7 +33,8 @@ local function exercise(ctx)
     PutItemInBag(20)
     ctx.advance(0)
     collect("transfer", ctx.ns)
-    change("units", { player = { health = 50, maxHealth = 100, level = 20 }, target = { name = "Target" },
+    change("units", { player = { health = 50, maxHealth = 100, level = 20,
+        absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120 }, target = { name = "Target" },
         pet = { name = "Pet", canRename = true }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
     change("focus", { focus = { name = "Focus" }, targettarget = { name = "Target of target" } })
@@ -63,7 +64,16 @@ local function exercise(ctx)
     change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
         cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
     for _, kind in ipairs({ "cast", "channel" }) do
-        change(kind, { casting = { player = { name = "Spell", spellID = 78, channel = kind == "channel" } } })
+        local cast = { name = "Spell", spellID = 78, castID = "Cast-" .. kind, channel = kind == "channel", duration = 2 }
+        change(kind, { casting = { player = cast } })
+        cast.duration = 3
+        change(kind .. "-delay", { casting = { player = cast } })
+        if not cast.channel then
+            cast.notInterruptible = true
+            change("shield-cast", { casting = { player = cast } })
+            cast.notInterruptible = false
+            change("unshield-cast", { casting = { player = cast } })
+        end
         change(kind, { casting = {} })
     end
     for _, outcome in ipairs({ "succeeded", "interrupted", "failed" }) do
@@ -125,7 +135,9 @@ local function exercise(ctx)
     change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })
     change("display", { screen = { width = 1280, height = 720, uiScale = 0.8 } })
-    change("character", { player = { randomRoll = 42, vehicle = true, forms = { { formID = 1 } } } })
+    change("character", { player = { randomRoll = 42, vehicle = true, controllingVehicle = true,
+        vehicleEntry = { showVehicleFrame = true, vehicleGUID = "Vehicle-0-0-0-0-1-0000000001",
+            vehicleUIIndicatorID = 0, mayChooseExit = true, hasPitch = false }, forms = { { formID = 1 } } } })
     action("random-roll", RandomRoll, 1, 100)
     action("vehicle-exit", VehicleExit)
     action("form", CastShapeshiftForm, 1)
