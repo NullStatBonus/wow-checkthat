@@ -6498,6 +6498,69 @@ test("UI records: toasts are inspected without consuming them", function()
     end
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test("unit UI state: " .. client .. " roster, vehicle, pet, target and plate changes", function()
+        T.finally(H.snapshot())
+        local st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true,
+            gameData = true, level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+        local set = st.character.set
+        set({ group = { members = { { name = "Inactive", pvpInactive = true }, { name = "Active", afk = true } } } })
+        T.eq(PlayerIsPVPInactive("party1"), true)
+        T.eq(PlayerIsPVPInactive("party2"), false)
+        set({ group = false })
+        T.eq(PlayerIsPVPInactive("party1"), false)
+
+        set({ pet = { name = "Wolf", usesPetFrame = true } })
+        T.eq(PetUsesPetFrame(), true)
+        set({ pet = { name = "Guardian", usesPetFrame = false } })
+        T.eq(PetUsesPetFrame(), false)
+        set({ pet = false })
+        T.eq(PetUsesPetFrame(), false)
+
+        set({ player = { vehicle = true, vehicleHidesPet = true }, target = { name = "Rider", vehicle = true } })
+        T.eq(UnitInVehicleHidesPetFrame("player"), true)
+        T.eq(UnitInVehicleHidesPetFrame("target"), false)
+        set({ player = { vehicle = false, vehicleHidesPet = true } })
+        T.eq(UnitInVehicleHidesPetFrame("player"), false)
+
+        set({ target = { name = "Unconscious", health = 0, unconscious = true } })
+        T.eq(UnitIsUnconscious("target"), true)
+        set({ target = { name = "Dead", dead = true } })
+        T.eq(UnitIsUnconscious("target"), false)
+        set({ target = false })
+        T.eq(UnitIsUnconscious("target"), false)
+
+        set({ group = { type = "raid", members = { { name = "Visible", vehicle = true, targetsVehicleInRaidUI = true },
+            { name = "Hidden", vehicle = true } } } })
+        T.eq(UnitTargetsVehicleInRaidUI("raid2"), true)
+        T.eq(UnitTargetsVehicleInRaidUI("raid3"), false)
+        set({ group = false })
+        T.eq(UnitTargetsVehicleInRaidUI("raid2"), false)
+
+        set({ target = { name = "Chest", worldLootObject = true } })
+        T.eq(WorldLootObjectExists("target"), true)
+        set({ target = { name = "Corpse", dead = true, corpse = true } })
+        T.eq(WorldLootObjectExists("target"), false)
+        set({ target = false })
+        T.eq(WorldLootObjectExists("target"), false)
+
+        set({ player = { dead = true, controlling = true }, target = { name = "Possessed" } })
+        T.eq(UnitIsControlling("player"), true)
+        T.eq(UnitIsControlling("target"), false)
+        set({ player = { dead = true, controlling = false } })
+        T.eq(UnitIsControlling("player"), false)
+
+        local behind = C_NamePlateManager.IsNamePlateUnitBehindCamera
+        set({ nameplates = { { name = "Behind", behindCamera = true }, { name = "Ahead" } },
+            target = { name = "Not a plate", behindCamera = true } })
+        T.eq(behind("nameplate1"), true)
+        T.eq(behind("nameplate2"), false)
+        T.eq(behind("target"), false)
+        set({ nameplates = { { name = "Replacement" } } })
+        T.eq(behind("nameplate1"), false)
+    end)
+end
+
 test("UI records: nameplate reuse and map markers stay scoped to the current location", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ nameplates = { { name = "Cat" } }, location = { vignettes = {

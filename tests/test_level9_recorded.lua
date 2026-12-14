@@ -313,6 +313,24 @@ test("sound state: zero-based drivers and case-insensitive registered settings",
     end
 end)
 
+test("sound state: chat drivers read zero-based input and output lists", function()
+    local function f(ctx, st)
+        local countInput = Sound_ChatSystem_GetNumInputDrivers
+        local countOutput = Sound_ChatSystem_GetNumOutputDrivers
+        local input = Sound_ChatSystem_GetInputDriverNameByIndex
+        local output = Sound_ChatSystem_GetOutputDriverNameByIndex
+        local empty = J(countInput(), countOutput(), input(0), output(0))
+        st.character.state().sounds = {
+            inputDrivers = { "Microphone" },
+            outputDrivers = { "Headphones", "Speakers" },
+        }
+        return J(empty, countInput(), countOutput(), input(-1), input(0), input(1), output(0), output(1), output(2))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [0|0|nil|nil|1|2|nil|Microphone|nil|Headphones|Speakers|nil]")
+    end
+end)
+
 test("feat/bar-final: StopSound keeps the handle, a portrait is the unit's texture and a texture file clears it", function()
     T.eq(final(function(ctx, st)
         local tex = CreateFrame("Frame"):CreateTexture()

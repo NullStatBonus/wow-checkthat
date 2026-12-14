@@ -439,11 +439,21 @@ return function(env)
         return sound and sound.volume or 0
     end)
     def("Sound_GameSystem_RestartSoundSystem", function() st.activeSounds = {} end)
+    -- Both clients' Blizzard_SettingsDefinitions_Shared/Audio.lua enumerates game output drivers from zero.
     for _, kind in ipairs({ "Input", "Output" }) do
         local key = kind:lower() .. "Drivers"
-        def("Sound_GameSystem_GetNum" .. kind .. "Drivers", function() return #(area("sounds")[key] or {}) end)
-        def("Sound_GameSystem_Get" .. kind .. "DriverNameByIndex", function(i)
-            return (area("sounds")[key] or {})[i + 1]
+        for _, system in ipairs({ "Sound_GameSystem_", "Sound_ChatSystem_" }) do
+            def(system .. "GetNum" .. kind .. "Drivers", function() return #(area("sounds")[key] or {}) end)
+            def(system .. "Get" .. kind .. "DriverNameByIndex", function(i)
+                return (area("sounds")[key] or {})[i + 1]
+            end)
+        end
+    end
+    -- Classic InterfaceOverrides uses independent, initially checked display proxies.
+    for _, part in ipairs({ "Helm", "Cloak" }) do
+        def("Showing" .. part, function() return area("gearVisibility")[part] ~= false end)
+        def("Show" .. part, function(show)
+            if type(show) == "boolean" then area("gearVisibility")[part] = show end
         end)
     end
     -- wiki: API SetPortraitTexture(textureObject, unit): the texture shows the unit's portrait, none for a unit that does not exist. Keyed by the texture.

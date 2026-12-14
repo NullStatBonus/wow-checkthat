@@ -420,6 +420,13 @@ return function(env)
     onUnit("UnitIsConnected", function(r) return r.connected ~= false end, false)
     onUnit("UnitIsAFK", function(r) return r.afk and true or false end, false)
     onUnit("UnitIsPVP", function(r) return r.pvp and true or false end, false)
+    onUnit("PlayerIsPVPInactive", function(r) return r.pvpInactive == true end, false)
+    onUnit("UnitIsUnconscious", function(r) return r.unconscious == true end, false)
+    onUnit("UnitIsControlling", function(r) return r.controlling == true end, false)
+    onUnit("WorldLootObjectExists", function(r) return r.worldLootObject == true end, false)
+    onUnit("UnitInVehicleHidesPetFrame", function(r) return r.vehicle == true and r.vehicleHidesPet == true end, false)
+    onUnit("UnitTargetsVehicleInRaidUI", function(r) return r.vehicle == true and r.targetsVehicleInRaidUI == true end, false)
+    d.PetUsesPetFrame = function() return S.pet ~= nil and S.pet.usesPetFrame == true end
     onUnit("IsUnitModelReadyForUI", function(r, unit)
         if same(unit, "player") then r = S.player end
         return r.modelReady ~= false and r.connected ~= false and not r.outOfPhase
@@ -9686,6 +9693,10 @@ return function(env)
         f.namePlateUnitToken = "nameplate" .. i
         if not st.attachNamePlate then f.UnitFrame.unit = f.namePlateUnitToken end
         return f
+    end
+    d["C_NamePlateManager.IsNamePlateUnitBehindCamera"] = function(unit)
+        local plate, key = unitRec(unit)
+        return plate ~= nil and key:match("^nameplate%d+$") ~= nil and plate.behindCamera == true
     end
     d["C_NamePlateManager.SetNamePlateSimplified"] = function(unit, simplified)
         for i, row in ipairs(list(S.nameplates)) do

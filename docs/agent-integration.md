@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 38
+doc: 39
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -359,6 +359,8 @@ Use `ctx.character({trade={request="Visitor"}})` for an incoming trade. Use `tra
 
 For achievement comparisons, supply `target.guid` and `achievements.comparisons.target[id]` with `completed`, `month`, `day` and `year`. Set points on `achievements[id]`. Advance one frame after selecting the unit to observe the inspection event.
 
+At level 9, set `pvpInactive`, `unconscious`, `controlling` or `worldLootObject` on a unit record to exercise its UI state. Each flag defaults to false. Set `vehicle=true` with `vehicleHidesPet` or `targetsVehicleInRaidUI` to exercise vehicle display choices. Use `ctx.character({pet={name="Cat",usesPetFrame=true},nameplates={{name="Guard",behindCamera=true}}})` for a pet frame and a plate behind the camera. Camera queries use the plate token, such as `nameplate1`.
+
 For virtual seat changes, set `player.vehicle=true` and give `player.seats` an ordered list. Set the current seat’s `occupantName` to the player name. Set `canSwitchSeats=true` on the current and empty destination seats. Use `controlType="Root"` for the driver and `"None"` for a passenger. Only other occupants with `ejectable=true` can be removed. For the optional indicator, use `player.vehicleIndicator={id=8,texture=123,positions={{seat=2,x=.25,y=.5}}}`. Positions use seat indices starting at 1 and coordinates from zero to one. Era exposes the simulated calls without the Forever indicator frame.
 
 For a level 9 power bar timer, use `ctx.character({auras={player={{name="Heat",instanceID=7,powerBarID=82,duration=5,expires=GetTime()+5}}}})`. Supply positive integer IDs and positive seconds. The aura instance ID defaults to the generated ID and must be unique among the unit’s timers. Active timers follow aura order from index 1. Use `ctx.advance(5)` to expire the timer and its aura. An aura without `powerBarID` keeps its existing behavior.
@@ -522,6 +524,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 39 | Set level 9 unit, pet, vehicle and nameplate display flags. |
 | doc 38 | Set party and role restrictions for dungeon finder checks on both clients. |
 | doc 37 | Drive Forever managed frame visibility with frame manager events. |
 | doc 36 | Exercise pet action slots, autocast, pet target changes and timed casts in level 9 scenarios. |

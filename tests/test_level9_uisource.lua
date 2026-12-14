@@ -11913,7 +11913,7 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(fallback,"DevTools_DumpCommand")
     end)
     test("client panel gaps: "..client.." display settings follow active client controls",function()
-        uisClient(client,H.uiSourceDir(client))
+        local st=uisClient(client,H.uiSourceDir(client))
         local seen,proxies={},{}
         H.stub(Settings,"RegisterProxySetting",function(_,name,_,_,_,get,set)
             proxies[name]={get=get,set=set}
@@ -11932,6 +11932,11 @@ for _,client in ipairs({"era","forever"}) do
         InterfaceOverrides.AdjustDisplaySettings({})
         if client=="era" then
             T.ok(proxies.PROXY_SHOW_HELM and proxies.PROXY_SHOW_CLOAK)
+            proxies.PROXY_SHOW_HELM.set(false)
+            T.eq(proxies.PROXY_SHOW_HELM.get(),false)
+            T.eq(proxies.PROXY_SHOW_CLOAK.get(),true)
+            proxies.PROXY_SHOW_CLOAK.set(false)
+            T.eq(ShowingCloak(),false)
             T.eq(seen[1],"instantQuestText")
             T.eq(seen[#seen],"useClassicGuildUI")
         else
@@ -11939,6 +11944,14 @@ for _,client in ipairs({"era","forever"}) do
             T.ok(InterfaceOverrides.HasCooldownViewer() and InterfaceOverrides.HasSwingTimer())
             T.eq(InterfaceOverrides.HasAssistedCombat(),false)
         end
+        ShowHelm(true)
+        ShowCloak(false)
+        T.same({ShowingHelm(),ShowingCloak()},{true,false})
+        ShowHelm(false)
+        ShowCloak(true)
+        T.same({ShowingHelm(),ShowingCloak()},{false,true})
+        st.character.reset()
+        T.same({ShowingHelm(),ShowingCloak()},{true,true})
     end)
 end
 test("client panel gaps: era raid options keep child predicates live",function()
