@@ -915,6 +915,7 @@ return function(env)
         st.beforeAdvance = function(...)
             local a = S.auctions
             if a.pending then
+                if client == "era" then a.browse = a.pending end
                 a.list, a.total, a.pending = a.pending.rows, a.pending.total, nil
                 if a.selection then a.selection.list = nil end
                 fire(client == "era" and "AUCTION_ITEM_LIST_UPDATE" or "REPLICATE_ITEM_LIST_UPDATE")
@@ -948,6 +949,7 @@ return function(env)
                 bid = bid,
                 quantity = function(r) return r.count or 1 end,
                 status = function(r, kind)
+                    if kind == "list" then return r.owner end
                     if kind == "owner" then return r.saleStatus end
                     if r.highBidder ~= nil then return r.highBidder and 1 or 0 end
                 end,
@@ -962,6 +964,9 @@ return function(env)
             end
             local function sortOrder(kind)
                 return (S.auctions.sorts or {})[kind] or {}
+            end
+            local function validSort(kind, column)
+                return (kind == "list" or updates[kind] ~= nil) and (sortFields[column] ~= nil or sortValues[column] ~= nil)
             end
             local function pageOf(kind, items, page, all)
                 local sort = sortOrder(kind)
@@ -985,6 +990,7 @@ return function(env)
                 local size = global("NUM_AUCTION_ITEMS_PER_PAGE") or 50
                 local offset = all and 0 or math.max(0, math.floor((page or 0) * size))
                 local result = { rows = {}, total = #items, page = page }
+                if kind == "list" then result.items, result.all = items, all end
                 for i = offset + 1, all and #items or math.min(#items, offset + size) do
                     result.rows[#result.rows + 1] = items[order[i]]
                 end
@@ -994,7 +1000,7 @@ return function(env)
                 if kind and S.auctions.sorts then S.auctions.sorts[kind] = nil end
             end)
             def("SortAuctionSetSort", function(kind, column, reverse)
-                if (kind ~= "list" and not updates[kind]) or not (sortFields[column] or sortValues[column]) then return end
+                if not validSort(kind, column) then return end
                 local a = S.auctions
                 a.sorts = a.sorts or {}
                 a.sorts[kind] = a.sorts[kind] or {}
@@ -1016,6 +1022,44 @@ return function(env)
                 local a = S.auctions
                 local view = (a.views or {})[kind]
                 request(kind, view and view.page)
+            end)
+            local function reversed(kind, column)
+                local a = S.auctions
+                for _, entry in ipairs(sortOrder(kind)) do
+                    if entry.column == column then return entry.reverse == true end
+                end
+                local directions = (a.legacySorts or {})[kind]
+                return directions ~= nil and directions[column] == true
+            end
+            def("IsAuctionSortReversed", function(kind, column)
+                if column == nil then
+                    local entry = sortOrder(kind)[1]
+                    return entry ~= nil and entry.reverse == true, entry ~= nil
+                end
+                return reversed(kind, column), validSort(kind, column)
+            end)
+            def("SortAuctionItems", function(kind, column)
+                if not validSort(kind, column) then return end
+                local a = S.auctions
+                local reverse = not reversed(kind, column)
+                a.legacySorts = a.legacySorts or {}
+                a.legacySorts[kind] = a.legacySorts[kind] or {}
+                a.legacySorts[kind][column] = reverse
+                d["SortAuctionClearSort"](kind)
+                d["SortAuctionSetSort"](kind, column, reverse)
+                if kind == "list" then
+                    local browse = a.pending or a.browse
+                    if browse and browse.items then
+                        a.pending = pageOf(kind, browse.items, browse.page, browse.all)
+                    elseif a.list then
+                        a.pending = pageOf(kind, a.list, 0, true)
+                        a.pending.total = a.total or a.pending.total
+                    end
+                else
+                    a.requests = a.requests or {}
+                    local view = a.requests[kind] or (a.views or {})[kind]
+                    a.requests[kind] = pageOf(kind, a[kind] or {}, view and view.page)
+                end
             end)
             local function category(r, filters)
                 if not filters or #filters == 0 then return true end
@@ -1056,6 +1100,41 @@ return function(env)
             end)
             def("GetSelectedAuctionItem", function(kind) return (S.auctions.selection or {})[kind] or 0 end)
             def("SetAuctionsTabShowing", function(show) S.auctions.tabShowing = show end)
+            def("CloseAuctionHouse", function()
+                local a = S.auctions
+                if not a.open then return end
+                a.open = false
+                a.pending, a.requests, a.query, a.sell, a.selection, a.browse = nil, nil, nil, nil, nil, nil
+                fire("AUCTION_HOUSE_CLOSED")
+            end)
+            local function cancelCost(r)
+                return r.cancelCost or math.floor((r.bidAmount or 0) * (global("AUCTION_CANCEL_COST") or 5) / 100)
+            end
+            local function canCancel(i)
+                local a = S.auctions
+                local r = row("owner", i)
+                if a.open ~= true or not r or r.saleStatus == 1 or r.canCancel == false then return false end
+                local cost = cancelCost(r)
+                return type(cost) == "number" and cost >= 0 and cost % 1 == 0 and cost <= C().money
+            end
+            def("CanCancelAuction", canCancel)
+            def("CancelAuction", function(i)
+                if not canCancel(i) then return end
+                local a = S.auctions
+                local selected = row("owner", i)
+                for index, r in ipairs(a.owner or {}) do
+                    if r == selected then
+                        local cost = cancelCost(r)
+                        if cost > 0 then C().money = C().money - cost; fire("PLAYER_MONEY") end
+                        table.remove(a.owner, index)
+                        local view = (a.views or {}).owner
+                        if view then table.remove(view.rows, i) end
+                        a.requests = a.requests or {}
+                        a.requests.owner = pageOf("owner", a.owner, view and view.page)
+                        break
+                    end
+                end
+            end)
             def("GetAuctionSellItemInfo", function()
                 local r = S.auctions.sell
                 if r then return r.name, r.texture, r.count, r.qualityID, r.usable, r.price, r.pricePerUnit, r.stackCount, r.totalCount, r.itemID end

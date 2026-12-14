@@ -331,7 +331,7 @@ local function exercise(ctx)
         action("auction-search", QueryAuctionItems, "", 0, 0, 0)
         action("auction-owner-list", GetOwnerAuctionItems, 0)
         action("auction-bidder-list", GetBidderAuctionItems, 0)
-        action("close-auction", ctx.state, { auctions = false })
+        action("close-auction", CloseAuctionHouse)
     elseif C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
         local itemKey = C_AuctionHouse.MakeItemKey(2589)
         action("auction-replicate", C_AuctionHouse.ReplicateItems)

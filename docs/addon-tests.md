@@ -308,6 +308,14 @@ At level 9, register addon handlers before you change a fixture. Assert the valu
 - Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it.
 - Select a reachable flight with `TakeTaxiNode` to lose control. Give the route a positive `legSeconds` and advance time to land and regain control.
 
+### Classic panel fixtures
+
+- Era spell queries accept spell identifiers. Use a one-based index with `"spell"` or `"pet"` for bank queries. Supply `levelLearned`, `abilityRank`, `autoAttack`, `consumable` or `classTalent` on spell rows. `GetCurrentLevelSpells(level)` returns separate IDs.
+- For Era crafting, set `craft.name`, `rank`, `max` and `recipes`. Use `header = true` to group rows. Header index zero expands or collapses all groups. The selected recipe keeps its identity while hidden.
+- Era faction calls use visible indices. Bulk header changes preserve the watched faction. Set `canToggleAtWar` on eligible rows.
+- Era auction cancellation uses a visible owner row while the auction house is open. Set `cancelCost` in copper to override the simulated fee. Cancellation updates the purse and queues an owner list refresh. It does not deliver mail. Use `SortAuctionItems` on an existing query and advance the clock before checking order.
+- With pinned Forever UI Lua, auction house, trainer and generic trait entry points use Blizzard bootstrap scripts. Actual panels still require a successful addon load.
+
 ### Spell and panel transitions
 
 Era spellbook rows accept `hidden`. The legacy autocast commands accept a pet action name or spell ID, or a slot with book type `pet` or `spell`. Mark the row `autoCastAllowed = true`. A changed pet setting refreshes the pet bar. Forever reads `levelLinkLocked` from the spellbook first and then from matching action slots.

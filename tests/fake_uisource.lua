@@ -223,6 +223,7 @@ M.LATE_SET = {}
 for _, name in ipairs(M.LATE_ADDONS) do M.LATE_SET[name] = true end
 -- Reviewed load-on-demand addons expose entry points before their panels load.
 local bootstrap = {
+    "Blizzard_AuctionHouseUI", "Blizzard_TrainerUI", "Blizzard_GenericTraitUI",
     "Blizzard_InspectUI", "Blizzard_BarbershopUI", "Blizzard_ClickBindingUI",
     "Blizzard_GMChatUI", "Blizzard_BehavioralMessaging", "Blizzard_WowSurveyUI",
     "Blizzard_MacroUI", "Blizzard_RaidUI", "Blizzard_CombatText", "Blizzard_EventTrace",

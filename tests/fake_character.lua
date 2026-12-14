@@ -2119,9 +2119,10 @@ return function(env)
             end
             d.ExpandFactionHeader = function(i) fold(i, false) end
             d.CollapseFactionHeader = function(i) fold(i, true) end
-            d["C_Reputation.ExpandAllFactionHeaders"] = function() fold(0, false) end
-            d["C_Reputation.CollapseAllFactionHeaders"] = function() fold(0, true) end
-            for _, name in ipairs({ "GetNumFactions", "SetSelectedFaction", "GetSelectedFaction", "CollapseFactionHeader", "ExpandFactionHeader" }) do
+            d.ExpandAllFactionHeaders = function() fold(0, false) end
+            d.CollapseAllFactionHeaders = function() fold(0, true) end
+            for _, name in ipairs({ "GetNumFactions", "SetSelectedFaction", "GetSelectedFaction", "CollapseFactionHeader",
+                "ExpandFactionHeader", "ExpandAllFactionHeaders", "CollapseAllFactionHeaders" }) do
                 d["C_Reputation." .. name] = d[name]
             end
             local function paragon(id) local f = byID(id); return f and f.paragon end
@@ -2161,17 +2162,23 @@ return function(env)
                 local f = rows()[index(i)]
                 return f ~= nil and f.active == false
             end
-            d["C_Reputation.SetFactionActive"] = function(i, active)
+            local function setActive(i, active)
                 local f = rows()[index(i)]
-                if f and f.canSetInactive and active ~= (f.active ~= false) then
+                if not f or active == (f.active ~= false) then return end
+                -- Era's checkbox is available for faction rows without the modern capability flag.
+                if f.canSetInactive or client == "era" and (not f.header or f.hasRep) then
                     f.active = active
                     changed()
                 end
             end
-            d["C_Reputation.ToggleFactionAtWar"] = function(i)
+            d["C_Reputation.SetFactionActive"] = setActive
+            d.SetFactionActive = function(i) setActive(i, true) end
+            d.SetFactionInactive = function(i) setActive(i, false) end
+            d.FactionToggleAtWar = function(i)
                 local f = rows()[index(i)]
                 if f and f.canToggleAtWar then f.atWar = not f.atWar; fire("UPDATE_FACTION") end
             end
+            d["C_Reputation.ToggleFactionAtWar"] = d.FactionToggleAtWar
             d["C_Reputation.IsFactionParagon"] = function(id) return paragon(id) ~= nil end
             d["C_Reputation.IsFactionParagonForCurrentPlayer"] = function(id)
                 local p = paragon(id)
@@ -8661,7 +8668,37 @@ return function(env)
     end
 
     -- ===== crafts and trade skills (the craft area has the shape of tradeskill) =====
-    local function crafts() return S.craft and S.craft.recipes or {} end
+    local function crafts()
+        local craft = S.craft
+        local rows = craft and craft.recipes or {}
+        if client ~= "era" or not craft or not craft.hasHeaders then return rows end
+        local visible, hidden = {}, false
+        for _, row in ipairs(rows) do
+            if row.header then hidden = row.expanded == false end
+            if row.header or not hidden then visible[#visible + 1] = row end
+        end
+        return visible
+    end
+    if client == "era" then
+        d.GetCraftName = function() return S.craft and S.craft.name end
+        local function expand(i, expanded)
+            local craft = S.craft
+            if not craft then return end
+            local rows, changed = crafts(), false
+            for n, row in ipairs(rows) do
+                if row.header and (i == 0 or i == n) and (row.expanded ~= false) ~= expanded then
+                    row.expanded = expanded
+                    changed = true
+                end
+            end
+            if changed then
+                if type(craft.selected) == "number" then craft.selected = rows[craft.selected] end
+                fire("CRAFT_UPDATE")
+            end
+        end
+        d.CollapseCraftSkillLine = function(i) expand(i, false) end
+        d.ExpandCraftSkillLine = function(i) expand(i, true) end
+    end
     function tipSource.SetCraftSpell(i) return tipSource.title(crafts()[i]) end
     tipSource.SetCraftItem = function(index, reagent)
         local r = crafts()[index]
@@ -8671,19 +8708,31 @@ return function(env)
         end
     end
     d.GetNumCrafts = function() return #crafts() end
-    d.GetCraftDisplaySkillLine = function() return S.craft and S.craft.name end
+    d.GetCraftDisplaySkillLine = function()
+        local craft = S.craft
+        if client == "era" and craft and craft.name then return craft.name, craft.rank or 0, craft.max or 0 end
+        return craft and craft.name
+    end
     d.GetCraftInfo = function(i)
         local r = crafts()[tonumber(i) or 0]
-        if r then return r.name, r.subName or "", r.header and "header" or (r.difficulty or "optimal"), r.available or 0, r.expanded and true or false, 0, r.requiredLevel or 0 end
+        if r then
+            local expanded = r.expanded or (client == "era" and r.header and r.expanded == nil)
+            return r.name, r.subName or "", r.header and "header" or (r.difficulty or "optimal"), r.available or 0, expanded and true or false, 0, r.requiredLevel or 0
+        end
     end
     -- Blizzard_CraftUI uses an index for selection and seconds remaining for cooldowns.
     d.GetCraftButtonToken = function() return S.craft and S.craft.buttonToken end
     d.GetCraftSlots = function() return unpack(S.craft and S.craft.slots or {}) end
     d.SelectCraft = function(i)
         local r = crafts()[i]
-        if r and not r.header then S.craft.selected = i end
+        if r and not r.header then S.craft.selected = client == "era" and r or i end
     end
-    d.GetCraftSelectionIndex = function() return S.craft and S.craft.selected or 0 end
+    d.GetCraftSelectionIndex = function()
+        local selected = S.craft and S.craft.selected
+        if type(selected) ~= "table" then return selected or 0 end
+        for i, row in ipairs(crafts()) do if row == selected then return i end end
+        return 0
+    end
     d.GetCraftIcon = function(i) local r = crafts()[i]; return r and (r.icon or (r.item and itemOf(r.item).texture)) end
     d.GetCraftRecipeLink = function(i) local r = crafts()[i]; return r and r.recipeLink end
     d.GetCraftDescription = function(i) local r = crafts()[i]; return r and r.description end
@@ -14296,6 +14345,36 @@ return function(env)
                     S.actionbars[slot] = { type = "spell", id = id }
                     fire("ACTIONBAR_SLOT_CHANGED", slot)
                 end
+            end
+            if client == "era" then
+                -- SpellBookAPITransitionGuide: a book type switches the first
+                -- argument from spell identifier to one-based bank slot.
+                local function query(fn, field)
+                    return function(x, kind)
+                        if not kind then return fn(x) end
+                        local row = entry(x, kind == "pet" and 1 or 0)
+                        if not row then return end
+                        if field then return row[field] == true end
+                        return fn(row.id or row.spellID)
+                    end
+                end
+                d.GetSpellLevelLearned = function(x, kind)
+                    if kind then return bank.GetSpellBookItemLevelLearned(x, kind == "pet" and 1 or 0) end
+                    return spell.GetSpellLevelLearned(x)
+                end
+                d.GetSpellAvailableLevel = d.GetSpellLevelLearned
+                d.GetSpellRank = spell.GetSpellSkillLineAbilityRank
+                d.GetCurrentLevelSpells = function(level) return unpack(bank.GetCurrentLevelSpells(level)) end
+                d.DoesSpellExist = function(x)
+                    local id = spellFrom(x)
+                    return id ~= nil and (knows(id) or _G.C_Spell.DoesSpellExist(id))
+                end
+                d.IsAttackSpell = query(d["C_Spell.IsAutoAttackSpell"], "autoAttack")
+                d.IsTalentSpell = query(spell.IsClassTalentSpell, "classTalent")
+                d.IsConsumableSpell = query(d["C_Spell.IsConsumableSpell"], "consumable")
+                d.GetSpellLossOfControlCooldown = query(function(x)
+                    return d["C_Spell.GetSpellLossOfControlCooldown"](spellFrom(x) or x)
+                end)
             end
             for name, fn in pairs(spell) do d["C_Spell." .. name] = fn end
             for name, fn in pairs(bank) do d["C_SpellBook." .. name] = fn end

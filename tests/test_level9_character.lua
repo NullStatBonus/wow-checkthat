@@ -4961,6 +4961,22 @@ test("panel edges: open transitions leave background datasets quiet", function()
     end
 end)
 
+test("spell edges: Era legacy queries follow spellbook and pet slots", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ spellbook = { tabs = { { spells = {
+            { id = 777710, name = "Spark", levelLearned = 8, abilityRank = 2, autoAttack = true },
+            { id = 777711, name = "Bolt", levelLearned = 8, consumable = true, classTalent = true },
+        } } } }, pet = { name = "Pet", actions = { { spellID = 777712, levelLearned = 4 } } },
+            cooldowns = { spells = { [777710] = { lossOfControl = { start = 2, duration = 7 } },
+                [777712] = { lossOfControl = { start = 3, duration = 5 } } } } })
+        local levels = J(GetSpellLevelLearned("Spark"), GetSpellAvailableLevel(2, "spell"),
+            GetSpellLevelLearned(1, "pet"), GetSpellRank(777710), GetCurrentLevelSpells(8))
+        local flags = J(DoesSpellExist("Bolt"), DoesSpellExist(777710), DoesSpellExist(99999999),
+            IsAttackSpell("Spark"), IsAttackSpell(2, "spell"), IsTalentSpell(2, "spell"), IsConsumableSpell("Bolt"))
+        return J(levels, flags, J(GetSpellLossOfControlCooldown("Spark")), GetSpellLossOfControlCooldown(1, "pet"))
+    end, ERA), "returned [8|8|4|2|777710|777711|true|true|false|true|false|true|true|2|7|3|5]")
+end)
+
 test("spell edges: Era pet commands and bank slots share autocast state", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ spellbook = { tabs = { { spells = { { id = 10, name = "Bolt", hidden = true, autoCastAllowed = true } } } } },
@@ -7031,6 +7047,34 @@ test("reputation inventory: Forever renown tracks return copies and filter by ex
             m.GetMajorFactionProgressionInfo(20).weekNumber, m.IsWeeklyRenownCapped(20), m.HasMaximumRenown(20))
         return J(a, b, c, #m.GetRenownLevels(30), m.GetMajorFactionProgressionInfo(30) == nil)
     end, FOREVER), "returned [10,20|20|20|true|true|true|3|20|2|false|true|true|2|222|350|18|5|true|false|0|true]")
+end)
+
+test("reputation inventory: Era legacy actions update visible rows and faction state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ reputation = { factions = {
+            { name = "First", header = true }, { name = "A", id = 72, canToggleAtWar = true },
+            { name = "Second", header = true }, { name = "B", id = 73 },
+        } } })
+        SetSelectedFaction(2)
+        SetWatchedFactionIndex(2)
+        local events = watch("UPDATE_FACTION")
+        CollapseAllFactionHeaders()
+        CollapseAllFactionHeaders()
+        local collapsed = J(GetNumFactions(), GetSelectedFaction(), C_Reputation.GetWatchedFactionData().factionID)
+        ExpandAllFactionHeaders()
+        ExpandAllFactionHeaders()
+        FactionToggleAtWar(4)
+        FactionToggleAtWar(2)
+        local war = J((select(7, GetFactionInfo(2))), (select(7, GetFactionInfo(4))))
+        SetFactionInactive(1)
+        SetFactionInactive(2)
+        SetFactionInactive(4)
+        local inactive = J(GetSelectedFaction(), IsFactionInactive(4), (GetFactionInfo(4)))
+        SetFactionActive(99)
+        SetFactionActive(4)
+        SetFactionActive(2)
+        return J(collapsed, war, inactive, GetSelectedFaction(), IsFactionInactive(2), #events, events[1])
+    end, ERA), "returned [2|0|72|true|false|4|true|A|2|false|5|UPDATE_FACTION]")
 end)
 
 test("progression batch: selection, watch and ID survive visible row changes", function()
@@ -11865,6 +11909,29 @@ test("trade fixture: Era craft selection, recipe details, expiry, materials and 
         CloseCraft()
         return J(a, GetItemCount(123), GetItemCount(222), GetNumCrafts(), table.concat(events, ","))
     end, ERA), "returned [CREATE|Food|Drink|1|17|2|3|Hot|recipe|Fire|true|2|2|2|0|2|0|CRAFT_UPDATE,CRAFT_CLOSE]")
+end)
+
+test("trade fixture: Era craft headers address visible rows and keep selection on the recipe", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ craft = { name = "Enchanting", rank = 75, max = 150, recipes = {
+            { name = "Weapon", header = true }, { name = "Strike", item = 111 },
+            { name = "Bracer", header = true }, { name = "Agility", item = 112 },
+        } } })
+        local updates = watch("CRAFT_UPDATE")
+        SelectCraft(4)
+        local a = J(GetCraftName(), J(GetCraftDisplaySkillLine()), GetNumCrafts(), GetCraftSelectionIndex())
+        CollapseCraftSkillLine(1)
+        local b = J(GetNumCrafts(), GetCraftSelectionIndex(), (GetCraftInfo(2)), (GetCraftInfo(3)))
+        CollapseCraftSkillLine(2)
+        local c = J(GetNumCrafts(), GetCraftSelectionIndex())
+        ExpandCraftSkillLine(0)
+        local name, _, kind, _, expanded = GetCraftInfo(3)
+        local d = J(GetNumCrafts(), GetCraftSelectionIndex(), name, kind, expanded)
+        CollapseCraftSkillLine(0)
+        local e = J(GetNumCrafts(), GetCraftSelectionIndex())
+        ExpandCraftSkillLine(2)
+        return J(a, b, c, d, e, GetNumCrafts(), GetCraftSelectionIndex(), #updates)
+    end, ERA), "returned [Enchanting|Enchanting|75|150|4|4|3|3|Bracer|Agility|2|0|4|4|Bracer|header|true|2|0|3|3|5]")
 end)
 
 test("trade fixture: craft batches reject missing items or storage and reuse a consumed slot", function()

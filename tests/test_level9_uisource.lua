@@ -180,6 +180,7 @@ test("bootstrap scope: Forever forwards load requests and skips unavailable pane
     local requested,loaded,shown
     H.stub(_G,"LoadAddOnWithErrorHandling",function(name) requested=name return loaded end)
     for fn,addon in pairs({
+        AuctionHouseFrame_LoadUI="AuctionHouseUI",ClassTrainerFrame_LoadUI="TrainerUI",GenericTraitUI_LoadUI="GenericTraitUI",
         RaidFrame_LoadUI="RaidUI",CombatText_LoadUI="CombatText",MovePad_LoadUI="MovePad",
         EventTrace_LoadUI="EventTrace",HybridMinimap_LoadUI="HybridMinimap",Commentator_LoadUI="Commentator",
         MacroFrame_LoadUI="MacroUI",BattlefieldMap_LoadUI="BattlefieldMap",GMChatFrame_LoadUI="GMChatUI",
@@ -192,6 +193,29 @@ test("bootstrap scope: Forever forwards load requests and skips unavailable pane
         loaded=true
         T.eq(_G[fn](),true)
     end
+    T.eq(st.installedFrom.ShowAuctionHouseFrame,"blizzard-ui")
+    T.eq(st.installedFrom.HideAuctionHouseFrame,"blizzard-ui")
+    T.eq(C_AddOns.IsAddOnLoaded("Blizzard_AuctionHouseUI"),false)
+    local frame=CreateFrame("Frame","AuctionHouseFrame")
+    frame:Hide()
+    H.stub(_G,"ShowUIPanel",function(panel) panel:Show() end)
+    H.stub(_G,"HideUIPanel",function(panel) panel:Hide() end)
+    H.stub(C_AddOns,"IsAddOnLoaded",function(name) return name=="Blizzard_AuctionHouseUI" and loaded end)
+    loaded=false
+    ShowAuctionHouseFrame()
+    T.eq(frame:IsShown(),false)
+    loaded=true
+    ShowAuctionHouseFrame()
+    T.ok(frame:IsShown())
+    HideAuctionHouseFrame()
+    T.eq(frame:IsShown(),false)
+    local trainer=CreateFrame("Frame","ClassTrainerFrame")
+    trainer:Hide()
+    local manager=Mixin(CreateFrame("Frame"),PlayerInteractionFrameManagerMixin)
+    manager:ShowFrame(Enum.PlayerInteractionType.Trainer)
+    T.ok(trainer:IsShown())
+    manager:HideFrame(Enum.PlayerInteractionType.Trainer)
+    T.eq(trainer:IsShown(),false)
     H.stub(_G,"MacroFrame_Show",function() shown=true end)
     loaded=false
     ShowMacroFrame()
