@@ -11022,15 +11022,28 @@ end)
 
 -- ===== #407: typed arrays, spec groups, loaded item names (branch fix/l9-407) =====
 
-test("#407 level 9: a documented non-nilable list answers a fresh empty table, level 8 answers nothing", function()
-    local function f()
-        local a, b = C_PartyInfo.GetAvailableLootMethods(), C_PartyInfo.GetAvailableLootMethods()
-        a[1] = "x"
-        local n = 0
-        for _ in ipairs(b) do n = n + 1 end
-        return type(a), #b, n, a ~= b
-    end
-    T.eq(ok(9, f, FOREVER), "returned [table, 0, 0, true]")
+test("#407 level 9: a documented non-nilable list defaults to a fresh empty table without a provider", function()
+    local path = "C_PartyInfo.GetAvailableLootMethods"
+    local returns, args, arrays = H.functionReturns("forever")
+    local stub = function() end
+    H.stub(_G, "C_PartyInfo", { GetAvailableLootMethods = stub })
+    dofile("tests/fake_typed.lua")({ generated = { [path] = stub } }, { [path] = returns[path] }, args, arrays)
+    local first = C_PartyInfo.GetAvailableLootMethods()
+    T.same(first, {})
+    first[1] = "x"
+    T.same(C_PartyInfo.GetAvailableLootMethods(), {})
+end)
+
+test("#407 level 9: the loot provider returns independent method lists, level 8 answers nothing", function()
+    T.eq(ok(9, function()
+        local m = Enum.LootMethod
+        local expected = { m.Freeforall, m.Roundrobin, m.Masterlooter, m.Group, m.Needbeforegreed }
+        local first = C_PartyInfo.GetAvailableLootMethods()
+        T.same(first, expected)
+        first[1] = "x"
+        T.same(C_PartyInfo.GetAvailableLootMethods(), expected)
+        return #expected
+    end, FOREVER), "returned [5]")
     T.eq(ok(8, function() return C_PartyInfo.GetAvailableLootMethods() end, FOREVER), "returned []")
 end)
 
@@ -12342,6 +12355,7 @@ for _,client in ipairs({"era","forever"}) do
             local first,last=CreateFrame("Button"),CreateFrame("Button")
             menu.buttons={first,CreateFrame("Button"),last}
             local d=SMART_NAV_INPUT_DIRECTION
+            menu:SetupGamepad()
             menu:SetupGamepadButtons()
             T.eq(SmartNavigation_GetNavigationOverrideFrame(first,d.UP),last)
             T.eq(SmartNavigation_GetNavigationOverrideFrame(last,d.DOWN),first)

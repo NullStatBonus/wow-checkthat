@@ -1471,6 +1471,10 @@ for _,client in ipairs({"era","forever"}) do
     end)
     if client=="forever" then
         audioTest("pulse tiers, replacement and sample cleanup",function(u,m,st)
+            if H.uiSourceDir(client) then
+                T.eq(st.installedFrom["CombatAudioAlertUtil.GetPulseHealthSoundKit"],"blizzard-ui")
+                T.eq(st.installedFrom["CombatAudioAlertUtil.SetPulseHealthSoundKit"],"blizzard-ui")
+            end
             SetCVar("CAAPulsePlayerHealthPercent",1)
             T.eq(m:GetPulsePlayerHealthPercent(),90)
             T.eq(u.GetPulseHealthSoundKit(91),nil)
@@ -1482,7 +1486,10 @@ for _,client in ipairs({"era","forever"}) do
             T.eq(rows[1],u.GetWhenTargetDiesInfo(0))
             local refresh=0
             m.UpdateHealthPulse=function() refresh=refresh+1 end
+            H.stub(CombatAudioAlertPulseSoundData,50,92)
+            T.eq(u.GetPulseHealthSoundKit(41),92)
             u.SetPulseHealthSoundKit(50,91)
+            T.eq(CombatAudioAlertPulseSoundData[50],91)
             T.eq(u.GetPulseHealthSoundKit(41),91)
             T.eq(refresh,1)
             m:StartHealthPulseSampleTimer()

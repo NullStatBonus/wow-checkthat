@@ -1325,7 +1325,13 @@ function M.sandbox(index, st, late, registrants)
                     chunk, err = nil, "missing combat audio settings dependencies"
                 else
                     scope = setmetatable({ CVarCallbackRegistry = registry, CombatAudioAlertConstants = constants },
-                        { __index = E, __newindex = E })
+                        { __index = function(_, key)
+                            -- Addons can replace a pulse sound after the utility loads.
+                            if not loading and (key == "CombatAudioAlertPulseSoundData" or key == "CombatAudioAlertManager") then
+                                return _G[key]
+                            end
+                            return E[key]
+                        end, __newindex = E })
                 end
             end
             if chunk then

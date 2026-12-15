@@ -8,9 +8,6 @@ local function bind(name,methods)
         local path=name.."."..key
         if st.generated[path] and _G[name][key]==st.generated[path] then
             installed[#installed+1]=path
-        elseif not (st.installedFrom[path]=="blizzard-ui" and
-            (key=="GetPulseHealthSoundKit" or key=="SetPulseHealthSoundKit")) then fn=nil end
-        if fn then
             _G[name][key]=fn
             st.generated[path],st.installedFrom[path]=nil,"fake_combataudio.lua"
         end
@@ -18,7 +15,9 @@ local function bind(name,methods)
 end
 local c=CombatAudioAlertConstants
 local function cvar(key,name)
-    c.CVars[key.."_CVAR"]={name="CAA"..name}
+    local field=key.."_CVAR"
+    -- Keep the callback flags on rows loaded from Blizzard's constants.
+    if not c.CVars[field] then c.CVars[field]={name="CAA"..name} end
 end
 for key,name in pairs({ENABLED="Enabled",VOICE="Voice",SPEED="Speed",VOLUME="Volume",SAY_COMBAT_START="SayCombatStart",
     SAY_COMBAT_END="SayCombatEnd",SAY_TARGET_NAME="SayTargetName",SAY_IF_TARGETED="SayIfTargeted",
@@ -79,7 +78,6 @@ if not era then
     options("WhenTargetDies",{{str=CAA_WHEN_TARGET_DIES_USE_FORMAT},{str=CAA_WHEN_TARGET_DIES_VOICE_TARGET_DEAD}},
         "EnumeratetWhenTargetDiesInfo")
     function util.GetCurrentPulseHealthPercentInfo() return u.GetPulseHealthPercentInfo(u.GetCAACVarValueNumber("PULSE_PLAYER_HEALTH_PCT_CVAR")) end
-    -- Use the public sound map even when the source loader has a private copy.
     function util.GetPulseHealthSoundKit(hp) return CombatAudioAlertPulseSoundData[math.ceil(hp/10)*10] end
     function util.SetPulseHealthSoundKit(tier,kit)
         if CombatAudioAlertPulseSoundData[tier]==nil then error("SetPulseHealthSoundKit passed a percent that is not a pulse tier") end
