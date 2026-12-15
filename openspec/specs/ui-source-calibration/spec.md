@@ -56,3 +56,14 @@ Forever SHALL load only the tagged bootstrap files for auction house, trainer an
 #### Scenario: Failed request
 - **WHEN** the auction house loader reports failure
 - **THEN** the bootstrap does not show the auction panel
+
+### Requirement: Inspect the provider inside an addon hook
+Level 9 hooks SHALL expose `ctx.uiSourceInstalled(name)` for the current load's exact Blizzard Lua installation record.
+
+#### Scenario: Reload a client with local source
+- **WHEN** a helper comes from local Blizzard Lua before and after a reload
+- **THEN** each load reports true for that helper
+
+#### Scenario: Use packaged providers
+- **WHEN** the source is missing or disabled
+- **THEN** the check returns false even if a fallback answers the call

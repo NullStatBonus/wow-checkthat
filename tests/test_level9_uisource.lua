@@ -6211,6 +6211,15 @@ end)
 for _, client in ipairs({ "era", "forever" }) do
     local source = H.uiSourceDir(client)
     if source then
+        test("configured UI source survives addon reload for " .. client, function()
+            W.withState(9, function(ctx)
+                T.eq(ctx.uiSourceInstalled("Accumulate"), true)
+                T.eq(Accumulate({2, 3}), 5)
+                ctx.reload()
+                T.eq(ctx.uiSourceInstalled("Accumulate"), true)
+                T.eq(Accumulate({4, 3}), 7)
+            end, client == "era" and ERA or FOREVER, nil, source)
+        end)
         test("configured UI source installs functions for " .. client, function()
             local report = uisClient(client, source).uiSource
             T.ok(report and not report.error, report and report.error or "no source report")
@@ -7461,6 +7470,23 @@ test("feat/l9-uisource: the source is level 9 only", function()
     local surface = assert(H.clientSurface("era", "."))
     H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, uiSource = UIS })
     T.eq(Square(), nil, "level 8 ignores the source")
+end)
+
+test("UI source installation in addon hooks follows each client load", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        for _, source in ipairs({ UIS, false, UIS .. "/missing" }) do
+            W.withState(9, function(ctx)
+                T.eq(ctx.uiSourceInstalled("Square"), source == UIS)
+                T.eq(ctx.uiSourceInstalled("GetTime"), false)
+                T.eq(ctx.uiSourceInstalled("Absent.Helper"), false)
+                T.eq(Square(3), source == UIS and "fixture-square" or 9)
+                T.raises(function() ctx.uiSourceInstalled({}) end, "helper name")
+            end, toc, nil, source)
+        end
+    end
+    W.withState(8, function(ctx)
+        T.raises(function() ctx.uiSourceInstalled("Square") end, "level 9")
+    end)
 end)
 
 test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and the environment is the default", function()
