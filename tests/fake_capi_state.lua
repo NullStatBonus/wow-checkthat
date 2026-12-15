@@ -2450,6 +2450,14 @@ return function(env)
             if v ~= false and (type(v) ~= "table" or (v.save ~= nil and type(v.save) ~= "table")) then
                 error("st.capi.set: account must be a table with an optional save table, or false", 0)
             end
+            local interstitial = v and v.subscriptionInterstitial
+            local previousInterstitial = S.account.subscriptionInterstitial
+            local previousPreferredPlay = S.account.preferredPlay
+            if client == "forever" and v ~= false and interstitial ~= nil then
+                local limits = Enum.SubscriptionInterstitialTypeMeta
+                assert(nonnegativeInteger(interstitial) and interstitial <= limits.MaxValue,
+                    "account.subscriptionInterstitial needs a SubscriptionInterstitialType")
+            end
             if client == "forever" and v ~= false and v.alliedRaceAbilities ~= nil then
                 if type(v.alliedRaceAbilities) ~= "table" then error("account.alliedRaceAbilities needs a race ID map", 0) end
                 for id, entries in pairs(v.alliedRaceAbilities) do
@@ -2478,6 +2486,16 @@ return function(env)
             end
             if (before.locked == true) ~= (after.locked == true) then
                 events[#events + 1] = { "ACCOUNT_LOCKED_POST_SAVE_UPDATE", n = 1 }
+            end
+            if client == "forever" then
+                if v ~= false and interstitial ~= nil and interstitial ~= previousInterstitial then
+                    events[#events + 1] = { "SHOW_SUBSCRIPTION_INTERSTITIAL", interstitial, n = 2 }
+                end
+                local preferredPlay = S.account.preferredPlay
+                if type(preferredPlay) == "table" and preferredPlay.loaded == true
+                    and not sameValue(previousPreferredPlay, preferredPlay) then
+                    events[#events + 1] = { "PREFERRED_PLAY_SETTINGS_UPDATED", n = 1 }
+                end
             end
             return events
         end
@@ -16104,6 +16122,14 @@ return function(env)
         local function info(a)
             return a.name, a.description, a.rarity or 0, a.icon, a.spellDescription, a.sockets or 0, a.bgTexture, a.spellID
         end
+        local function completionCount(branch, project)
+            for _, row in ipairs(branch.artifacts or {}) do
+                local same = row.name == project.name
+                if row.spellID and project.spellID then same = row.spellID == project.spellID end
+                if same and nonnegativeInteger(row.completionCount) then return row.completionCount end
+            end
+            return 0
+        end
         -- ResearchInfoDocumentation specifies a four-number survey message.
         capi.areas.archaeologySurvey = function(v)
             local function integer(n, minimum)
@@ -16153,12 +16179,25 @@ return function(env)
                 if r.current ~= nil then checkArtifact(r.current) end
                 for _, a in ipairs(r.artifacts or {}) do checkArtifact(a) end
             end
-            local branch = race(raceIndex)
+            local events = {}
+            local branch, project = race(raceIndex), not artifactIndex and selected()
+            if branch and project and research.historyAvailable == true and value.historyAvailable == true then
+                for _, nextBranch in ipairs(value.races) do
+                    if nextBranch.id == branch.id then
+                        if completionCount(nextBranch, project) > completionCount(branch, project) then
+                            -- Let the current page animate before it refreshes.
+                            events[#events + 1] = { "RESEARCH_ARTIFACT_COMPLETE", project.name, n = 2 }
+                        end
+                        break
+                    end
+                end
+            end
             research = copy(value)
             if not branch or not race(raceIndex) or branch.id ~= race(raceIndex).id or not selected() then
                 raceIndex, artifactIndex = nil, nil
             end
-            return { { "RESEARCH_ARTIFACT_UPDATE", n = 1 } }
+            events[#events + 1] = { "RESEARCH_ARTIFACT_UPDATE", n = 1 }
+            return events
         end
         def("GetArchaeologyInfo", function()
             local professions = C().professions

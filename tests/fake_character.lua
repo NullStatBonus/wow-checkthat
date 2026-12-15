@@ -357,12 +357,33 @@ local function tabardCanSave(row)
     return tabardInteraction(row) and row.tabardCanSave == true and not row.tabardSavePending or false
 end
 
-local function interactionEvent(dispatch, kind, open, defs)
+local function covenantPreview(traits, id)
+    local previews = traits and traits.covenantPreviews
+    if type(previews) == "table" then return copy(previews[id]) end
+end
+
+local function interactionEvent(dispatch, row, open, defs, nextTraits)
+    local kind = row.type
     dispatch(open and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kind)
     if kind == _G.Enum.PlayerInteractionType.GuildBanker and defs["C_GuildBank.IsGuildBankEnabled"]() then
         dispatch(open and "GUILDBANKFRAME_OPENED" or "GUILDBANKFRAME_CLOSED")
     elseif kind == _G.Enum.PlayerInteractionType.IslandQueue and defs["C_IslandsQueue.CloseIslandsQueueScreen"] then
         dispatch(open and "ISLANDS_QUEUE_OPEN" or "ISLANDS_QUEUE_CLOSE")
+    elseif kind == _G.Enum.PlayerInteractionType.AnimaDiversion and defs["C_AnimaDiversion.CloseUI"] then
+        if not open then dispatch("ANIMA_DIVERSION_CLOSE")
+        elseif row.animaFrame then dispatch("ANIMA_DIVERSION_OPEN", copy(row.animaFrame)) end
+    elseif kind == _G.Enum.PlayerInteractionType.CovenantPreview and defs["C_CovenantPreview.CloseFromUI"] then
+        if not open then dispatch("COVENANT_PREVIEW_CLOSE")
+        elseif row.playerChoiceResponseID then
+            -- Interaction precedes traits in AREAS. A single snapshot may supply both.
+            local info
+            if nextTraits then
+                info = covenantPreview(nextTraits.v, row.playerChoiceResponseID)
+            else
+                info = defs["C_CovenantPreview.GetCovenantInfoForPlayerChoiceResponseID"](row.playerChoiceResponseID)
+            end
+            if type(info) == "table" then dispatch("COVENANT_PREVIEW_OPEN", info) end
+        end
     elseif open and kind == _G.Enum.PlayerInteractionType.SpiritHealer and defs.UnitIsGhost("player")
         and defs["C_PlayerInteractionManager.IsValidNPCInteraction"](kind) then
         dispatch("CONFIRM_XP_LOSS")
@@ -1154,6 +1175,12 @@ return function(env)
     d.GetInventoryItemLink = function(u, slot) local i = worn(u, slot); return i and i.link end
     d.GetInventoryItemID = function(u, slot) local i = worn(u, slot); return i and i.id end
     d.GetInventoryItemTexture = function(u, slot) local i = worn(u, slot); return i and i.texture end
+    if client == "era" then
+        -- Legacy SetInventoryPortraitTexture(texture, unit, slot) uses the equipped icon.
+        d.SetInventoryPortraitTexture = function(texture, unit, slot)
+            _G.SetPortraitToTexture(texture, d.GetInventoryItemTexture(unit, slot))
+        end
+    end
     d.GetInventoryItemCount = function(u, slot) local i = worn(u, slot); return i and i.count or 0 end
     d.GetInventoryItemQuality = function(u, slot) local i = worn(u, slot); return i and i.quality end
     d.GetInventoryItemBroken = function(u, slot)
@@ -4587,6 +4614,7 @@ return function(env)
             return out
         end
         d["C_TaxiMap.ShouldMapShowTaxiNodes"] = function(id) return #(layer(id).mapTaxiNodes or nodes(id)) > 0 end
+        if client == "forever" then d.IsDrivableArea = function() return loc().drivable == true end end
         d.IsFlyableArea = function() return loc().flyable == true end
         d.IsAdvancedFlyableArea = function() return loc().advancedFlyable == true end
         d.GetTaxiBenchmarkMode = function() return S.taxiBenchmark == true end
@@ -6856,6 +6884,29 @@ return function(env)
     end
     d.SetCursor = function(name) S.cursorShape = name end
     d.ResetCursor = function() S.cursorShape = nil end
+    -- GameCursorDocumentation and CursorConstDocumentation. The world owns its own cursor.
+    d.SetCursorByMode = function(mode)
+        local world = _G.WorldFrame
+        if world and _G.GetMouseFoci()[1] == world then return false end
+        for _, valid in pairs(_G.Enum.Cursormode) do
+            if valid == mode then
+                S.cursorShape = mode
+                return true
+            end
+        end
+        return false
+    end
+    if client == "era" then
+        -- Legacy merchant hover on an inventory slot changes only the cursor image.
+        d.ShowInventorySellCursor = function(slot)
+            if S.merchant and not S.cursor and not S.cursorShape and not S.pendingSpell and slot ~= 0 then
+                local item = worn("player", slot)
+                if item and not item.locked and (tonumber(item.sellPrice) or 0) > 0 then
+                    S.cursorShape = "BUY_CURSOR"
+                end
+            end
+        end
+    end
     -- Picking up an action puts what the cursor held into the slot, and what the slot held onto the cursor.
     local function swapAction(slot)
         slot = tonumber(slot)
@@ -8161,6 +8212,30 @@ return function(env)
                 if st.onDefault then st.onDefault(name, amount) end
             end
         end
+    end
+
+    -- AchievementUI Mainline passes its tab and focused row to these native setters.
+    d.SwitchAchievementSearchTab = function(index)
+        if index == 1 or index == 2 or index == 3 then
+            S.achievements = S.achievements or {}
+            S.achievements.searchTabIndex = index
+        end
+    end
+    if client == "forever" then
+        d.SetFocusedAchievement = function(id)
+            if id == nil or type(id) == "number" then
+                S.achievements = S.achievements or {}
+                S.achievements.focusedAchievementID = id
+            end
+        end
+    end
+    -- The legacy latest-stat queries return ordered, variable-length lists of IDs.
+    d.GetLatestUpdatedStats = function() return unpack(S.achievements and S.achievements.latestUpdatedStats or {}) end
+    d.GetLatestUpdatedComparisonStats = function()
+        local a = S.achievements
+        local request = a and a.comparison
+        local rows = request and request.guid == _G.UnitGUID(request.unit) and (a.comparisons or {})[request.unit]
+        return unpack(rows and rows.latestUpdatedStats or {})
     end
 
     -- Legacy companion queries are present in both censuses. Keep idle answers without an explicit catalog.
@@ -12935,13 +13010,13 @@ return function(env)
             r.closed = true
             if client == "forever" and r.type == _G.Enum.PlayerInteractionType.Binder then S.player.pendingBindLocation = nil end
             if r.choice then fire("PLAYER_CHOICE_CLOSE") end
-            interactionEvent(fire, r.type, false, d)
+            interactionEvent(fire, r, false, d)
         end
         local function reopen()
             local r = S.interaction
             if not r or not r.closed or r.valid == false or (r.unit and not unitRec(r.unit)) then return end
             r.closed = false
-            interactionEvent(fire, r.type, true, d)
+            interactionEvent(fire, r, true, d)
             if r.choice then fire("PLAYER_CHOICE_UPDATE") end
         end
         -- The fixture supplies the NPC and interaction. No world targeting search runs here.
@@ -12964,6 +13039,18 @@ return function(env)
         d["C_PlayerInteractionManager.ClearInteraction"] = close
         if client == "forever" then
             local kinds = _G.Enum.PlayerInteractionType
+            d["C_AnimaDiversion.CloseUI"] = function() close(kinds.AnimaDiversion) end
+            d["C_AnimaDiversion.OpenAnimaDiversionUI"] = function()
+                if S.interaction and S.interaction.type == kinds.AnimaDiversion then reopen() end
+            end
+            d["C_CovenantPreview.CloseFromUI"] = function() close(kinds.CovenantPreview) end
+            d["C_CovenantSanctumUI.EndInteraction"] = function() close(kinds.CovenantSanctum) end
+            d["C_CovenantSanctumUI.DepositAnima"] = function()
+                if d["C_PlayerInteractionManager.IsValidNPCInteraction"](kinds.CovenantSanctum)
+                    and _G.C_CovenantSanctumUI.CanDepositAnima() then
+                    S.interaction.depositRequested = true
+                end
+            end
             d["C_ChromieTime.CloseUI"] = function() close(kinds.ChromieTime) end
             d["C_ContributionCollector.Close"] = function() close(kinds.ContributionCollector) end
             d["C_ItemInteraction.CloseUI"] = function() close(kinds.ItemInteraction) end
@@ -14461,36 +14548,72 @@ return function(env)
     do
         local function lfg() return S.lfg or {} end
         local function dungeon(id) return list(lfg().dungeons)[id] end
-        -- Both censuses expose these legacy queries. The explicit snapshot is independent
-        -- of the current premade finder and does not simulate a matchmaking service.
-        local function legacyQuery(name, read)
-            d[name] = function(...)
-                local search = lfg().legacySearch
-                if not search and st.onDefault then st.onDefault(name, ...) end
-                return read(search or {}, ...)
+        do
+            -- Both censuses expose the legacy queries. The browse snapshot is independent of the premade finder.
+            local function browseResult(search, i)
+                local browse = search.browse
+                local order = browse and browse.activeSort and browse.sortOrders[browse.activeSort]
+                return list(search.results)[order and order[i] or i]
+            end
+            local function legacyQuery(name, read)
+                d[name] = function(...)
+                    local search = lfg().legacySearch
+                    if not search and st.onDefault then st.onDefault(name, ...) end
+                    if client == "forever" and search and search.browse and not search.joinedID then search = nil end
+                    return read(search or {}, ...)
+                end
+            end
+            legacyQuery("SearchLFGGetNumResults", function(search)
+                local count = #list(search.results)
+                return count, search.totalResults or count
+            end)
+            legacyQuery("SearchLFGGetJoinedID", function(search)
+                if search.joinedID then return search.joinedID end
+            end)
+            legacyQuery("SearchLFGGetResults", function(search, i)
+                local r = browseResult(search, i)
+                if r then return r.name, r.level, r.areaName, r.className, r.comment, r.partyMembers, r.bossKills, r.gearRating end
+            end)
+            legacyQuery("SearchLFGGetPartyResults", function(search, i, j)
+                local r = browseResult(search, i)
+                local member = r and list(r.party)[j]
+                if member then return member.name, member.level, member.areaName, member.comment, member.bossKills, member.gearRating end
+            end)
+            legacyQuery("SearchLFGGetEncounterResults", function(search, i)
+                local r = browseResult(search, i)
+                local encounter = r and r.encounter
+                if encounter then return encounter.name, encounter.encounterMask end
+            end)
+            if client == "forever" then
+                -- Historical LFRFrame calls these with the selected dungeon and column key.
+                -- A fixture supplies the response and order, so no sort direction or matchmaking is inferred.
+                local function browseAction(name, action)
+                    d[name] = function(...)
+                        local search = lfg().legacySearch
+                        if search and search.browse and _G.C_LFGInfo.IsLFREnabled() then return action(search, search.browse, ...) end
+                        if st.onDefault then st.onDefault(name, ...) end
+                    end
+                end
+                browseAction("SearchLFGJoin", function(search, browse, typeID, id)
+                    if typeID ~= browse.typeID or id ~= browse.dungeonID or search.joinedID == id then return end
+                    search.joinedID = id
+                    fire("UPDATE_LFG_LIST")
+                end)
+                browseAction("SearchLFGLeave", function(search, browse)
+                    if not search.joinedID then return end
+                    search.joinedID, browse.activeSort = nil, nil
+                    fire("UPDATE_LFG_LIST")
+                end)
+                browseAction("SearchLFGSort", function(search, browse, key)
+                    if not search.joinedID or not (browse.sortOrders and browse.sortOrders[key]) or browse.activeSort == key then return end
+                    browse.activeSort = key
+                    fire("UPDATE_LFG_LIST")
+                end)
+                browseAction("RefreshLFGList", function(search)
+                    if search.joinedID then fire("UPDATE_LFG_LIST") end
+                end)
             end
         end
-        legacyQuery("SearchLFGGetNumResults", function(search)
-            local count = #list(search.results)
-            return count, search.totalResults or count
-        end)
-        legacyQuery("SearchLFGGetJoinedID", function(search)
-            if search.joinedID then return search.joinedID end
-        end)
-        legacyQuery("SearchLFGGetResults", function(search, i)
-            local r = list(search.results)[i]
-            if r then return r.name, r.level, r.areaName, r.className, r.comment, r.partyMembers, r.bossKills, r.gearRating end
-        end)
-        legacyQuery("SearchLFGGetPartyResults", function(search, i, j)
-            local r = list(search.results)[i]
-            local member = r and list(r.party)[j]
-            if member then return member.name, member.level, member.areaName, member.comment, member.bossKills, member.gearRating end
-        end)
-        legacyQuery("SearchLFGGetEncounterResults", function(search, i)
-            local r = list(search.results)[i]
-            local encounter = r and r.encounter
-            if encounter then return encounter.name, encounter.encounterMask end
-        end)
         local function activeExpiration(expiration)
             if expiration and expiration > now() then return expiration end
         end
@@ -14772,6 +14895,11 @@ return function(env)
                 return out
             end
             if client == "forever" then
+                d.GetLFRChoiceOrder = function(out)
+                    local order = lfg().raidChoiceOrder
+                    if order and _G.C_LFGInfo.IsLFREnabled() then return refill(out, order) end
+                    if st.onDefault then st.onDefault("GetLFRChoiceOrder", out) end
+                end
                 d.GetLFDChoiceOrder = function()
                     return copy(lfg().choiceOrder or _G.C_LFGInfo.GetAllEntriesForCategory(_G.LE_LFG_CATEGORY_LFD))
                 end
@@ -14860,6 +14988,18 @@ return function(env)
             for _ in pairs(d.GetLFGQueuedList(category)) do count = count + 1 end
             return inGroup(), joined, mode == "queued", (q or {}).noPartialClear == true, (q or {}).achievements,
                 (q or {}).comment, count, category, d.GetLFGRoles()
+        end
+        if client == "forever" then
+            d.SetLFGComment = function(comment)
+                local q = queue(_G.LE_LFG_CATEGORY_LFR)
+                if not (lfg().legacySearch and q and q.mode == "listed" and _G.C_LFGInfo.IsLFREnabled()) then
+                    if st.onDefault then st.onDefault("SetLFGComment", comment) end
+                    return
+                end
+                if type(comment) ~= "string" or q.comment == comment then return end
+                q.comment = comment
+                fire("LFG_UPDATE")
+            end
         end
         d.GetLFGSuspendedPlayers = function(category)
             local q = queue(category)
@@ -15491,6 +15631,13 @@ return function(env)
     local function byId(key) return function(_, a, b) local id = b ~= nil and b or a; return copy(list(traits()[key])[id]) end end
     if client == "forever" then
         -- CovenantSanctumDocumentation and CovenantPreviewDocumentation return current snapshots.
+        d["C_CovenantSanctumUI.RequestCatchUpState"] = function()
+            local snapshot = traits().covenantSanctum
+            if type(snapshot) ~= "table" or type(snapshot.renownCatchUp) ~= "boolean" then return end
+            _G.C_Timer.After(0, function()
+                if traits().covenantSanctum == snapshot then fire("COVENANT_RENOWN_CATCH_UP_STATE_UPDATE") end
+            end)
+        end
         d["C_CovenantSanctumUI.GetCurrentTalentTreeID"] = function()
             local id = list(traits().covenantSanctum).currentTalentTreeID
             if isID(id) then return id end
@@ -15500,7 +15647,7 @@ return function(env)
             if kind == 0 or isID(kind) then return kind end
         end
         d["C_CovenantPreview.GetCovenantInfoForPlayerChoiceResponseID"] = function(id)
-            if isID(id) then return copy(list(traits().covenantPreviews)[id]) end
+            if isID(id) then return covenantPreview(S.traits, id) end
         end
     end
     def("C_Traits.GetConfigInfo", function(_, id) return copy(list(traits().configs)[id]) end)
@@ -17793,6 +17940,7 @@ return function(env)
     end
     function build.location(v)
         need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
+        need(v.drivable == nil or type(v.drivable) == "boolean", "location.drivable needs a boolean")
         if client == "forever" and v.archaeologyFind ~= nil then
             local find = v.archaeologyFind
             need(type(find) == "table" and isID(find.totalFinds) and isID(find.researchBranchID)
@@ -18001,6 +18149,15 @@ return function(env)
     end
     function build.interaction(v)
         need(type(v) == "table" and type(v.type) == "number", "interaction.type is an Enum.PlayerInteractionType")
+        if v.animaFrame ~= nil then
+            local info = v.animaFrame
+            need(client == "forever" and v.type == _G.Enum.PlayerInteractionType.AnimaDiversion
+                and type(info) == "table" and type(info.textureKit) == "string" and type(info.title) == "string" and isID(info.mapID),
+                "interaction.animaFrame needs a textureKit, title and mapID")
+        end
+        if client == "forever" and v.type == _G.Enum.PlayerInteractionType.CovenantPreview then
+            need(v.playerChoiceResponseID == nil or isID(v.playerChoiceResponseID), "interaction.playerChoiceResponseID needs a positive ID")
+        end
         if client == "forever" and v.type == _G.Enum.PlayerInteractionType.IslandQueue then
             need(v.maxGroupSize == nil or isID(v.maxGroupSize), "interaction.maxGroupSize needs a positive integer")
             if v.difficulties ~= nil then
@@ -18142,6 +18299,28 @@ return function(env)
             local total = legacy.totalResults
             need(total == nil or (total == 0 or isID(total)) and total >= #rows,
                 "lfg.legacySearch.totalResults needs a count at least as large as results")
+            local browse = legacy.browse
+            if browse ~= nil then
+                need(type(browse) == "table" and isID(browse.typeID) and isID(browse.dungeonID),
+                    "lfg.legacySearch.browse needs typeID and dungeonID")
+                need(legacy.joinedID == nil or legacy.joinedID == browse.dungeonID,
+                    "lfg.legacySearch.joinedID must match the browse dungeon")
+                need(browse.sortOrders == nil or type(browse.sortOrders) == "table",
+                    "lfg.legacySearch.browse.sortOrders needs a map")
+                local columns = { name = true, level = true, class = true, tank = true, healer = true, damage = true, group = true }
+                for key, order in pairs(browse.sortOrders or {}) do
+                    need(columns[key] and type(order) == "table" and #order == #rows,
+                        "lfg.legacySearch.browse sort order must cover each result")
+                    local used, count = {}, 0
+                    for index, row in pairs(order) do
+                        need(isID(index) and index <= #rows and isID(row) and row <= #rows and not used[row],
+                            "lfg.legacySearch.browse sort order must cover each result")
+                        used[row], count = true, count + 1
+                    end
+                    need(count == #rows, "lfg.legacySearch.browse sort order must cover each result")
+                end
+                browse.activeSort = nil
+            end
             local function validateResult(row, key)
                 for _, field in ipairs({ "name", "areaName", "comment" }) do
                     need(type(row[field]) == "string", key .. "." .. field .. " needs a string")
@@ -18264,6 +18443,7 @@ return function(env)
                     "lfg.proposalResult needs failed or succeeded without a current proposal")
             end
             references(out.choiceOrder, "lfg.choiceOrder", true)
+            references(out.raidChoiceOrder, "lfg.raidChoiceOrder", true)
             if out.bestChoice ~= nil then references({out.bestChoice}, "lfg.bestChoice") end
             for _, row in pairs(list(out.dungeons)) do
                 if type(row) == "table" then
@@ -18283,7 +18463,14 @@ return function(env)
         return out
     end
     build.raidProfiles = tableArea("raidProfiles is a list of named profiles")
-    build.achievements = tableArea("achievements is keyed by achievement ID")
+    function build.achievements(v)
+        need(type(v) == "table", "achievements is keyed by achievement ID")
+        validateIDs("achievements.latestUpdatedStats", v.latestUpdatedStats)
+        for _, rows in pairs(list(v.comparisons)) do
+            validateIDs("achievements.comparisons.latestUpdatedStats", list(rows).latestUpdatedStats)
+        end
+        return copy(v)
+    end
     build.titles = tableArea("titles is keyed by title ID")
     build.titleIcons = tableArea("titleIcons is keyed by program and version")
     build.chatBubbles = tableArea("chatBubbles is a list of frames")
@@ -20271,14 +20458,14 @@ return function(env)
         elseif old.readyCheck then ev("LFG_READY_CHECK_HIDE") end
         if v.completion and not old.completion then ev("LFG_COMPLETION_REWARD") end
     end
-    function fires.interaction(v, old)
+    function fires.interaction(v, old, _, changes)
         if old.type and not old.closed and (old.type ~= v.type or v.closed) then
             if old.choice then ev("PLAYER_CHOICE_CLOSE") end
-            interactionEvent(ev, old.type, false, d)
+            interactionEvent(ev, old, false, d)
         end
         if v.type and not v.closed then
             if old.closed or old.type ~= v.type then
-                interactionEvent(ev, v.type, true, d)
+                interactionEvent(ev, v, true, d, changes.traits)
             end
             if v.choice then ev("PLAYER_CHOICE_UPDATE") end
             if tabardInteraction(v) then
@@ -20520,7 +20707,7 @@ return function(env)
                 S[a] = nextS[a].v
                 if fires[a] then
                     local before = pending; pending = {}
-                    fires[a](S[a] or {}, olds[a] or {}, olds[a] ~= nil)
+                    fires[a](S[a] or {}, olds[a] or {}, olds[a] ~= nil, nextS)
                     for _, e in ipairs(pending) do before[#before + 1] = e end
                     pending = before
                 end

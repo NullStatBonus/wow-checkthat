@@ -860,6 +860,10 @@ return function() return nil, nil, nil, nil, {
                 expected["ACTIONBAR_SHOW_BOTTOMLEFT"] = ["request-bar"]
                 expected["WEAPON_SLOT_CHANGED"] = ["inventory", "repair-funds", "socket-items"]
                 expected.update(DIEL_CYCLE_CHANGED=["day-night"], WEATHER_CHANGED=["rain"],
+                                ANIMA_DIVERSION_OPEN=["anima-channel"], ANIMA_DIVERSION_CLOSE=["close-channel"],
+                                COVENANT_RENOWN_CATCH_UP_STATE_UPDATE=["catch-up"],
+                                RESEARCH_ARTIFACT_COMPLETE=["complete-artifact"],
+                                SHOW_SUBSCRIPTION_INTERSTITIAL=["subscription"],
                                 COVENANT_CHOSEN=["calling-board"], SOULBIND_ACTIVATED=["soulbind"],
                                 CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN=["keystone-frame"],
                                 CHALLENGE_MODE_KEYSTONE_SLOTTED=["slot-key"], CHALLENGE_MODE_START=["start-challenge"],
@@ -899,8 +903,8 @@ return function() return nil, nil, nil, nil, {
                 expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
                                 TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],
                                 PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],
-                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-choice", "close-healer", "close-innkeeper"],
-                                HEARTHSTONE_BOUND=["bind"], RESEARCH_ARTIFACT_UPDATE=["research"],
+                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-channel", "close-choice", "close-healer", "close-innkeeper"],
+                                HEARTHSTONE_BOUND=["bind"], RESEARCH_ARTIFACT_UPDATE=["complete-artifact", "research"],
                                 ARCHAEOLOGY_CLOSED=["close-research"], PLAYER_PVP_TALENT_UPDATE=["learn-pvp"],
                                 PET_SPECIALIZATION_CHANGED=["pet-specialization"])
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]

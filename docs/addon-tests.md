@@ -521,6 +521,34 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Achievement, cursor and service fixtures
+
+On either client, give `ctx.character` an `achievements.latestUpdatedStats` list
+of IDs and a separate list in `achievements.comparisons[unit].latestUpdatedStats`.
+Search tab changes use that catalog. Forever also accepts a focused achievement.
+`SetCursorByMode` changes the pointer without dropping the held item. On Era,
+use an occupied equipment slot for its portrait or the open merchant sell cursor.
+
+On Forever, set `location.drivable` for area checks. Set
+`lfg.legacySearch.browse={typeID=1,dungeonID=7,sortOrders={name={2,1}}}`
+with two search results to exercise join, sort, refresh and leave. Supply
+`lfg.raidChoiceOrder` separately. Queue comments require a listed raid queue.
+
+Use the matching `Enum.PlayerInteractionType` in `interaction.type` on Forever.
+For AnimaDiversion supply `interaction.animaFrame={textureKit="NightFae",title="Channel",mapID=15}`.
+For CovenantPreview pair `interaction.playerChoiceResponseID=7` with
+`traits.covenantPreviews[7]`. For CovenantSanctum set
+`traits.covenantSanctum={canDepositAnima=true,renownCatchUp=false}`.
+Check `interaction.depositRequested` for a deposit request. Funds stay unchanged.
+Advance one frame for the catch-up reply. Replacing the snapshot cancels it.
+
+In Forever `ctx.state`, change `account.subscriptionInterstitial` to
+`Enum.SubscriptionInterstitialType.MaxLevel` or change loaded
+`account.preferredPlay={loaded=true,preferredLocaleID=2}` to exercise notifications.
+For archaeology, set `archaeology.historyAvailable=true` before selecting
+the artifact. Increase its `completionCount` in the same race's `artifacts`
+on the next loaded snapshot. Loading history alone cannot prove completion.
+
 ### Stock entry points and offline requests
 
 Local Forever UI source supplies bootstrap functions for Artifact, Anima

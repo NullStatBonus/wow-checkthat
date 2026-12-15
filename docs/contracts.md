@@ -661,6 +661,29 @@ More facts of this group, one per line:
 - **Offline taint, `ADDON_ACTION_BLOCKED`, and state-driver conditionals (#477):** `H.taint` tracks table-field taint on `C_*` namespaces (`issecurevariable(tbl, k)` returns `false, "Addon"` after replacement even if restored; `hooksecurefunc` leaves the field secure and runs its post-hook with `issecure() == false`). Calling a protected frame method in combat records `st.blockedActions` and fires `ADDON_ACTION_BLOCKED("Addon", method)` before raising the combat error. `SecureCmdOptionParse` / `RegisterStateDriver` evaluate `[exists]`, `[harm]`, `[help]`, `[dead]`, `[group]` (`:party`, `:raid`), `[mounted]`, `[stealth]`, `[form:N]`/`[stance:N]` (plus `no*` negations and `@unit`/`target=unit`), and `ctx.character(...)` re-resolves registered state drivers.
 - **Interactive dropdown, slider, chat edit box, and Blizzard LoD (#403, #404):** At level 9, `DropDownList<level>Button<n>:Click()` runs `info.func` and closes menus unless `keepShownOnClick`; `UIDropDownMenu_Refresh` and `UIDropDownMenu_SetSelectedName`/`GetSelectedName`/`GetSelectedID` are modeled; `DropdownButton` adds `OpenMenu`/`CloseMenu`/`Pick`/`Rotate`/`UpdateSelections`; `MinimalSliderWithSteppersMixin` adds `OnLoad` (creating `Slider`/`Back`/`Forward` steppers) and `UpdateStepperStates`; `ChatEdit_ActivateChat` activates the chat edit box for `ChatEdit_InsertLink`. `C_AddOns.LoadAddOn` answers `true` and fires `ADDON_LOADED` for known `Blizzard_*` load-on-demand UI addons, and seeds sibling LoD saved variables from `savedVariables` when provided.
 
+### Client services and empty overrides
+
+The 11509 and 16001 censuses establish API presence. GameCursor documentation
+separates pointer mode from held items. AchievementUI supplies search and focus
+call sites. Historical achievement and LFR callers inform the stat ID lists and
+explicit browse ordering. CTProbe reported LFR enabled only on Forever.
+Era inventory hover and portrait fixtures do not sell items.
+
+Forever PlayerScript and RestrictedEnvironment reference drivable areas.
+PlayerInteractionManagerConstants, AnimaDiversionUI, CovenantPreview and
+CovenantSanctum define the interaction types and payloads. CovenantRenown
+requests catch-up state. Expansion documentation and the Camelot subscription
+loader supply the interstitial route. Preferred play listeners read committed
+settings. A rise in loaded archaeology history for the selected artifact
+drives completion before update. Match by spell ID when both IDs exist,
+otherwise by name. These are offline triggers. Live timing, server results
+and availability of each service remain unmeasured.
+
+The pinned source leaves three Classic sound settings, combined bag setup,
+notification icons and two money scaling methods empty. Both tracks use
+default tooltip anchors. Count an intentional hook only when the installed
+empty function matches the documented declaration and source location.
+
 ### Panel loading, windows and request delivery
 
 The Forever Camelot event router registers Mainline handlers and PaperDollFrame

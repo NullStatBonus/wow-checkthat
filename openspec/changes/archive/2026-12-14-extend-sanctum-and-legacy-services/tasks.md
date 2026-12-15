@@ -1,0 +1,3 @@
+- [x] 1.1 Test service fixtures on both tracks with and without pins.
+- [x] 1.2 Check event delivery and source ownership against the baseline.
+- [x] 1.3 Document fixtures and evidence limits.

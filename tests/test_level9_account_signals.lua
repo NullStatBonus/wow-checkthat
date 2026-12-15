@@ -1,0 +1,42 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+local ok, J = W.ok, W.J
+
+test("Forever account snapshots show the configured subscription interstitial", function()
+    T.eq(ok(9, function(ctx)
+        local seen = W.watch("SHOW_SUBSCRIPTION_INTERSTITIAL")
+        local kind = Enum.SubscriptionInterstitialType
+        ctx.state({ account = { subscriptionInterstitial = kind.Standard } })
+        ctx.state({ account = { subscriptionInterstitial = kind.Standard } })
+        local invalid = pcall(ctx.state, { account = { subscriptionInterstitial = -1 } })
+        ctx.state({ account = { subscriptionInterstitial = kind.Standard } })
+        ctx.state({ account = { subscriptionInterstitial = kind.MaxLevel } })
+        ctx.state({ account = false })
+        ctx.state({ account = { subscriptionInterstitial = kind.MaxLevel } })
+        return J(invalid, table.concat(seen, ","))
+    end, W.FOREVER), "returned [false|SHOW_SUBSCRIPTION_INTERSTITIAL|0,SHOW_SUBSCRIPTION_INTERSTITIAL|2,SHOW_SUBSCRIPTION_INTERSTITIAL|2]")
+end)
+
+test("Forever preferred play listeners see newly loaded account settings", function()
+    T.eq(ok(9, function(ctx)
+        local seen = {}
+        local frame = CreateFrame("Frame")
+        frame:RegisterEvent("PREFERRED_PLAY_SETTINGS_UPDATED")
+        frame:SetScript("OnEvent", function(_, _, ...)
+            local loaded, locale = C_AccountServices.GetPreferredPlaySettings()
+            seen[#seen + 1] = J(select("#", ...), loaded, locale)
+        end)
+        local function settings(loaded, locale)
+            ctx.state({ account = { preferredPlay = { loaded = loaded, preferredLocaleID = locale } } })
+        end
+        settings(false, 2)
+        settings(true, 2)
+        settings(true, 2)
+        settings(true, 3)
+        settings(false, 3)
+        settings(true, 3)
+        return table.concat(seen, ",")
+    end, W.FOREVER), "returned [0|true|2,0|true|3,0|true|3]")
+end)
+
+finish()

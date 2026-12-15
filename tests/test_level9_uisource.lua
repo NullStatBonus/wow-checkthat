@@ -10097,6 +10097,29 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+test("empty stock overrides: Era reports explicitly omitted features as client hooks", function()
+    local source = H.uiSourceDir("era")
+    if not source then return end
+    local st = uisClient("era", source)
+    local methods = {
+        AudioOverrides = {"CreateEncounterWarningsSoundSettings", "CreateGameplaySoundEffectsSettings", "CreatePingSoundSettings"},
+        ControlsOverrides = {"SetupCombinedBagsSetting"},
+        ConsolidatedBuffsTooltipAurasMixin = {"UpdateAuraContainerAnchor"},
+        MainMenuMicroButtonMixin = {"UpdateNotificationIcon"},
+        MoneyInputFrameMixin = {"SetIsUserScaled"},
+        SmallMoneyFrameMixin = {"SetIsUserScaled"},
+    }
+    for owner, keys in pairs(methods) do
+        for _, key in ipairs(keys) do
+            local path = owner .. "." .. key
+            T.eq(st.clientHooks[path], true, path)
+            T.eq(st.installedFrom[path], "blizzard-ui", path)
+            T.eq(select("#", _G[owner][key]({})), 0, path)
+        end
+    end
+    T.eq(st.clientHooks["ControlsOverrides.AdjustCameraSettings"], nil)
+end)
+
 test("inherited methods: build and provider drift cannot replace a child or install a hook",function()
     local bind=assert(loadfile("tests/fake_inherited.lua"))
     local function stub() end

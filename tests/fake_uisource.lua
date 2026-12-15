@@ -445,12 +445,22 @@ local emptyOverrides = {
     ["MinimapClusterMixin.CreateInstanceDifficultyFrame"] = "intentionally omits instancedifficulty.",
     ["AuraButtonMixin.SetupDebuffBorderTexture"] = "nothing by default",
     ["ContainerFrameCombinedBagsMixin.UpdateBackground"] = "nop, the background never changes",
+    ["AudioOverrides.CreateEncounterWarningsSoundSettings"] = "no option in classic",
+    ["AudioOverrides.CreateGameplaySoundEffectsSettings"] = "no option in classic",
+    ["AudioOverrides.CreatePingSoundSettings"] = "no option in classic",
+    ["ConsolidatedBuffsTooltipAurasMixin.UpdateAuraContainerAnchor"] = "we can use default anchors since this is always within the tooltip,",
+    ["ControlsOverrides.SetupCombinedBagsSetting"] = "combined bags are not enabled in classic.",
+    ["MainMenuMicroButtonMixin.UpdateNotificationIcon"] = "classic doesnt have this notification icon",
+    ["MoneyInputFrameMixin.SetIsUserScaled"] = "classic does not support user scaled money frames, see wow12-16834",
+    ["SmallMoneyFrameMixin.SetIsUserScaled"] = "classic does not support user scaled money frames, see wow12-16834",
 }
 local function indexHooks(hooks, path, text)
     if not (text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")
             or text:find("Implement this", 1, true) or path:find("Blizzard_UIWidgets/",1,true)
             or path:match("/Blizzard_WorldMapTemplates%.lua$") or path:match("/MinimapInstanceDifficulty%.lua$")
-            or path:match("/BuffFrame%.lua$") or path:match("/ContainerFrame%.lua$")) then return end
+            or path:match("/BuffFrame%.lua$") or path:match("/ContainerFrame%.lua$")
+            or text:find("Classic does not support user scaled money frames", 1, true)
+            or text:find("Classic doesnt have this notification icon", 1, true)) then return end
     local source = "@" .. path
     local function mark(method, line)
         hooks[method] = hooks[method] or {}

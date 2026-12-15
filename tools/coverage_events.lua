@@ -201,6 +201,12 @@ local function exercise(ctx)
             soulbinds = { [6] = { covenantID = 1, unlocked = true } } } })
         action("callings", C_CovenantCallings.RequestCallings)
         action("soulbind", C_Soulbinds.ActivateSoulbind, 6)
+        action("subscription", ctx.state, { account = { subscriptionInterstitial = Enum.SubscriptionInterstitialType.MaxLevel } })
+        change("anima-channel", { traits = { covenantSanctum = { renownCatchUp = false } },
+            interaction = { type = Enum.PlayerInteractionType.AnimaDiversion,
+                animaFrame = { textureKit = "NightFae", title = "Channel", mapID = 15 } } })
+        action("catch-up", C_CovenantSanctumUI.RequestCatchUpState)
+        action("close-channel", C_AnimaDiversion.CloseUI)
     end
     if C_Weather then
         action("rain", ctx.state, { weather = { type = Enum.WeatherType.Rain, intensity = 0.5 } })
@@ -918,10 +924,13 @@ local function exercise(ctx)
         action("scenario-end", ctx.state, { scenario = scenario })
     end
     if GetNumArchaeologyRaces then
-        action("research", ctx.state, { archaeology = { races = { { id = 12, current = { name = "Fossil", cost = 30 } } } } })
+        local research = { historyAvailable = true, races = { { id = 12, current = { name = "Fossil", cost = 30 } } } }
+        action("research", ctx.state, { archaeology = research })
         action("survey", ctx.state, { archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6,
             researchBranchID = 12, successfulFind = 1 } })
         action("select-artifact", SetSelectedArtifact, 1)
+        research.races[1].artifacts = { { name = "Fossil", completionCount = 1 } }
+        action("complete-artifact", ctx.state, { archaeology = research })
         action("close-research", CloseResearch)
     end
     if LearnPvpTalent then
