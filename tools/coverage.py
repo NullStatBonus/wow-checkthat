@@ -303,7 +303,15 @@ def event_delivery(client, usage):
                          cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
     weights = {name: row[0] for name, row in usage.items() if row[0]}
     with open(os.path.join(HERE, "events", client + ".json"), encoding="utf-8") as f:
-        catalog = json.load(f)["events"]
+        manifest = json.load(f)
+    catalog = manifest["events"]
+    references = {}
+    # The generated lists only show registration. ExpansionTrial consumes an optional fifth field.
+    expansion = "UPDATE_EXPANSION_LEVEL"
+    if (surface["build"] == manifest["build"] == {"era": "1.15.9.71313", "forever": "1.60.1.71346"}.get(client)
+            and catalog.get(expansion) == {"documented": False}):
+        catalog[expansion] = {"required": 4, "payload": 5}
+        references[expansion] = "https://warcraft.wiki.gg/wiki/Event:UPDATE_EXPANSION_LEVEL"
     triggers, mismatches, unchecked = {}, set(), set()
     for line in run.stdout.splitlines():
         trigger, name, count = line.split("\t")
@@ -324,6 +332,7 @@ def event_delivery(client, usage):
             "inboundOnly": sorted(inbound),
             "withoutInboundShare": share(sum(weights[name] for name in triggers.keys() - inbound), total),
             "payloadUnchecked": sorted(unchecked),
+            "payloadReferences": {name: url for name, url in references.items() if name in triggers},
             "payloadMismatches": [
                 {"event": name, "trigger": trigger, "received": count,
                  "required": catalog[name]["required"], "maximum": catalog[name]["payload"]}

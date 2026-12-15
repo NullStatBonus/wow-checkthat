@@ -663,6 +663,10 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both StoreUI variants register `UPDATE_EXPANSION_LEVEL`. The [event reference](https://warcraft.wiki.gg/wiki/Event:UPDATE_EXPANSION_LEVEL) gives four level arguments and an optional trial flag. Forever ExpansionTrial reads that flag. The snapshot trigger is inferred. Neither build has a measured timing contract.
+
+CompactUnitFramesDocumentation declares a synchronous zero-argument profile load event. Both CompactRaidFrameManager setters update settings without signaling a completed load. Era SpecializationInfoDocumentation and Deprecated_Specialization_Vanilla describe the inspection query. The 2.5.4 UnitPopup supplies an arena team name when selecting a report target. The simulator stores only that selection.
+
 LobbyMatchmakerInfoDocumentation exposes only queue membership on Era. On Forever, PVEFrame and QueueReadyButtonMixin check queue availability and party eligibility separately. BlizzCon2026Documentation and the kiosk selector use the two experience enum values. These fixtures leave the default mode unchanged.
 
 Historical InterfaceOptionsPanels and PVPUI supply the tutorial reset predicate and War Game target and map arguments. Forever world area requests use the battleground ID. The Mainline skirmish call supplies an arena ID, although Camelot excludes that panel. The Classic ReforgingUI and Forever RuneforgeCreateFrame supply the item request arguments. Request records prove local argument selection only. Server acceptance, player authorization and live activation remain unverified.

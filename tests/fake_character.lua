@@ -2243,7 +2243,19 @@ return function(env)
             if t then return t.tabs, t end
         end
     end
-    local function tab(i, pet, group) local t = trees(pet, group); return t and t[i] end
+    local function tab(i, pet, group, inspect, target)
+        if inspect then
+            local request = S.inspectRequest
+            if not request or not request.ready or d.UnitGUID(S.inspecting) ~= request.guid then return end
+            if target and d.UnitGUID(target) ~= request.guid then return end
+            local inspected = unitRec(S.inspecting)
+            if pet then inspected = inspected and inspected.pet end
+            local specs = inspected and inspected.specializations
+            return specs and specs[i]
+        end
+        local t = trees(pet, group)
+        return t and t[i]
+    end
     local function spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
     -- Classic TalentFrameBase.lua subtracts pending points from the budget.
     -- A prereq is the tier and column of another talent in the same tab.
@@ -2272,14 +2284,9 @@ return function(env)
     end)
     do
         local function talentSpec(index, inspect, pet)
+            if inspect then return tab(index, pet, nil, true) end
             local specs
-            if inspect then
-                local request = S.inspectRequest
-                if not request or not request.ready or d.UnitGUID(S.inspecting) ~= request.guid then return end
-                local inspected = unitRec(S.inspecting)
-                if pet then inspected = inspected and inspected.pet end
-                specs = inspected and inspected.specializations
-            elseif pet then
+            if pet then
                 specs = S.pet and S.pet.specializations
             else
                 specs = trees()
@@ -11396,6 +11403,15 @@ return function(env)
                         team.emblemG, team.emblemB, team.border, team.borderR, team.borderG, team.borderB
                 end
             end
+            d.SetPendingReportArenaTeamName = function(name)
+                if type(name) ~= "string" then return end
+                for _, team in pairs(arenaTeams() or {}) do
+                    if team.name == name then
+                        S.pvp.pendingReportArenaTeamName = name
+                        return
+                    end
+                end
+            end
             d.GetArenaTeamRosterInfo = function(index, memberIndex)
                 local team = arenaTeam(index)
                 local member = team and team.roster and team.roster[memberIndex]
@@ -16960,8 +16976,8 @@ return function(env)
     end
     def("C_SpecializationInfo.GetTalentInfo", function(_, q)
         if type(q) == "table" and q.specializationIndex and q.talentIndex then -- the Era form (the query of the deprecated GetTalentInfo shim)
-            if q.isInspect then return end
-            local t = tab(q.specializationIndex, q.isPet, q.groupIndex)
+            if q.isInspect and client ~= "era" then return end
+            local t = tab(q.specializationIndex, q.isPet, q.groupIndex, q.isInspect, q.target)
             local x = t and t.talents and t.talents[q.talentIndex]
             if not x then return nil end
             return { name = x.name or ("Talent " .. tostring(x.id or "")), icon = x.icon or 134400, tier = x.tier or 1, column = x.column or 1, rank = x.rank or 0,
@@ -17767,6 +17783,9 @@ return function(env)
                 count = count + 1
             end
             for i = 1, count do need(v.creditsDisplayInfo[i] ~= nil, "player.creditsDisplayInfo needs a dense list") end
+        end
+        for _, key in ipairs({"expansion", "accountExpansion"}) do
+            need(v[key] == nil or v[key] == 0 or isID(v[key]), "player." .. key .. " needs a nonnegative integer")
         end
         if v.expansionLevelCaps ~= nil then
             need(type(v.expansionLevelCaps) == "table", "player.expansionLevelCaps needs a table")
@@ -19744,6 +19763,12 @@ return function(env)
 
     -- the events each area fires (a candidate the client lacks is dropped by the caller)
     local fires = {}
+    -- CompactUnitFramesDocumentation declares a synchronous load-complete event.
+    function fires.raidProfiles(v, old)
+        if old.loaded == false and v.loaded == true then
+            ev("COMPACT_UNIT_FRAME_PROFILES_LOADED")
+        end
+    end
     function fires.trade(v, old)
         if v.request then ev("TRADE_REQUEST", v.request); return end
         if not S.trade then return end
@@ -19854,6 +19879,15 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        -- ExpansionTrial's listener reads the optional fifth argument only for a trial upgrade.
+        if old.expansion ~= nil and v.expansion ~= nil then
+            local account, previous = v.accountExpansion or v.expansion, old.accountExpansion or old.expansion
+            if old.expansionTrial and v.expansionTrial == false and account > previous then
+                ev("UPDATE_EXPANSION_LEVEL", v.expansion, account, old.expansion, previous, true)
+            elseif v.expansion ~= old.expansion or account ~= previous then
+                ev("UPDATE_EXPANSION_LEVEL", v.expansion, account, old.expansion, previous)
+            end
+        end
         if client == "forever" and v.canSelectFaction and v.faction == "Neutral" and (v.raceFile or v.race) == "Pandaren"
             and not (old.canSelectFaction and old.faction == "Neutral" and (old.raceFile or old.race) == "Pandaren") then
             ev("SHOW_FACTION_SELECT_UI")

@@ -214,6 +214,16 @@ class CoverageTest(unittest.TestCase):
             {"event": "UNIT_SPELLCAST_CHANNEL_STOP", "trigger": "cast", "received": 3, "required": 4, "maximum": 5},
         ])
 
+    def test_expansion_listener_range_checks_trial_and_ordinary_updates(self):
+        event = "UPDATE_EXPANSION_LEVEL"
+        rows = "".join(f"step{n}\t{event}\t{n}\n" for n in (3, 4, 5, 6))
+        with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)):
+            for client in ("era", "forever"):
+                report = cov.event_delivery(client, {event: [1]})
+                self.assertEqual(report["payloadUnchecked"], [])
+                self.assertEqual([r["received"] for r in report["payloadMismatches"]], [3, 6])
+                self.assertIn(event, report["payloadReferences"])
+
     def test_finder_choices_follow_separate_gates_and_keep_shared_queries(self):
         lfd, lfr = "C_LFGInfo.IsLFDEnabled", "C_LFGInfo.IsLFREnabled"
         dungeon = {("api", name): lfd for name in ("GetLFDChoiceOrder", "DungeonAppearsInRandomLFD")}
@@ -693,7 +703,7 @@ return function() return nil, nil, nil, nil, {
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["cancel-delete", "clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-bank", "pickup-for-delete", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "forget-companion", "form-locked", "halt", "learn-companion", "move", "place-totem", "possess", "questgiver", "units"],
+                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "expansion-before", "expansion-unlocked", "forget-companion", "form-locked", "halt", "learn-companion", "move", "place-totem", "possess", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
@@ -957,6 +967,9 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             expected["QUEST_POI_UPDATE"] = ["refresh-poi"]
+            expected["UPDATE_EXPANSION_LEVEL"] = ["expansion-unlocked"]
+            if client == "era":
+                expected["COMPACT_UNIT_FRAME_PROFILES_LOADED"] = ["profiles-loaded"]
             expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends"]
             if client == "forever":
                 expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])

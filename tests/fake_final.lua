@@ -1282,7 +1282,6 @@ return function(env)
     def("CompactRaidFrameManager_SetSetting", function(name, value)
         if type(name) ~= "string" then return end
         area("raidFrameSettings")[name] = value
-        fire("COMPACT_UNIT_FRAME_PROFILES_LOADED")
     end)
     -- SetViewType writes the encounters area, where C_EncounterTimeline.GetViewType reads it (tests/fake_capi_state.lua).
     def("C_EncounterTimeline.SetViewType", function(viewType) area("encounters").viewType = viewType; fire("ENCOUNTER_TIMELINE_VIEW_ACTIVATED", viewType) end)

@@ -18,6 +18,10 @@ local function exercise(ctx)
     local function change(trigger, patch) action(trigger, ctx.character, patch) end
     collect("load", ctx.ns)
     action("render", ctx.advance, 1/32)
+    change("profiles-loading", { raidProfiles = { loaded = false } })
+    change("profiles-loaded", { raidProfiles = { loaded = true, { name = "Group" } } })
+    change("expansion-before", { player = { expansion = 0, accountExpansion = 1 } })
+    change("expansion-unlocked", { player = { expansion = 1, accountExpansion = 1 } })
     if SetAllowRecentAlliesSeeLocation then
         action("location-privacy", SetAllowRecentAlliesSeeLocation, not GetAllowRecentAlliesSeeLocation())
     end

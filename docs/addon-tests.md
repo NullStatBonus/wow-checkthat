@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On either client, supply `player.expansion` in two consecutive player snapshots. A change to that level or to `player.accountExpansion` sends `UPDATE_EXPANSION_LEVEL` with the current pair followed by the previous pair. The account level defaults to the player level. Raising the account level while switching `expansionTrial` from true to false adds a fifth argument of true.
+
+Set `raidProfiles.loaded=false`, then provide `raidProfiles={loaded=true,{name="Group"}}` to test profile loading. A setting change alone leaves the load callback quiet.
+
+Era inspection reads `target.specializations[i].talents[j]` or the corresponding pet data after `INSPECT_READY`. A mismatched inspection target yields no row. For arena team seasons, selecting a configured team name for reporting sets `pvp.pendingReportArenaTeamName` locally. No report is sent.
+
 On both clients, `player.canResetTutorials` supplies the legacy reset query. With a player target and selected War Game map, inspect `ctx.character().pvp.warGameRequest`. Forever records `skirmishRequest` for a configured arena and `battlefieldMgrQueueRequest` for a world area with a matching `bgID` and `canQueue=true`. These requests leave queues and matches unchanged.
 
 Inspect [item requests](../tests/test_level9_item_transaction_requests.lua) through `ctx.state()`. On Era, `reforgeRequest` records the selected item's option or a restore with ID −1. On Forever, `runeforgeRequest` records a craft or upgrade in the matching legendary crafting interaction. Inventory and currency stay unchanged.
