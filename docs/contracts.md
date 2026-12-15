@@ -847,6 +847,8 @@ CompactUnitFramesDocumentation declares a synchronous zero-argument profile load
 
 LobbyMatchmakerInfoDocumentation exposes only queue membership on Era. On Forever, PVEFrame and QueueReadyButtonMixin check queue availability and party eligibility separately. BlizzCon2026Documentation and the kiosk selector use the two experience enum values. These fixtures leave the default mode unchanged.
 
+Forever 71346 `TutorialDocumentation.lua` requires the new player restriction for the query and its synchronous event but lists no return fields. The load-on-demand `Blizzard_TutorialTutorials.lua` lines 1828–1848 read the aura effect, destination GUID and spell ID at positions 2, 8 and 12. The simulator limits these chosen values to the callback and restores the outer event after nested delivery. CTProbe has no direct sample. Era 71313 omits this query.
+
 Historical InterfaceOptionsPanels and PVPUI supply the tutorial reset predicate and War Game target and map arguments. Forever world area requests use the battleground ID. The Mainline skirmish call supplies an arena ID, although Camelot excludes that panel. The Classic ReforgingUI and Forever RuneforgeCreateFrame supply the item request arguments. Request records prove local argument selection only. Server acceptance, player authorization and live activation remain unverified.
 
 Forever GamepadSmartNavigation imports the table returned by SecureHelper.lua. GamepadActionBars imports ActionBarFocusFX. The loader shares the stock relative-name resolver with addon Lua files during TOC loading. The addon scope, order and missing-module fallback are offline choices. No CTProbe result establishes arbitrary addon access or cross-addon imports.

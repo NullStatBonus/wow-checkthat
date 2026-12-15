@@ -109,6 +109,38 @@ class UISourceTest(unittest.TestCase):
             self.assertFalse(rows["Other"]["bindings"] or rows["Other"]["otherDefinitions"])
             self.assertEqual(rows["Empty"]["source"], "blizzard-ui (nothing)")
 
+    def test_dormant_lua_and_xml_leads_never_count_as_loaded_calls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "A.lua").write_text("Move()")
+            (root / "B.lua").write_text('Move() Move() C_Test . Ready() -- Other()\nlocal s = "Other()"')
+            (root / "C.lua").write_text('function Other() end\nlocal function Move() end\nMove()')
+            (root / "D.xml").write_text("""<Ui xmlns="urn:test">
+                <!-- <OnLoad>Other()</OnLoad> -->
+                <Button text="Other()"><Scripts>
+                <OnLoad>if a &lt; b then Move() end</OnLoad>
+                <OnShow><![CDATA[self:Move() -- Other()]]></OnShow>
+                <OnClick function="C_Test.Ready"/>
+                <PostClick>Move()</PostClick></Scripts></Button>
+                <Binding name="SKIP">Other()</Binding></Ui>""")
+            (root / "era-inventory.csv").write_text(
+                "category,name,class,source,deferredBy\napi,Move,stub,census name,\n"
+                "widgetMethods,Move,stub,census name,\ncApi,C_Test.Ready,stub,census name,\n"
+                "api,Other,stub,census name,\n")
+            ui.report_calls(root, "era", root, {"A.lua": "loaded", "B.lua": "skipped"})
+            with (root / "era-gap-evidence.csv").open() as stream:
+                rows = {(r["category"], r["name"]): r for r in csv.DictReader(stream)}
+            for key, leads in {("api","Move"): ("A.lua","B.lua","D.xml"),
+                               ("widgetMethods","Move"): ("","","D.xml"),
+                               ("cApi","C_Test.Ready"): ("","B.lua","D.xml"),
+                               ("api","Other"): ("","","")}.items():
+                self.assertEqual(tuple(rows[key][k] for k in ("callers", "otherCallers", "xmlHandlers")), leads)
+            with (root / "era-ui-calls.csv").open() as stream:
+                self.assertEqual(list(csv.reader(stream))[1:], [["api","Move","1","A.lua"]])
+            (root / "Bad.xml").write_text("<Ui><OnLoad>Move()")
+            with self.assertRaisesRegex(ValueError, "Bad.xml"):
+                ui.report_calls(root, "era", root, {"A.lua": "loaded"})
+
     def test_template_drift_stops_setup_without_rewriting_committed_data(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "ROOT", Path(folder)):
             templates = ui.ROOT / "tools/clients/templates.json"

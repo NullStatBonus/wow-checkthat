@@ -81,6 +81,10 @@ def overlaps(source, after, before):
 def call_names(src):
     """Candidate direct Lua calls. Keep receiver methods distinct from globals."""
     code, _ = corpus.lex_lua(src)
+    return code_calls(code)
+
+
+def code_calls(code):
     reads = corpus.global_reads(code) - {"function"}
     code = re.sub(r"\bfunction\s+[\w.:\s]+\(", "function(", code)
     calls = {("widgetMethods", name) for name in corpus.METHOD.findall(code)}
@@ -139,19 +143,47 @@ def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
         for status in ("deferred", "restricted"):
             events.update((name, (status, gate)) for name, gate in event_scope[status + "By"].items())
     event_pattern = re.compile(r"""["'\[](?:""" + "|".join(map(re.escape, events)) + ")") if events else None
+    # Match the last identifier first so spaced namespace calls are candidates too.
+    leaves = {name.rsplit(".", 1)[-1] for _, name in gaps}
+    candidate = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(leaves))) + r")\b") if leaves else None
+    other_calls, handlers = {}, {}
     loaded, other, loaded_events, other_events = {}, {}, {}, {}
     for path in root.rglob("*.lua"):
         src = path.read_text(encoding="utf-8-sig", errors="replace")
-        if not matches(src) and not (event_pattern and event_pattern.search(src)):
-            continue
         rel = path.relative_to(root).as_posix()
+        scan_calls = files.get(rel) != "loaded" and candidate and candidate.search(src)
+        if not scan_calls and not matches(src) and not (event_pattern and event_pattern.search(src)):
+            continue
         definitions, literals = (loaded, loaded_events) if files.get(rel) == "loaded" else (other, other_events)
         code, strings = corpus.lex_lua(src)
+        if scan_calls:
+            for key in gaps.keys() & code_calls(code):
+                other_calls.setdefault(key, set()).add(rel)
         for name in matches(code):
             definitions.setdefault(name, set()).add(rel)
         if not rel.startswith("Blizzard_APIDocumentationGenerated/"):
             for name in events.keys() & strings:
                 literals.setdefault(name, set()).add(rel)
+
+    # XML scripts may be virtual, gated or never instantiated. Keep these
+    # leads separate even when the loader read the surrounding XML file.
+    for path in root.rglob("*.xml") if candidate else ():
+        src = path.read_text(encoding="utf-8-sig", errors="replace")
+        if not candidate.search(src):
+            continue
+        try:
+            tree = ET.fromstring(src)
+        except ET.ParseError as exc:
+            raise ValueError(f"Cannot check XML handlers in {path}: {exc}") from exc
+        for node in tree.iter():
+            if not re.fullmatch(r"Script|On[A-Z]\w*|PreClick|PostClick", node.tag.rsplit("}", 1)[-1]):
+                continue
+            body = node.text or ""
+            if "function" in node.attrib:
+                body = node.attrib["function"] + "()"
+            if candidate.search(body):
+                for key in gaps.keys() & call_names(body):
+                    handlers.setdefault(key, set()).add(path.relative_to(root).as_posix())
 
     if event_scope is not None:
         weights = json.loads(Path(cov.USAGE).read_text())["usage"][client]["events"]
@@ -170,11 +202,13 @@ def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
     verified = verified_loads(client, root.parent.parent, gaps)
     with (out / f"{client}-gap-evidence.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["category", "name", "source", "callers", "bindings", "loadedDefinitions", "otherDefinitions", "verifiedAfterLoad"])
+        writer.writerow(["category", "name", "source", "callers", "bindings", "loadedDefinitions", "otherDefinitions",
+                         "verifiedAfterLoad", "otherCallers", "xmlHandlers"])
         for key, source in sorted(gaps.items()):
             name = key[1] if key[0] != "widgetMethods" else None
             groups = (refs.get(key, ()), bindings.get(key, ()), loaded.get(name, ()), other.get(name, ()))
-            writer.writerow([*key, source, *("|".join(sorted(group)) for group in groups), verified.get(key, "")])
+            writer.writerow([*key, source, *("|".join(sorted(group)) for group in groups), verified.get(key, ""),
+                             "|".join(sorted(other_calls.get(key, ()))), "|".join(sorted(handlers.get(key, ())))])
 
 
 def report_calls(out, client, root, files, event_scope=None):

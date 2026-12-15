@@ -1,0 +1,4 @@
+- [x] Reproduce missing source leads and verify loaded count isolation.
+- [x] Check the pinned tutorial handler, event restrictions and client census.
+- [x] Cover nested delivery, invalid input, disabled scope and Era absence.
+- [x] Document the new evidence columns and fixture.

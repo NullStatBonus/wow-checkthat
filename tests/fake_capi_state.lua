@@ -471,6 +471,29 @@ return function(env)
     end
 
     if client == "forever" then
+        -- EnhancedCombatTactics reads only slots 2, 8 and 12. The tutorial
+        -- payload is independent of the regular combat log.
+        local current
+        capi.areas.tutorialCombat = function(v)
+            if v == false then return end
+            assert(type(v) == "table" and (v.effect == "SPELL_AURA_APPLIED" or v.effect == "SPELL_AURA_REFRESH"
+                or v.effect == "SPELL_AURA_REMOVED") and type(v.destGUID) == "string" and v.destGUID:find("%S")
+                and nonnegativeInteger(v.spellID) and v.spellID > 0,
+                "tutorialCombat needs an aura effect, destGUID and positive spellID")
+            if not _G.C_PlayerInfo.IsPlayerNPERestricted() then return end
+            local previous = current
+            current = { [2] = v.effect, [8] = v.destGUID, [12] = v.spellID }
+            local ok, err = pcall(event, "TUTORIAL_COMBAT_EVENT")
+            current = previous
+            if not ok then error(err, 0) end
+        end
+        def("C_Tutorial.GetCombatEventInfo", function(...)
+            if current and select("#", ...) == 0 and _G.C_PlayerInfo.IsPlayerNPERestricted() then
+                if st.onChosen then st.onChosen("C_Tutorial.GetCombatEventInfo") end
+                return unpack(current, 1, 12)
+            end
+            if st.onDefault then st.onDefault("C_Tutorial.GetCombatEventInfo", ...) end
+        end)
         -- TutorialDocumentation and GameDialogDefs: the leave prompt has two responses.
         capi.areas.tutorialArea = function(v)
             if v ~= false and v ~= "leaving" then

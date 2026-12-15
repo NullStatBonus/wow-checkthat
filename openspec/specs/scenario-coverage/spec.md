@@ -851,3 +851,10 @@ The inventory SHALL defer GetBestRFChoice only with one false boolean raid finde
 #### Scenario: Ambiguous gate
 - **WHEN** gate observations disagree or contain multiple values
 - **THEN** the suggested raid remains active
+
+### Requirement: Separate static caller leads
+The source inventory SHALL list other Lua callers and XML handlers independently of loaded Lua callers.
+
+#### Scenario: Call in a skipped file and an XML handler
+- **WHEN** a missing function appears only in a skipped Lua file and an inline XML script
+- **THEN** the gap evidence names both files without adding a loaded caller

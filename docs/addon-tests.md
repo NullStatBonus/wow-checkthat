@@ -1201,6 +1201,8 @@ Use `ctx.state` for the following shared settings.
 - Change `immersiveInteraction` between true and false. Set `systemVisibility` by `Enum.UISystemType` and `limitedInput` by `Enum.LimitedInputType`. Use `interfaceArtFiles` for an ordered list of paths. Supply exact curve samples such as `gameCurves={[12]={[0.5]=42}}`. Missing points use the fallback without interpolation.
 - Set `account.save` fields `enabled`, `locked` and `inProgress` to test status queries. These values do not initiate a save.
 
+On Forever, set `ctx.character({player={npeRestricted=true}})` and register for `TUTORIAL_COMBAT_EVENT`. Send `ctx.state({tutorialCombat={effect="SPELL_AURA_APPLIED",destGUID="Creature-0-1-2-3-504-ABC",spellID=22}})`. The event has no arguments. During delivery, `C_Tutorial.GetCombatEventInfo()` returns the effect at position 2, the target GUID at 8 and the spell ID at 12. Other positions are unknown. Also supported are `SPELL_AURA_REFRESH` and `SPELL_AURA_REMOVED`. No ordinary combat log entry is required.
+
 On Forever, supply `ctx.state({playerSwing={swingDuration=2.5,swingType=Enum.PlayerSwingType.OffHand}})` once per swing. Change `inputInterfaceStyle` between `Enum.InputDeviceInterfaceType.Gamepad` and `Mkb`. Supply `cooldownViewer={[8]={spellID=20}}`, then set `overrideSpellID` on that row to test the override callback. Change `ctx.character` field `traits.bySpec` to refresh saved loadouts. Set `ctx.state({tutorialArea="leaving"})` before returning to or abandoning the tutorial. The decision is recorded locally.
 
 ### Client data and diagnostics

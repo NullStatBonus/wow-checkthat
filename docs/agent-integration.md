@@ -586,6 +586,8 @@ On both clients, use `lfg.queue={id=11,category=1,mode="suspended",suspendedPlay
 
 Treat configured kiosk start requests on either client and Forever housing reset and god mode requests as chosen. Verify request intent only. On Forever, read `account.kioskSession.godModeRequested` before replacing the account fixture.
 
+Forever supports `ctx.state({tutorialCombat=...})` for an explicitly restricted tutorial player. Treat slots 2, 8 and 12 of `C_Tutorial.GetCombatEventInfo()` as chosen during `TUTORIAL_COMBAT_EVENT`. Other fields and native timing need live evidence.
+
 For arrow callouts on either client, supply `ctx.state({arrowCallouts={[42]=true}})`. Assert only the acknowledgement request IDs in `ctx.state().arrowCallouts.requests`. Check display and dismissal separately.
 
 Forever accepts `ctx.state({prototypeDialog={options={[31]={[2]=true}}}})` to trace dialog requests by instance and option in `ctx.state().prototypeDialog.requests`. An enabled, authorized `ctx.character` Discord fixture records refresh attempts in `discord.authRefreshRequested`. Neither trace establishes a service response.
