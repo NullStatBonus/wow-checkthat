@@ -13820,6 +13820,33 @@ return function(env)
         end)
     end
     def("C_ChatInfo.InChatMessagingLockdown", function() return S.flags.chatLockdown == true end)
+    -- Both clients consume override notifications. Only Forever exposes the setters.
+    capi.areas.colorOverrides = function(v)
+        local old, new, out = S.colorOverrides or {}, {}, {}
+        if v == false then
+            S.colorOverrides = nil
+            if next(old) then return { { "COLOR_OVERRIDES_RESET", n = 1 } } end
+            return
+        end
+        if type(v) ~= "table" then error("colorOverrides needs a map or false", 0) end
+        local max = _G.Enum.ColorOverrideMeta.MaxValue
+        for key, rgb in pairs(v) do
+            if not nonnegativeInteger(key) or key > max or type(rgb) ~= "table" or #rgb ~= 3 then
+                error("colorOverrides needs ColorOverride keys and RGB triples", 0)
+            end
+            checkedList(rgb, function(x) return type(x) == "number" and x >= 0 and x <= 1 end,
+                "colorOverrides needs RGB channels from 0 to 1")
+            new[key] = { rgb[1], rgb[2], rgb[3] }
+        end
+        for key = 0, max do
+            if not sameValue(old[key], new[key]) then
+                out[#out + 1] = { "COLOR_OVERRIDE_UPDATED", key, n = 2 }
+            end
+        end
+        S.colorOverrides = new
+        return out
+    end
+
     -- ColorOverridesDocumentation.lua. ColorblindOverrides.lua refreshes
     -- ColorManager explicitly after editing a setting.
     if client == "forever" then

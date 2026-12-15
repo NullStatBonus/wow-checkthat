@@ -71,6 +71,9 @@ local function exercise(ctx)
     if C_ColorOverrides then
         action("override", C_ColorOverrides.SetColorOverride, Enum.ColorOverride.ItemQualityPoor, CreateColor(0, 1, 0))
         action("reset-colors", C_ColorOverrides.ClearColorOverrides)
+    else
+        action("override", ctx.state, { colorOverrides = { [Enum.ColorOverride.ItemQualityPoor] = { 0, 1, 0 } } })
+        action("reset-colors", ctx.state, { colorOverrides = false })
     end
     action("redock-chat", RedockChatWindows)
     action("reset-chat", ResetChatWindows, 16)

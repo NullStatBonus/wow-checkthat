@@ -523,6 +523,8 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On either client, use `ctx.state({ colorOverrides = { [Enum.ColorOverride.ItemQualityPoor] = { 0, 1, 0 } } })` to supply a complete map of RGB triples. Each channel ranges from 0 to 1. Added, changed and removed keys send `COLOR_OVERRIDE_UPDATED` in numeric order. An empty map removes each key. Use `ctx.state({ colorOverrides = false })` to send one `COLOR_OVERRIDES_RESET` when overrides exist. Only Forever exposes the override APIs. The Era fixture tests listeners without changing rendered colors.
+
 On Era, set `ctx.character({ player = { eclipseDirection = "sun" } })` and change the direction to `"moon"` or `"none"`. Only changes between these three values fire `ECLIPSE_DIRECTION_CHANGE`. The listener can read the new direction with `GetEclipseDirection()`. Forever lacks this getter.
 
 On both clients, type into the visible

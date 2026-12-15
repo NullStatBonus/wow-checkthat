@@ -980,6 +980,7 @@ return function() return nil, nil, nil, nil, {
             if client == "era":
                 expected["COMPACT_UNIT_FRAME_PROFILES_LOADED"] = ["profiles-loaded"]
             expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends"]
+            expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
             if client == "forever":
                 expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])
                 expected["ACTIONBAR_SHOW_BOTTOMLEFT"] = ["request-bar"]
@@ -1044,7 +1045,6 @@ return function() return nil, nil, nil, nil, {
                                 GUILDBANKBAGSLOTS_CHANGED=["bank", "query-bank"], GUILDBANKFRAME_OPENED=["bank"],
                                 GUILDBANKFRAME_CLOSED=["close-bank"])
                 expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"])
-                expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
                 expected.update(UNIT_POWER_POINT_CHARGE=["questgiver", "units"], PLAYER_PVP_FLAG_CHANGED=["death", "pvp"])
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
                                 PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],
