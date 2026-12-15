@@ -633,6 +633,8 @@ return function() return nil, nil, nil, nil, {
                      "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT "
                      "BN_INLINE_TOAST_BROADCAST COMMUNITIES_CHANNEL GUILD_ACHIEVEMENT").split():
             inbound["CHAT_MSG_" + kind] = ["incoming-chat"]
+        for name in ("QUEST_BOSS_EMOTE", "CLEAR_BOSS_EMOTES", "CAUTIONARY_CHAT_MESSAGE"):
+            inbound[name] = ["incoming-chat"]
         inbound["RAID_BOSS_EMOTE"] = ["incoming-chat"]
         inbound["RAID_BOSS_WHISPER"] = ["incoming-chat"]
         actions["UI_INFO_MESSAGE"] = ["quest-notice"]
@@ -656,6 +658,10 @@ return function() return nil, nil, nil, nil, {
             UPDATE_WEB_TICKET=["web-ticket"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
+            PORTRAITS_UPDATED=["halt"], FACTION_STANDING_CHANGED=["standing"], SPELL_UPDATE_USES=["spell-usability"],
+            DISABLE_DECLINE_GUILD_INVITE=["move"], ENABLE_DECLINE_GUILD_INVITE=["halt"],
+            TOOLTIP_DATA_UPDATE=["item-info"], UNIT_ARENA_COOLDOWNS_UPDATE=["spectate"],
+            UPDATE_ACTIVE_BATTLEFIELD=["bg-entry", "bg-exit"],
             BINDINGS_LOADED=["load", "reload"], FIRST_FRAME_RENDERED=["render"],
             WORLD_STATE_TIMER_START=["timer-start"], WORLD_STATE_TIMER_STOP=["timer-stop"],
             COMPANION_LEARNED=["learn-companion"], COMPANION_UNLEARNED=["forget-companion"],
@@ -841,7 +847,13 @@ return function() return nil, nil, nil, nil, {
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])
-                expected.update(PLAYER_MAP_CHANGED=["zone"], SPELL_UPDATE_USES=["spell-usability"],
+                expected.update(PLAYER_MAP_CHANGED=["zone"], WORLD_CURSOR_TOOLTIP_UPDATE=["world-hover", "world-leave"],
+                                UPDATE_ACTIVE_BATTLEFIELD=["bg-entry", "bg-exit", "match-leave", "match-start"],
+                                SOCIAL_QUEUE_UPDATE=["account-friends"], CONTENT_TRACKING_LIST_UPDATE=["content-list"],
+                                TRAIT_CONFIG_CREATED=["new-config"], TRAIT_CONFIG_DELETED=["delete-config"],
+                                TRAIT_TREE_CHANGED=["commit-failure-setup"],
+                                TRANSMOG_COLLECTION_SOURCE_ADDED=["collect-appearance"],
+                                TRANSMOG_COLLECTION_SOURCE_REMOVED=["remove-appearance"],
                                 TRACKED_RECIPE_UPDATE=["track-recipe"])
                 expected.update(BANK_TABS_CHANGED=["buy-tab"], BANK_TAB_SETTINGS_UPDATED=["rename-tab"],
                                 GUILDBANKBAGSLOTS_CHANGED=["bank", "query-bank"], GUILDBANKFRAME_OPENED=["bank"],
@@ -883,6 +895,9 @@ return function() return nil, nil, nil, nil, {
             client_inbound = set(inbound)
             if client == "forever":
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
+                for name in ("ENCOUNTER_LOOT_RECEIVED", "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL"):
+                    expected[name] = ["incoming-loot"]
+                    client_inbound.add(name)
             weights = usage.copy()
             weights.update({name: [1] for name in expected})
             report = cov.event_delivery(client, weights)

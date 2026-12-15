@@ -47,11 +47,17 @@ local function exercise(ctx)
     action("redock-chat", RedockChatWindows)
     action("reset-chat", ResetChatWindows, 16)
     action("chat-color", ChangeChatColor, "SAY", 0.8, 0.7, 0.6)
+    GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+    GameTooltip:SetItemByID(6948)
     assert(C_Item.GetItemInfo(6948) == nil, "expected a cold item lookup")
     ctx.advance(0)
     collect("item-info", ctx.ns)
     assert(C_Item.GetItemInfo(6948), "item info was not cached after delivery")
     action("item-load", C_Item.RequestLoadItemDataByID, 6948)
+    if C_TooltipInfo and C_TooltipInfo.GetWorldCursor then
+        action("world-hover", ctx.state, { tooltipData = { worldCursor = { name = "Chest", anchorType = Enum.WorldCursorAnchorType.Cursor } } })
+        action("world-leave", ctx.state, { tooltipData = false })
+    end
     ctx.combat(true)
     ctx.combat(false)
     collect("combat", ctx.ns)
@@ -206,7 +212,8 @@ local function exercise(ctx)
     action("talent-groups", ctx.state, { numSpecGroups = 2 })
     action("talent-group", C_SpecializationInfo.SetActiveSpecGroup, 2)
     change("skills", { skills = { { name = "Cooking", rank = 10, max = 75 } } })
-    change("reputation", { reputation = { factions = { { name = "City", standingID = 4, value = 50 } } } })
+    change("reputation", { reputation = { factions = { { id = 11, name = "City", standingID = 4, value = 50 } } } })
+    change("standing", { reputation = { factions = { { id = 11, name = "City", standingID = 4, value = 60 } } } })
     do
         local criterion = { criteriaID = 3, criteriaString = "Explore", quantity = 0 }
         local a = { available = true, [7] = { name = "Explore", criteria = { criterion } } }
@@ -216,6 +223,7 @@ local function exercise(ctx)
             action("track-achievement", AddTrackedAchievement, 7)
             a.tracked = { 7 }
         else
+            action("content-list", ctx.state, {contentTracking = {}})
             action("track-achievement", C_ContentTracking.StartTracking, Enum.ContentTrackingType.Achievement, 7)
         end
         criterion.completed, criterion.quantity = true, 1
@@ -342,7 +350,9 @@ local function exercise(ctx)
     action("save-set", C_EquipmentSet.CreateEquipmentSet, "Travel", 132345)
     action("equip-set", C_EquipmentSet.UseEquipmentSet, C_EquipmentSet.GetEquipmentSetID("Travel"))
     change("friends", { social = { friends = { { name = "Friend", connected = true } } } })
-    local account = { connected = true, self = { bnetAccountID = 10 },
+    local account = { quickJoinEnabled = true, quickJoinSupported = true, groups = {
+        { groupGUID = "Party-1-1", canJoin = true, queues = { { clientID = 1 } } },
+    }, connected = true, self = { bnetAccountID = 10 },
         bnet = { { bnetAccountID = 42, accountName = "Scout" } }, invites = {} }
     change("account-friends", { social = account })
     account.bnet[1].online = true
@@ -383,10 +393,14 @@ local function exercise(ctx)
         lineID = lineID + 1
         action("incoming-chat", ctx.state, { incomingChat = { distribution = distribution, text = text or "Ready",
             displayTime = sender.displayTime, playerName = sender.playerName, enableBossEmoteWarningSound = sender.sound,
+            confirmNumber = distribution == "WHISPER_INFORM" and 3 or nil,
             lineID = lineID, name = sender.name, guid = sender.guid, bnSenderID = sender.bnSenderID,
             channel = distribution:match("^CHANNEL") and "General" or distribution == "COMMUNITIES_CHANNEL" and "Club" or nil } })
     end
     local member = { name = "Scout", guid = "Player-1-4" }
+    action("incoming-chat", ctx.state, { incomingChat = { distribution = "QUEST_BOSS_EMOTE", text = "Look out, %s!",
+        displayTime = 5, playerName = "Scout", enableBossEmoteWarningSound = false } })
+    action("incoming-chat", ctx.state, { incomingChat = { distribution = "CLEAR_BOSS_EMOTES" } })
     receive("CHANNEL_JOIN", member, "")
     receive("CHANNEL_NOTICE", {}, "YOU_JOINED")
     receive("CHANNEL_NOTICE_USER", member, "MODERATOR")
@@ -421,9 +435,12 @@ local function exercise(ctx)
     change("arena", { pvp = { timerMS = 5000, honor = { lifetime = { honorableKills = 5 } }, arena = { { specID = 71, visible = true, crowdControl = { spellID = 42292, itemID = 18854 } } } } })
     action("arena-cc", C_PvP.RequestCrowdControlSpell, "arena1")
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })
-    change("bg-entry", { instance = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } } })
+    action("spectate", ctx.state, { commentator = { spectating = true, teams = { { players = {
+        { unitToken = "arena1", cooldowns = { [51] = { startTime = 2, duration = 7 } } },
+    } } } } })
+    change("bg-entry", { pvp = { queues = { { status = "active", mapName = "Warsong Gulch" } } }, instance = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } } })
     change("bg-start", { instance = { type = "pvp", instanceID = 489 } })
-    change("bg-exit", { instance = false })
+    change("bg-exit", { pvp = { queues = {} }, instance = false })
     change("display", { screen = { width = 1280, height = 720, uiScale = 0.8 } })
     change("character", { player = { randomRoll = 42, vehicle = true, controllingVehicle = true,
         vehicleEntry = { showVehicleFrame = true, vehicleGUID = "Vehicle-0-0-0-0-1-0000000001",
@@ -441,9 +458,13 @@ local function exercise(ctx)
     end
     if C_ClassTalents and C_ClassTalents.SwitchToSpecializationByIndex then
         change("traits", { talents = { tabs = { { id = 71 }, { id = 72 } } }, traits = {
-            activeConfigID = 1, bySpec = { [72] = { 3 } }, configs = { { specID = 71 }, { specID = 72 }, { specID = 72, name = "Tank" } }, combatConfigs = { 1, 2 } } })
+            activeConfigID = 1, trees = { [7] = { nodes = { 8 } } }, bySpec = { [72] = { 3 } }, configs = { { specID = 71 }, { specID = 72 }, { specID = 72, name = "Tank" } }, combatConfigs = { 1, 2 } } })
         action("specialization", C_ClassTalents.SwitchToSpecializationByIndex, 2)
         if C_ClassTalents.RenameConfig then action("rename-config", C_ClassTalents.RenameConfig, 3, "Travel") end
+        if C_ClassTalents.RequestNewConfig then
+            action("new-config", C_ClassTalents.RequestNewConfig, "Testing")
+            action("delete-config", C_ClassTalents.DeleteConfig, 4)
+        end
         if C_ClassTalents.CommitConfig then
             change("commit-failure-setup", { traits = { activeConfigID = 4, configs = {
                 [4] = { specID = 71, commitFails = true, treeIDs = { 7 },
@@ -606,9 +627,9 @@ local function exercise(ctx)
     action("pet-stop", PetStopAttack)
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
-    change("move", { player = { moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
+    change("move", { player = { portraitRevision = 0, guildInviteDeclineEnabled = false, moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
         incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
-    change("halt", { player = { companions = {} } })
+    change("halt", { player = { portraitRevision = 1, guildInviteDeclineEnabled = true, companions = {} } })
     change("learn-companion", { player = { companions = { CRITTER = {
         { creatureID = 7, spellID = 8, name = "Companion", icon = "icon", active = false },
     } } } })
@@ -681,6 +702,19 @@ local function exercise(ctx)
         change("renown-unlock", { reputation = { factions = { faction } } })
         faction.major.renownLevel = 2
         change("renown-level", { reputation = { factions = { faction } } })
+    end
+    if C_TransmogCollection and C_TransmogCollection.PlayerHasTransmogItemModifiedAppearance then
+        action("appearance-catalog", ctx.state, { transmog = { sources = {} } })
+        action("collect-appearance", ctx.state, { transmog = { sources = { [9] = { visualID = 3, isCollected = true } } } })
+        action("remove-appearance", ctx.state, { transmog = { sources = {} } })
+    end
+    if ctx.client == "forever" then
+        change("incoming-loot", { lootNotifications = {
+            encounterLoot = { encounterID = 112, itemID = 2589, itemLink = "item:2589", quantity = 2,
+                itemName = "Linen Cloth", fileName = "cloth" },
+            confirmDisenchant = { rollID = 3, rollType = 3 },
+            mainSpecNeed = { rollID = 4, roll = 65, isWinning = false },
+        } })
     end
     if C_WorldLootObject then
         local chest = { name = "Chest", guid = "GameObject-0-0-0-0-123-0000000001",

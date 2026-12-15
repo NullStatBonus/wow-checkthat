@@ -521,6 +521,16 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Tooltip and collection updates
+
+At level 9 a tooltip request for an item in `uncachedItems` schedules `TOOLTIP_DATA_UPDATE` with a nil data instance ID when the item becomes readable. Requests for the same item before `ctx.advance(0)` share one notification. On Forever, `ctx.state({ tooltipData = { worldCursor = { id = 3, name = "Chest", anchorType = Enum.WorldCursorAnchorType.Cursor } } })` reports a hover. Clear the area to report departure.
+
+- On both clients, change `player.portraitRevision`, `player.guildInviteDeclineEnabled`, a faction’s `value` with the same `id`, or a spellbook entry’s `useCount` through `ctx.character`. The updated spell count is available during the callback.
+- An active battlefield queue or match changes battlefield status. In `ctx.state`, change a spectator’s `commentator.teams[i].players[j].cooldowns` with `spectating = true` and a `unitToken` on the player. Forever also reports changes to enabled Quick Join groups under `ctx.character`’s `social.groups`.
+- On Forever, compare successive `ctx.state` snapshots of `transmog.sources[id].isCollected`, `contentTracking.entries` and `contentTracking.targets`. Changing `traits.trees[id]` through `ctx.character` reports the affected tree.
+- For `ctx.state` incoming chat, a positive `confirmNumber` on an outgoing whisper creates a pending cautionary message. Use `QUEST_BOSS_EMOTE` for a warning with text, player name, display time and sound flag. Use `CLEAR_BOSS_EMOTES` alone to clear warnings.
+- Forever accepts [explicit loot notices](../tests/test_level9_loot_notifications.lua) in `ctx.character({ lootNotifications = ... })`. Each submission delivers the specified encounter loot, disenchant confirmation or main spec roll notice. Rolls and inventory stay unchanged. Coverage reports these as inbound messages.
+
 ### Login and world updates
 
 At level 9 each login and reload sends `BINDINGS_LOADED` after `VARIABLES_LOADED`. The first positive clock advance sends `FIRST_FRAME_RENDERED` after the first frame’s updates. A zero-second timer drain leaves it pending. If you fire the event yourself first, the runner skips its automatic delivery. The exact order is simulated.

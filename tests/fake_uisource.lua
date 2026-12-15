@@ -243,7 +243,7 @@ local bootstrap = {
     "Blizzard_WeeklyRewards", "Blizzard_Collections", "Blizzard_SubscriptionInterstitialUI",
     "Blizzard_AchievementUI", "Blizzard_Professions", "Blizzard_ProfessionsCustomerOrders", "Blizzard_NewPlayerExperience",
     "Blizzard_CooldownBroadcaster", "Blizzard_Transmog", "Blizzard_ChromieTimeUI",
-    "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI",
+    "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI", "Blizzard_IslandsQueueUI",
     "Blizzard_AdventureMap", "Blizzard_AlliedRacesUI", "Blizzard_LegacySystem",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
@@ -1424,6 +1424,14 @@ function M.load(st, folder, client, env, late)
                 or (late and name == "InClickBindingMode" and st.installedFrom[name] == "character-state")) then
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
+            if name == "BANK_PANELS" and type(value[1]) == "table" and type(target[1]) == "table"
+                and value[1].name == target[1].name then
+                local path, fn = "BANK_PANELS.#1.SetTitle", value[1].SetTitle
+                if st.generated[path] and target[1].SetTitle == st.generated[path]
+                    and type(fn) == "function" and not isStub[fn] and fn ~= inertCall then
+                    target[1].SetTitle = take(path, fn)
+                end
+            end
             if chatOptions[name] then
                 -- Composite combat rows store a list of event types absent from the census.
                 -- Match those by their captured label and leave the captured row intact.

@@ -183,7 +183,7 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
 local AREAS = { "secrets", "player", "buildOptions", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
-    "lootRolls", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
+    "lootRolls", "lootNotifications", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
     "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "softenemy", "softfriend", "softinteract", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
 
 local function atLeast(tiers, amount)
@@ -7950,6 +7950,12 @@ return function(env)
         for _, s in ipairs((book())) do if s.id == id then return s end end
         return spellOf(id)
     end
+    -- SpellDocumentation: cast counts reflect configured uses, with the measured idle answer otherwise.
+    def("C_Spell.GetSpellCastCount", function(earlier, spell)
+        local row = bookSpell(spell)
+        if row and type(row.useCount) == "number" then return row.useCount end
+        return earlier and earlier(spell) or 0
+    end, true)
     -- SpellDocumentation and UnitAuraDocumentation. Keep spell metadata separate from active aura instances.
     d["C_LevelLink.IsSpellLocked"] = function(id)
         local s = bookSpell(id)
@@ -10367,6 +10373,12 @@ return function(env)
     d.GetNumArenaOpponentSpecs = function() return S.pvp and S.pvp.arena and #S.pvp.arena or 0 end
     d.GetArenaOpponentSpec = function(i) local a = S.pvp and S.pvp.arena and S.pvp.arena[tonumber(i) or 0]; if a then return a.specID, a.gender or 2 end end
 
+    local function activeBattlefield(pvp)
+        pvp = pvp or {}
+        if pvp.match and pvp.match.state ~= _G.Enum.PvPMatchState.Inactive then return true end
+        for _, q in pairs(pvp.queues or {}) do if q.status == "active" then return true end end
+        return false
+    end
     -- BattlefieldFrame and PvpInfoDocumentation: the list of battlegrounds is distinct from occupied queue slots.
     do
         local function catalog() return S.pvp and S.pvp.battlegrounds or {} end
@@ -10555,11 +10567,7 @@ return function(env)
         d["C_PvP.GetActiveMatchState"] = function() local m = match(); return m and m.state or states.Inactive end
         d["C_PvP.IsMatchComplete"] = complete
         d["C_PvP.IsMatchActive"] = active
-        d["C_PvP.IsActiveBattlefield"] = function()
-            if match() then return true end
-            for _, q in pairs(S.pvp and S.pvp.queues or {}) do if q.status == "active" then return true end end
-            return false
-        end
+        d["C_PvP.IsActiveBattlefield"] = function() return activeBattlefield(S.pvp) end
         d["C_PvP.GetActiveMatchDuration"] = function()
             local m = match()
             if not m then return 0 end
@@ -10627,6 +10635,7 @@ return function(env)
             end
             for _, i in ipairs(removed) do fire("UPDATE_BATTLEFIELD_STATUS", i) end
             fire("UPDATE_BATTLEFIELD_SCORE")
+            fire("UPDATE_ACTIVE_BATTLEFIELD")
         end
         d["C_PvP.IsInBrawl"] = function() local m = match(); return m ~= nil and m.brawl ~= nil end
         d["C_PvP.GetActiveBrawlInfo"] = function() local m = match(); return m and copy(m.brawl) end
@@ -16264,6 +16273,8 @@ return function(env)
     end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        need(v.guildInviteDeclineEnabled == nil or type(v.guildInviteDeclineEnabled) == "boolean",
+            "player.guildInviteDeclineEnabled must be boolean")
         if v.tabardInfo ~= nil then
             need(type(v.tabardInfo) == "table", "player.tabardInfo needs file paths")
             for _, key in ipairs({"backgroundUpper", "backgroundLower", "emblemUpper"}) do
@@ -16306,7 +16317,7 @@ return function(env)
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
         end
         need(v.handheld == nil or type(v.handheld) == "boolean", "player.handheld needs a boolean")
-        for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion", "seasonDisplayID" }) do
+        for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion", "seasonDisplayID", "portraitRevision" }) do
             local value = v[key]
             need(value == nil or value == 0 or isID(value), "player." .. key .. " needs a nonnegative integer")
         end
@@ -17622,6 +17633,29 @@ return function(env)
         end
         return out
     end
+    function build.lootNotifications(v)
+        need(client == "forever", "lootNotifications needs Forever")
+        need(type(v) == "table", "lootNotifications needs a record")
+        for name, fields in pairs({
+            encounterLoot = { encounterID = "positive integer", itemID = "positive integer", itemLink = "string",
+                quantity = "positive integer", itemName = "string", fileName = "string" },
+            confirmDisenchant = { rollID = "positive integer", rollType = "number" },
+            mainSpecNeed = { rollID = "positive integer", roll = "number", isWinning = "boolean" },
+        }) do
+            local row = v[name]
+            if row ~= nil then
+                local label = "lootNotifications." .. name
+                need(type(row) == "table", label .. " needs a record")
+                for field, kind in pairs(fields) do
+                    local value = row[field]
+                    need(kind == "positive integer" and isID(value)
+                        or type(value) == kind and (kind ~= "number" or value > -math.huge and value < math.huge),
+                        label .. "." .. field .. " needs a " .. kind)
+                end
+            end
+        end
+        return copy(v)
+    end
     function build.pvp(v)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
         local out = copy(v)
@@ -17861,6 +17895,13 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if v.portraitRevision ~= nil and old.portraitRevision ~= nil and v.portraitRevision ~= old.portraitRevision then
+            ev("PORTRAITS_UPDATED")
+        end
+        -- GuildInfoDocumentation exposes availability notifications without a payload.
+        if v.guildInviteDeclineEnabled ~= nil and v.guildInviteDeclineEnabled ~= old.guildInviteDeclineEnabled then
+            ev(v.guildInviteDeclineEnabled and "ENABLE_DECLINE_GUILD_INVITE" or "DISABLE_DECLINE_GUILD_INVITE")
+        end
         if v.companions and old.companions then
             if hasNewCompanions(v.companions, old.companions) then ev("COMPANION_LEARNED") end
             if hasNewCompanions(old.companions, v.companions) then ev("COMPANION_UNLEARNED") end
@@ -18280,7 +18321,7 @@ return function(env)
                         local prior = previous[id]
                         if prior.icon ~= spell.icon then ev("SPELL_UPDATE_ICON", _G.FindBaseSpellByID(id) or id) end
                         if prior.rank ~= spell.rank or prior.description ~= spell.description then ev("SPELL_TEXT_UPDATE", id) end
-                        if client == "forever" and prior.useCount ~= spell.useCount then
+                        if prior.useCount ~= spell.useCount then
                             ev("SPELL_UPDATE_USES", id, _G.FindBaseSpellByID(id))
                         end
                         local usable, noMana = st.spellUsability(spell)
@@ -18321,6 +18362,17 @@ return function(env)
         if client == "forever" and not deepEq(v.bySpec or {}, old.bySpec or {}) then ev("TRAIT_CONFIG_LIST_UPDATED") end
         if client == "forever" and isID(v.activeConfigID) and v.activeConfigID ~= old.activeConfigID then
             ev("ACTIVE_COMBAT_CONFIG_CHANGED", v.activeConfigID)
+        end
+        if client == "forever" and type(old.trees) == "table" and type(v.trees) == "table" then
+            local ids = {}
+            for id, row in pairs(v.trees) do
+                if isID(id) and not deepEq(row, old.trees[id]) then ids[#ids + 1] = id end
+            end
+            for id in pairs(old.trees) do
+                if isID(id) and not v.trees[id] then ids[#ids + 1] = id end
+            end
+            table.sort(ids)
+            for _, id in ipairs(ids) do ev("TRAIT_TREE_CHANGED", id) end
         end
     end
     function fires.actionbars(v, old)
@@ -18427,15 +18479,18 @@ return function(env)
     end
     function fires.reputation(v, old)
         ev("UPDATE_FACTION")
-        if client ~= "forever" then return end
         local previous = {}
         for _, row in ipairs(old.factions or {}) do
-            if row.major and isID(row.id) then previous[row.id] = row.major end
+            if isID(row.id) then previous[row.id] = row end
         end
-        -- MajorFactionsDocumentation. A first snapshot supplies state, then updates are keyed by faction ID.
+        -- ReputationInfoDocumentation and MajorFactionsDocumentation. Compare existing factions by ID.
         for _, row in ipairs(v.factions or {}) do
-            local prior, major = previous[row.id], row.major
-            if prior and major then
+            local before = previous[row.id]
+            if before and type(before.value) == "number" and type(row.value) == "number" and row.value ~= before.value then
+                ev("FACTION_STANDING_CHANGED", row.id, row.value)
+            end
+            local prior, major = before and before.major, row.major
+            if client == "forever" and prior and major then
                 if prior.isUnlocked == false and major.isUnlocked == true then
                     ev("MAJOR_FACTION_UNLOCKED", row.id)
                 elseif major.isUnlocked ~= false and type(prior.renownLevel) == "number"
@@ -18617,7 +18672,17 @@ return function(env)
         table.sort(ended)
         for _, handle in ipairs(ended) do ev("LOOT_ROLLS_COMPLETE", handle) end
     end
+    -- LootDocumentation: incoming notifications can be supplied without an active loot window or roll.
+    function fires.lootNotifications(v)
+        local loot, confirm, needRoll = v.encounterLoot, v.confirmDisenchant, v.mainSpecNeed
+        if loot then
+            ev("ENCOUNTER_LOOT_RECEIVED", loot.encounterID, loot.itemID, loot.itemLink, loot.quantity, loot.itemName, loot.fileName)
+        end
+        if confirm then ev("CONFIRM_DISENCHANT_ROLL", confirm.rollID, confirm.rollType) end
+        if needRoll then ev("MAIN_SPEC_NEED_ROLL", needRoll.rollID, needRoll.roll, needRoll.isWinning) end
+    end
     function fires.pvp(v, old)
+        if activeBattlefield(v) ~= activeBattlefield(old) then ev("UPDATE_ACTIVE_BATTLEFIELD") end
         if (v.timerMS or 0) ~= (old.timerMS or 0) then ev("PVP_TIMER_UPDATE", "player") end
         local lifetime = (v.honor or {}).lifetime
         local prior = (old.honor or {}).lifetime or {}
@@ -18826,6 +18891,38 @@ return function(env)
         emit("UNIT_THREAT_SITUATION_UPDATE", changedActors)
     end
     function fires.social(v, old)
+        if client == "forever" and (quickJoinEnabled(v) or quickJoinEnabled(old)) then
+            local function groups(social)
+                local rows = {}
+                for _, row in ipairs(list(social.groups)) do
+                    if type(row) == "table" and type(row.groupGUID) == "string" then
+                        rows[row.groupGUID] = row
+                    end
+                end
+                return rows
+            end
+            local before, current = groups(old), groups(v)
+            local changed = {}
+            for guid, row in pairs(current) do
+                if not deepEq(row, before[guid]) then changed[#changed + 1] = guid end
+            end
+            for guid in pairs(before) do
+                if not current[guid] then changed[#changed + 1] = guid end
+            end
+            table.sort(changed)
+            for _, guid in ipairs(changed) do
+                local ids, added = {}, 0
+                for _, row in ipairs(list((before[guid] or {}).queues)) do
+                    if type(row) == "table" and (row.clientID == 0 or isID(row.clientID)) then ids[row.clientID] = true end
+                end
+                for _, row in ipairs(list((current[guid] or {}).queues)) do
+                    if type(row) == "table" and (row.clientID == 0 or isID(row.clientID)) and not ids[row.clientID] then
+                        ids[row.clientID], added = true, added + 1
+                    end
+                end
+                ev("SOCIAL_QUEUE_UPDATE", guid, added > 0 and added or nil)
+            end
+        end
         local invites = {}
         for _, row in ipairs(v.finder and v.finder.postings or {}) do
             local guid = row.clubFinderGUID
@@ -18994,22 +19091,31 @@ return function(env)
         local fields = { distribution = true, text = true, name = true, guid = true, lineID = true,
             playerName2 = true, bnSenderID = true, playerName = true,
             displayTime = true, enableBossEmoteWarningSound = true,
-            language = true, languageID = true, channel = true }
+            language = true, languageID = true, channel = true, confirmNumber = true }
         function api.incomingChat(row)
             need(type(row) == "table", "incomingChat needs a message table")
             for key in pairs(row) do need(fields[key], "unknown incomingChat field " .. tostring(key)) end
             local kind = row.distribution
-            need(chatKinds[kind] and (kind ~= "COLLECTED_APPEARANCE" or client == "forever"),
+            if kind == "CLEAR_BOSS_EMOTES" then
+                for key in pairs(row) do need(key == "distribution", "CLEAR_BOSS_EMOTES takes no payload") end
+                return { { kind } }
+            end
+            need((chatKinds[kind] or kind == "QUEST_BOSS_EMOTE") and (kind ~= "COLLECTED_APPEARANCE" or client == "forever"),
                 "incomingChat needs a supported distribution")
             -- ChatInfoDocumentation gives the warning its own target and duration.
             local warning
-            if row.displayTime ~= nil or row.playerName ~= nil or row.enableBossEmoteWarningSound ~= nil then
-                need(kind == "RAID_BOSS_EMOTE" or kind == "RAID_BOSS_WHISPER", "warning fields need a boss message")
+            if kind == "QUEST_BOSS_EMOTE" or row.displayTime ~= nil or row.playerName ~= nil or row.enableBossEmoteWarningSound ~= nil then
+                need(kind == "QUEST_BOSS_EMOTE" or kind == "RAID_BOSS_EMOTE" or kind == "RAID_BOSS_WHISPER",
+                    "warning fields need a boss message")
                 need(type(row.displayTime) == "number" and row.displayTime >= 0 and row.displayTime < math.huge,
                     "incomingChat.displayTime needs a finite nonnegative duration")
                 need(type(row.playerName) == "string" and not row.playerName:find("%z"), "invalid incomingChat.playerName")
                 need(type(row.enableBossEmoteWarningSound) == "boolean", "invalid incomingChat.enableBossEmoteWarningSound")
                 warning = { kind, row.text, row.playerName, row.displayTime, row.enableBossEmoteWarningSound, n = 5 }
+                if kind == "QUEST_BOSS_EMOTE" then
+                    need(type(row.text) == "string" and not row.text:find("%z"), "invalid incomingChat.text")
+                    return { warning }
+                end
             end
             local account = chatKinds[kind] == "account"
             if account then need(isID(row.bnSenderID), "incomingChat needs a positive bnSenderID")
@@ -19026,6 +19132,11 @@ return function(env)
             need(row.languageID == nil or row.languageID == 0 or isID(row.languageID), "invalid incomingChat.languageID")
             local chat = st.capi.get().chat
             need(not (chat.lines and chat.lines[row.lineID]), "incomingChat.lineID already exists")
+            if row.confirmNumber ~= nil then
+                need((kind == "WHISPER_INFORM" or kind == "BN_WHISPER_INFORM") and isID(row.confirmNumber)
+                    and row.confirmNumber < math.huge, "incomingChat.confirmNumber needs a positive integer and an outgoing whisper")
+                need(not (chat.cautionary or {})[row.confirmNumber], "incomingChat.confirmNumber already pending")
+            end
             local channel, index
             if chatKinds[kind] == "channel" or kind == "CHANNEL_NOTICE" then
                 need(type(row.channel) == "string" and row.channel ~= "", "incomingChat needs a channel name")
@@ -19052,6 +19163,11 @@ return function(env)
             message.n = #message
             chat.lines = chat.lines or {}
             chat.lines[row.lineID] = copy(row)
+            if row.confirmNumber ~= nil then
+                chat.cautionary = chat.cautionary or {}
+                chat.cautionary[row.confirmNumber] = copy(row)
+                return { message, { "CAUTIONARY_CHAT_MESSAGE", row.lineID, row.confirmNumber } }
+            end
             return { message, warning }
         end
     end

@@ -481,6 +481,12 @@ end
 function H.itemTooltipSet(tip, lines)
     local frames = rawget(tip, "_frames")
     local mode = frames and frames.surface and frames.surface.tooltipHooks
+    local it = rawget(tip, "_item")
+    if frames and frames.l9 and it and frames.st and frames.st.requestItem then
+        local id = it.id or (type(it.link) == "string" and tonumber(it.link:match("item:(%d+)")))
+        local pending = frames.st.requestItem(id, false)
+        if pending then pending.tooltip = true end
+    end
     local dispatch,run=tooltipCallbacks(tip)
     if mode == "script" or mode == nil then
         if tip.scripts.OnTooltipSetItem then run(tip.scripts.OnTooltipSetItem, tip) end
@@ -499,7 +505,6 @@ function H.itemTooltipSet(tip, lines)
     if dispatch(frames.preCalls, item, data, true) then return false end
     -- Forever's comparison manager reads numeric TooltipDataType and item identity
     -- from the primary info, independently of the legacy post-call data shape.
-    local it = rawget(tip, "_item")
     if frames.l9 and it then
         local id = it.id
         if not id and type(it.link) == "string" then id = tonumber(it.link:match("item:(%d+)")) end
@@ -2474,6 +2479,7 @@ function H.level7(st, opts)
         local p = st.items.pending[id]
         if not p then p = { id = id }; st.items.pending[id] = p; st.items.order[#st.items.order + 1] = p end
         if load then p.load = true else p.info = true end
+        return p
     end
     st.requestItem = request    local listener = {} -- ItemEventListener: item id to its callbacks (era Item.lua:255-306 / forever AsyncCallbackSystem.lua:30-85)
     local function dispatch(id, success)
@@ -2500,6 +2506,11 @@ function H.level7(st, opts)
             st.items.uncached[p.id] = nil
             st.items.loaded[p.id] = true -- level 9 (#407): the item has a name from now on
             if p.info then local n, err = fire("GET_ITEM_INFO_RECEIVED", p.id, true); if not n then return err end end
+            if p.tooltip then
+                -- A sparse lookup without a dataInstanceID refreshes all interested tooltips.
+                local n, err = fire("TOOLTIP_DATA_UPDATE", nil)
+                if not n then return err end
+            end
             if p.load then
                 dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
                 local n, err = fire("ITEM_DATA_LOAD_RESULT", p.id, true)

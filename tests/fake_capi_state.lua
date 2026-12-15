@@ -18,6 +18,13 @@ return function(env)
         def("C_FrameManager.GetFrameVisibilityState", function(kind) return st.frameVisibility[kind] == true end)
     end
     local function copy(t) if type(t) ~= "table" then return t end; local c = {}; for k, v in pairs(t) do c[k] = copy(v) end; return c end
+    local function sameValue(a, b)
+        if a == b then return true end
+        if type(a) ~= "table" or type(b) ~= "table" then return false end
+        for k, value in pairs(a) do if not sameValue(value, b[k]) then return false end end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
     local function C() local c = st.character; return c and c.state and c.state() or nil end
     local function now() local f = rawget(_G, "GetTime"); return type(f) == "function" and f() or 0 end
     local function global(path)
@@ -2817,6 +2824,25 @@ return function(env)
         return {}
     end
     area("tooltipData", nil, {})
+    if client == "forever" then
+        local setData = capi.areas.tooltipData
+        capi.areas.tooltipData = function(v)
+            local prior, row = S.tooltipData.worldCursor, v and v.worldCursor
+            local anchors = _G.Enum.WorldCursorAnchorType
+            local anchor = row and row.anchorType
+            if row and anchor ~= nil and anchor ~= anchors.Default and anchor ~= anchors.Cursor and anchor ~= anchors.Nameplate then
+                error("tooltipData.worldCursor.anchorType needs Default, Cursor or Nameplate", 0)
+            end
+            setData(v)
+            if row and (not prior or prior.id ~= row.id or prior.kind ~= row.kind or prior.name ~= row.name
+                or prior.anchorType ~= anchor) then
+                return { { "WORLD_CURSOR_TOOLTIP_UPDATE", anchor or anchors.Default, n = 2 } }
+            elseif prior and not row then
+                return { { "WORLD_CURSOR_TOOLTIP_UPDATE", anchors.None, n = 2 } }
+            end
+            return {}
+        end
+    end
     area("challenge", nil, { maps = {}, affixes = {} }); area("azerite", "AZERITE_ITEM_EXPERIENCE_CHANGED", nil)
     -- QuestSession.lua disables the initiator's own vote. A request waits
     -- until the next frame for its simulated party response.
@@ -2998,6 +3024,50 @@ return function(env)
     end
     area("scenario", "SCENARIO_UPDATE", nil); area("areas", nil, {}); area("mapGroups", nil, {})
     area("contentTracking", "CONTENT_TRACKING_LIST_UPDATE", {})
+    if client == "forever" then
+        local setContentTracking = capi.areas.contentTracking
+        local function collectUpdates(events, name, before, after)
+            local updates = {}
+            -- Existing catalogs get notifications for rows that arrive, change or go away.
+            if type(before) ~= "table" then return end
+            after = type(after) == "table" and after or {}
+            for kind, rows in pairs(after) do
+                if type(kind) == "number" and type(rows) == "table" then
+                    local old = type(before[kind]) == "table" and before[kind] or {}
+                    for id, row in pairs(rows) do
+                        if type(id) == "number" and not sameValue(row, old[id]) then
+                            updates[#updates + 1] = { name, kind, id, n = 3 }
+                        end
+                    end
+                end
+            end
+            for kind, rows in pairs(before) do
+                if type(kind) == "number" and type(rows) == "table" then
+                    local new = type(after[kind]) == "table" and after[kind] or {}
+                    for id in pairs(rows) do
+                        if type(id) == "number" and new[id] == nil then
+                            updates[#updates + 1] = { name, kind, id, n = 3 }
+                        end
+                    end
+                end
+            end
+            table.sort(updates, function(a, b) return a[2] < b[2] or a[2] == b[2] and a[3] < b[3] end)
+            for _, update in ipairs(updates) do events[#events + 1] = update end
+        end
+        capi.areas.contentTracking = function(v)
+            local before = S.contentTracking
+            local events = setContentTracking(v)
+            local after = S.contentTracking
+            if type(before) ~= "table" or type(after) ~= "table" then return events end
+            local enabled = after.enabled ~= false
+            if (before.enabled ~= false) ~= enabled then
+                events[#events + 1] = { "CONTENT_TRACKING_IS_ENABLED_UPDATE", enabled, n = 2 }
+            end
+            collectUpdates(events, "TRACKABLE_INFO_UPDATE", before.entries, after.entries)
+            collectUpdates(events, "TRACKING_TARGET_INFO_UPDATE", before.targets, after.targets)
+            return events
+        end
+    end
     area("tracking", "MINIMAP_UPDATE_TRACKING", {}); area("toyBox", "TOYS_UPDATED", {}); S.restrictions = {}
     area("flags", nil, {}); S.overlays, S.summons = {}, {}; area("petSpells", nil, nil)
     area("zonePvP", "ZONE_CHANGED", nil)
@@ -5326,6 +5396,28 @@ return function(env)
         -- TransmogItemsDocumentation: several modified appearances can share
         -- one visual. Collection state belongs to the source, not the visual ID.
         area("transmog", nil, {})
+        if client == "forever" then
+            local setTransmog = capi.areas.transmog
+            capi.areas.transmog = function(v)
+                local before = S.transmog.sources
+                local events = setTransmog(v)
+                local after = S.transmog.sources
+                if type(before) ~= "table" or type(after) ~= "table" then return events end
+                local function collected(row) return type(row) == "table" and row.isCollected == true end
+                for id, row in pairs(after) do
+                    if type(id) == "number" and collected(row) and not collected(before[id]) then
+                        events[#events + 1] = { "TRANSMOG_COLLECTION_SOURCE_ADDED", id, n = 2 }
+                    end
+                end
+                for id, row in pairs(before) do
+                    if type(id) == "number" and collected(row) and not collected(after[id]) then
+                        events[#events + 1] = { "TRANSMOG_COLLECTION_SOURCE_REMOVED", id, n = 2 }
+                    end
+                end
+                table.sort(events, function(a, b) return a[2] < b[2] end)
+                return events
+            end
+        end
         function st.character.tooltip.SetOutfit(id) return st.character.tooltip.title((S.transmog.outfits or {})[id]) end
         function st.character.tooltip.SetTransmogrifyItem(slot)
             return st.character.tooltip.item((S.transmog.pending or {})[slot])
@@ -10685,13 +10777,6 @@ return function(env)
             end
             return rows, bonus
         end
-        local function sameValue(a, b)
-            if a == b then return true end
-            if type(a) ~= "table" or type(b) ~= "table" then return false end
-            for k, value in pairs(a) do if not sameValue(value, b[k]) then return false end end
-            for k in pairs(b) do if a[k] == nil then return false end end
-            return true
-        end
         local function pois(s) return type(s) == "table" and s.iconsByMap or {} end
         local function activeSpells(s)
             local step = type(s.steps) == "table" and s.steps[s.stepID or s.currentStage or 1]
@@ -14901,6 +14986,30 @@ return function(env)
         local function match() return state().current or state() end
         local function teams() return match().teams or {} end
         local function players(i) local t = teams()[i]; return t and t.players or {} end
+        local function cooldownsByUnit()
+            local out = {}
+            for _, team in ipairs(teams()) do
+                for _, p in ipairs(team.players or {}) do
+                    if type(p.unitToken) == "string" then out[p.unitToken] = p.cooldowns or {} end
+                end
+            end
+            return out
+        end
+        local setCommentator = capi.areas.commentator
+        capi.areas.commentator = function(value)
+            local old = cooldownsByUnit()
+            local events = setCommentator(value)
+            if state().spectating ~= true then return events end
+            local changed = {}
+            for token, cooldowns in pairs(cooldownsByUnit()) do
+                if not sameValue(old[token] or {}, cooldowns) then changed[#changed + 1] = token end
+            end
+            table.sort(changed)
+            for _, token in ipairs(changed) do
+                events[#events + 1] = { "UNIT_ARENA_COOLDOWNS_UPDATE", token, n = 2 }
+            end
+            return events
+        end
         local function player(i, j) return players(i)[j] end
         local function locate(token)
             if not token then return end

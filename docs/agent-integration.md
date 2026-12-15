@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 100
+doc: 101
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 101 | See [tooltip and collection updates](addon-tests.md#tooltip-and-collection-updates) for cache completion, incoming notices and character state changes. |
 | doc 100 | See [login and world updates](addon-tests.md#login-and-world-updates) for binding and render delivery, timers, pets and trainer events. |
 | doc 99 | See [camera and character fixtures](addon-tests.md#camera-and-character-fixtures) for model transforms, client-specific queries and event triggers. |
 | doc 98 | See [trade warnings and character data](addon-tests.md#trade-warnings-and-character-data) for tabard previews, input language, quest items and upgrade state. |
