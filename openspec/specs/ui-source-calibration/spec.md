@@ -94,3 +94,15 @@ With `ct test --ui-source`, the runner SHALL verify the selected client checkout
 #### Scenario: A test has no source providers
 - **WHEN** a selected test loads no Blizzard Lua providers while another test loads them
 - **THEN** the source gate fails even if the addon assertions pass
+
+### Requirement: Require pinned sources for offline plans on request
+
+The offline plan command SHALL accept an opt-in source requirement for level 9. Each selected TOC SHALL identify a matching pinned client and JUnit SHALL identify its commit.
+
+#### Scenario: Both clients load the same helper
+- **WHEN** the plan requests both clients and checks a Blizzard helper before and after reload
+- **THEN** each client reports its own pin and minimum provider count across loads
+
+#### Scenario: Source comparison fails
+- **WHEN** a selected load has no providers or records a source error
+- **THEN** the opted-in command reports a failing JUnit case even if plan assertions passed

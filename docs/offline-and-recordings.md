@@ -353,6 +353,10 @@ CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
 - **What it replaces.** Blizzard definitions replace census stubs and hand-written ports. Census tables keep their identity and gain real members. `tools/coverage.py` counts installed names as modeled (`"Blizzard UI Lua"`).
 - **Check it.** `ct doctor` lists each configured folder. For addon tests, `ct test --ui-source` verifies the selected pins and requires providers on every test load. Use `--client era` or `--client forever` to check one local tree. Level 9 JUnit output includes the minimum number of installed Blizzard Lua names across loads as `uiSourceProviders`, with a client suffix when you select a client. Zero means at least one load fell back to packaged behavior. Check the client path with `tools/ui_source.py --prepare era` or `--prepare forever`. An absent count gives no evidence of source loading. `python3 tools/coverage.py` reads the same variables and reports the coverage change.
 
+For a level 9 plan with both client TOCs, run `ct offline plan.yaml --addons . --ui-source --client both`. Without `--client`, the gate checks the first interface in `offline.toc`. It verifies the chosen local Git checkout against that client’s commit and census build. The JUnit properties include `uiSourcePin` and `uiSourceProviders`, with client suffixes when selected. A missing or wrong checkout, wrong TOC or earlier level exits with code 2. A missing provider count, a zero count or a reported source error adds a failed JUnit case and exits with code 1. Without the flag, the existing fallback behavior stays available.
+
+A positive count alone cannot show which helper ran. Check the provider and its result from your hook. Repeat after reload when the plan tests persistence.
+
 ## Older offline levels
 
 New plans always use `level: 9`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:

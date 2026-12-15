@@ -1155,6 +1155,67 @@ class AddonTests(unittest.TestCase):
                 self.assertIn('name="uiSourceProviders" value="0"', out.getvalue())
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_offline_source_gate_checks_selected_tocs_and_actual_loads(self):
+        import ui_source
+        from xml.etree import ElementTree as ET
+        fixtures = Path(ROOT) / "tests/fixtures"
+        plan = ct.load_yaml(fixtures / "offline-plan/plan.yaml")
+        block = plan["offline"]
+        block.pop("mocks")
+        block.update(level=9, steps=[dict(wait=0.1)],
+                     tocs={"era": block["toc"], "forever": "MockAddon/MockAddon_Camelot.toc"})
+        pins = {"era": "a" * 40, "forever": "b" * 40}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(fixtures / "MockAddon", root / "MockAddon")
+            (root / "probe.lua").write_text('return { check = function(ctx) return ctx.uiSourceInstalled("Square"), Square(3) end }')
+            path = root / "plan.yaml"
+            def run(*args):
+                path.write_text(json.dumps(plan))
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    rc = ct.main(["offline", str(path), "--addons", str(root), "--ui-source", *args])
+                return rc, out.getvalue(), err.getvalue()
+
+            with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""):
+                with unittest.mock.patch.object(ct, "run_luajit") as runner:
+                    rc, _, err = run()
+                    self.assertEqual(rc, 2)
+                    self.assertIn("CT_UI_SOURCE_ERA", err)
+                    runner.assert_not_called()
+
+            src = str(fixtures / "UISource")
+            with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=src, CT_UI_SOURCE_FOREVER=src), \
+                    unittest.mock.patch.object(ui_source, "verified_pins", return_value=pins):
+                check = dict(hook="check", returns=[True, "fixture-square"])
+                with unittest.mock.patch.dict(block, hooks="probe.lua", steps=[check, dict(reload=True), check]):
+                    rc, xml, err = run("--client", "both")
+                self.assertEqual(rc, 0, err)
+                props = {p.get("name"): p.get("value") for p in ET.fromstring(xml).find("properties")}
+                for cl, pin in pins.items():
+                    self.assertEqual(props["uiSourcePin." + cl], pin)
+                    self.assertGreater(int(props["uiSourceProviders." + cl]), 0)
+                with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=tmp):
+                    rc, xml, err = run()
+                    self.assertEqual(rc, 1, err)
+                    self.assertIn("Blizzard UI", xml)
+                    self.assertIn('name="uiSourceProviders" value="0"', xml)
+                with unittest.mock.patch.dict(block, level=8):
+                    self.assertEqual(run()[0], 2)
+                reply = dict(interface=11509, ok=True, steps=[dict(step=1, kind="wait", ok=True)],
+                             emptyCalls=[dict(name="Square", count=1, uiSourceError=True)], uiSourceProviders=12)
+                with unittest.mock.patch.object(ct, "run_luajit", return_value=subprocess.CompletedProcess([], 0, json.dumps(reply))):
+                    rc, xml, err = run()
+                    self.assertEqual(rc, 1, err)
+                    self.assertIn("Blizzard UI", xml)
+                block["tocs"]["forever"] = block["toc"]
+                with unittest.mock.patch.object(ct, "run_luajit") as runner:
+                    rc, _, err = run("--client", "forever")
+                    self.assertEqual(rc, 2)
+                    self.assertIn("forever", err)
+                    runner.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_mock_hits_and_misses_in_confidence(self):
         folder = self.folder({
             "Core.lua": """
@@ -3506,7 +3567,7 @@ class PlanSkill(unittest.TestCase):
         self.assertIn("Blizzard UI Lua", main)
         with open(os.path.join(skill_dir, "offline.md"), encoding="utf-8") as guide:
             offline = guide.read()
-        for term in ("--prepare era", "--prepare forever", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors", "ct test --ui-source", "uiSourcePin"):
+        for term in ("--prepare era", "--prepare forever", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors", "ct test --ui-source", "ct offline", "--ui-source --client both", "uiSourcePin"):
             self.assertIn(term, offline)
         self.assertLess(len(main.split()), 1800, "SKILL.md must stay compact under progressive disclosure")
         self.assertNotIn("Read `$CT/docs/test-plan.md`", main)

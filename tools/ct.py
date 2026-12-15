@@ -1495,9 +1495,9 @@ def write_out(path, text):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
-def run_luajit(cmd, cwd=None, timeout=None):
+def run_luajit(cmd, cwd=None, timeout=None, *, env=None):
     try:
-        return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
+        return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
     except FileNotFoundError:
         raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
 
@@ -2127,7 +2127,7 @@ OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at
                          "functions, and Blizzard's frame state and Lua helpers.")
 
 
-def offline_plan(plan, addons, requirements=None, info=None, client=None, *, target=None):
+def offline_plan(plan, addons, requirements=None, info=None, client=None, *, target=None, pin_ui_source=False):
     """Run a plan's offline block in tools/entry_runner.lua. addons is the folder that holds the addon checkouts; the plan's
     toc resolves inside it and may not leave it, so a shared plan cannot pick Lua from elsewhere. It still runs that addon's
     Lua with your permissions: run only addons you trust. requirements is what plan_requirements gives, for covers.
@@ -2172,20 +2172,34 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         with open(path, "w", encoding="utf-8") as f:
             f.write(json.dumps(spec))
         cmd = [os.path.join(ROOT, "tools", "entry_runner.lua"), path]
+        env = None
         if target:
-            cmd.extend([str(target["interface"]), target["addon"]])
-        elif client:
-            # Shared TOCs list several interfaces. Preserve the original default for unqualified runs.
+            selected = target["interface"]
+            cmd.extend([str(selected), target["addon"]])
+        elif client or pin_ui_source:
+            # A shared TOC can list several interfaces. Unqualified runs use the first.
             interfaces = toc_interfaces(toc)
-            selected = next((n for n in interfaces if toc_client(n) == client), None)
-            if selected and len(interfaces) > 1:
+            selected = next((n for n in interfaces if not client or toc_client(n) == client), 0)
+            if selected and (pin_ui_source or len(interfaces) > 1):
                 cmd.append(str(selected))
-        r = run_luajit(cmd, ROOT)
+        if pin_ui_source:
+            import ui_source
+            if block.get("level") != 9:
+                raise ValueError("--ui-source requires an offline block at level 9")
+            track = toc_client(selected)
+            if not track or (client and track != client):
+                raise ValueError(f"{toc_name} has no interface for {client or 'Era or Forever'}")
+            pin = ui_source.verified_pins([track])[track]
+            key = "CT_UI_SOURCE_" + track.upper()
+            env = {**os.environ, key: os.path.realpath(os.environ[key])}
+        r = run_luajit(cmd, ROOT, env=env)
     try:
         res = json.loads(r.stdout)
     except ValueError:
         raise RuntimeError((r.stderr or r.stdout).strip() or "the runner printed nothing")
     if info is not None:
+        if pin_ui_source:
+            info["uiSourcePin"] = pin
         if target:
             info.update(build=res.get("build"), measuredCalls=res.get("measuredCalls") or {},
                         mockAnswers=res.get("mockAnswers") or {}, interactions=res.get("interactions", 0),
@@ -2213,6 +2227,10 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         items.append({"step": step_id, "label": label, "result": "pass" if s["ok"] else "fail", "why": s.get("detail") or ""})
     if not res["ok"] and not any(i["result"] == "fail" for i in items):
         items.append({"step": "offline.0", "label": "run", "result": "fail", "why": "a step produced no result"})
+    if pin_ui_source and (res.get("interface") != selected or not _pos(res.get("uiSourceProviders"))
+                          or any(e.get("uiSourceError") for e in as_list(res.get("emptyCalls")))):
+        items.append(dict(step="offline.source", label="Blizzard UI", result="fail",
+                          why=f"{track} requires Blizzard UI providers without source errors on every load"))
     return items
 
 
@@ -6443,6 +6461,7 @@ def main(argv=None):
     p.add_argument("--expect-version", help="required target version for --run with --fact")
     p.add_argument("--save-fixture", help="save a reproduced numeric --run --fact failure in a new folder")
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
+    p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every level 9 plan load")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
     p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing"); p.add_argument("--all-runs", dest="all_runs", action="store_true", help="count a pattern as not found unless one source line holds every literal part of it in order")
     p = sub.add_parser("decode", help="print the JSON inside a !CT1! plan or run string, or a file that holds one"); p.add_argument("string_or_file")
@@ -6639,7 +6658,7 @@ def main(argv=None):
             reqs = plan_requirements(plan, a.plan, a.specs)
             for cl in clients:
                 info = {}
-                got = offline_plan(plan, a.addons, reqs, info, cl)
+                got = offline_plan(plan, a.addons, reqs, info, cl, pin_ui_source=a.ui_source)
                 rep, build = nil_read_report(info.get("interface"), info.get("nilReads") or [], census_manifests(), a.build)
                 if len(clients) > 1:  # both clients: every case names its client, so the two runs read apart
                     for i in got:
@@ -6650,8 +6669,9 @@ def main(argv=None):
                 else:
                     if info.get("interface"): props["interface"] = info["interface"]
                     if build: props["build"] = build
-                if "uiSourceProviders" in info:
-                    props["uiSourceProviders" + ("." + cl if cl else "")] = info["uiSourceProviders"]
+                for key in ("uiSourcePin", "uiSourceProviders"):
+                    if key in info:
+                        props[key + ("." + cl if cl else "")] = info[key]
                 items += got; report += rep
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
