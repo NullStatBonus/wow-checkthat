@@ -789,7 +789,7 @@ Add a row keyed by its `ID` with `type=Enum.TraitConfigType.Generic`,
 Each changed set sends one list update after the creation or deletion callbacks.
 For trait changes, supply consecutive `traits.trees` or `traits.entries` maps
 keyed by ID. An empty map removes the previous records. Changed IDs arrive
-in ascending order within each map. See the [draft and commit examples](../tests/test_level9_era_trait_signals.lua)
+in ascending order within each map. See the [draft and commit examples](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_era_trait_signals.lua)
 for failed and successful commits.
 
 On either client, use `ctx.state({scenario={scenarioID=12, tieredEntrance=true, tieredEntranceSpells={41}}})`. Change the same scenario’s icons, active spells, criteria, step or completion to exercise callbacks. Set `scenario=false` to clear it. This fixture does not enable a finder or load a tracker.
@@ -808,7 +808,7 @@ scope. Native taint propagation is outside this model.
 
 `C_Debug.FrameXMLDebug(1)` enables a local flag and `0` disables it. Read it with no argument. No files are written.
 
-Forever supports [virtual conduit cursors](../tests/test_level9_virtual_cursor.lua) for a unique configured item and virtual ID. Inspect the selection through `C_Soulbinds.GetConduitCollectionDataAtCursor()`. No bag item moves. Other virtual item kinds and the native `GetCursorInfo` tuple remain unverified.
+Forever supports [virtual conduit cursors](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_virtual_cursor.lua) for a unique configured item and virtual ID. Inspect the selection through `C_Soulbinds.GetConduitCollectionDataAtCursor()`. No bag item moves. Other virtual item kinds and the native `GetCursorInfo` tuple remain unverified.
 
 On Forever, enable `ctx.state({artifactSolveRequests={}})` to record branch and spell IDs for affordable selected archaeology projects. Set the field to false to disable it. With an enabled kiosk and `kioskSession.isHousingResetPending=false`, the reset call sets `housingResetRequested` only. Neither call supplies a server reply.
 
@@ -826,7 +826,7 @@ Era inspection reads `target.specializations[i].talents[j]` or the corresponding
 
 On both clients, `player.canResetTutorials` supplies the legacy reset query. With a player target and selected War Game map, inspect `ctx.character().pvp.warGameRequest`. Forever records `skirmishRequest` for a configured arena and `battlefieldMgrQueueRequest` for a world area with a matching `bgID` and `canQueue=true`. These requests leave queues and matches unchanged.
 
-Inspect [item requests](../tests/test_level9_item_transaction_requests.lua) through `ctx.state()`. On Era, `reforgeRequest` records the selected item's option or a restore with ID −1. On Forever, `runeforgeRequest` records a craft or upgrade in the matching legendary crafting interaction. Inventory and currency stay unchanged.
+Inspect [item requests](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_item_transaction_requests.lua) through `ctx.state()`. On Era, `reforgeRequest` records the selected item's option or a restore with ID −1. On Forever, `runeforgeRequest` records a craft or upgrade in the matching legendary crafting interaction. Inventory and currency stay unchanged.
 
 With an enabled Forever kiosk and a configured `kioskSession.blizzCon`, `C_BlizzCon2026.SetExperience` selects Dungeon or Skyborne in the local fixture. It does not start a session.
 
@@ -838,15 +838,15 @@ Supply `arenaRatings[bracket]` under `pvp.inspect` on Era or on the inspected un
 
 To exercise social queue listeners, set both `social.quickJoinSupported` and `social.quickJoinEnabled` to true. Change rows in the `social.groups` list identified by `groupGUID` with `queues` rows containing `clientID`. Era delivers the group event without adding Quick Join methods.
 
-On Era, set `guild.bank.bonusDepositMoney` for a bank fixture. A selected item's `reforge` table accepts [stats, sources and options](../tests/test_level9_reforge_reads.lua). Destination choices match the source stat and its reduction. Replacing the item clears the selection.
+On Era, set `guild.bank.bonusDepositMoney` for a bank fixture. A selected item's `reforge` table accepts [stats, sources and options](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_reforge_reads.lua). Destination choices match the source stat and its reduction. Replacing the item clears the selection.
 
-On Forever, supply [credits display rows](../tests/test_level9_legacy_character_forms.lua) in `player.creditsDisplayInfo`. Set `quests.treasurePickerCacheFlush=true` in a quest snapshot to send one notification without reward data.
+On Forever, supply [credits display rows](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_legacy_character_forms.lua) in `player.creditsDisplayInfo`. Set `quests.treasurePickerCacheFlush=true` in a quest snapshot to send one notification without reward data.
 
 To catch restricted calls during combat, set `ctx.state({restrictedRequests={}})`. On both clients, each zero-argument call to `TargetToggle()`, `OutageDetected()` or `ClearOutage()` appends an `{api, combat}` record to `ctx.state().restrictedRequests`. For example, after `ctx.combat(true)`, a target toggle records `{api="TargetToggle", combat=true}`. On Forever it also records `C_Debug.ToggleWindDebugMenu()` without opening a menu or granting access. Era has no verified binding for this call. The trace ignores calls with arguments. Supply an empty table to start over or `false` to clear and disable it. No target or connection changes. No permission decision is simulated. An addon call limits confidence to PARTIAL.
 
 Enable the exception trace with `ctx.state({exceptionRequests={}})`. On both clients, `ProcessExceptionClient` records only `framesToSkip` for up to 50 reports. It does not call the error handler again. Pass `exceptionRequests=false` to clear the trace. Legacy ticket and feedback attempts appear as API names in `ctx.character().supportRequests` until reset or reload. The harness sends nothing and keeps no report text.
 
-With `player.gmClient=true`, [debug map fixtures](../tests/test_level9_map_debug_queries.lua) supply independent copies of `mapDebug[mapID].objects` and `portLocations`. Positions become vectors. The fixture grants no privileges.
+With `player.gmClient=true`, [debug map fixtures](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_map_debug_queries.lua) supply independent copies of `mapDebug[mapID].objects` and `portLocations`. Positions become vectors. The fixture grants no privileges.
 
 On Forever, supply `ctx.state({account={kioskEnabled=true,kioskSession={}}})`. After `Kiosk.EnableGodMode()`, check `ctx.state().account.kioskSession.godModeRequested`. Replacing the account clears this flag even when reusing a session snapshot. This request does not change player abilities.
 
@@ -876,7 +876,7 @@ To exercise both branches of a kiosk availability check, use `ctx.state({account
 
 Use `ctx.state({account={kioskEnabled=true,kioskSession={isExpired=false,isCompetitive=true}}})` for kiosk reads. Era accepts `isInLobby`. Forever adds `isActive`, `isTimed`, `secondsRemaining`, `durations` by experience and `blizzCon={experience=Enum.Bc26Experience.Skyborne,coldSwapEnabled=true}`. Time values are snapshots.
 
-Forever [Runeforge fixtures](../tests/test_level9_runeforge_queries.lua) supply ordered `powerLists` per item or globally for a query without an item. Supply `journalLists` under `ctx.state().runeforge` for exact class, specialization, covenant and filter matches. An item's `runeforge.modifierInfo` matches the power, slot index and ordered modifiers. Building a craft description leaves the item unchanged.
+Forever [Runeforge fixtures](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_runeforge_queries.lua) supply ordered `powerLists` per item or globally for a query without an item. Supply `journalLists` under `ctx.state().runeforge` for exact class, specialization, covenant and filter matches. An item's `runeforge.modifierInfo` matches the power, slot index and ordered modifiers. Building a craft description leaves the item unchanged.
 
 For active Forever item interactions, inspect `ctx.state().itemInteractionInitializeRequested` or `scrappingMachineRequest` (`"scrap"` or `"removeCurrent"`). A scrapping request requires a pending item. No items are consumed.
 
@@ -890,7 +890,7 @@ On Forever, `ctx.character({trade={traceCurrency=true}})` opens a trade fixture.
 
 For a common survey scale on either client, use `ctx.character({player={gmSurveyQuestions={{text="Clear?"},{text="Helpful?"}},gmSurveyAnswers={"No","Partly","Yes"}}})`. The shared list must contain one or more nonempty labels without gaps. Omit individual `answers` lists. Here `GMSurveyNumAnswers()` returns 3 as a chosen value, `GMSurveyAnswer(2,3)` returns "Yes" and `GMSurveyAnswerSubmit(2,2,"")` records that choice. Without the shared list, the count stays unknown.
 
-Both clients read `player.gmSurveyQuestions={{text="Helpful?",answers={"Yes","No"}}}` and the optional `gmEuropaBugsEnabled`, `gmEuropaComplaintsEnabled`, `gmEuropaSuggestionsEnabled` and `gmEuropaTicketsEnabled` player flags. For War Game menus supply `pvp.warGameTypes` and `pvp.selectedWarGameType`. The [menu fixture](../tests/test_level9_war_game_reads.lua) shows a header and a selectable map. Missing lists stay unknown.
+Both clients read `player.gmSurveyQuestions={{text="Helpful?",answers={"Yes","No"}}}` and the optional `gmEuropaBugsEnabled`, `gmEuropaComplaintsEnabled`, `gmEuropaSuggestionsEnabled` and `gmEuropaTicketsEnabled` player flags. For War Game menus supply `pvp.warGameTypes` and `pvp.selectedWarGameType`. The [menu fixture](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_war_game_reads.lua) shows a header and a selectable map. Missing lists stay unknown.
 
 Enable local call recording with `ctx.state({telemetryRequests={}})`. Inspect `ctx.state().telemetryRequests` for achievement calls on both clients and splash calls on Forever. Rows contain `api` and, when applicable, a nonsecret `achievementID`. Pass `false` to disable recording. Nothing leaves the harness.
 
@@ -1232,7 +1232,7 @@ On either client, start a simulated pet battle with `ctx.state({ petBattle = { [
 
 On Forever, use `ctx.character({bags={[Enum.BagIndex.CharacterBankTab_1]={bankFlagSlot=1}}})` before changing a flag with `C_Container.SetBagSlotFlag`. The listener receives `BANK_BAG_SLOT_FLAGS_UPDATED(1)` immediately and can read the new flag. Repeating the same value stays silent. Choose a positive integer slot for a character bank tab. The example slot is synthetic. Omit the mapping to keep `BAG_SLOT_FLAGS_UPDATED`.
 
-On Era, `ctx.state` accepts `textures.kits[id]` for stock atlas formatting. Use `ctx.character` to map keyring button numbers to unique inventory slots in `bags[KEYRING_CONTAINER].inventorySlots`. Set `pvp.season` and `pvp.previousArenaSeason` separately. Team queries need `arenaSeasonUsesTeams = true` and [indexed team and roster rows](../tests/test_level9_arena_teams.lua).
+On Era, `ctx.state` accepts `textures.kits[id]` for stock atlas formatting. Use `ctx.character` to map keyring button numbers to unique inventory slots in `bags[KEYRING_CONTAINER].inventorySlots`. Set `pvp.season` and `pvp.previousArenaSeason` separately. Team queries need `arenaSeasonUsesTeams = true` and [indexed team and roster rows](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_arena_teams.lua).
 
 On Forever, use these optional snapshots.
 
@@ -1273,7 +1273,7 @@ Forever accepts these additional character fields.
 - Set `quests.campaigns[id].lore` to an ordered list of `{ text = "Chapter", isHeader = true }` rows. Requesting lore returns the list through the campaign event. An empty list sends an empty reply. Omit the field for no reply.
 - Supply `talents.activationSpells` as spell IDs and `talents.tabs[index].talents` as rows with an ID, tier and column for specialization queries.
 - Set `pvp.readyCheck = { shown = true, info = info }`. Include `numPlayersAccepted`, `numPlayersDeclined`, `totalNumPlayers` and a `roles` list with `role`, `totalRole`, `totalAccepted` and `totalDeclined`. Hide with `shown = false` and optional final info.
-- Supply `pvp.rewardPacks[id]` with item IDs in `items`, `currencies` rows with `currencyType` and `quantity`, copper in `money`, and a title ID in `title`. Key `pvp.rewardPackTitleNames` by title ID. See [dungeon cap fields](../tests/test_level9_reward_packs.lua) for `lfg.dungeons[id].rewardCap`.
+- Supply `pvp.rewardPacks[id]` with item IDs in `items`, `currencies` rows with `currencyType` and `quantity`, copper in `money`, and a title ID in `title`. Key `pvp.rewardPackTitleNames` by title ID. See [dungeon cap fields](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_reward_packs.lua) for `lfg.dungeons[id].rewardCap`.
 
 In Forever `ctx.state`, supply `account.alliedRaceAbilities[raceID]` rows with name, description and icon. Set `lootJournal.setsByClassAndSpec[classID][specID]` to rows with setID, itemLevel and name. Use zero for an unspecified class or spec. Set `lootJournal.itemsBySet[setID]` to rows with itemID, icon and invType. Supply `perksActivities.tags`, `themePrefix` and `pendingIDs` for activity queries. Clearing pending completions preserves progress. These fixtures do not open the journal or enable the vendor.
 
@@ -1301,7 +1301,7 @@ At level 9 a tooltip request for an item in `uncachedItems` schedules `TOOLTIP_D
 - An active battlefield queue or match changes battlefield status. In `ctx.state`, change a spectator’s `commentator.teams[i].players[j].cooldowns` with `spectating = true` and a `unitToken` on the player. Forever also reports changes to enabled Quick Join groups under `ctx.character`’s `social.groups`.
 - On Forever, compare successive `ctx.state` snapshots of `contentTracking.entries` and `contentTracking.targets`. Changing `traits.trees[id]` through `ctx.character` reports the affected tree.
 - For `ctx.state` incoming chat, a positive `confirmNumber` on an outgoing whisper creates a pending cautionary message. Use `QUEST_BOSS_EMOTE` for a warning with text, player name, display time and sound flag. Use `CLEAR_BOSS_EMOTES` alone to clear warnings.
-- Forever accepts [explicit loot notices](../tests/test_level9_loot_notifications.lua) in `ctx.character({ lootNotifications = ... })`. Each submission delivers the specified encounter loot, disenchant confirmation or main spec roll notice. Rolls and inventory stay unchanged. Coverage reports these as inbound messages.
+- Forever accepts [explicit loot notices](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_loot_notifications.lua) in `ctx.character({ lootNotifications = ... })`. Each submission delivers the specified encounter loot, disenchant confirmation or main spec roll notice. Rolls and inventory stay unchanged. Coverage reports these as inbound messages.
 
 ### Login and world updates
 
@@ -1350,7 +1350,7 @@ Use `ctx.character` to exercise these state changes.
 - On both clients change an item ID or GUID in equipment slots 16 or 17 for one weapon update. Set `achievements.available` to true for list arrival. Use `talents.failedLearn` with `"talent"` or `"pvp"` and `talents.involuntarySpecChange` with `"player"` or `"pet"` for the corresponding notifications.
 - Era reads `equipment[slot].gems` or the item link and `player.companions[kind][index].cooldown = { start = 1, duration = 30 }`.
 - Forever reads item `bindType`, sparse `traits.pvpTalentSlots` and `traits.pvpTalentInfo`. Change a vignette’s boolean `onMinimap` while retaining its `vignetteGUID` in `location.vignettes`.
-- Forever contribution fixtures use `quests.contributionCollectorsByMap[mapID]` for pins, `contributionsByCreature[creatureID]` and `activeContributions` for ID lists. Rows in `quests.contributions[id]` accept `name`, `description`, `orderIndex`, `state`, `appearanceByState`, `atlases`, `buffs`, `result` and `hasPending`. See [fixture shapes](../tests/test_level9_contribution_data.lua).
+- Forever contribution fixtures use `quests.contributionCollectorsByMap[mapID]` for pins, `contributionsByCreature[creatureID]` and `activeContributions` for ID lists. Rows in `quests.contributions[id]` accept `name`, `description`, `orderIndex`, `state`, `appearanceByState`, `atlases`, `buffs`, `result` and `hasPending`. See [fixture shapes](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_contribution_data.lua).
 
 Forever delivers the latest achievement search update on `ctx.advance(0)`. Clearing the search cancels the update. In `ctx.state`, complete an existing criterion in a scenario step with `isBonusStep = true` to receive `CRITERIA_COMPLETE`.
 
@@ -1552,7 +1552,7 @@ Health snapshots and combat log history do not imply hits.
 
 With pinned Forever UI source, call `CombatLogInbound.GenerateMessage` with
 filter settings and supplied event fields to preview text and RGB values.
-See [cast and melee examples](../tests/test_level9_combat_log_preview.lua).
+See [cast and melee examples](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_combat_log_preview.lua).
 The preview does not read protected history or change event access.
 
 Looting an item signals its destination bag. Resizing an open equipped
