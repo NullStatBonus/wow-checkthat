@@ -523,6 +523,10 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Supply `arenaRatings[bracket]` under `pvp.inspect` on Era or on the inspected unit on Forever. Each row has `rating`, `seasonPlayed`, `seasonWon`, `weeklyPlayed` and `weeklyWon`. Call `NotifyInspect`, then `RequestInspectHonorData` on Era only. Advance the clock by zero before reading `GetInspectArenaData`.
+
+To exercise social queue listeners, set both `social.quickJoinSupported` and `social.quickJoinEnabled` to true. Change rows in the `social.groups` list identified by `groupGUID` with `queues` rows containing `clientID`. Era delivers the group event without adding Quick Join methods.
+
 On Era, set `guild.bank.bonusDepositMoney` for a bank fixture. A selected item's `reforge` table accepts [stats, sources and options](../tests/test_level9_reforge_reads.lua). Destination choices match the source stat and its reduction. Replacing the item clears the selection.
 
 On Forever, supply [credits display rows](../tests/test_level9_legacy_character_forms.lua) in `player.creditsDisplayInfo`. Set `quests.treasurePickerCacheFlush=true` in a quest snapshot to send one notification without reward data.

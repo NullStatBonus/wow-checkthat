@@ -43,6 +43,15 @@ local function validatePerformanceMessage(msg)
     end
 end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+local function validateArenaRatings(rows, field)
+    need(type(rows) == "table", field .. " needs a table keyed by bracket index")
+    for index, row in pairs(rows) do
+        need(isID(index) and type(row) == "table", field .. " needs indexed records")
+        for _, key in ipairs({ "rating", "seasonPlayed", "seasonWon", "weeklyPlayed", "weeklyWon" }) do
+            need(row[key] == 0 or isID(row[key]), field .. "." .. key .. " needs a nonnegative integer")
+        end
+    end
+end
 local function hasNewCompanions(current, prior)
     for _, kind in ipairs({ "MOUNT", "CRITTER" }) do
         local known = {}
@@ -577,6 +586,9 @@ return function(env)
     end
     local nextGuid = 0
     local function unitOf(spec, who, isPlayer)
+        if client == "forever" and spec.arenaRatings ~= nil then
+            validateArenaRatings(spec.arenaRatings, who .. ".arenaRatings")
+        end
         validatePowerByType(spec.powerByType)
         validateMobThreat(spec.threatByMob)
         validateHealthAdjustment(spec.percentMaxHealthAdjusted)
@@ -8999,6 +9011,11 @@ return function(env)
             local q = index == nil and rewardQuest() or logEntry(index)
             if q and not q.header then return q end
         end
+        -- QuestMapFrame refreshes the map icons after changing the POI map.
+        d.QuestPOIUpdateIcons = function()
+            if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
+            fire("QUEST_POI_UPDATE")
+        end
         if client == "forever" then
             -- QuestItemUseDocumentation. A range entry also marks a compatible item.
             d["C_QuestItemUse.CanUseQuestItemOnObject"] = function(location, unit, checkRange)
@@ -9085,11 +9102,6 @@ return function(env)
                     if st.onDefault then st.onDefault(name, id) end
                     return 0, 0
                 end
-            end
-            -- QuestMapFrame refreshes the map icons after changing the POI map.
-            d.QuestPOIUpdateIcons = function()
-                if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
-                fire("QUEST_POI_UPDATE")
             end
             -- ObjectiveTrackerShared uses a visible quest log row and reads back its item cooldown.
             d.UseQuestLogSpecialItem = function(index)
@@ -11193,6 +11205,20 @@ return function(env)
             if r then return (r.names and r.names[faction]) or r.name, r.number end
         end
         local function inspect() return S.pvp and S.pvp.inspect end
+        d.GetInspectArenaData = function(index)
+            if not isID(index) then return end
+            local info
+            if client == "era" then
+                if not d.HasInspectHonorData() then return end
+                info = inspect()
+            else
+                local request = S.inspectRequest
+                if not request or not request.ready or d.UnitGUID(S.inspecting) ~= request.guid then return end
+                info = unitRec(S.inspecting)
+            end
+            local row = info and info.arenaRatings and info.arenaRatings[index]
+            if row then return row.rating, row.seasonPlayed, row.seasonWon, row.weeklyPlayed, row.weeklyWon end
+        end
         -- Vanilla InspectHonorFrame and Camelot InspectPVPFrame read different honor tuples.
         d.GetInspectHonorData = function()
             local r = inspect()
@@ -19424,6 +19450,10 @@ return function(env)
         end
         validateArenaTeams(v.arenaTeams, "pvp.arenaTeams")
         validateArenaTeams(v.inspectArenaTeams, "pvp.inspectArenaTeams")
+        if type(v.inspect) == "table" and v.inspect.arenaRatings ~= nil then
+            need(client == "era", "pvp.inspect.arenaRatings needs Era")
+            validateArenaRatings(v.inspect.arenaRatings, "pvp.inspect.arenaRatings")
+        end
         if v.arenaTeamRosterIndex ~= nil then
             local index = v.arenaTeamRosterIndex
             need(client == "era" and isID(index) and v.arenaTeams and v.arenaTeams[index],
@@ -20989,7 +21019,7 @@ return function(env)
         emit("UNIT_THREAT_SITUATION_UPDATE", changedActors)
     end
     function fires.social(v, old)
-        if client == "forever" and (quickJoinEnabled(v) or quickJoinEnabled(old)) then
+        if quickJoinEnabled(v) or quickJoinEnabled(old) then
             local function groups(social)
                 local rows = {}
                 for _, row in ipairs(list(social.groups)) do

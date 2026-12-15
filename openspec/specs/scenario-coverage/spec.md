@@ -707,3 +707,10 @@ Coverage SHALL identify empty Object callbacks only when the installed stock fun
 #### Scenario: A class constructor has behavior
 - **WHEN** the stock class library provides an empty subclass hook and a working constructor
 - **THEN** only the empty callback receives hook attribution
+
+### Requirement: Separate engraving availability from class rune resources
+Coverage SHALL defer an unobserved RUNE_UPDATED only on matching evidence that engraving is disabled and keep the raw event gap.
+
+#### Scenario: Disabled engraving with class resource callbacks
+- **WHEN** the matching build reports engraving disabled
+- **THEN** the engraving callback is deferred and class rune type and power callbacks keep their original status

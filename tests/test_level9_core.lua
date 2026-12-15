@@ -11711,6 +11711,13 @@ test("RegisterEvent, RegisterUnitEvent and UnregisterEvent raise the game's text
         .. "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"5\", true, true, false]")
 end)
 -- gap M5: the game's bit library answers unsigned 32-bit numbers and has no bit.tohex (Era 1.15.9.71313 and Forever 1.60.1.71309).
+test("the bit library keeps the dividend sign for bit.mod", function()
+    for _, client in ipairs({ERA, FOREVER}) do
+        T.eq(ok(9, function()
+            return bit.mod(7, 3), bit.mod(-7, 3), bit.mod(7, -3), bit.mod(-7, -3), bit.mod(6, 3)
+        end, client), "returned [1, -1, 1, -1, 0]")
+    end
+end)
 test("the bit library answers unsigned numbers and has no tohex, as the game's does", function()
     local f = function() return bit.bnot(0), bit.lshift(1, 31), bit.bxor(-1, 1), bit.band(0xFFFFFFFF, 0x1F), bit.band(2 ^ 32 + 1, 3), tostring(bit.tohex) end
     T.eq(ok(9, f), "returned [4294967295, 2147483648, 4294967294, 31, 1, nil]")

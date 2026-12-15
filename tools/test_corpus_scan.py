@@ -143,6 +143,18 @@ class CoverageTest(unittest.TestCase):
         capture["match"][gate] = [True]
         self.assertEqual(cov.deferred_features("1", names, capture), {})
 
+    def test_engraving_gate_only_defers_its_own_rune_event(self):
+        gate = "C_Engraving.IsEngravingEnabled"
+        missing = ["RUNE_UPDATED", "RUNE_TYPE_UPDATE", "RUNE_POWER_UPDATE"]
+        sample = {"build": "1", "n": 1, "v": {"1": False}}
+        measured = {gate: {"": sample}}
+        scope = cov.event_gaps("1", missing, {}, measured)
+        self.assertEqual(scope["deferredBy"], {"RUNE_UPDATED": gate})
+        self.assertEqual(scope["active"], missing[1:])
+        self.assertEqual(cov.event_gaps("2", missing, {}, measured)["active"], missing)
+        sample["v"]["1"] = True
+        self.assertEqual(cov.event_gaps("1", missing, {}, measured)["active"], missing)
+
     def test_event_scope_requires_exact_gates_and_keeps_raw_gaps(self):
         gate = "C_ChallengeMode.IsChallengeModeEnabled"
         timeline = "C_EncounterTimeline.IsFeatureAvailable"
@@ -944,6 +956,8 @@ return function() return nil, nil, nil, nil, {
                                 UNIT_HEALTH_FREQUENT=["bind-setup", "death", "questgiver", "recover", "units"])
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
+            expected["QUEST_POI_UPDATE"] = ["refresh-poi"]
+            expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends"]
             if client == "forever":
                 expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])
                 expected["ACTIONBAR_SHOW_BOTTOMLEFT"] = ["request-bar"]
@@ -1002,7 +1016,7 @@ return function() return nil, nil, nil, nil, {
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])
                 expected.update(PLAYER_MAP_CHANGED=["zone"], WORLD_CURSOR_TOOLTIP_UPDATE=["world-hover", "world-leave"],
                                 UPDATE_ACTIVE_BATTLEFIELD=["bg-entry", "bg-exit", "match-leave", "match-start"],
-                                SOCIAL_QUEUE_UPDATE=["account-friends"], CONTENT_TRACKING_LIST_UPDATE=["tracked-list"],
+                                CONTENT_TRACKING_LIST_UPDATE=["tracked-list"],
                                 TRAIT_CONFIG_CREATED=["new-config"], TRAIT_CONFIG_DELETED=["delete-config"],
                                 TRAIT_TREE_CHANGED=["commit-failure-setup"],
                                 TRANSMOG_COLLECTION_SOURCE_ADDED=["collect-appearance"],
@@ -1018,7 +1032,7 @@ return function() return nil, nil, nil, nil, {
                                 LFG_PROPOSAL_UPDATE=["accept-offer", "accept-retry"],
                                 LFG_PROPOSAL_DONE=["reject-offer"], LFG_PROPOSAL_FAILED=["group-failed"],
                                 LFG_PROPOSAL_SUCCEEDED=["group-ready"], LFG_UPDATE_RANDOM_INFO=["finder", "leave-finder"])
-                expected.update(QUEST_POI_UPDATE=["refresh-poi"], COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
+                expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
                 expected.update(UNIT_POWER_POINT_CHARGE=["questgiver", "units"], PLAYER_PVP_FLAG_CHANGED=["death", "pvp"])
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
                                 PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],

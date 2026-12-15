@@ -3125,6 +3125,8 @@ end
             local f = host[k]
             if f then game[k] = function(...) return f(...) % 4294967296 end end
         end
+        -- Wiki Lua functions: bit.mod keeps the dividend's sign, including for negative inputs.
+        game.mod = math.fmod
         game.tohex = nil
         _G.bit = game
     end

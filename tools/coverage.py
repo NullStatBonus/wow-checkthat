@@ -185,6 +185,8 @@ def deferred_features(build, names, capture):
 
 # Only feature-specific callbacks. Shared queue and calendar signals stay active.
 EVENT_GATES = {
+    # EngravingInfoDocumentation. Class resource runes have separate callbacks.
+    "C_Engraving.IsEngravingEnabled": ("RUNE_UPDATED",),
     "C_ChallengeMode.IsChallengeModeEnabled": (
         "CHALLENGE_MODE_START", "CHALLENGE_MODE_COMPLETED", "CHALLENGE_MODE_RESET",
         "CHALLENGE_MODE_DEATH_COUNT_UPDATED", "CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN",
@@ -203,7 +205,7 @@ EVENT_GATES = {
 def event_gaps(build, missing, capture, measured):
     deferred = {}
     for gate, events in EVENT_GATES.items():
-        # Timeline availability comes from the exact zero-argument sample.
+        # Timeline and engraving availability use exact zero-argument samples.
         # IsFeatureEnabled alone may reflect a player preference.
         if gate in measured:
             sample = measured[gate].get("")

@@ -663,6 +663,14 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+The [Lua function reference](https://warcraft.wiki.gg/wiki/Lua_functions) describes signed `bit.mod`. Both censuses list it. The simulator uses the host remainder for integer dividends and nonzero integer divisors. Overflow and zero divisors remain unmeasured.
+
+Era QuestDataProvider consumes `QUEST_POI_UPDATE`. The Wrath QuestMapFrame call after map selection supports reuse of the Forever refresh path. Both SocialQueueDocumentation files describe the group GUID and optional count. Queue diffs and synchronous refresh timing are simulator choices.
+
+Both censuses list [GetInspectArenaData](https://warcraft.wiki.gg/wiki/API:GetInspectArenaData). Mainline InspectPVPFrame reads five results, but the Forever TOC excludes that file for Camelot. Era's Classic seven-field caller is restricted to other game types. Era uses the five-field fixture with the existing inspect honor reply. Neither client's response timing was measured.
+
+Era build 1.15.9.71313 reports `C_Engraving.IsEngravingEnabled()` false. EngravingInfoDocumentation assigns `RUNE_UPDATED` to engraving. It stays in raw gaps and is deferred on matching disabled builds. Class rune type and power callbacks are independent.
+
 Both pinned HybridScrollFrame files save the current environment to look up named buttons. Level 9 uses the addon's original global table for both environment queries even if the addon reassigns `_G`. Ordinary stock files keep their own export proxy. This models Lua table identity only.
 
 Era ReforgeDocumentation defines the stat lists and six option fields. Classic ReforgingUI looks up the current reforge by ID. Explicit selections supply the data. The Vanilla UIParent has no matching panel loader. The guild bank bonus query shares the historical GuildBankUI money read only when the bank fixture enables it. Era's measured bank flag stays off.
