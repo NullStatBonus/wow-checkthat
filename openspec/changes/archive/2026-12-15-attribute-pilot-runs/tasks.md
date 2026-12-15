@@ -1,0 +1,3 @@
+- [x] Separate complete runs by client and writer.
+- [x] Reject fragmented pilot claims and check sanitization.
+- [x] Document provenance and limits.

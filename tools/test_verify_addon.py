@@ -197,7 +197,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 11)
+        self.assertEqual(result["format"], 12)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])
@@ -282,6 +282,23 @@ end)
             for by in (None, "player"):
                 with self.subTest(step=sid, by=by), patch.dict(attempt, by=by):
                     self.assertEqual(self.report()["clients"]["era"]["unresolved"], [sid])
+
+    def test_complete_run_writers_exclude_open_stale_and_split_attempts(self):
+        run = self.runs["era-private"]
+        def writers():
+            return self.report()["clients"]["era"]["completeRunWriters"]
+        self.assertEqual(writers(), ["unknown"])
+        run["writerVersion"] = "private-name"
+        self.assertEqual(writers(), ["unknown"])
+        run["writerVersion"] = "1.4.0"
+        self.runs["old"] = dict(run, targetVersion="0", writerVersion="1.3.0")
+        self.runs["open"] = dict(run, endedAt=None, writerVersion="1.5.0")
+        self.assertEqual(writers(), ["1.4.0"])
+        steps = run["steps"]
+        self.runs["second"] = dict(run, steps={"row.restore": steps["row.restore"]})
+        run["steps"] = {k: v for k, v in steps.items() if k != "row.restore"}
+        self.assertTrue(self.report()["verified"])
+        self.assertEqual(writers(), [])
 
     def test_complete_requires_independent_evidence(self):
         good = self.report()

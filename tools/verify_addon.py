@@ -10,6 +10,10 @@ import corpus_scan
 import ct
 
 
+def writer_version(value):
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", value) else "unknown"
+
+
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True):
     cases = ct.scenario_report(got, required)
@@ -18,7 +22,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
     checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
     predictions = ct.test_predictions({"results": [r for r in got["results"]
                                                     if (r["client"], r.get("scenario")) in checked]})
-    report = dict(format=11, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
+    report = dict(format=12, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
                   strictFailures=len(strict), seededControlsPassed=seed_ok, clients={})
     for cl, flavor in ct.CLIENT_ALIAS.items():
@@ -51,8 +55,13 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         unfinished = set()
         evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_steps=unfinished)
         states = {sid: [] for sid in steps}
+        matched = Counter()
         for row in evidence["rows"]:
             states.setdefault(row["step"], []).append(row["status"])
+            if row["status"] == "matched" and row["step"] in steps:
+                matched[row["run"]] += 1
+        writers = sorted({writer_version(runs[rid].get("writerVersion"))
+                          for rid, count in matched.items() if count == len(steps)})
         step_conflicts = {sid for sid in steps if any(ct.evidence_conflict(s) for s in states[sid])}
         unresolved = [sid for sid in steps if "matched" not in states[sid] or sid in step_conflicts]
         categories = list(dict.fromkeys(steps[sid] for sid in unresolved))
@@ -77,7 +86,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         report["clients"][cl] = dict(scenarios=scenarios, required=len(scenarios), exercised=verified,
                                      confidence=checks, strictFailures=strict_count, measuredCalls=measured, seeds=seed, builds=provenance,
                                      alignedBuilds=current, attributedCalls=attributed, probe=probe, evidence=states, unresolved=unresolved,
-                                     categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
+                                     completeRunWriters=writers, categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
                                      openConflicts=sorted(retry), unlinked=missing, unknownSteps=extra, offlineBlock=block,
                                      offlinePassed=offline, verified=offline and live)
     for key in ("offlinePassed", "verified"):

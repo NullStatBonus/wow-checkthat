@@ -8,6 +8,7 @@ import tempfile
 import zipfile
 
 import ct
+import verify_addon
 import verify_toolkit
 
 
@@ -25,7 +26,10 @@ def summary(report, tree):
         sys.exit("Candidate TOC versions differ or are missing")
     clients = {}
     for client, result in report["clients"].items():
-        clients[client] = dict(build=result["builds"]["census"], steps=len(result["evidence"]),
+        writers = result.get("completeRunWriters")
+        if not isinstance(writers, list) or not writers or any(verify_addon.writer_version(v) != v for v in writers):
+            sys.exit(f"No valid complete RowCheck run provenance for {client}")
+        clients[client] = dict(completeRunWriters=writers, build=result["builds"]["census"], steps=len(result["evidence"]),
                                scenarios=result["exercised"], detected=result["seeds"]["detected"],
                                expected=result["seeds"]["expected"])
     return dict(tree=tree, checkThat=versions.pop(), pilot="RowCheck", version=report["version"],

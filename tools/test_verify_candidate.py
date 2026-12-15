@@ -39,7 +39,7 @@ class Candidate(unittest.TestCase):
             seeds = dict(build=builds["census"], expected=len(cases), executed=len(cases), detected=len(cases),
                          missed=[], cases=cases, confidence=clean(cases))
             self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[],
-                pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
+                completeRunWriters=["1.4.0"], pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
                 alignedBuilds=True, attributedCalls=True, measuredCalls={}, builds=dict(builds), evidence=evidence,
                 required=1, exercised=1, scenarios=[scenario], confidence=clean(["row.restore"]), seeds=seeds,
                 probe=dict(build=builds["census"], status="matched", differences=[], provenanceDifferences=[], note="sensitive"))
@@ -51,6 +51,7 @@ class Candidate(unittest.TestCase):
         self.assertEqual(set(result["clients"]), set(ct.CLIENT_ALIAS))
         self.assertNotIn("sensitive", json.dumps(result))
         for row in result["clients"].values():
+            self.assertEqual(row["completeRunWriters"], ["1.4.0"])
             self.assertEqual(row["steps"], 4)
             self.assertEqual(row["detected"], len(corpus_scan.SEEDS))
 
@@ -60,6 +61,7 @@ class Candidate(unittest.TestCase):
                             ("clients.forever.evidence.row.restore", ["matched", "open-partial"]),
                             ("clients.forever.probe.build", "old"), ("clients.era.probe.differences", ["dragAnchor"]),
                             ("clients.era.pendingSteps", ["row.saved"]), ("clients.forever.seeds.detected", 0),
+                            ("clients.era.completeRunWriters", []), ("clients.forever.completeRunWriters", ["sensitive"]),
                             ("clients.era.strictFailures", 1), ("clients.era.builds.census", "old")):
             with self.subTest(path=path), self.assertRaises(SystemExit):
                 data = copy.deepcopy(self.data)
