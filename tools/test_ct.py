@@ -1643,6 +1643,35 @@ ct.test("fresh", function() end)
         self.assertIn("failed check: expected", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_error_text_cannot_match_only_a_source_location(self):
+        cases = {"errors": ["filename", "windows", "nested", "line", "chunk", "trace", "actual", "message", "any", "plain"]}
+        folder = self.folder({"tests/test_marker.lua": r"""
+local ct = ...
+ct.test("throws", {scenario = "errors"}, function(ctx)
+    local err = ctx.raises(function() error("unrelated") end, "marker", "filename")
+    assert(err:find("marker", 1, true))
+    ctx.raises(function() error([[C:\Program Files\Addon\marker.lua:51: unrelated]], 0) end, "marker", "windows")
+    ctx.raises(function() ctx.entry("fail") end, "Core.lua", "nested")
+    ctx.raises(function() ctx.entry("fail") end, "entry broke", "actual")
+    ctx.raises(function() error("Addon/main.lua:123: unrelated", 0) end, "123", "line")
+    ctx.raises(function() error('[string "marker"]:55: unrelated', 0) end, "marker", "chunk")
+    ctx.raises(function() error("unrelated\nstack traceback:\n marker.lua:55: in function", 0) end, "marker", "trace")
+    ctx.raises(function() error("marker found") end, "marker", "message")
+    ctx.raises(function() error("anything") end, nil, "any")
+    ctx.raises(function() error("invalid: marker", 0) end, "marker", "plain")
+end)
+""", "checks.json": json.dumps(dict(era=cases, forever=cases))}, bare=True)
+        code, out, err = self.run_test(folder)
+        self.assertEqual(code, 0, err + out)
+        code, out, err = self.run_test(folder, "--require-scenarios", os.path.join(folder, "checks.json"),
+                                       "--format", "json")
+        self.assertEqual(code, 1, err)
+        report = json.loads(out)
+        self.assertEqual(report["passed"], 2)
+        self.assertEqual([r["missingChecks"] for r in report["scenarios"]],
+                         [["filename", "windows", "nested", "line", "chunk", "trace"]] * 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_required_scenarios(self):
         required = {client: {"sum": ["value", "shape", "valid", "reject"]} for client in ("era", "forever")}
         folder = self.folder({"checks.json": json.dumps(required), "tests/test_cases.lua": """

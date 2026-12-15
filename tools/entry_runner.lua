@@ -1236,6 +1236,18 @@ local function run(spec, opts)
         end
         error(detail, 3)
     end
+    -- Scenario evidence must come from the message, even when a handler wraps another error.
+    local function errorMessage(detail)
+        local start = 1
+        while true do
+            local prefix, nextStart = detail:match("^([^\r\n]-):%d+: ()", start)
+            if not prefix or not (prefix:match("%.lua$") or prefix:match('%[string ".*"%]$')) then
+                local trace = detail:find("\r?\nstack traceback:", start)
+                return detail:sub(start, trace and trace - 1 or -1)
+            end
+            start = nextStart
+        end
+    end
     local function checked(label)
         if opts.checks and type(label) == "string" then opts.checks[#opts.checks + 1] = label end
     end
@@ -1866,10 +1878,14 @@ local function run(spec, opts)
             raises = function(fn, text, what)
                 local rok, rerr = pcall(fn)
                 if rok then failCheck(what, ("%s: expected an error, the call returned"):format(what or "raises")) end
-                if text ~= nil and not tostring(rerr):find(tostring(text), 1, true) then
-                    failCheck(what, ("%s: expected an error containing %q, got %q"):format(what or "raises", tostring(text), tostring(rerr)))
+                local detail = text ~= nil and tostring(rerr)
+                local expected = detail and tostring(text)
+                if detail and not detail:find(expected, 1, true) then
+                    failCheck(what, ("%s: expected an error containing %q, got %q"):format(what or "raises", expected, detail))
                 end
-                checked(what)
+                if not opts.checks or not detail or errorMessage(detail):find(expected, 1, true) then
+                    checked(what)
+                end
                 return rerr
             end,
             -- Calls the entry the addon registered under its name, as addon code, and returns its values; nil when there is none.
