@@ -35,6 +35,38 @@ return function(env)
         if type(t) == "table" and type(t.After) == "function" then t.After(0, fn) else fn() end
     end
 
+    -- LuaJIT cannot reject existing-key or raw writes at assignment time.
+    -- Keep freeze defaulted and audit shallow contents without proxying tables.
+    do
+        local frozen = setmetatable({}, { __mode = "k" })
+        local meta, next, rawget, rawequal = debug.getmetatable, next, rawget, rawequal
+        function env.markFrozen(t)
+            if type(t) ~= "table" or frozen[t] then return end
+            local mt = meta(t)
+            local snapshot = { mt = mt }
+            frozen[t] = snapshot
+            if mt and rawget(mt, "__mode") then return end -- do not pin weak entries
+            local fields = {}
+            for k, v in next, t do fields[k] = v end
+            snapshot.fields = fields
+        end
+        def("table.isfrozen", function(t) return frozen[t] ~= nil end)
+        function st.frozenTableChanged()
+            for t, snapshot in next, frozen do
+                if not rawequal(meta(t), snapshot.mt) then return true end
+                local fields = snapshot.fields
+                if fields then
+                    for k, v in next, fields do
+                        local value = rawget(t, k)
+                        if not rawequal(v, value) and not (v ~= v and value ~= value) then return true end
+                    end
+                    for k in next, t do if fields[k] == nil then return true end end
+                end
+            end
+            return false
+        end
+    end
+
     -- Ordinary addon files run in the game globals. Stock files have a separate export table in fake_uisource.
     local addonGlobals = _G
     def("GetGlobalEnvironment", function() return addonGlobals end)

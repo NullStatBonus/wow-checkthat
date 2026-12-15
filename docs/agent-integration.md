@@ -329,6 +329,8 @@ Replacing `bags` or `equipment` with `ctx.character` creates new item instances.
 
 Level 9 directional targeting requires `ctx.character` input with `targetConeAngle` and candidate `targetBearing` values in radians. Selection on finish and nearest-unit ranking are simulator assumptions. Native priority and timing are unverified.
 
+Level 9 tracks frozen table identity. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak contents and changes undone before the check escape detection. Keep `table.freeze` unresolved for native write errors and ownership checks.
+
 At level 9, `ctx.assertClean()` reports insecure calls to `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` and `PortGraveyard` even outside combat. Allowing taint does not suppress blocked actions. Secure execution effects remain unresolved.
 
 Level 9 consumes each true `ctx.state` limitedInput allowance once per supplied map. Explicit false or spent allowances block addon attempts for `ctx.assertClean()`. A click consumes MouseDown and MouseUp together. Missing allowances, unsupported arguments and simulated secure calls stay unresolved. No mouse input is sent.

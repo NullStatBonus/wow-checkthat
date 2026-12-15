@@ -1566,6 +1566,9 @@ function Runner.run(spec, opts)
                     end
                     error(("ctx.assertClean: %d blocked %s action(s), first: %s"):format(#blocked, kind, tostring(blocked[1].action)), 2)
                 end
+                if cur.st.frozenTableChanged and cur.st.frozenTableChanged() then
+                    error("ctx.assertClean: frozen table contents or metatable changed", 2)
+                end
                 if not aopts.allowTaint then
                     if cur.st.tainted and next(cur.st.tainted) ~= nil then
                         local k = next(cur.st.tainted)

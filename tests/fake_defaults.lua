@@ -1107,7 +1107,10 @@ return function(env)
             end
         end
         d["GameTooltipUnitHealthBarMixin.OnLoad"] = function() end
-        d["table.freeze"] = function(t) return t end
+        d["table.freeze"] = function(t)
+            if env.markFrozen then env.markFrozen(t) end
+            return t
+        end
         d["DebuffTypeColor"] = {
             none = { r = 0.80, g = 0, b = 0 },
             [""] = { r = 0.80, g = 0, b = 0 },

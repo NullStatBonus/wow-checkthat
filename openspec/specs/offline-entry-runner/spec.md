@@ -6643,3 +6643,14 @@ Level 9 SHALL maintain distinct pending dungeon IDs in insertion order per suppl
 #### Scenario: Omit the selection map
 - **WHEN** the addon attempts to select a dungeon without an Era selection map
 - **THEN** the call remains unresolved
+
+### Requirement: Track frozen table identity and snapshot changes
+Level 9 SHALL recognize a marked table by identity and report changes to its metatable or nonweak shallow contents at clean checks. The freeze operation SHALL retain its defaulted classification.
+
+#### Scenario: Repeated freeze after overwrite
+- **WHEN** an addon replaces an existing field and freezes the same table again
+- **THEN** the clean check detects the change against the original snapshot
+
+#### Scenario: Delegated assignment
+- **WHEN** a preexisting new-index handler forwards a write to a different table
+- **THEN** the original table stays clean
