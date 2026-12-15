@@ -82,6 +82,34 @@ bind("C_LobbyMatchmakerInfo", {
 
 -- Camelot FriendsFrame converts row IDs to zero-based invite indices.
 -- UnitPopupShared compares context GUIDs with the local player for party menus.
+local function copyPartyRows(rows, copyRow, message)
+    assert(type(rows) == "table", message)
+    local result = {}
+    for index, row in pairs(rows) do
+        assert(type(index) == "number" and index % 1 == 0 and index >= 1 and index <= #rows
+            and type(row) == "table", message)
+        result[index] = copyRow(row)
+    end
+    for index = 1, #rows do assert(result[index], message) end
+    return result
+end
+local function copyInvite(row)
+    assert(type(row.playerName) == "string" and type(row.inviterGUID) == "string",
+        "wowLabsParty.invites needs a list of names and GUIDs")
+    return { playerName = row.playerName, inviterGUID = row.inviterGUID }
+end
+local function copyMember(row)
+    assert(type(row.playerName) == "string" and type(row.partyMemberGUID) == "string"
+        and (row.raceFilename == nil or type(row.raceFilename) == "string")
+        and (row.gender == nil or type(row.gender) == "number"), "wowLabsParty.members needs valid member records")
+    local member = { playerName = row.playerName, partyMemberGUID = row.partyMemberGUID,
+        raceFilename = row.raceFilename, gender = row.gender }
+    for _, key in ipairs({ "isLocalPlayer", "isPartyLeader", "isReady" }) do
+        assert(row[key] == nil or type(row[key]) == "boolean", "wowLabsParty.members." .. key .. " needs a boolean")
+        member[key] = row[key]
+    end
+    return member
+end
 st.capi.areas.wowLabsParty = function(value)
     if value == false then
         capiState.wowLabsParty = nil
@@ -90,20 +118,28 @@ st.capi.areas.wowLabsParty = function(value)
     assert(type(value) == "table" and (value.playerGUID == nil or type(value.playerGUID) == "string"),
         "wowLabsParty needs a party record or false")
     local party = { playerGUID = value.playerGUID, invites = {} }
-    for _, key in ipairs({ "isPartyFull", "isPartyLeader", "isAlone" }) do
+    for _, key in ipairs({ "isPartyFull", "isPartyLeader", "isAlone", "isPlayerReady", "autoQueue" }) do
         assert(value[key] == nil or type(value[key]) == "boolean", "wowLabsParty." .. key .. " needs a boolean")
         party[key] = value[key]
     end
+    for _, key in ipairs({ "playlistEntryID", "autoQueuePlaylistEntryID" }) do
+        assert(value[key] == nil or enumValue(value[key], Enum.PartyPlaylistEntryMeta),
+            "wowLabsParty." .. key .. " needs a PartyPlaylistEntry")
+        party[key] = value[key]
+    end
+    for _, key in ipairs({ "partySize", "queueStartTimeMS" }) do
+        local number = value[key]
+        assert(number == nil or (type(number) == "number" and number >= 0 and number % 1 == 0),
+            "wowLabsParty." .. key .. " needs a nonnegative integer")
+        party[key] = number
+    end
     if value.invites ~= nil then
-        local invites = value.invites
-        assert(type(invites) == "table", "wowLabsParty.invites needs a list")
-        for index, row in pairs(invites) do
-            assert(type(index) == "number" and index % 1 == 0 and index >= 1 and index <= #invites
-                and type(row) == "table" and type(row.playerName) == "string" and type(row.inviterGUID) == "string",
-                "wowLabsParty.invites needs a list of names and GUIDs")
-            party.invites[index] = { playerName = row.playerName, inviterGUID = row.inviterGUID }
-        end
-        for index = 1, #invites do assert(party.invites[index], "wowLabsParty.invites needs a list of names and GUIDs") end
+        party.invites = copyPartyRows(value.invites, copyInvite, "wowLabsParty.invites needs a list of names and GUIDs")
+    end
+    if value.members ~= nil then
+        party.members = copyPartyRows(value.members, copyMember, "wowLabsParty.members needs a list of member records")
+        assert(party.partySize == nil or party.partySize == #party.members, "wowLabsParty.partySize must match members")
+        party.partySize = #party.members
     end
     capiState.wowLabsParty = party
     return {}
@@ -122,6 +158,23 @@ local function requestPartyInviteResponse(kind, guid)
     end
 end
 bind("C_WoWLabsMatchmaking", {
+    -- MatchmakingQueueDisplay reads a millisecond queue start, playlist and ready status.
+    GetPartySize = function() local party = wowLabsParty(); return party and party.partySize end,
+    GetPartyPlaylistEntry = function() local party = wowLabsParty(); return party and party.playlistEntryID end,
+    GetInQueueTimeStart = function() local party = wowLabsParty(); return party and party.queueStartTimeMS end,
+    IsPlayerReady = function() local party = wowLabsParty(); return party and party.isPlayerReady end,
+    GetAutoQueueOnLogout = function()
+        local party = wowLabsParty()
+        if party then return party.autoQueue, party.autoQueuePlaylistEntryID end
+    end,
+    GetCurrentParty = function()
+        local party = wowLabsParty()
+        if party and party.members then
+            local rows = {}
+            for index, row in ipairs(party.members) do rows[index] = copyMember(row) end
+            return rows
+        end
+    end,
     GetNumPartyInvites = function()
         local party = wowLabsParty()
         if party then return #party.invites end

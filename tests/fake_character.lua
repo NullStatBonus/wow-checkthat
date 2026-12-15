@@ -1924,6 +1924,25 @@ return function(env)
         end
         d["C_TaskQuest.GetQuestsOnMap"] = function(map) return pois(map, true) end
         d["C_QuestLog.GetQuestsOnMap"] = function(map) return pois(map, false) end
+        -- Historical QuestMapFrame fills a caller-owned list with IDs for the selected POI map.
+        d.GetQuestPOIs = function(out)
+            if type(out) ~= "table" then return end
+            for i, poi in ipairs(pois(d["C_QuestLog.GetMapForQuestPOIs"](), false)) do
+                out[i] = poi.questID
+            end
+        end
+        if client == "era" then
+            d.QuestPOIGetQuestIDByVisibleIndex = function(index)
+                local visible = 0
+                for _, poi in ipairs(pois(d["C_QuestLog.GetMapForQuestPOIs"](), false)) do
+                    local logIndex = questRow((byId(poi.questID)))
+                    if logIndex then
+                        visible = visible + 1
+                        if visible == index then return poi.questID, logIndex end
+                    end
+                end
+            end
+        end
     end
     d["C_QuestLog.GetInfo"] = function(i)
         local q = logEntry(i)
@@ -9576,12 +9595,15 @@ return function(env)
             local q = knownQuest(id)
             return q ~= nil and q.shouldToastCompletion == true
         end
+        -- Historical QuestInfo queries the current offer. Forever exposes the renamed API.
+        local function suggestedGroup() return (current() or {}).suggestedGroup or 0 end
+        if client == "era" then d.GetSuggestedGroupNum = suggestedGroup end
         if client == "forever" then
+            d.GetSuggestedGroupSize = suggestedGroup
             d.GetRewardArtifactXP = function() return artifactXP(current()) end
             d.GetRewardSkillPoints = function() return skillPoints(current()) end
             d.GetRewardNumSkillUps = function() return (select(3, skillPoints(current()))) end
             d.GetRewardSkillLineID = function() return ((current() or {}).rewardSkill or {}).skillLineID end
-            d.GetSuggestedGroupSize = function() return (current() or {}).suggestedGroup or 0 end
             d["C_QuestOffer.GetHideRequiredItems"] = function() return (current() or {}).hideRequiredItems == true end
             d["C_QuestOffer.GetQuestOfferMajorFactionReputationRewards"] = function()
                 local rows = (current() or {}).reputationRewards
@@ -11116,6 +11138,21 @@ return function(env)
             d["C_SpectatingUI.IsSpectating"] = function() return (S.pvp or {}).spectator == true end
         end
         d.GetNumBattlegroundTypes = function() return #catalog() end
+        -- Cata PVPFrame reads the name and team size. Neither is inferred from the queue or catalog.
+        d.GetRatedBattleGroundInfo = function()
+            local row = S.pvp and S.pvp.ratedBattleground
+            if row then return row.name, row.teamSize end
+        end
+        -- PvP information requests can be observed before a server reply arrives.
+        d.RequestBattlegroundInstanceInfo = function(i)
+            if isID(i) and catalog()[i] then S.pvp.battlegroundInstanceRequest = i end
+        end
+        d.RequestRandomBattlegroundInstanceInfo = function()
+            if S.pvp then S.pvp.randomBattlegroundInstanceRequested = true end
+        end
+        d.RequestRatedInfo = function()
+            if S.pvp then S.pvp.ratedInfoRequested = true end
+        end
         d["C_PvP.GetBattlegroundInfo"] = function(i) return copy(catalog()[i]) end
         d.GetBattlegroundInfo = function(i)
             local r = catalog()[i]
@@ -15122,6 +15159,15 @@ return function(env)
                 if item then return item.link end
             end
             d.GetLFGDungeonRewardLink = function(id, i) return rewardLink(rewards(id), i) end
+            -- Historical LFDFrame uses the dungeon ID in the cap bar tuple.
+            d.GetLFGDungeonRewardCapBarInfo = function(id)
+                local cap = (dungeon(id) or {}).rewardCap
+                if cap then
+                    return cap.currencyID, id, cap.specificQuantity, cap.specificLimit,
+                        cap.overallQuantity, cap.overallLimit, cap.periodPurseQuantity, cap.periodPurseLimit,
+                        cap.purseQuantity, cap.purseLimit
+                end
+            end
             d.GetLFGDungeonRewardCapInfo = function(id)
                 local cap = (dungeon(id) or {}).rewardCap
                 if cap then
@@ -17552,6 +17598,13 @@ return function(env)
         for _, key in ipairs({ "looking", "turning" }) do
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
         end
+        if v.multiCastTotemSpells ~= nil then
+            need(type(v.multiCastTotemSpells) == "table", "player.multiCastTotemSpells needs a slot map")
+            for slot, ids in pairs(v.multiCastTotemSpells) do
+                need(isID(slot), "player.multiCastTotemSpells needs positive slot indices")
+                validateIDs("player.multiCastTotemSpells", ids)
+            end
+        end
         if v.runes ~= nil then
             need(type(v.runes) == "table", "player.runes needs a table")
             for index, rune in pairs(v.runes) do
@@ -19411,6 +19464,11 @@ return function(env)
         need(out.seasonRewards == nil or type(out.seasonRewards) == "table", "pvp.seasonRewards needs a record")
         need(out.seasonSecondsLeft == nil or type(out.seasonSecondsLeft) == "number"
             and out.seasonSecondsLeft >= 0 and out.seasonSecondsLeft < math.huge, "pvp.seasonSecondsLeft must be nonnegative seconds")
+        if out.ratedBattleground ~= nil then
+            local row = out.ratedBattleground
+            need(type(row) == "table" and type(row.name) == "string" and isID(row.teamSize),
+                "pvp.ratedBattleground needs a name and positive teamSize")
+        end
         if out.battlemasterIndex ~= nil then
             need(isID(out.battlemasterIndex) and type((out.battlegrounds or {})[out.battlemasterIndex]) == "table",
                 "pvp.battlemasterIndex needs a battleground row")
@@ -19774,6 +19832,9 @@ return function(env)
             ev("ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED")
         end
         st.updateTotems(v, old)
+        if not deepEq(v.multiCastTotemSpells or {}, old.multiCastTotemSpells or {}) then
+            ev("UPDATE_MULTI_CAST_ACTIONBAR")
+        end
         if v.areaHealAt and not old.areaHealAt then ev("AREA_SPIRIT_HEALER_IN_RANGE")
         elseif old.areaHealAt and not v.areaHealAt then ev("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
         if v.vehicle and v.seats and v.controllingVehicle == nil then

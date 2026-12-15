@@ -804,7 +804,7 @@ local function exercise(ctx)
     action("pet-catalog", ctx.state, { petJournal = { pets = { { speciesID = 7 } } } })
     action("pet-collection", ctx.state, { petJournal = { pets = { { petID = "Pet-A", speciesID = 7 } } } })
     action("summon-companion", C_PetJournal.SummonPetByGUID, "Pet-A")
-    change("place-totem", { player = { totems = { { name = "Ward" } } } })
+    change("place-totem", { player = { totems = { { name = "Ward" } }, multiCastTotemSpells = { { 40, 41 } } } })
     if C_LFGList.IsPremadeGroupFinderEnabled() then
         change("search-error", { lfg = { searchFailure = "timeout" } })
         action("search-failed", C_LFGList.Search, 2)

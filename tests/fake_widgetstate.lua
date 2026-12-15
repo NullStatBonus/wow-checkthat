@@ -1580,6 +1580,10 @@ function X.FreezeAnimation(self, ...)
     record(self, "FreezeAnimation", ...)
     slots(self)["Animation!"] = pack(...)
 end
+-- CharacterModelBase records the request with the documented one-shot default.
+function X.ApplySpellVisualKit(self, spellVisualKitID, oneShot)
+    record(self, "ApplySpellVisualKit", spellVisualKitID, oneShot == true)
+end
 -- TalkingHeadFrameModelMixin stops the current kit before switching lines.
 function X.PlayAnimKit(self, ...)
     record(self, "PlayAnimKit", ...)

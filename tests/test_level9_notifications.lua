@@ -61,14 +61,12 @@ W.both("toast queue announces display with its first entry readable", function(c
     return table.concat(got, ",")
 end, "returned [0|First]")
 
-test("level-up toast lookup copies entries without consuming the display queue", function()
-    T.eq(W.ok(9, function(ctx)
-        local api = C_EventToastManager
-        ctx.state({ toasts = { { title = "Queued" } }, levelUpToasts = { [10] = { { title = "Unlocked" } } } })
-        api.GetLevelUpDisplayToastsFromLevel(10)[1].title = "changed"
-        return W.J(api.GetLevelUpDisplayToastsFromLevel(10)[1].title, api.GetNextToastToDisplay().title,
-            select("#", api.GetLevelUpDisplayToastsFromLevel(9)))
-    end, W.FOREVER), "returned [Unlocked|Queued|0]")
-end)
+W.both("level-up toast lookup copies entries without consuming the display queue", function(ctx)
+    local api = C_EventToastManager
+    ctx.state({ toasts = { { title = "Queued" } }, levelUpToasts = { [10] = { { title = "Unlocked" } } } })
+    api.GetLevelUpDisplayToastsFromLevel(10)[1].title = "changed"
+    return W.J(api.GetLevelUpDisplayToastsFromLevel(10)[1].title, api.GetNextToastToDisplay().title,
+        select("#", api.GetLevelUpDisplayToastsFromLevel(9)))
+end, "returned [Unlocked|Queued|0]")
 
 W.finish()

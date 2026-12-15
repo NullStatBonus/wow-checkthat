@@ -693,6 +693,7 @@ return function() return nil, nil, nil, nil, {
                    "GUILD_MOTD": ["guild-motd"], "GUILD_PARTY_STATE_UPDATED": ["guild-party"],
                    "COMBAT_TEXT_UPDATE": ["stats"], "ACTIONBAR_UPDATE_STATE": ["start-attack", "stop-attack"],
                    "SPELL_RANGE_CHECK_UPDATE": ["attack-target"], "PLAYER_TOTEM_UPDATE": ["place-totem"],
+                   "UPDATE_MULTI_CAST_ACTIONBAR": ["place-totem"],
                    "PET_STABLE_UPDATE": ["swap-stable-pet"], "UPDATE_SUMMONPETS_ACTION": ["summon-companion"],
                    "UPDATE_POSSESS_BAR": ["cancel-possession"], "SPELL_DATA_LOAD_RESULT": ["spell-load"],
                    "UNIT_SPELLCAST_DELAYED": ["cast-delay"], "UNIT_SPELLCAST_CHANNEL_UPDATE": ["channel-delay"],

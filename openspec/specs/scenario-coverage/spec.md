@@ -693,3 +693,10 @@ The pinned loader SHALL resolve map inheritance before loading consumers and pre
 #### Scenario: An inherited map method is empty
 - **WHEN** the vignette mixin inherits the reviewed empty POI method
 - **THEN** coverage attributes the original stock callback
+
+### Requirement: Multicast event probe
+Event coverage SHALL verify multicast bar refresh through the fixture listener on both targets.
+
+#### Scenario: Supply slot choices with a totem
+- **WHEN** the probe places a totem and supplies spell choices
+- **THEN** the listener observes the multicast callback with zero payload values

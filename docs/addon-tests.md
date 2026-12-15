@@ -523,6 +523,14 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Both clients refresh the multicast bar once when `player.multiCastTotemSpells` changes. Use `{[2]={40,41}}` for an ordered list in slot 2 and `{}` to clear it. Level-up toast queries on either client copy the configured rows without consuming queued notifications.
+
+Pass an empty table to `GetQuestPOIs` after selecting the quest map. The simulator writes non-task quest IDs in fixture order. Era also resolves a visible POI index to its quest ID and log row. Era's `GetSuggestedGroupNum()` reads `questgiver.current.suggestedGroup`. Forever's reward cap bar reads the dungeon's `rewardCap`.
+
+Use `pvp.ratedBattleground={name="Basin",teamSize=10}` for the rated queue label. The `pvp` fields `battlegroundInstanceRequest`, `randomBattlegroundInstanceRequested` and `ratedInfoRequested` capture queries without scheduling replies.
+
+Forever's `wowLabsParty` supports `members`, `partySize`, `playlistEntryID`, `queueStartTimeMS`, `isPlayerReady`, `autoQueue` and `autoQueuePlaylistEntryID`. A supplied roster determines the size. Each member needs `playerName` and `partyMemberGUID`. These are read-only snapshots.
+
 On both clients, War Game selections follow visible rows as headers collapse. Use `name="header"` for a section. `UpdateWarGamesList()` sets `pvp.warGameListRequested`. Era reads `pvp.arenaSeasonActive` separately from the season number. With survey questions supplied, inspect `ctx.character().gmSurveyRequests` for answers, comments and submit attempts. Use fictional comments. Reload clears this local trace.
 
 Use `ctx.state({account={kioskEnabled=true,kioskSession={isExpired=false,isCompetitive=true}}})` for kiosk reads. Era accepts `isInLobby`. Forever adds `isActive`, `isTimed`, `secondsRemaining`, `durations` by experience and `blizzCon={experience=Enum.Bc26Experience.Skyborne,coldSwapEnabled=true}`. Time values are snapshots.

@@ -663,6 +663,12 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both ActionBarFrame catalogs define a zero-argument multicast update. Classic and Shared MultiCastActionBarFrame read totem choices when handling it. The simulator uses a changed choice list as the trigger. Live timing is unmeasured. Both UIEventToastManager catalogs permit a level lookup with no results. Era's separate level display does not establish that the stock UI makes this call.
+
+Wrath and 7.3.5 QuestMapFrame establish the quest ID list and visible index reads. Native sort order is unknown. Legacy QuestInfo, LFDFrame and Cata PVPFrame supply the group-size, reward-cap and rated battleground reads. BattlefieldFrame and PVPUI support recording query attempts only.
+
+Forever MatchmakingQueueDisplay reads the queue start in milliseconds and the logout preference with its playlist. GluePartyPose and AccountStore supply roster fields. The fixture does not enable matchmaking. Both CharacterModelBase catalogs specify a false default for the one-shot flag on `ApplySpellVisualKit`. The widget records this request without rendering the effect.
+
 The Cata and Mists PvP panels use visible War Game indices. The model retains the selected map and returns zero while its header hides it. Era ArenaFrame checks activity independently of the season number. The 3.3.5 GMSurveyUI reads one-based labels and submits zero-based answer ranks. Traces record attempts only and clear on reload.
 
 Forever LegendaryCraftingDocumentation and LegendaryCraftingTypesDocumentation specify separate power lists, modifier lines and craft description fields. RuneforgeFrame and RuneforgeModifierSlot supply the argument order. Fixtures provide the lists and tooltip text. Native ranking and crafting outcomes remain unmeasured. ItemInteraction and ScrappingMachine handlers establish request boundaries only.

@@ -12231,12 +12231,10 @@ return function(env)
     end
 
     area("toasts", "DISPLAY_EVENT_TOASTS", {})
-    if client == "forever" then
-        area("levelUpToasts", nil, {})
-        def("C_EventToastManager.GetLevelUpDisplayToastsFromLevel", function(level)
-            if S.levelUpToasts[level] then return copy(S.levelUpToasts[level]) end
-        end)
-    end
+    area("levelUpToasts", nil, {})
+    def("C_EventToastManager.GetLevelUpDisplayToastsFromLevel", function(level)
+        if S.levelUpToasts[level] then return copy(S.levelUpToasts[level]) end
+    end)
     def("C_EventToastManager.GetNextToastToDisplay", function()
         if S.toasts[1] then return copy(S.toasts[1]) end
     end)
