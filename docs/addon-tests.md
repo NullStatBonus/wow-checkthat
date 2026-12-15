@@ -1072,7 +1072,7 @@ On Forever, use these additional fixtures.
 - Set `location.bestUniqueVignettes={[7]="A"}` to select a GUID among unique vignettes with ID 7. The harness leaves ambiguous choices unresolved.
 - Keep the same `ctx.state` scenario ID while changing criteria quantities, step ID or completion. Supply `rewardQuestID`, `xp` and `money` on completion. Confirm a pending shard transfer out of combat with `C_PlayerInteractionManager.ShardTransferConfirm()`.
 
-With local UI source, level 9 uses Blizzard's restricted tables and frame handles on both clients. Snippet execution and protection remain simulations.
+With local UI source, level 9 uses Blizzard's restricted tables and frame handles on both clients. The stock `CallRestrictedClosure` checks reject ordinary addon calls. The loader supplies no privileged compiler. Calling `AddReferencedFrame` or `PropagateForbiddenToReferencedFrames` from ordinary addon code does not change frame protection. Use the existing secure handler fixtures for simulated snippets. These checks do not establish in-game combat security.
 
 ### World and communication changes
 

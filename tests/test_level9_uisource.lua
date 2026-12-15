@@ -103,6 +103,51 @@ end)
 
 for _, client in ipairs({"era", "forever"}) do
     if H.uiSourceDir(client) then
+        test("restricted infrastructure: "..client.." public closure calls keep stock rejection and host string methods", function()
+            local mt = getmetatable("")
+            local index, lock = mt.__index, mt.__metatable
+            local st = uisClient(client, H.uiSourceDir(client))
+            T.eq(getmetatable(""), mt)
+            T.eq(mt.__index, index)
+            T.eq(mt.__metatable, lock)
+            for _, name in ipairs({"CallRestrictedClosure", "AddReferencedFrame", "PropagateForbiddenToReferencedFrames"}) do
+                T.eq(st.installedFrom[name], "blizzard-ui")
+            end
+            local owner, other = CreateFrame("Frame"), CreateFrame("Frame")
+            local function attempt(work)
+                CallRestrictedClosure(owner, "self", work, nil, "Changed = true")
+            end
+            T.raises(function() attempt({}) end, "Invalid working environment")
+            local work = rtable.newtable()
+            T.raises(function() attempt(work) end, "Cannot declare closure factories from insecure code")
+            T.eq(work.Changed, nil)
+            AddReferencedFrame(other)
+            if client == "forever" then owner:AddForbiddenAspects(2) else owner:SetForbidden(true) end
+            T.raises(function() attempt(work) end, "Cannot use SecureHandlers API on forbidden frames")
+            PropagateForbiddenToReferencedFrames()
+            T.eq(other:IsForbidden(), false)
+        end)
+
+        test("restricted infrastructure: "..client.." incomplete execution source keeps all three fallbacks", function()
+            local dir = "Interface/AddOns/Blizzard_RestrictedAddOnEnvironment/"
+            local root = H.uiSourceDir(client)
+            local path = "/Blizzard_RestrictedAddOnEnvironment/RestrictedInfrastructure.lua"
+            local file = assert(io.open(root.."/Interface/AddOns"..path) or io.open(root.."/AddOns"..path)
+                or io.open(root..path))
+            local infrastructure = file:read("*a")
+            file:close()
+            local st = uisClient(client, W.tmpTree({
+                ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+                [dir.."Blizzard_RestrictedAddOnEnvironment.toc"] = "RestrictedInfrastructure.lua\nRestrictedExecution.lua",
+                [dir.."RestrictedInfrastructure.lua"] = infrastructure,
+                [dir.."RestrictedExecution.lua"] = "function AddReferencedFrame() end",
+            }))
+            T.eq(st.installedFrom.IsFrameHandle, "blizzard-ui")
+            T.eq(st.installedFrom.AddReferencedFrame, nil)
+            T.eq(st.installedFrom.PropagateForbiddenToReferencedFrames, nil)
+            T.eq(st.installedFrom.CallRestrictedClosure, nil)
+        end)
+
         test("restricted infrastructure: "..client.." stock handles and readonly tables share snippet identity", function()
             local st = uisClient(client, H.uiSourceDir(client))
             st.onUIFailure = function(path) error(path) end

@@ -780,6 +780,7 @@ function M.index(folder, client, late)
                   include = filename:lower() == "bnetshared.lua"
               elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
                   include = rel == "SecureHoverDriver.lua" or rel == "RestrictedInfrastructure.lua"
+                      or rel == "RestrictedExecution.lua"
               elseif addon == "Blizzard_CombatLog" then
                   include = rel == (client == "era" and "Classic/" or "Mainline/") .. "Blizzard_CombatLog.lua"
               elseif addon == "Blizzard_DelvesCompanionConfiguration" then
@@ -1154,6 +1155,21 @@ function M.sandbox(index, st, late, registrants)
                 -- Keep the module's prototypes and string extension private until initialization succeeds.
                 scope = setmetatable({ string = { gsub = string.gsub }, newproxy = st.infrastructureProxy,
                     issecretvalue = engine.issecretvalue }, { __index = E })
+            elseif id == "Blizzard_RestrictedAddOnEnvironment/RestrictedExecution.lua" then
+                -- Public addon calls only. The stock module replaces the string metatable
+                -- during startup, so give it a private one and no compiler or host globals.
+                local infra, stringMeta = report.infrastructure or {}, {}
+                scope = {
+                    type = type, error = error, tostring = tostring, pairs = pairs, string = string,
+                    setmetatable = setmetatable, newproxy = st.infrastructureProxy,
+                    getmetatable = function(v)
+                        if type(v) == "string" then return stringMeta end
+                        return getmetatable(v)
+                    end,
+                    issecure = function() return false end,
+                    rtable = rawget(infra, "rtable"), IsWritableRestrictedTable = rawget(infra, "IsWritableRestrictedTable"),
+                    CopyTable = _G.CopyTable, GetFrameMetatable = _G.GetFrameMetatable,
+                }
             end
             -- The token dialog and outbound helpers share a private environment.
             -- Only the inbound and error scripts publish client globals.
@@ -1337,6 +1353,8 @@ function M.sandbox(index, st, late, registrants)
                 if ok and pollPerformance then st.pollPerformance = pollPerformance end
                 if ok and id == "Blizzard_RestrictedAddOnEnvironment/RestrictedInfrastructure.lua" then
                     report.infrastructure = scope
+                elseif ok and id == "Blizzard_RestrictedAddOnEnvironment/RestrictedExecution.lua" then
+                    report.execution = scope
                 end
                 if ok and aliases then
                     if id == "Blizzard_Deprecated/"..clickAliases then report.clickAliases = scope.C_ClickBindings end
@@ -1443,6 +1461,20 @@ function M.load(st, folder, client, env, late)
     end
     if report.infrastructure and st.installInfrastructure then
         st.installInfrastructure(report.infrastructure, installedPath)
+        local execution = report.execution
+        local exports = {"CallRestrictedClosure", "AddReferencedFrame", "PropagateForbiddenToReferencedFrames"}
+        local complete = execution and execution.rtable == _G.rtable
+        for _, name in ipairs(exports) do
+            if not complete or type(execution[name]) ~= "function" or not st.generated[name]
+                or _G[name] ~= st.generated[name] then complete = false; break end
+        end
+        if complete then
+            -- Keep the original rejection errors. The late UI wrapper would swallow them.
+            for _, name in ipairs(exports) do
+                _G[name] = execution[name]
+                installedPath(name)
+            end
+        end
     end
     local function take(path, value)
         installedPath(path)
