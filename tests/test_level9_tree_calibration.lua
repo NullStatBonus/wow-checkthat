@@ -30,13 +30,15 @@ end)
 test("Forever S13 trait tree hash", function()
     W.withRealData("1.60.1.71309")
     W.final(function(ctx, st)
-        sample(st, "S13", function(expected)
+        sample(st, "S13", function(expected, sourceBuild)
             -- The archived 71309 Mage recording predates the explicit class ID.
-            local _, token = GetClassInfo(expected.classID or 8)
+            local archivedMage = sourceBuild == "1.60.1.71309" and expected.classID == nil
+            local classID = assert(archivedMage and 8 or expected.classID, "S13 capture has no class ID")
+            local _, token = GetClassInfo(classID)
             ctx.character({ player = { class = assert(token) } })
             local function check()
                 local actual = readers()("S13")
-                if expected.classID == nil then actual.classID = nil end
+                if archivedMage then actual.classID = nil end
                 T.same(actual, expected)
             end
             check()

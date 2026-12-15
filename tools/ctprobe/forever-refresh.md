@@ -17,7 +17,7 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 | Check | Player action |
 | --- | --- |
-| Targets | Target yourself, a dead creature, a red hostile creature, a yellow attackable creature and a living creature already claimed by another player. The existing friendly reading counts. |
+| Targets | Target yourself, a living friendly NPC, a dead creature, a red hostile creature, a yellow attackable creature and a living creature already claimed by another player. A reading from a previous build cannot count. |
 | Vendors | Visit a vendor without repairs. Visit a repair vendor with damaged gear and a positive repair quote. No purchase is needed. |
 | Bank | Open your character bank at a banker. No tab purchase is needed. |
 | Loot | Open a nonempty loot window without auto-looting. Close it without taking an item. |
@@ -27,11 +27,26 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 **Finish the watch.** Type `/ctp gaps off` and then `/reload` to save. If the character levels up or a scene is unavailable, save what you have. Do not repeat the baseline or watch on another character or level. Duplicate observations can make the result ambiguous.
 
+## Additional scenes for a new build
+
+Skip this section if all seven scenes are already saved on this build. Start with a movable bag item and an empty bag slot. Type `/ctp gaps play`. This replaces the watch. The probe briefly inserts a test link into the active empty chat box and removes it. It sends no messages.
+
+1. Pick up the item and put it back in the same slot. Wait six seconds.
+2. Move the same item to the empty slot. Leave it there until the probe stops.
+3. Point at the black CTProbe box. It disappears.
+4. Open the world map for a second, then close it.
+5. Open an empty chat box, wait a second without typing, then press Escape.
+6. Use a spell that gives you a helpful effect. Let ordinary say, yell, channel and system messages arrive in the first chat window while you play. Do not send test messages.
+7. Type `/ctp gaps off` and then `/reload`. You can move the item back now.
+
 ## Isolated checks
 
 Run one command at a time outside combat. Save with `/reload` after each result. Do not combine these with other scans.
 
 - `/ctp gaps companions` checks startup and loads CTProbeLoD. Wait for chat. If prompted, reload and run the same command once more. Save again.
+- `/ctp gaps character` reads player stats, specialization data and item flags. Keep at least one item in your bags.
+- `/ctp gaps read C1` reads the console command list.
+- `/ctp gaps read C2` reads the macro icon lists.
 - `/ctp gaps catalogs` reads game rules, console variables, maps and atlases.
 - `/ctp gaps widgets` checks private test widgets. Leave the UI open until the animation finishes.
 - `/ctp gaps helpers` checks Lua functions. It temporarily catches one intentional error and forwards unrelated errors.
@@ -59,10 +74,15 @@ Log in on a level 1 character with CTProbe enabled. Keep the starting spellbook 
 
 ## Reviewer checklist
 
-These are the 75 groups open at the start of the refresh. The table records what the focused commands can collect. **Rows marked review are excluded from the player run.** Do not invoke those readers as a bulk scan.
+The checklist covers all 89 required groups. Three remain under review. The table records what the focused commands can collect. **Rows marked review are excluded from the player run.** Do not invoke those readers as a bulk scan.
 
 | Route | Groups | Evidence boundary |
 | --- | --- | --- |
+| Character | U1 S3 I14 | Read stats, specializations and item flags on the main character. |
+| Individual catalogs | C1 C2 | Console rows and macro icon chunks. Save between commands. |
+| Play | U8 U10 I10 C7 W17 W18 W22 | Successful cast, helpful aura, two distinct item moves, public chat shapes, hover, empty chat box and map. |
+| Review error handler | H10 | Excluded. Requires an early companion and an invalid error handler trial. |
+| Review frame enumeration | W13 | Excluded. Examines all named frames. |
 | Baseline | U3 U7 U11 U13 U14 S6 S8 I15 I16 I19 C4 C6 H6 H9 H12 M1 M5 M6 M8 M11 M12 M13 M15 W1 | One synchronous reader per second. H12 needs the pre-login snapshot. |
 | Starter | U2 U4 U12 S2 I12 | Level 1 only. Verify restricted values and first spellbook slot. |
 | Watch | U6 I3 I7 I9 I13 I18 W6 | Event observations. Keep one loot window together. W6 stores header, subheader and entry order without names. Preserve the current layout. Older captures use a five-row reference. |

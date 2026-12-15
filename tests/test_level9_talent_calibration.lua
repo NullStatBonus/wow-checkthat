@@ -2,7 +2,6 @@ local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local sample = W.calibration()
 local readers = W.probeReaders("Unit")
-local classes = { [1] = "WARRIOR", [3] = "HUNTER", [4] = "ROGUE", [5] = "PRIEST", [8] = "MAGE" }
 
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
@@ -11,7 +10,8 @@ for _, client in ipairs(W.BOTH) do
         W.final(function(ctx, st)
             local read = readers()
             sample(st, "S3", function(expected)
-                ctx.character({ player = { class = assert(classes[expected.classID]) } })
+                local _, class = GetClassInfo(expected.classID)
+                ctx.character({ player = { class = assert(class, "S3 capture has an unknown class ID") } })
                 T.same(read("S3"), expected)
             end)
         end, toc)

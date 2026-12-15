@@ -2902,7 +2902,7 @@ SlashCmdList.CTPROBE = function(msg)
         return
     end
     local group = msg:match("^gaps (%a+)$")
-    local focused = group and (group == "watch" or group == "companions" or group == "editmode" or gaps().isBatch(group))
+    local focused = group and (group == "watch" or group == "play" or group == "companions" or group == "editmode" or gaps().isBatch(group))
     if focused or msg == "gaps items" or msg == "gaps nodes" then
         if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
             or ctNS.harvestingItems
@@ -2910,9 +2910,9 @@ SlashCmdList.CTPROBE = function(msg)
             say("gaps: wait for login and other scans to finish")
         elseif focused and not gaps().refreshBuild() then
             say("gaps: this refresh requires Forever 1.60.1 build 71346 or 71427")
-        elseif msg == "gaps watch" then
+        elseif group == "watch" or group == "play" then
             CTProbeDB.gapsScenes = nil
-            gaps().scenesOn(true)
+            gaps().scenesOn(group == "play" and "play" or true)
             say("gaps: watching selected scenes until reload")
         elseif group == "editmode" then
             gaps().readEditMode()

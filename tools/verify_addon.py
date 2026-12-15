@@ -496,6 +496,8 @@ def tree_node_lists(data):
 
 
 def tree_hashes(data):
+    if type(data.get("classID")) is not int or data["classID"] <= 0:
+        return {}
     hashes = data.get("hashes")
     if not isinstance(hashes, list) or not hashes:
         return {}
@@ -516,14 +518,15 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
     current_trees, archived_trees = set(), set()
-    fresh_forever = client == "forever" and build in ct.FOREVER_REFRESH_BUILDS
+    archives = ct.FOREVER_REFRESH_BUILDS.get(build, ()) if client == "forever" else ()
+    fresh_forever = bool(archives)
     verify_tree_pair = fresh_forever and "S4" in CALIBRATION_FIELDS and "S13" in CALIBRATION_FIELDS
     if verify_tree_pair:
         for row in gaps.get("S4", {}).values():
             source = row.get("sourceBuild", build)
             if source == build:
                 current_trees.update(tree_node_lists(row.get("v")))
-            elif source == "1.60.1.71309":
+            elif source in archives:
                 archived_trees.update(tree_node_lists(row.get("v")))
 
     def check(name, fields, rows, *, with_archives=False):
@@ -701,7 +704,7 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
         issue = check(name, fields, current)
         if len(current) != len(rows) or (name == "S13" and archived_trees - current_trees):
             # An archived session can explain a missing scene, never supply it.
-            known = all(row.get("sourceBuild", build) in (build, "1.60.1.71309") for row in rows.values())
+            known = all(row.get("sourceBuild", build) in (build, *archives) for row in rows.values())
             if not known or not fresh_forever:
                 historical.append(name)
             elif issue == "missing" and not check(name, fields, rows, with_archives=True):

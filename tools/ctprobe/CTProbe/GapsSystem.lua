@@ -529,7 +529,7 @@ G.scene("C7", {
         local cf = rawget(_G, "ChatFrame1")
         if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return end
         hooksecurefunc(cf, "AddMessage", function(_, text)
-            if type(text) ~= "string" then return end
+            if not G.sceneEnabled("C7") or type(text) ~= "string" then return end
             chatNewFrame()
             local variant = chat.flag
             if variant then chat.flag = nil; chatRecord(variant, text)

@@ -26,6 +26,7 @@ def aligned_gaps():
                 row["sourceBuild"] = bundle["build"]
     forever = bundles["forever"]
     if forever["build"] == "1.60.1.71346":
+        forever["gaps"]["S13"]["MAGE-Gnome-10"]["v"]["classID"] = 8
         items = next(iter(forever["gaps"]["I6"].values()))["v"]["items"]
         # Synthetic values for the 14 IDs omitted by the archived 71309 scan.
         for key in I6_SYNTHETIC_IDS:
@@ -51,8 +52,19 @@ class Verification(unittest.TestCase):
             self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
             self.assertEqual(next(iter(bundle["gaps"]["W23"].values()))["sourceBuild"], "1.60.1.71309")
 
+    def test_refresh_checklist_accounts_for_each_required_group_once(self):
+        guide = (Path(ct.ROOT) / "tools/ctprobe/forever-refresh.md").read_text()
+        rows = guide.split("## Reviewer checklist", 1)[1].splitlines()
+        groups = [gid for row in rows if row.startswith("| ") and row.split("|")[2].strip() != "Groups"
+                  for gid in row.split("|")[2].split() if gid != "---"]
+        self.assertCountEqual(groups, v.calibration_groups("forever"))
+
     def test_current_sessions_must_independently_supply_all_scenes(self):
-        current, older = "1.60.1.71346", "1.60.1.71309"
+        for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
+            with self.subTest(build=current):
+                self._check_scene_history(current, older)
+
+    def _check_scene_history(self, current, older):
         rows = {"old": dict(sourceBuild=older, v={"SAY": [1]}),
                 "new": dict(sourceBuild=current, v={"CHANNEL": [1], "SYSTEM": [1], "YELL": [1]})}
         bundle = dict(build=current, gaps={"C7": rows, "unrelated": {"old": rows["old"]}})
@@ -60,6 +72,8 @@ class Verification(unittest.TestCase):
             self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
             rows["new"]["v"]["SAY"] = [1]
             self.assertEqual(v.gap_build(bundle, "forever"), current)
+            with patch.dict(rows["old"], sourceBuild="1.60.1.71428"):
+                self.assertNotEqual(v.gap_build(bundle, "forever"), current)
             rows["new"]["v"]["SAY"] = []
             self.assertNotEqual(v.gap_build(bundle, "forever"), current)
             rows.pop("old")
@@ -77,7 +91,7 @@ class Verification(unittest.TestCase):
         hashes = [dict(treeID=tree, ok=True, type="table", v=list(range(16))) for tree in (23, 19)]
         bundle = dict(build=build, gaps={
             "S4": {"ROGUE-Human-20": {"v": nodes}},
-            "S13": {f"session-{i}": {"v": {"hashes": [row]}} for i, row in enumerate(hashes)},
+            "S13": {f"session-{i}": {"v": {"classID": 4, "hashes": [row]}} for i, row in enumerate(hashes)},
         })
         fields = {name: v.CALIBRATION_FIELDS[name] for name in bundle["gaps"]}
         with patch.dict(v.CALIBRATION_FIELDS, fields, clear=True):
@@ -103,6 +117,9 @@ class Verification(unittest.TestCase):
             for target, changes in tests:
                 with self.subTest(changes=changes), patch.dict(target, changes):
                     self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+            for bad in (None, True, 0, "4"):
+                with patch.dict(bundle["gaps"]["S13"]["session-0"]["v"], classID=bad):
+                    self.assertEqual(v.gap_build(bundle, "forever"), "missing")
             extra = dict(classID=4, hashes=[dict(hashes[0])])
             with patch.dict(bundle["gaps"]["S13"], same={"v": extra}):
                 self.assertEqual(v.gap_build(bundle, "forever"), build)
@@ -113,10 +130,14 @@ class Verification(unittest.TestCase):
                 self.assertEqual(v.gap_build(bundle, "forever"), "mismatch")
 
     def test_tree_archives_diagnose_missing_current_evidence_independently(self):
-        build, older = "1.60.1.71346", "1.60.1.71309"
+        for build, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
+            with self.subTest(build=build):
+                self._check_tree_history(build, older)
+
+    def _check_tree_history(self, build, older):
         nodes = dict(specs=[dict(specID=8, treeID=22)], treeIDs=[22], trees=[
             dict(treeID=22, nodeCount=1, nodeList=dict(n=1, v=[[44]]))])
-        hashes = dict(hashes=[dict(treeID=22, ok=True, type="table", v=[0] * 16)])
+        hashes = dict(classID=4, hashes=[dict(treeID=22, ok=True, type="table", v=[0] * 16)])
         bundle = dict(build=build, gaps={"S4": {"a": {"v": nodes}}, "S13": {"b": {"v": hashes}}})
         fields = {name: v.CALIBRATION_FIELDS[name] for name in bundle["gaps"]}
         with patch.dict(v.CALIBRATION_FIELDS, fields, clear=True):

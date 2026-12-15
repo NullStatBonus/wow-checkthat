@@ -516,12 +516,21 @@ end })
 -- also save putdownSame (dropped back on the source slot) and putdownEmpty (dropped on another slot) pointing to the same burst table
 -- so trailing events on both source and target slots are kept.
 local burst, burstStart, burstLast, burstSeq = 0, 0, nil, nil
-local holdBag, holdSlot = nil, nil
+local holdBag, holdSlot, itemWatch
 local LOCK = { ITEM_LOCK_CHANGED = true, ITEM_LOCKED = true, ITEM_UNLOCKED = true }
 G.scene("I10", { events = { "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED", "CURSOR_CHANGED", "CURSOR_UPDATE" }, read = function(e, ...)
     local now = GetTime and GetTime() or 0
+    local watch = G.watching
+    if itemWatch ~= watch then
+        itemWatch = watch
+        burst, burstSeq, holdBag, holdSlot = 0, nil, nil, nil
+    end
     local holding = holdBag ~= nil
     if not burstSeq or (not holding and now - burstLast > 5) then
+        -- The focused replay needs the same-slot move followed by the empty-slot move.
+        -- Finish trailing unlocks before ignoring later activity during this watch.
+        if watch and (burst >= 2 or (burst == 0 and G.has("I10", "putdownSame")
+            and G.has("I10", "putdownEmpty") and G.has("I10", "pickup2"))) then return nil end
         if not (LOCK[e] or (e == "CURSOR_CHANGED" and (...) == false)) then return nil end
         burst = burst + 1; burstStart = now; burstSeq = {}
         holdBag, holdSlot = nil, nil

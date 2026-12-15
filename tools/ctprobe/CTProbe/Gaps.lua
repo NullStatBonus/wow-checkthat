@@ -230,6 +230,7 @@ end
 local batches = {
     baseline = { "U3", "U7", "U11", "U13", "U14", "S6", "S8", "I15", "I16", "I19", "C4", "C6",
         "H6", "H9", "H12", "M1", "M5", "M6", "M8", "M11", "M12", "M13", "M15", "W1" },
+    character = { "U1", "S3", "I14" },
     starter = { "U2", "U4", "U12", "S2", "I12" },
     catalogs = { "M4", "C3", "M3", "M17" },
     bindings = { "C5" },
@@ -332,21 +333,26 @@ end
 
 -- Scenes: on from the first v19 /ctp collect (CTProbeDB.gapsScenes), off with /ctp gaps off.
 local watched = { U6 = true, I3 = true, I7 = true, I9 = true, I13 = true, I18 = true, W6 = true }
+local play = { U8 = true, U10 = true, I10 = true, C7 = true, W17 = true, W18 = true, W22 = true }
+local publicChat = { CHAT_MSG_SAY = true, CHAT_MSG_YELL = true, CHAT_MSG_CHANNEL = true, CHAT_MSG_SYSTEM = true }
 local sceneFrame, narrow
 local installed = {}
 function G.scenesOn(focused)
-    G.watching = focused and {} or nil
+    G.watching = focused and { selected = focused == "play" and play or watched } or nil
+    if G.hoverUpdate then G.hoverUpdate() end
     if sceneFrame and narrow == focused then return end
     narrow = focused
     if sceneFrame then sceneFrame:UnregisterAllEvents() else sceneFrame = CreateFrame("Frame") end
     local by = {}
     for _, id in ipairs(order) do
         local r = readers[id]
-        if r.kind == "scene" and forClient(id) and (not focused or watched[id]) then
+        if r.kind == "scene" and forClient(id) and (not focused or G.watching.selected[id]) then
             if r.spec.setup and not installed[id] then installed[id] = pcall(r.spec.setup) end
             for _, e in ipairs(r.spec.events or {}) do
-                if not by[e] then by[e] = {}; pcall(sceneFrame.RegisterEvent, sceneFrame, e) end
-                by[e][#by[e] + 1] = r
+                if not focused or id ~= "C7" or publicChat[e] then
+                    if not by[e] then by[e] = {}; pcall(sceneFrame.RegisterEvent, sceneFrame, e) end
+                    by[e][#by[e] + 1] = r
+                end
             end
         end
     end
@@ -370,7 +376,7 @@ function G.onScene(e, ...)
 end
 -- A scene a reader drives itself (a hover check, a hooked function): it calls G.sceneRead(id, variant, value).
 function G.sceneEnabled(id, variant)
-    if G.watching then return watched[id] and (id ~= "W6" or variant == "ReputationFrame") end
+    if G.watching then return G.watching.selected[id] and (id ~= "W6" or variant == "ReputationFrame") end
     return CTProbeDB and CTProbeDB.gapsScenes
 end
 function G.sceneRead(id, variant, v)
@@ -513,7 +519,11 @@ end
 function G.command(arg)
     if arg == "" or arg == "status" then G.report()
     elseif arg == "on" then CTProbeDB.gapsScenes = true; G.scenesOn(); say("gaps: scenes on")
-    elseif arg == "off" then G.watching = nil; CTProbeDB.gapsScenes = nil; say("gaps: scenes off")
+    elseif arg == "off" then
+        G.watching = nil
+        CTProbeDB.gapsScenes = nil
+        if G.hoverUpdate then G.hoverUpdate() end
+        say("gaps: scenes off")
     elseif arg == "idle" then G.idleStage(function() G.report() end)
     elseif arg == "fresh" then -- a new level 1 character: only the C gaps, in one go
         G.watching = nil

@@ -11,6 +11,7 @@ package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
 local candidateLog = os.getenv("CT_CALIBRATION_LOG")
+local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3 }
 local function calibration(path)
     local log = not path and candidateLog
     local open = io.open
@@ -33,28 +34,28 @@ local function calibration(path)
         local label = surface.client .. " " .. id
         assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
         local rows = assert(client.gaps[id], label .. " missing measurement")
-        -- Current profiles must stand alone during a candidate replay. A
-        -- historical-only regression can still run but never writes the log.
-        if log or (not path and not replay) then
-            local active = {}
-            for key, reading in pairs(rows) do
-                if (reading.sourceBuild or client.build) == surface.build then active[key] = reading end
+        local selected, newest = {}, 0
+        for key, reading in pairs(rows) do
+            local build = reading.sourceBuild or client.build
+            local rank = build == surface.build and math.huge or foreverBuildOrder[build]
+            if build ~= surface.build then
+                assert((not path or path == source) and surface.client == "forever" and rank
+                    and rank < (foreverBuildOrder[surface.build] or 0), label .. " observation build mismatch")
             end
-            if next(active) then rows = active end
+            if rank > newest then
+                selected, newest = {}, rank
+            end
+            if rank == newest then selected[key] = reading end
         end
+        -- Replay the newest available cohort when a candidate or single reading needs an isolated build.
+        if log or (not path and not replay) then rows = selected end
         local key = next(rows)
         assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
-        local observed, current = false, true
+        local observed = false
         for _, reading in pairs(rows) do
-            if (reading.sourceBuild or client.build) ~= surface.build then
-                -- Historical regressions never count toward candidate calibration.
-                assert((not path or path == source) and surface.client == "forever" and surface.build == "1.60.1.71346"
-                    and reading.sourceBuild == "1.60.1.71309", label .. " observation build mismatch")
-                current = false
-            end
             if reading.v ~= nil then
                 observed = true
-                if replay then replay(reading.v) end
+                if replay then replay(reading.v, reading.sourceBuild or client.build) end
             else
                 local secret = id == "U4" and surface.client == "forever" and type(reading.err) == "string"
                     and reading.err:find("secret number value", 1, true)
@@ -64,7 +65,7 @@ local function calibration(path)
             end
         end
         assert(observed, label .. " missing observation")
-        if log and current then
+        if log and newest == math.huge then
             local file = assert(open(log, "a"))
             assert(file:write(label, "\n"))
             assert(file:close())

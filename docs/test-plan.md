@@ -565,3 +565,9 @@ Use a private copy of the previous save. Start outside combat on Forever build 7
 1. Type `/ctp gaps items` if the item reading is missing.
    Check: the scan starts from the first item after a build change.
    Log: CTProbeDB.itemRefresh.build is 1.60.1.71427 during the scan. Completed I6 readings stay under their original build.
+2. With the scan stopped and an item in your bag, type `/ctp gaps character`.
+   Check: three readings finish in about three seconds.
+   Log: U1, S3 and I14 use the running build.
+3. After saving, type `/ctp gaps play` on a level 10 character.
+   Check: a black hover box appears unless you already used it on this build.
+   Log: follow the [additional scenes](../tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.

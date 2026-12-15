@@ -5252,26 +5252,34 @@ function H.dataHas(data, key)
     local v = data[key]
     return type(v) == "table" and next(v) ~= nil
 end
+local function staticSnapshotPath()
+    local strict = hostPackage.loaded["checkthat.staticSnapshot"]
+    return strict or hostPackage.loaded["checkthat.bundledSnapshot"], strict ~= nil
+end
+local function staticSourceKey(build, fixture)
+    if not build then return "" end
+    local path, strict = staticSnapshotPath()
+    return "\0" .. (strict and "static" or "bundled") .. "\0" .. (path or "") .. "\0" .. (fixture or "")
+end
 -- Keep only the observations used by static providers from the larger probe bundle.
 local function recordedGaps(jns, client, build, fixture)
     if not build then return end
-    local cacheKey = fixture or "recordedGaps"
+    local path, strict = staticSnapshotPath()
+    local cacheKey = "recordedGaps\0" .. (path or "") .. "\0" .. (fixture or "")
     if not harvestCache[cacheKey] then
-        local snapshot = hostPackage.loaded["checkthat.staticSnapshot"]
-        local bundled = hostPackage.loaded["checkthat.bundledSnapshot"]
-        local f = hostIo.open(snapshot or bundled or here .. "/../tools/clients/measured-gaps.json", "rb")
-        if snapshot or bundled then assert(f, "missing static snapshot") end
+        local f = hostIo.open(path or here .. "/../tools/clients/measured-gaps.json", "rb")
+        if path then assert(f, "missing static snapshot") end
         if not f then return end
         local text = f:read("*a")
         f:close()
         local captures = {}
         local clients = assert(jns.Json.Decode(text)).clients
-        if snapshot then assert(clients[client] and clients[client].build == build, "wrong static snapshot") end
         for name, data in pairs(clients) do
-            local function usable(row)
-                local source = row.sourceBuild or data.build
-                return source == data.build or source == fixture
+            local function fromBuild(row, source)
+                return (row.sourceBuild or data.build) == source
             end
+            local builds = { data.build }
+            if fixture and fixture ~= data.build then builds = { fixture, data.build } end
             local capture = { build = data.build, specs = {}, trees = {}, availability = {} }
             -- Select the build before checking uniqueness. Never merge item fields across builds.
             local byBuild = {}
@@ -5285,50 +5293,60 @@ local function recordedGaps(jns, client, build, fixture)
             if items and type(items.v) == "table" and items.v.complete == true then
                 capture.items = items.v.items
             end
-            for key, row in pairs(data.gaps.S3 or {}) do
-                local reading = row.v
-                if type(reading) == "table" and type(reading.specs) == "table" and usable(row) then
-                    capture.specs = reading.specs
-                    if type(reading.classID) == "number" and type(reading.tabs) == "table" and #reading.tabs > 0 then
-                        capture.trees[reading.classID] = reading.tabs
-                    end
-                    local s5 = data.gaps.S5 and data.gaps.S5[key]
-                    if type(reading.classID) == "number" and s5 and type(s5.v) == "table"
-                        and usable(s5) then
-                        capture.availability[reading.classID] = s5.v
-                    end
-                end
-            end
-            if name == "forever" then
-                -- S4 records ordered node IDs. S13 records tree hashes independently of any loadout.
-                local trait = { nodes = {}, hashes = {} }
-                for _, row in pairs(data.gaps.S4 or {}) do
-                    if type(row.v) == "table" and usable(row) then
-                        for _, tree in ipairs(row.v.trees or {}) do
-                            local result = tree.nodeList
-                            local nodes = result and result.n == 1 and result.v and result.v[1]
-                            if type(tree.treeID) == "number" and type(nodes) == "table" and #nodes == tree.nodeCount then
-                                trait.nodes[tree.treeID] = nodes
+            local trait = { nodes = {}, hashes = {} }
+            -- Historical fixtures can fill holes. Current rows take precedence at each provider key.
+            for _, source in ipairs(builds) do
+                local trees = {}
+                for key, row in pairs(data.gaps.S3 or {}) do
+                    local reading = row.v
+                    if type(reading) == "table" and type(reading.specs) == "table" and fromBuild(row, source) then
+                        capture.specs = reading.specs
+                        local classID = reading.classID
+                        if type(classID) == "number" and type(reading.tabs) == "table" then
+                            local first = not trees[classID]
+                            trees[classID] = true
+                            capture.trees[classID] = #reading.tabs > 0 and reading.tabs or nil
+                            if first then capture.availability[classID] = nil end
+                            local s5 = data.gaps.S5 and data.gaps.S5[key]
+                            if s5 and type(s5.v) == "table" and fromBuild(s5, source) then
+                                capture.availability[classID] = s5.v
                             end
                         end
                     end
                 end
-                for _, row in pairs(data.gaps.S13 or {}) do
-                    if type(row.v) == "table" and usable(row) then
-                        for _, hash in ipairs(row.v.hashes or {}) do
-                            if hash.ok and type(hash.treeID) == "number" and type(hash.v) == "table" and #hash.v == 16 then
-                                trait.hashes[hash.treeID] = hash.v
+                if name == "forever" then
+                    -- S4 records ordered node IDs. S13 records tree hashes independently of any loadout.
+                    for _, row in pairs(data.gaps.S4 or {}) do
+                        if type(row.v) == "table" and fromBuild(row, source) then
+                            for _, tree in ipairs(row.v.trees or {}) do
+                                local result = tree.nodeList
+                                local nodes = result and result.n == 1 and result.v and result.v[1]
+                                if type(tree.treeID) == "number" and type(nodes) == "table" and #nodes == tree.nodeCount then
+                                    trait.nodes[tree.treeID] = nodes
+                                end
+                            end
+                        end
+                    end
+                    for _, row in pairs(data.gaps.S13 or {}) do
+                        if type(row.v) == "table" and fromBuild(row, source) then
+                            for _, hash in ipairs(row.v.hashes or {}) do
+                                if hash.ok and type(hash.treeID) == "number" and type(hash.v) == "table" and #hash.v == 16 then
+                                    trait.hashes[hash.treeID] = hash.v
+                                end
                             end
                         end
                     end
                 end
-                if next(trait.nodes) or next(trait.hashes) then capture.trait = trait end
             end
+            if next(trait.nodes) or next(trait.hashes) then capture.trait = trait end
             captures[name] = capture
         end
         harvestCache[cacheKey] = captures
     end
     local capture = harvestCache[cacheKey][client]
+    if strict then
+        assert(capture and capture.build == build, "wrong static snapshot")
+    end
     if capture and capture.build == build then return capture end
 end
 function H.harvestData(client, dirs, build)
@@ -5341,7 +5359,8 @@ function H.harvestData(client, dirs, build)
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = normPath(d) end
     local mergedKey = client .. "\0" .. (build or "") .. "\0" .. table.concat(folders, "\0")
     local fixture = hostPackage.loaded["checkthat.historicalFixture"]
-    if fixture then mergedKey = mergedKey .. "\0" .. fixture end
+    local sourceKey = staticSourceKey(build, fixture)
+    mergedKey = mergedKey .. sourceKey
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
     local out, any = { maps = {}, spells = {} }, false
     -- Level 9 (feat/bar-capi): item records. The calls the bundled recordings hold (C_Item.GetItemInfo, GetItemInfo, ...Instant) first, then
@@ -5388,7 +5407,7 @@ function H.harvestData(client, dirs, build)
             local path = d .. "/" .. client .. "-items.json"
             local pin = d == folders[1] and build
             local key = pin and (path .. "\0" .. pin) or path
-            if pin and fixture then key = key .. "\0" .. fixture end
+            if pin then key = key .. sourceKey end
             local entries = harvestCache[key]
             if entries == nil then
                 entries = false
@@ -5495,7 +5514,8 @@ function H.recordedData(client, dirs, build)
     if package.loaded["checkthat.recordedBundled"] == false then build = nil end
     local mergedKey = "recorded\0" .. client .. "\0" .. (build or "") .. "\0" .. table.concat(folders, "\0")
     local fixture = hostPackage.loaded["checkthat.historicalFixture"]
-    if fixture then mergedKey = mergedKey .. "\0" .. fixture end
+    local sourceKey = staticSourceKey(build, fixture)
+    mergedKey = mergedKey .. sourceKey
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
     local out, any = { atlases = {}, traits = {}, itemclasses = {}, widgets = {} }, false
     local capture = recordedGaps(jns, client, build, fixture)

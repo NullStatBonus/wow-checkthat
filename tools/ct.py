@@ -4337,7 +4337,11 @@ def _unpack_gap_row(s, keep):
         return _gap_value(s, 0, keep)
     return _gap_value(obj, 0, keep)
 
-FOREVER_REFRESH_BUILDS = ("1.60.1.71346", "1.60.1.71427")
+# Each reviewed refresh lists the builds it can retain for historical diagnostics.
+FOREVER_REFRESH_BUILDS = {
+    "1.60.1.71346": ("1.60.1.71309",),
+    "1.60.1.71427": ("1.60.1.71309", "1.60.1.71346"),
+}
 
 
 def item_scope_matches(client, build, items):

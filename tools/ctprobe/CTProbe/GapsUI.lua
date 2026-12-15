@@ -718,7 +718,7 @@ end
 -- The frame shows only while the session needs it: scenes on, no hover read yet, and a character above level 1 (a fresh character
 -- reads the C gaps only). It hides once read, and it takes the mouse for hover only, never for a click.
 local function hoverWanted()
-    if not (CTProbeDB and CTProbeDB.gapsScenes) or G.has("W17", "hover") then return false end
+    if not G.sceneEnabled("W17") or G.has("W17", "hover") then return false end
     local ok, level = pcall(UnitLevel, "player")
     return ok and type(level) == "number" and level > 1
 end
@@ -751,7 +751,7 @@ G.scene("W17", {
         if type(f.SetMouseClickEnabled) == "function" then pcall(f.SetMouseClickEnabled, f, false) end -- hover only
         local seen = false
         f:SetScript("OnEnter", function()
-            if seen then return end
+            if seen or not hoverWanted() then return end
             seen = true
             local ok, v = pcall(hoverReading, f, child, bg)
             if ok then G.sceneRead("W17", "hover", v) else G.fail("W17", v) end
@@ -810,7 +810,7 @@ local function chatHook(box)
     return function(arg)
         local b = isObject(arg) and arg or box
         C_Timer.After(0.1, function()
-            if G.has("W18", "open") then return end
+            if not G.sceneEnabled("W18") or G.has("W18", "open") then return end
             local ok, v = pcall(chatReading, b)
             if not ok then G.fail("W18", v) elseif v ~= nil then G.sceneRead("W18", "open", v) end
         end)
@@ -955,7 +955,7 @@ local function mapHook()
     if mapHooked or not m or type(m.HookScript) ~= "function" then return end
     mapHooked = pcall(m.HookScript, m, "OnShow", function()
         C_Timer.After(0.3, function()
-            if G.has("W22", "open") then return end
+            if not G.sceneEnabled("W22") or G.has("W22", "open") then return end
             local ok, v = pcall(mapReading, m)
             if ok then G.sceneRead("W22", "open", v) else G.fail("W22", v) end
         end)
