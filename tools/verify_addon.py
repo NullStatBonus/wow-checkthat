@@ -116,9 +116,11 @@ CALIBRATION_FIELDS = {
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
+    "H12": ("meta", "secrets", "gamePad", "createSecureDelegate", "issecretvalue"),
     "I6": ("items",),
     "I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I9": ("ready", "opened", "order"),
     "I10": ("pickup1", "pickup2", "putdownEmpty"),
+    "I13": ("options",),
     "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"), "I18": ("BREATH",),
     "I19": ("bow", "gun", "mace", "potion", "sword", "wand"),
     "I20": ("samples",),
@@ -136,6 +138,8 @@ CALIBRATION_FIELDS = {
     "M8": ("abbreviate", "abbreviateLarge", "breakUp", "ambiguate", "globals"),
     "M11": ("compress", "functions", "levels", "methods", "serialize"),
     "M12": ("functions", "known", "knownId", "knownNil", "knownZero"),
+    "M13": ("cities", "bestMapInfo", "bestMapNilUnit", "bestMapNoUnit"),
+    "M17": ("atlases", "nilArg", "emptyArg", "numberArg"),
     "M16": ("calls", "events", "registered"),
     "S1": ("actionOld", "actionNew", "spellOld", "spellNew", "itemOld", "itemNew", "item6948"),
     "S8": ("numSpecGroupsC", "numSpecGroups", "activeSpecGroupC", "activeSpecGroup",
@@ -165,6 +169,18 @@ def gap_build(bundle, client):
         if name == "I7" and client == "era":
             fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
         rows = gaps.get(name)
+        if name == "I13" and rows:
+            if client == "forever":
+                fields += ("quests", "empty")
+            scenes = {}
+            for row in rows.values():
+                data = row.get("v")
+                if not isinstance(data, dict) or not data:
+                    return "missing"
+                if scenes.keys() & data.keys():
+                    return "ambiguous"
+                scenes.update(data)
+            rows = {"combined": {"v": scenes}}
         if name == "W13" and rows:
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict)
                     and r["v"].get("complete") is True and isinstance(r["v"].get("frames"), dict)}
@@ -201,6 +217,8 @@ def gap_build(bundle, client):
             if name in ("H1", "H2", "H7") and data.get("loaded") is not True:
                 return "missing"
             if name == "H2" and not (isinstance(data.get("locale"), str) and data["locale"]):
+                return "missing"
+            if name == "H12" and data.get("loggedIn") is not False:
                 return "missing"
             if name == "I6" and (data.get("complete") is not True or not isinstance(data["items"], dict)):
                 return "missing"

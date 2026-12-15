@@ -81,14 +81,19 @@ return function(st, rec, ctx)
 
     ---------------------------------------------------------------- atlases (C_Texture.GetAtlasInfo, GetAtlasInfo, SetAtlas, CreateAtlasMarkupWithAtlasSize)
     local atlases, lowered = rec.atlases or {}, {}
-    for name, e in pairs(atlases) do lowered[name:lower()] = e end
-    local function atlas(name) return type(name) == "string" and (atlases[name] or lowered[name:lower()]) or nil end
+    for name in pairs(atlases) do lowered[name:lower()] = name end
+    local function atlas(name)
+        if type(name) ~= "string" then return nil end
+        local key = atlases[name] and name or lowered[name:lower()]
+        return atlases[key], key
+    end
     if next(atlases) then
         install("C_Texture.GetAtlasInfo", function(before)
             return function(name)
-                local e = atlas(name)
+                local e, key = atlas(name)
                 if not e then return before(name) end
                 local out = copy(e)
+                out.elementName = out.elementName or key
                 out.rawSize = out.rawSize or (out.width and { x = out.width, y = out.height }) or nil
                 return out
             end

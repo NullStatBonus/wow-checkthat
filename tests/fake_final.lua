@@ -661,8 +661,8 @@ return function(env)
     def("C_Texture.GetAtlasElements", function()
         local names, seen = {}, {}
         for name in pairs(env.recorded and env.recorded.atlases or {}) do names[#names + 1], seen[name:lower()] = name, true end
-        for name in pairs(st.capi.get().textures.atlases or {}) do
-            if not seen[name:lower()] then names[#names + 1], seen[name:lower()] = name, true end
+        for name, row in pairs(st.capi.get().textures.atlases or {}) do
+            if row and not seen[name:lower()] then names[#names + 1], seen[name:lower()] = name, true end
         end
         table.sort(names)
         return names

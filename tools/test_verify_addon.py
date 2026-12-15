@@ -51,6 +51,12 @@ class Verification(unittest.TestCase):
             readings = gaps["era"]["gaps"]
             with patch.dict(next(iter(gaps["forever"]["gaps"]["I3"].values()))["v"], norepair={}):
                 self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
+            for group in ("H12", "M13", "M17", "I13"):
+                with self.subTest(group=group), patch.dict(readings, {group: {}}):
+                    self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
+            sessions = gaps["forever"]["gaps"]["I13"]
+            with patch.dict(sessions, {k: r for k, r in sessions.items() if "quests" not in r["v"]}, clear=True):
+                self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
             for capture in ({"frames": {"Root": {"root": True}}}, {"complete": True, "frames": [1]}):
                 with patch.dict(readings, W13={"one": {"v": capture}}):
                     self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")

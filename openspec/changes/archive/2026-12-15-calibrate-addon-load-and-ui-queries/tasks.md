@@ -1,0 +1,4 @@
+- [x] Compare captured load-time state and gossip events.
+- [x] Correct map arity, map fields, atlas metadata and missing lookups.
+- [x] Check both builds, prior level behavior, calibration completeness and stock UI overlap.
+- [x] Document fixture semantics and measurement limits.

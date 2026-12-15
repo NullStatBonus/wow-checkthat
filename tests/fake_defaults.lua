@@ -207,13 +207,18 @@ return function(env)
         end
     end
     d.GetRaidDifficultyID = function() if not env.level9 then return 14 end; if client == "forever" then return 0 end; return nil end
-    d["C_Map.GetBestMapForUnit"] = function(u) if isPlayer(u) then return mapID end end
+    d["C_Map.GetBestMapForUnit"] = function(u)
+        if isPlayer(u) then return mapID end
+        if env.level9 then return nil end -- M13: one nil for an absent or unknown unit.
+    end
     d["C_Map.GetFallbackWorldMapID"] = function() return 947 end
     d["C_Map.GetMapInfo"] = function(id)
         local m = MAPS[id]
         if not m then return nil end
         -- Level 9 (feat/l9-v17-consumers): a client whose map info carries an areaID (the harvest records it only then) answers it.
-        return { mapID = id, name = m.name, mapType = m.mapType, parentMapID = m.parentMapID, flags = 0, areaID = m.areaID }
+        local info = { mapID = id, name = m.name, mapType = m.mapType, parentMapID = m.parentMapID, areaID = m.areaID }
+        if not env.level9 or client == "forever" then info.flags = 0 end -- M13: Era omits flags.
+        return info
     end
     d["C_Map.GetMapChildrenInfo"] = function(id, mapType, allDescendants)
         local out = {}
@@ -640,8 +645,12 @@ return function(env)
     -- table has no `filename`, a nil name raises the usage error, and a number or "" answers nothing.
     d["C_Texture.GetAtlasInfo"] = function(atlas)
         if atlas == nil and env.level9 then error("bad argument #1 to '?' (Usage: local info = C_Texture.GetAtlasInfo(atlas))", 2) end
-        if type(atlas) ~= "string" or atlas == "" then return nil end
+        if type(atlas) ~= "string" or atlas == "" then
+            if env.level9 then return end
+            return nil
+        end
         local row = env.fixtureAtlas and env.fixtureAtlas(atlas)
+        if row == false then return end
         if row then
             row.rawSize = row.rawSize or (row.width and { x = row.width, y = row.height })
             return row

@@ -472,7 +472,7 @@ return function(env)
         local function entry(name)
             return type(name) == "string" and (recorded[name:lower()] or atlas(name)) or nil
         end
-        def("C_Texture.GetAtlasExists", function(name) return entry(name) ~= nil end)
+        def("C_Texture.GetAtlasExists", function(name) return not not entry(name) end)
         def("C_Texture.GetAtlasID", function(name) return (entry(name) or {}).atlasID end)
         def("C_Texture.GetAtlasElementID", function(name) return (entry(name) or {}).elementID end)
         def("C_Texture.GetFilenameFromFileDataID", function(id)

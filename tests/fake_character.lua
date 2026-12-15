@@ -16761,6 +16761,7 @@ return function(env)
     end
     for name, flag in pairs(SECRET_FLAG) do def("C_Secrets." .. name, function() return restricted(flag) end) end
     def("C_Secrets.HasSecretRestrictions", function()
+        if client == "forever" and st.loggedIn == false then return true end -- H12, before PLAYER_LOGIN
         if client == "era" or type(S.secrets) ~= "table" then return false end
         return next(S.secrets) ~= nil
     end)

@@ -545,7 +545,7 @@ Use `ctx.state({video={...}})` for a simulated hardware profile. Set `graphicsAP
 
 Use `video.dpiScale` for the display density multiplier. It defaults to 1. Set `name` and `primary` on numbered `video.monitors` rows. The graphics menu reserves the first entry for automatic selection. Pass monitor ID plus one to `GetMonitorName` and the monitor ID to window mode queries. An explicit row at ID 0 still takes precedence for automatic selection.
 
-Set `video.monitors`, `textures.atlases`, `textures.files` and `photoSharing` through `ctx.state`. Use synthetic asset names and authorization responses. Recorded atlas dimensions take precedence over fixtures.
+Set `video.monitors`, `textures.atlases`, `textures.files` and `photoSharing` through `ctx.state`. Use synthetic asset names and authorization responses. Recorded atlas rows take precedence over fixtures. Set an unrecorded name to `false` in `textures.atlases` to simulate a missing atlas.
 
 Level 9 `ctx.state` accepts `accountStore` and `perks` for local checkout and refund tests. Supply `dyes.colors` for swatches and `modelInfo.scenes`, `actors`, `cameras` and `displays` for scene queries. For `GetUICameraInfo`, set `modelInfo.uiCameras[id]` to a record with `posX`, `posY`, `posZ`, `lookAtX`, `lookAtY`, `lookAtZ`, `animID`, `animVariation`, `animFrame` and `useModelCenter`. An unknown ID uses a reported default. Native camera transforms and rendered views still need client evidence. Use `ctx.character` with `journal.tiers[].instances`, `journal.sections`, `journal.entrances` and `stats.armorConstants` for journal and armor data.
 

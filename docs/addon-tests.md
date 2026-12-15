@@ -1239,6 +1239,8 @@ On either client, start a simulated pet battle with `ctx.state({ petBattle = { [
 
 On Forever, use `ctx.character({bags={[Enum.BagIndex.CharacterBankTab_1]={bankFlagSlot=1}}})` before changing a flag with `C_Container.SetBagSlotFlag`. The listener receives `BANK_BAG_SLOT_FLAGS_UPDATED(1)` immediately and can read the new flag. Repeating the same value stays silent. Choose a positive integer slot for a character bank tab. The example slot is synthetic. Omit the mapping to keep `BAG_SLOT_FLAGS_UPDATED`.
 
+On both clients, use `ctx.state({ textures = { atlases = { ["Missing-Icon"] = false } } })` to test missing artwork. For an unrecorded name marked this way, `C_Texture.GetAtlasInfo` returns no values, `GetAtlasExists` returns false and `GetAtlasElements` omits the name. Recorded atlases take priority. Other unrecorded names keep the 16 by 16 fallback.
+
 On Era, `ctx.state` accepts `textures.kits[id]` for stock atlas formatting. Use `ctx.character` to map keyring button numbers to unique inventory slots in `bags[KEYRING_CONTAINER].inventorySlots`. Set `pvp.season` and `pvp.previousArenaSeason` separately. Team queries need `arenaSeasonUsesTeams = true` and [indexed team and roster rows](https://github.com/NullStatBonus/wow-checkthat/blob/955245cf46a5fce619d5d17bb3c3ea81d8edb36f/tests/test_level9_arena_teams.lua).
 
 On Forever, use these optional snapshots.

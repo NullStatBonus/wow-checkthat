@@ -60,7 +60,8 @@ end
 local function probeReaders(...)
     local files = { assert(loadfile("tools/ctprobe/CTProbe/Gaps.lua")) }
     for _, suffix in ipairs({ ... }) do
-        files[#files + 1] = assert(loadfile("tools/ctprobe/CTProbe/Gaps" .. suffix .. ".lua"))
+        local module = suffix == "AtlasNames" and suffix or "Gaps" .. suffix
+        files[#files + 1] = assert(loadfile("tools/ctprobe/CTProbe/" .. module .. ".lua"))
     end
     return function()
         local ns = { pack = function(...) return { n = select("#", ...), ... } end,
