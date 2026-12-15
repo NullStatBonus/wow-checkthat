@@ -80,7 +80,7 @@ local DEFAULT9 = {
     GetFrameStrata = function(self) return strataOf(self) end,
     GetBlendMode = D("BLEND"), GetDrawLayer = D("ARTWORK", 0), GetJustifyH = D("CENTER"), GetJustifyV = D("MIDDLE"),
     GetOrientation = D("HORIZONTAL"), GetShadowColor = D(0, 0, 0, 0), GetShadowOffset = D(0, 0), GetTextScale = D(1),
-    GetVertexColor = D(1, 1, 1, 1), GetStatusBarColor = D(1, 1, 1, 1), GetTextInsets = D(0, 0, 0, 0), GetHitRectInsets = D(0, 0, 0, 0),
+    GetStatusBarColor = D(1, 1, 1, 1), GetTextInsets = D(0, 0, 0, 0), GetHitRectInsets = D(0, 0, 0, 0),
     GetClampRectInsets = D(0, 0, 0, 0), GetValueStep = D(0), GetSpacing = D(0), GetMaxLetters = D(0), GetMaxBytes = D(0),
     GetCursorPosition = D(0), GetVerticalScroll = D(0), GetHorizontalScroll = D(0),
     -- a button, an edit box and a slider take the mouse by default; a plain frame does not
@@ -144,6 +144,8 @@ local function setter(frames, k, role, slot, defaults)
     local enable = k == "SetEnabled" or k == "Enable" or k == "Disable"
     return function(self, ...)
         record(self, k, ...)
+        -- W23 on both tracks: a bare StatusBar stays white until it has a fill texture.
+        if k == "SetStatusBarColor" and kindOf(self) == "statusbar" and not M.getPart(self, "StatusBar") then return end
         if fallback and frames.st and frames.st.onDefault then frames.st.onDefault(fallback) end
         if type(self) == "table" then
             local t = slots(self)
@@ -369,6 +371,12 @@ end
 
 local X = {}
 X.CanWordWrap = wraps
+-- W23: SetAlpha changes vertex alpha and FontString text reads back the vertex channels.
+function X.SetVertexColor(self, ...)
+    record(self, "SetVertexColor", ...)
+    ctx.setColor(self, true, ...)
+end
+function X.GetVertexColor(self) return ctx.getColor(self, true) end
 function X.GetSourceLocation(self) return ws(self).sourceLocation end
 function X.SetIsFrameBuffer(self, on) record(self, "SetIsFrameBuffer", on); slots(self).buffer = not not on end
 function X.IsFrameBuffer(self) return slots(self).buffer == true end
@@ -1403,7 +1411,9 @@ for _, p in ipairs(PARTS) do
         local r = part(self, p, true)
         if r then r:SetTexture(tex); if blend then r:SetBlendMode(blend) end end
     end
-    X["Get" .. p .. "Texture"] = function(self) return part(self, p, true) end
+    X["Get" .. p .. "Texture"] = function(self)
+        return part(self, p, p ~= "StatusBar" or kindOf(self) ~= "statusbar")
+    end
     X["Clear" .. p .. "Texture"] = function(self) record(self, "Clear" .. p .. "Texture"); M.setPart(self, p, false) end
     X["Set" .. p .. "Atlas"] = function(self, atlas, ...)
         record(self, "Set" .. p .. "Atlas", atlas, ...)

@@ -859,7 +859,7 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(dirty,1)
         T.eq(f:GetWidth(),132)
         T.eq(item.ItemName:GetText(),"Ore")
-        T.eq(item.ItemName:GetTextColor(),.5)
+        T.eq(item.ItemName:GetTextColor(),128/255)
         T.eq(item.EarnedCheck:GetWidth(),15)
         item:SetMouse(false)
         T.eq(item:IsMouseMotionEnabled(),true)
@@ -4088,7 +4088,7 @@ for _, client in ipairs({ "era", "forever" }) do
             d:Disable()
             d:OnButtonStateChanged()
             local r,g,b=d.Language:GetVertexColor()
-            T.same({r,g,b},{DISABLED_FONT_COLOR:GetRGB()})
+            T.same({r,g,b},W.widgetColor(DISABLED_FONT_COLOR:GetRGB()))
             d:Enable()
             d:OnButtonStateChanged()
             T.same({d.Language:GetVertexColor()},{1,1,1,1})
@@ -7909,7 +7909,7 @@ for _, client in ipairs({ "era", "forever" }) do
         T.ok(b.selectedBorder:IsShown() and not b.deselectedOverlay:IsShown())
         T.eq((b.selectedBorder:GetVertexColor()),.4)
         b:SetIsTarget(true)
-        T.eq((b.selectedBorder:GetVertexColor()),.1)
+        T.eq((b.selectedBorder:GetVertexColor()),26/255)
         b:SetIsTarget(false)
         T.eq((b.selectedBorder:GetVertexColor()),.4)
         b:SetIsFocus(false)
@@ -8437,9 +8437,9 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq((QuestFrame_GetMaterial()),"Stone")
         local function rgb(r,g,b) return {r,g,b} end
         QuestFrame_SetTextColor(label,"Stone")
-        T.same(rgb(label:GetTextColor()),rgb(MATERIAL_TEXT_COLOR_TABLE.Stone:GetRGB()))
+        T.same(rgb(label:GetTextColor()),W.widgetColor(MATERIAL_TEXT_COLOR_TABLE.Stone:GetRGB()))
         QuestFrame_SetTitleTextColor(label,"Stone")
-        T.same(rgb(label:GetTextColor()),rgb(MATERIAL_TITLETEXT_COLOR_TABLE.Stone:GetRGB()))
+        T.same(rgb(label:GetTextColor()),W.widgetColor(MATERIAL_TITLETEXT_COLOR_TABLE.Stone:GetRGB()))
         if client=="era" then
             local spacer = CreateFrame("Frame")
             QuestFrame_SetAsLastShown(label,spacer)
@@ -8455,7 +8455,7 @@ for _, client in ipairs({ "era", "forever" }) do
             QuestFrame_SetMaterial(QuestFrameGreetingPanel,"Parchment")
             T.eq(QuestFrameGreetingPanel.Bg:GetAtlas(),"QuestBG-Parchment-Accessibility4")
             QuestFrame_SetTextColor(label,"Parchment")
-            T.same(rgb(label:GetTextColor()),rgb(MATERIAL_TEXT_COLOR_TABLE.Stone:GetRGB()))
+            T.same(rgb(label:GetTextColor()),W.widgetColor(MATERIAL_TEXT_COLOR_TABLE.Stone:GetRGB()))
         end
     end)
     if client=="era" then
@@ -9213,7 +9213,7 @@ for _, client in ipairs({ "era", "forever" }) do
         f.optionTable.updateNameUsesGetUnitName, f.hideRealmName = true, true
         CompactUnitFrame_UpdateName(f)
         T.eq(f.name:GetText(), client == "era" and "Ash-Hill" or "Ash Hill")
-        T.eq(f.name:GetVertexColor(), .5)
+        T.eq(f.name:GetVertexColor(), 128/255)
         f.optionTable.displayName = false
         CompactUnitFrame_UpdateName(f)
         T.eq(f.name:IsShown(), false)
@@ -11413,7 +11413,7 @@ test("UI helpers: minimap label uses zone and PvP state and zoom controls honor 
         return text, r, g, b, high, moved, Minimap:GetZoom(), table.concat(changes, "/"), payload
     end
     for _, c in ipairs({ ERA, FOREVER }) do
-        T.eq(ok(9, f, c), "returned [Bridge, 0.41, 0.8, 0.94, 5, 4, 0, 4/5/4/0, 0]")
+        T.eq(ok(9, f, c), "returned [Bridge, 0.41176470588235, 0.8, 0.94117647058824, 5, 4, 0, 4/5/4/0, 0]")
     end
 end)
 
@@ -12261,7 +12261,7 @@ both("level 9: BackdropTemplateMixin keeps the backdrop and its colors as Backdr
     local same = f:HasBackdropInfo(info)
     f:SetBackdrop(nil)
     return tostring(none), tostring(ignored), r, a, c1, c4, ba, got.edgeFile == "" and got.edgeSize == 8 and got.insets.left == 1 and got.insets.top == 0 and got.tileEdge, same, tostring(f:GetBackdrop())
-end, "returned [nil, nil, 1, 1, 0.1, 0.4, 1, true, true, nil]")
+end, "returned [nil, nil, 1, 1, 0.10196078431373, 0.4, 1, true, true, nil]")
 
 -- MenuUtil.lua, Menu.lua
 test("level 9: hiding a tooltip clears comparison and bar state before reuse", function()
@@ -13029,7 +13029,7 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(f.statusSign,1)
         H.stub(_G,"UnitIsDead",function(unit) return unit=="party1" end)
         bar:SetValue(0)
-        T.eq(f.Portrait:GetVertexColor(),.35)
+        T.eq(f.Portrait:GetVertexColor(),89/255)
         H.stub(_G,"UnitIsConnected",function() return false end)
         f:UpdateOnlineStatus()
         T.eq(bar:GetValue(),client=="era" and 100 or 0)
@@ -13310,12 +13310,12 @@ for _,client in ipairs({"era","forever"}) do
         handler(f,"CVAR_UPDATE","questTextContrast","4")
         T.ok(child.dark)
         T.eq(child.calls,1)
-        T.eq(a:GetTextColor(),STONE_MATERIAL_TEXT_COLOR:GetRGB())
+        T.eq(a:GetTextColor(),W.widgetColor(STONE_MATERIAL_TEXT_COLOR:GetRGB())[1])
         T.eq(texture:GetAtlas(),QuestTextContrast.GetDefaultBackgroundAtlas())
         handler(f,"VARIABLES_LOADED")
         T.eq(child.dark,QuestTextContrast.UseLightText(f:GetCVarValue()))
         f:UpdateTheme(0)
-        T.eq(b:GetTextColor(),PARCHMENT_MATERIAL_TEXT_COLOR:GetRGB())
+        T.eq(b:GetTextColor(),W.widgetColor(PARCHMENT_MATERIAL_TEXT_COLOR:GetRGB())[1])
         f:Hide()
         T.ok(not f:IsEventRegistered("CVAR_UPDATE") and not f:IsEventRegistered("VARIABLES_LOADED"))
     end)
@@ -13803,7 +13803,7 @@ visualTest("alert templates anchor, tint and release on expiry", function()
         a[key == "Flash" and "Glow" or "Flipbook"] = region
         a.vertexColor = CreateColor(0.5, 1, 0, 1)
         a:OnLoad()
-        T.eq(region:GetVertexColor(), 0.5)
+        T.eq(region:GetVertexColor(), 128/255)
         local t = Mixin(CreateFrame("Frame"), VisualAlertTargetMixin)
         function t:GetVisualAlertAnchorScale() return 2 end
         a:SetAlertTarget(t)
@@ -13878,7 +13878,7 @@ visualTest("banner timing, tint, repeat and reset", function()
         m[key].grow = group()
     end
     m:SetColorTint({r=0.25,g=0.5,b=1})
-    T.eq(m.GLine2:GetVertexColor(), 0.25)
+    T.eq(m.GLine2:GetVertexColor(), 64/255)
     m:SetColorTint()
     T.eq(m.GLine:GetVertexColor(), 1)
     m:EnableBlackBGAnimation(true)

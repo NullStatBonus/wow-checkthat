@@ -717,13 +717,25 @@ local function visible(f)
 end
 H.visible = visible
 -- Measured (CTProbe gap W1, Era 1.15.9.71313 and Forever 1.60.1.71309): SetAlpha clamps to 0 to 1 and keeps a step of 1/255 (0.5 reads 0.50196).
--- Level 9 only (alphaSteps, set when a run starts): levels 7 and 8 keep the value as it was given.
-local alphaSteps = false
-local function clampAlpha(a)
+-- W23: vertex and text channels use the same byte steps. Levels 7 and 8 keep the original values.
+local colorSteps = false
+local function colorChannel(a)
     a = tonumber(a) or 1
     if a < 0 then return 0 elseif a > 1 then return 1 end
-    if alphaSteps then return math.floor(a * 255 + 0.5) / 255 end
+    if colorSteps then return math.floor(a * 255 + 0.5) / 255 end
     return a
+end
+local function setColor(self, vertex, r, g, b, a)
+    local state = ws(self)
+    state.color = { colorChannel(r), colorChannel(g), colorChannel(b), colorChannel(a) }
+    if vertex then state.alpha = state.color[4] end
+end
+local function getColor(self, vertex)
+    local state = W[self]
+    local c = state and state.color
+    local alpha = vertex and state and state.alpha
+    if not c then return 1, 1, 1, alpha or 1 end
+    return c[1], c[2], c[3], alpha or c[4] or 1
 end
 -- Level 9 keeps the creation name independent of addon fields. False marks an anonymous widget.
 function H.widgetName(frame)
@@ -762,18 +774,21 @@ local REAL = {
         return self.text or ""
     end,
     -- A font string's colour: white until set (the tooltip fonts are 1, 1, 1, Blizzard_Fonts_Shared/Shared/FontStyles.xml:314-319).
-    SetTextColor = function(self, r, g, b, a) ws(self).color = { r, g, b, a } end,
-    GetTextColor = function(self)
-        local c = W[self] and W[self].color or { 1, 1, 1 }
-        return c[1], c[2], c[3], c[4] or 1
+    SetTextColor = function(self, r, g, b, a)
+        if colorSteps then
+            setColor(self, self.kind == "FontString", r, g, b, a)
+        else
+            ws(self).color = { r, g, b, a }
+        end
     end,
+    GetTextColor = function(self) return getColor(self, colorSteps and self.kind == "FontString") end,
     GetScript = function(self, ev) return self.scripts[ev] end,
     -- SetScript replaces the handler and clears the hooks on it (wiki: ScriptRegion:HookScript)
     SetScript = function(self, ev, fn) self.scripts[ev] = H.eventScript(self,ev,fn); self.hooks[ev] = nil end,
     RegisterEvent = function(self, ev) if type(ev) == "string" then local e = rawget(self, "events"); if type(e) ~= "table" then e = {}; rawset(self, "events", e) end; e[ev] = true; return true end end,
     UnregisterEvent = function(self, ev) local e = rawget(self, "events"); if type(e) == "table" and ev ~= nil then e[ev] = nil; return true end end,
     GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
-    SetAlpha = function(self, a) ws(self).alpha = clampAlpha(a) end,
+    SetAlpha = function(self, a) ws(self).alpha = colorChannel(a) end,
     GetScale = function(self) return W[self] and W[self].scale or 1 end,
     SetScale = function(self, s) ws(self).scale = tonumber(s) or 1 end,
     GetID = function(self) return W[self] and W[self].id or 0 end,
@@ -1238,6 +1253,7 @@ function H.makeRegion(frames, parent, n, kind, layer, sublevel, template)
 end
 -- Level 9 (feat/l9-widgetstate): setters keep their state and getters answer it (tests/fake_widgetstate.lua).
 H.state9 = assert(loadfile(here .. "/fake_widgetstate.lua"))({ H = H, W = W, ws = ws, runScript = runScript, visible = visible,
+    setColor = setColor, getColor = getColor,
     newActor = function(scene, name, template) return stubFrame(rawget(scene, "_frames8"), template, name, "ModelSceneActor", scene) end })
 H.moveCursor = H.state9.moveCursor -- level 9: put the cursor over a frame, or at a point (tests/fake_widgetstate.lua)
 -- Level 9 only (levels 7 and 8 keep the stub: the attribute stays unset).
@@ -3265,7 +3281,7 @@ end
     -- Level 9 (#389): the game patches the string library; addon code and "%1$s":format() read it too. Below it the host's own
     -- string.format stays, so "%1$s" raises as on main.
     string.format = st.level9 and H.gameFormat or rawFormat
-    alphaSteps = st.level9
+    colorSteps = st.level9
     _G.format = string.format
     -- The game's bit library answers unsigned 32-bit numbers (bit.bnot(0) is 4294967295, bit.lshift(1, 31) is 2147483648) and has no
     -- bit.tohex; LuaJIT's answers signed ones (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M5).

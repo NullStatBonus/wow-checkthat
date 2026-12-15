@@ -236,7 +236,12 @@ local function tmpTree(files)
     return dir
 end
 local function final(fn, toc, spec) return withState(9, fn, toc, spec) end
-return { probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+-- W23 stores color channels as bytes, including colors taken from the UI palette.
+local function widgetColor(r,g,b,a)
+    local function channel(x) return math.floor(x * 255 + .5) / 255 end
+    return {channel(r),channel(g),channel(b),a and channel(a)}
+end
+return { widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
     both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
 end

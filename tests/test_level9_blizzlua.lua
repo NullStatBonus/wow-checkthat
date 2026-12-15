@@ -382,7 +382,7 @@ for _,client in ipairs({"era","forever"}) do
         tile.Box.BG=tile:CreateTexture()
         tile.Box.Textures={tile.Box.BG}
         tile.Box:OnLoad()
-        T.eq(select(2,tile.Box.BG:GetVertexColor()),.82)
+        T.eq(select(2,tile.Box.BG:GetVertexColor()),209/255)
         b.HelpIGlow,b.BgGlow,b.Pulse=b:CreateTexture(),b:CreateTexture(),b:CreateAnimationGroup()
         b:SetPoint("CENTER",tile,"CENTER",12,-8)
         b:OnLoad()
@@ -4322,7 +4322,7 @@ for _,client in ipairs({"era","forever"}) do
             f:SetTitleFormatted("Bag %d",4)
             T.eq(title:GetText(),"Bag 4")
             f:SetTitleColor(CreateColor(.1,.2,.3,.4))
-            T.same({title:GetTextColor()},{.1,.2,.3,.4})
+            T.same({title:GetTextColor()},{26/255,.2,77/255,.4})
             f:SetTitleMaxLinesAndHeight(2,21)
             T.eq(title:GetMaxLines(),2)
             T.eq(title:GetHeight(),21)
@@ -4405,8 +4405,8 @@ for _,client in ipairs({"era","forever"}) do
             function bg.BottomEdge:SetColorTexture(...) bottom={...} end
             function bg.TopSection:SetColorTexture(...) top={...} end
             f:SetBackgroundColor(CreateColor(.2,.3,.4,.5))
-            T.same({bg.BottomLeft:GetVertexColor()},{.2,.3,.4,.5})
-            T.same({bg.BottomRight:GetVertexColor()},{.2,.3,.4,.5})
+            T.same({bg.BottomLeft:GetVertexColor()},{.2,77/255,.4,128/255})
+            T.same({bg.BottomRight:GetVertexColor()},{.2,77/255,.4,128/255})
             T.same(bottom,{.2,.3,.4,.5})
             T.same(top,bottom)
             f:SetBackgroundColor()
@@ -4825,7 +4825,7 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(b:HasStickyFocus(),false)
         if client=="forever" then
             b:SetFocusRegionVertexColors({r=.5,g=.4,b=.3})
-            T.eq(b.focusLeft:GetVertexColor(),.5)
+            T.eq(b.focusLeft:GetVertexColor(),128/255)
             b:SetFocusRegionsShown(false)
             T.eq(b.focusRight:IsShown(),false)
             T.eq(b:UpdateLanguageHeader(),0)
@@ -4972,7 +4972,7 @@ for _, client in ipairs({ "era", "forever" }) do
             for button in pool:EnumerateActive() do
                 if button.isActive==1 then active=button elseif button:GetID()==1 then offer=button end
             end
-            T.eq(active.Icon:GetVertexColor(),.75)
+            T.eq(active.Icon:GetVertexColor(),191/255)
         end
         T.eq(active:GetText(),client=="era" and NORMAL_QUEST_DISPLAY:format("Current") or "Current")
         T.eq(offer:GetText(),client=="era" and NORMAL_QUEST_DISPLAY:format("Offer") or "Offer")
@@ -5181,13 +5181,13 @@ for _, client in ipairs({ "era", "forever" }) do
             preview:OnShow()
             local body,title=GetMaterialTextColors("Stone")
             T.eq(preview.Background:GetAtlas(),"QuestBG-Parchment-Accessibility4")
-            T.same({preview.TitleText:GetTextColor()},{title[1],title[2],title[3],1})
-            T.same({preview.BodyText:GetTextColor()},{body[1],body[2],body[3],1})
+            T.same({preview.TitleText:GetTextColor()},W.widgetColor(title[1],title[2],title[3],1))
+            T.same({preview.BodyText:GetTextColor()},W.widgetColor(body[1],body[2],body[3],1))
             preview:UpdatePreview(0)
             body,title=GetMaterialTextColors("Parchment")
             T.eq(preview.Background:GetAtlas(),"QuestBG-Parchment")
-            T.same({preview.TitleText:GetTextColor()},{title[1],title[2],title[3],1})
-            T.same({preview.BodyText:GetTextColor()},{body[1],body[2],body[3],1})
+            T.same({preview.TitleText:GetTextColor()},W.widgetColor(title[1],title[2],title[3],1))
+            T.same({preview.BodyText:GetTextColor()},W.widgetColor(body[1],body[2],body[3],1))
         end)
     end
     local function freshCanvas()
@@ -6887,18 +6887,18 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(select(2,part:GetStartPoint()),a)
             T.eq(select(2,part:GetEndPoint()),b)
         end
-        T.same({line.Fill:GetVertexColor()},{YELLOW_FONT_COLOR:GetRGBA()})
+        T.same({line.Fill:GetVertexColor()},W.widgetColor(YELLOW_FONT_COLOR:GetRGBA()))
         local state=TalentButtonUtil.BaseVisualState
         info.isActive,b.state=false,state.Gated
         line:UpdateState()
         T.eq(line:GetFrameLevel(),1)
-        T.same({line.FillScroll2:GetVertexColor()},{.1,.1,.1,1})
+        T.same({line.FillScroll2:GetVertexColor()},{26/255,26/255,26/255,1})
         b.state=state.RefundInvalid
         line:UpdateState()
-        T.same({line.FillScroll1:GetVertexColor()},{GRAY_FONT_COLOR:GetRGBA()})
+        T.same({line.FillScroll1:GetVertexColor()},W.widgetColor(GRAY_FONT_COLOR:GetRGBA()))
         a.state=state.Maxed
         line:UpdateState()
-        T.same({line.Fill:GetVertexColor()},{RED_FONT_COLOR:GetRGBA()})
+        T.same({line.Fill:GetVertexColor()},W.widgetColor(RED_FONT_COLOR:GetRGBA()))
         -- The mutual exclusion branch passes a color object to SetLineColor.
         local color
         function line:SetLineColor(value) color=value end
@@ -9217,7 +9217,7 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(f.EmblemIcon:GetWidth(),70)
         T.eq(f.EmblemIcon:GetVertexColor(),.4)
         T.eq(f.EmblemBackground:GetVertexColor(),.2)
-        T.eq(f.EmblemBorder:GetVertexColor(),.3)
+        T.eq(f.EmblemBorder:GetVertexColor(),77/255)
         data = nil
         q.setUpFunction(f,1,3,4)
         T.eq(f.EmblemIcon:GetWidth(),80)

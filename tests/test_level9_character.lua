@@ -727,6 +727,7 @@ for _,client in ipairs({"era","forever"}) do
             local function bar(mixin)
                 local row=Mixin(CreateFrame("Frame"),mixin)
                 row.StatusBar=CreateFrame("StatusBar")
+                row.StatusBar:SetStatusBarTexture(1234)
                 function row:SetBarValues(...) self.values={...} end
                 function row:SetBarText(text) self.label=text end
                 function row:UpdateTextVisibility() self.updated=true end
@@ -2172,7 +2173,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local hotkey = ActionButton1.HotKey
         local function color(c)
             local r, g, b = hotkey:GetVertexColor()
-            T.same({r,g,b}, {c:GetRGB()})
+            T.same({r,g,b}, W.widgetColor(c:GetRGB()))
         end
         hotkey:SetText(RANGE_INDICATOR)
         ActionButton_UpdateRangeIndicator(ActionButton1, true, false)
@@ -3140,8 +3141,8 @@ for _, client in ipairs({ "era", "forever" }) do
         T.ok(DurabilityChest:IsShown() and DurabilityWeapon:IsShown() and DurabilityOffWeapon:IsShown())
         T.eq(DurabilityShield:IsShown(),false)
         T.eq(f:GetWidth(),92)
-        T.eq(select(2,DurabilityHead:GetVertexColor()),.82)
-        T.eq(select(4,DurabilityChest:GetVertexColor()),.5)
+        T.eq(select(2,DurabilityHead:GetVertexColor()),209/255)
+        T.eq(select(4,DurabilityChest:GetVertexColor()),128/255)
         f:GetScript("OnEnter")(f)
         T.eq(GameTooltip:GetOwner(),f)
         f:GetScript("OnLeave")(f)
@@ -4067,9 +4068,9 @@ for _, client in ipairs({ "era", "forever" }) do
         text:SetTextColor(.31, .32, .33, 1)
         M.RecurseSetupFontString(frame)
         M.SetHierarchyEnabled(frame, false)
-        T.eq(text:GetTextColor(), DISABLED_FONT_COLOR:GetRGB())
+        T.eq(text:GetTextColor(), W.widgetColor(DISABLED_FONT_COLOR:GetRGB())[1])
         M.SetHierarchyEnabled(frame, true)
-        T.eq(text:GetTextColor(), .31)
+        T.eq(text:GetTextColor(), 79/255)
         T.same(failures, {})
     end)
 end
@@ -18694,9 +18695,9 @@ for _, client in ipairs({ERA, FOREVER}) do
             l.selectedSlot,l.selectedQuality,l.selectedLootFrame,l.selectedItemName = 1,2,l,"Token"
             MasterLooterFrame_Show(l)
             local r,g,b = m.player11.Name:GetTextColor()
-            local color = RAID_CLASS_COLORS.MAGE
+            local color = W.widgetColor(RAID_CLASS_COLORS.MAGE:GetRGB())
             m.player11:Click()
-            return J(r==color.r,g==color.g,b==color.b,m.candidateId,LootSlotHasItem(1))
+            return J(r==color[1],g==color[2],b==color[3],m.candidateId,LootSlotHasItem(1))
         end, client), "returned [true|true|true|2|false]")
     end)
     test(title.."item placement and class sorting keep original IDs across a shrinking roster", function()
@@ -19921,7 +19922,7 @@ for _,client in ipairs({ERA,FOREVER}) do
             local hidden=w.actions[13][b]==nil
             b:Show()
             return J(old,r,g,blue,changed,hidden,w.actions[13][b]==b)
-        end,client),"returned [1|true|true|12345|7|true|ACTIONBUTTON1|actionrelease|0.5|0.5|1|13|false|false||true|true|true|true]")
+        end,client),"returned [1|true|true|12345|7|true|ACTIONBUTTON1|actionrelease|0.50196078431373|0.50196078431373|1|13|false|false||true|true|true|true]")
     end)
     test(label.."dirty state, range and flash update routing",function()
         T.eq(ok(9,function(ctx)
@@ -20254,7 +20255,7 @@ test("glow emitter gaps: Era autocast sparkles travel the edges once per overlay
         f:ShowAutoCastEnabled(false)
         m:OnUpdate(1)
         return J(start,nextEdge,x2,y2,#m.activeShines,m.autocastShineTimers[1],f.sparkles[16]:IsShown())
-    end,ERA),"returned [1|16|true|true|TOPLEFT|20|0|0.95|0.95|0.32|1|TOPRIGHT|0|-20|0|1|false]")
+    end,ERA),"returned [1|16|true|true|TOPLEFT|20|0|0.94901960784314|0.94901960784314|0.32156862745098|1|TOPRIGHT|0|-20|0|1|false]")
 end)
 test("glow emitter gaps: Forever autocast animation follows visibility while remembering enable state",function()
     T.eq(ok(9,function()
@@ -21082,7 +21083,7 @@ for _,client in ipairs({"era","forever"}) do
         local line=f.visibleLines[1]
         T.eq(line:GetText(),"two")
         T.eq(line:GetPoint(),"TOPLEFT")
-        T.eq(line:GetTextColor(),.3)
+        T.eq(line:GetTextColor(),77/255)
         T.eq(f.visibleLines[2]:GetTextColor(),1)
         T.eq(f:CalculateLineAlphaValueFromTimestamp(11.5,0),.5)
         line.messageInfo.timestamp=GetTime()-14
@@ -22829,7 +22830,7 @@ do
                 popup:SetBorderColor(.25,.5,.75)
                 for _,texture in pairs(popup.Background) do
                     local r,g,blue=texture:GetVertexColor()
-                    T.same({r,g,blue},{.25,.5,.75})
+                    T.same({r,g,blue},{64/255,128/255,191/255})
                 end
                 b.closed=false
                 popup:Close()
@@ -23361,6 +23362,7 @@ for _,client in ipairs({"era","forever"}) do
         CompactUnitFrame_UpdateRoleIcon(f)
         T.eq(f.roleIcon:GetWidth(),16)
         f.healthBar,f.selectionHighlight=CreateFrame("StatusBar"),f:CreateTexture()
+        f.healthBar:SetStatusBarTexture(1234)
         o.healthBarColorOverride={r=.2,g=.4,b=.6}
         H.stub(env,"UnitIsConnected",function() return true end)
         CompactUnitFrame_UpdateHealthColor(f)
@@ -23500,6 +23502,7 @@ for _,client in ipairs({"era","forever"}) do
         CompactUnitFrame_UpdateHealthBorder(f)
         T.eq(select(2,f.HealthBarsContainer.border:GetVertexColor()),0)
         f.powerBar=CreateFrame("StatusBar")
+        f.powerBar:SetStatusBarTexture(1234)
         H.stub(env,"UnitIsConnected",function() return false end)
         CompactUnitFrame_UpdatePowerColor(f)
         T.eq(f.powerBar:GetStatusBarColor(),.5)

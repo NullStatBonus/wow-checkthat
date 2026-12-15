@@ -1078,7 +1078,7 @@ test("AnimatedShine: Forever stock ticker moves active shines and stops removed 
     for i = 1, 4 do
         local texture = shine["Shine" .. i]
         T.ok(texture:IsShown())
-        T.same({ texture:GetVertexColor() }, { .25, .5, .75, 1 })
+        T.same({ texture:GetVertexColor() }, { 64/255, 128/255, 191/255, 1 })
     end
 
     st.advance(1.25)
@@ -7701,10 +7701,11 @@ test("level 9 widget state: font string, texture and bar getters answer what was
         local r2, g2, b2, a2 = t:GetVertexColor()
         local layer, sub = t:GetDrawLayer()
         local s = CreateFrame("StatusBar", nil, UIParent)
+        s:SetStatusBarTexture(1234)
         s:SetOrientation("VERTICAL"); s:SetStatusBarColor(1, 0, 0)
         return table.concat({ a[1], a[2], a[3], fs:GetJustifyH(), fs:GetJustifyV(), x, y, fs:GetSpacing(), tostring(fs:CanWordWrap()), table.concat({ eb:GetTextInsets() }, "-"),
             r1, g1, b1, a1, r2, g2, b2, a2, t:GetBlendMode(), layer, sub, tostring(t:IsDesaturated()), s:GetOrientation(), s:GetStatusBarColor() }, ",")
-    end, FOREVER), "returned [CENTER,MIDDLE,2,LEFT,TOP,1,-1,3,false,1-2-3-4,1,1,1,1,0.5,0.25,0.125,1,ADD,OVERLAY,3,true,VERTICAL,1,0,0,1]")
+    end, FOREVER), "returned [CENTER,MIDDLE,2,LEFT,TOP,1,-1,3,false,1-2-3-4,1,1,1,1,0.50196078431373,0.25098039215686,0.12549019607843,1,ADD,OVERLAY,3,true,VERTICAL,1,0,0,1]")
 end)
 
 test("level 9 widget state: anchors are kept, replaced by point name, cleared, and give the frame's rectangle", function()
@@ -11143,12 +11144,12 @@ for _,client in ipairs({"era","forever"}) do
         f:OnLoad()
         T.eq(box:GetMaxLetters(),32)
         T.eq(f:GetText(),"Hint")
-        T.same({box:GetTextColor()},{.4,.3,.2,1})
+        T.same({box:GetTextColor()},{.4,77/255,.2,1})
         T.ok(scroll:CanInterpolateScroll())
         f:SetInterpolateScroll(false)
         T.eq(scroll:CanInterpolateScroll(),false)
         f:SetFocus()
-        T.same({box:GetTextColor()},{.2,.3,.4,1})
+        T.same({box:GetTextColor()},{.2,77/255,.4,1})
         box:GetScript("OnEnterPressed")(box)
         box:GetScript("OnEscapePressed")(box)
         T.eq(f:GetInputText(),"")
@@ -12178,7 +12179,7 @@ for _,client in ipairs({"era","forever"}) do
         b.Top,b.Bottom,b.Left,b.Right=b:CreateTexture(),b:CreateTexture(),b:CreateTexture(),b:CreateTexture()
         b.Textures={b.Top,b.Bottom,b.Left,b.Right}
         b:SetVertexColor(.5,.6,.7,1)
-        T.eq(b.Right:GetVertexColor(),.5)
+        T.eq(b.Right:GetVertexColor(),128/255)
         b:SetUnderlineColor(.1,.2,.3,.8)
         T.eq(select(4,b.Top:GetVertexColor()),0)
         T.eq(select(4,b.Bottom:GetVertexColor()),.8)
@@ -17811,7 +17812,7 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(b:GetChecked())
         b.isActionBar=true
         b:UpdateUsable()
-        T.eq(icon:GetVertexColor(),.5)
+        T.eq(icon:GetVertexColor(),128/255)
         b.isActionBar=false
         b:UpdateUsable()
         T.eq(icon:GetVertexColor(),1)

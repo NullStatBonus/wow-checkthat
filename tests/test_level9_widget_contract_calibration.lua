@@ -11,10 +11,7 @@ end
 
 -- #899: these transitions still differ. Never count them as verified.
 local pending = {
-    Texture = { SetVertexColor = true }, Line = { SetVertexColor = true },
-    FontString = { SetVertexColor = true, SetTextColor = true, SetText = true },
-    EditBox = { SetTextColor = true, SetCursorPosition = true },
-    MessageFrame = { SetTextColor = true }, StatusBar = { SetStatusBarColor = true },
+    FontString = { SetText = true }, EditBox = { SetCursorPosition = true },
 }
 
 -- Native dimensions and alpha use single precision. Keep tuple shape and nil markers exact.
@@ -68,7 +65,7 @@ for _, client in ipairs(W.BOTH) do
             -- Focused captures deliberately contain getters only.
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
-                T.eq(verified, 257)
+                T.eq(verified, 264)
             end
             T.eq(checks, client[1] == "era" and 201 or 215)
         end, client[2])
