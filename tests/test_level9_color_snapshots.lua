@@ -2,6 +2,33 @@ local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
 for _, toc in ipairs({ W.ERA, W.FOREVER }) do
+    test(toc.." refreshes named font colors from this build's palette", function()
+        W.ok(9, function(ctx)
+            local frame = CreateFrame("Frame")
+            local line = frame:CreateFontString()
+            line:SetFormattedText(HUD_EDIT_MODE_NEW_LAYOUT, "Test")
+            T.same(ctx.namedTextColors(line), { PURE_GREEN_COLOR = { 0, 1, 0 } })
+            local text = "|cnNORMAL_FONT_COLOR:Test|r ||cnPURE_GREEN_COLOR:escaped|r |cnNOT_A_COLOR:x|r |cnIQ3:y|r"
+            line:SetText(text)
+            local colors = ctx.namedTextColors(line)
+            local rgb = colors.NORMAL_FONT_COLOR
+            T.eq(math.floor(rgb[2]*255+.5), toc == W.ERA and 209 or 210)
+            T.same(colors, { NORMAL_FONT_COLOR = { 1, rgb[2], 0 } })
+            rgb[1] = 0
+            T.eq(ctx.namedTextColors(line).NORMAL_FONT_COLOR[1], 1)
+            -- Simulate a changed backing string before the stock refresh.
+            rawset(line, "text", HUD_EDIT_MODE_NEW_LAYOUT)
+            ScrollingMessageFrameMixin.OnColorsUpdated({visibleLines={line}, scrollOffset=0,
+                historyBuffer={GetEntryAtIndex=function() return true end}})
+            T.same(ctx.namedTextColors(line), { PURE_GREEN_COLOR = { 0, 1, 0 } })
+            T.eq(line:GetText(), HUD_EDIT_MODE_NEW_LAYOUT)
+            T.same({line:GetTextColor()}, {1,1,1,1})
+            line:ClearText()
+            T.same(ctx.namedTextColors(line), {})
+            T.raises(function() ctx.namedTextColors(frame) end, "FontString")
+        end, toc)
+    end)
+
     test(toc.." color snapshots refresh spell widgets only for changed keys and resets", function()
         W.ok(9, function(ctx)
             local poor, epic = Enum.ColorOverride.ItemQualityPoor, Enum.ColorOverride.ItemQualityEpic

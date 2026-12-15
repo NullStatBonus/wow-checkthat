@@ -1656,6 +1656,10 @@ local function run(spec, opts)
             -- SLASH_<NAME><n> of SlashCmdList (ChatFrameUtil.ImportListToHash, era 717-736 / forever 809-828), and the handler gets
             -- the rest without leading and trailing spaces, and ChatFrame1EditBox. It raises when no addon owns the command. Chat types
             -- (/s), emotes and Blizzard's secure commands are not modeled.
+            namedTextColors = function(font)
+                if not l9 then error("ctx.namedTextColors needs offline level 9", 2) end
+                return H.state9.namedTextColors(cur.st.frames, font)
+            end,
             itemTextColors = function(font)
                 if not l9 then error("ctx.itemTextColors needs offline level 9", 2) end
                 return H.state9.itemTextColors(cur.st.frames, font)

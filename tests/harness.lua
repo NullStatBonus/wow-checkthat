@@ -5389,15 +5389,19 @@ function H.level8(st, env)
     if st.level9 and st.surface and st.surface.game then
         local game, tags = st.surface.game
         put("C_ColorUtil.GenerateTextColorCode", env.generateTextColorCode)
+        function st.uiColor(name)
+            local c = (game.fields or {})[name]
+            local methods = (game.tables or {})[name]
+            if c and methods and methods.GenerateHexColorMarkup == "function" and c.r and c.g and c.b and c.a
+                and (game.strings or {})[name.."_CODE"] == ("|c"..env.generateTextColorCode(c)) then
+                return c
+            end
+        end
         put("C_UIColor.GetColors", function()
             if not tags then
                 tags = {}
-                for name, c in pairs(game.fields or {}) do
-                    local methods = (game.tables or {})[name]
-                    if methods and methods.GenerateHexColorMarkup == "function" and c.r and c.g and c.b and c.a
-                        and (game.strings or {})[name.."_CODE"] == ("|c"..env.generateTextColorCode(c)) then
-                        tags[#tags+1] = name
-                    end
+                for name in pairs(game.fields or {}) do
+                    if st.uiColor(name) then tags[#tags+1] = name end
                 end
                 table.sort(tags)
             end

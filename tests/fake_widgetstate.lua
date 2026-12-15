@@ -689,7 +689,6 @@ end
 local mouseMethods = {MouseDown=scriptedMouse("MouseDown"), MouseUp=scriptedMouse("MouseUp"),
     FocusEnter=scriptedFocus("OnEnter"), FocusExit=scriptedFocus("OnLeave")}
 local function implementation(frames,k)
-    if k == "OnColorsUpdated" and not (frames.surface and frames.surface.client == "forever") then return nil end
     if frames.returns and frames.returns[k] and mouseMethods[k] then return mouseMethods[k] end
     return X[k]
 end
@@ -1001,29 +1000,42 @@ end
 -- Cache resolved RGB triples separately from the source text and base color.
 function X.OnColorsUpdated(self)
     local frames = rawget(self, "_frames8")
-    local resolve = frames and frames.st and frames.st.itemQualityRGB
-    if not resolve then return end
-    local text, colors = rawget(self, "text")
-    if type(text) == "string" and text:find("|cnIQ", 1, true) then
-        for digits in text:gsub("||", " "):gmatch("|cnIQ(%d+):") do
-            local quality = tonumber(digits)
-            local rgb = resolve(quality)
+    local st = frames and frames.st
+    if not st then return end
+    local text, colors, named = rawget(self, "text")
+    if type(text) == "string" and text:find("|cn", 1, true) then
+        for tag in text:gsub("||", " "):gmatch("|cn([%w_]+):") do
+            local quality = tonumber(tag:match("^IQ(%d+)$"))
+            local rgb = quality and st.itemQualityRGB and st.itemQualityRGB(quality)
             if rgb then
                 colors = colors or {}
                 colors[quality] = { rgb[1], rgb[2], rgb[3] }
+            elseif not quality and st.uiColor then
+                local c = st.uiColor(tag)
+                if c then
+                    named = named or {}
+                    named[tag] = { c.r, c.g, c.b }
+                end
             end
         end
     end
     if colors or W[self] and W[self].itemTextColors then ws(self).itemTextColors = colors end
+    if named or W[self] and W[self].namedTextColors then ws(self).namedTextColors = named end
+end
+local function textColors(frames, font, key)
+    assert(kindOf(font) == "fontstring" and rawget(font, "_frames8") == frames, "expected a FontString from this client")
+    local result = {}
+    for tag, rgb in pairs(ws(font)[key] or {}) do
+        result[tag] = { rgb[1], rgb[2], rgb[3] }
+    end
+    return result
 end
 function M.itemTextColors(frames, font)
     assert(frames.surface.client == "forever", "itemTextColors needs Forever")
-    assert(kindOf(font) == "fontstring" and rawget(font, "_frames8") == frames, "expected a FontString from this client")
-    local result = {}
-    for quality, rgb in pairs(ws(font).itemTextColors or {}) do
-        result[quality] = { rgb[1], rgb[2], rgb[3] }
-    end
-    return result
+    return textColors(frames, font, "itemTextColors")
+end
+function M.namedTextColors(frames, font)
+    return textColors(frames, font, "namedTextColors")
 end
 function X.SetText(self, v)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
