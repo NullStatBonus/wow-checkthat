@@ -519,6 +519,9 @@ local function exercise(ctx)
     change("mail-parcel", { mail = { open = true, draft = { price = 30 } }, bags = { [0] = { size = 8, slots = {
         { id = 2589, purchase = { refundSeconds = 100, money = 45 } },
         { id = 991001, equipLoc = "INVTYPE_CHEST", bindType = Enum.ItemBind.OnEquip },
+        { id = 991003, equipLoc = "INVTYPE_CHEST", purchase = { money = 5, refundSeconds = 60 } },
+        { id = 991004, equipLoc = "INVTYPE_CHEST", bound = true, tradeable = true },
+        { id = 991005, bindType = Enum.ItemBind.ToBnetAccountUntilEquipped },
     } } } })
     action("mail-compose", SetSendMailShowing, true)
     action("mail-pickup", C_Container.PickupContainerItem, 0, 1)
@@ -534,6 +537,15 @@ local function exercise(ctx)
     end
     action("bind-equipment", C_Item.EquipItemByName, 991001, 5)
     action("decline-bind", CancelPendingEquip, 5)
+    action("equip-refundable", C_Item.EquipItemByName, 991003, 5)
+    action("decline-refund-loss", CancelPendingEquip, 5)
+    action("equip-tradeable", C_Item.EquipItemByName, 991004, 5)
+    action("decline-trade-loss", CancelPendingEquip, 5)
+    if ClearPendingBindConversionItem then
+        action("incoming-bind-conversion", ctx.state, { bindConversion = { bagID = 0, slotIndex = 5 } })
+        action("decline-bind-conversion", ClearPendingBindConversionItem)
+    end
+    change("incoming-bag-overflow", { itemNotifications = { overflow = true } })
     local guild = { name = "Guild" }
     if C_GuildBank.IsGuildBankEnabled() then
         guild.bank = { money = 100, canWithdraw = true, withdrawLimit = 10, canEditTabInfo = true,
@@ -1064,6 +1076,16 @@ local function exercise(ctx)
         player.net = net
         player.reportSubmittedGUID = "Player-1-901"
         change("incoming-player-report-submitted", { player = player })
+    end
+    do
+        local beforePlayer, beforeLocation = ctx.character().player, ctx.character().location
+        change("incoming-corpse-instance", { player = { ghost = true },
+            location = { corpse = { inInstance = true, mapID = 12, x = 0.25, y = 0.5 } } })
+        change("incoming-corpse-moved", { location = { corpse = { inInstance = true, mapID = 12, x = 0.75, y = 0.5 } } })
+        change("incoming-corpse-skinned", { player = { ghost = true, skinnedHasFreeRepop = 0 }, location = {} })
+        change("incoming-summon-offer", { player = { summon = { timeLeft = 5, summoner = "Guide" } } })
+        change("incoming-summon-withdrawn", { player = {} })
+        change("incoming-corpse-reset", { player = beforePlayer, location = beforeLocation })
     end
     change("place-totem", { player = { totems = { { name = "Ward" } }, multiCastTotemSpells = { { 40, 41 } } } })
     if C_LFGList.IsPremadeGroupFinderEnabled() then
@@ -2141,6 +2163,29 @@ local function exercise(ctx)
         action("incoming-quest-sync-clear", ctx.state, {questSession = {}})
     end
     change("incoming-group-cleared", {group = false})
+    do
+        action("incoming-regional-chat-disabled-alert", ctx.state, { incomingChat = { distribution = "ALERT_REGIONAL_CHAT_DISABLED" } })
+        action("incoming-chat-suppressed", ctx.state, { incomingChat = { distribution = "NOTIFY_CHAT_SUPPRESSED" } })
+        if interface == 16001 then
+            action("incoming-regional-chat-send-failed", ctx.state, { incomingChat = { distribution = "CHAT_REGIONAL_SEND_FAILED" } })
+            action("incoming-age-restriction-alert", ctx.state, { incomingChat = { distribution = "ALERT_AGE_VERIFICATION_RESTRICTED" } })
+        end
+    end
+    do
+        local notices = Enum.AuctionHouseNotification
+        action("incoming-auction-notification", ctx.state, { auctions = { notices = {
+            notification = notices.BidPlaced,
+            formatted = { notification = notices.AuctionSold, text = "Linen Cloth", auctionID = 42 },
+        } } })
+        action("incoming-auction-notification-without-id", ctx.state, { auctions = { notices = {
+            formatted = { notification = notices.AuctionOutbid, text = "Linen Cloth" },
+        } } })
+        action("incoming-auction-commodity-won", ctx.state, { auctions = { notices = {
+            commodityWon = { commodityName = "Copper Ore", commodityQuantity = 3 },
+        } } })
+        action("incoming-auction-error", ctx.state, { auctions = { notices = { error = Enum.AuctionHouseError.NotEnoughMoney } } })
+        action("incoming-auction-notices-clear", ctx.state, { auctions = false })
+    end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

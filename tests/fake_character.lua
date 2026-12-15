@@ -18698,6 +18698,10 @@ return function(env)
                 need(row[key] == nil or type(row[key]) == "boolean", "player.resurrectOffer."..key.." needs a boolean")
             end
         end
+        if out.skinnedHasFreeRepop ~= nil then
+            need(out.skinnedHasFreeRepop == 0 or out.skinnedHasFreeRepop == 1,
+                "player.skinnedHasFreeRepop needs 0 or 1")
+        end
         if out.summon then
             local row = out.summon
             need(type(row) == "table" and type(row.timeLeft) == "number" and row.timeLeft >= 0, "player.summon needs timeLeft in seconds")
@@ -19227,6 +19231,8 @@ return function(env)
         if v.corpse then
             need(type(v.corpse) == "table" and (v.corpse.inRange == nil or type(v.corpse.inRange) == "boolean"),
                 "location.corpse.inRange needs a boolean")
+            need(v.corpse.inInstance == nil or type(v.corpse.inInstance) == "boolean",
+                "location.corpse.inInstance needs a boolean")
         end
         for _, k in ipairs({ "mapID", "x", "y", "facing" }) do need(v[k] == nil or type(v[k]) == "number", "location." .. k .. " is a number") end
         for _, k in ipairs({ "zone", "subzone", "minimapZone" }) do need(v[k] == nil or type(v[k]) == "string", "location." .. k .. " is text") end
@@ -20311,6 +20317,7 @@ return function(env)
     end
     function build.itemNotifications(v)
         need(type(v) == "table", "itemNotifications needs a record")
+        need(v.overflow == nil or type(v.overflow) == "boolean", "itemNotifications.overflow needs a boolean")
         if v.changed ~= nil then
             need(client == "forever", "itemNotifications.changed needs Forever")
             local row = v.changed
@@ -20988,10 +20995,18 @@ return function(env)
             ev("PLAYER_DEAD")
         end
         if old.ghost and not v.ghost and not v.dead then ev("PLAYER_UNGHOST") end
+        if (v.dead or v.ghost) and v.skinnedHasFreeRepop ~= nil
+            and v.skinnedHasFreeRepop ~= old.skinnedHasFreeRepop then
+            ev("PLAYER_SKINNED", v.skinnedHasFreeRepop)
+        end
         ev("UNIT_POWER_UPDATE", "player", powerToken); ev("UNIT_LEVEL", "player")
         fires.power(v, old)
         if v.summon or old.summon then ev("INCOMING_SUMMON_CHANGED", "player") end
         if v.summon and v.summon.timeLeft > 0 then ev("CONFIRM_SUMMON", v.summon.reason or 0, v.summon.skippingStartExperience == true) end
+        if old.summon and not old.summon.reply and old.summon.expires > now()
+            and (not v.summon or v.summon.timeLeft == 0) then
+            ev("CANCEL_SUMMON")
+        end
         if v.selfResurrectOptions or old.selfResurrectOptions then ev("SELF_RES_SPELL_CHANGED") end
     end
     function fires.equipment(v, old)
@@ -21216,6 +21231,11 @@ return function(env)
         local near = v.corpse and v.corpse.inRange == true
         local wasNear = old.corpse and old.corpse.inRange == true
         if S.player.ghost and (not near) ~= (not wasNear) then ev(near and "CORPSE_IN_RANGE" or "CORPSE_OUT_OF_RANGE") end
+        local corpse, former = v.corpse or {}, old.corpse or {}
+        if S.player.ghost and corpse.inInstance and not former.inInstance then ev("CORPSE_IN_INSTANCE") end
+        if client == "era" and (corpse.mapID ~= former.mapID or corpse.x ~= former.x or corpse.y ~= former.y) then
+            ev("CORPSE_POSITION_UPDATE")
+        end
         local function changed(key)
             for id, map in pairs(v.maps or {}) do
                 local before = (old.maps or {})[id] or {}
@@ -22005,6 +22025,7 @@ return function(env)
     end
     -- ItemDocumentation and SpellDocumentation supply payloads for incoming item notifications.
     function fires.itemNotifications(v)
+        if v.overflow then ev("BAG_OVERFLOW_WITH_FULL_INVENTORY") end
         local changed, enchanted = v.changed, v.enchanted
         if changed then ev("ITEM_CHANGED", changed.previousHyperlink, changed.newHyperlink) end
         if enchanted then
@@ -22578,8 +22599,9 @@ return function(env)
             need(type(row) == "table", "incomingChat needs a message table")
             for key in pairs(row) do need(fields[key], "unknown incomingChat field " .. tostring(key)) end
             local kind = row.distribution
-            if kind == "CLEAR_BOSS_EMOTES" then
-                for key in pairs(row) do need(key == "distribution", "CLEAR_BOSS_EMOTES takes no payload") end
+            if kind == "CLEAR_BOSS_EMOTES" or kind == "ALERT_REGIONAL_CHAT_DISABLED" or kind == "NOTIFY_CHAT_SUPPRESSED"
+                or (client == "forever" and (kind == "CHAT_REGIONAL_SEND_FAILED" or kind == "ALERT_AGE_VERIFICATION_RESTRICTED")) then
+                for key in pairs(row) do need(key == "distribution", kind .. " takes no payload") end
                 return { { kind } }
             end
             need((chatKinds[kind] or kind == "QUEST_BOSS_EMOTE") and

@@ -1042,11 +1042,38 @@ return function(env)
     end
     -- Era browse pages and Forever replication share an 18-position item record.
     do
+        local function isEnum(enum, value)
+            if type(value) ~= "number" then return false end
+            for _, member in pairs(enum or {}) do
+                if value == member then return true end
+            end
+            return false
+        end
         S.auctions = {}
         capi.areas.auctions = function(v)
             local old, events = S.auctions, {}
-            S.auctions = copy(v or {})
-            local a = S.auctions
+            local a = copy(v or {})
+            local notices = a.notices
+            if notices ~= nil and notices ~= false then
+                assert(type(notices) == "table", "auctions.notices needs a table or false")
+                local enum = _G.Enum or {}
+                local notification, formatted = notices.notification, notices.formatted
+                local commodityWon, errorID = notices.commodityWon, notices.error
+                assert(notification == nil or isEnum(enum.AuctionHouseNotification, notification),
+                    "auctions.notices.notification needs an AuctionHouseNotification")
+                assert(formatted == nil or (type(formatted) == "table"
+                    and isEnum(enum.AuctionHouseNotification, formatted.notification) and type(formatted.text) == "string"
+                    and (formatted.auctionID == nil or auctionQuantity(formatted.auctionID))),
+                    "auctions.notices.formatted needs a notification, text and optional auction ID")
+                assert(commodityWon == nil or (type(commodityWon) == "table"
+                    and type(commodityWon.commodityName) == "string" and auctionQuantity(commodityWon.commodityQuantity)),
+                    "auctions.notices.commodityWon needs a name and quantity")
+                assert(errorID == nil or isEnum(enum.AuctionHouseError, errorID),
+                    "auctions.notices.error needs an AuctionHouseError")
+                -- Incoming server notices are one-shot. The generated docs give payloads on both pins.
+                a.notices = nil
+            end
+            S.auctions = a
             if a.disabled == true then a.open = false end
             local open = old.open == true
             if open ~= (a.open == true) then
@@ -1060,6 +1087,24 @@ return function(env)
                 and type(cancelled) == "number" and cancelled >= 0 and cancelled < math.huge
                 and (not open or bought ~= old.purchasedItemDeliveryDelay or cancelled ~= old.cancelledItemDeliveryDelay) then
                 events[#events + 1] = { "AUCTION_HOUSE_ITEM_DELIVERY_DELAY_UPDATE", bought, cancelled, n = 3 }
+            end
+            if notices then
+                if notices.notification ~= nil then
+                    events[#events + 1] = { "AUCTION_HOUSE_SHOW_NOTIFICATION", notices.notification, n = 2 }
+                end
+                local formatted = notices.formatted
+                if formatted then
+                    events[#events + 1] = { "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", formatted.notification,
+                        formatted.text, formatted.auctionID, n = formatted.auctionID and 4 or 3 }
+                end
+                local won = notices.commodityWon
+                if won then
+                    events[#events + 1] = { "AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION",
+                        won.commodityName, won.commodityQuantity, n = 3 }
+                end
+                if notices.error ~= nil then
+                    events[#events + 1] = { "AUCTION_HOUSE_SHOW_ERROR", notices.error, n = 2 }
+                end
             end
             return events
         end
@@ -7550,6 +7595,8 @@ return function(env)
             local bag = c.bags[p.bag]
             if c.cursor or not bag or bag.slots[p.slot] ~= p.item or destination(c, p.item, target) ~= target then return end
             p.item.bound = true
+            if p.event == "EQUIP_BIND_REFUNDABLE_CONFIRM" then p.item.purchase = nil end
+            if p.event == "EQUIP_BIND_TRADEABLE_CONFIRM" then p.item.tradeable = false end
             equip(c, p.bag, p.slot, target)
         end)
         def("C_Item.EquipItemByName", function(x, dst)
@@ -7563,12 +7610,20 @@ return function(env)
                     if it and not it.locked and (it.link == x or it.name == x or not exact and it.id == id) then
                         local target = destination(c, it, dst)
                         if target then
-                            if it.bindType == _G.Enum.ItemBind.OnEquip and not it.bound then
-                                pendingEquip = { item = it, bag = bag, slot = slot, target = target }
+                            local event
+                            if it.purchase and d["C_Item.CanBeRefunded"]({ bagID = bag, slotIndex = slot }) then
+                                event = "EQUIP_BIND_REFUNDABLE_CONFIRM"
+                            elseif it.bound and it.tradeable then
+                                event = "EQUIP_BIND_TRADEABLE_CONFIRM"
+                            elseif it.bindType == _G.Enum.ItemBind.OnEquip and not it.bound then
+                                event = "EQUIP_BIND_CONFIRM"
+                            end
+                            if event then
+                                pendingEquip = { item = it, bag = bag, slot = slot, target = target, event = event }
                                 if client == "forever" then
-                                    fire("EQUIP_BIND_CONFIRM", target, _G.ItemLocation:CreateFromBagAndSlot(bag, slot))
+                                    fire(event, target, _G.ItemLocation:CreateFromBagAndSlot(bag, slot))
                                 else
-                                    fire("EQUIP_BIND_CONFIRM", target)
+                                    fire(event, target)
                                 end
                             else
                                 equip(c, bag, slot, target)

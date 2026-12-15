@@ -378,6 +378,17 @@ For a failure, replace the final update with `ctx.state({voicePlayback={utteranc
 
 Changes to `voice.pttPressed`, `voice.silenced`, `voice.speakForMeAllowed` and `voice.speakForMe` update their respective listeners. Provider selection affects speech availability and activity. Set `pushToTalkSetting` on an existing channel for its separate string callback.
 
+## Equipment warnings and server notices
+
+At level 9, `C_Item.EquipItemByName` leaves a refundable item or a bound tradeable item in its bag until the player accepts. Use a bag row with `equipLoc="INVTYPE_CHEST"` and either `purchase={money=5,refundSeconds=60}` or `bound=true,tradeable=true`. The warning carries destination slot 5 and, on Forever, the source item location. Use `EquipPendingItem(5)` to end the refund or trade window and equip the same item. Use `CancelPendingEquip(5)` to preserve it. The simulator checks refund eligibility first if both flags apply.
+
+For inbound notices, use these inputs.
+
+- Set `ctx.character({itemNotifications={overflow=true}})` for a server overflow notice. A full bag alone does not imply overflow.
+- Set `ctx.state({auctions={notices={formatted={notification=Enum.AuctionHouseNotification.AuctionSold,text="Linen Cloth",auctionID=42}}}})`. The ID is optional. Other notice fields are `notification` from the same enum, `commodityWon={commodityName="Linen Cloth",commodityQuantity=2}` and `error` from `Enum.AuctionHouseError`. Include other auction data in the same snapshot. Notices do not execute transactions.
+- Set `ctx.state({incomingChat={distribution="NOTIFY_CHAT_SUPPRESSED"}})` or use `ALERT_REGIONAL_CHAT_DISABLED`. Forever also accepts `CHAT_REGIONAL_SEND_FAILED` and `ALERT_AGE_VERIFICATION_RESTRICTED`. These notices take no other fields and do not change chat permissions.
+- For a ghost, set `location.corpse={inInstance=true,mapID=12,x=0.25,y=0.5}` in `ctx.character`. Era also reports position changes. Set `player.skinnedHasFreeRepop` to 0 or 1 while dead or a ghost. Remove a live unanswered `player.summon` from the next player snapshot to simulate withdrawal.
+
 ## Party and service callbacks
 
 At level 9, use consecutive `ctx.character` snapshots to exercise changes. Keep unrelated fields when replacing a snapshot.

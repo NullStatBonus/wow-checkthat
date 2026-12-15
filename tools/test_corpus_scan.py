@@ -1383,6 +1383,10 @@ return function() return nil, nil, nil, nil, {
             also("MAIL_SUCCESS", "inbox-delete", "inbox-return")
             also("MAIL_CLOSED", "incoming-inbox-removal-close")
             also("BAG_CONTAINER_UPDATE", "incoming-held-bag-open-request")
+            also("INCOMING_SUMMON_CHANGED", "incoming-summon-offer", "incoming-summon-withdrawn")
+            also("UNIT_POWER_UPDATE", "incoming-corpse-instance", "incoming-corpse-reset", "incoming-corpse-skinned",
+                 "incoming-summon-offer", "incoming-summon-withdrawn")
+            also("PLAYER_UNGHOST", "incoming-summon-offer")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
             also("MERCHANT_CLOSED", "incoming-item-merchant-close")
@@ -1514,6 +1518,18 @@ return function() return nil, nil, nil, nil, {
                 "token-market-price": "TOKEN_MARKET_PRICE_UPDATED",
                 "incoming-token-market-status": "TOKEN_STATUS_CHANGED",
                 "incoming-update-trait-config": "TRAIT_COND_INFO_CHANGED TRAIT_NODE_CHANGED_PARTIAL TRAIT_SUB_TREE_CHANGED",
+                "incoming-regional-chat-disabled-alert": "ALERT_REGIONAL_CHAT_DISABLED",
+                "incoming-auction-commodity-won": "AUCTION_HOUSE_SHOW_COMMODITY_WON_NOTIFICATION",
+                "incoming-auction-error": "AUCTION_HOUSE_SHOW_ERROR",
+                "incoming-auction-notification": "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION AUCTION_HOUSE_SHOW_NOTIFICATION",
+                "incoming-auction-notification-without-id": "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+                "incoming-bag-overflow": "BAG_OVERFLOW_WITH_FULL_INVENTORY",
+                "incoming-summon-withdrawn": "CANCEL_SUMMON",
+                "incoming-corpse-instance": "CORPSE_IN_INSTANCE",
+                "equip-refundable": "EQUIP_BIND_REFUNDABLE_CONFIRM",
+                "equip-tradeable": "EQUIP_BIND_TRADEABLE_CONFIRM",
+                "incoming-chat-suppressed": "NOTIFY_CHAT_SUPPRESSED",
+                "incoming-corpse-skinned": "PLAYER_SKINNED",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1617,6 +1633,9 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
                 paths["incoming-alternative-language"] += " CAN_PLAYER_SPEAK_LANGUAGE_CHANGED"
+                paths["incoming-age-restriction-alert"] = "ALERT_AGE_VERIFICATION_RESTRICTED"
+                paths["incoming-regional-chat-send-failed"] = "CHAT_REGIONAL_SEND_FAILED"
+                paths["incoming-bind-conversion"] = "CONVERT_TO_BIND_TO_ACCOUNT_CONFIRM"
                 paths["quest-sync-convert-raid"] = "CONVERT_TO_RAID_CONFIRMATION"
                 paths["incoming-update-trait-config"] += " TRAIT_NODE_ENTRY_UPDATED"
                 paths["collect-appearance"] += " TRANSMOG_COSMETIC_COLLECTION_SOURCE_ADDED"
@@ -1723,6 +1742,10 @@ return function() return nil, nil, nil, nil, {
             speech = "VOICE_CHAT_SPEAK_FOR_ME_FEATURE_STATUS_UPDATED"
             self.assertIn("incoming-speech-disabled", catalog["triggers"][speech])
             self.assertEqual(speech in catalog["inboundOnly"], client == "era")
+            if client == "era":
+                paths["incoming-corpse-instance"] += " CORPSE_POSITION_UPDATE"
+                paths["incoming-corpse-moved"] = "CORPSE_POSITION_UPDATE"
+                paths["incoming-corpse-skinned"] += " CORPSE_POSITION_UPDATE"
             for action, names in paths.items():
                 for event in names.split():
                     self.assertIn(action, catalog["triggers"].get(event, []), (client, event))
