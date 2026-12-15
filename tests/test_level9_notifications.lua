@@ -1,6 +1,16 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
+test("monthly activity links use the matching activity record", function()
+    W.ok(9, function(ctx)
+        local link = "|Hperksactivity:17|h[Test]|h"
+        ctx.state({ perksActivities = { activities = { { ID = 17, chatLink = link }, { ID = 18 } } } })
+        T.eq(C_PerksActivities.GetPerksActivityChatLink(17), link)
+        T.eq(C_PerksActivities.GetPerksActivityChatLink(18), nil)
+        T.eq(C_PerksActivities.GetPerksActivityChatLink(999), nil)
+    end, W.FOREVER)
+end)
+
 test("monthly activity tracking reports changes with readable state", function()
     T.eq(W.ok(9, function(ctx)
         ctx.state({ perksActivities = { activities = { { ID = 17, activityName = "Test" } } } })

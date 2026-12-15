@@ -521,6 +521,23 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Client prompts and research
+
+On both clients, add `playerName`, `displayTime` in seconds and `enableBossEmoteWarningSound` to an incoming `RAID_BOSS_EMOTE` or `RAID_BOSS_WHISPER` chat line to receive a separate warning. Omit all three for chat alone.
+For informational text, use `ctx.state({incomingInfo={id=LE_GAME_ERR_QUEST_ACCEPTED_S,args={"Errand"}}})`. The harness resolves the message in the selected client's strings.
+
+To test a timed spell prompt, set a `player.spellConfirmations` row with `live=true`, `spellID`, `confirmType`, `text`, a positive `duration` and numeric `currencyID`, `currencyCost`, `difficultyID`, `displayItemID`, `itemContext` and `treasureContextLevel`. Advance the clock to time out an unanswered prompt. Forever also accepts `journalInstanceID` and `journalEncounterID`.
+For a war game, set `pvp.warGameInvite={challenger="Rival",mapName="Gulch",timeout=20,tournamentRules=false}`. The reply records a decision. Supply match state separately.
+
+Forever supports these additional fixtures.
+
+- For an innkeeper, set `player.pendingBindLocation` and `interaction.type=Enum.PlayerInteractionType.Binder`. Confirm the interaction to change the bind location. Era uses `ConfirmBinder()`.
+- Supply `ctx.state({bindConversion={bagID=0,slotIndex=1}})` for an existing bag item. Conversion affects only that item. Cancellation or replacement invalidates the selection.
+- Set `ctx.state({archaeology={races={{id=12,name="Fossil",currencyAmount=25,current={name="Sample",cost=30}}}}})`. Select the first race with `SetSelectedArtifact(1)`. Use `historyAvailable=true` and a race's `artifacts` list for past projects. The fixture models progress and close events. It does not solve projects on a server.
+- Set `traits.glyphs.pending={name="Glyph",spellIDs={[10]=true}}` to allow immediate attachment to spell 10. Use `pvp.canUseTalentUI`, `traits.pvpTalentSlots` and `traits.pvpTalentInfo` to check talent choices.
+- Use `pvp.worldQueues` rows with a unique `queueID`, a `queueInvite` flag for initial offers and status `confirm` for entry. Supply `queuedTime` and `averageWaitTime` in milliseconds. For dungeon backfill, set `group.lfg=true`, an active `lfg.partyID`, a matching `lfg.dungeons` entry and `lfg.backfill={name="Crypt",id=64,typeID=1}`.
+- Supply `quests.mapActionSpell={spellID=51,spellVisualKitID=72}` for the map action query. Set `chatLink` on a monthly activity for its exact share link.
+
 ### Account and activity fixtures
 
 On both clients, set `ctx.character({player={expansionTrial=true, expansionTrialRemainingSeconds=90, classTrial=true}, screen={cpuBound=false}})`.

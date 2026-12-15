@@ -632,6 +632,9 @@ return function() return nil, nil, nil, nil, {
                      "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT "
                      "BN_INLINE_TOAST_BROADCAST COMMUNITIES_CHANNEL GUILD_ACHIEVEMENT").split():
             inbound["CHAT_MSG_" + kind] = ["incoming-chat"]
+        inbound["RAID_BOSS_EMOTE"] = ["incoming-chat"]
+        inbound["RAID_BOSS_WHISPER"] = ["incoming-chat"]
+        actions["UI_INFO_MESSAGE"] = ["quest-notice"]
         inbound["BN_CHAT_MSG_ADDON"] = ["incoming-addon"]
         inbound["CHAT_MSG_ADDON"] = ["incoming-addon"]
         inbound["CHAT_MSG_ADDON_LOGGED"] = ["incoming-addon"]
@@ -810,7 +813,9 @@ return function() return nil, nil, nil, nil, {
                 expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
                                 TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],
                                 PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],
-                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-choice", "close-healer"],
+                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-choice", "close-healer", "close-innkeeper"],
+                                HEARTHSTONE_BOUND=["bind"], RESEARCH_ARTIFACT_UPDATE=["research"],
+                                ARCHAEOLOGY_CLOSED=["close-research"], PLAYER_PVP_TALENT_UPDATE=["learn-pvp"],
                                 PET_SPECIALIZATION_CHANGED=["pet-specialization"])
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],

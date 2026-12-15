@@ -7954,6 +7954,10 @@ return function(env)
             end
         end
         if client == "forever" then
+            d.GetWorldMapActionButtonSpellInfo = function()
+                local spell = S.quests.mapActionSpell
+                if spell then return spell.spellID, spell.spellVisualKitID end
+            end
             d.SpellCanTargetQuest = function() return S.pendingSpell ~= nil and type(S.pendingSpell.targetQuestIDs) == "table" end
             d.IsQuestIDValidSpellTarget = function(id)
                 return d.SpellCanTargetQuest() and S.pendingSpell.targetQuestIDs[id] == true
@@ -10380,6 +10384,52 @@ return function(env)
                 if q then return q.status, q.mapName, q.queueID, q.expireTime, q.averageWaitTime, q.queuedTime, q.suspended end
                 return "none"
             end
+            -- GameDialogDefs passes battle IDs, and QueueStatusFrame can pass numeric 1 for entry.
+            if client == "forever" then
+                local function worldQueue(id)
+                    if not isID(id) then return end
+                    for slot, q in pairs(rows("worldQueues")) do
+                        if type(q) == "table" and q.queueID == id then return q, slot end
+                    end
+                end
+                local function removeWorldQueue(slot)
+                    p().worldQueues[slot] = nil
+                    fire("WORLD_PVP_QUEUE")
+                end
+                d.BattlefieldMgrQueueInviteResponse = function(id, response)
+                    if response ~= 0 and response ~= 1 then return end
+                    local q, slot = worldQueue(id)
+                    if not q or q.status ~= "none" or q.queueInvite ~= true then return end
+                    if response == 0 then
+                        removeWorldQueue(slot)
+                    else
+                        q.status, q.queueInvite = "queued", nil
+                        fire("WORLD_PVP_QUEUE")
+                    end
+                end
+                d.BattlefieldMgrEntryInviteResponse = function(id, response)
+                    if response ~= true and response ~= false and response ~= 0 and response ~= 1 then return end
+                    local q, slot = worldQueue(id)
+                    if not q or q.status ~= "confirm" then return end
+                    if response == true or response == 1 then
+                        if q.expireTime and q.expireTime <= 0 then return end
+                        q.status, q.expireTime = "active", nil
+                        fire("WORLD_PVP_QUEUE")
+                    else
+                        removeWorldQueue(slot)
+                    end
+                end
+                d.BattlefieldMgrExitRequest = function(id)
+                    local q, slot = worldQueue(id)
+                    if q and (q.status == "queued" or q.status == "confirm") then removeWorldQueue(slot) end
+                end
+            end
+            -- PVPHelper on both clients sends an answer. Match creation remains a server snapshot.
+            d.WarGameRespond = function(accept)
+                local invite = p().warGameInvite
+                if not invite or type(accept) ~= "boolean" or now() - p().snapshotTime >= invite.timeout then return end
+                p().warGameInvite, p().warGameResponse = nil, accept
+            end
             d.GetWorldPVPQueueMapName = function(isEntry)
                 return rows("worldQueueNames")[isEntry and "entry" or "queue"]
             end
@@ -11798,6 +11848,7 @@ return function(env)
             if not active(kind) then return end
             local r = S.interaction
             r.closed = true
+            if client == "forever" and r.type == _G.Enum.PlayerInteractionType.Binder then S.player.pendingBindLocation = nil end
             if r.choice then fire("PLAYER_CHOICE_CLOSE") end
             interactionEvent(fire, r.type, false, d)
         end
@@ -11847,7 +11898,12 @@ return function(env)
         env.widgets9.tabardmodel = tabardModel
         env.widgets9["census9:tabardmodel"] = tabardModel
         d["C_PlayerInteractionManager.ConfirmationInteraction"] = function(kind)
-            if active(kind) then S.interaction.confirmed = true end
+            if not active(kind) then return end
+            if client == "forever" and kind == _G.Enum.PlayerInteractionType.Binder then
+                if S.interaction.valid == false then return end
+                d.ConfirmBinder()
+            end
+            S.interaction.confirmed = true
         end
         local function choice() if active() then return S.interaction.choice end end
         local function waitingForResponse()
@@ -13384,6 +13440,22 @@ return function(env)
         -- Queue selection alone never identifies the party the player joined.
         d.GetPartyLFGID = function()
             if d.IsPartyLFG() then return lfg().partyID or (S.instance or {}).lfgDungeonID end
+        end
+        -- LFGFrame and the LFG_OFFER_CONTINUE popup. The server supplies the offer and subsequent queue.
+        local function backfillOffer()
+            local offer = lfg().backfill
+            if offer and _G.C_LFGInfo.IsLFDEnabled() and d.GetPartyLFGID() == offer.id then return offer end
+        end
+        d.CanPartyLFGBackfill = function() return backfillOffer() ~= nil end
+        d.GetPartyLFGBackfillInfo = function()
+            local offer = backfillOffer()
+            if offer then return offer.name, offer.id, offer.typeID end
+        end
+        d.PartyLFGStartBackfill = function()
+            local offer = backfillOffer()
+            if not offer then return end
+            S.lfg.backfill, S.lfg.backfillRequest = nil, offer.id
+            fire("LFG_UPDATE")
         end
         d.GetLFGCategoryForID = function(id)
             local state = lfg()
@@ -14944,6 +15016,43 @@ return function(env)
             return list(u and u.pvpTalents)[index]
         end)
         if client == "forever" then
+            local function glyphs() return list(traits().glyphs) end
+            local function pendingGlyph()
+                local pending = list(glyphs().pending)
+                if type(pending.spellIDs) ~= "table" then return nil end
+                if pending.removal == true or type(pending.name) == "string" and pending.name ~= "" then return pending end
+            end
+            d.HasPendingGlyphCast = function() return pendingGlyph() ~= nil end
+            d.IsPendingGlyphRemoval = function()
+                local pending = pendingGlyph()
+                return pending ~= nil and pending.removal == true
+            end
+            d.IsCastingGlyph = function() return glyphs().casting == true end
+            d.GetPendingGlyphName = function()
+                local pending = pendingGlyph()
+                return pending and pending.name
+            end
+            d.GetCurrentGlyphNameForSpell = function(id)
+                local name = list(glyphs().attached)[id]
+                if type(name) == "string" and name ~= "" then return name end
+            end
+            d.HasAttachedGlyph = function(id) return d.GetCurrentGlyphNameForSpell(id) ~= nil end
+            d.IsSpellValidForPendingGlyph = function(id)
+                local pending = pendingGlyph()
+                return pending ~= nil and isID(id) and pending.spellIDs[id] == true
+                    and (pending.removal ~= true or d.HasAttachedGlyph(id))
+            end
+            -- SpellFlyout and the glyph confirmation dialogs pass the targeted spell ID.
+            -- The fake client applies the supplied glyph immediately.
+            d.AttachGlyphToSpell = function(id)
+                local state, pending = glyphs(), pendingGlyph()
+                if not d.IsSpellValidForPendingGlyph(id) then return end
+                state.attached = list(state.attached)
+                state.attached[id] = pending.removal ~= true and pending.name or nil
+                state.pending = nil
+                fire("ACTIVATE_GLYPH", id)
+            end
+
             spec("GetPvpTalentSlotInfo", function(index)
                 local tr = traits()
                 local slot = copy(list(tr.pvpTalentSlots)[index])
@@ -14955,6 +15064,40 @@ return function(env)
             d.GetPvpTalentInfoByID = function(id)
                 local row = list(traits().pvpTalentInfo)[id]
                 if row then return id, row.name, row.icon end
+            end
+            -- TalentFrameBase uses the return value to accept or reject a predicted selection.
+            d.LearnPvpTalent = function(id, index)
+                if not d["C_SpecializationInfo.CanPlayerUsePVPTalentUI"]() or _G.InCombatLockdown() then return false end
+                local tr = traits()
+                local slot = d["C_SpecializationInfo.GetPvpTalentSlotInfo"](index)
+                local row = list(tr.pvpTalentInfo)[id]
+                if not slot or not slot.enabled or not row or row.unlocked == false or row.dependenciesUnmet then return false end
+                local available = false
+                for _, candidate in ipairs(list(slot.availableTalentIDs)) do
+                    if candidate == id then available = true; break end
+                end
+                if not available then return false end
+                if slot.selectedTalentID == id then return true end
+                for other in pairs(list(tr.pvpTalentSlots)) do
+                    local current = d["C_SpecializationInfo.GetPvpTalentSlotInfo"](other)
+                    if current and current.selectedTalentID == id then return false end
+                end
+                tr.pvpTalents = tr.pvpTalents or {}
+                tr.pvpTalents[index] = id
+                fire("PLAYER_PVP_TALENT_UPDATE")
+                return true
+            end
+            d.PickupPvpTalent = function(id)
+                local tr = traits()
+                local row = list(tr.pvpTalentInfo)[id]
+                if not row or type(row.spellID) ~= "number" then return end
+                for index in pairs(list(tr.pvpTalentSlots)) do
+                    local slot = d["C_SpecializationInfo.GetPvpTalentSlotInfo"](index)
+                    if slot and slot.selectedTalentID == id then
+                        setCursor({ type = "spell", id = row.spellID })
+                        return
+                    end
+                end
             end
         end
         spec("GetPvpTalentSlotUnlockLevel", function(index)
@@ -15300,26 +15443,31 @@ return function(env)
     -- Both UI trees restore pending confirmations on world entry. Keep an
     -- independent snapshot so a caller cannot acknowledge a different spell.
     do
-        local function pending(id, reply)
+        local function pending(id, reply, journal)
             local rows = S.player.spellConfirmations or {}
             local out, current = {}, now()
             for _, row in ipairs(rows) do
                 local remaining = row.duration and row.duration - (current - row.started)
                 if not row.reply and (not remaining or remaining > 0) then
+                    if journal and row.spellID == id then return row.journalInstanceID, row.journalEncounterID end
                     if reply then
                         if row.spellID == id then row.reply = reply; return end
-                    else
+                    elseif not journal then
                         local prompt = copy(row)
                         prompt.started, prompt.duration = nil, remaining
+                        prompt.live, prompt.journalInstanceID, prompt.journalEncounterID = nil, nil, nil
                         out[#out+1] = prompt
                     end
                 end
             end
-            return out
+            if not journal then return out end
         end
         d.GetSpellConfirmationPromptsInfo = function() return pending() end
         d.AcceptSpellConfirmationPrompt = function(id) pending(id, "accepted") end
         d.DeclineSpellConfirmationPrompt = function(id) pending(id, "declined") end
+        if client == "forever" then
+            d.GetJournalInfoForSpellConfirmation = function(id) return pending(id, nil, true) end
+        end
     end
     -- GameDialogDefs consumes the prompt. CompactUnitFrame also displays the reply.
     do
@@ -15820,6 +15968,19 @@ return function(env)
                     and type(row.text) == "string", key.." needs confirmType and text")
                 need(row.duration == nil or type(row.duration) == "number" and row.duration >= 0 and row.duration < math.huge,
                     key.." duration must be nonnegative seconds")
+                need(row.live == nil or type(row.live) == "boolean", key..".live needs a boolean")
+                for _, name in ipairs({"journalInstanceID", "journalEncounterID"}) do
+                    need(row[name] == nil or isID(row[name]), key.."."..name.." needs a positive integer")
+                end
+                if row.live then
+                    need(row.duration and row.duration > 0, key..".live needs positive duration")
+                    for _, name in ipairs({"currencyID", "currencyCost", "difficultyID", "displayItemID",
+                        "itemContext", "treasureContextLevel"}) do
+                        local n = row[name]
+                        need(type(n) == "number" and n >= 0 and n < math.huge and n % 1 == 0,
+                            key..".live needs nonnegative integer "..name)
+                    end
+                end
                 seen[row.spellID], row.started, row.reply = true, now(), nil
             end
             for i = 1, count do need(rows[i] ~= nil, key.." needs a dense list") end
@@ -15901,6 +16062,13 @@ return function(env)
     function build.quests(v)
         need(type(v) == "table", "quests is a list of { id =, title =, level =, objectives = {}, watched = true }")
         local out = {}
+        if v.mapActionSpell ~= nil then
+            local row = v.mapActionSpell
+            need(type(row) == "table" and isID(row.spellID)
+                and (row.spellVisualKitID == nil or isID(row.spellVisualKitID)),
+                "quests.mapActionSpell needs spellID and optional spellVisualKitID")
+            out.mapActionSpell = copy(row)
+        end
         local shared = v.sharedQuest
         if shared ~= nil then
             need(type(shared) == "table" and isID(shared.id) and type(shared.title) == "string" and shared.title ~= ""
@@ -16448,6 +16616,12 @@ return function(env)
             references(out.roleCheck.slots, "lfg.roleCheck.slots")
         end
         if out.partyID then references({out.partyID}, "lfg.partyID") end
+        local backfill = out.backfill
+        if backfill ~= nil then
+            need(type(backfill) == "table" and type(backfill.name) == "string" and backfill.name ~= ""
+                and isID(backfill.id) and isID(backfill.typeID), "lfg.backfill needs name, id and typeID")
+            references({backfill.id}, "lfg.backfill")
+        end
         if out.readyCheck ~= nil then
             local check = out.readyCheck
             need(type(check) == "table" and (check.battlegroundName == nil or type(check.battlegroundName) == "string")
@@ -16800,6 +16974,13 @@ return function(env)
                 "pvp.queues needs a valid battlefield slot")
         end
         out.snapshotTime = now()
+        local invite = out.warGameInvite
+        if invite ~= nil then
+            need(type(invite) == "table" and type(invite.challenger) == "string" and invite.challenger ~= ""
+                and type(invite.mapName) == "string" and invite.mapName ~= "" and isID(invite.timeout)
+                and type(invite.tournamentRules) == "boolean",
+                "pvp.warGameInvite needs challenger, mapName, positive timeout seconds and tournamentRules")
+        end
         local m = out.match
         if m then
             need(type(m) == "table" and type(m.state) == "number" and m.state % 1 == 0 and m.state >= 0 and m.state <= 5,
@@ -16961,6 +17142,21 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        local prompts = v.spellConfirmations
+        if prompts and prompts ~= old.spellConfirmations then
+            for _, row in ipairs(prompts) do
+                if row.live then
+                    ev("SPELL_CONFIRMATION_PROMPT", row.spellID, row.confirmType, row.text, row.duration,
+                        row.currencyID, row.currencyCost, row.difficultyID, row.displayItemID, row.itemContext,
+                        row.treasureContextLevel)
+                    _G.C_Timer.After(row.duration, function()
+                        if S.player.spellConfirmations == prompts and not row.reply then
+                            fire("SPELL_CONFIRMATION_TIMEOUT", row.spellID, row.confirmType)
+                        end
+                    end)
+                end
+            end
+        end
         fires.unitChanges("player", v, old)
         if v.comboTargetGUID ~= old.comboTargetGUID then ev("COMBO_TARGET_CHANGED") end
         if (v.dead or v.ghost) and v.resurrectOffer
@@ -17652,6 +17848,11 @@ return function(env)
                 break
             end
         end
+        if client == "forever" and not deepEq(v.worldQueues or {}, old.worldQueues or {}) then ev("WORLD_PVP_QUEUE") end
+        local invite = v.warGameInvite
+        if invite and not deepEq(invite, old.warGameInvite) then
+            ev("WARGAME_REQUESTED", invite.challenger, invite.mapName, invite.timeout, invite.tournamentRules)
+        end
         ev("UPDATE_BATTLEFIELD_STATUS", 1)
         ev("UPDATE_BATTLEFIELD_SCORE")
         if not (st.surface.namespaces.C_PvP and st.surface.namespaces.C_PvP.GetActiveMatchState) then return end
@@ -17853,6 +18054,10 @@ return function(env)
     end
     function fires.lfg(v, old)
         local finder = client == "forever" and _G.C_LFGInfo.IsLFDEnabled()
+        local offer = v.backfill
+        if offer and _G.CanPartyLFGBackfill() and not deepEq(offer, old.backfill) then
+            ev("LFG_OFFER_CONTINUE", offer.name, offer.id, offer.typeID)
+        end
         if v.deserterExpiration ~= old.deserterExpiration or v.randomCooldownExpiration ~= old.randomCooldownExpiration then
             ev("LFG_COOLDOWNS_UPDATED")
         end
@@ -17934,7 +18139,8 @@ return function(env)
     -- Simulate an inbound server line. Sending chat never calls this path.
     do
         local fields = { distribution = true, text = true, name = true, guid = true, lineID = true,
-            playerName2 = true, bnSenderID = true,
+            playerName2 = true, bnSenderID = true, playerName = true,
+            displayTime = true, enableBossEmoteWarningSound = true,
             language = true, languageID = true, channel = true }
         function api.incomingChat(row)
             need(type(row) == "table", "incomingChat needs a message table")
@@ -17942,6 +18148,16 @@ return function(env)
             local kind = row.distribution
             need(chatKinds[kind] and (kind ~= "COLLECTED_APPEARANCE" or client == "forever"),
                 "incomingChat needs a supported distribution")
+            -- ChatInfoDocumentation gives the warning its own target and duration.
+            local warning
+            if row.displayTime ~= nil or row.playerName ~= nil or row.enableBossEmoteWarningSound ~= nil then
+                need(kind == "RAID_BOSS_EMOTE" or kind == "RAID_BOSS_WHISPER", "warning fields need a boss message")
+                need(type(row.displayTime) == "number" and row.displayTime >= 0 and row.displayTime < math.huge,
+                    "incomingChat.displayTime needs a finite nonnegative duration")
+                need(type(row.playerName) == "string" and not row.playerName:find("%z"), "invalid incomingChat.playerName")
+                need(type(row.enableBossEmoteWarningSound) == "boolean", "invalid incomingChat.enableBossEmoteWarningSound")
+                warning = { kind, row.text, row.playerName, row.displayTime, row.enableBossEmoteWarningSound, n = 5 }
+            end
             local account = chatKinds[kind] == "account"
             if account then need(isID(row.bnSenderID), "incomingChat needs a positive bnSenderID")
             else need(row.bnSenderID == nil, "bnSenderID needs an account message") end
@@ -17983,7 +18199,7 @@ return function(env)
             message.n = #message
             chat.lines = chat.lines or {}
             chat.lines[row.lineID] = copy(row)
-            return { message }
+            return { message, warning }
         end
     end
     api.AREAS = AREAS

@@ -145,4 +145,58 @@ test("Forever shard transfer confirmation consumes one pending transfer out of c
     end, W.FOREVER)
 end)
 
+both("boss warnings opt in separately from their chat lines", function(ctx)
+    local got = watch("RAID_BOSS_EMOTE", "RAID_BOSS_WHISPER")
+    local row = { distribution = "RAID_BOSS_EMOTE", text = "Run, %s!", name = "Keeper",
+        guid = "Creature-0-0-0-0-123-0000000001", lineID = 101 }
+    local function receive() ctx.state({ incomingChat = row }) end
+    receive()
+    T.eq(#got, 0)
+    row.lineID, row.displayTime, row.playerName = 102, 4, "Scout"
+    row.enableBossEmoteWarningSound = false
+    receive()
+    T.eq(C_ChatInfo.GetChatLineText(102), "Run, %s!")
+    row.lineID, row.distribution, row.enableBossEmoteWarningSound = 103, "RAID_BOSS_WHISPER", true
+    receive()
+    row.lineID, row.displayTime = 104, -1
+    T.raises(receive, "displayTime")
+    row.displayTime, row.distribution = 4, "SAY"
+    T.raises(receive, "boss")
+    T.eq(C_ChatInfo.GetChatLineText(104), "")
+    return table.concat(got, ",")
+end, "returned [RAID_BOSS_EMOTE|Run, %s!|Scout|4|false,RAID_BOSS_WHISPER|Run, %s!|Scout|4|true]")
+
+both("incoming informational messages resolve the client game string", function(ctx)
+    local id = LE_GAME_ERR_QUEST_ACCEPTED_S
+    local got = watch("UI_INFO_MESSAGE")
+    ctx.state({ incomingInfo = { id = id, args = { "Errand" } } })
+    T.same(got, { W.J("UI_INFO_MESSAGE", id, "Quest accepted: Errand") })
+    T.raises(function() ctx.state({ incomingInfo = { id = 9999999 } }) end, "incomingInfo")
+    T.eq(#got, 1)
+    return #got
+end, "returned [1]")
+
+test("Forever binder acceptance consumes only a valid active offer", function()
+    W.ok(9, function(ctx)
+        local api, kind = C_PlayerInteractionManager, Enum.PlayerInteractionType.Binder
+        local bound = watch("HEARTHSTONE_BOUND")
+        local player = { bindLocation = "Home", pendingBindLocation = "Inn" }
+        ctx.character({ player = player, interaction = { type = kind, valid = false } })
+        api.ConfirmationInteraction(kind)
+        T.eq(GetBindLocation(), "Home")
+        ctx.character({ interaction = { type = kind } })
+        api.ClearInteraction(kind)
+        api.ReopenInteraction()
+        api.ConfirmationInteraction(kind)
+        T.eq(#bound, 0)
+        ctx.character({ player = player, interaction = { type = kind } })
+        api.ConfirmationInteraction(Enum.PlayerInteractionType.Gossip)
+        T.eq(#bound, 0)
+        api.ConfirmationInteraction(kind)
+        api.ConfirmationInteraction(kind)
+        T.eq(GetBindLocation(), "Inn")
+        T.same(bound, { "HEARTHSTONE_BOUND" })
+    end, W.FOREVER)
+end)
+
 W.finish()

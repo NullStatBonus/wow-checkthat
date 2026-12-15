@@ -23,6 +23,7 @@ local function exercise(ctx)
     action("duel-end", ctx.state, { duel = false })
     action("hardcore-duel", ctx.state, { gameRules = { HardcoreRuleset = true }, duel = { name = "Scout", toTheDeath = true } })
     action("hardcore-end", ctx.state, { gameRules = { HardcoreRuleset = false }, duel = false })
+    action("quest-notice", ctx.state, { incomingInfo = { id = LE_GAME_ERR_QUEST_ACCEPTED_S, args = { "Errand" } } })
     action("toast", ctx.state, { toasts = { { title = "Ready" } } })
     action("widget-set", ctx.state, { uiWidgets = { setIDs = { TopCenter = 22 } } })
     action("widget-row", ctx.state, { uiWidgets = { widgetID = 51, widgetSetID = 22, widgetType = 2, visualization = {} } })
@@ -364,6 +365,7 @@ local function exercise(ctx)
     local function receive(distribution, sender, text)
         lineID = lineID + 1
         action("incoming-chat", ctx.state, { incomingChat = { distribution = distribution, text = text or "Ready",
+            displayTime = sender.displayTime, playerName = sender.playerName, enableBossEmoteWarningSound = sender.sound,
             lineID = lineID, name = sender.name, guid = sender.guid, bnSenderID = sender.bnSenderID,
             channel = distribution:match("^CHANNEL") and "General" or distribution == "COMMUNITIES_CHANNEL" and "Club" or nil } })
     end
@@ -379,7 +381,8 @@ local function exercise(ctx)
         receive(kind, {})
     end
     for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER"):gmatch("%S+") do
-        receive(kind, { name = "Keeper", guid = guard })
+        local boss = kind:match("^RAID_BOSS_")
+        receive(kind, { name = "Keeper", guid = guard, displayTime = boss and 4, playerName = boss and "Scout", sound = boss and true })
     end
     for _, kind in ipairs({ "BN_WHISPER", "BN_WHISPER_INFORM", "BN", "BN_INLINE_TOAST_ALERT", "BN_INLINE_TOAST_BROADCAST" }) do
         receive(kind, { name = "Friend", bnSenderID = 81 })
@@ -458,6 +461,11 @@ local function exercise(ctx)
     change("bind-setup", { player = { pendingBindLocation = "Inn" }, interaction = false })
     if ConfirmBinder then
         action("bind", ConfirmBinder)
+    else
+        local binder = Enum.PlayerInteractionType.Binder
+        change("innkeeper", { interaction = { type = binder } })
+        action("bind", C_PlayerInteractionManager.ConfirmationInteraction, binder)
+        action("close-innkeeper", C_PlayerInteractionManager.ClearInteraction, binder)
     end
     if C_Map.SetUserWaypoint then
         action("waypoint", C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(1411, 0.5, 0.5))
@@ -678,6 +686,17 @@ local function exercise(ctx)
         action("next-stage", ctx.state, { scenario = scenario })
         scenario.isComplete, scenario.rewardQuestID, scenario.xp, scenario.money = true, 120, 10, 20
         action("scenario-end", ctx.state, { scenario = scenario })
+    end
+    if GetNumArchaeologyRaces then
+        action("research", ctx.state, { archaeology = { races = { { id = 12, current = { name = "Fossil", cost = 30 } } } } })
+        action("select-artifact", SetSelectedArtifact, 1)
+        action("close-research", CloseResearch)
+    end
+    if LearnPvpTalent then
+        change("pvp-slot", { pvp = { canUseTalentUI = true }, traits = {
+            pvpTalentSlots = { { enabled = true, availableTalentIDs = { 71 } } },
+            pvpTalentInfo = { [71] = { spellID = 101 } } } })
+        action("learn-pvp", LearnPvpTalent, 71, 1)
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)

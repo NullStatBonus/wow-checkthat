@@ -4175,6 +4175,30 @@ return function(env)
         if kind == "bag" then local bag = c.bags[a]; return bag and bag.slots[b], kind, a, b end
         if kind == "equip" then return st.character.worn("player", a), kind, a end
     end
+    if client == "forever" then
+        -- ItemDocumentation and GameDialogDefs: the confirmation has no payload.
+        -- Seed the server's pending item explicitly. The dialog owns its accept and cancel actions.
+        local pending
+        capi.areas.bindConversion = function(v)
+            if v == false then pending = nil; return {} end
+            if type(v) ~= "table" or type(v.bagID) ~= "number" or type(v.slotIndex) ~= "number" then
+                error("st.capi.set: bindConversion must contain bagID and slotIndex, or be false", 0)
+            end
+            local location = { bagID = v.bagID, slotIndex = v.slotIndex }
+            local item = itemAt(location)
+            if not item then error("st.capi.set: bindConversion must reference an item", 0) end
+            pending = { location = location, item = item }
+            return { { "CONVERT_TO_BIND_TO_ACCOUNT_CONFIRM", n = 1 } }
+        end
+        def("ClearPendingBindConversionItem", function() pending = nil end)
+        def("ConvertItemToBindToAccount", function()
+            local selected = pending
+            pending = nil
+            if not selected or itemAt(selected.location) ~= selected.item then return end
+            selected.item.bindType = _G.Enum.ItemBind.ToBnetAccount
+            selected.item.bound = true
+        end)
+    end
     -- PlayerScriptDocumentation and GameDialogDefs.lua: check the item's armor subclass for the player.
     local preferredArmor = {
         MAGE = 1, PRIEST = 1, WARLOCK = 1,
@@ -10887,6 +10911,10 @@ return function(env)
             return info
         end)
         def("C_PerksActivities.GetPerksActivityInfo", function(id) return copy((activity(id))) end)
+        def("C_PerksActivities.GetPerksActivityChatLink", function(id)
+            local row = activity(id)
+            return row and row.chatLink
+        end)
         def("C_PerksActivities.GetTrackedPerksActivities", function()
             local ids = {}
             for _, row in ipairs(S.perksActivities.activities or {}) do
@@ -10949,6 +10977,15 @@ return function(env)
     -- line ID is distinct from a chat channel index or a community stream ID.
     area("chat", nil, {})
     capi.areas.incomingChat = st.character.incomingChat
+    -- Resolve the error type against this build's game strings before notifying UIErrorsFrame.
+    capi.areas.incomingInfo = function(v)
+        assert(type(v) == "table" and type(v.id) == "number" and v.id > 0 and v.id % 1 == 0,
+            "incomingInfo needs a positive game message ID")
+        local template = st.surface.game.strings[_G.GetGameMessageInfo(v.id)]
+        assert(template and (v.args == nil or type(v.args) == "table"), "incomingInfo needs a known ID and optional arguments")
+        local text = v.args and string.format(template, unpack(v.args)) or template
+        return { { "UI_INFO_MESSAGE", v.id, text, n = 3 } }
+    end
     do
         local distributions = { PARTY = true, RAID = true, GUILD = true, OFFICER = true, WHISPER = true, INSTANCE_CHAT = true }
         local fields = { prefix = true, text = true, distribution = true, sender = true, senderID = true, target = true, instanceID = true, logged = true }
@@ -14893,6 +14930,103 @@ return function(env)
         api.SetCheatsEnabled = function(v) state().cheatsEnabled = api.CanUseCommentatorCheats() and v end
         api.ToggleCheats = function() api.SetCheatsEnabled(not state().cheatsEnabled) end
         for name, fn in pairs(api) do def("C_Commentator." .. name, fn) end
+    end
+    if client == "forever" then
+        -- Native inputs for Blizzard_ArchaeologyUI. Artifact rows use the race's display index.
+        local research = { races = {} }
+        local raceIndex, artifactIndex
+        local function race(index) return research.races[index] end
+        local function artifact(r, index)
+            if not r then return end
+            if index == nil then return r.current end
+            return (r.artifacts or {})[index]
+        end
+        local function selected() return artifact(race(raceIndex), artifactIndex) end
+        local function info(a)
+            return a.name, a.description, a.rarity or 0, a.icon, a.spellDescription, a.sockets or 0, a.bgTexture, a.spellID
+        end
+        capi.areas.archaeology = function(value)
+            if value == false then value = { races = {} } end
+            if type(value) ~= "table" or type(value.races) ~= "table" then
+                error("archaeology needs a races list or false", 0)
+            end
+            local function checkArtifact(a)
+                if type(a) ~= "table" or type(a.name) ~= "string"
+                    or (a.cost ~= nil and type(a.cost) ~= "number") or (a.bonus ~= nil and type(a.bonus) ~= "number")
+                    or (a.socketed ~= nil and type(a.socketed) ~= "table") then
+                    error("archaeology projects need a name and valid progress fields", 0)
+                end
+            end
+            for index, r in pairs(value.races) do
+                if type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #value.races or
+                    type(r) ~= "table" or type(r.id) ~= "number"
+                    or (r.currencyAmount ~= nil and type(r.currencyAmount) ~= "number")
+                    or (r.artifacts ~= nil and type(r.artifacts) ~= "table") then
+                    error("archaeology races need ordered records with numeric branch IDs", 0)
+                end
+                if r.current ~= nil then checkArtifact(r.current) end
+                for _, a in ipairs(r.artifacts or {}) do checkArtifact(a) end
+            end
+            local branch = race(raceIndex)
+            research = copy(value)
+            if not branch or not race(raceIndex) or branch.id ~= race(raceIndex).id or not selected() then
+                raceIndex, artifactIndex = nil, nil
+            end
+            return { { "RESEARCH_ARTIFACT_UPDATE", n = 1 } }
+        end
+        def("GetArchaeologyInfo", function()
+            local professions = C().professions
+            local p = professions and professions.archaeology
+            return p and p.name or _G.ARCHAEOLOGY
+        end)
+        def("GetNumArchaeologyRaces", function() return #research.races end)
+        def("GetArchaeologyRaceInfo", function(index)
+            local r = race(index)
+            if r then return r.name, r.texture, r.itemID or 0, r.currencyAmount or 0, r.current and r.current.cost or 0 end
+        end)
+        def("GetArchaeologyRaceInfoByID", function(id)
+            for i, r in ipairs(research.races) do
+                if r.id == id then return d.GetArchaeologyRaceInfo(i) end
+            end
+            return nil
+        end)
+        def("GetNumArtifactsByRace", function(index)
+            local r = race(index)
+            return #(r and r.artifacts or {})
+        end)
+        def("IsArtifactCompletionHistoryAvailable", function() return research.historyAvailable == true end)
+        def("SetSelectedArtifact", function(index, project)
+            if artifact(race(index), project) then raceIndex, artifactIndex = index, project end
+        end)
+        def("GetArtifactInfoByRace", function(index, project)
+            local a = project and artifact(race(index), project)
+            if not a then return end
+            local name, desc, rarity, icon, spellDesc, sockets, texture, spellID = info(a)
+            return name, desc, rarity, icon, spellDesc, sockets, texture, spellID, a.firstCompletionTime, a.completionCount
+        end)
+        def("GetSelectedArtifactInfo", function()
+            local a = selected()
+            if a then return info(a) end
+        end)
+        local function progress()
+            local a = not artifactIndex and selected()
+            if a then return race(raceIndex).currencyAmount or 0, a.bonus or 0, a.cost end
+            return nil, 0, 0
+        end
+        def("GetArtifactProgress", progress)
+        def("CanSolveArtifact", function()
+            local base, bonus, cost = progress()
+            return base ~= nil and cost ~= nil and base + bonus >= cost
+        end)
+        def("ItemAddedToArtifact", function(index)
+            local a = not artifactIndex and selected()
+            return a and a.socketed and a.socketed[index] == true or false
+        end)
+        def("CloseResearch", function()
+            if not raceIndex then return end
+            raceIndex, artifactIndex = nil, nil
+            event("ARCHAEOLOGY_CLOSED")
+        end)
     end
     return d
 end
