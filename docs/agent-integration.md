@@ -562,6 +562,8 @@ Era raw quest pin indices follow the selected map’s `GetQuestPOIs` list before
 
 Era accepts explicit `pvp.previousArenaSeasonUsesTeams` and `pvp.arenaTeamRosterShowOffline` booleans as chosen behavior. The roster preference requires `arenaSeasonUsesTeams=true` and an `arenaTeams` catalog. Pass the preference explicitly to the member count query.
 
+Era supports `lfg.legacySearch.browse.traceRequests=true` with an explicit `typeID` and `dungeonID`. Read `ctx.character().legacySearchRequests` to check arguments and order. Treat this as chosen intent only. The fixture cannot verify server acceptance or enable a finder.
+
 To assert outbound calls only, set `pet.traceSpellbookActions=true` on either client or `trade.traceCurrency=true` in an open Forever trade. Read `ctx.character().petSpellbookRequests` for slot and target or `ctx.character().tradeCurrencyRequests` for type and amount. Both traces mark calls as chosen. Check actual action placement and trade results separately.
 
 For a shared scale on both clients, give `player.gmSurveyQuestions` one or more questions without individual answers and set `player.gmSurveyAnswers` to a dense list of nonempty labels. `GMSurveyNumAnswers()` reports its length as a chosen value. Answer indices start at one and submitted ranks start at zero.

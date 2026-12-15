@@ -15444,6 +15444,30 @@ return function(env)
                 browseAction("RefreshLFGList", function(search)
                     if search.joinedID then fire("UPDATE_LFG_LIST") end
                 end)
+            else
+                -- Era's finders are disabled. Trace outbound arguments only,
+                -- without changing the supplied results or firing replies.
+                local function trace(name, count, accepts)
+                    d[name] = function(...)
+                        local search = lfg().legacySearch
+                        local browse = search and search.browse
+                        if not (browse and browse.traceRequests and select("#", ...) == count
+                            and (not accepts or accepts(browse, ...))) then
+                            if st.onDefault then st.onDefault(name, ...) end
+                            return
+                        end
+                        if st.onChosen then st.onChosen(name) end
+                        S.legacySearchRequests = S.legacySearchRequests or {}
+                        S.legacySearchRequests[#S.legacySearchRequests + 1] = { name, ... }
+                    end
+                end
+                trace("SearchLFGJoin", 2, function(browse, kind, id)
+                    return kind == browse.typeID and id == browse.dungeonID
+                end)
+                trace("SearchLFGSort", 1, function(_, key) return type(key) == "string" and key ~= "" end)
+                trace("SetLFGComment", 1, function(_, text) return type(text) == "string" end)
+                trace("RefreshLFGList", 0)
+                trace("SearchLFGLeave", 0)
             end
         end
         local function activeExpiration(expiration)
@@ -19449,6 +19473,8 @@ return function(env)
             if browse ~= nil then
                 need(type(browse) == "table" and isID(browse.typeID) and isID(browse.dungeonID),
                     "lfg.legacySearch.browse needs typeID and dungeonID")
+                need(browse.traceRequests == nil or (client == "era" and type(browse.traceRequests) == "boolean"),
+                    "lfg.legacySearch.browse.traceRequests needs an Era boolean")
                 need(legacy.joinedID == nil or legacy.joinedID == browse.dungeonID,
                     "lfg.legacySearch.joinedID must match the browse dungeon")
                 need(browse.sortOrders == nil or type(browse.sortOrders) == "table",
@@ -22158,6 +22184,7 @@ return function(env)
         state.gmSurveyRequests, state.supportRequests = nil, nil
         state.atlasMemberRequest = nil
         state.petSpellbookRequests, state.tradeCurrencyRequests = nil, nil
+        state.legacySearchRequests = nil
         state.poiOverlapRequests = nil
         state.unlearnSpecializationRequest = nil
     end

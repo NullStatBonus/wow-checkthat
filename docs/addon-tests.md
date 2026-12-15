@@ -891,6 +891,8 @@ Search tab changes use that catalog. Forever also accepts a focused achievement.
 `SetCursorByMode` changes the pointer without dropping the held item. On Era,
 use an occupied equipment slot for its portrait or the open merchant sell cursor.
 
+On Era, use `ctx.character({lfg={legacySearch={browse={typeID=2,dungeonID=64,traceRequests=true}}}})` to trace outbound calls. After `SearchLFGJoin(2,64)`, the first entry in `ctx.character().legacySearchRequests` is `{"SearchLFGJoin",2,64}`. The same list captures `SearchLFGSort("name")`, `RefreshLFGList()`, `SetLFGComment("Ready")` and `SearchLFGLeave()` in order. Reset or reload clears it. The supplied results and joined ID stay unchanged. Neither finder is enabled.
+
 On Forever, set `location.drivable` for area checks. Set
 `lfg.legacySearch.browse={typeID=1,dungeonID=7,sortOrders={name={2,1}}}`
 with two search results to exercise join, sort, refresh and leave. Supply
