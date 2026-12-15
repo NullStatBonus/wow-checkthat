@@ -1559,7 +1559,12 @@ function Runner.run(spec, opts)
                     error(("ctx.assertClean: %d handled error(s), first: %s"):format(#handledList, tostring(handledList[1].message)), 2)
                 end
                 if #(cur.st.blockedActions or {}) > 0 then
-                    error(("ctx.assertClean: %d blocked combat action(s), first: %s"):format(#cur.st.blockedActions, tostring(cur.st.blockedActions[1].action)), 2)
+                    local blocked = cur.st.blockedActions
+                    local kind = "combat"
+                    for _, action in ipairs(blocked) do
+                        if action.secureOnly then kind = "protected"; break end
+                    end
+                    error(("ctx.assertClean: %d blocked %s action(s), first: %s"):format(#blocked, kind, tostring(blocked[1].action)), 2)
                 end
                 if not aopts.allowTaint then
                     if cur.st.tainted and next(cur.st.tainted) ~= nil then

@@ -577,6 +577,8 @@ item notification, use `ctx.state({housing={enabled=true, acquiredItem={itemType
 The icon is optional. The notification is consumed once per supplied snapshot
 and grants no item. Use `ctx.state({housing=false})` to reset the fixture.
 
+At level 9, call `ctx.assertClean()` to catch addon attempts to use `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` or `PortGraveyard`. The check includes attempts during addon loading and outside combat. It reports the count and first blocked action even with `allowTaint=true`. The harness performs no movement, death or transport. Calls from simulated secure stock code remain unresolved.
+
 On both clients, `forceinsecure()` makes the current execution path
 insecure, including nested calls. Secure calls, event handlers, timers and
 runner steps restore the previous status on return. This models explicit

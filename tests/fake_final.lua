@@ -1802,6 +1802,18 @@ return function(env)
         local function secureCaller(info)
             return not st.taintedExec and info ~= nil and info.source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
         end
+        -- These protected functions deny addon callers even outside combat.
+        -- The native effects of secure calls are unknown and remain unresolved.
+        for _, name in ipairs({ "SetMoveEnabled", "SetTurnEnabled", "Stuck", "PortGraveyard" }) do
+            def(name, function(...)
+                if secureCaller(debug.getinfo(2, "S")) then
+                    env.onDefault(name, ...)
+                    return
+                end
+                st.blockedActions = st.blockedActions or {}
+                st.blockedActions[#st.blockedActions + 1] = { action = name, secureOnly = true }
+            end)
+        end
         def("forceinsecure", function() st.taintedExec = true end)
         def("issecure", function() return secureCaller(debug.getinfo(2, "S")) end)
         -- The wiki specifies the immediate function for these two APIs.
