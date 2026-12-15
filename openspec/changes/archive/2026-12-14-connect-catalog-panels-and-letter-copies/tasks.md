@@ -1,0 +1,3 @@
+- [x] 1.1 Wire source previews, catalog requests and Forever gamepad helpers.
+- [x] 1.2 Test letter copies, retries and reading the result.
+- [x] 1.3 Verify source overlap, partial source and author documentation.

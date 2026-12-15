@@ -521,6 +521,19 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Shop previews and permanent mail copies
+
+With pinned UI source, test store preview visibility, tooltip positions,
+catalog visibility callbacks and the top-up and refund panel requests.
+The panels preserve local selections and handle escape. They do not
+contact a service. Forever also supplies gamepad focus and carousel helpers.
+
+For a permanent letter, give an inbox row `text`, `takeable = true` and
+`textCreated = false`. Call `TakeInboxTextItem(index)` with a free bag
+slot. With delayed server responses, call `ctx.settle()` before inspecting
+the bag. Use the resulting Plain Letter to read the saved text. A full
+bag leaves the original available for another attempt.
+
 ### Token dialogs and shared quests
 
 Use `ctx.state({ tokenMarket = { enabled = true, price = 70000, priceLockDuration = 10 } })`

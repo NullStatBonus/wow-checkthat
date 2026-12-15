@@ -194,6 +194,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
+    "Blizzard_CatalogShop", "Blizzard_CatalogShopTopUpFlow", "Blizzard_CatalogShopRefundFlow",
     "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse", "Blizzard_StoreUI", "Blizzard_WowTokenUI", "Blizzard_RestrictedAddOnEnvironment" }
 M.LATE_SKIP = {
     -- These files register input mode or group targeting on startup.
@@ -536,8 +537,14 @@ function M.index(folder, client, late)
               local include = true
               if compatibility[addon] then
                   include = rel == compatibility[addon] or (addon == "Blizzard_Deprecated" and rel == clickAliases)
+              elseif addon == "Blizzard_CatalogShop" then
+                  include = rel == "Blizzard_CatalogShop_Unsecure.lua" or rel == "Blizzard_CatalogShop_Gamepad.lua"
+              elseif addon == "Blizzard_CatalogShopTopUpFlow" or addon == "Blizzard_CatalogShopRefundFlow" then
+                  include = rel == addon.."_Inbound.lua" or rel == addon..".lua"
+                      or rel == "Blizzard_CatalogShopTopUpFlow_Elements.lua" or rel == "Blizzard_CatalogShopRefundFlow_Outbound.lua"
               elseif addon == "Blizzard_StoreUI" then
-                  include = rel == (client == "era" and "Classic/Blizzard_StoreUIInbound.lua" or "Blizzard_Shared_StoreUIInbound.lua")
+                  include = rel == (client == "era" and "Classic/Blizzard_StoreUIInsecure.lua" or "Blizzard_Shared_StoreUIInsecure.lua")
+                      or rel == (client == "era" and "Classic/Blizzard_StoreUIInbound.lua" or "Blizzard_Shared_StoreUIInbound.lua")
                       or rel == (client == "era" and "Vanilla/Blizzard_StoreUISecure.lua" or "Blizzard_Shared_StoreUISecure.lua")
               elseif addon == "Blizzard_BNet" then
                   include = filename:lower() == "bnetshared.lua"
@@ -604,6 +611,19 @@ function M.index(folder, client, late)
                     -- The pinned TOCs and the shared file use different casing.
                     path = folder .. "/" .. addon .. "/BnetShared.lua"
                     text = readFile(path)
+                end
+                if text and addon == "Blizzard_StoreUI" and filename:match("StoreUIInsecure%.lua$") then
+                    -- The census already owns StorePreviewFrame. Attach its scripts after startup.
+                    text = text:match("^(.-)local storePreviewFrame = CreateFrame")
+                elseif text and addon == "Blizzard_CatalogShopTopUpFlow" and rel == addon..".lua" then
+                    local methods = text:match("(function CatalogShopTopUpFrameMixin:OnAttributeChanged.-)function CatalogShopTopUpFrameMixin:Leave")
+                    text = methods and "CatalogShopTopUpFrameMixin = {}\n"..methods
+                elseif text and rel == "Blizzard_CatalogShopTopUpFlow_Elements.lua" then
+                    local method = text:match("(function TopUpProductContainerFrameMixin:SetSuggestedProductID%b().-\nend)")
+                    text = method and "TopUpProductContainerFrameMixin = {}\n"..method
+                elseif text and addon == "Blizzard_CatalogShopRefundFlow" and rel == addon..".lua" then
+                    local method = text:match("(function CatalogShopRefundFrameMixin:OnAttributeChanged%b().-\nend)")
+                    text = method and "CatalogShopRefundFrameMixin = {}\n"..method
                 end
                 if text and addon == "Blizzard_StoreUI" and filename:match("StoreUISecure%.lua$") then
                     -- Keep only the XML action handler. Never run store setup or checkout.
@@ -911,6 +931,13 @@ function M.sandbox(index, st, late, registrants)
                 end
                 scope = tokenScope
             end
+            if id:match("^Blizzard_CatalogShopRefundFlow/.*_Outbound%.lua$") then
+                scope = setmetatable({ GetCurrentEnvironment = function() return E end }, { __index = E })
+            elseif id == "Blizzard_CatalogShopTopUpFlow/Blizzard_CatalogShopTopUpFlow.lua" then
+                -- These private formats are absent from the global string census.
+                scope = setmetatable({ CATALOG_SHOP_TOPUPFLOW_PURCHASE = "%d",
+                    CATALOG_SHOP_TOPUPFLOW_CURRENT_BALANCE = "%d" }, { __index = E, __newindex = E })
+            end
             local pollPerformance
             if chunk and id == "Blizzard_AddOnPerformance/AddOnPerformance.lua" then
                 -- Defer the stock ticker until a fixture supplies a message.
@@ -1097,6 +1124,12 @@ function M.load(st, folder, client, env, late)
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
     local E, report, tokenScope = M.sandbox(index, st, late)
+    local flows = {
+        Blizzard_CatalogShopTopUpFlow = rawget(E, "TopUpProductContainerFrameMixin")
+            and rawget(E, "CatalogShopTopUpFlowInboundInterface") and rawget(E, "CatalogShopTopUpFrameMixin"),
+        Blizzard_CatalogShopRefundFlow = rawget(E, "CatalogShopRefundFlowOutbound")
+            and rawget(E, "CatalogShopRefundFlowInboundInterface") and rawget(E, "CatalogShopRefundFrameMixin"),
+    }
     local tokenReady = tokenScope and rawget(tokenScope, "WowTokenRedemptionFrame_OnAttributeChanged")
         and rawget(tokenScope, "WowTokenOutbound") and rawget(E, "WowTokenRedemptionFrame_ShowDialog")
     -- Combat-log menus participate in the active menu manager.
@@ -1319,6 +1352,8 @@ function M.load(st, folder, client, env, late)
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
+        local flow = files[#files]:match("^(Blizzard_CatalogShop%a+Flow)/")
+        if flow and not flows[flow] then value = nil end
         if files[#files] == "Blizzard_WowTokenUI/Blizzard_WowTokenUIInbound.lua" and not tokenReady then value = nil end
         if files[#files]:match("^Blizzard_StoreUI/") and (name == "StoreFrame_OnAttributeChanged"
             or not rawget(E, "StoreFrame_OnAttributeChanged")) then value = nil end
@@ -1464,6 +1499,24 @@ function M.load(st, folder, client, env, late)
             dialog:RegisterEvent(name)
         end
     end
+    if late then
+        for addon, methods in pairs(flows) do
+            local name = addon:match("^Blizzard_(.-)Flow").."Frame"
+            local frame = _G[name]
+            if frame and methods.OnAttributeChanged then
+                frame:Hide()
+                frame:SetAttribute("isshown", false)
+                if name == "CatalogShopTopUpFrame" then
+                    for key, fn in pairs(methods) do frame[key] = fn end
+                    local container = frame.TopUpProductContainerFrame
+                    container.SetSuggestedProductID = E.TopUpProductContainerFrameMixin.SetSuggestedProductID
+                end
+                frame:SetScript("OnShow", function(self) self:SetAttribute("isshown", true) end)
+                frame:SetScript("OnHide", function(self) self:SetAttribute("isshown", false) end)
+                frame:SetScript("OnAttributeChanged", methods.OnAttributeChanged)
+            end
+        end
+    end
     local storeAction = rawget(E, "StoreFrame_OnAttributeChanged")
     if storeAction and rawget(E, "StoreFrame_SetShown") then
         -- Private XML endpoints for the stock inbound bridge. Category and
@@ -1484,6 +1537,23 @@ function M.load(st, folder, client, env, late)
         frame:SetScript("OnShow", function(self) self:SetAttribute("isshown", true) end)
         frame:SetScript("OnHide", function(self) self:SetAttribute("isshown", false) end)
         frame:SetAttribute("isshown", false)
+    end
+    if late and st.installedFrom.StoreShowPreviews == "blizzard-ui" and rawget(E, "StoreFrame") then
+        local preview, child = _G.ModelPreviewFrame, _G.StorePreviewFrame
+        preview:Hide()
+        local display = preview.Display
+        local scene = _G.CreateFrame("ModelScene", nil, preview, "ModelSceneMixinTemplate")
+        scene.CarouselLeftButton = _G.CreateFrame("Button", nil, scene)
+        scene.CarouselRightButton = _G.CreateFrame("Button", nil, scene)
+        display.ModelScene, display.CarouselText, display.Name = scene, preview:CreateFontString(), preview:CreateFontString()
+        child:SetParent(preview)
+        child:Show()
+        -- The harness dispatches visibility scripts only to the frame that changed.
+        for _, event in ipairs({"OnShow", "OnHide"}) do
+            local notify = E["StorePreviewFrame_"..event]
+            child:SetScript(event, function() if preview:IsVisible() then notify() end end)
+            preview:HookScript(event, function() if child:IsShown() then notify() end end)
+        end
     end
     -- ItemRef must dispatch through the same handler registry and click hook an addon can modify.
     if late and st.installedFrom.SetItemRef == "blizzard-ui" then

@@ -7823,6 +7823,30 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return J(first, C_Mail.HasInboxMoney(2), GetMoney(), C_Item.GetItemCount(2589), C_Item.GetItemCount(2592))
         end, toc), "returned [true|true|true|20|false|30|1|1]")
     end)
+    test("mail inventory: " .. toc .. " permanent letter copies preserve text and require bag space", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ bags = { [0] = { size = 1, slots = { 6948 } } }, mail = {
+                { sender = "Trader", text = "Keep this", takeable = true, textCreated = false },
+                { sender = "Guard", text = "Leave this", takeable = false, textCreated = false },
+            } })
+            local events = watch("MAIL_FAILED", "MAIL_SUCCESS", "MAIL_INBOX_UPDATE")
+            TakeInboxTextItem(1)
+            local pending = C_Mail.IsCommandPending()
+            ctx.settle()
+            local full = J((select(11, GetInboxHeaderInfo(1))), C_Item.GetItemCount(8383))
+            ctx.character({ bags = { [0] = { size = 2 } } })
+            TakeInboxTextItem(1)
+            TakeInboxTextItem(1)
+            TakeInboxTextItem(2)
+            TakeInboxTextItem(3)
+            ctx.settle()
+            local item = C_Container.GetContainerItemInfo(0, 1)
+            C_Container.UseContainerItem(0, 1)
+            return J(pending, full, item.itemID, item.isReadable, C_Item.GetItemCount(8383),
+                (select(11, GetInboxHeaderInfo(1))), (GetInboxText(1)), (select(11, GetInboxHeaderInfo(2))),
+                ItemTextGetCreator(), ItemTextGetText(), table.concat(events, ","))
+        end, toc, {delayedServer = true}), "returned [true|false|0|8383|true|1|true|Keep this|false|Trader|Keep this|MAIL_FAILED|8383,MAIL_INBOX_UPDATE,MAIL_SUCCESS|8383]")
+    end)
     test("mail inventory: " .. toc .. " delete and return keep row identity across shifts", function()
         T.eq(ok(9, function(ctx)
             ctx.character({ mail = { { sender = "Receipt", canDelete = true },

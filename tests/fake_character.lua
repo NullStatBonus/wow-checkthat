@@ -8848,6 +8848,23 @@ return function(env)
         d.TakeInboxItem = function(i, slot) claim(i, slot or 1) end
         d.TakeInboxMoney = function(i) claim(i) end
         d.AutoLootMailItem = function(i) claim(i, nil, true) end
+        -- Both MailFrame.xml variants make a permanent copy through the letter button.
+        d.TakeInboxTextItem = function(i)
+            local m = mails()[i]
+            if not m or m.takeable ~= true or m.textCreated ~= false or type(m.text) ~= "string" then return end
+            mailCommand(function()
+                if mails()[i] ~= m or m.textCreated then return end
+                local letter = { id = 8383, name = "Plain Letter", maxStack = 1, readable = true,
+                    itemText = { title = m.subject, creator = m.sender, pages = { m.text } } }
+                local changes = {}
+                if not place(changes, letter) then fire("MAIL_FAILED", letter.id); return end
+                m.textCreated = true
+                commitBags(changes)
+                bagEvents(changes)
+                fire("MAIL_INBOX_UPDATE")
+                fire("MAIL_SUCCESS", letter.id)
+            end)
+        end
         d.HasInboxItem = function(i, slot)
             local m = mails()[i]
             return m ~= nil and m.items ~= nil and m.items[slot or 1] ~= nil

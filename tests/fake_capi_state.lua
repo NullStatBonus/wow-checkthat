@@ -6656,7 +6656,11 @@ return function(env)
                 return
             end
             S.used[#S.used + 1] = use
-            if c.merchant and sellable(c, bag, slot, it) then sell(c, bag, slot, it) end
+            if c.merchant then
+                if sellable(c, bag, slot, it) then sell(c, bag, slot, it) end
+            elseif it.itemText and not it.locked then
+                for _, event in ipairs(capi.areas.itemText(it.itemText)) do fire(event[1]) end
+            end
         end)
         local function junk(selling)
             local c, n = C(), 0

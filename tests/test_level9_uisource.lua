@@ -26,6 +26,16 @@ for _,client in ipairs({"era","forever"}) do
         local st = uisClient(client, root)
         T.eq(st.installedFrom.WowTokenRedemptionFrame_ShowDialog, nil)
     end)
+    test("shop source: "..client.." partial flows keep unbound controls unavailable", function()
+        local dir = "Interface/AddOns/Blizzard_CatalogShopTopUpFlow/"
+        local root = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [dir.."Blizzard_CatalogShopTopUpFlow.toc"] = "Blizzard_CatalogShopTopUpFlow_Inbound.lua",
+            [dir.."Blizzard_CatalogShopTopUpFlow_Inbound.lua"] = "function CatalogShopTopUpFrame_GetFrame() return CatalogShopTopUpFrame end",
+        })
+        local st = uisClient(client, root)
+        T.eq(st.installedFrom.CatalogShopTopUpFrame_GetFrame, nil)
+    end)
     test("store inbound: "..client.." incomplete source leaves the bridge unavailable", function()
         local dir = "Interface/AddOns/Blizzard_StoreUI/"
         local inbound = client == "era" and "Classic/Blizzard_StoreUIInbound.lua" or "Blizzard_Shared_StoreUIInbound.lua"
@@ -77,6 +87,75 @@ for _,client in ipairs({"era","forever"}) do
             T.eq(msg, TOKEN_AUCTIONS_UNAVAILABLE)
             T.ok(msg)
             T.eq(rawget(_G, "C_WowTokenSecure"), nil)
+        end)
+        test("shop source: "..client.." item anchors, visibility and model preview lifecycle", function()
+            local env
+            local st = uisClient(client, H.uiSourceDir(client), nil, function(_, e) env = e end)
+            st.onUIFailure = function(path) error(path) end
+            for _, name in ipairs({"StoreShowPreviews", "HidePreviewFrame", "StorePreviewFrame_OnShow",
+                "StorePreviewFrame_OnHide", "StoreSetItemTooltip", "CatalogShopSetItemTooltip", "CatalogShopVisibilityUpdated"}) do
+                T.eq(st.installedFrom[name], "blizzard-ui", name)
+            end
+            local got = {}
+            EventRegistry:RegisterCallback("CatalogShopFrame.VisibilityUpdated", function(_, shown) got[#got+1] = shown end, got)
+            CatalogShopVisibilityUpdated(true)
+            CatalogShopVisibilityUpdated(false)
+            T.same(got, {true, false})
+            for _, show in ipairs({StoreSetItemTooltip, CatalogShopSetItemTooltip}) do
+                GameTooltip:Hide()
+                GameTooltip:ClearAllPoints()
+                show(6948, 11, 22, "TOPLEFT")
+                T.eq(GameTooltip:GetOwner(), UIParent)
+                T.ok(GameTooltip:IsShown())
+                local point, parent, relative, x, y = GameTooltip:GetPoint(1)
+                T.eq(point,"TOPLEFT")
+                T.eq(parent,UIParent)
+                T.eq(relative,"BOTTOMLEFT")
+                T.eq(x,11)
+                T.eq(y,22)
+            end
+            StoreShowPreviews({{creatureDisplayInfoID=21,modelSceneID=8,title="One"}})
+            T.eq(ModelPreviewFrame.Display.Name:GetText(), "One")
+            T.eq(ModelPreviewFrame.Display.allowZoom, false)
+            T.eq(env.StoreFrame:GetAttribute("previewframeshown"), true)
+            HidePreviewFrame()
+            T.eq(ModelPreviewFrame:IsShown(), false)
+            T.eq(env.StoreFrame:GetAttribute("previewframeshown"), false)
+            if client == "era" then
+                StoreShowPreview("Two", 42, 9)
+                T.eq(ModelPreviewFrame.Display.Name:GetText(), "Two")
+                T.eq(ModelPreviewFrame.Display.displayID, 42)
+            end
+        end)
+        test("shop source: "..client.." top-up and refund requests stop at the panel", function()
+            local st = uisClient(client, H.uiSourceDir(client))
+            st.onUIFailure = function(path) error(path) end
+            T.eq(st.installedFrom.CatalogShopTopUpFrame_GetFrame, "blizzard-ui")
+            T.eq(st.installedFrom.CatalogShopRefundFlow_Show, "blizzard-ui")
+            local api, parent = CatalogShopTopUpFlowInboundInterface, CreateFrame("Frame")
+            local f = CatalogShopTopUpFrame_GetFrame()
+            T.eq(f, CatalogShopTopUpFrame)
+            api.SetShown(true, parent)
+            T.eq(f:GetParent(), parent)
+            T.eq(api.IsShown(),true)
+            api.SetDesiredQuantity(12)
+            api.SetCurrentBalance(4)
+            api.SetSuggestedProduct(71)
+            T.eq(f.desiredQuantity,12)
+            T.eq(f.currentBalance,4)
+            T.eq(f.TopUpProductContainerFrame.suggestedProductID,71)
+            T.eq(api.EscapePressed(),true)
+            T.eq(api.IsShown(),false)
+            T.eq(api.EscapePressed(),false)
+            CatalogShopRefundFlow_Show(23)
+            local refund = CatalogShopRefundFlowInboundInterface
+            T.eq(refund.IsShown(),true)
+            T.eq(CatalogShopRefundFrame:GetAttribute("productid"),23)
+            T.eq(refund.EscapePressed(),true)
+            refund.SetShown(true)
+            T.eq(CatalogShopRefundFrame:GetAttribute("productid"),nil)
+            refund.SetShown(false)
+            T.eq(refund.IsShown(),false)
         end)
         test("store inbound: "..client.." stock requests stay on the private frame", function()
             local env
@@ -17682,6 +17761,96 @@ for _,client in ipairs({"era","forever"}) do
                 T.eq(st.installedFrom.TableIsEmpty,"blizzard-ui")
                 T.eq(TableIsEmpty({}),true)
                 T.eq(TableIsEmpty({flag=false}),false)
+            end)
+            test("catalog gamepad: Forever source manages shop and carousel focus",function()
+                local st=uisClient(client,H.uiSourceDir(client))
+                for _,name in ipairs({
+                    "SetupGamepad","FocusGamepad","UnfocusGamepad","ShowProductDetails","HideProductDetails",
+                    "RefreshGamepadPurchaseButton","RefreshSmartNav","FocusCarouselGamepad","UnfocusCarouselGamepad",
+                }) do
+                    T.eq(st.installedFrom["CatalogShop"..name],"blizzard-ui",name)
+                end
+
+                local shop=CatalogShopFrame
+                local details=shop.CatalogShopDetailsFrame
+                local carousel=details.CarouselContainer
+                local purchase=details.ButtonContainer.PurchaseButton
+                local gamepadPurchase=details.ButtonContainer.GamepadPurchaseButton
+                local controls=GamepadMode.FrameControlsManager
+                local activeFrame
+                H.stub(controls,"GetActiveFrame",function() return activeFrame end)
+                H.stub(shop,"CanRotateCurrentProduct",function() return false end)
+                H.stub(carousel,"HasGamepadFocus",function(self) return self.hasTestFocus end)
+                H.stub(carousel,"SelectPrevious",function() end)
+                H.stub(carousel,"SelectNext",function() end)
+
+                local footers={}
+                local createFooter=GamepadSharedUtility.CreatePromptedBindingFooter
+                H.stub(GamepadSharedUtility,"CreatePromptedBindingFooter",function(...)
+                    local footer=createFooter(...)
+                    footers[#footers+1]=footer
+                    return footer
+                end)
+                CatalogShopRefreshGamepadPurchaseButton(shop)
+                CatalogShopSetupGamepad(shop)
+                CatalogShopSetupGamepad(shop)
+                T.eq(#footers,3)
+                local main,product,carouselFooter=unpack(footers)
+
+                CatalogShopFocusGamepad(shop)
+                T.eq(main.isShown,true)
+                CatalogShopShowProductDetails(shop)
+                T.eq(main.isShown,true)
+                activeFrame=shop
+                CatalogShopShowProductDetails(shop)
+                T.eq(main.isShown,false)
+                T.eq(product.isShown,true)
+                CatalogShopHideProductDetails(shop)
+                T.eq(main.isShown,true)
+                T.eq(product.isShown,false)
+                CatalogShopUnfocusGamepad(shop)
+                T.eq(main.isShown,false)
+
+                purchase:SetText("100")
+                purchase:Disable()
+                CatalogShopRefreshGamepadPurchaseButton(shop)
+                T.eq(gamepadPurchase:GetText(),CONTEXT_ACTION_LABEL_BUY.." 100")
+                T.eq(gamepadPurchase:IsEnabled(),false)
+                CatalogShopFocusCarouselGamepad(carousel)
+                T.eq(carouselFooter.isShown,true)
+                T.eq(gamepadPurchase:IsShown(),false)
+                CatalogShopUnfocusCarouselGamepad(carousel)
+                T.eq(carouselFooter.isShown,false)
+                T.eq(gamepadPurchase:IsShown(),true)
+
+                local scroll=shop.ProductContainerFrame.ProductsScrollBoxContainer
+                local calls={}
+                H.stub(SmartNavigation,"RefreshButtonGroups",function(_,frame)
+                    T.eq(frame,shop)
+                    calls[#calls+1]="refresh"
+                end)
+                H.stub(SmartNavigation,"SelectFirstButton",function(_,force)
+                    T.eq(force,true)
+                    calls[#calls+1]="select"
+                end)
+                H.stub(SmartNavigation,"SetScrollFrameForFrame",function(_,frame,scrollBox)
+                    T.eq(frame,shop)
+                    T.eq(scrollBox,scroll.ScrollBox)
+                    calls[#calls+1]="scroll"
+                end)
+                H.stub(GamepadScrollBarHint,"SetOwner",function(_,owner,anchor)
+                    T.eq(owner,scroll.ScrollBar.Track.Thumb)
+                    T.eq(anchor,"CENTER")
+                    calls[#calls+1]="hint"
+                end)
+                purchase:SetText("")
+                purchase:Enable()
+                carousel.hasTestFocus=true
+                CatalogShopRefreshSmartNav(shop)
+                T.same(calls,{"refresh","select","scroll","hint"})
+                T.eq(gamepadPurchase:GetText(),CONTEXT_ACTION_LABEL_BUY)
+                T.eq(gamepadPurchase:IsEnabled(),true)
+                T.eq(gamepadPurchase:IsShown(),false)
             end)
         end
         test("callback delivery: "..client.." stock Event handles release their registrations",function()

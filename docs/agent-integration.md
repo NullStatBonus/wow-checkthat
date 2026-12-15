@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 87
+doc: 88
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 88 | Use [shop previews and permanent mail copies](addon-tests.md#shop-previews-and-permanent-mail-copies) for local panel requests and delayed letter claims. |
 | doc 87 | Use [token dialogs and shared quests](addon-tests.md#token-dialogs-and-shared-quests) for confirmation, expiry and offer withdrawal at level 9. |
 | doc 86 | Use bag-backed Era auction posting fixtures to exercise warnings, queued stacks and cancellation. Store requests with local UI source stop before checkout. |
 | doc 85 | Use [loot, interaction and playback events](addon-tests.md#loot-interaction-and-playback-events) to test level 9 loot refreshes, roll completion, prompts, pet renames and playback callbacks. |
