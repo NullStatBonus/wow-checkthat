@@ -126,13 +126,19 @@ def check_guide(guide, data, plan):
         command = " ".join(["/ct focus", plan["addon"], client, data["version"], *categories, data["planDigest"]])
         if [line for line in section if "/ct focus" in line] != [command]:
             sys.exit(f"Invalid RowCheck {client} guide focus command")
-        expected = []
-        for _, step in steps:
+        expected = ["Before starting  " + plan["preamble"]]
+        for i, (_, step) in enumerate(steps):
             mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
-            expected.append(["Needed", mode, step["id"], " ".join(step["title"].split()), "row.restore"])
-        cards = [line.split(" · ") for line in section if " · " in line]
+            expected.append(" · ".join(["Needed", mode, step["id"], " ".join(step["title"].split()), "row.restore"]))
+            if i == 0:
+                expected.extend("Requires  " + plan["requirements"][key]["text"] for key in step["requires"])
+            expected.append("Action  " + step["action"]["text"])
+            expected.append("Check  " + step["expect"])
+            expected.append("Automatic checks  " + ", ".join(a["label"] for a in step["assertions"]))
+        prefixes = ("Before starting  ", "Requires  ", "Setup  ", "Action  ", "Check  ", "Automatic checks  ")
+        cards = [line for line in section if " · " in line or line.startswith(prefixes)]
         if cards != expected:
-            sys.exit(f"Invalid RowCheck {client} guide steps")
+            sys.exit(f"Invalid RowCheck {client} guide steps or instructions")
 
 
 def main(archives):

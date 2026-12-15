@@ -1,0 +1,3 @@
+- [x] Check new and resumed visual cards and omitted setup.
+- [x] Verify guide instructions against the packaged plan for both clients.
+- [x] Check lists, colors and optional diagnostics.

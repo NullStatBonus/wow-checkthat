@@ -228,13 +228,37 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("Investigate the result. If a retry is needed, use the card or rerun the category. Reload and collect again.")
                 continue
 
-            def card_label(step, purpose):
+            def instruction(label, text):
+                for item in ct.lines_of(text):
+                    value = " ".join(ct._strip_color(item).split())
+                    if value:
+                        lines.append(f"    {label}  {value}")
+
+            def finish_instructions():
+                lines.append("Let automatic checks finish. For player decisions, use Pass only if the result matches.")
+                lines.append("Use Partial for a small problem, Fail for a wrong result or Skip if you cannot check it.")
+                lines.append("Use Undo to retry the last result. When finished, end the run, reload and collect the results.")
+
+            previous = []
+
+            def write_card(step, purpose):
+                nonlocal previous
                 sid = step["id"]
                 mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
                 scenarios = [r["scenario"] for r in got["results"] if r["client"] == client
                              and r.get("scenario") and sid in r.get("predicts", [])]
                 label = " ".join(f'{sid} · {step["title"]} · {", ".join(scenarios)}'.split())
-                return f"  {purpose} · {mode} · {label}"
+                lines.append(f"  {purpose} · {mode} · {label}")
+                requirements = step.get("requires", [])
+                for key in requirements:
+                    if key not in previous:
+                        instruction("Requires", plan["requirements"][key]["text"])
+                previous = requirements
+                instruction("Setup", step.get("setup"))
+                instruction("Action", step["action"].get("text"))
+                instruction("Check", step.get("expect"))
+                labels = [a["label"] for a in step.get("assertions", []) if a.get("label") and not a.get("diagnostic")]
+                instruction("Automatic checks", ", ".join(labels))
 
             if result.get("pendingSteps"):
                 lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
@@ -242,8 +266,8 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 for sec in plan["sections"]:
                     for step in sec["steps"]:
                         if step["id"] in result["pendingSteps"]:
-                            lines.append(card_label(step, "Continue"))
-                lines.append("When all selected checks pass, end the run. Reload and collect the results.")
+                            write_card(step, "Continue")
+                finish_instructions()
                 continue
             if result["pendingCalibration"]:
                 lines.append("Recheck saved results after updating the simulator to the probe build for " +
@@ -255,8 +279,8 @@ def write_handoff(folder, plan, report, got, hooks=None):
             if not remaining:
                 lines.append("No new player checks requested.")
                 continue
-            lines.extend(["Reload after updating the addon. Use /ct import to paste plan.ct.",
-                          "Open /ct tracker to see progress. End the run and reload to save it."])
+            instruction("Before starting", plan.get("preamble"))
+            lines.append("Reload after updating the addon. Use /ct import to paste plan.ct.")
             categories = focus_categories(plan, client, remaining)
             command = " ".join(["/ct focus", plan["addon"], client, report["version"], *categories, report["planDigest"]])
             if not categories or any(not re.fullmatch(r"[a-zA-Z0-9._+-]+", value) for value in [plan["addon"], report["version"], *categories]):
@@ -269,12 +293,14 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("In the category picker, select only " + ", ".join(categories) + ". Then start the run.")
             else:
                 lines.append(command)
+            lines.append("Open /ct tracker to see progress.")
             for sec in plan["sections"]:
                 for step in sec["steps"]:
                     if step.get("category", sec["id"]) not in categories or step.get("clients") and flavor not in step["clients"]:
                         continue
                     purpose = "Needed" if step["id"] in remaining else "Setup"
-                    lines.append(card_label(step, purpose))
+                    write_card(step, purpose)
+            finish_instructions()
     ct.write_out(os.path.join(folder, "plan.ct"), encoded + "\n")
     ct.write_out(os.path.join(folder, "guide.txt"), "\n".join(lines) + "\n")
 

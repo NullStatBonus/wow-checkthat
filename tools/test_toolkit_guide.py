@@ -22,8 +22,24 @@ class PackagedGuide(unittest.TestCase):
             "  Needed · Background · row.saved · Saved selection loaded · row.restore",
             "  Needed · Player decision · row.restore · Check the last row after reload · row.restore",
         ]
-        self.lines = [self.header, "", "forever-camelot", self.forever, *self.cards,
-                      "", "classic-era", self.era, *self.cards]
+        details = []
+        for i, (card, step) in enumerate(zip(self.cards, self.plan["sections"][0]["steps"])):
+            details.append(card)
+            if i == 0:
+                details.append("    Requires  RowCheck is loaded")
+            details.extend(["    Action  " + step["action"]["text"], "    Check  " + step["expect"],
+                            "    Automatic checks  " + ", ".join(a["label"] for a in step["assertions"])])
+        setup = "    Before starting  " + self.plan["preamble"]
+        self.lines = [self.header, "", "forever-camelot", setup, self.forever, *details,
+                      "", "classic-era", setup, self.era, *details]
+
+    def test_rejects_incomplete_or_substituted_instructions(self):
+        for prefix in ("Before starting", "Requires", "Action", "Check", "Automatic checks"):
+            index = next(i for i, line in enumerate(self.lines) if line.strip().startswith(prefix + "  "))
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(SystemExit, "guide"):
+                self.check(self.lines[:index] + self.lines[index+1:])
+        with self.assertRaisesRegex(SystemExit, "guide"):
+            self.check([line.replace("without scrolling", "after scrolling") for line in self.lines])
 
     def check(self, lines):
         gate.check_guide("\n".join(lines), self.report, self.plan)
@@ -34,7 +50,7 @@ class PackagedGuide(unittest.TestCase):
     def test_rejects_missing_wrong_or_duplicate_commands(self):
         for lines in (
             [self.header],
-            self.lines[:2] + self.lines[8:],
+            self.lines[:2] + self.lines[self.lines.index("classic-era"):],
             [line for line in self.lines if line != self.forever],
             [line.replace(self.forever, self.era) for line in self.lines],
             [line.replace(self.forever, self.forever.replace("12624de6", "00000000")) for line in self.lines],
@@ -45,7 +61,7 @@ class PackagedGuide(unittest.TestCase):
 
     def test_rejects_missing_wrong_or_duplicate_card_modes(self):
         for index, mode in ((2, "Background"), (3, "Player decision")):
-            for lines in (self.lines[:-4] + [line for line in self.cards if line != self.cards[index]],
+            for lines in ([line for line in self.lines if line != self.cards[index]],
                           [line.replace(mode, "Automatic") for line in self.lines],
                           [line.replace(" · row.restore", " · unrelated") if line == self.cards[2] else line for line in self.lines],
                           self.lines + [self.cards[index]]):

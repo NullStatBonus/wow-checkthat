@@ -376,6 +376,12 @@ end)
             self.assertIn("/ct focus RowCheck era 0.1.0 rows " + report["planDigest"], guide)
             self.assertNotIn("/ct focus RowCheck forever", guide)
             self.assertEqual(guide.count("/ct import"), 1)
+            self.assertEqual(guide.count("Install RowCheck beside CheckThat."), 1)
+            self.assertEqual(guide.count("Requires  RowCheck is loaded"), 1)
+            self.assertIn("Action  Look at the bottom row without scrolling.", guide)
+            self.assertIn("Check  The full label Row 12 (selected) is visible at the bottom.", guide)
+            self.assertIn("Automatic checks  Saved row is 12, List scrolled to the last four rows", guide)
+            self.assertNotIn("CheckThatDB", guide)
             self.assertIn("Player decision", guide)
             self.assertIn("Background", guide)
             self.assertNotIn("private", guide)
@@ -464,6 +470,10 @@ end)
                 self.assertNotIn("/ct focus", guide)
                 self.assertNotIn("Private User", guide)
                 self.assertIn("Player decision · row.restore", guide)
+                self.assertIn("Look at the bottom row without scrolling.", guide)
+                self.assertIn("The full label Row 12 (selected) is visible", guide)
+                self.assertNotIn("Click Select row 12", guide)
+                self.assertNotIn("Install RowCheck", guide)
                 self.assertIn("row.restore · Check the last row after reload", guide)
                 self.assertIn("/ct tracker", guide)
                 client = report["clients"]["era"]
@@ -473,6 +483,28 @@ end)
                 self.assertEqual(client["openConflicts"], [])
                 self.assertTrue(report["clients"]["forever"]["verified"])
             self.assertEqual(self.report()["clients"]["era"]["pendingEnd"], list(run["steps"]))
+
+    def test_resumed_guide_uses_plain_plan_text_and_omits_diagnostics(self):
+        run = self.runs["forever-private"]
+        run["endedAt"] = None
+        run["steps"]["row.restore"].update(verdict="pending", attempts=[])
+        card = self.plan["sections"][0]["steps"][-1]
+        card["setup"] = "|cffffd100Keep the list visible.|r"
+        card["expect"] = ["The label is complete.", "The selection is visible."]
+        card["assertions"].append(dict(card["assertions"][0], diagnostic=True, label="Optional reviewer detail"))
+        run["planDigest"] = ct.encode(self.plan).split("!")[2]
+        self.runs["era-private"]["planDigest"] = run["planDigest"]
+        self.runs["era-private"]["steps"]["row.restore"]["attempts"][0]["outcomes"].append(
+            {"diagnostic": True, "result": "unverified"})
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, self.report(), self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("Setup  Keep the list visible.", guide)
+            self.assertIn("Check  The label is complete.\n    Check  The selection is visible.", guide)
+            self.assertNotIn("Optional reviewer detail", guide)
+            self.assertNotIn("|cffffd100", guide)
+            self.assertIn("Use Undo", guide)
+            self.assertIn("Skip", guide)
 
     def test_only_current_selected_open_steps_need_continuation(self):
         run = self.runs["forever-private"]
