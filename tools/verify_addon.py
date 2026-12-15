@@ -591,7 +591,7 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
         if name == "I10" and rows:
             # Older sessions captured default-cursor noise or a partial pickup only.
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "putdownEmpty" in r["v"]}
-            if client == "forever" and not any(r["v"].get("putdownSame") for r in rows.values()):
+            if not any(ct.item_moves_complete(client, r["v"]) for r in rows.values()):
                 return "missing"
         if name == "U4" and client == "forever" and rows:
             rows = {k: r for k, r in rows.items() if not (

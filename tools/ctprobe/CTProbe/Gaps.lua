@@ -397,6 +397,10 @@ G.DONE = {
     I7 = function(rec)
         return observed(rec, "BANKFRAME_OPENED") and (G.client() == "forever" or observed(rec, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW"))
     end,
+    I10 = function(rec)
+        return observed(rec, "pickup1") and observed(rec, "pickup2") and observed(rec, "putdownEmpty")
+            and (G.client() == "era" or observed(rec, "putdownSame"))
+    end,
     I18 = function(rec) return observed(rec, "BREATH") end,
     I6 = function(rec)
         local v = rec.v

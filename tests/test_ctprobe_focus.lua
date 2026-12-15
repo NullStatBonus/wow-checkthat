@@ -174,8 +174,11 @@ test("play keeps the first two item moves while waiting for other scenes", funct
         G.onScene("CURSOR_CHANGED", true)
         st.advance(6)
     end
+    local gap = { id = "I10", cat = "B" }
     move(7)
+    T.eq(G.collected(gap), false, "a single pickup leaves I10 pending")
     move(6)
+    T.eq(G.collected(gap), true, "both moves saved")
     move(5)
     local item = G.db().I10.v
     T.eq(item.putdownSame, item.pickup1)

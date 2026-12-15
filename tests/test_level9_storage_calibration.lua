@@ -13,9 +13,10 @@ local function move(ctx, frame, trace, start, batch)
     end
     local bag, source = unpack(expected[3].args)
     local destination, target = unpack(expected[6].event == "ITEM_UNLOCKED" and expected[6].args or expected[5].args)
-    T.eq(destination, bag)
     local id = expected[1].cursorId
-    ctx.character({ bags = { [bag] = { slots = { [source] = id } } } })
+    local bags = { [bag] = { slots = { [source] = id } } }
+    if destination ~= bag then bags[destination] = { slots = {} } end
+    ctx.character({ bags = bags })
     local actual = {}
     frame:SetScript("OnEvent", function(_, event, ...)
         local kind, item = GetCursorInfo()
@@ -28,6 +29,7 @@ local function move(ctx, frame, trace, start, batch)
     T.same(actual, expected, "I10 callback state")
     T.eq(GetCursorInfo(), nil)
     T.eq(C_Container.GetContainerItemID(destination, target), id)
+    return bag == destination and source == target
 end
 
 for _, client in ipairs(W.BOTH) do
@@ -38,22 +40,32 @@ for _, client in ipairs(W.BOTH) do
             for _, event in ipairs({ "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED", "CURSOR_CHANGED" }) do
                 frame:RegisterEvent(event)
             end
-            local count = 0
+            local sawSame, sawEmpty = false, false
             sample(st, "I10", function(session)
                 if not session.putdownEmpty then return end
                 T.same(session.putdownEmpty, session.pickup2)
                 if session.putdownSame then T.same(session.putdownSame, session.pickup1) end
-                for _, trace in ipairs({ session.pickup1, session.pickup2 }) do
+                for index, trace in ipairs({ session.pickup1, session.pickup2 }) do
+                    local same, empty = false, false
                     for i, row in ipairs(trace) do
                         if row.event == "CURSOR_CHANGED" and row.cursor == "item" then
-                            move(ctx, frame, trace, i)
+                            local returned = move(ctx, frame, trace, i)
                             move(ctx, frame, trace, i, true)
-                            count = count + 1
+                            if returned then same = true else empty = true end
                         end
+                    end
+                    if index == 2 then
+                        T.ok(empty, "I10 drop in another slot")
+                        sawEmpty = true
+                    elseif session.putdownSame then
+                        T.ok(same, "I10 return to original slot")
+                        sawSame = true
+                    else
+                        T.ok(same or empty, "I10 first pickup")
                     end
                 end
             end)
-            T.eq(count, name == "era" and 2 or 5)
+            T.ok(sawEmpty and (name == "era" or sawSame), "I10 required moves")
         end, toc)
     end)
 

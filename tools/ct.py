@@ -4527,6 +4527,15 @@ REQUIRED_SCENES = {"I13": ("options",), "C7": ("SAY",), "U6": ("dead", "friendly
 FOREVER_SCENES = {"I13": ("quests", "empty"), "C7": ("CHANNEL", "SYSTEM", "YELL"), "U6": ("player", "tapped")}
 
 
+def item_moves_complete(client, data):
+    if not isinstance(data, dict):
+        return False
+    first, second = data.get("pickup1"), data.get("pickup2")
+    return bool(isinstance(first, list) and first and isinstance(second, list) and second
+                and second == data.get("putdownEmpty")
+                and (first == data.get("putdownSame") or client == "era" and "putdownSame" not in data))
+
+
 def missing_scenes(client, gid, rows):
     required = set(REQUIRED_SCENES[gid])
     if client == "forever":
@@ -4554,6 +4563,8 @@ def gap_readiness(found, client):
         chars = have.get(g["id"], {})
         eligible = [r for c, r in chars.items() if r.get("sourceBuild", build) == build
                     and (g["category"] != "C" or c.endswith("-1"))]
+        if g["id"] == "I10":
+            eligible = [r for r in eligible if item_moves_complete(client, r.get("v"))]
         if g["id"] in PROFILE_SCENES:
             fields = PROFILE_SCENES[g["id"]] + PROFILE_EXTRAS.get((client, g["id"]), ())
             eligible = [r for r in eligible if isinstance(r.get("v"), dict)

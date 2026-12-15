@@ -248,6 +248,34 @@ class Verification(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("H10 early", result.stdout + result.stderr)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_item_replay_checks_both_moves_without_requiring_historical_count(self):
+        bundle = aligned_gaps()["forever"]
+        source = next(r["v"] for r in bundle["gaps"]["I10"].values() if "putdownSame" in r["v"])
+        same, empty = source["pickup1"][:6], source["pickup2"]
+        # Synthetic second move uses the same item and slot number in a different bag.
+        bag, slot = same[2]["args"]
+        for row in empty:
+            if row.get("cursor") == "item":
+                row["cursorId"] = same[0]["cursorId"]
+            if row["event"] != "CURSOR_CHANGED":
+                row["args"] = [bag if row.get("cursor") == "item" else bag + 1, slot]
+        moves = dict(pickup1=same, putdownSame=same, pickup2=empty, putdownEmpty=empty)
+        data = dict(build=bundle["build"], gaps={"I10": {"profile": {"v": moves}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, CT_CALIBRATION_DIR=tmp)
+            def replay():
+                Path(tmp, "I10.json").write_text(json.dumps({"forever": data}))
+                return ct.run_luajit(["tests/test_level9_storage_calibration.lua", "forever I10"], ct.ROOT, env=env)
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for change in (dict(pickup1=empty, putdownSame=empty), dict(pickup2=same, putdownEmpty=same),
+                           dict(pickup1=same[:-1], putdownSame=same[:-1])):
+                with patch.dict(moves, change):
+                    self.assertNotEqual(replay().returncode, 0)
+            with patch.dict(empty[1], event="ITEM_UNLOCKED"):
+                self.assertNotEqual(replay().returncode, 0)
+
     def test_idle_profile_replays_without_binding_credit_and_checks_level_cost(self):
         bundle = aligned_gaps()["forever"]
         row = next(iter(bundle["gaps"]["M15"].values()))

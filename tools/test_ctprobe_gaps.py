@@ -255,6 +255,23 @@ class Importer(unittest.TestCase):
         save("I13", "one", "quests")
         self.assertEqual(set(bundle["gaps"]["I13"]["one"]["v"]), {"empty", "options", "quests"})
 
+    def test_item_moves_require_one_profile_with_both_pickups(self):
+        same, empty = [{"slot": 1}], [{"slot": 2}]
+        first = dict(pickup1=same, putdownSame=same)
+        second = dict(pickup2=empty, putdownEmpty=empty)
+        rows = {"one": {"v": first}, "two": {"v": second}}
+        def count(client):
+            found = {client: {"gaps": {"I10": rows}}}
+            return int(self.ct.gap_readiness(found, client)[0].split()[1])
+        self.assertEqual(count("forever"), 0)
+        second["pickup1"] = same
+        self.assertEqual(count("era"), 1)
+        self.assertEqual(count("forever"), 0)
+        second["putdownSame"] = empty
+        self.assertEqual(count("forever"), 0)
+        second["putdownSame"] = same
+        self.assertEqual(count("forever"), 1)
+
     def test_readiness_counts_i17_only_with_the_edit_mode_reading(self):
         found = {"forever": {"gaps": {"I17": {"MAGE-Gnome-10": {"v": {"closed": {"list": {"count": 0}}}}}}}}
         waiting = lambda: [l for l in self.ct.gap_readiness(found, "forever") if "step 14" in l]
