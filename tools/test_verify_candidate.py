@@ -105,6 +105,11 @@ f:close()
                     live.calibrate(root)
                 runner.write_text(runner.read_text().replace("era W24", "era W24\\nforever W24"))
                 live.calibrate(root)
+                verify_addon.CALIBRATION_FIELDS["M3"] = ()
+                with self.assertRaisesRegex(SystemExit, "forever M3"):
+                    live.calibrate(root)
+                runner.write_text(runner.read_text().replace("forever W24", "forever W24\\nforever M3"))
+                live.calibrate(root)
 
     @patch.object(live, "calibrate")
     def test_changed_tree_and_substituted_reports_cannot_issue_claims(self, calibrate):

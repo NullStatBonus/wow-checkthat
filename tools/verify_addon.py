@@ -111,6 +111,7 @@ CALIBRATION_FIELDS = {
     "C3": ("rows", "flags", "returns"), "C4": ("closedInfoFrames", "notBitfield", "unknown"),
     "P7": ("tick", "missingFile", "lowerCaseChannel"),
     "C5": ("rows", "numBindings", "currentSet", "clicks", "modified"),
+    "C7": ("SAY",),
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H1": ("addonLoaded", "exists", "types"), "H2": ("fields",), "H7": ("addonLoaded", "fields"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
@@ -121,11 +122,13 @@ CALIBRATION_FIELDS = {
     "I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I9": ("ready", "opened", "order"),
     "I10": ("pickup1", "pickup2", "putdownEmpty"),
     "I13": ("options",),
+    "I15": ("cvars", "enemy", "friendly", "size"),
     "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"), "I18": ("BREATH",),
     "I19": ("bow", "gun", "mace", "potion", "sword", "wand"),
     "I20": ("samples",),
     "U1": ("stats",), "U2": ("defense",), "U3": ("xp", "xpMax", "exhaustion"),
     "U4": ("health", "healthMax", "power", "powerMax", "powerType"),
+    "U10": ("buff",),
     "U11": ("raid", "dungeon", "legacyRaid", "instanceInfo"),
     "U13": ("max", "forExpansion", "levelTable"),
     "U14": ("lootMethod", "inGroup", "inRaid", "members"),
@@ -133,6 +136,8 @@ CALIBRATION_FIELDS = {
     "U7": ("1", "2"), "U8": ("succeeded",),
     "U9": ("itemIDByGUID", "itemIDByBadGUID"),
     "M1": ("calendarFields", "localGameTime"),
+    "M3": ("byType", "yesIds", "returnTypes", "invalid", "nilArg"),
+    "M4": ("rules", "invalid"),
     "M6": ("positional", "positionalWidth", "nilArg", "badSpec"),
     "M7": ("clampStrings", "lerpNil", "roundString", "tIndexOfMissing", "wipeNil", "secureCallFunctionError"),
     "M8": ("abbreviate", "abbreviateLarge", "breakUp", "ambiguate", "globals"),
@@ -158,26 +163,31 @@ CALIBRATION_FIELDS = {
 }
 
 
+def calibration_groups(client):
+    return {name: fields for name, fields in CALIBRATION_FIELDS.items()
+            if client == "forever" or name not in ("M3", "M4")}
+
+
 def gap_build(bundle, client):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
     if any(row.get("sourceBuild", build) != build for rows in gaps.values() for row in rows.values()):
         return "mixed"
-    for name, fields in CALIBRATION_FIELDS.items():
+    for name, fields in calibration_groups(client).items():
         if name == "I3" and client == "forever":
             fields += ("norepair",)
         if name == "I7" and client == "era":
             fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
         rows = gaps.get(name)
-        if name == "I13" and rows:
+        if name in ("C7", "I13") and rows:
             if client == "forever":
-                fields += ("quests", "empty")
+                fields += ("quests", "empty") if name == "I13" else ("CHANNEL", "SYSTEM", "YELL")
             scenes = {}
             for row in rows.values():
                 data = row.get("v")
                 if not isinstance(data, dict) or not data:
                     return "missing"
-                if scenes.keys() & data.keys():
+                if name == "I13" and scenes.keys() & data.keys():
                     return "ambiguous"
                 scenes.update(data)
             rows = {"combined": {"v": scenes}}
@@ -207,7 +217,7 @@ def gap_build(bundle, client):
                 r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("C1", "C2", "C5", "H3", "H5", "H10", "I10", "U1", "U2", "U4", "U8", "W17", "W18"):
+        if len(rows) > 1 and name not in ("C1", "C2", "C5", "H3", "H5", "H10", "I10", "U1", "U2", "U4", "U8", "U10", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")

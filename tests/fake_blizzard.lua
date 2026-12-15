@@ -1174,13 +1174,15 @@ local function chatFrameMethods(defs, env, era)
                 end
             end
             if senderKinds[kind] and info then
-                local function format(text) return env.chatLine(event, text, unpack(r, 3, 15)) end
+                -- ChatFrameOverrides.lua captures the arrival time for the message formatter.
+                local msgTime = env.level9 and g.time()
+                local function format(text) return env.chatLine(event, msgTime, text, unpack(r, 3, 15)) end
                 local line = g.C_ChatInfo.IsChatLineCensored(r[12]) and r[2] or format(r[2])
                 local accessID = g.ChatHistory_GetAccessID(group, target)
                 local typeID = g.ChatHistory_GetAccessID(infoType, target, r[13] or r[14])
                 self:AddMessage(line, info.r, info.g, info.b, info.id, accessID, typeID, event, args, format)
             elseif info then
-                local line = env.chatLine(event, unpack(r, 2, 15))
+                local line = env.chatLine(event, env.level9 and g.time(), unpack(r, 2, 15))
                 if line then self:AddMessage(line, info.r, info.g, info.b, info.id) end
             end
             if kind == "WHISPER" or kind == "BN_WHISPER" then

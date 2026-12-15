@@ -1972,8 +1972,7 @@ end
 -- text with "%" doubled and runs of five or more spaces cut to four; a channel message gets "|Hchannel:channel:<arg8>|h[<arg4>]|h "
 -- in front. The name drops the realm as Ambiguate does (wiki: "none" drops the player's own realm, "guild" drops any realm). A
 -- GM whisper is not added. ACHIEVEMENT, IGNORED, FILTERED, RESTRICTED and PING use their own strings.
--- Not modeled (each needs state the fake client does not keep; unmeasured, chosen (gap C7)): the class colour of the name, the language
--- header (as if every message is in the player's language), timestamps (the default "none"), the mobile icon for arg14, raid icon
+-- Not modeled: the language header (as if every message is in the player's language), the mobile icon for arg14, raid icon
 -- expressions, the GUIDE and NEWCOMER tags, the chat frame's channel list (every channel message is shown), and the channel
 -- notices, channel list and Battle.net toasts, which add arg1 as it is. The colour of the line is not kept in ctx.said.
 local CHAT_PLAIN = { SYSTEM = true, SKILL = true, CURRENCY = true, MONEY = true, OPENING = true, TRADESKILLS = true, PET_INFO = true,
@@ -1986,7 +1985,7 @@ for group, list in pairs({ PARTY = { "PARTY_LEADER", "PARTY_GUIDE", "MONSTER_PAR
     INSTANCE_CHAT = { "INSTANCE_CHAT_LEADER" }, BN_WHISPER = { "BN_WHISPER_INFORM" } }) do
     for _, t in ipairs(list) do CHAT_GROUP[t] = group end
 end
-function H.chatLine(event, ...)
+local function chatLine(event, msgTime, ...)
     local arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13 = ...
     local kind = event:sub(10)
     if type(arg1) ~= "string" then return arg1 end
@@ -2055,7 +2054,17 @@ function H.chatLine(event, ...)
     if type(arg4) == "string" and #arg4 > 0 then -- the channel, ChatFrameUtil.ResolvePrefixedChannelName (era 51-54)
         out = "|Hchannel:channel:" .. tostring(arg8) .. "|h[" .. arg4 .. "]|h " .. out
     end
+    -- Classic/ChatFrameOverrides.lua:496 and Mainline/ChatFrameOverrides.lua:672.
+    local util = _G.ChatFrameUtil
+    local timestampFormat = msgTime and util and util.GetTimestampFormat and util.GetTimestampFormat()
+    if timestampFormat then
+        local betterDate = _G.BetterDate or _G.TimeUtil.BetterDate
+        out = betterDate(timestampFormat, msgTime) .. out
+    end
     return out
+end
+function H.chatLine(event, ...)
+    return chatLine(event, nil, ...)
 end
 
 -- The level 7 parts of H.stubClient (opts.widgets). It runs before H.applySurface, which drops any of these the client lacks.
@@ -2186,7 +2195,7 @@ function H.level7(st, opts)
         if (select(16, ...)) then return true end
         local r = { _G.ChatFrameUtil.ProcessMessageEventFilters(self, event, ...) }
         if r[1] then return true end
-        local line = H.chatLine(event, unpack(r, 2, 15))
+        local line = chatLine(event, st.level9 and _G.time(), unpack(r, 2, 15))
         if line ~= nil then self:AddMessage(line) end
     end
     -- SendChatMessage and C_ChatInfo.SendChatMessage (ChatInfoDocumentation.lua; the global is a forwarder in
@@ -5521,7 +5530,7 @@ end
 
 function H.level8(st, env)
     local requests = env.level9 and requestProviders(env.client)
-    env.chatLine = H.chatLine
+    env.chatLine = chatLine
     env.isRegion = function(o)
         return W[o] ~= nil and type(rawget(o, "kind")) == "string" and REAL8.IsObjectType(o, "Region")
     end

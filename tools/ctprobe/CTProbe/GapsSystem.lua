@@ -543,15 +543,11 @@ G.async("M4", function(finish)
     local list = {}
     for name, value in pairs(rules) do if type(name) == "string" and type(value) == "number" then list[#list + 1] = { name, value } end end
     table.sort(list, function(a, b) return a[2] < b[2] end)
-    local out = { n = #list, rules = {}, invalid = { active = G.ret("C_GameRules.IsGameRuleActive", 0), float = G.ret("C_GameRules.GetGameRuleAsFloat", 0) } }
+    local out = { preservesFalse = true, n = #list, rules = {}, invalid = { active = G.ret("C_GameRules.IsGameRuleActive", 0), float = G.ret("C_GameRules.GetGameRuleAsFloat", 0) } }
     chunks(list, 60, function(item)
-        local rec = {}
-        local ok, v = pcall(active, item[2])
-        rec.active = ok and own(v) or { err = true }
-        if type(asFloat) == "function" then
-            local okF, f = pcall(asFloat, item[2])
-            rec.float = okF and own(f) or { err = true }
-        end
+        -- A successful false result must stay distinct from a failed pcall.
+        local rec = { active = first("C_GameRules.IsGameRuleActive", item[2]) }
+        if type(asFloat) == "function" then rec.float = first("C_GameRules.GetGameRuleAsFloat", item[2]) end
         out.rules[item[1]] = rec
     end, function() finish(out) end)
 end)

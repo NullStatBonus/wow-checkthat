@@ -239,8 +239,16 @@ return function(env)
     do
         local function game(name, fn) def("C_GameRules." .. name, fn, "capi-state") end
         local function active(r) local v = rule(r); return v ~= nil and v ~= false and v ~= 0 end
-        game("IsGameRuleActive", active)
+        game("IsGameRuleActive", function(r)
+            if client == "forever" and r == 0 then
+                error("bad argument #1 to '?' (Usage: local isActive = C_GameRules.IsGameRuleActive(gameRule))", 2)
+            end
+            return active(r)
+        end)
         game("GetGameRuleAsFloat", function(r, places)
+            if client == "forever" and r == 0 then
+                error("bad argument #1 to '?' (Usage: local value = C_GameRules.GetGameRuleAsFloat(gameRule [, decimalPlaces]))", 2)
+            end
             local v = rule(r)
             if type(v) ~= "number" then v = v and 1 or 0 end
             return v / 10 ^ (places or 0)

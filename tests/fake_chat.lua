@@ -337,7 +337,8 @@ function u.GetMobileEmbeddedTexture(r,green,b)
 end
 function u.GetOutMessageFormatKey(kind) return g["CHAT_"..kind.."_GET"] or "" end
 function u.GetTimestampFormat()
-    local value = g.Settings.GetValue("showTimestamps")
+    -- The stock Social settings registrar owns the setting when it runs.
+    local value = g.Settings.GetValue("showTimestamps") or g.GetCVar("showTimestamps")
     if value ~= "none" then return value end
     return nil
 end

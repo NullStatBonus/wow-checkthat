@@ -12858,8 +12858,18 @@ return function(env)
     -- A waypoint goes on a world, continent or zone map of the tree (UIMapType 1, 2 and 3), not on an orphan map (6) or an id with no map. Measured by
     -- CTProbe on Forever 1.60.1.71309 (gap M3): 52 of 2,500 ids answer true, one world map, 4 continents and 47 zones; the 3 orphan maps and the unknown ids
     -- answer false. A micro map (5) is not in the harvest: it stays allowed (unmeasured, chosen, gap M3); Era has no row.
-    local function canWaypoint(id) local m = maps[id]; return m ~= nil and (m.mapType == 1 or m.mapType == 2 or m.mapType == 3 or m.mapType == 5) end
-    def("C_Map.CanSetUserWaypointOnMap", canWaypoint)
+    local function canWaypoint(id)
+        -- M3 also measured two eligible continents outside the harvested map tree.
+        if client == "forever" and (id == 1463 or id == 1464) then return true end
+        local m = maps[id]
+        return m ~= nil and (m.mapType == 1 or m.mapType == 2 or m.mapType == 3 or m.mapType == 5)
+    end
+    def("C_Map.CanSetUserWaypointOnMap", function(id)
+        if client == "forever" and id == nil then
+            error("bad argument #1 to '?' (Usage: local canSet = C_Map.CanSetUserWaypointOnMap(uiMapID))", 2)
+        end
+        return canWaypoint(id)
+    end)
     def("C_Map.SetUserWaypoint", function(p)
         if type(p) ~= "table" or not canWaypoint(p.uiMapID) then return false end
         S.waypoint = copy(p); fire("USER_WAYPOINT_UPDATED"); return true

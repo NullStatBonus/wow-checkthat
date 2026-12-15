@@ -344,6 +344,8 @@ return function(env)
     -- the census's defaults (#369) over the built-in ones, so an empty or partial census list keeps the built-in answers
     local defaults = {}
     for k, v in pairs(BUILTIN_CVARS) do defaults[k] = v end
+    -- CTProbe I15: the friend toggle has no default on either pinned client.
+    if env.level9 then defaults.nameplateShowFriends = nil end
     for k, v in pairs(env.cvars or {}) do defaults[k] = v end
     local function key(n) return type(n) == "string" and n:lower() or n end
     local lowered
@@ -390,11 +392,15 @@ return function(env)
     local function default(n) return loweredMap()[key(n)] end
     d.GetCVar = get
     d.GetCVarBool = bool
-    d.GetCVarDefault = default
+    d.GetCVarDefault = function(n)
+        local value = default(n)
+        -- CTProbe I15: CvarUtil forwards the native zero results for an unknown name.
+        if not env.level9 or value ~= nil then return value end
+    end
     d.SetCVar = set
     d["C_CVar.GetCVar"] = get
     d["C_CVar.GetCVarBool"] = bool
-    d["C_CVar.GetCVarDefault"] = default
+    d["C_CVar.GetCVarDefault"] = d.GetCVarDefault
     d["C_CVar.SetCVar"] = set
     if env.level9 then
         -- Blizzard_Gamepad/Core.lua applies input-mode overrides and removes them on return to mouse and keyboard.
