@@ -485,14 +485,15 @@ def provenance():
 def probes(paths):
     result = {}
     for path in paths:
-        trace = ct.sv_json(path)["CTProbeDB"]["measure"]["behavior"]
+        measure = ct.sv_json(path)["CTProbeDB"]["measure"]
+        trace = measure["behavior"]
         if not isinstance(trace, dict) or type(trace.get("interface")) is not int:
             raise ValueError("missing /ctp behavior interface")
         cl = ct.toc_client(trace["interface"])
         if not cl or cl in result:
             raise ValueError("supply one behavior reading per supported client")
         try:
-            provenance, differences = ct.compare_behavior(trace)
+            provenance, differences = ct.compare_behavior(trace, measure=measure)
         except ValueError:
             result[cl] = dict(status="incompatible")
             if re.fullmatch(r"[0-9]+(?:[.][0-9]+){3}", str(trace.get("build"))):

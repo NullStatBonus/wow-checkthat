@@ -22,7 +22,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 | Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
 | Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
 | Verify both clients with [offline and live evidence](addon-tests.md#verify-both-clients) (maintainers) | `ct verify-addon ADDON PLAN --expect-version VERSION` | Full check only | Yes |
-| Compare programmatic widget observations with the same offline build (maintainers) | `ct behavior --src <CTProbe.lua>` | Yes (once to collect) | Yes |
+| Compare programmatic widget observations and available timer frame counts with the same offline build (maintainers) | `ct behavior --src <CTProbe.lua>` | Yes (once to collect) | Yes |
 | Check and merge one collection session's gap readings (maintainers) | `ct gaps --src <CTProbe.lua> [--check]` | Yes (once to collect) | No |
 | List the `/ctp record` lines for the calls your tests saw answer nothing | `ct recordings --suggest` | No | No |
 | Check Python, LuaJIT, and where `ct collect` looks for saved variables | `ct doctor --tools`, `ct doctor` | Only without `--tools` | No |

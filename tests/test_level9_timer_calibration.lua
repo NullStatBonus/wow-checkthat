@@ -1,8 +1,7 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
--- CTProbe v14 W3 (tools/ctprobe/gaps.json): After in After advanced from frame 1 to 2
--- on both clients. Forever's After in OnUpdate advanced from frame 0 to 1.
+-- CTProbe v21 W3. Both timer paths advanced one counter tick on both clients.
 -- Compare the callbacks' frame distance, independent of when the initial timer was armed.
 local function timerFrameDistance(ctx, schedule)
     local frame = 0
@@ -23,18 +22,18 @@ for _, client in ipairs(W.BOTH) do
             T.eq(timerFrameDistance(ctx, function(callback) C_Timer.After(0, callback) end), 1)
         end, client[2])
     end)
-end
 
-test("Forever CTProbe W3 After inside OnUpdate waits one frame", function()
-    W.final(function(ctx)
-        T.eq(timerFrameDistance(ctx, function(callback)
-            local once = CreateFrame("Frame")
-            once:SetScript("OnUpdate", function(self)
-                self:SetScript("OnUpdate", nil)
-                callback()
-            end)
-        end), 1)
-    end, W.FOREVER)
-end)
+    test(client[1] .. " CTProbe W3 After inside OnUpdate waits one frame", function()
+        W.final(function(ctx)
+            T.eq(timerFrameDistance(ctx, function(callback)
+                local once = CreateFrame("Frame")
+                once:SetScript("OnUpdate", function(self)
+                    self:SetScript("OnUpdate", nil)
+                    callback()
+                end)
+            end), 1)
+        end, client[2])
+    end)
+end
 
 finish()

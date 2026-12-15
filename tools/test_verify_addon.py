@@ -902,6 +902,26 @@ end)
         self.assertEqual(client["pendingCalibration"], ["row.select", "row.reload", "row.saved"])
         self.assertFalse(client["verified"])
 
+    def test_probe_checks_timer_session_separately_from_saved_widget_trace(self):
+        traces = json.loads((Path(ct.ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())
+        for client, trace in traces.items():
+            build = trace["build"].rsplit(".", 1)
+            timers = {key: dict(frame1=0, frame2=1, sameFrame=False) for key in ("afterInAfter", "afterInOnUpdate")}
+            measure = dict(behavior=trace, build=" ".join(build) + " Dec  4 2026 " + str(trace["interface"]), timers=timers)
+            offline = dict(trace, timers=dict(timers, afterInAfter=dict(frame1=1, frame2=2, sameFrame=False)))
+            with patch.object(ct, "sv_json", return_value={"CTProbeDB": {"measure": measure}}), \
+                    patch.object(ct, "offline_behavior", return_value=offline):
+                def read():
+                    return v.probes(["sample"])[client]
+                self.assertEqual(read()["status"], "matched")
+                for key in timers:
+                    with patch.dict(timers, {key: dict(frame1=0, frame2=0, sameFrame=True)}):
+                        self.assertEqual(read()["differences"], ["timers." + key])
+                        self.assertEqual(read()["status"], "different")
+                for change in (dict(build="1.15.9 0"), dict(timers={}), dict(timers=dict(timers, afterInAfter=dict(frame1=False, frame2=1, sameFrame=False)))):
+                    with patch.dict(measure, change):
+                        self.assertEqual(read()["status"], "incompatible")
+
     def test_cross_build_probe_preserves_field_diagnostics_but_never_verifies(self):
         traces = json.loads((Path(ct.ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())
         for client, trace in traces.items():
@@ -910,7 +930,7 @@ end)
                     patch.object(ct, "offline_behavior", return_value=offline):
                 result = v.probes(["sample"])[client]
                 self.assertEqual(result["status"], "incompatible")
-                self.assertEqual(result["provenanceDifferences"], ["build"])
+                self.assertEqual(result["provenanceDifferences"], ["build", "timers.build", "timers.afterInAfter", "timers.afterInOnUpdate"])
                 self.assertEqual(result["differences"], ["editOrder"])
                 self.assertNotIn("private", json.dumps(result))
                 offline["editOrder"] = []

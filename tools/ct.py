@@ -4515,7 +4515,17 @@ def offline_behavior(client, suite="behavior"):
     return json.loads(next(iter(got["outputs"].values())))
 
 
-def compare_behavior(trace, offline=None):
+def _timer_distance(timers, key):
+    row = timers.get(key) if isinstance(timers, dict) else None
+    if not isinstance(row, dict):
+        return None
+    first, second = row.get("frame1"), row.get("frame2")
+    if (type(first) is int and type(second) is int and 0 <= first <= second
+            and row.get("sameFrame") is (first == second)):
+        return second - first
+
+
+def compare_behavior(trace, offline=None, *, measure=None):
     """Keep field regressions observable even when provenance blocks verification."""
     if not isinstance(trace, dict) or type(trace.get("interface")) is not int or not trace.get("build"):
         raise ValueError("missing behavior build or interface: run /ctp behavior with the current probe and /reload")
@@ -4538,13 +4548,28 @@ def compare_behavior(trace, offline=None):
         raise ValueError("incomplete offline behavior reading")
     provenance = [key for key in ("build", "interface") if trace[key] != offline[key]]
     differences = [key for key in ("clickOrder", "dragAnchor", "editOrder", "insertedText") if trace[key] != offline[key]]
+    if measure is not None:
+        # CTProbe keeps behavior across reloads but starts timers again at load.
+        build = measure.get("build")
+        parts = build.split() if isinstance(build, str) else []
+        if len(parts) < 6 or ".".join(parts[:2]) != offline["build"] or str(offline["interface"]) != parts[5]:
+            provenance.append("timers.build")
+    if measure is not None or "timers" in trace:
+        timers = (measure if measure is not None else trace).get("timers")
+        for key in ("afterInAfter", "afterInOnUpdate"):
+            observed = _timer_distance(timers, key)
+            simulated = _timer_distance(offline.get("timers"), key)
+            if observed is None or simulated is None:
+                (provenance if measure is not None else differences).append("timers." + key)
+            elif observed != simulated:
+                differences.append("timers." + key)
     return provenance, differences
 
 
-def behavior_diff(trace):
-    provenance, differences = compare_behavior(trace)
+def behavior_diff(trace, measure=None):
+    provenance, differences = compare_behavior(trace, measure=measure)
     if provenance:
-        raise ValueError("behavior build or interface differs from the offline client")
+        raise ValueError("behavior build, interface or timer evidence incompatible: " + ", ".join(provenance))
     return differences
 
 
@@ -4578,12 +4603,15 @@ def table_key_diff(trace):
 def cmd_behavior(a):
     command = "tablekeys" if a.table_keys else "behavior"
     try:
-        trace = sv_json(a.src)["CTProbeDB"]["measure"]["tableKeys" if a.table_keys else "behavior"]
-        differences = table_key_diff(trace) if a.table_keys else behavior_diff(trace)
+        measure = sv_json(a.src)["CTProbeDB"]["measure"]
+        trace = measure["tableKeys" if a.table_keys else "behavior"]
+        differences = table_key_diff(trace) if a.table_keys else behavior_diff(trace, measure if "timers" in measure else None)
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"error: cannot compare /ctp {command}:", e, file=sys.stderr)
         return 2
     matched = "all 24 table key checks matched" if a.table_keys else "all four behavior checks matched"
+    if not a.table_keys and "timers" in measure:
+        matched += " and both timer checks matched"
     print("%s %s: %s" % (toc_client(trace["interface"]), trace["build"],
                           "different " + ", ".join(differences) if differences else matched))
     return int(bool(differences))

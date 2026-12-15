@@ -6312,6 +6312,9 @@ class ReleaseWorkflow(unittest.TestCase):
         for client in ct.CLIENT_ALIAS:
             with self.subTest(client=client):
                 key = client + ":test_behavior.lua"
+                for timers in ({}, dict(traces[client]["timers"], afterInOnUpdate=dict(frame1=1, frame2=1, sameFrame=True))):
+                    with self.assertRaisesRegex(SystemExit, "timers.afterInOnUpdate"):
+                        verify_toolkit.check_widgets({**outputs, key: json.dumps(dict(traces[client], timers=timers))}, builds)
                 stale = dict(traces[client], build="1.2.3.4")
                 with contextlib.redirect_stderr(io.StringIO()) as notice:
                     verify_toolkit.check_widgets({**outputs, key: json.dumps(stale)}, {**builds, client: stale["build"]})

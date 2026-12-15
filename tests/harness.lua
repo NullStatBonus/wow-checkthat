@@ -4381,8 +4381,8 @@ function H.clock(st, clock)
                 local ok, err = st.pathCall(H.budgeted, st.scriptBudget, _G.StaticPopup_UpdateAll, elapsed)
                 if not ok and not firstErr then firstErr = tostring(err) end
             end
-            -- W3: Forever's newer one-shot frame runs before the older counter.
-            local reverse = st.level9 and st.surface and st.surface.client == "forever"
+            -- W3: On both clients the newer one-shot frame runs before the older counter.
+            local reverse = st.level9 and st.surface
             local i, step = reverse and #st.frames or 1, reverse and -1 or 1
             while st.frames[i] do
                 local f = st.frames[i]
