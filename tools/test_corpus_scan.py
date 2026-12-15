@@ -209,10 +209,36 @@ class CoverageTest(unittest.TestCase):
             report = cov.event_delivery("era", {"UNIT_SPELLCAST_CHANNEL_STOP": [1], "PLAYER_LOGIN": [2], "UNKNOWN": [1]})
         self.assertEqual(report["observed"], 3)
         self.assertEqual(report["payloadUnchecked"], ["UNKNOWN"])
+        self.assertEqual(report["payloadTypeUnchecked"], ["PLAYER_LOGIN", "UNIT_SPELLCAST_CHANNEL_STOP", "UNKNOWN"])
         self.assertEqual(report["payloadMismatches"], [
             {"event": "PLAYER_LOGIN", "trigger": "load", "received": 1, "required": 0, "maximum": 0},
             {"event": "UNIT_SPELLCAST_CHANNEL_STOP", "trigger": "cast", "received": 3, "required": 4, "maximum": 5},
         ])
+
+    def test_event_payload_types_are_positional_and_optional(self):
+        event = "UNIT_SPELLCAST_CHANNEL_STOP"
+        rows = "".join(f"{trigger}\t{event}\t{len(types.split(','))}\t{types}\n" for trigger, types in (
+            ("ok", "string,string,number,string,nil"), ("short", "string,string,number,string"),
+            ("wrong", "string,string,string,string,boolean"), ("missing", "string,string,nil,string")))
+        with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)):
+            report = cov.event_delivery("era", {event: [1]})
+        self.assertEqual(report["payloadMismatches"], [])
+        self.assertEqual(report["payloadTypeUnchecked"], [event])
+        self.assertEqual(report["payloadTypeMismatches"], [
+            {"event": event, "trigger": "missing", "index": 3, "expected": "number", "received": "nil"},
+            {"event": event, "trigger": "wrong", "index": 3, "expected": "number", "received": "string"},
+            {"event": event, "trigger": "wrong", "index": 5, "expected": "number?", "received": "boolean"},
+        ])
+
+    def test_earlier_event_manifest_has_no_type_evidence(self):
+        rows = "roll\tCONFIRM_LOOT_ROLL\t3\tnumber,number,number\n"
+        with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)), \
+                mock.patch.object(cov.json, "load", side_effect=[
+                    {"interface": 11509, "build": "1"},
+                    {"build": "1", "events": {"CONFIRM_LOOT_ROLL": {"required": 3, "payload": 3}}}]):
+            report = cov.event_delivery("era", {"CONFIRM_LOOT_ROLL": [1]})
+        self.assertEqual(report["payloadTypeUnchecked"], ["CONFIRM_LOOT_ROLL"])
+        self.assertEqual(report["payloadTypeMismatches"], [])
 
     def test_expansion_listener_range_checks_trial_and_ordinary_updates(self):
         event = "UPDATE_EXPANSION_LEVEL"
@@ -1166,6 +1192,9 @@ return function() return nil, nil, nil, nil, {
             weights.update({name: [1] for name in expected})
             report = cov.event_delivery(client, weights)
             self.assertEqual(report["payloadMismatches"], [])
+            self.assertEqual(report["payloadTypeMismatches"], [])
+            self.assertNotIn("CONFIRM_LOOT_ROLL", report["payloadTypeUnchecked"])
+            self.assertIn("UNIT_SPELLCAST_SUCCEEDED", report["payloadTypeUnchecked"])
             self.assertEqual(report["payloadUnchecked"], [])
             self.assertEqual(report["inboundOnly"], sorted(client_inbound))
             self.assertEqual(report["names"], 11 + len(expected))

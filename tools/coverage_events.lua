@@ -6,7 +6,7 @@ local rows = {}
 local function exercise(ctx)
     local function collect(trigger, ns)
         for _, event in ipairs(ns.received) do
-            rows[#rows + 1] = trigger .. "\t" .. event.name .. "\t" .. event.count .. "\n"
+            rows[#rows + 1] = trigger .. "\t" .. event.name .. "\t" .. event.count .. "\t" .. event.types .. "\n"
         end
         ns.received = {}
     end
@@ -240,7 +240,7 @@ local function exercise(ctx)
             followers = { { followerID = "a", followerTypeID = 1 }, { followerID = "b", followerTypeID = 1 } },
             abilities = { [12] = { name = "Tracker", isTrait = true, icon = 7, description = "Trail" } },
             recruiter = { traits = { 12 }, candidates = { { followerID = "x", garrFollowerID = 8, name = "Scout",
-                followerTypeID = 1, abilities = { 12 } } } },
+                className = "Hunter", level = 90, quality = 2, textureKit = "GarrMission", followerTypeID = 1, abilities = { 12 } } } },
             currentTreeID = 40, sites = { [3] = {}, [2] = { plots = { { id = 1, size = 2 } },
                 blueprints = { { buildingID = 11, size = 2, name = "Mill", rank = 1, buildTime = 1 } } } }, trees = {
                 { treeID = 40, garrisonType = 3, talents = { { id = 41, researchDuration = 1 } } } },
@@ -438,7 +438,7 @@ local function exercise(ctx)
     change("update-master-loot", { loot = master })
     action("close-loot", CloseLoot)
     action("loot-threshold", SetLootThreshold, 3)
-    change("roll", { lootRolls = { { item = 2589, timeLeft = 5000, confirmReason = 1, lootHandle = 42 } } })
+    change("roll", { lootRolls = { { item = 2589, timeLeft = 5000, confirmReason = "bind", lootHandle = 42 } } })
     action("roll-need", RollOnLoot, 1, 1)
     action("confirm-roll", ConfirmLootRoll, 1, 1)
     change("incoming-item", { itemNotifications = { enchanted = { successful = true, enchantedItem = { equipmentSlot = 16 } } } })

@@ -332,8 +332,11 @@ def event_delivery(client, usage):
         catalog[expansion] = {"required": 4, "payload": 5}
         references[expansion] = "https://warcraft.wiki.gg/wiki/Event:UPDATE_EXPANSION_LEVEL"
     triggers, mismatches, unchecked = {}, set(), set()
+    primitive = {"number": "number", "luaIndex": "number", "cstring": "string", "string": "string",
+                 "bool": "boolean", "boolean": "boolean", "table": "table"}
+    wrong_types, unchecked_types = set(), set()
     for line in run.stdout.splitlines():
-        trigger, name, count = line.split("\t")
+        trigger, name, count, *signature = line.split("\t")
         if name not in weights:
             continue
         triggers.setdefault(name, set()).add(trigger)
@@ -342,6 +345,21 @@ def event_delivery(client, usage):
             unchecked.add(name)
         elif not spec["required"] <= int(count) <= spec["payload"]:
             mismatches.add((name, trigger, int(count)))
+        if not signature:  # Earlier probes report counts only.
+            if int(count):
+                unchecked_types.add(name)
+            continue
+        actual = signature[0].split(",") if signature[0] else []
+        if len(actual) != int(count):
+            raise ValueError(f"{name} has inconsistent callback argument counts")
+        types = spec.get("types", [])
+        for i, received in enumerate(actual, 1):
+            expected = types[i - 1] if i <= len(types) else ""
+            kind = primitive.get(expected.rstrip("?"))
+            if not kind:
+                unchecked_types.add(name)
+            elif received != kind and not (received == "nil" and expected.endswith("?")):
+                wrong_types.add((name, trigger, i, expected, received))
     inbound = {name for name, actions in triggers.items() if actions <= {
         "incoming-chat", "incoming-addon", "incoming-loot", "incoming-item", "incoming-arena", "incoming-diagnostic", "incoming-ping"}}
     total = sum(weights.values())
@@ -351,6 +369,10 @@ def event_delivery(client, usage):
             "inboundOnly": sorted(inbound),
             "withoutInboundShare": share(sum(weights[name] for name in triggers.keys() - inbound), total),
             "payloadUnchecked": sorted(unchecked),
+            "payloadTypeUnchecked": sorted(unchecked_types),
+            "payloadTypeMismatches": [
+                {"event": name, "trigger": trigger, "index": i, "expected": expected, "received": received}
+                for name, trigger, i, expected, received in sorted(wrong_types)],
             "payloadReferences": {name: url for name, url in references.items() if name in triggers},
             "payloadMismatches": [
                 {"event": name, "trigger": trigger, "received": count,
@@ -479,6 +501,8 @@ def report(client, families, result, prev, top_rows):
                          % (pct(delivery["withoutInboundShare"]), len(delivery["inboundOnly"])))
             lines.append("  Callback argument counts: %d mismatches, %d names without a documented range."
                          % (len(delivery["payloadMismatches"]), len(delivery["payloadUnchecked"])))
+            lines.append("  Callback argument types: %d primitive mismatches, %d names with unchecked fields."
+                         % (len(delivery.get("payloadTypeMismatches", [])), len(delivery.get("payloadTypeUnchecked", []))))
             lines.append("  Use eventSequence to check your addon's handlers. This probe does not verify live behavior.")
     lines.append("  top uncovered (uses, category, name, class, source):")
     for uses, cat, name, cls, src in top_rows:

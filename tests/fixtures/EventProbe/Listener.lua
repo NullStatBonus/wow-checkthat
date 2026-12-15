@@ -5,7 +5,9 @@ local frame = CreateFrame("Frame")
 frame:RegisterAllEvents()
 frame:RegisterEvent("ADDON_ACTION_BLOCKED")
 frame:SetScript("OnEvent", function(_, event, ...)
-    ns.received[#ns.received + 1] = { name = event, count = select("#", ...) }
+    local types = {}
+    for i = 1, select("#", ...) do types[i] = type(select(i, ...)) end
+    ns.received[#ns.received + 1] = { name = event, count = #types, types = table.concat(types, ",") }
     if event == "PLAYER_LOGIN" then
         ns.login = { GetMoney(), UnitXP("player"), C_Item.GetItemCount(118), GetNumActiveQuests() }
     end

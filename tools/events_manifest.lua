@@ -3,7 +3,7 @@
 --   luajit tools/events_manifest.lua SOURCE_DIR CLIENT INTERFACE > tools/events/CLIENT.json
 --
 -- SOURCE_DIR is a checkout of one wow-ui-source track (classic_era, forever). The manifest lists every event the
--- generated API documentation names, with the number of payload values and how many of them are not nilable, and
+-- generated API documentation names, with payload arity, field types and nilability, and
 -- every event Blizzard's own code registers that the documentation omits (payload unknown). The offline runner reads
 -- it at level 4. Each documentation file is data: it runs with an environment that holds only the collector.
 local here = arg[0]:match("^(.*)/tools/[^/]*$") or "."
@@ -29,12 +29,13 @@ for _, file in ipairs(lines("ls " .. q(docDir) .. "/*.lua")) do
         for _, t in ipairs(tables) do
             for _, e in ipairs(t.Events or {}) do
                 if e.LiteralName and not events[e.LiteralName] then
-                    local payload, required = 0, 0
+                    local payload, required, types = 0, 0, {}
                     for _, p in ipairs(e.Payload or {}) do
                         payload = payload + 1
+                        types[payload] = (p.Type or "unknown") .. (p.Nilable and "?" or "")
                         if not p.Nilable then required = payload end
                     end
-                    events[e.LiteralName] = { payload = payload, required = required, callback = e.CallbackEvent }
+                    events[e.LiteralName] = { payload = payload, required = required, types = types, callback = e.CallbackEvent }
                     documented = documented + 1
                 end
             end
@@ -84,6 +85,7 @@ table.sort(names)
 for i, n in ipairs(names) do
     local e = events[n]
     local v = e.documented == false and '{"documented": false}' or ('{"payload": %d, "required": %d}'):format(e.payload, e.required)
+    if e.payload and e.payload > 0 then v = v:sub(1, -2) .. ', "types": ' .. J(e.types) .. '}' end
     if e.callback then v = v:sub(1, -2) .. ', "callback": true}' end
     out[#out + 1] = ("    %s: %s%s"):format(J(n), v, i < #names and "," or "")
 end
