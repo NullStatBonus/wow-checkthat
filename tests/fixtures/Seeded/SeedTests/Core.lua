@@ -30,6 +30,33 @@ end)
 button:SetScript("OnClick", function()
     SeedDB.enabled = not SeedDB.enabled
 end)
+function ns.openMenu()
+    local menu = CreateFrame("Frame", nil, UIParent, "UIDropDownMenuTemplate")
+    ns.closes = 0
+    DropDownList1:HookScript("OnHide", function() ns.closes = ns.closes + 1 end)
+    UIDropDownMenu_Initialize(menu, function(_, level)
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = "Row options"
+        UIDropDownMenu_AddButton(info, level)
+    end)
+    ToggleDropDownMenu(1, nil, menu, "cursor", 0, 0)
+end
+
+local list = CreateFrame("ScrollFrame", nil, UIParent)
+ns.list = list
+list:SetSize(160, 96)
+list:SetPoint("CENTER")
+local content = CreateFrame("Frame", nil, list)
+content:SetSize(160, 288)
+list:SetScrollChild(content)
+ns.last = CreateFrame("Button", nil, UIParent)
+ns.last:SetSize(160, 24)
+ns.last:SetPoint("BOTTOM", list, "TOP")
+ns.last:SetScript("OnClick", function()
+    SeedDB.selected = 12
+    list:SetVerticalScroll(list:GetVerticalScrollRange())
+end)
+
 button:RegisterEvent("ADDON_LOADED")
 button:RegisterEvent("BAG_UPDATE")
 button:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -48,6 +75,9 @@ button:SetScript("OnEvent", function(_, event, name, success)
             SeedDB.old = nil
         end
         ns.row = 1
+        if SeedDB.selected then
+            list:SetVerticalScroll(SeedDB.selected * 24 - list:GetHeight())
+        end
         if CheckThat.ActiveRun(addon) then CheckThat.Report(addon, "restored", SeedDB.count or 0) end
     elseif event == "BAG_UPDATE" then
         local owner = active

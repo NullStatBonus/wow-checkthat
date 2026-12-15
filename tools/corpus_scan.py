@@ -573,6 +573,9 @@ SEEDS = {
     "item-cache": ('name == ns.pendingItem then', 'name == ns.pendingItem and success then',
                    "failed item request: expected unavailable, got loading"),
     "pointer": ("self:IsMouseMotionFocus()", "self:IsMouseOver()", "hint beneath overlay: expected false, got true"),
+    "menu-close": ('DropDownList1:HookScript("OnHide"', 'DropDownList1:HookScript("OnShow"',
+                   "no premature close: expected 0, got 1"),
+    "viewport": ("SeedDB.selected * 24", "(SeedDB.selected - 1) * 24", "restored offset: expected 192, got 168"),
     "layout": ("8, -12", "8, 12", "top offset: expected -12, got 12"),
 }
 
@@ -602,7 +605,7 @@ def seeded_report(jobs, sources=(), local=()):
     bag = {"event": "BAG_UPDATE", "source": "injected"}
     money = {"event": "PLAYER_MONEY", "source": "simulator"}
     sequences = {"item-cache": [{"event": "ITEM_DATA_LOAD_RESULT", "source": "simulator"}],
-                 "migration": [load, load], "events": [bag],
+                 "migration": [load, load], "viewport": [load, load], "events": [bag],
                  "combat": [bag, {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}],
                  "server": [money, money], "background": [bag], "replacement": [bag, bag], "resume": [load, load]}
     cases = {}
@@ -611,6 +614,8 @@ def seeded_report(jobs, sources=(), local=()):
         cases[key] = {"checks": checks, "eventSequence": sequences[key]} if key in sequences else checks
     cases["item-cache"]["checks"].extend(["pending item request", "failed item no longer pending", "item event count",
                                           "first item event", "item load failure", "second item event", "item info failure"])
+    cases["menu-close"].extend(["menu opened", "close callback", "one close per opening"])
+    cases["viewport"]["checks"].extend(["initial list offset", "last row selected", "persisted selection", "list range"])
     cases["pointer"].extend(["hint outside button", "hint over exposed button", "hint restored over button"])
     cases["background"]["checks"].extend(["no early report", "single hidden report"])
     cases["replacement"]["checks"].extend(["new run report", "single new run report"])
