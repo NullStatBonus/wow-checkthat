@@ -523,6 +523,13 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On Era, change `talents.selectedSpec` between distinct unlocked tabs in the
+same active group. The player specialization callback sees the new selection.
+For trait changes, supply consecutive `traits.trees` or `traits.entries` maps
+keyed by ID. An empty map removes the previous records. Changed IDs arrive
+in ascending order within each map. See the [draft and commit examples](../tests/test_level9_era_trait_signals.lua)
+for failed and successful commits.
+
 On either client, use `ctx.state({scenario={scenarioID=12, tieredEntrance=true, tieredEntranceSpells={41}}})`. Change the same scenario’s icons, active spells, criteria, step or completion to exercise callbacks. Set `scenario=false` to clear it. This fixture does not enable a finder or load a tracker.
 
 Set `pvp.battlegrounds[index].warGameEligibility={canInitiate=true,minPlayers=2,maxPlayers=5}` for either client. The query takes the list index. Both size limits are optional. Without eligibility data the query returns no values.
@@ -1244,7 +1251,7 @@ Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK reque
 
 ### Group finder, gamepad and loot fixtures
 
-Use `ctx.character({ lfg = ... })` at level 9. On Forever, supply a known dungeon and a proposal. Calling `AcceptProposal()` records the local response. Replace the proposal with `proposalResult = "succeeded"` or `"failed"` on the next finder snapshot to model the server result. Clearing a pending proposal without a result delivers `LFG_PROPOSAL_DONE`. A change to the random dungeon ID list refreshes random dungeon information.
+Use `ctx.character({ lfg = ... })` at level 9. On either client, supply a known dungeon and a proposal. Calling `AcceptProposal()` records the local response. Replace the proposal with `proposalResult = "succeeded"` or `"failed"` on the next finder snapshot to model the server result. Clearing a pending proposal without a result delivers `LFG_PROPOSAL_DONE`. On Forever, a change to the random dungeon ID list refreshes random dungeon information. On Era, snapshots exercise the queue status callbacks while dungeon and raid finder access stays disabled.
 
 Set `input.device` to `"gamepad"` and back to `"keyboard"` or `"mouse"` to exercise hotkey refreshes. The harness uses `input.gamepad.enabled` for cursor capability. Free look and cursor control have separate switches. On Forever, removing a temporary CVar reveals its saved value.
 

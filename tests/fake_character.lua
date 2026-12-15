@@ -19090,11 +19090,11 @@ return function(env)
                 and yes >= 0 and total >= yes,
                 "lfg.bootProposal needs valid vote counts")
         end
+        if out.proposalResult ~= nil then
+            need(not out.proposal and (out.proposalResult == "failed" or out.proposalResult == "succeeded"),
+                "lfg.proposalResult needs failed or succeeded without a current proposal")
+        end
         if client == "forever" then
-            if out.proposalResult ~= nil then
-                need(not out.proposal and (out.proposalResult == "failed" or out.proposalResult == "succeeded"),
-                    "lfg.proposalResult needs failed or succeeded without a current proposal")
-            end
             references(out.choiceOrder, "lfg.choiceOrder", true)
             references(out.raidChoiceOrder, "lfg.raidChoiceOrder", true)
             if out.bestRaidChoice ~= nil then references({out.bestRaidChoice}, "lfg.bestRaidChoice") end
@@ -20546,6 +20546,16 @@ return function(env)
         ev("PLAYER_TALENT_UPDATE")
         ev("CHARACTER_POINTS_CHANGED", 0)
         local group = v.activeGroup or 1
+        if client == "era" and group == (old.activeGroup or 1)
+            and isID(old.selectedSpec) and isID(v.selectedSpec) and old.selectedSpec ~= v.selectedSpec then
+            local before = list(old.tabs)[old.selectedSpec]
+            local after = list(v.tabs)[v.selectedSpec]
+            if type(before) == "table" and type(after) == "table"
+                and before.isUnlocked ~= false and after.isUnlocked ~= false
+                and (before.id or old.selectedSpec) ~= (after.id or v.selectedSpec) then
+                ev("PLAYER_SPECIALIZATION_CHANGED", "player")
+            end
+        end
         if client == "era" and group == (old.activeGroup or 1) and not v.selectedSpec and not old.selectedSpec then
             -- GetTalentGroupRole reads the role of the active group's highest-spent tree.
             local before, after = talentPoints.highestTree(old.tabs), talentPoints.highestTree(v.tabs)
@@ -20570,17 +20580,20 @@ return function(env)
         if client == "forever" and isID(v.activeConfigID) and v.activeConfigID ~= old.activeConfigID then
             ev("ACTIVE_COMBAT_CONFIG_CHANGED", v.activeConfigID)
         end
-        if client == "forever" and type(old.trees) == "table" and type(v.trees) == "table" then
+        local function notifyRecords(event, previous, current)
+            if type(previous) ~= "table" or type(current) ~= "table" then return end
             local ids = {}
-            for id, row in pairs(v.trees) do
-                if isID(id) and not deepEq(row, old.trees[id]) then ids[#ids + 1] = id end
+            for id, row in pairs(current) do
+                if isID(id) and not deepEq(row, previous[id]) then ids[#ids + 1] = id end
             end
-            for id in pairs(old.trees) do
-                if isID(id) and not v.trees[id] then ids[#ids + 1] = id end
+            for id in pairs(previous) do
+                if isID(id) and not current[id] then ids[#ids + 1] = id end
             end
             table.sort(ids)
-            for _, id in ipairs(ids) do ev("TRAIT_TREE_CHANGED", id) end
+            for _, id in ipairs(ids) do ev(event, id) end
         end
+        notifyRecords("TRAIT_TREE_CHANGED", old.trees, v.trees)
+        if client == "era" then notifyRecords("TRAIT_NODE_ENTRY_UPDATED", old.entries, v.entries) end
     end
     function fires.actionbars(v, old)
         local seen, order = {}, {}
@@ -21323,8 +21336,8 @@ return function(env)
         if v.queue then ev("LFG_QUEUE_STATUS_UPDATE") end
         if v.proposal then ev(old.proposal and "LFG_PROPOSAL_UPDATE" or "LFG_PROPOSAL_SHOW")
         elseif old.proposal then
-            if finder and v.proposalResult == "failed" then ev("LFG_PROPOSAL_FAILED")
-            elseif finder and v.proposalResult == "succeeded" then ev("LFG_PROPOSAL_SUCCEEDED")
+            if v.proposalResult == "failed" then ev("LFG_PROPOSAL_FAILED")
+            elseif v.proposalResult == "succeeded" then ev("LFG_PROPOSAL_SUCCEEDED")
             else ev("LFG_PROPOSAL_DONE") end
         end
         if finder and not deepEq(v.random or {}, old.random or {}) then ev("LFG_UPDATE_RANDOM_INFO") end

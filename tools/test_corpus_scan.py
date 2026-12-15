@@ -737,7 +737,7 @@ return function() return nil, nil, nil, nil, {
                    "PARTY_INVITE_REQUEST": ["party-invite"], "PARTY_INVITE_CANCEL": ["cancel-invite"],
                    "EQUIPMENT_SETS_CHANGED": ["save-set"], "EQUIPMENT_SWAP_FINISHED": ["equip-set"],
                    "QUEST_REMOVED": ["abandon"], "PLAYER_INTERACTION_MANAGER_FRAME_HIDE": ["close-bank", "close-healer"],
-                   "ACTIVE_TALENT_GROUP_CHANGED": ["talent-group"],
+                   "ACTIVE_TALENT_GROUP_CHANGED": ["talent-group", "traits"],
                    "UNIT_FLAGS": ["pvp", "unit-status"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"],
                    "UNIT_CONNECTION": ["unit-status"], "UNIT_DIED": ["death"],
                    "UNIT_FACTION": ["unit-status"], "UNIT_CLASSIFICATION_CHANGED": ["unit-status"],
@@ -1044,18 +1044,13 @@ return function() return nil, nil, nil, nil, {
                                 GUILDBANKBAGSLOTS_CHANGED=["bank", "query-bank"], GUILDBANKFRAME_OPENED=["bank"],
                                 GUILDBANKFRAME_CLOSED=["close-bank"])
                 expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"],
-                                LFG_ROLE_CHECK_SHOW=["role-check"], LFG_READY_CHECK_SHOW=["ready-check"],
-                                LFG_PROPOSAL_SHOW=["offer", "retry-offer", "third-offer"],
-                                LFG_PROPOSAL_UPDATE=["accept-offer", "accept-retry"],
-                                LFG_PROPOSAL_DONE=["reject-offer"], LFG_PROPOSAL_FAILED=["group-failed"],
-                                LFG_PROPOSAL_SUCCEEDED=["group-ready"], LFG_UPDATE_RANDOM_INFO=["finder", "leave-finder"])
+                                LFG_UPDATE_RANDOM_INFO=["finder", "leave-finder"])
                 expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
                 expected.update(UNIT_POWER_POINT_CHARGE=["questgiver", "units"], PLAYER_PVP_FLAG_CHANGED=["death", "pvp"])
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
                                 PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],
                                 USER_WAYPOINT_UPDATED=["waypoint"], QUEST_DATA_LOAD_RESULT=["quest-data"],
                                 TRADE_SKILL_SHOW=["open-recipe", "profession"], REPLICATE_ITEM_LIST_UPDATE=["auction-replicate"])
-                expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]
                 expected.update(SHARD_TRANSFER_IMMINENT=["shard-warning"], SHARD_TRANSFER_CANCELLED=["shard-cancel"],
                                 SHARD_TRANSFER=["shard-complete"])
                 expected.update(MAJOR_FACTION_UNLOCKED=["renown-unlock"], MAJOR_FACTION_RENOWN_LEVEL_CHANGED=["renown-level"],
@@ -1079,12 +1074,23 @@ return function() return nil, nil, nil, nil, {
             expected.update(SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
                             SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
                             SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"])
+            expected.update(LFG_ROLE_CHECK_SHOW=["role-check"], LFG_READY_CHECK_SHOW=["ready-check"],
+                            LFG_PROPOSAL_SHOW=["offer", "retry-offer", "third-offer"],
+                            LFG_PROPOSAL_UPDATE=["accept-offer", "accept-retry"],
+                            LFG_PROPOSAL_DONE=["reject-offer"], LFG_PROPOSAL_FAILED=["group-failed"],
+                            LFG_PROPOSAL_SUCCEEDED=["group-ready"])
             client_inbound = set(inbound)
             for name in ("BONUS_ROLL_STARTED", "BONUS_ROLL_RESULT"):
                 expected[name] = ["incoming-loot"]
                 client_inbound.add(name)
             if client == "era":
-                expected["TALENT_GROUP_ROLE_CHANGED"] = ["talent-role"]
+                expected.update(TALENT_GROUP_ROLE_CHANGED=["talent-role"],
+                                LFG_QUEUE_STATUS_UPDATE=["queue-snapshot"],
+                                TRAIT_TREE_CHANGED=["commit-failure-setup"],
+                                TRAIT_NODE_ENTRY_UPDATED=["commit-failure-setup"],
+                                TRAIT_NODE_CHANGED=["stage-failed-commit", "stage-retry"],
+                                TRAIT_TREE_CURRENCY_INFO_UPDATED=["stage-failed-commit", "stage-retry"],
+                                CONFIG_COMMIT_FAILED=["commit-failure"], TRAIT_CONFIG_UPDATED=["commit-retry"])
                 client_inbound.add("ARENA_TEAM_INVITE_REQUEST")
             if client == "forever":
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
@@ -1102,8 +1108,6 @@ return function() return nil, nil, nil, nil, {
             self.assertEqual(report["inboundOnly"], sorted(client_inbound))
             self.assertEqual(report["names"], 11 + len(expected))
             absent = {"UNOBSERVED_EVENT"}
-            if client == "era":
-                absent.add("PLAYER_SPECIALIZATION_CHANGED")
             self.assertEqual(report["observed"], report["names"] - len(absent))
             total = sum(row[0] for row in weights.values())
             self.assertEqual(report["weightedShare"], round((total - len(absent)) / total, 4))

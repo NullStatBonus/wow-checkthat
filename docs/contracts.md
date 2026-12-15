@@ -663,6 +663,17 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Era Classic QueueStatusFrame registers proposal, queue and role callbacks.
+The fixture uses the existing queue and proposal snapshots for delivery.
+CTProbe reports both dungeon and raid finders disabled on 71313. The probe
+uses a supplied queue on Era and a local join on Forever.
+
+Era UnitDocumentation and the loaded BuffFrame and AuraUtil support the
+player token for specialization changes. SharedTalentFrame handles tree,
+entry, node, currency and configuration changes. Snapshot differences model
+tree and entry changes. Purchase and commit callbacks use the existing
+trait draft. Live timing and talent panel availability are unmeasured.
+
 Era PaperDollInfoDocumentation gives the group index and role for
 `TALENT_GROUP_ROLE_CHANGED`. The simulator compares consecutive snapshots
 using the same highest-point rule as `GetTalentGroupRole`. No active stock
@@ -1154,7 +1165,7 @@ Forever LFGFrame consumes the eleven dungeon cap values. PVPHonorSystem describe
 | Era quest templates call an empty QuestInfo_ShowGroupSize at detail slot 19 and log and map detail slot 22. | Vanilla/QuestInfo.lua, build 71313. The function body is commented out. The packaged template references the generated stub. Forever has a working handler. |
 | Quest detail, log, map rewards and reward templates share QuestInfo_ShowRewards on each client. | Vanilla and Mainline QuestInfo.lua. Both pinned builds supply the handler. The packaged harness references one generated stub in all four slots per client. |
 | Guild trade skills were disabled on both builds. Guild banking was disabled on Era. | CTProbe 71313 and 71346, CommunitiesMemberList and GameDialogDefs. Defer six guild profession actions on both and BuyGuildBankTab on Era. Guild selection still queries recipes. Keep queries and bank reads in scope. |
-| Forever dungeon and raid finder selection, roles and active queues use distinct state. QueueStatusFrame reuses a table keyed by dungeon ID. | Forever 1.60.1.71346 LFGFrame, LFDFrame, RaidFinder and QueueStatusFrame. Era 1.15.9.71313 reported LFD and LFR disabled. These additional engine calls apply only to Forever. |
+| Forever dungeon and raid finder selection, roles and active queues use distinct state. QueueStatusFrame reuses a table keyed by dungeon ID. | Forever 1.60.1.71346 LFGFrame, LFDFrame, RaidFinder and QueueStatusFrame. Era 1.15.9.71313 reported LFD and LFR disabled. Local dungeon queue selection remains specific to Forever. Both clients accept explicit proposal snapshots. |
 | Role checks report slots, member count and battleground status. Dungeon progress counts killed encounters. Reward links use the same indices as reward details. | Forever GroupFinder and LFGInfo event definitions. The simulation uses the proposal texture convention for the second encounter field. A successful queue change emits LFG_UPDATE then LFG_QUEUE_STATUS_UPDATE. Live ordering and matchmaking are unverified. |
 | Both idle clients reported voice enabled and connected with settings and speech permissions, while login was false and status code was zero. | CTProbe 71313 and 71346, AudioAssist, Audio and ChannelFrame. An explicit voice fixture replaces the snapshot. Connection and login timing remain simulated. |
 | Forever reported 19 flyouts at idle. The capture contains no corresponding IDs. Configured flyouts use numeric ID order and the spellbook override map. | CTProbe 71346, FlyoutDocumentation, SpellFlyout, ActionBarButton and both Deprecated_SpellBook files. The default count cannot establish which spells or textures exist. Native enumeration order remains unverified. |

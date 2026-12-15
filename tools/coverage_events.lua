@@ -618,14 +618,28 @@ local function exercise(ctx)
             action("new-config", C_ClassTalents.RequestNewConfig, "Testing")
             action("delete-config", C_ClassTalents.DeleteConfig, 4)
         end
-        if C_ClassTalents.CommitConfig then
-            change("commit-failure-setup", { traits = { activeConfigID = 4, configs = {
-                [4] = { specID = 71, commitFails = true, treeIDs = { 7 },
-                    nodes = { [9] = { entryIDs = { 11 }, maxRanks = 1, ranksPurchased = 0, costs = { { ID = 2, amount = 3 } } } },
-                    currencies = { [7] = { { traitCurrencyID = 2, quantity = 5 } } } } },
-                trees = { [7] = { nodes = { 9 } } } } })
-            action("stage-failed-commit", C_Traits.PurchaseRank, 4, 9)
+    else
+        local tabs = { { id = 71 }, { id = 72 } }
+        change("traits", { talents = { selectedSpec = 1, tabs = tabs },
+            traits = { trees = { [7] = { nodes = { 8 } } }, entries = { [11] = { definitionID = 10 } } } })
+        change("specialization", { talents = { selectedSpec = 2, tabs = tabs } })
+    end
+    if C_Traits.CommitConfig then
+        local draft = { activeConfigID = 4, configs = {
+            [4] = { specID = 71, commitFails = true, treeIDs = { 7 },
+                nodes = { [9] = { entryIDs = { 11 }, maxRanks = 1, ranksPurchased = 0, costs = { { ID = 2, amount = 3 } } } },
+                currencies = { [7] = { { traitCurrencyID = 2, quantity = 5 } } } } },
+            trees = { [7] = { nodes = { 9 } } }, entries = { [11] = { definitionID = 12 } } }
+        change("commit-failure-setup", { traits = draft })
+        action("stage-failed-commit", C_Traits.PurchaseRank, 4, 9)
+        if C_ClassTalents and C_ClassTalents.CommitConfig then
             action("commit-failure", C_ClassTalents.CommitConfig)
+        else
+            action("commit-failure", C_Traits.CommitConfig, 4)
+            draft.configs[4].commitFails = false
+            change("retry-setup", { traits = draft })
+            action("stage-retry", C_Traits.PurchaseRank, 4, 9)
+            action("commit-retry", C_Traits.CommitConfig, 4)
         end
     end
     if C_CombatLog.AddEventFilter then
@@ -828,15 +842,22 @@ local function exercise(ctx)
         action("invite-applicant", C_LFGList.InviteApplicant, 4)
         action("unlist-group", C_LFGList.RemoveListing)
     end
-    if C_LFGInfo.IsLFDEnabled() then
+    do
+        local enabled = C_LFGInfo.IsLFDEnabled()
         local function finder(trigger, row)
-            row.dungeons, row.random = { [11] = { name = "Cave", category = 1 } }, { 11 }
+            row.dungeons = { [11] = { name = "Cave", category = 1 } }
+            if enabled then row.random = { 11 } end
             change(trigger, { lfg = row })
         end
         finder("finder", {})
         finder("role-check", { roleCheck = { slots = { 11 } } })
         finder("ready-check", { readyCheck = { isRequeue = true } })
-        action("queue-dungeon", JoinSingleLFG, 1, 11)
+        if enabled then
+            action("queue-dungeon", JoinSingleLFG, 1, 11)
+        else
+            -- A server snapshot exercises QueueStatusFrame without enabling a finder.
+            finder("queue-snapshot", { queue = { id = 11, category = 1 } })
+        end
         local proposal = { category = 1, id = 11, members = { { isPlayer = true } } }
         finder("offer", { proposal = proposal })
         action("accept-offer", AcceptProposal)
