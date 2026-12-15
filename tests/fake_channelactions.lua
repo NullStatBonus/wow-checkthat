@@ -130,6 +130,7 @@ bind("ResetChatWindows",function(size)
     if size then
         for id=1,NUM_CHAT_WINDOWS do SetChatWindowSize(id,size) end
     end
+    if st.fireEvent then st.fireEvent("UPDATE_CHAT_WINDOWS") end
 end)
 bind("RedockChatWindows",function()
     local index=0
@@ -139,4 +140,5 @@ bind("RedockChatWindows",function()
             SetChatWindowDocked(id,index)
         end
     end
+    if st.fireEvent then st.fireEvent("UPDATE_FLOATING_CHAT_WINDOWS") end
 end)

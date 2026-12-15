@@ -27,6 +27,8 @@ local function exercise(ctx)
         action("override", C_ColorOverrides.SetColorOverride, Enum.ColorOverride.ItemQualityPoor, CreateColor(0, 1, 0))
         action("reset-colors", C_ColorOverrides.ClearColorOverrides)
     end
+    action("redock-chat", RedockChatWindows)
+    action("reset-chat", ResetChatWindows, 16)
     action("chat-color", ChangeChatColor, "SAY", 0.8, 0.7, 0.6)
     assert(C_Item.GetItemInfo(6948) == nil, "expected a cold item lookup")
     ctx.advance(0)
@@ -65,6 +67,7 @@ local function exercise(ctx)
     action("close-resized-bag", CloseBag, 1)
     local guard = "Creature-0-0-0-0-2-0000000002"
     change("units", { player = { health = 50, maxHealth = 100, level = 20, maxLevel = 50, pvpRank = 3, chargedPowerPoints = { 2 },
+        screenshotFails = true, comboTargetGUID = guard, comboPoints = 2, percentMaxHealthAdjusted = 0.25,
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
         target = { name = "Guard", guid = guard, faction = "Horde", distance = 249 },
@@ -72,6 +75,7 @@ local function exercise(ctx)
         softinteract = { name = "Guard", guid = guard },
         pet = { name = "Pet", guid = "Pet-1", canRename = true, actions = { { name = "Bite", spellID = 17, usable = false } } }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
+    action("screenshot-failure", Screenshot)
     action("combat-hit", ctx.state, { combatHit = { target = "player", amount = 42, schoolMask = 4, flagText = "CRITICAL" } })
     action("party-kill", ctx.state, { combatHit = { attacker = "player", target = "target", amount = 10, schoolMask = 1, partyKill = true } })
     change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
@@ -411,6 +415,12 @@ local function exercise(ctx)
             activeConfigID = 1, configs = { { specID = 71 }, { specID = 72 }, { specID = 72, name = "Tank" } }, combatConfigs = { 1, 2 } } })
         action("specialization", C_ClassTalents.SwitchToSpecializationByIndex, 2)
         if C_ClassTalents.RenameConfig then action("rename-config", C_ClassTalents.RenameConfig, 3, "Travel") end
+        if C_ClassTalents.CommitConfig then
+            change("commit-failure-setup", { traits = { activeConfigID = 4, configs = {
+                [4] = { specID = 71, commitFails = true, nodes = { [9] = { entryIDs = { 11 }, maxRanks = 1, ranksPurchased = 0 } } } } } })
+            action("stage-failed-commit", C_Traits.PurchaseRank, 4, 9)
+            action("commit-failure", C_ClassTalents.CommitConfig)
+        end
     end
     if C_CombatLog.AddEventFilter then
         C_CombatLog.SetFilteredEventsEnabled(true)

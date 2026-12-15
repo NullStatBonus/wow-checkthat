@@ -1,0 +1,4 @@
+- [x] 1.1 Check both source pins and existing providers.
+- [x] 1.2 Add focused failing regressions and implement the missing transitions.
+- [x] 1.3 Verify packaged and pinned scenarios and event observations.
+- [x] 1.4 Document the fixtures and limits.

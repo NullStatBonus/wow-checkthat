@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 89
+doc: 90
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 90 | Use [unit feedback and failed actions](addon-tests.md#unit-feedback-and-failed-actions) for combo targets, temporary health adjustments, screenshot failures and failed Forever talent commits. |
 | doc 89 | Use [combat and inventory events](addon-tests.md#combat-feedback-inventory-events-and-client-scenes) for explicit hits, offline world drop confirmation and Forever scene transitions. |
 | doc 88 | Use [shop previews and permanent mail copies](addon-tests.md#shop-previews-and-permanent-mail-copies) for local panel requests and delayed letter claims. |
 | doc 87 | Use [token dialogs and shared quests](addon-tests.md#token-dialogs-and-shared-quests) for confirmation, expiry and offer withdrawal at level 9. |

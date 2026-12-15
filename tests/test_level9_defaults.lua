@@ -5089,6 +5089,21 @@ test("level 9 bar-api: the spec groups, a title, the net stats, the time played 
     end, ERA), "returned [1|1|0|false|false|#2|2|1.5|true|true|Goldshire|1|true|false#SCREENSHOT_SUCCEEDED,PLAYER_ALIVE,TIME_PLAYED_MSG|1000|60]")
 end)
 
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("screenshot: " .. toc .. " delivers exactly one result per attempt", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("SCREENSHOT_STARTED", "SCREENSHOT_SUCCEEDED", "SCREENSHOT_FAILED")
+            Screenshot()
+            ctx.character({ player = { screenshotFails = true } })
+            Screenshot()
+            ctx.character({ player = {} })
+            Screenshot()
+            ctx.advance(0)
+            return table.concat(got, ",")
+        end, toc), "returned [SCREENSHOT_STARTED,SCREENSHOT_SUCCEEDED,SCREENSHOT_STARTED,SCREENSHOT_FAILED,SCREENSHOT_STARTED,SCREENSHOT_SUCCEEDED]")
+    end)
+end
+
 test("level 9 bar-api: a clean state gives the old idle answers and a bad area raises", function()
     charError({ questgiver = { available = { {} } } }, "needs a title")
     charError({ macros = { {} } }, "needs a name")
@@ -5604,6 +5619,25 @@ for _,toc in ipairs({ERA,FOREVER}) do
         end,toc),"returned [n9=1,c7=2,n9=0,c7=5,n9=1,c7=2, false]")
     end)
 end
+test("trait dispatch: Forever reports a failed class talent commit with the active config", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ traits = { activeConfigID = 4,
+            configs = { [4] = { specID = 71, commitFails = true, nodes = {
+                [9] = { entryIDs = { 11 }, maxRanks = 1, ranksPurchased = 0 },
+            } } },
+        } })
+        local got = watch("CONFIG_COMMIT_FAILED", "TRAIT_CONFIG_UPDATED")
+        assert(not C_ClassTalents.CommitConfig())
+        assert(#got == 0)
+        assert(C_Traits.PurchaseRank(4, 9))
+        assert(not C_ClassTalents.CommitConfig(), "configured commit should fail")
+        assert(C_Traits.ConfigHasStagedChanges(4))
+        assert(C_Traits.RollbackConfig(4))
+        assert(C_Traits.GetNodeInfo(4, 9).ranksPurchased == 0)
+        return table.concat(got, ",")
+    end, FOREVER), "returned [CONFIG_COMMIT_FAILED|4]")
+end)
+
 test("trait dispatch: Era talent panel loads lazily, reports loaded and toggles in place",function()
     T.eq(ok(9,function(ctx)
         ctx.character({talents={canUseUI=false}})

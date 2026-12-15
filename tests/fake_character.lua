@@ -43,6 +43,10 @@ local function validatePerformanceMessage(msg)
     end
 end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+local function validateHealthAdjustment(n)
+    need(n == nil or (type(n) == "number" and n > -math.huge and n < math.huge),
+        "percentMaxHealthAdjusted needs a finite number")
+end
 local function validateMobThreat(rows)
     if rows == nil then return end
     need(type(rows) == "table", "threatByMob needs a table keyed by mob GUID")
@@ -159,11 +163,12 @@ local SLOT_ART = { [0] = "Ammo", "Head", "Neck", "Shoulder", "Shirt", "Chest", "
 local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHANGED", mouseover = "UPDATE_MOUSEOVER_UNIT", pet = "UNIT_PET",
     targettarget = "UNIT_TARGET", softenemy = "PLAYER_SOFT_ENEMY_CHANGED", softfriend = "PLAYER_SOFT_FRIEND_CHANGED",
     softinteract = "PLAYER_SOFT_INTERACT_CHANGED" }
-local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
+-- Apply restrictions before any unit builds event payloads for this snapshot.
+local AREAS = { "secrets", "player", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
-    "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "secrets", "softenemy", "softfriend", "softinteract", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
+    "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "softenemy", "softfriend", "softinteract", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
 
 local function atLeast(tiers, amount)
     local best
@@ -407,6 +412,7 @@ return function(env)
     local function unitOf(spec, who, isPlayer)
         validatePowerByType(spec.powerByType)
         validateMobThreat(spec.threatByMob)
+        validateHealthAdjustment(spec.percentMaxHealthAdjusted)
         for _, key in ipairs({ "hasLoot", "canLoot", "lootInteraction" }) do
             need(spec[key] == nil or type(spec[key]) == "boolean", who .. "." .. key .. " needs a boolean")
         end
@@ -6612,7 +6618,13 @@ return function(env)
         fire("VEHICLE_UPDATE")
         if indicator then fire("PLAYER_LOSES_VEHICLE_DATA", "player") end
     end
-    d.GetComboPoints = function() return S.player.comboPoints or 0 end
+    d.GetComboPoints = function(_, target)
+        if S.player.comboTargetGUID then
+            local r = unitRec(target or "target")
+            if not r or r.guid ~= S.player.comboTargetGUID then return 0 end
+        end
+        return S.player.comboPoints or 0
+    end
     d.PlayerHasToy = function(id) return S.player.toys ~= nil and S.player.toys[id] and true or false end
     d.ConfirmBinder = function()
         if not S.player.pendingBindLocation then return end
@@ -6642,7 +6654,12 @@ return function(env)
         if flag ~= nil then S.player.loggingCombat = flag and true or false end
         return S.player.loggingCombat and true or false
     end
-    d.Screenshot = function() S.screenshots = (S.screenshots or 0) + 1; fire("SCREENSHOT_STARTED"); fire("SCREENSHOT_SUCCEEDED") end
+    d.Screenshot = function()
+        local failed = S.player.screenshotFails == true
+        if not failed then S.screenshots = (S.screenshots or 0) + 1 end
+        fire("SCREENSHOT_STARTED")
+        fire(failed and "SCREENSHOT_FAILED" or "SCREENSHOT_SUCCEEDED")
+    end
     d.RequestTimePlayed = function()
         local t = S.player.timePlayed or {}
         local total, level = t.total or 0, t.level or 0
@@ -14108,6 +14125,10 @@ return function(env)
             if not d["C_Traits.ConfigHasStagedChanges"](id) then return false end
             if not d["C_Traits.IsReadyForCommit"]() or not d["C_Traits.CanEditConfig"](id) then return false end
             local tr, active, saved = traits(), config(id, true), config(id)
+            if active and active.commitFails == true then
+                fire("CONFIG_COMMIT_FAILED", id)
+                return false
+            end
             for _, k in ipairs({ "nodes", "currencies", "subTrees", "heroSpecID" }) do active[k] = copy(saved[k]) end
             if tr.drafts then tr.drafts[id] = nil end
             if tr.activeConfigID == id then active.loadedID, tr.pending, tr.starterActive = tr.pending, nil, false end
@@ -15468,6 +15489,9 @@ return function(env)
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
         validateMobThreat(v.threatByMob)
+        validateHealthAdjustment(v.percentMaxHealthAdjusted)
+        need(v.comboTargetGUID == nil or (type(v.comboTargetGUID) == "string" and v.comboTargetGUID ~= ""),
+            "player.comboTargetGUID needs a nonempty GUID")
         for _, key in ipairs({ "nativeRealmID", "alternativeDefaultLanguageID" }) do
             need(v[key] == nil or isID(v[key]), "player." .. key .. " needs a positive integer")
         end
@@ -16693,6 +16717,10 @@ return function(env)
     end
     function fires.unitChanges(unit, v, old)
         fires.distance(unit, v, old)
+        local adjustment = v.percentMaxHealthAdjusted or 0
+        if adjustment ~= (old.percentMaxHealthAdjusted or 0) then
+            ev("UNIT_MAX_HEALTH_MODIFIERS_CHANGED", unit, isSecRestricted(client, S, "health") and makeSecret(adjustment) or adjustment)
+        end
         if v.phaseReason ~= old.phaseReason then ev("UNIT_PHASE", unit) end
         if (v.targetable == false) ~= (old.targetable == false) then ev("UNIT_TARGETABLE_CHANGED", unit) end
         if (not v.incomingRes) ~= (not old.incomingRes) then ev("INCOMING_RESURRECT_CHANGED", unit) end
@@ -16708,6 +16736,7 @@ return function(env)
     end
     function fires.player(v, old)
         fires.unitChanges("player", v, old)
+        if v.comboTargetGUID ~= old.comboTargetGUID then ev("COMBO_TARGET_CHANGED") end
         if (v.dead or v.ghost) and v.resurrectOffer
             and (not (old.dead or old.ghost) or not deepEq(v.resurrectOffer, old.resurrectOffer)) then
             ev("RESURRECT_REQUEST", v.resurrectOffer.name)
@@ -16900,6 +16929,9 @@ return function(env)
                 if state.countdownEnd > now() then ev("CANCEL_PLAYER_COUNTDOWN", nil, true) end
                 state.countdown, state.countdownEnd = nil, nil
             end
+        end
+        if inProgress ~= wasInProgress then
+            ev("ENCOUNTER_STATE_CHANGED", inProgress)
         end
         if inProgress and not wasInProgress then
             ev("ENCOUNTER_START", life.encounterID, life.encounterName, life.difficultyID, life.groupSize)

@@ -521,6 +521,24 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Unit feedback and failed actions
+
+At level 9, set `player.comboTargetGUID` to a unit GUID in `ctx.character`.
+Only tokens for that unit return the supplied `player.comboPoints`. Changing
+or clearing the GUID signals a new combo target. Omit the GUID for the
+original count on all targets.
+
+Set `percentMaxHealthAdjusted` on the player or an existing target to report
+a temporary adjustment. For example, use `0.25` for a quarter lost and
+`0` to clear it. On Forever, `secrets.health` also protects this event value.
+An encounter lifecycle change reports whether a fight is in progress.
+
+Set `player.screenshotFails = true` to receive a failure after the screenshot
+starts. On Forever, set `commitFails = true` on an editable record in
+`traits.configs` to fail a staged talent commit. The draft stays available
+for rollback. Resetting chat windows reports updated settings and redocking
+reports a floating window update.
+
 ### Combat feedback, inventory events and client scenes
 
 At level 9, use `ctx.state({ combatHit = { target = "player", amount = 42, schoolMask = 4, flagText = "CRITICAL" } })`

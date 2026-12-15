@@ -11896,6 +11896,27 @@ test("frame callback delivery: unit filters accept either unit until UnregisterA
     for _, client in ipairs({ERA, FOREVER}) do T.eq(ok(9, run, client), "returned [true, playertarget]") end
 end)
 
+both("level 9: chat window updates expose the new settings without payloads", function(ctx)
+    local seen, frame = {}, CreateFrame("Frame")
+    frame:RegisterEvent("UPDATE_CHAT_WINDOWS")
+    frame:RegisterEvent("UPDATE_FLOATING_CHAT_WINDOWS")
+    frame:SetScript("OnEvent", function(_, event, ...)
+        local name, size, _, _, _, _, _, _, docked = GetChatWindowInfo(4)
+        seen[#seen + 1] = { event, select("#", ...), name, size, docked, GetChatWindowMessages(4) }
+    end)
+    SetChatWindowName(4, "Guild")
+    SetChatWindowShown(4, true)
+    AddChatWindowMessages(4, "GUILD")
+    RedockChatWindows()
+    ctx.advance(0)
+    ResetChatWindows(16)
+    ctx.advance(0)
+    T.same(seen, {
+        { "UPDATE_FLOATING_CHAT_WINDOWS", 0, "Guild", 14, 3, "GUILD" },
+        { "UPDATE_CHAT_WINDOWS", 0, "", 16 },
+    })
+end, "returned []", nil, nil, true)
+
 both("level 9: boss roster events follow slot identity and expose the updated units", function(ctx)
     local seen, f = {}, CreateFrame("Frame")
     f:RegisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")

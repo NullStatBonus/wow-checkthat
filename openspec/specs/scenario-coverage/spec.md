@@ -449,3 +449,10 @@ The event probe SHALL observe addon callbacks for explicit combat hits, attribut
 #### Scenario: Observe inventory transitions
 - **WHEN** the probe requests deletion, resizes an open bag and successfully loots an item
 - **THEN** subscribers observe the deletion request, bag closure and item push
+
+### Requirement: Observe unit feedback and failed actions
+The event exercise SHALL record addon callbacks from unit snapshots, encounter transitions, chat layout actions, failed screenshots and supported talent edits.
+
+#### Scenario: Distinct layout notifications
+- **WHEN** the exercise redocks and resets chat windows
+- **THEN** the observer attributes the floating window update to redocking and the settings update to reset

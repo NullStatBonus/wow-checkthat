@@ -5071,6 +5071,35 @@ test("encounter state: encounter controls round trip independently of warning vi
     end
 end)
 
+test("encounter state: lifecycle notifies only when the in-progress flag changes", function()
+    local function f(ctx)
+        local results = {}
+        local frame = CreateFrame("Frame")
+        frame:RegisterEvent("ENCOUNTER_STATE_CHANGED")
+        frame:SetScript("OnEvent", function(_, _, inProgress)
+            results[#results + 1] = J(inProgress, C_InstanceEncounter.IsEncounterInProgress())
+        end)
+        local lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2 }
+        ctx.character({ encounters = { lifecycle = lifecycle } })
+        ctx.character({ encounters = { lifecycle = lifecycle } })
+        ctx.advance(0)
+        lifecycle.success, lifecycle.encounterUnitStatus = 0, {}
+        ctx.character({ encounters = { lifecycle = lifecycle } })
+        ctx.character({ encounters = false })
+        ctx.advance(0)
+        lifecycle.success, lifecycle.encounterUnitStatus = nil, nil
+        ctx.character({ encounters = { lifecycle = lifecycle } })
+        ctx.advance(0)
+        ctx.character({ encounters = false })
+        ctx.character({ encounters = false })
+        ctx.advance(0)
+        return table.concat(results, ",")
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, f, client), "returned [true|true,false|false,true|true,false|false]")
+    end
+end)
+
 test("encounter state: Forever opens only a loaded recap frame", function()
     T.eq(ok(9, function()
         local savedLoad, savedFrame = DeathRecap_LoadUI, DeathRecapFrame
@@ -10304,6 +10333,36 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             ctx.character({ secrets = { identity = true }, softinteract = enemy })
             return J(events, UnitIsUnit("target","softenemy"), UnitTokenFromGUID("Player-2"), hidden)
         end, toc), "returned [PLAYER_SOFT_ENEMY_CHANGED,PLAYER_SOFT_FRIEND_CHANGED,PLAYER_SOFT_INTERACT_CHANGED|nil|Creature-1,PLAYER_SOFT_INTERACT_CHANGED|Creature-1|nil|true|softfriend|"..tostring(toc == FOREVER).."]")
+    end)
+    test("unit feedback: "..toc.." combo target and health adjustment", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("COMBO_TARGET_CHANGED", "UNIT_MAX_HEALTH_MODIFIERS_CHANGED")
+            local function set(guid, points, loss)
+                ctx.character({ player = { comboTargetGUID = guid, comboPoints = points, percentMaxHealthAdjusted = loss },
+                    target = { name = "Guard", guid = "Creature-1" }, mouseover = { name = "Scout", guid = "Creature-2" } })
+                return GetComboPoints("player", "target")
+            end
+            local a = set("Creature-1", 2, 0.25)
+            local b = set("Creature-1", 3, 0.25)
+            local c = set("Creature-2", 1, 0.25)
+            local d = GetComboPoints("player", "mouseover")
+            set(nil, 0)
+            return J(a,b,c,d,table.concat(got, ","))
+        end, toc), "returned [2|3|0|1|UNIT_MAX_HEALTH_MODIFIERS_CHANGED|player|0.25,COMBO_TARGET_CHANGED,COMBO_TARGET_CHANGED,UNIT_MAX_HEALTH_MODIFIERS_CHANGED|player|0,COMBO_TARGET_CHANGED]")
+    end)
+    test("unit feedback: "..toc.." filtered health adjustment", function()
+        T.eq(ok(9, function(ctx)
+            local f, got = CreateFrame("Frame"), {}
+            f:RegisterUnitEvent("UNIT_MAX_HEALTH_MODIFIERS_CHANGED", "target")
+            f:SetScript("OnEvent", function(_, _, unit, loss)
+                got[#got+1] = J(unit, issecretvalue and issecretvalue(loss) or false)
+            end)
+            local enemy = { name = "Guard", guid = "Creature-1" }
+            ctx.character({ target = enemy })
+            enemy.percentMaxHealthAdjusted = 0.5
+            ctx.character({ target = enemy, player = { percentMaxHealthAdjusted = 0.2 }, secrets = { health = true } })
+            return table.concat(got, ",")
+        end, toc), "returned [target|"..tostring(toc == FOREVER).."]")
     end)
     test("soft targets: "..toc.." distance boundary and player cap changes", function()
         T.eq(ok(9, function(ctx)
