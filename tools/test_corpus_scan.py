@@ -176,6 +176,28 @@ class CoverageTest(unittest.TestCase):
         sample["v"]["1"] = True
         self.assertEqual(cov.event_gaps("1", missing, {}, measured)["active"], missing)
 
+    def test_catalog_actions_follow_same_build_gates_without_hiding_shared_or_status_signals(self):
+        examples = {
+            "C_ClubFinder.IsEnabled": ("CLUB_FINDER_APPLICATIONS_UPDATED", "CLUB_FINDER_ENABLED_OR_DISABLED"),
+            "C_GuildBank.IsGuildBankEnabled": ("GUILDBANK_UPDATE_TEXT", "GUILDBANKLOG_UPDATE"),
+            "C_ChallengeMode.IsChallengeModeEnabled": ("CHALLENGE_MODE_LEADERS_UPDATE", "LFG_UPDATE"),
+            "C_RecentAllies.IsSystemSupported": ("RECENT_ALLY_DATA_UPDATED", "RECENT_ALLIES_SYSTEM_STATUS_UPDATED"),
+            "C_RecruitAFriend.IsSystemSupported": ("RAF_REWARD_CLAIM_FAILED", "RAF_SYSTEM_ENABLED_STATUS"),
+            "C_PlayerInfo.IsTradingPostAvailable": ("PERKS_PROGRAM_PURCHASE_SUCCESS", "PERKS_PROGRAM_DISABLED"),
+            "C_EncounterTimeline.IsFeatureAvailable": ("ENCOUNTER_TIMELINE_EVENT_HIGHLIGHT", "ENCOUNTER_TIMELINE_STATE_UPDATED"),
+        }
+        names = [event for pair in examples.values() for event in pair] + ["CLUB_FINDER_UNKNOWN", "CHEST_REWARDS_UPDATED_FROM_SERVER"]
+        for gate, (action, status) in examples.items():
+            with self.subTest(gate=gate):
+                capture = {"build": "1", "match": {gate: [False]}}
+                scope = cov.event_gaps("1", names, capture, {})
+                self.assertEqual(scope["deferredBy"], {action: gate})
+                self.assertEqual(scope["active"], [e for e in names if e != action])
+                self.assertIn(status, scope["active"])
+                self.assertEqual(cov.event_gaps("2", names, capture, {})["active"], names)
+                capture["match"][gate] = [True]
+                self.assertEqual(cov.event_gaps("1", names, capture, {})["active"], names)
+
     def test_event_scope_requires_exact_gates_and_keeps_raw_gaps(self):
         gate = "C_ChallengeMode.IsChallengeModeEnabled"
         timeline = "C_EncounterTimeline.IsFeatureAvailable"

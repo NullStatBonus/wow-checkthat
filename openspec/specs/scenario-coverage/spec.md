@@ -1026,3 +1026,14 @@ The catalog probe SHALL distinguish action outcomes and supplied notices through
 #### Scenario: Supplied and requested status
 - **WHEN** the fixture supplies ticket availability and requests the current support status
 - **THEN** availability is incoming-only and the response remains visible without claiming a documented argument count
+
+### Requirement: Feature gate attribution for catalog actions
+The inventory SHALL retain unobserved events in the catalog when a matching false service gate defers their implementation.
+
+#### Scenario: Disabled Club Finder
+- **WHEN** the client reports Club Finder disabled on the same build
+- **THEN** application updates are deferred while availability changes and unknown names remain active
+
+#### Scenario: Guild bank cash flow
+- **WHEN** bank tab actions are disabled
+- **THEN** the tab note update can be deferred while shared guild log events stay active
