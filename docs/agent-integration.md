@@ -304,7 +304,7 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 
 Done means: every command above that applies ran and passed (or its finding is reported as a note allows), every TOC lists the integration file, the stamp matches [Current contract](#current-contract), and the report names each in-game check still owed.
 
-For level 9 runs with local UI source, check `uiSourceErrors` in the confidence report. A panel function that throws can leave a scenario passing with PARTIAL confidence. Correct the fixture or the local source dependency before relying on that result. The strict gate rejects these failures.
+For level 9 runs with local UI source, check `uiSourceProviders` and `uiSourceErrors` in the confidence report. Zero providers on any configured load limits confidence to PARTIAL. An absent count gives no source coverage evidence. A panel function that throws can leave a scenario passing with PARTIAL confidence. Correct the fixture or the local source dependency before relying on that result. The strict gate rejects these failures.
 
 At level 9, register a panel with `RegisterUIPanel` and show it before testing `UpdateUIPanelPositions`. Set the screen size in the character fixture when a test depends on available space. Check both the frame anchor and the slot from `GetUIPanel`. A panel can lose its slot when another panel needs the space.
 

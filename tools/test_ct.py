@@ -1026,6 +1026,77 @@ class AddonTests(unittest.TestCase):
         return code, buf.getvalue(), err.getvalue()
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_ui_source_counts_in_junit(self):
+        from xml.etree import ElementTree as ET
+        env = dict(CT_UI_SOURCE_ERA=os.path.join(ROOT, "tests/fixtures/UISource"), CT_UI_SOURCE_FOREVER="/missing")
+        with unittest.mock.patch.dict(os.environ, env):
+            code, out, err = self.run_test(os.path.join(ROOT, "examples", "HelloCT"), "--format", "junit")
+            self.assertEqual(code, 0, err)
+            props = {p.get("name"): p.get("value") for p in ET.fromstring(out).find("properties")}
+            self.assertEqual(props["uiSourceProviders.forever"], "0")
+            self.assertGreater(int(props["uiSourceProviders.era"]), 0)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_requested_ui_source_reports_per_client_fallback(self):
+        addon = os.path.join(ROOT, "examples", "HelloCT")
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "Interface/AddOns/Blizzard_SharedXMLBase"
+            empty.mkdir(parents=True)
+            (empty / "Blizzard_SharedXMLBase.toc").write_text("")
+            for source in (os.path.join(tmp, "missing"), tmp):
+                env = dict(CT_UI_SOURCE_ERA=source, CT_UI_SOURCE_FOREVER=os.path.join(ROOT, "tests/fixtures/UISource"))
+                with self.subTest(source=source), unittest.mock.patch.dict(os.environ, env):
+                    rc, out, err = self.run_test(addon, "--format", "json", "--confidence-min", "HIGH")
+                    data = json.loads(out)
+                    self.assertEqual(rc, 1, err)
+                    self.assertEqual(data["failed"], 0)
+                    self.assertEqual(data["format"], 6)
+                    self.assertEqual(data["confidence"]["era"]["level"], "PARTIAL")
+                    self.assertEqual(data["confidence"]["era"]["uiSourceProviders"], 0)
+                    self.assertGreater(data["confidence"]["forever"]["uiSourceProviders"], 0)
+                    self.assertEqual(data["confidence"]["forever"]["level"], "HIGH")
+                    self.assertIn("CT_UI_SOURCE_ERA", " ".join(data["warnings"]["era"]))
+                    self.assertNotIn(tmp, out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_ui_source_throw_survives_test_file_aggregation(self):
+        folder = self.folder({
+            "Core.lua": 'AddonList_IsAddOnLoadOnDemand("private argument")',
+            "tests/test_ui.lua": 'local ct=...; ct.test("one",function() end); ct.test("two",function() end)',
+            "../Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc": "",
+            "../Interface/AddOns/Blizzard_Channels/Blizzard_Channels.toc": "Panel.lua",
+            "../Interface/AddOns/Blizzard_Channels/Panel.lua": 'function AddonList_IsAddOnLoadOnDemand(i) error(i) end',
+        }, bare=True)
+        root = os.path.dirname(folder)
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=root, CT_UI_SOURCE_FOREVER=root):
+            code, out, err = self.run_test(folder, "--format", "json", "--confidence", "--strict")
+        self.assertEqual(code, 1, err)
+        data = json.loads(out)
+        self.assertNotIn("private argument", out)
+        for cl in ("era", "forever"):
+            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True)])
+            self.assertEqual(data["confidence"][cl]["uiSourceErrors"], ["AddonList_IsAddOnLoadOnDemand"])
+            self.assertEqual(data["confidence"][cl]["unmodeledStubs"], [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_offline_ui_source_fallback_warning(self):
+        root = Path(ROOT) / "tests/fixtures"
+        plan = ct.load_yaml(root / "offline-plan/plan.yaml")
+        plan["offline"].update(level=9, steps=[dict(wait=0.1)])
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=str(root / "missing")):
+            info = {}
+            self.assertEqual(ct.offline_plan(plan, root, info=info)[0]["result"], "pass")
+            self.assertIn("CT_UI_SOURCE_ERA", " ".join(info["warnings"]))
+            self.assertEqual(info["uiSourceProviders"], 0)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "plan.yaml"
+                path.write_text(json.dumps(plan))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(ct.main(["offline", str(path), "--addons", str(root)]), 0)
+                self.assertIn('name="uiSourceProviders" value="0"', out.getvalue())
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_mock_hits_and_misses_in_confidence(self):
         folder = self.folder({
             "Core.lua": """
@@ -3136,7 +3207,7 @@ class PlanSkill(unittest.TestCase):
         self.assertIn("Blizzard UI Lua", main)
         with open(os.path.join(skill_dir, "offline.md"), encoding="utf-8") as guide:
             offline = guide.read()
-        for term in ("--prepare era", "--prepare forever", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only"):
+        for term in ("--prepare era", "--prepare forever", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors"):
             self.assertIn(term, offline)
         self.assertLess(len(main.split()), 1800, "SKILL.md must stay compact under progressive disclosure")
         self.assertNotIn("Read `$CT/docs/test-plan.md`", main)

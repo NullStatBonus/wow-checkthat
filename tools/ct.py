@@ -2192,6 +2192,8 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                         freshSavedReads=sorted(res.get("freshSavedReads") or {}),
                         chosenDefaults=sorted(res.get("chosenDefaults") or {}),
                         guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
+        if "uiSourceProviders" in res:
+            info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
         info["nilReads"] = list((res.get("nilReads") or {}).values()) if isinstance(res.get("nilReads"), dict) else list(res.get("nilReads") or [])
         info["emptyCalls"] = as_list(res.get("emptyCalls"))
@@ -2467,6 +2469,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
                     break
 
+        providers = {}
         skipped_scenarios = set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
         chosen = collections.defaultdict(set)
@@ -2509,6 +2512,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             fresh = res.get("freshSavedReads") or {}
             unexplained[cl].update(n for n in names if fresh.get(n) is not True)
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
+            if "uiSourceProviders" in res:
+                count = res["uiSourceProviders"]
+                providers[cl] = min(providers.get(cl, count), count)
             warned.setdefault(cl, [])
             warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
             handled.setdefault(cl, [])
@@ -2531,7 +2537,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
             "measuredCalls": measured, "mockAnswers": mocks,
             "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
-            "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled,
+            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "builds": builds, "handledErrors": handled,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
 
@@ -2612,6 +2618,7 @@ def confidence_report(got):
         passed = sum(1 for r in res if r.get("ok"))
         failed = sum(1 for r in res if not r.get("ok"))
         calls = (got.get("emptyCalls") or {}).get(cl, [])
+        providers = got.get("uiSourceProviders", {}).get(cl)
         ui_errors = [e["name"] for e in calls if e.get("uiSourceError")]
         stubs = [e["name"] for e in calls if not e.get("defaulted") and not e.get("uiSourceError")]
         defaults = [e["name"] for e in calls if e.get("defaulted")]
@@ -2631,7 +2638,7 @@ def confidence_report(got):
             level = "UNTESTED"
         elif failed > 0 or errs:
             level = "LOW"
-        elif ui_errors or stubs or set(nils).difference(fresh) or defaults or chosen or guessed or any(c.get("unmatched") for c in mocks.values()):
+        elif providers == 0 or ui_errors or stubs or set(nils).difference(fresh) or defaults or chosen or guessed or any(c.get("unmatched") for c in mocks.values()):
             level = "PARTIAL"
         else:
             level = "HIGH"
@@ -2639,6 +2646,7 @@ def confidence_report(got):
             "level": level, "passed": passed, "failed": failed,
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
+            **({"uiSourceProviders": providers} if providers is not None else {}),
             **({"uiSourceErrors": ui_errors} if ui_errors else {}),
             **({"mockAnswers": mocks} if mocks else {}),
             **({"chosenDefaults": chosen} if chosen else {}),
@@ -2653,6 +2661,8 @@ def confidence_text(conf):
         chosen_txt = ", %d chosen defaults" % len(c["chosenDefaults"]) if c.get("chosenDefaults") else ""
         lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults%s, %d guessed keys, %d nil reads, %d handled errors)" % (
             cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), chosen_txt, len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        if "uiSourceProviders" in c:
+            lines.append("    Minimum Blizzard UI providers installed per level 9 load: %d" % c["uiSourceProviders"])
         if c.get("uiSourceErrors"):
             lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
         if c["unmodeledStubs"]:
@@ -2756,6 +2766,8 @@ def test_junit(got, strict_failures=None):
         props = ET.SubElement(suite, "properties")
         for cl, b in sorted(builds.items()):
             ET.SubElement(props, "property", name=_xml_safe("build." + cl), value=_xml_safe(b))
+        for cl, count in sorted(got.get("uiSourceProviders", {}).items()):
+            ET.SubElement(props, "property", name="uiSourceProviders." + cl, value=str(count))
     for r in res:
         cls = _xml_safe("%s.%s" % (r["client"], r["file"]))
         case = ET.SubElement(suite, "testcase", classname=cls, name=_xml_safe(r["name"] or r["file"]))
@@ -6497,6 +6509,8 @@ def main(argv=None):
                 else:
                     if info.get("interface"): props["interface"] = info["interface"]
                     if build: props["build"] = build
+                if "uiSourceProviders" in info:
+                    props["uiSourceProviders" + ("." + cl if cl else "")] = info["uiSourceProviders"]
                 items += got; report += rep
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
@@ -6582,6 +6596,8 @@ def main(argv=None):
                     payload["format"] = 4
                 if conf and any(c.get("mockAnswers") for c in conf.values()):
                     payload["format"] = 5
+                if conf and any("uiSourceProviders" in c for c in conf.values()):
+                    payload["format"] = 6
                 if gates:
                     payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"

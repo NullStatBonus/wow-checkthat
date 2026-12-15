@@ -8,6 +8,8 @@ For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accum
 
 Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to both `ct test` and `ct offline` in the same environment. Set both for a combined run. Quote paths and never evaluate command output. See `$CT/docs/offline-and-recordings.md` for setup and recovery.
 
+Check `uiSourceProviders` per client in `ct test --confidence --format json` and the `ct offline` JUnit properties. Zero means a configured load installed no providers. An absent count gives no source coverage evidence. Investigate `uiSourceErrors` before relying on a result. A positive count alone cannot verify the pin or the behavior of a particular helper.
+
 For a test that requires Blizzard Lua, use a separate source-dependent hook or test directory (`ct test --tests DIR`). Assert `ctx.uiSourceInstalled("Accumulate")` with the exact helper name, then assert its effect through the addon. Check again after reload. Keep these assertions out of packaged-only runs and hermetic verification.
 
 If setup fails, report the affected client and reason. For packaged checks set its variable to an empty string so settings cannot silently select another tree. Label those results packaged only. Report each required helper's provider, fallback or unknown status and any runtime UI source failures. Count behavior as exercised only with a test that asserts it. A provider count cannot prove live behavior.

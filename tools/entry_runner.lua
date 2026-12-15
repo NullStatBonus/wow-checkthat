@@ -941,11 +941,12 @@ local function run(spec, opts)
         curList, lodSeen = list, {} -- a reload unloads the load-on-demand addons
         return list
     end
+    local uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil
     local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
+            clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
@@ -2364,14 +2365,27 @@ local function run(spec, opts)
         end
     end
     local guessedKeys, seenGK, totalInteractions = {}, {}, 0
+    local providers
     for _, c in ipairs(madeClients) do
+        if uiSource then
+            local count = 0
+            for _, source in pairs(c.installedFrom or {}) do
+                if source == "blizzard-ui" then count = count + 1 end
+            end
+            providers = math.min(providers or count, count)
+        end
         totalInteractions = totalInteractions + (c.interactions or 0)
         for _, gk in ipairs(c.frames and c.frames.guessedKeysList or {}) do
             if not seenGK[gk] then seenGK[gk] = true; guessedKeys[#guessedKeys + 1] = gk end
         end
     end
     table.sort(guessedKeys)
-    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, freshSavedReads = fresh, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
+    if providers == 0 then
+        local reason = madeClients[1].uiSource and madeClients[1].uiSource.error and "folder unavailable" or "no providers installed"
+        runWarnings[#runWarnings + 1] = "CT_UI_SOURCE_" .. surface.client:upper() .. ": " .. reason ..
+            ". Using packaged fallback. Check tools/ui_source.py --prepare " .. surface.client
+    end
+    return { ok = ok, level = level, uiSourceProviders = providers, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, freshSavedReads = fresh, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end

@@ -140,6 +140,9 @@ for _, t in ipairs(tests) do
         else
             out.interface = out.interface or r.interface
             out.build = out.build or r.build
+            if r.uiSourceProviders then
+                out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
+            end
             for _, n in ipairs(r.nilReads or {}) do seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true end
             for _, e in ipairs(r.emptyCalls or {}) do
                 if empty[e.name] then
@@ -147,6 +150,10 @@ for _, t in ipairs(tests) do
                     if not e.defaulted then empty[e.name].defaulted = nil end
                 else
                     empty[e.name] = { name = e.name, count = e.count, args = e.args, defaulted = e.defaulted }
+                end
+                if e.uiSourceError then
+                    local row = empty[e.name]
+                    row.uiSourceError, row.args, row.defaulted = true, nil, nil
                 end
             end
             if job.forceErrors or t.options.failOnError ~= false then

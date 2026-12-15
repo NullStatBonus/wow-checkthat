@@ -494,6 +494,8 @@ def verify_block(plan, root, reqs, client, target):
     results = ct.offline_plan(plan, root, reqs, info, client, target=target)
     # Use the same confidence rules as named tests. Only counts and API names leave the runner.
     got = {key: {client: info[key]} for key in ("emptyCalls", "nilReads", "freshSavedReads", "chosenDefaults", "mockAnswers", "guessedKeys", "handledErrors")}
+    if "uiSourceProviders" in info:
+        got["uiSourceProviders"] = {client: info["uiSourceProviders"]}
     got.update(clients=[client], results=[dict(client=client, ok=r["result"] == "pass") for r in results])
     confidence = ct.confidence_report(got)[client]
     confidence["interactions"] = info["interactions"]
