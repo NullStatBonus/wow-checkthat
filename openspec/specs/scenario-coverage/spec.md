@@ -873,3 +873,14 @@ The inventory SHALL distinguish reviewed request-only providers from simulated o
 #### Scenario: Addon requests an Era join
 - **WHEN** an addon records a batch or single dungeon request
 - **THEN** the confidence report attributes the chosen call to the addon and cannot grant HIGH from the request
+
+### Requirement: Reviewed request confidence ceiling
+Level 9 SHALL limit confidence to PARTIAL or lower when addon code calls a reviewed request-only provider for that client. It SHALL preserve caller filtering and unsupported-call diagnostics.
+
+#### Scenario: Addon requests rated information
+- **WHEN** an addon calls RequestRatedInfo and the test confirms the request
+- **THEN** the assertion passes and the HIGH gate fails on both clients
+
+#### Scenario: Test setup requests information
+- **WHEN** only test setup calls the request provider
+- **THEN** that request does not lower addon confidence

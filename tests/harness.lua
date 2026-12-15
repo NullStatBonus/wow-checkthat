@@ -3449,7 +3449,10 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     st.onUIFailure = function(name) return hear(name, uiFailure) end
     st.onDefault = function(name, ...) return hear(name, true, ...) end
     if mocks then st.onMock = function(name, result) return hear(name, "mock", result) end end
-    if chosen then st.onChosen = function(name) return hear(name, "chosen") end end
+    if chosen then
+        st.onChosen = function(name) return hear(name, "chosen") end
+        st.onRequest = st.onChosen
+    end
     st.peekEmptyCalls = function()
         local out = {}
         for _, e in pairs(seen) do
@@ -3536,6 +3539,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     end
     if measured then st.onMeasured = hear end
     return function()
+        st.onRequest = nil
         st.onEmpty, st.onDefault, st.onMeasured, st.onChosen, st.onUIFailure = nil, nil, nil, nil, nil
         local list = {}
         for _, e in pairs(seen) do list[#list + 1] = e end
@@ -5294,7 +5298,32 @@ function H.uiSourceDir(client, given)
     return v and v ~= "" and v or nil
 end
 
+-- Use the inventory's reviewed provider for each build. A different provider can simulate an outcome.
+local function requestProviders(client)
+    local cache = package.loaded["checkthat.requestProviders"]
+    if not cache then
+        local ns = {}
+        assert(loadfile(here .. "/../CheckThat/Model/Json.lua"))("CheckThat", ns)
+        local f = assert(io.open(here .. "/../tools/model-scopes.json", "r"))
+        local data = f:read("*a")
+        f:close()
+        cache = { era = {}, forever = {} }
+        for _, row in ipairs(assert(ns.Json.Decode(data))) do
+            if row[4] == "request-only" then
+                for target, providers in pairs(cache) do
+                    if row[1] == "both" or row[1] == target then
+                        for path in row[5]:gmatch("%S+") do providers[path] = row[2] end
+                    end
+                end
+            end
+        end
+        package.loaded["checkthat.requestProviders"] = cache
+    end
+    return cache[client]
+end
+
 function H.level8(st, env)
+    local requests = env.level9 and requestProviders(env.client)
     env.chatLine = H.chatLine
     env.isRegion = function(o)
         return W[o] ~= nil and type(rawget(o, "kind")) == "string" and REAL8.IsObjectType(o, "Region")
@@ -5422,11 +5451,19 @@ function H.level8(st, env)
                     local holder = ns and rawget(_G, ns) or _G
                     if type(holder) == "table" then rawset(holder, member or path, defs[path]); st.installedFrom[path] = file; installed[#installed + 1] = path end
                 end
-                put(path, defs[path], (file == "fake_capi.lua" or file == "fake_capi_state.lua") and env.capiSources and env.capiSources[path]
+                local provider = (file == "fake_capi.lua" or file == "fake_capi_state.lua") and env.capiSources and env.capiSources[path]
                     or file == "fake_character.lua" and "character-state"
                     or (file == "fake_defaults.lua" and env.behaviorNames and env.behaviorNames[path]) and "fake_defaults.lua (behavior)"
                     or (file == "fake_defaults.lua" and env.harvestNames and env.harvestNames[path]) and "harvest"
-                    or (env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file)
+                    or (env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file
+                if requests and requests[path] == provider then
+                    local fn = defs[path]
+                    defs[path] = function(...)
+                        if st.onRequest then st.onRequest(path) end
+                        return fn(...) -- preserve caller attribution for unsupported arguments
+                    end
+                end
+                put(path, defs[path], provider)
                 -- A function the harness itself defines (UnitName) and the character model wraps: the model answers, the harness answers for the player.
                 if file == "fake_character.lua" and env.characterForce and env.characterForce[path] and not st.generated[path] and type(rawget(_G, path)) == "function" then
                     rawset(_G, path, defs[path]); installed[#installed + 1] = path; st.installedFrom[path] = "character-state"

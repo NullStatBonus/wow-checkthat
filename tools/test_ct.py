@@ -1180,6 +1180,10 @@ end)
 local _, ns = ...
 function ns.refresh() C_Discord.RefreshAuth() end
 function ns.request()
+    RequestRatedInfo()
+    RequestBattlegroundInstanceInfo(1)
+    RequestRandomBattlegroundInstanceInfo()
+    UpdateWarGamesList()
     C_ArrowCalloutManager.AcknowledgeCallout(42)
     if not C_LFGInfo.IsLFREnabled() then
         JoinLFG(1)
@@ -1222,6 +1226,7 @@ ct.test("outbound", function(ctx)
         channels={{name="Custom", roster={{name="Scout"}}}},
         group={type="party",members={{name="Guard"}}},
         quests={tracePOIOverlap=true},
+        pvp={battlemasterIndex=1,battlegrounds={{name="First",instances={91}}}},
     })
     if rawget(_G, "C_Discord") then
         ctx.character({discord={enabled=true},guild={name="Guild",isOfficer=true},
@@ -1235,10 +1240,12 @@ ct.test("outbound", function(ctx)
         ctx.character({discord={enabled=true, authorized=true}})
         ctx.ns.refresh()
     end
+    ctx.eq(ctx.character().pvp.ratedInfoRequested,true,"rated info request")
     ctx.eq(#ctx.character().poiOverlapRequests, 2, "setup calls")
     ctx.eq(#ctx.character().gmSurveyRequests, 3, "survey calls")
 end)
 ct.test("fixture only", function(ctx)
+    RequestRatedInfo()
     ReportBug("test setup")
     ctx.eq(ctx.character().supportRequests[1], "ReportBug", "setup request")
 end)
@@ -1249,7 +1256,8 @@ end)
         self.assertEqual(report["failed"], 0, out)
         self.assertNotIn("private ", out)
         for client in ct.CLIENT_ALIAS:
-            expected = ["SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance", "ChannelSetAllSilent",
+            expected = ["RequestRatedInfo", "RequestBattlegroundInstanceInfo", "RequestRandomBattlegroundInstanceInfo",
+                        "UpdateWarGamesList", "SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance", "ChannelSetAllSilent",
                         "ChannelSetPartyMemberSilent", "GMSurveyAnswerSubmit", "GMSurveyCommentSubmit",
                         "GMSurveySubmit", "GetGMTicket", "DeleteGMTicket", "GMResponseResolve", "GMReportLag",
                         "ReportBug", "ReportSuggestion", "UnlearnSpecialization", "C_ArrowCalloutManager.AcknowledgeCallout"]

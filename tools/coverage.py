@@ -247,34 +247,8 @@ def gap_work(gaps):
 
 
 # Only reviewed providers. An unmarked model makes no claim about outcomes.
-ERA_REQUESTS_WITH_FOREVER_OUTCOMES = """JoinLFG JoinSingleLFG SearchLFGJoin SearchLFGLeave SearchLFGSort
-    RefreshLFGList SetLFGComment NeutralPlayerSelectFaction"""
-MODEL_SCOPES = (
-    ("both", "character-state", "api", "request-only", """
-        SetPOIIconOverlapDistance SetPOIIconOverlapPushDistance ChannelSetAllSilent ChannelSetPartyMemberSilent
-        GMSurveyAnswerSubmit GMSurveyCommentSubmit GMSurveySubmit GetGMTicket DeleteGMTicket GMResponseResolve
-        GMReportLag ReportBug ReportSuggestion UnlearnSpecialization SetSpellbookPetAction TurnInGuildCharter
-        OfferPetition JoinArena JoinSkirmish JoinRatedBattlefield StartWarGame StartWarGameByName
-        StartSpectatorWarGame UpdateWarGamesList RequestBattlegroundInstanceInfo RequestRandomBattlegroundInstanceInfo
-        RequestRatedInfo"""),
-    ("both", "capi-state", "cApi", "request-only", """
-        C_ArrowCalloutManager.AcknowledgeCallout C_Debug.TeleportToMapLocation C_Debug.TeleportToMapDebugObject"""),
-    ("both", "capi-state", "tableMethods", "request-only", "Kiosk.StartSession"),
-    ("era", "character-state", "api", "request-only", ERA_REQUESTS_WITH_FOREVER_OUTCOMES + """
-        GMSubmitBug GMSubmitSuggestion BuyArenaCharter TurnInArenaPetition JoinWorldPVPQueue
-        ArenaTeamRoster CloseArenaTeamRoster SortArenaTeamRoster ArenaTeamInviteByName ArenaTeamUninviteByName
-        ArenaTeamSetLeaderByName ArenaTeamDisband ArenaTeamLeave AcceptArenaTeam DeclineArenaTeam"""),
-    ("forever", "character-state", "api", "simulated-outcome", ERA_REQUESTS_WITH_FOREVER_OUTCOMES),
-    ("forever", "character-state", "api", "request-only", """
-        SetTradeCurrency JoinRatedSoloShuffle BattlefieldMgrQueueRequest StartSoloShuffleWarGameByName
-        StartSpectatorSoloShuffleWarGame"""),
-    ("forever", "character-state", "cApi", "request-only", """
-        C_Discord.Authorize C_Discord.UpdateGuildLobby C_Discord.RefreshAuth
-        C_PvP.StartSoloRBGWarGameByName C_PvP.StartSpectatorSoloRBGWarGame"""),
-    ("forever", "capi-state", "api", "request-only", "SolveArtifact"),
-    ("forever", "capi-state", "cApi", "request-only", "C_PrototypeDialog.SelectOption C_PrototypeDialog.EnsureRemoved"),
-    ("forever", "capi-state", "tableMethods", "request-only", "Kiosk.EnableGodMode Kiosk.RequestHousingReset"),
-)
+with open(os.path.join(HERE, "model-scopes.json"), encoding="utf-8") as scopes:
+    MODEL_SCOPES = json.load(scopes)
 
 
 def write_inventory(path, surface, names, classes, usage, deferred=None, scope_counts=None):
