@@ -344,6 +344,18 @@ end)
                 with self.subTest(step=sid, by=by), patch.dict(attempt, by=by):
                     self.assertEqual(self.report()["clients"]["era"]["unresolved"], [sid])
 
+    def test_inconsistent_passes_cannot_verify_or_supply_run_writers(self):
+        rec = self.runs["era-private"]["steps"]["row.select"]
+        attempt = rec["attempts"][0]
+        for obj, change in ((attempt, dict(evidence="unverified")), (attempt, dict(evidence="diagnostic-only")),
+                            (attempt, dict(claimed="fail")), (rec, dict(evidence="contradicts")),
+                            (rec, dict(attempts=[attempt, {"n": 2}]))):
+            with self.subTest(change=change), patch.dict(obj, change):
+                result = self.report()["clients"]["era"]
+                self.assertFalse(result["verified"])
+                self.assertEqual(result["completeRunWriters"], [])
+                self.assertEqual(result["unresolved"], ["row.select"])
+
     def test_complete_run_writers_exclude_open_stale_and_split_attempts(self):
         run = self.runs["era-private"]
         def writers():

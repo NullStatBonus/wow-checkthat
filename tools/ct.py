@@ -1351,7 +1351,7 @@ def failed_fact(plan, dest, rid, version, selector):
     """Read the final attempt, never a later entry in the session log."""
     step, index, check = replay_fact(plan, selector)
     skipped = []
-    run = latest_runs(dest, skipped).get(safe_name(rid))
+    run = latest_runs(dest, skipped, verify_identity=True).get(safe_name(rid))
     if skipped or revision_conflicts(dest):
         raise ValueError("resolve unreadable or conflicting evidence first")
     if not run or run.get("runId") != rid or not _pos(run.get("endedAt")):
@@ -3039,6 +3039,11 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                         row["status"] = "contradicted"
                     elif result not in ("pass", "fail"):
                         row["status"] = result
+                    elif result == "pass" and (attempt.get("claimed", "pass") != "pass"
+                            or attempt.get("evidence", "matched") != "matched"
+                            or rec.get("evidence", "matched") != "matched"
+                            or not rec.get("attempts") or rec["attempts"][-1] is not attempt):
+                        row["status"] = "unverified"
                     elif step.get("auto") and attempt.get("by") != "auto":
                         row["status"] = "unverified"
                     elif player and (attempt.get("by") not in (None, "player") or attempt.get("claimed") != result):
@@ -5140,13 +5145,13 @@ def run_shots(dest, rid):
     return out
 
 
-def latest_runs(dest, skipped=None):
+def latest_runs(dest, skipped=None, *, verify_identity=False):
     """The newest readable revision of each run. skipped, when given, gets (run id, file, reason) for each newer revision that was unreadable."""
     runs = {}
     for rp in glob.glob(os.path.join(dest, "runs", "*")):
         for p in reversed(rev_files(rp)):   # newest readable revision; status names a damaged one
             try:
-                runs[os.path.basename(rp)] = read_run(p)
+                runs[os.path.basename(rp)] = read_revision(p) if verify_identity else read_run(p)
                 break
             except (ValueError, OSError) as e:
                 if skipped is not None:
@@ -5160,6 +5165,18 @@ def latest_runs(dest, skipped=None):
         for rid, info in sorted(refused.items()):
             skipped.append((rid, "the collected copy", info.get("reason", "")))
     return runs
+
+def read_revision(path):
+    """Check the collector's file identity when the run supplies it. Legacy exports may omit either field."""
+    run = read_run(path)
+    rid = os.path.basename(os.path.dirname(path))
+    if "runId" in run and (not isinstance(run["runId"], str) or safe_name(run["runId"]) != rid):
+        raise ValueError("run ID does not match its folder")
+    revision = int(os.path.splitext(os.path.basename(path))[0][1:])
+    if "revision" in run and (type(run["revision"]) is not int or run["revision"] != revision):
+        raise ValueError("revision does not match its file")
+    return run
+
 
 def rev_files(rp):
     """Revision files of one run, oldest first. A file that is not r<number>.json is not a revision."""
@@ -5729,7 +5746,7 @@ def status_data(dest, now=None):
         files = rev_files(rp)
         for p in files:
             try:
-                good = (p, read_run(p))
+                good = (p, read_revision(p))
             except (ValueError, OSError) as e:
                 bad.append((os.path.basename(p), " ".join(str(e).split())))
         for b, why in bad:
@@ -6714,7 +6731,7 @@ def main(argv=None):
             if not all_preds:
                 all_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs))
             skipped = []
-            runs = latest_runs(a.dest, skipped if a.require_evidence else None)
+            runs = latest_runs(a.dest, skipped if a.require_evidence else None, verify_identity=a.require_evidence)
             rep = drift_report(all_preds, runs, plan.get("addon"), plan.get("title"), a.expect_version)
             if a.require_evidence:
                 builds = {}
@@ -6773,7 +6790,7 @@ def main(argv=None):
         return 0
     if a.cmd == "report":
         skipped = []
-        runs = latest_runs(a.dest, skipped)
+        runs = latest_runs(a.dest, skipped, verify_identity=a.strict)
         for rid, f, why in skipped:
             print("warning: run %s: %s is unreadable (%s); %s" % (rid, f, why, "the report shows an older revision" if rid in runs else "the run is not in this report"), file=sys.stderr)
         digest = scope = None

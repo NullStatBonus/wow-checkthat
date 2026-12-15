@@ -492,7 +492,7 @@ def run(a):
         raise ValueError("--offline-only cannot compare --probe")
     readings = {} if a.offline_only else probes(a.probe)
     skipped = []
-    runs = {} if a.offline_only else ct.latest_runs(a.dest, skipped)
+    runs = {} if a.offline_only else ct.latest_runs(a.dest, skipped, verify_identity=True)
     flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version)
     if flow:
         print(trace, file=sys.stderr)

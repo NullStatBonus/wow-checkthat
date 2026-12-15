@@ -6447,6 +6447,21 @@ class Drift(unittest.TestCase):
                     self.assertEqual((fixture / "fixture.json").read_text(), meta)
                     self.assertEqual((fixture / "CheckThat.lua").read_text(), saved)
 
+    def test_strict_revision_identity(self):
+        with tempfile.TemporaryDirectory() as dest:
+            run = dict(runId="R/1", revision=1, steps={})
+            ct.write_revision(dest, run)
+            path = Path(dest) / "runs/R_1/r2.json"
+            for invalid in (run, dict(run, revision=2, runId="another"), dict(run, revision=True),
+                            dict(run, revision=2, runId=None)):
+                with self.subTest(invalid=invalid):
+                    path.write_text(json.dumps(invalid))
+                    self.assertEqual(ct.latest_runs(dest)["R_1"], invalid)
+                    skipped = []
+                    self.assertEqual(ct.latest_runs(dest, skipped, verify_identity=True)["R_1"], run)
+                    self.assertEqual([r[:2] for r in skipped], [("R_1", "r2.json")])
+                    self.assertTrue(any("r2.json is unreadable" in p for p in ct.status_data(dest)[1]))
+
     def test_required_evidence(self):
         preds = self.preds(a="pass")
         runs = self.runs({"a": "pass"})
@@ -6505,6 +6520,10 @@ class Drift(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("1 conflicting revision", out)
         self.assertEqual(self.drift_cli("pass", checked=True, conflict=True)[0], 0)
+        code, out = self.drift_cli("pass", *args, checked=True, renamed=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 unreadable revision", out)
+        self.assertEqual(self.drift_cli("pass", checked=True, renamed=True)[0], 0)
         code, out = self.drift_cli("pass", *args, checked=True, damaged=True)
         self.assertEqual(code, 1)
         self.assertIn("1 unreadable revision", out)
@@ -6562,7 +6581,7 @@ class Drift(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("no predicts", out.stderr)
 
-    def drift_cli(self, results, *extra, version="1.0", mutate=None, checked=False, damaged=False, conflict=False):
+    def drift_cli(self, results, *extra, version="1.0", mutate=None, checked=False, damaged=False, conflict=False, renamed=False):
         p = ct.load_yaml(self.PLAN)
         first = p["sections"][0]["steps"][0]["id"]
         p["offline"].update(level=6, tocs={"era": p["offline"]["toc"]}, predicts={first: ["offline.1"]})
@@ -6585,6 +6604,8 @@ class Drift(unittest.TestCase):
             (records / "r1.json").write_text(json.dumps(run["R-1"]))
             if conflict:
                 ct.note_problem(d, "run R-1 revision 1 already stored with different content; kept the first")
+            if renamed:
+                (records / "r1.json").rename(records / "r2.json")
             if damaged:
                 (records / "r2.json").write_text("{")
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
@@ -7834,6 +7855,12 @@ class Results(unittest.TestCase):
         self.assertEqual(code, 1); self.assertIn("failed or are unverified", err); json.loads(out)   # stdout stays valid JSON
         clean = self.dest_with(self.run_with({"a": {"verdict": "pass", "attempts": [{"n": 1, "verdict": "pass"}]}}))
         self.assertEqual(self.cli("report", "--dest", clean, "--format", "json", "--strict")[0], 0)
+        revision = Path(clean) / "runs/R-1/r2.json"
+        revision.rename(revision.with_name("r3.json"))
+        self.assertEqual(self.cli("report", "--dest", clean, "--format", "json")[0], 0)
+        code, _, err = self.cli("report", "--dest", clean, "--format", "json", "--strict")
+        self.assertEqual(code, 1)
+        self.assertIn("revision does not match its file", err)
         self.assertEqual(self.cli("report", "--dest", tempfile.mkdtemp(), "--format", "json", "--strict")[0], 1)
 
     def test_status_says_what_is_wrong_with_the_folder(self):
