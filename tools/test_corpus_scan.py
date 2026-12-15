@@ -2199,13 +2199,13 @@ class SeededTest(unittest.TestCase):
         self.assertEqual(set(one["clients"]), {"era", "forever"})
         for client in one["clients"].values():
             self.assertEqual(client["source"], "skipped")
-            self.assertEqual(client["expected"], 12)
-            for name in ("background", "replacement", "resume"):
+            self.assertEqual(client["expected"], 14)
+            for name in ("background", "replacement", "resume", "item-cache", "pointer"):
                 self.assertEqual(client["cases"][name], "detected")
-            self.assertEqual(client["executed"], 12)
-            self.assertEqual(client["detected"], 12)
+            self.assertEqual(client["executed"], 14)
+            self.assertEqual(client["detected"], 14)
             self.assertEqual(client["missed"], [])
-            self.assertEqual(client["confidence"]["interactions"], 4)
+            self.assertEqual(client["confidence"]["interactions"], 8)
             self.assertIn("SeedDB", client["confidence"]["nilReads"])
             self.assertEqual(client["confidence"]["freshSavedReads"], ["SeedDB"])
 
@@ -2233,7 +2233,7 @@ class SeededTest(unittest.TestCase):
             self.assertEqual((folder / "Core.lua").read_text(encoding="utf-8"), base.replace(before, after))
             if name == "layout" and client == "forever":
                 client = "era"  # a result for the wrong client cannot fill this slot
-            return {"results": [dict(client=client, scenario=name, ok=False, detail="check: " + diagnostic)]}
+            return {"results": [dict(client=client, scenario=name, ok=False, failedCheck=diagnostic.split(":")[0], detail="check: " + diagnostic)]}
 
         with patch.object(ct, "addon_tests", run):
             report = cs.seeded_report(3)
@@ -2244,13 +2244,29 @@ class SeededTest(unittest.TestCase):
         for stats in report["clients"].values():
             self.assertEqual(list(stats["cases"]), list(cs.SEEDS))
 
+    def test_an_addon_error_copying_the_diagnostic_is_not_a_detected_fault(self):
+        import ct
+        from pathlib import Path
+        diagnostic = cs.SEEDS["layout"][2]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "addons"
+            shutil.copytree(Path(cs.ROOT) / "tests/fixtures/Seeded", root)
+            folder = root / "SeedTests"
+            core = folder / "Core.lua"
+            source = core.read_text()
+            for code, expected in (('error("' + diagnostic + '")', "wrong diagnostic"),
+                                   (source.replace("8, -12", "8, 12"), "detected")):
+                core.write_text(code)
+                run = ct.addon_tests(folder, client="era", name="layout", check_scenarios=True, fail_on_error=True)
+                self.assertEqual(cs.verdict("verified", run["results"], "layout", diagnostic), expected, run["results"])
+
     def test_broken_controls_and_unrelated_errors_are_not_detection(self):
         diagnostic = "top offset: expected -12, got 12"
-        bad = {"scenario": "layout", "ok": False, "detail": "threw test.lua:42: " + diagnostic}
+        bad = {"scenario": "layout", "ok": False, "failedCheck": "top offset", "detail": "threw test.lua:42: " + diagnostic}
         self.assertEqual(cs.verdict("failed", [bad], "layout", diagnostic), "invalid control")
         self.assertEqual(cs.verdict("unverified", [bad], "layout", diagnostic), "invalid control")
         self.assertEqual(cs.verdict("verified", [bad], "layout", diagnostic), "detected")
-        for rows in ([], [bad, bad], [dict(bad, scenario="scroll")], [dict(bad, detail="load error")],
+        for rows in ([], [bad, bad], [dict(bad, failedCheck=None)], [dict(bad, failedCheck="left offset")], [dict(bad, scenario="scroll")], [dict(bad, detail="load error")],
                      [dict(bad, detail="top offset: expected -12, got 0")]):
             self.assertNotEqual(cs.verdict("verified", rows, "layout", diagnostic), "detected")
         self.assertEqual(cs.verdict("verified", [dict(bad, ok=True)], "layout", diagnostic), "survived")

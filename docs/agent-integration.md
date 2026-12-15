@@ -257,7 +257,7 @@ Add an `offline:` block to a plan only when the plan's steps need the fake clien
 
 ## Verify
 
-Keep verdict alternatives out of Expect checkboxes. Verify the target version and collect matching open runs before handing off a focused review. Generate `ct verify-addon --handoff DIR` with the full plan and use the matching `/ct focus` command. Pass the same trusted replay hooks to full and focused runs. Keep intentional negative results in separate exploratory replays. Verify fresh evidence across reload. Strict comparisons require automatic results for automatic steps.
+Keep verdict alternatives out of Expect checkboxes. Verify the target version and collect matching open runs before handing off a focused review. Generate `ct verify-addon --handoff DIR` with the full plan and use the matching `/ct focus` command. Pass the same trusted replay hooks to full and focused runs. Keep intentional negative results in separate exploratory replays. `ct verify-addon` rejects handled errors even when a named test sets `failOnError = false`. Both clients must detect every seeded fault with HIGH confidence on clean controls. Verify fresh evidence across reload. Strict comparisons require automatic results for automatic steps.
 
 Before level 9 tests, follow the [UI source check](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) for each client. Report provider availability separately from behavior the tests exercised.
 

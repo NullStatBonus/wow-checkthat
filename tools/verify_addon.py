@@ -42,7 +42,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         strict_count = sum(f.startswith(cl + ":") for f in strict)
         offline = bool(replay and seed_ok and not strict_count and verified == len(scenarios) > 0
                        and checks["level"] == "HIGH" and not any(c.get("nearest") for c in measured.values())
-                       and seed["executed"] == seed["detected"] == seed["expected"] > 0 and not seed["missed"]
+                       and corpus_scan.complete_seeds(seed)
                        and build and seed["build"] == got["builds"].get(cl) == build
                        and steps and not missing and not extra and all(p["predicted"] == "pass" for p in predicted.values())
                        and (block is None or (block["passed"] == block["total"] > 0
@@ -256,7 +256,7 @@ def run(a):
     flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version)
     if flow:
         print(trace, file=sys.stderr)
-    got = ct.addon_tests(a.addon, jobs=a.jobs, fail_on_error=True, check_scenarios=required)
+    got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required)
     blocks = {}
     if plan.get("offline"):
         for cl in ct.CLIENT_ALIAS:

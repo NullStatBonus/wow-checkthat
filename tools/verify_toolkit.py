@@ -44,7 +44,6 @@ def check_pilot(data, plan):
             or data.get("seededControlsPassed") is not True or data.get("strictFailures") != 0):
         sys.exit("Invalid RowCheck offline claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
-    faults = {name: "detected" for name in corpus_scan.SEEDS}
     for client, flavor in ct.CLIENT_ALIAS.items():
         result = data["clients"][client]
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
@@ -64,8 +63,7 @@ def check_pilot(data, plan):
                     or row.get("missingEvents") or row.get("matchedEvents", []) != sequence):
                 sys.exit(f"Invalid RowCheck {client} scenario evidence")
         seeds = result.get("seeds", {})
-        if (not faults or seeds.get("cases") != faults or seeds.get("missed") != []
-                or any(seeds.get(k) != len(faults) for k in ("expected", "executed", "detected"))):
+        if not corpus_scan.complete_seeds(seeds):
             sys.exit(f"Incomplete RowCheck {client} seeded controls")
 
 

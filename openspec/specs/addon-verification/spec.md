@@ -166,3 +166,14 @@ Both the packaged pilot and the packaged behavior check SHALL disable optional c
 #### Scenario: User settings and shell overrides
 - **WHEN** one client has a configured source in the shell and another in a settings file
 - **THEN** both archive checks use only the bundled simulator and independent source-backed tests can still use the configured trees
+
+### Requirement: Enforce independent offline checks
+Addon verification SHALL require every seeded case on both clients and fail when a named test sends an error to the default handler.
+
+#### Scenario: Named test opts out of strict mode
+- **WHEN** a test sets failOnError to false and a handled error occurs
+- **THEN** verify-addon fails and ordinary strict test runs honor the opt-out
+
+#### Scenario: Counts hide an omitted case
+- **WHEN** all counts agree but a required defect is absent from the case verdicts
+- **THEN** offline verification fails

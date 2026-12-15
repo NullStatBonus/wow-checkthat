@@ -1188,6 +1188,7 @@ local function run(spec, opts)
         return unpack(r, 2, r.n)
     end
     local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
+    local failedEq
     local function checked(label)
         if opts.checks and type(label) == "string" then opts.checks[#opts.checks + 1] = label end
     end
@@ -1794,7 +1795,14 @@ local function run(spec, opts)
                 if not n then error(("MODIFIER_STATE_CHANGED handler threw %s"):format(tostring(ferr)), 2) end
             end,
             eq = function(got, want, what)
-                if got ~= want then error(("%s: expected %s, got %s"):format(what or "value", tostring(want), tostring(got)), 2) end
+                if got ~= want then
+                    local detail = ("%s: expected %s, got %s"):format(what or "value", tostring(want), tostring(got))
+                    if opts.checks and type(what) == "string" then
+                        local site = getinfo(2, "Sl")
+                        if site then failedEq = { label = what, message = ("%s:%d: %s"):format(site.short_src, site.currentline, detail) } end
+                    end
+                    error(detail, 2)
+                end
                 checked(what)
             end,
             same = function(got, want, what)
@@ -2212,6 +2220,7 @@ local function run(spec, opts)
                         break
                     end
                 elseif step.hook ~= nil then
+                    failedEq = nil
                     local r = runHook(step.hook, step.args or {}, counts, mocks)
                     if step.throws ~= nil then
                         if r[1] then add(i, "hook", false, "expected a throw, got " .. show({ n = r.n - 1, unpack(r, 2, r.n) }))
@@ -2219,6 +2228,7 @@ local function run(spec, opts)
                         else add(i, "hook", false, ("threw %q, expected text %q"):format(tostring(r[2]), step.throws)) end
                     elseif not r[1] then
                         add(i, "hook", false, "threw " .. tostring(r[2]))
+                        if failedEq and r[2] == failedEq.message then results[#results].failedCheck = failedEq.label end
                     else
                         local got = { n = r.n - 1, unpack(r, 2, r.n) }
                         if step.returns == nil or sameList(got, step.returns) then add(i, "hook", true, "returned " .. show(got))

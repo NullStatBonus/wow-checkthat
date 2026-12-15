@@ -35,7 +35,9 @@ class Verification(unittest.TestCase):
         self.got = {"clients": ["era", "forever"], "builds": {}, "results": [], "measuredCalls": {"era": {}, "forever": {}}}
         for cl, flavor in ct.CLIENT_ALIAS.items():
             self.required[cl] = {"row.restore": ["offset"]}
-            self.seeds[cl] = {"executed": 9, "expected": 9, "detected": 9, "missed": [], "build": "1"}
+            cases = dict.fromkeys(v.corpus_scan.SEEDS, "detected")
+            self.seeds[cl] = dict(executed=len(cases), expected=len(cases), detected=len(cases), cases=cases,
+                                  missed=[], build="1", confidence={"level": "HIGH"})
             self.builds[cl] = dict(census="1", values="1", gaps="1")
             self.probes[cl] = {"status": "matched", "build": "1"}
             self.got["builds"][cl] = "1"
@@ -201,6 +203,37 @@ end)
                 with self.assertRaisesRegex(ValueError, reason):
                     v.run(args)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_verification_requires_handled_errors_to_fail(self):
+        with tempfile.TemporaryDirectory() as d:
+            addon = Path(d) / "RowCheck"
+            shutil.copytree(Path(ct.ROOT) / "examples/RowCheck", addon)
+            core = addon / "Core.lua"
+            core.write_text(core.read_text().replace(
+                'CheckThat.Entry(addon, "position", function()',
+                'CheckThat.Entry(addon, "position", function()\n'
+                '    pcall(geterrorhandler(), "position callback failed")',
+            ))
+            test = addon / "tests/test_selection.lua"
+            test.write_text(test.read_text().replace('scenario = "row.restore"', 'failOnError = false, scenario = "row.restore"'))
+            ordinary = ct.addon_tests(addon, jobs=1, fail_on_error=True)
+            self.assertTrue(all(row["ok"] for row in ordinary["results"]), ordinary["results"])
+
+            builds = v.provenance()
+            seeds = {cl: dict(self.seeds[cl], build=builds[cl]["census"]) for cl in ct.CLIENT_ALIAS}
+            out = Path(d) / "report.json"
+            args = SimpleNamespace(addon=addon, plan=addon / "plans/row.yaml", scenarios=None,
+                                   expect_version="0.1.0", offline_only=True, probe=[], hooks=None,
+                                   jobs=1, out=out, handoff=None)
+            with patch.object(ct, "replay_flow", return_value=(0, "")), \
+                    patch.object(v.corpus_scan, "seeded_report", return_value={"ok": True, "clients": seeds}):
+                self.assertEqual(v.run(args), 1)
+            report = json.loads(out.read_text())
+            for row in report["clients"].values():
+                self.assertFalse(row["offlinePassed"])
+                self.assertEqual(row["confidence"]["handledErrors"], 1)
+                self.assertEqual(row["scenarios"][0]["status"], "failed")
+
     def test_version_target_checks_the_addon_under_test(self):
         toc = os.path.join(ct.ROOT, "examples/RowCheck/RowCheck_Camelot.toc")
         fact = self.plan["sections"][0]["steps"][0]["assertions"][0]
@@ -222,6 +255,8 @@ end)
         self.assertTrue(good["verified"], good)
         self.assertNotIn("private", json.dumps(good).lower())
         for obj, change in [
+            (self.seeds["era"], dict(cases={})), (self.seeds["era"], dict(confidence={"level": "PARTIAL"})),
+            (self.seeds["era"], dict(executed=1, expected=1, detected=1)),
             (self.seeds["era"], dict(detected=8)), (self.seeds["era"], dict(executed=8)),
             (self.seeds["era"], dict(build="2")), (self.got["results"][0], dict(ok=False)),
             (self.got["results"][0], dict(checks=[])), (self.got["results"][0], dict(predicts=["row.restore"])),

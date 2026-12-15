@@ -570,8 +570,17 @@ SEEDS = {
     "background": ("if owner then", "if owner and button:IsShown() then", "hidden report: expected [SeedTests] ready=1, got nil"),
     "replacement": ("owner == active", "active and owner.runId == active.runId", "stale reports: expected 0, got 1"),
     "resume": ("if CheckThat.ActiveRun(addon) then", "if false then", "restored fact: expected [SeedTests] restored=17, got nil"),
+    "item-cache": ('name == ns.pendingItem then', 'name == ns.pendingItem and success then',
+                   "failed item request: expected unavailable, got loading"),
+    "pointer": ("self:IsMouseMotionFocus()", "self:IsMouseOver()", "hint beneath overlay: expected false, got true"),
     "layout": ("8, -12", "8, 12", "top offset: expected -12, got 12"),
 }
+
+
+def complete_seeds(stats):
+    return bool(SEEDS and stats.get("confidence", {}).get("level") == "HIGH"
+                and stats.get("cases") == dict.fromkeys(SEEDS, "detected") and stats.get("missed") == []
+                and all(stats.get(k) == len(SEEDS) for k in ("expected", "executed", "detected")))
 
 
 def verdict(control, rows, case, diagnostic):
@@ -581,6 +590,8 @@ def verdict(control, rows, case, diagnostic):
         return "missing or ambiguous"
     if rows[0]["ok"]:
         return "survived"
+    if rows[0].get("failedCheck") != diagnostic.split(":", 1)[0]:
+        return "wrong diagnostic"
     return "detected" if rows[0]["detail"].endswith(": " + diagnostic) else "wrong diagnostic"
 
 
@@ -590,16 +601,20 @@ def seeded_report(jobs, sources=(), local=()):
     load = {"event": "ADDON_LOADED", "source": "simulator"}
     bag = {"event": "BAG_UPDATE", "source": "injected"}
     money = {"event": "PLAYER_MONEY", "source": "simulator"}
-    sequences = {"migration": [load, load], "events": [bag],
+    sequences = {"item-cache": [{"event": "ITEM_DATA_LOAD_RESULT", "source": "simulator"}],
+                 "migration": [load, load], "events": [bag],
                  "combat": [bag, {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}],
                  "server": [money, money], "background": [bag], "replacement": [bag, bag], "resume": [load, load]}
     cases = {}
     for key, (_, _, diagnostic) in SEEDS.items():
         checks = [diagnostic.split(":")[0]]
         cases[key] = {"checks": checks, "eventSequence": sequences[key]} if key in sequences else checks
-    cases["background"]["checks"].append("no early report")
-    cases["replacement"]["checks"].append("new run report")
-    cases["resume"]["checks"].append("no initial report")
+    cases["item-cache"]["checks"].extend(["pending item request", "failed item no longer pending", "item event count",
+                                          "first item event", "item load failure", "second item event", "item info failure"])
+    cases["pointer"].extend(["hint outside button", "hint over exposed button", "hint restored over button"])
+    cases["background"]["checks"].extend(["no early report", "single hidden report"])
+    cases["replacement"]["checks"].extend(["new run report", "single new run report"])
+    cases["resume"]["checks"].extend(["no initial report", "single restored fact"])
     required = {c: cases for c in clients}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "AddOns"
@@ -607,7 +622,7 @@ def seeded_report(jobs, sources=(), local=()):
         folder = root / "SeedTests"
         core = folder / "Core.lua"
         original = core.read_text(encoding="utf-8")
-        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, fail_on_error=True)
+        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, force_errors=True)
         controls = {(r["client"], r["scenario"]): r["status"] for r in ct.scenario_report(clean, required)}
         confidence = ct.confidence_report(clean)
         report = {"ok": all(r["ok"] for r in clean["results"]), "clients": {}, "local": []}
@@ -626,7 +641,7 @@ def seeded_report(jobs, sources=(), local=()):
 
         def exercise(task):
             case, client, mutant, _ = task
-            run = ct.addon_tests(mutant, client=client, name=case, jobs=1, fail_on_error=True)
+            run = ct.addon_tests(mutant, client=client, name=case, jobs=1, force_errors=True, check_scenarios=True)
             return [r for r in run["results"] if r["client"] == client]
 
         with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
@@ -640,6 +655,7 @@ def seeded_report(jobs, sources=(), local=()):
                 else:
                     stats["missed"].append(case)
                     report["ok"] = False
+    report["ok"] = report["ok"] and all(complete_seeds(report["clients"][c]) for c in clients)
     for addon in local:
         run = ct.addon_tests(addon, jobs=jobs, fail_on_error=True)
         summary = ct.confidence_report(run)

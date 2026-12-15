@@ -2269,11 +2269,12 @@ def test_workers(jobs, tasks):
     return max(1, min(workers, len(tasks)))
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
-    "handledErrors": {client: [{message, stack}]}}. Raises ValueError for a folder that cannot be tested."""
+    "handledErrors": {client: [{message, stack}]}}. Verification can require errors to fail even when a test opts out.
+    Raises ValueError for a folder that cannot be tested."""
     if not os.path.exists(os.path.join(ROOT, "tools", "addon_test.lua")):
         raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
     if jobs is not None and (not isinstance(jobs, int) or jobs < 1):
@@ -2325,7 +2326,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
-                                         "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error, "checkScenarios": bool(check_scenarios)}.items() if v}
+                                         "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error,
+                                         "forceErrors": force_errors, "checkScenarios": bool(check_scenarios)}.items() if v}
             if isinstance(check_scenarios, dict):
                 payload["eventSequences"] = {key: case["eventSequence"] for key, case in check_scenarios.get(cl, {}).items()
                                              if isinstance(case, dict)}
@@ -2390,6 +2392,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     row["scenario"] = t["scenario"]
                     if check_scenarios:
                         row["checks"] = list(t.get("checks") or [])
+                        if t.get("failedCheck"):
+                            row["failedCheck"] = t["failedCheck"]
                         if "matchedEvents" in t:
                             row["matchedEvents"] = list(t["matchedEvents"] or [])
                 if t.get("interactions"):

@@ -7,6 +7,20 @@ CheckThat.OnRun(addon, function(event, info)
     active = event == "start" and info or nil
 end)
 button:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 8, -12)
+button:SetSize(96, 24)
+local overlay = CreateFrame("Button", nil, button)
+overlay:SetSize(36, 24)
+overlay:SetPoint("RIGHT", button, "RIGHT")
+overlay:SetFrameLevel(button:GetFrameLevel() + 1)
+local hint = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+hint:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -4)
+hint:SetText("Toggle updates")
+hint:Hide()
+ns.pointerOverlay = overlay
+ns.pointerHint = hint
+button:SetScript("OnUpdate", function(self)
+    hint:SetShown(self:IsMouseMotionFocus())
+end)
 button:EnableMouseWheel(true)
 button:EnableKeyboard(true)
 button:SetScript("OnMouseWheel", function(_, delta) ns.row = ns.row - delta end)
@@ -20,7 +34,13 @@ button:RegisterEvent("ADDON_LOADED")
 button:RegisterEvent("BAG_UPDATE")
 button:RegisterEvent("PLAYER_REGEN_ENABLED")
 button:RegisterEvent("PLAYER_MONEY")
-button:SetScript("OnEvent", function(_, event, name)
+button:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+function ns.requestItem(itemID)
+    ns.pendingItem = itemID
+    ns.itemStatus = "loading"
+    C_Item.RequestLoadItemDataByID(itemID)
+end
+button:SetScript("OnEvent", function(_, event, name, success)
     if event == "ADDON_LOADED" and name == addon then
         SeedDB = SeedDB or {}
         if SeedDB.old then
@@ -39,6 +59,9 @@ button:SetScript("OnEvent", function(_, event, name)
         if InCombatLockdown() then ns.pending = true else ns.updated = true end
     elseif event == "PLAYER_REGEN_ENABLED" and ns.pending then
         ns.updated = true
+    elseif event == "ITEM_DATA_LOAD_RESULT" and name == ns.pendingItem then
+        ns.pendingItem = nil
+        ns.itemStatus = success and "ready" or "unavailable"
     elseif event == "PLAYER_MONEY" then
         ns.balance = GetMoney()
     end

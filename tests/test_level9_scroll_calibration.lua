@@ -22,6 +22,13 @@ end)
 test("level 9 W6 forever: reputation scroll box row allocation and initial position", function()
     W.final(function(ctx, st)
         local observed = sample(st, "W6").ReputationFrame
+        local box = ReputationFrame.ScrollBox
+        T.eq(box.ScrollTarget:GetObjectType(), "EventFrame")
+        T.eq(box.Shadows.Upper:GetObjectType(), "Texture")
+        T.eq(box.Shadows.Lower:GetObjectType(), "Texture")
+        for _, field in ipairs({"ScrollTarget", "Shadows", "Upper", "Lower"}) do
+            T.eq((st.frames.guessedKeysSeen or {})["Frame." .. field], nil, field)
+        end
         T.eq(#observed.boxes, 1)
         local captured = observed.boxes[1]
         -- W6 pan 31 = header 28 + spacing 3. One header and four regular

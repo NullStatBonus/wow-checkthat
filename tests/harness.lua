@@ -1475,7 +1475,7 @@ local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFon
 -- hooksecurefunc on one reads it as the method it is (see H.taint).
 -- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
 -- lost its template: it takes the ScrollBox methods (tests/fake_blizzard.lua) so its values (CalculateEdgeFade) are numbers.
-function H.keyedMixin(key, frame)
+function H.keyedMixin(key, frame, deferView)
     if key == "IconSelector" then
         rawset(frame, "GetPadding", function() return 0, 0, 0, 0, 0 end)
         rawset(frame, "GetStride", function() return 10 end)
@@ -1490,16 +1490,8 @@ function H.keyedMixin(key, frame)
     local m = key == "ScrollBox" and rawget(_G, "ScrollBoxListMixin") or key == "ScrollBar" and rawget(_G, "ScrollBarMixin")
     if not m then return end
     if type(m) == "table" then for k, v in pairs(m) do rawset(frame, k, v) end end
-    if key == "ScrollBox" and type(rawget(frame, "GetView")) == "function" and type(rawget(frame, "SetView")) == "function" then
-        local make = rawget(_G, "CreateScrollBoxListLinearView")
-        if type(make) == "function" then
-            local ok, v = pcall(frame.GetView, frame)
-            if ok and v == nil then
-                local mok, view = pcall(make)
-                if mok and view then pcall(frame.SetView, frame, view) end
-            end
-        end
-    end
+    -- XML-backed lists get their view in applyFields9 after ScrollTarget and Shadows exist.
+    if key == "ScrollBox" and not deferView then H.defaultView9(frame) end
 end
 local NUMBER_SUFFIX9
 local function sharedMeta(frames, kind, census)
@@ -3932,7 +3924,10 @@ function H.applyGameData(st, game, generic)
                     if named and named.kind and type(ck) == "string" then rawset(fr, ck, t[k .. ck])
                     else
                         local child = stubFrame(st.frames, nil, nil, nil, fr) -- kind not measured: any method (gap W13)
-                        if st.frames.l9 then H.keyedMixin(ck, child); H.blizzardFrames[child] = true end
+                        if st.frames.l9 then
+                            H.keyedMixin(ck, child, type(data9) == "table" and data9.c and data9.c[ck])
+                            H.blizzardFrames[child] = true
+                        end
                         rawset(fr, ck, child)
                     end
                 end
@@ -4043,7 +4038,7 @@ function H.applyFields9(frames, fr, node, nested)
             elseif t == "MaskTexture" then child = fr:CreateMaskTexture()
             else
                 child = stubFrame(frames, nil, nil, t, fr)
-                H.keyedMixin(key, child)
+                H.keyedMixin(key, child, true)
                 H.blizzardFrames[child] = true
             end
             rawset(fr, key, child)

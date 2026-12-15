@@ -5850,7 +5850,7 @@ class ReleaseWorkflow(unittest.TestCase):
         import copy, corpus_scan, verify_toolkit
         plan = ct.merge_sections(ct.load_yaml(os.path.join(ROOT, "examples/RowCheck/plans/row.yaml")))
         cases = {name: "detected" for name in corpus_scan.SEEDS}
-        seeds = dict(expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases)
+        seeds = dict(expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence={"level": "HIGH"})
         data = dict(addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
                     seededControlsPassed=True, strictFailures=0, clients={})
         for client in ct.CLIENT_ALIAS:
@@ -5864,7 +5864,8 @@ class ReleaseWorkflow(unittest.TestCase):
                             ("clients.era.verified", True), ("clients.forever.required", 0),
                             ("clients.era.scenarios", []), ("clients.forever.confidence.level", "PARTIAL"),
                             ("clients.era.seeds.cases.background", "survived"), ("clients.forever.seeds.executed", 0),
-                            ("clients.forever.unresolved", []), ("clients.era.seeds.cases", {})):
+                            ("clients.forever.unresolved", []), ("clients.era.seeds.cases", {}),
+                            ("clients.era.seeds.confidence.level", "PARTIAL")):
             with self.subTest(path=path), self.assertRaisesRegex(SystemExit, "RowCheck"):
                 broken = copy.deepcopy(data)
                 obj = broken

@@ -120,7 +120,7 @@ for _, t in ipairs(tests) do
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
-        if foe == nil then foe = job.failOnError end
+        if job.forceErrors then foe = true elseif foe == nil then foe = job.failOnError end
         foe = foe and true or false
         local optDeps = t.options.optionalDeps
         if optDeps == nil then optDeps = job.optionalDeps end
@@ -148,7 +148,7 @@ for _, t in ipairs(tests) do
                     empty[e.name] = { name = e.name, count = e.count, args = e.args, defaulted = e.defaulted }
                 end
             end
-            if t.options.failOnError ~= false then
+            if job.forceErrors or t.options.failOnError ~= false then
                 for _, e in ipairs(r.handledErrors or {}) do
                     local key = tostring(e.message) .. "\0" .. tostring(e.stack)
                     if not seenHandled[key] then
@@ -168,7 +168,11 @@ for _, t in ipairs(tests) do
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok
             for _, s in ipairs(r.steps) do
-                if not s.ok then res.detail = (s.kind == "load" and "the addon did not load: " or "") .. tostring(s.detail); break end
+                if not s.ok then
+                    res.failedCheck = s.failedCheck
+                    res.detail = (s.kind == "load" and "the addon did not load: " or "") .. tostring(s.detail)
+                    break
+                end
             end
         end
         if not res.ok then failed = true end
