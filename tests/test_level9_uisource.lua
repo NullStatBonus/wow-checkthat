@@ -8034,6 +8034,29 @@ test("managed positions: Era container anchors account for bar edges and hidden 
     T.eq(layouts, 2)
 end)
 
+test("widget coverage: slider XML orientation inherits and inline overrides win", function()
+    for _, client in ipairs({"era", "forever"}) do
+        uisClient(client, false)
+        local xml = H.xmlModule()
+        local tree = xml.parse([[
+            <Ui>
+                <Slider name="CTHorizontal" virtual="true" orientation="HORIZONTAL"/>
+                <Slider name="CTVertical" inherits="CTHorizontal" orientation="VERTICAL"/>
+                <Frame name="CTSliderParent"><Frames>
+                    <Slider parentKey="Bar" orientation="HORIZONTAL"/>
+                </Frames></Frame>
+            </Ui>]])
+        T.eq(xml.items(tree, nil, false)[1].def.orientation, nil)
+        for _, item in ipairs(xml.items(tree, nil, true)) do H.xmlWidget(item.def) end
+        T.eq(CreateFrame("Slider", nil, UIParent):GetOrientation(), "VERTICAL")
+        T.eq(CreateFrame("Slider", nil, UIParent, "CTHorizontal"):GetOrientation(), "HORIZONTAL")
+        T.eq(CTVertical:GetOrientation(), "VERTICAL")
+        T.eq(CTSliderParent.Bar:GetOrientation(), "HORIZONTAL")
+        CTSliderParent.Bar:SetOrientation("VERTICAL")
+        T.eq(CTSliderParent.Bar:GetOrientation(), "VERTICAL")
+    end
+end)
+
 test("widget coverage: XML history capacity inherits and explicit zero disables it", function()
     for _, client in ipairs({"era", "forever"}) do
         uisClient(client, false)

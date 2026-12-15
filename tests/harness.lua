@@ -4466,6 +4466,7 @@ local function runOnLoads(onLoads, onError, childrenFirst)
     end
 end
 function H.xmlSize(f, def)
+    if def.orientation then f:SetOrientation(def.orientation) end
     local size = def.size
     if size then
         if size[1] ~= 0 and type(f.SetWidth) == "function" then pcall(f.SetWidth, f, size[1]) end

@@ -1,0 +1,3 @@
+- [x] Reproduce orientation failures and detect a missing settings parent on both clients.
+- [x] Refresh pinned templates and verify legacy entries.
+- [x] Check XML overrides and client-specific settings responses.

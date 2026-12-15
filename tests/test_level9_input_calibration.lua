@@ -25,6 +25,45 @@ local function shape(frame)
 end
 
 for _, client in ipairs(W.BOTH) do
+    test("level 9 W21 " .. client[1] .. ": settings category names and ordering", function()
+        W.final(function(_, st)
+            local captured = sample(st, "W21")
+            local function compare(expected, ...)
+                T.eq(select("#", ...), expected.n)
+                T.same({ ... }, expected.v)
+            end
+            T.eq(type(Settings), captured.settings)
+            T.eq(SettingsPanel:GetObjectType(), captured.panel)
+            T.eq(SETTINGS_SUBCATEGORY_FMT == nil, captured.formatIsNil)
+            T.eq(SETTINGS_SUBCATEGORY_FMT or "", captured.format)
+            -- CTProbe assigns private negative IDs without advancing the category counter.
+            local parent = CreateFromMixins(SettingsCategoryMixin)
+            local child = CreateFromMixins(SettingsCategoryMixin)
+            parent.subcategories, parent.ID, parent.order, parent.name = {}, -1, -1, "CTProbe Parent"
+            child.subcategories, child.ID, child.order, child.name = {}, -2, -2, "CTProbe Child"
+            T.eq(select("#", parent:GetQualifiedName()), captured.parentName.n)
+            T.eq(#parent:GetQualifiedName(), captured.parentName.v[1].len)
+            child:SetParentCategory(parent)
+            compare(captured.childName, child:GetQualifiedName())
+            compare(captured.hasParent, child:HasParentCategory())
+            compare(captured.id, parent:GetID())
+            compare(captured.order, parent:GetOrder())
+        end, client[2])
+    end)
+
+    for _, template in ipairs({ "MinimalSliderTemplate", "OptionsSliderTemplate", "UISliderTemplate" }) do
+        test("level 9 W15 " .. client[1] .. ": " .. template, function()
+            W.final(function(_, st)
+                local slider = CreateFrame("Slider", nil, UIParent, template)
+                local expected = sample(st, "W15").sliders[template]
+                T.eq(slider:GetOrientation(), expected.orientation)
+                T.eq(select("#", slider:GetMinMaxValues()), expected.minmax.n)
+                T.same({ slider:GetMinMaxValues() }, expected.minmax.v)
+                T.same(shape(slider), expected.shape)
+            end, client[2])
+        end)
+    end
+
     test("level 9 W15 " .. client[1] .. ": dropdown callbacks, placement and button contents", function()
         W.final(function(_, st)
             local drop = sample(st, "W15").dropdown

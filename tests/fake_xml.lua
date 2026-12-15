@@ -160,9 +160,11 @@ local function widget(el, anim)
         secureMixin = list(a.secureMixin), keyValues = {}, scripts = {}, children = {}, hidden = bool(a.hidden),
         text = a.text, id = a.id and tonumber(a.id) or nil,
         atlas = PARTS_ON and PART[el.tag] and a.atlas or nil,
+        orientation = anim and el.tag == "Slider" and a.orientation or nil,
         historyLines = anim and el.tag == "EditBox" and tonumber(a.historyLines) or nil,
         -- #405: set only when the element writes it, so an inheriting instance can tell "not set" from false
         hiddenSet = a.hidden ~= nil or nil, setAllPoints = a.setAllPoints ~= nil and bool(a.setAllPoints) or nil }
+    if anim and el.tag == "ThumbTexture" then d.drawLayer = "OVERLAY" end
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do
