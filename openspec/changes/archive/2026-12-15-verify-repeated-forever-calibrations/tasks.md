@@ -1,0 +1,3 @@
+- [x] Reproduce duplicate profile rejection and the unrecognized channel color.
+- [x] Verify agreement, conflicts, build provenance and replay credit.
+- [x] Check the current capture and historical calibration tests.

@@ -87,6 +87,62 @@ class Verification(unittest.TestCase):
                     with self.subTest(client=client, count=len(bad)), patch.dict(options, rows=bad):
                         self.assertEqual(v.gap_build(bundle, client), "missing")
 
+    def test_repeated_companion_and_starter_profiles_must_agree(self):
+        bundle = aligned_gaps()["forever"]
+        for group in ("H1", "H2", "H7", "S1", "S11"):
+            with self.subTest(group=group), patch.dict(v.CALIBRATION_FIELDS, {group: v.CALIBRATION_FIELDS[group]}, clear=True):
+                first = next(iter(bundle["gaps"][group].values()))
+                second = json.loads(json.dumps(first))
+                data = dict(build=bundle["build"], gaps={group: dict(main=first, starter=second)})
+                self.assertEqual(v.gap_build(data, "forever"), data["build"])
+                with patch.dict(second["v"], extra=True):
+                    self.assertEqual(v.gap_build(data, "forever"), "ambiguous")
+                with patch.dict(first["v"], flag=True), patch.dict(second["v"], flag=1):
+                    self.assertEqual(v.gap_build(data, "forever"), "ambiguous")
+                with patch.dict(second, sourceBuild="unknown"):
+                    self.assertEqual(v.gap_build(data, "forever"), "mixed")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_starter_replays_check_both_profiles(self):
+        bundle = aligned_gaps()["forever"]
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, CT_CALIBRATION_DIR=tmp, CT_CALIBRATION_LOG=str(Path(tmp, "log")))
+            for group, module in (("S1", "cooldown"), ("S11", "spell_read")):
+                first = next(iter(bundle["gaps"][group].values()))
+                second = json.loads(json.dumps(first))
+                data = dict(build=bundle["build"], gaps={group: dict(main=first, starter=second)})
+                def replay():
+                    Path(tmp, group + ".json").write_text(json.dumps({"forever": data}))
+                    name = "S1 forever" if group == "S1" else "forever S11"
+                    return ct.run_luajit([f"tests/test_level9_{module}_calibration.lua", name], ct.ROOT, env=env)
+                result = replay()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                if group == "S1":
+                    second["v"]["item6948"]["n"] = 99
+                else:
+                    second["v"]["playerBank"] = 99
+                self.assertNotEqual(replay().returncode, 0)
+            self.assertCountEqual(Path(tmp, "log").read_text().splitlines(), ["forever S1", "forever S11"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_forever_hunter_channel_does_not_replace_other_chat_scenes(self):
+        bundle = aligned_gaps()["forever"]
+        rows = bundle["gaps"]["C7"]
+        channel = next(r["v"]["CHANNEL"] for r in rows.values() if "CHANNEL" in r["v"])
+        row = dict(v={"CHANNEL": dict(channel, colors=["ffaad372"])}, sourceBuild=bundle["build"])
+        data = dict(build=bundle["build"], gaps={"C7": {"hunter": row}})
+        with tempfile.TemporaryDirectory() as tmp:
+            def replay():
+                Path(tmp, "C7.json").write_text(json.dumps({"forever": data}))
+                return ct.run_luajit(["tests/test_level9_chat_calibration.lua", "C7 forever"], ct.ROOT,
+                                     env=dict(os.environ, CT_CALIBRATION_DIR=tmp))
+            result = replay()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("missing SAY observation", result.stdout + result.stderr)
+            data["gaps"]["C7"].update(rows)
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_current_sessions_must_independently_supply_all_scenes(self):
         for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
             with self.subTest(build=current):

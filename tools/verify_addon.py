@@ -599,7 +599,12 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if (len(rows) > 1 and not (fresh_forever and name == "S13")
+        # Main and starter characters can both run these fixed queries. Compare typed
+        # JSON so that true and 1 cannot hide a conflicting result.
+        if fresh_forever and name in ("H1", "H2", "H7", "S1", "S11") and len(rows) > 1:
+            if len({json.dumps(row.get("v"), sort_keys=True) for row in rows.values()}) != 1:
+                return "ambiguous"
+        elif (len(rows) > 1 and not (fresh_forever and name == "S13")
                 and name not in ("W22", "S2", "S3", "S4", "S5", "U12", "I14", "C1", "C2", "C5", "H3",
                                  "H5", "H10", "I10", "I12", "U1", "U2", "U4", "U8", "U10", "W17", "W18")):
             return "ambiguous"

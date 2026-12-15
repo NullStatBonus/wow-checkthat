@@ -18,7 +18,8 @@ for _, client in ipairs(W.BOTH) do
     test(name .. " S11 learned and unknown spellbook slots", function()
         W.final(function(ctx, st)
             ctx.character({ spellbook = { tabs = { { spells = { 6603 } } } } })
-            T.same(readers()("S11"), sample(st, "S11"))
+            local actual = readers()("S11")
+            sample(st, "S11", function(expected) T.same(actual, expected) end)
         end, toc)
     end)
 end

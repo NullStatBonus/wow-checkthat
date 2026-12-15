@@ -49,7 +49,7 @@ for _, client in ipairs(W.BOTH) do
                 ctx.character({ channels = { { name = "Testrelay" } } })
                 ChatFrame1:AddChannel("Testrelay")
             end
-            local classes = { ffabd473 = "HUNTER", ff3fc7eb = "MAGE", ffff7c0a = "DRUID",
+            local classes = { ffabd473 = "HUNTER", ffaad372 = "HUNTER", ff3fc7eb = "MAGE", ffff7c0a = "DRUID",
                 fffff468 = "ROGUE", ffc69b6d = "WARRIOR", ffffffff = "PRIEST", ff0070dd = "SHAMAN" }
             local seen = {}
             sample(st, "C7", function(reading)
