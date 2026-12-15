@@ -1,0 +1,3 @@
+- [x] Reproduce stale macro reads through the pinned editor.
+- [x] Check both clients, duplicate names, character slots, invalid edits, combat and fallback.
+- [x] Verify unchanged startup classification and document the readback boundary.

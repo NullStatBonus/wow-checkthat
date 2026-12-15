@@ -566,6 +566,8 @@ Era accepts explicit `pvp.previousArenaSeasonUsesTeams` and `pvp.arenaTeamRoster
 
 Set `lfg.traceJoinRequests=true` on Era to check `ctx.character().lfgJoinRequests` against the pending selection or an explicit single dungeon. The trace records chosen request intent. Finder availability and queue membership stay unchanged.
 
+With `ctx.character({macros=...})`, check `EditMacro` by reading the same slot after `UPDATE_MACROS`. The harness keeps fixture indices stable across renames. The Era stock editor probe checks readback by name and slot. It cannot verify native reordering or saving to disk.
+
 Era supports `lfg.legacySearch.browse.traceRequests=true` with an explicit `typeID` and `dungeonID`. Read `ctx.character().legacySearchRequests` to check arguments and order. Treat this as chosen intent only. The fixture cannot verify server acceptance or enable a finder.
 
 To assert outbound calls only, set `pet.traceSpellbookActions=true` on either client or `trade.traceCurrency=true` in an open Forever trade. Read `ctx.character().petSpellbookRequests` for slot and target or `ctx.character().tradeCurrencyRequests` for type and amount. Both traces mark calls as chosen. Check actual action placement and trade results separately.

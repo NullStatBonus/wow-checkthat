@@ -7417,7 +7417,7 @@ return function(env)
         return out
     end
     local function macroAt(i)
-        if type(i) == "string" then for _, m in ipairs(S.macros or {}) do if m.name == i then return m end end; return nil end
+        if type(i) == "string" then i = d.GetMacroIndexByName(i) end
         i = tonumber(i)
         if not i then return nil end
         if i > 120 then return macroList(true)[i - 120] end -- MAX_ACCOUNT_MACROS = 120 (Blizzard_MacroUI)
@@ -7460,6 +7460,28 @@ return function(env)
             for i, m in ipairs(macroList(char)) do if m.name == name then return (char and 120 or 0) + i end end
         end
         return 0
+    end, true)
+    -- The stock editor saves just the body. Its icon selector passes a name
+    -- and texture instead, and uses the returned macro index.
+    def("EditMacro", function(before, key, name, icon, body)
+        if not S.macros then return before(key, name, icon, body) end
+        local index = type(key) == "string" and d.GetMacroIndexByName(key) or key
+        local m = isID(index) and macroAt(index)
+        if not m or (name ~= nil and type(name) ~= "string")
+            or (icon ~= nil and type(icon) ~= "string" and type(icon) ~= "number")
+            or (body ~= nil and type(body) ~= "string") then return end
+        if st.combat then
+            st.blockedActions = st.blockedActions or {}
+            st.blockedActions[#st.blockedActions + 1] = { action = "EditMacro" }
+            return
+        end
+        if st.onChosen then st.onChosen("EditMacro") end
+        name, icon, body = name or m.name, icon or m.icon, body or m.body
+        if name ~= m.name or icon ~= m.icon or body ~= m.body then
+            m.name, m.icon, m.body = name, icon, body
+            fire("UPDATE_MACROS")
+        end
+        return index
     end, true)
     -- These setters select macro feedback. Clearing restores the snapshot or body default.
     d.SetMacroSpell = function(i, spell)

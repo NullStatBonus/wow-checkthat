@@ -21,14 +21,15 @@ local function exercise(ctx)
     C_AddOns.LoadAddOn("Blizzard_MacroUI")
     MacroFrame:SetAccountMacros()
     local index, text, count = nil, nil, 0
-    local originalEdit = EditMacro
-    EditMacro = function(slot, _, _, body) index, text, count = slot, body, count + 1 end
+    hooksecurefunc("EditMacro", function(slot, _, _, body) index, text, count = slot, body, count + 1 end)
     MacroFrameText:SetText("/say updated")
     MacroFrameText:GetScript("OnTextChanged")(MacroFrameText)
     MacroFrame_SaveMacro()
-    EditMacro = originalEdit
+    MacroFrame_SaveMacro()
     assert(MacroFrame_SaveMacro == newSave and count == 1 and index == 1 and text == "/say updated" and MacroFrame.textChanged == nil,
         "stock editor did not dispatch the changed macro")
+    assert(GetMacroBody(1) == "/say updated" and GetMacroBody("Save") == "/say updated",
+        "stock editor did not persist the changed macro in the fixture")
     verified = true
 end
 

@@ -763,6 +763,8 @@ menu and chat restrictions without opening a kiosk session. In
 to test queries from inside a macro. Each field is optional. The harness
 does not execute a macro or derive this context from a request.
 
+Supply `ctx.character({macros={{name="Save",body="/say original"}}})` to test edits. On both clients, `EditMacro(1,nil,nil,"/say updated")` changes the supplied body. Check it with `GetMacroBody("Save")`. Omitted fields stay unchanged. Character slots start at 121. Name lookup checks account slots first. An edit in combat leaves the fixture unchanged and fails `ctx.assertClean()`. Macro text never runs.
+
 For guild news, place a `GUILD_EVENT` or `GUILD_ANNOUNCEMENT` in an event
 row under `ctx.state` → `calendar.days["2027-01-02"]`. Changing a guild
 event or its position refreshes listeners. Editing an unrelated personal
