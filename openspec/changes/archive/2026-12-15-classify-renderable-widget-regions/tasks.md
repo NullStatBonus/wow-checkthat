@@ -1,0 +1,3 @@
+- [x] Compare client method inventories and check pinned callers.
+- [x] Test hidden regions, animations, fonts, forged objects and custom methods.
+- [x] Document chosen reporting and visual limits.

@@ -6,7 +6,7 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local handled, withMeasured = W.handled, W.withMeasured
 
 -- ==== feat/ctprobe-values: measured return values (tests/fake_measured.lua, tools/clients/measured-values.json) ====
--- The fixture names typed defaults (IsIndoors, UnitNumPowerBarTimers, ...): a state model (character-state: IsMounted, UnitArmor) keeps its answer.
+-- The fixture names typed defaults (IsIndoors, UnitPowerDisplayMod, ...): a state model (character-state: IsMounted, UnitArmor) keeps its answer.
 local MV = "tests/fixtures/measured-values.json"
 
 test("feat/ctprobe-values level 9: a typed default or a chosen answer becomes the measured one; level 8 keeps its answer", function()
@@ -42,9 +42,9 @@ end)
 
 test("feat/ctprobe-values level 9: the exact template answers, and a call after the template reads the nearest one", function()
     withMeasured(MV)
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("party1") end), "returned [0]", "party1 is no template: the redacted string of another argument is never the answer, so the prior answer stays")
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("target") end), "returned []", "a template that answered nothing answers nothing")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("party1") end), "returned [0]", "party1 is no template: the redacted string of another argument is never the answer, so the prior answer stays")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("target") end), "returned []", "a template that answered nothing answers nothing")
     T.eq(ok(9, function() return IsIndoors("player") end), "returned [true]", "one argument more than the template: still the nearest")
     T.eq(ok(9, function() return UnitHasPowerType("player", 1) end), "returned [1]")
     T.eq(ok(9, function() return UnitHasPowerType("target", 1) end), "returned [1]", "the arguments of the nearest template are like")
@@ -68,7 +68,7 @@ test("feat/ctprobe-values level 9: a table answer is a new table for each call, 
         local _, _, c2 = C_Item.GetItemInfoInstant(424242)
         return a, b, #c, c2[2].a[1], g.itemLevel, g.ENUM, d
     end), "returned [424242, xxxx, 2, 1, 5, true, nil]")
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("player") end, FOREVER), "returned [4321]", "Forever has its own measurement")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("player") end, FOREVER), "returned [4321]", "Forever has its own measurement")
 end)
 
 test("feat/ctprobe-values level 9: a measured function is marked measured-values, a file without the client is ignored", function()
@@ -367,11 +367,14 @@ test("review-core: a run starts after a fake client removed dofile and loadfile,
     H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
     T.eq(rawget(_G, "dofile"), nil, "the setup removed dofile")
-    local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require") }
+    local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require"),
+        EventUtil = EventUtil, dofile = rawget(_G, "dofile"), loadfile = rawget(_G, "loadfile") }
     local _, s = at(9, function() return type(io), type(dofile) end)
     T.eq(s.detail, "returned [table, nil]") -- a hook is test code: it has the host's io; the client has no dofile
+    local success = pcall(Runner.run, {level=9}, {root="tests/fixtures/nonexistent-runner-root"})
+    T.eq(success, false)
     -- the hidden names are the host's again after the run
-    for _, n in ipairs({ "io", "os", "require" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
+    for _, n in ipairs({ "io", "os", "require", "EventUtil", "dofile", "loadfile" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
 end)
 -- === end of review-core fixes ===
 

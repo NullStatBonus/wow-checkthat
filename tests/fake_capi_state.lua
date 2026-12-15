@@ -13895,7 +13895,7 @@ return function(env)
             end
         end)
         -- AudioAssist slider ranges and CombatAudioAlertShared enums.
-        do
+        if _G.Enum and _G.Enum.CombatAudioAlertCategoryMeta then
             local function audio()
                 S.voice.combat = S.voice.combat or {}
                 return S.voice.combat

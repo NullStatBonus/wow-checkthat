@@ -555,6 +555,16 @@ return function(env)
         end)
     end
     def("C_Widget.IsWidget", function(o) return type(o) == "table" and rawget(o, "_frames8") == st.frames end)
+    -- Both censuses expose IsVisible on region types, including hidden frames.
+    def("C_Widget.IsRenderableWidget", function(...)
+        if select("#", ...) ~= 1 then
+            if st.onEmpty then st.onEmpty("C_Widget.IsRenderableWidget", ...) end
+            return
+        end
+        if st.onChosen then st.onChosen("C_Widget.IsRenderableWidget") end
+        local object = ...
+        return d["C_Widget.IsWidget"](object) and env.isRegion(object)
+    end)
     local limitedInput
     -- UISystemVisibilityManager, LimitedInput, InterfaceFileManifest and CurveUtil documentation.
     -- Keep the typed fallback for absent fixtures. The stock data and idle policies are unmeasured.
@@ -1880,11 +1890,13 @@ return function(env)
         end
         local function number(n) return type(n) == "number" and math.abs(n) < math.huge end
         local kind = _G.Enum.LimitedInputType
-        limited("SetCursorPosition", kind.MouseMove, function(x, y) return number(x) and number(y) end)
-        limited("SimulateMouseWheel", kind.MouseWheel, number)
-        limited("SimulateMouseDown", kind.MouseDown, button)
-        limited("SimulateMouseUp", kind.MouseUp, button)
-        limited("SimulateMouseClick", kind.MouseDown, button, kind.MouseUp)
+        if kind then
+            limited("SetCursorPosition", kind.MouseMove, function(x, y) return number(x) and number(y) end)
+            limited("SimulateMouseWheel", kind.MouseWheel, number)
+            limited("SimulateMouseDown", kind.MouseDown, button)
+            limited("SimulateMouseUp", kind.MouseUp, button)
+            limited("SimulateMouseClick", kind.MouseDown, button, kind.MouseUp)
+        end
         def("forceinsecure", function() st.taintedExec = true end)
         def("issecure", function() return secureCaller(debug.getinfo(2, "S")) end)
         -- The wiki specifies the immediate function for these two APIs.

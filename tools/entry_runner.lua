@@ -265,7 +265,7 @@ end
 
 -- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
 -- strips them from _G, and a run (which loads the harness again) must still start. Run puts them back first.
-local hostLoadfile, hostDofile = loadfile, dofile
+local hostLoadfile, hostDofile, hostRequire = loadfile, dofile, require
 -- The harness compiles once per runner (perf/surface-cache); each run still runs it anew, so each run gets its own fake client.
 local harnessChunks = {}
 local function harnessChunk(path)
@@ -352,7 +352,7 @@ end
 -- fake client is built, so a test can add the "real" values a mock will replace. opts.loaded(ns, st, n) runs after
 -- load n of the addon (1 for the first, then once for each reload or group), so a test can drive the addon's own code.
 local realIoOpen = io.open
-function Runner.run(spec, opts)
+local function run(spec, opts)
     -- The host's own values of the hidden names, taken before a level 5 surface strips require, dofile and loadfile: a hook gets them all.
     local host = {}
     for _, n in ipairs(hiddenNames(true)) do host[n] = rawget(_G, n) end
@@ -372,7 +372,7 @@ function Runner.run(spec, opts)
     local root = opts.root or "."
     local jns = {}
     assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
-    local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")()()
+    local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")(hostRequire)()
     local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
@@ -2338,6 +2338,17 @@ function Runner.run(spec, opts)
             return all
         end)(), mocks = mockNames,
         mockCalls = grouped and mockCalls or mockCalls[1] or {}, reports = reports, steps = results }, jns.Json
+end
+
+function Runner.run(spec, opts)
+    local load, execute = rawget(_G, "loadfile"), rawget(_G, "dofile")
+    if load and execute then return run(spec, opts) end
+    -- A nested run borrows loaders for setup. Its caller still owns the outer client.
+    local ok, result, json = pcall(run, spec, opts)
+    rawset(_G, "loadfile", load)
+    rawset(_G, "dofile", execute)
+    if not ok then error(result, 0) end
+    return result, json
 end
 
 local function main()

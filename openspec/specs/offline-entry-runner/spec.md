@@ -6882,3 +6882,25 @@ Level 9 SHALL record configured Era team, skirmish and rated battleground reques
 #### Scenario: PvP reply isolation
 - **WHEN** a client requests configured PvP rewards and options
 - **THEN** the next frame delivers the documented payloads only if the same snapshot remains current
+
+### Requirement: Renderable widget classification
+Level 9 SHALL treat C_Widget.IsRenderableWidget as a chosen query for current-client region objects on Era and Forever.
+
+#### Scenario: Hidden button
+- **WHEN** an addon hides a button and asks about the button and its texture
+- **THEN** both remain renderable and the result limits confidence to PARTIAL
+
+#### Scenario: Non-region objects
+- **WHEN** an addon passes a font, animation, animation group or ordinary table
+- **THEN** the query returns false without invoking addon methods
+
+### Requirement: Isolated level 9 harness startup
+The harness SHALL support bare widget setup without census frames and preserve the outer client's loader visibility when starting a nested run.
+
+#### Scenario: No game data
+- **WHEN** a test creates a level 9 widget client without optional game data
+- **THEN** the widget namespace is isolated and startup does not require panel frames or combat audio metadata
+
+#### Scenario: Nested Era client
+- **WHEN** a test starts Era after another client hid its loaders
+- **THEN** the runner uses the Era readiness provider and restores the previous loader visibility on return or error

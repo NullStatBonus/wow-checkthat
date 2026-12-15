@@ -3,6 +3,8 @@
 -- and ends with finish(). Run one file with: luajit tests/test_json.lua   (from the repository root).
 local H = {}
 local rawprint = print
+-- A previous client can hide require. The runner passes its loader privately.
+local require = require or ...
 local jitutil, upvalue = require("jit.util"), debug.getupvalue
 -- Loading the allocator adds table.new to the host library. Keep it private.
 local newTable
@@ -2806,6 +2808,12 @@ function H.stubClient(opts)
     end
     local surface = opts.client
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
+    -- A nested client must not use the previous client's CVar readiness check.
+    local parent = rawget(_G, "UIParent")
+    local prior = type(parent) == "table" and rawget(parent, "_frames8")
+    if opts.gameData and opts.level9 and type(prior) == "table" and rawget(prior, "l9") then
+        rawset(_G, "EventUtil", nil)
+    end
     st.frames.surface, st.surface = surface, surface
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
     st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
@@ -3160,7 +3168,7 @@ end
                 H.xmlWidget(def, frame)
             end
         end
-        if st.installPopupCallbacks then st.installPopupCallbacks() end
+        if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
     if opts.taint then H.taint(st) end
@@ -5288,6 +5296,9 @@ end
 
 function H.level8(st, env)
     env.chatLine = H.chatLine
+    env.isRegion = function(o)
+        return W[o] ~= nil and type(rawget(o, "kind")) == "string" and REAL8.IsObjectType(o, "Region")
+    end
     local installed = {}
     st.installedFrom = {} -- path -> the file that installed it, or "census" (the coverage report, #394)
     for _, p in ipairs(env.claimed or {}) do st.installedFrom[p] = "addons" end -- level 7's answers: no typed default replaces them
@@ -5463,6 +5474,9 @@ function H.level8(st, env)
         local prevPos, prevFocus = rawget(_G, "GetCursorPosition"), rawget(_G, "GetMouseFocus")
         if type(prevPos) == "function" then _G.GetCursorPosition = function() local x, y = H.state9.cursorPixels(); if x then return x, y end; return prevPos() end end
         if type(prevFocus) == "function" then _G.GetMouseFocus = function() local f = H.state9.mouseFoci()[1]; if f then return f end; return prevFocus() end end
+    end
+    -- Panel setup depends on the frames and tables supplied by H.applySurface.
+    if env.level9 and st.gameData then
         if env.after9 then env.after9() end
         assert(loadfile(here .. "/fake_chat.lua"))(st, installed, env.client == "era")
         assert(loadfile(here .. "/fake_unit_popup.lua"))(st, installed, env.client == "era")
