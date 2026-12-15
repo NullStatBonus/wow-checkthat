@@ -12753,16 +12753,23 @@ return function(env)
             "restrictedRequests needs an empty table or false")
         S.restrictedRequests = v ~= false and {} or nil
     end
-    for _, name in ipairs({ "TargetToggle", "OutageDetected", "ClearOutage" }) do
+    local function restrictedRequest(name, untyped)
         def(name, function(...)
             local requests = S.restrictedRequests
             if requests and select("#", ...) == 0 then
                 requests[#requests + 1] = { api = name, combat = st.combat == true }
+            elseif untyped then
+                if st.onEmpty then st.onEmpty(name) end
             elseif st.onDefault then
                 st.onDefault(name)
             end
         end)
     end
+    restrictedRequest("TargetToggle")
+    restrictedRequest("OutageDetected")
+    restrictedRequest("ClearOutage")
+    -- Only Bindings_Camelot.xml supplies this hidden binding's call shape.
+    if client == "forever" then restrictedRequest("C_Debug.ToggleWindDebugMenu", true) end
     -- ErrorUtil and ScriptErrors report to the client after handling the error.
     -- Keep the same bound as st.handled without retaining the text or locals.
     capi.areas.exceptionRequests = function(v)

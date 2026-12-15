@@ -7059,3 +7059,11 @@ Level 9 SHALL use an explicit boolean in an enabled kiosk session to select synt
 - **WHEN** loginAvailable is false
 - **THEN** the configured call returns no values
 - **AND** removing the flag restores missing-call diagnostics
+
+### Requirement: Forever wind debug binding requests
+With the restricted request trace enabled, level 9 SHALL record the zero-argument wind debug binding call on Forever only. It SHALL leave menu state and permissions unchanged.
+
+#### Scenario: Binding request during combat
+- **WHEN** addon code calls C_Debug.ToggleWindDebugMenu without arguments during combat
+- **THEN** the enabled Forever trace records the API and combat flag and confidence cannot exceed PARTIAL
+- **AND** Era retains its unsupported-call diagnostic

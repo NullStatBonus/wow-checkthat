@@ -41,4 +41,29 @@ for _, toc in ipairs({ W.ERA, W.FOREVER }) do
         end, toc)
     end)
 end
+for _, toc in ipairs({ W.ERA, W.FOREVER }) do
+    test(toc.." wind menu attempts require the client binding and an explicit trace", function()
+        W.final(function(ctx, st)
+            local missing = 0
+            st.onEmpty = function(name)
+                if name == "C_Debug.ToggleWindDebugMenu" then missing = missing + 1 end
+            end
+            C_Debug.ToggleWindDebugMenu()
+            ctx.state({ restrictedRequests = {} })
+            C_Debug.ToggleWindDebugMenu(nil)
+            T.same(ctx.state().restrictedRequests, {})
+            ctx.combat(true)
+            T.eq(select("#", C_Debug.ToggleWindDebugMenu()), 0)
+            ctx.combat(false)
+            if toc == W.FOREVER then
+                T.same(ctx.state().restrictedRequests, {{api="C_Debug.ToggleWindDebugMenu", combat=true}})
+                T.eq(missing, 2)
+            else
+                T.same(ctx.state().restrictedRequests, {})
+                T.eq(missing, 3)
+            end
+        end, toc)
+    end)
+end
+
 W.finish()

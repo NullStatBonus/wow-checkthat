@@ -1178,7 +1178,7 @@ end)
         folder = self.folder({
             "Core.lua": """
 local _, ns = ...
-function ns.refresh() C_Discord.RefreshAuth() end
+function ns.refresh() C_Discord.RefreshAuth() C_Debug.ToggleWindDebugMenu() end
 function ns.request()
     ns.kiosk = Kiosk.GetKioskLoginInfo()
     TargetToggle()
@@ -1246,6 +1246,7 @@ ct.test("outbound", function(ctx)
     if rawget(_G, "C_Discord") then
         ctx.character({discord={enabled=true, authorized=true}})
         ctx.ns.refresh()
+        ctx.eq(ctx.state().restrictedRequests[4].api,"C_Debug.ToggleWindDebugMenu","debug attempt")
     end
     ctx.eq(ctx.character().pvp.ratedInfoRequested,true,"rated info request")
     ctx.eq(#ctx.character().poiOverlapRequests, 2, "setup calls")
@@ -1272,7 +1273,8 @@ end)
             if client == "era":
                 expected.extend(["GMSubmitBug", "GMSubmitSuggestion", "JoinLFG", "JoinSingleLFG", "NeutralPlayerSelectFaction"])
             if client == "forever":
-                expected.extend(["C_Discord.Authorize", "C_Discord.UpdateGuildLobby", "C_Discord.RefreshAuth"])
+                expected.extend(["C_Discord.Authorize", "C_Discord.UpdateGuildLobby", "C_Discord.RefreshAuth",
+                                 "C_Debug.ToggleWindDebugMenu"])
             confidence = report["confidence"][client]
             self.assertEqual(confidence["level"], "PARTIAL")
             self.assertEqual(confidence.get("chosenDefaults"), sorted(expected), confidence)

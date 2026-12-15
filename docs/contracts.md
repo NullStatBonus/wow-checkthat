@@ -1890,3 +1890,5 @@ On both pins, Timer.lua:161 uses a missing countdown initiator for encounter can
 ## Restricted target and outage requests
 
 Both Era 71313 and Forever 71346 list `TargetToggle` in TargetScriptDocumentation and `OutageDetected` and `ClearOutage` in BNetOutageDocumentation. Each declares restrictions without arguments or return values. Both character selection sources call `ClearOutage()` after disconnecting. That glue code does not establish in-game access. The optional level 9 trace records the API name and the harness combat flag only. CTProbe has no matching live sample. The harness makes no claim about authorization, server response or the resulting target.
+
+Forever 71346 `Blizzard_FrameXML/Bindings_Camelot.xml` calls `C_Debug.ToggleWindDebugMenu()` from the hidden debug binding `TOGGLEWINDDEBUGMENU`. Both client censuses include the function. Era 71313 has no matching binding. Only Forever records an explicit request in `restrictedRequests`. Without the trace or with any supplied arguments the call remains unsupported. Neither capture establishes access, menu state or a live response.
