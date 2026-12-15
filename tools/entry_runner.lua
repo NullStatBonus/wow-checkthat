@@ -2385,8 +2385,14 @@ local function run(spec, opts)
         end
     end
     local guessedKeys, seenGK, totalInteractions = {}, {}, 0
-    local providers
-    for _, c in ipairs(madeClients) do
+    local providers, missing
+    for loadIndex, c in ipairs(madeClients) do
+        for _, name in ipairs(spec.uiHelpers or {}) do
+            if not c.installedFrom or c.installedFrom[name] ~= "blizzard-ui" then
+                missing = missing or {}
+                missing[#missing + 1] = ("missing Blizzard UI helper %s on load %d"):format(name, loadIndex)
+            end
+        end
         if uiSource then
             local count = 0
             for _, source in pairs(c.installedFrom or {}) do
@@ -2398,6 +2404,10 @@ local function run(spec, opts)
         for _, gk in ipairs(c.frames and c.frames.guessedKeysList or {}) do
             if not seenGK[gk] then seenGK[gk] = true; guessedKeys[#guessedKeys + 1] = gk end
         end
+    end
+    if missing then
+        ok = false
+        results[#results + 1] = { step = 0, kind = "source", ok = false, detail = table.concat(missing, ", ") }
     end
     table.sort(guessedKeys)
     if providers == 0 then

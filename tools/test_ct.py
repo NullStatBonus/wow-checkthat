@@ -1078,6 +1078,13 @@ class AddonTests(unittest.TestCase):
                 code, out, err = self.run_test(*args, "--format", "junit")
                 props = {p.get("name"): p.get("value") for p in ET.fromstring(out).find("properties")}
                 self.assertEqual(props["uiSourcePin.era"], "a" * 40)
+                named = (folder, "--client", "era", "--ui-helper", "Square", "--format", "json")
+                code, out, err = self.run_test(*named)
+                self.assertEqual(code, 0, err + out)
+                self.assertIn("uiSourcePin", json.loads(out)["confidence"]["era"])
+                code, out, err = self.run_test(*named, "--ui-helper", "GetTime")
+                self.assertEqual(code, 1, err + out)
+                self.assertIn("missing Blizzard UI helper GetTime", out)
                 with open(os.path.join(folder, "tests/test_source.lua"), "a") as f:
                     f.write('; ct.test("legacy", {level=8}, function() end)')
                 code, out, err = self.run_test(*args, "--format", "json")
@@ -1189,7 +1196,11 @@ class AddonTests(unittest.TestCase):
                     unittest.mock.patch.object(ui_source, "verified_pins", return_value=pins):
                 check = dict(hook="check", returns=[True, "fixture-square"])
                 with unittest.mock.patch.dict(block, hooks="probe.lua", steps=[check, dict(reload=True), check]):
-                    rc, xml, err = run("--client", "both")
+                    rc, xml, err = run("--client", "both", "--ui-helper", "Square")
+                    bad, report, detail = run("--client", "both", "--ui-helper", "Square", "--ui-helper", "GetTime")
+                    self.assertEqual(bad, 1, detail)
+                    for load in (1, 2):
+                        self.assertEqual(report.count(f"missing Blizzard UI helper GetTime on load {load}"), 2)
                 self.assertEqual(rc, 0, err)
                 props = {p.get("name"): p.get("value") for p in ET.fromstring(xml).find("properties")}
                 for cl, pin in pins.items():

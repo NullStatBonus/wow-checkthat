@@ -2127,7 +2127,7 @@ OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at
                          "functions, and Blizzard's frame state and Lua helpers.")
 
 
-def offline_plan(plan, addons, requirements=None, info=None, client=None, *, target=None, pin_ui_source=False):
+def offline_plan(plan, addons, requirements=None, info=None, client=None, *, target=None, pin_ui_source=False, ui_helpers=()):
     """Run a plan's offline block in tools/entry_runner.lua. addons is the folder that holds the addon checkouts; the plan's
     toc resolves inside it and may not leave it, so a shared plan cannot pick Lua from elsewhere. It still runs that addon's
     Lua with your permissions: run only addons you trust. requirements is what plan_requirements gives, for covers.
@@ -2156,7 +2156,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                          "this repository, or above the current folder for an installed copy. Run from the folder the path starts from with "
                          "--addons ., or make the path start from the addon repository (MyAddon/MyAddon_Vanilla.toc)"
                          % ("offline.tocs." + client if client else "offline.toc", toc_name, addons))
-    spec = dict(block, toc=toc)
+    spec = dict(block, toc=toc, uiHelpers=ui_helpers)
     if block.get("recordings"):   # the addon's own recordings folder (#214), held inside the addons folder like the toc
         rec = os.path.realpath(os.path.join(root, block["recordings"]))
         if os.path.commonpath([root, rec]) != root:
@@ -2398,7 +2398,7 @@ def addon_snapshots(directory, clients):
     return paths
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=()):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2470,6 +2470,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                                          "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
             if cl in pins:
+                payload["uiHelpers"] = ui_helpers
                 payload["uiSource"] = os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()])
             if static_snapshot:
                 payload["staticSnapshot"] = static_snapshot
@@ -6461,6 +6462,7 @@ def main(argv=None):
     p.add_argument("--expect-version", help="required target version for --run with --fact")
     p.add_argument("--save-fixture", help="save a reproduced numeric --run --fact failure in a new folder")
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
+    p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
     p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every level 9 plan load")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
     p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing"); p.add_argument("--all-runs", dest="all_runs", action="store_true", help="count a pattern as not found unless one source line holds every literal part of it in order")
@@ -6498,6 +6500,7 @@ def main(argv=None):
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
     p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every selected test load")
     p.add_argument("--require-current-measurements", action="store_true",
                    help="fail when an attributed measured answer uses a nearest template, contains a redaction or lacks a matching client build")
@@ -6525,6 +6528,11 @@ def main(argv=None):
     p.add_argument("--by", choices=("client", "character", "build", "version", "target"), help="name each column by this value of its run (version is the CheckThat version that wrote it, target is the version of the addon under test)"); p.add_argument("--last", type=int, help="only the newest N runs of each plan")
     p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--include-open", dest="include_open", action="store_true", help="add runs that have not ended")
     a = ap.parse_args(argv)
+    if getattr(a, "ui_helper", None):
+        for name in a.ui_helper:
+            if not all(re.fullmatch(r"[A-Za-z_]\w*", part, re.ASCII) for part in name.split(".")):
+                ap.error("--ui-helper expects a Lua name or dotted path")
+        a.ui_source = True
     w = installed_dest_warning(a)
     if w:
         print(w, file=sys.stderr)
@@ -6658,7 +6666,7 @@ def main(argv=None):
             reqs = plan_requirements(plan, a.plan, a.specs)
             for cl in clients:
                 info = {}
-                got = offline_plan(plan, a.addons, reqs, info, cl, pin_ui_source=a.ui_source)
+                got = offline_plan(plan, a.addons, reqs, info, cl, pin_ui_source=a.ui_source, ui_helpers=a.ui_helper)
                 rep, build = nil_read_report(info.get("interface"), info.get("nilReads") or [], census_manifests(), a.build)
                 if len(clients) > 1:  # both clients: every case names its client, so the two runs read apart
                     for i in got:
@@ -6716,7 +6724,7 @@ def main(argv=None):
                 required = scenario_requirements(a.require_scenarios) if a.require_scenarios else {}
                 audit = bool(a.confidence or a.confidence_min or required or a.require_current_measurements or a.ui_source)
                 got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
-                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit, pin_ui_source=a.ui_source)
+                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit, pin_ui_source=a.ui_source, ui_helpers=a.ui_helper)
             except (ValueError, OSError) as e:
                 print("error:", e, file=sys.stderr); return 2
             res = got["results"]

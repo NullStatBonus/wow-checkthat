@@ -308,6 +308,8 @@ Done means: every command above that applies ran and passed (or its finding is r
 
 For a pinned level 9 comparison, run `ct test --ui-source --client era` or select Forever with `--client forever`. For level 9 plan blocks, add `--ui-source` to `ct offline`. Check `uiSourcePin` for the commit. For all runs with local UI source, check `uiSourceProviders` and `uiSourceErrors` in the confidence report. Zero providers on any configured load limits confidence to PARTIAL. An absent count gives no source coverage evidence. A panel function that throws can leave a scenario passing with PARTIAL confidence. Correct the fixture or the local source dependency before relying on that result. The strict gate rejects these failures.
 
+Use repeatable `--ui-helper NAME` on `ct test` or `ct offline` to require specific Blizzard providers on every load. This implies `--ui-source`. Assert the addon effect separately.
+
 At level 9, register a panel with `RegisterUIPanel` and show it before testing `UpdateUIPanelPositions`. Set the screen size in the character fixture when a test depends on available space. Check both the frame anchor and the slot from `GetUIPanel`. A panel can lose its slot when another panel needs the space.
 
 For a Forever test of Blizzard event routes at level 9, call `GameEvent.InitEvents()` inside the fixture before firing the event. The harness leaves these subscriptions off at startup. Check a handler effect separately from event delivery. A stub or typed default called directly inside the handler appears in the offline report without its event arguments. For a scrolling list, advance the clock through interpolation before checking its final offset.

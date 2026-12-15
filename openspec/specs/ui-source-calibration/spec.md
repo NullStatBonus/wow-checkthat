@@ -106,3 +106,10 @@ The offline plan command SHALL accept an opt-in source requirement for level 9. 
 #### Scenario: Source comparison fails
 - **WHEN** a selected load has no providers or records a source error
 - **THEN** the opted-in command reports a failing JUnit case even if plan assertions passed
+
+### Requirement: Named Blizzard UI providers on every load
+The test and offline commands SHALL enforce pinned UI source and check each requested --ui-helper name on every load when supplied.
+
+#### Scenario: Partial source installation
+- **WHEN** a load installs other Blizzard providers but lacks a requested helper
+- **THEN** the command fails and identifies the missing name and load number

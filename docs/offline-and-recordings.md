@@ -355,6 +355,8 @@ CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
 
 For a level 9 plan with both client TOCs, run `ct offline plan.yaml --addons . --ui-source --client both`. Without `--client`, the gate checks the first interface in `offline.toc`. It verifies the chosen local Git checkout against that client’s commit and census build. The JUnit properties include `uiSourcePin` and `uiSourceProviders`, with client suffixes when selected. A missing or wrong checkout, wrong TOC or earlier level exits with code 2. A missing provider count, a zero count or a reported source error adds a failed JUnit case and exits with code 1. Without the flag, the existing fallback behavior stays available.
 
+Use `--ui-helper Accumulate` with `ct offline` or `ct test` to require the named Blizzard provider. Repeat for additional names. The option includes `--ui-source` checks and fails on any missing provider across groups and reloads. Select clients separately if the names differ. A passing check establishes availability. Test the behavior separately.
+
 A positive count alone cannot show which helper ran. Check the provider and its result from your hook. Repeat after reload when the plan tests persistence.
 
 ## Older offline levels
