@@ -678,6 +678,8 @@ Both clients refresh the multicast bar once when `player.multiCastTotemSpells` c
 
 Pass an empty table to `GetQuestPOIs` after selecting the quest map. The simulator writes non-task quest IDs in fixture order. Era also resolves a visible POI index to its quest ID and log row. Era's `GetSuggestedGroupNum()` reads `questgiver.current.suggestedGroup`. Forever's reward cap bar reads the dungeon's `rewardCap`.
 
+On Forever, give `pvp.battlegrounds` rows a finite numeric `sortRank` to test `SortBGList()`. Lower ranks come first. Ties keep their order, followed by unranked rows. The selected battlemaster follows its row. Without ranks the call stays unresolved. Supply the expected order from your scenario.
+
 Use `pvp.ratedBattleground={name="Basin",teamSize=10}` for the rated queue label. The `pvp` fields `battlegroundInstanceRequest`, `randomBattlegroundInstanceRequested` and `ratedInfoRequested` capture queries without scheduling replies.
 
 Forever's `wowLabsParty` supports `members`, `partySize`, `playlistEntryID`, `queueStartTimeMS`, `isPlayerReady`, `autoQueue` and `autoQueuePlaylistEntryID`. A supplied roster determines the size. Each member needs `playerName` and `partyMemberGUID`. These are read-only snapshots.

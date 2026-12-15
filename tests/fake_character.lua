@@ -2099,13 +2099,37 @@ return function(env)
     end
     do
         local function sortRanked(rows)
-            local original = {}
-            for i, row in ipairs(rows) do original[row] = i end
+            local original, ranked = {}, false
+            for i, row in ipairs(rows) do
+                original[row] = i
+                ranked = ranked or row.sortRank ~= nil
+            end
+            if not ranked then return false end
             table.sort(rows, function(a, b)
                 local aRank, bRank = a.sortRank or math.huge, b.sortRank or math.huge
                 if aRank == bRank then return original[a] < original[b] end
                 return aRank < bRank
             end)
+            return true
+        end
+
+        -- PVPHonorFrame sorts before reading the indexed list. Preserve the
+        -- selected battlemaster even when its row moves.
+        if client == "forever" then
+            d.SortBGList = function()
+                local pvp = S.pvp
+                local rows = pvp and pvp.battlegrounds
+                local selected = rows and rows[pvp.battlemasterIndex]
+                if not rows or not sortRanked(rows) then
+                    if st.onEmpty then st.onEmpty("SortBGList") end
+                    return
+                end
+                if selected then
+                    for i, row in ipairs(rows) do
+                        if row == selected then pvp.battlemasterIndex = i; break end
+                    end
+                end
+            end
         end
 
         -- QuestMapFrame refresh calls the category sort before the quest sort. Fixtures
@@ -19994,6 +20018,8 @@ return function(env)
                 "pvp.battlemasterIndex needs a battleground row")
         end
         for _, row in ipairs(out.battlegrounds or {}) do
+            need(client ~= "forever" or row.sortRank == nil or type(row.sortRank) == "number" and math.abs(row.sortRank) < math.huge,
+                "pvp.battlegrounds.sortRank needs a finite number")
             validateIDs("battleground.instances", row.instances)
             need(row.groupsAllowed == nil or type(row.groupsAllowed) == "boolean", "groupsAllowed needs a boolean")
             local eligibility = row.warGameEligibility
