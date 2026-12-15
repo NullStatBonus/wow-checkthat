@@ -419,6 +419,11 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("Client calibration is incomplete. See builds and probe in the report.")
             if not result["attributedCalls"]:
                 lines.append("Check measuredCalls for API answers from an older or unknown build. Refresh those measurements.")
+            if any(status in ("selection-conflict", "open-selection-conflict")
+                   for states in result["evidence"].values() for status in states):
+                lines.append("The saved results conflict with the run's category selection or step order. "
+                             "Check the original export and collect the latest saved revision before requesting player checks.")
+                continue
             if result["openConflicts"]:
                 lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
                 builds = (result["builds"]["census"], result["probe"].get("build"))

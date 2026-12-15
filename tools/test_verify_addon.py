@@ -427,6 +427,31 @@ end)
                 self.assertEqual(result["completeRunWriters"], [])
                 self.assertEqual(result["unresolved"], ["row.select"])
 
+    def test_selection_conflicts_block_credit_and_request_export_review(self):
+        self.assertTrue(self.report()["verified"])  # Legacy export with no selection fields.
+        for client in ("era", "forever"):
+            run = self.runs[client + "-private"]
+            order = list(run["steps"])
+            run.update(order=order, selected={"rows": True}, cat=dict.fromkeys(order, "rows"))
+            self.assertTrue(self.report()["verified"])
+            for change in (dict(selected={}), dict(selected={"rows": False}), dict(selected={"rows": 1}),
+                           dict(cat={"row.restore": "private"}), dict(order=order[:-1]), dict(order=order + ["row.restore"])):
+                for ended in (None, 123):
+                    with self.subTest(client=client, change=change, ended=ended), patch.dict(run, endedAt=ended, **change):
+                        report = self.report()
+                        row = report["clients"][client]
+                        self.assertFalse(row["verified"])
+                        self.assertEqual(row["completeRunWriters"], [])
+                        status = "selection-conflict" if ended else "open-selection-conflict"
+                        self.assertIn(status, row["evidence"]["row.restore"])
+                        with tempfile.TemporaryDirectory() as d:
+                            v.write_handoff(d, self.plan, report, self.got)
+                            guide = (Path(d) / "guide.txt").read_text()
+                            self.assertIn("selection", guide)
+                            self.assertNotIn("private", guide)
+                            self.assertNotIn("/ct focus", guide)
+                            self.assertNotIn("/ct end", guide)
+
     def test_complete_run_writers_exclude_open_stale_and_split_attempts(self):
         run = self.runs["era-private"]
         def writers():

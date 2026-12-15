@@ -3021,6 +3021,9 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
     """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
     digest = encode(plan).split("!")[2]
     steps = {st["id"]: st for sec in plan["sections"] for st in sec["steps"]}
+    categories = {st["id"]: st.get("category", sec.get("category", sec.get("id")))
+                  for sec in plan["sections"] for st in sec["steps"]}
+    orders = {rid: collections.Counter(run["order"]) for rid, run in runs.items() if "order" in run}
     rows = []
     for fl, predictions_for_client in preds.items():
         client = CLIENT_ALIAS.get(fl, fl)
@@ -3058,7 +3061,12 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                     assertions = step.get("assertions") or []
                     outcomes = attempt.get("outcomes") or []
                     required = [i for i, a in enumerate(assertions) if not a.get("diagnostic")]
-                    if attempt.get("evidence") == "contradicts" or attempt.get("claimed", result) != result and result == "fail":
+                    category = categories.get(sid)
+                    if ((rid in orders and orders[rid][sid] != 1)
+                            or (category and run.get("cat", {}).get(sid, category) != category)
+                            or (category and "selected" in run and run["selected"].get(category) is not True)):
+                        row["status"] = "selection-conflict"
+                    elif attempt.get("evidence") == "contradicts" or attempt.get("claimed", result) != result and result == "fail":
                         row["status"] = "contradicted"
                     elif result not in ("pass", "fail"):
                         row["status"] = result
