@@ -21,6 +21,20 @@ def packaged_env():
     return env
 
 
+def pinned_env():
+    """Only pass validated, absolute UI paths to the isolated runner."""
+    import ui_source
+    env = packaged_env()
+    ct.load_env()
+    try:
+        pins = ui_source.verified_pins()
+    except ValueError as exc:
+        sys.exit(str(exc))
+    for key, _ in ct.UI_SOURCE_VARS:
+        env[key] = os.path.realpath(os.environ[key])
+    return env, pins
+
+
 def check_widgets(outputs, builds):
     """Captured fields are regression targets only. They cannot supply live release evidence."""
     samples = json.loads((Path(ct.ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text(encoding="utf-8"))
@@ -171,17 +185,7 @@ def main(archives, *, ui_source=False):
         # Ignore Python environment overrides and user site packages.
         report = Path(tmp) / "report.json"
         guide = Path(tmp) / "guide.txt"
-        env = packaged_env()
-        pins = None
-        if ui_source:
-            import ui_source as source
-            ct.load_env()
-            try:
-                pins = source.verified_pins()
-            except ValueError as exc:
-                sys.exit(str(exc))
-            for key, _ in ct.UI_SOURCE_VARS:
-                env[key] = os.path.realpath(os.environ[key])
+        env, pins = pinned_env() if ui_source else (packaged_env(), None)
         code = subprocess.call([sys.executable, "-Es", root / "tools" / "ct.py", "verify-addon",
                                 addon, addon / "plans" / "row.yaml", "--expect-version", "0.1.0",
                                 "--offline-only", "--out", report, "--handoff", tmp, *(["--ui-source"] if pins else [])], cwd=tmp, env=env)

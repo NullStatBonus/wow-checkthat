@@ -60,13 +60,16 @@ The `row-offline` workflow artifact contains `build/row-offline/report.json` and
 
 ### Verify the live RowCheck pilot
 
-From a clean checkout of the candidate, run the private comparison with both collected probes and the finished run evidence. Keep these inputs outside the release artifacts.
+From a clean checkout of the candidate, prepare both UI trees and run the private comparison with both collected probes and the finished run evidence. Keep these inputs outside the release artifacts.
 
 ```sh
-.venv/bin/python tools/verify_candidate.py --dest <evidence-dir> --probe <era-CTProbe.lua> --probe <forever-CTProbe.lua>
+make ui-source
+CT_ENV=build/ui-source.env .venv/bin/python tools/verify_candidate.py --dest <evidence-dir> --probe <era-CTProbe.lua> --probe <forever-CTProbe.lua>
 ```
 
 The command extracts the committed Git tree into a new folder and launches the two-client verification there. Before reading private evidence, it runs `luajit tests/run.lua _calibration.lua` with packaged providers. Every required measurement group must be read for each client and all calibration assertions must pass. This checks the recorded cases only. It accepts no previous report. A failed or incomplete run emits no success JSON. Use [the private verification guide](addon-tests.md#verify-both-clients) to review unresolved checks.
+
+After the live comparison succeeds, the gate runs the same candidate again with both pinned Blizzard UI trees and no private input arguments. Both modes must pass the same plan, scenarios and seeded controls. The second run supplies no live credit. The `pinnedUI` summary gives each client's UI commit, minimum provider counts for the pilot and clean controls, and detected and expected faults. If either run fails, the gate emits no success JSON.
 
 Only retain stdout from a successful invocation on a trusted runner. Compare its `tree` with `git rev-parse 'HEAD^{tree}'` on the release candidate. The result identifies the CheckThat version, RowCheck version, plan digest, client builds and verified counts. A copied JSON file alone cannot prove who generated it. The tree and `checkThat` identify the candidate used for offline comparison. Each client needs a single finished run covering all four RowCheck steps. Check `completeRunWriters` for the CheckThat versions that saved those runs. The gate rejects `unknown` writers and non-integer counts. A valid earlier writer identifies a historical comparison only. The in-game exports identify the addon by version and the plan by digest. They do not record a hash of the installed files. This pilot does not certify other addons. Ordinary tag publication stays independent of the private comparison.
 

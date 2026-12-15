@@ -12,14 +12,30 @@ import verify_addon
 import verify_toolkit
 
 
-def summary(report, tree):
+def check_report(report, *, pins=None):
     plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
     digest = ct.encode(plan).split("!")[2]
     if (report.get("offlinePassed") is not True or report.get("planDigest") != digest
             or not verify_toolkit.counts_match(report, conflictingRevisions=0, unreadableRevisions=0)
             or set(report.get("clients", {})) != set(ct.CLIENT_ALIAS)):
         sys.exit("Incomplete or conflicting candidate evidence")
-    verify_toolkit.check_pilot(report, plan, live=True)
+    if any(r.get("offlinePassed") is not True or not verify_toolkit.counts_match(r, strictFailures=0)
+           for r in report["clients"].values()):
+        sys.exit("Incomplete per-client offline verification")
+    verify_toolkit.check_pilot(report, plan, live=pins is None, pins=pins)
+    return digest
+
+
+def pinned_summary(report, pins):
+    check_report(report, pins=pins)
+    return {client: dict(commit=pins[client], providers=row["confidence"]["uiSourceProviders"],
+                         controlProviders=row["seeds"]["confidence"]["uiSourceProviders"],
+                         detected=row["seeds"]["detected"], expected=row["seeds"]["expected"])
+            for client, row in report["clients"].items()}
+
+
+def summary(report, tree):
+    digest = check_report(report)
     versions = {ct.toc_version_raw(Path(ct.ROOT) / "CheckThat" / f"CheckThat_{suffix}.toc")
                 for suffix in ("Vanilla", "Camelot")}
     if len(versions) != 1 or None in versions:
@@ -83,16 +99,26 @@ def main():
         with zipfile.ZipFile(archive) as source:
             source.extractall(root)
         calibrate(root)
-        report = folder / "private.json"
         cmd = [sys.executable, "-Es", "tools/ct.py", "verify-addon", "examples/RowCheck",
-               "examples/RowCheck/plans/row.yaml", "--expect-version", "0.1.0", "--dest", args.dest.resolve(),
-               "--out", report]
+               "examples/RowCheck/plans/row.yaml", "--expect-version", "0.1.0"]
+        report = folder / "private.json"
+        private = [*cmd, "--dest", args.dest.resolve(), "--out", report]
         for probe in args.probe:
-            cmd.extend(["--probe", probe.resolve()])
-        result = subprocess.run(cmd, cwd=root, env=verify_toolkit.packaged_env(), capture_output=True)
+            private.extend(["--probe", probe.resolve()])
+        result = subprocess.run(private, cwd=root, env=verify_toolkit.packaged_env(), capture_output=True)
         if result.returncode or not report.is_file():
             sys.exit("No live claim. Inspect the private verify-addon report and handoff locally.")
         claim = summary(json.loads(report.read_text(encoding="utf-8")), tree)
+        if candidate_tree() != tree:
+            sys.exit("Candidate changed during verification")
+        # Run from the same candidate, without passing the evidence paths to the source comparison.
+        env, pins = verify_toolkit.pinned_env()
+        pinned = folder / "pinned.json"
+        result = subprocess.run([*cmd, "--offline-only", "--ui-source", "--out", pinned],
+                                cwd=root, env=env, capture_output=True)
+        if result.returncode or not pinned.is_file():
+            sys.exit("No live claim. Check the pinned UI comparison with verify-addon --offline-only --ui-source.")
+        claim["pinnedUI"] = pinned_summary(json.loads(pinned.read_text(encoding="utf-8")), pins)
     if candidate_tree() != tree:
         sys.exit("Candidate changed during verification")
     print(json.dumps(claim, sort_keys=True))

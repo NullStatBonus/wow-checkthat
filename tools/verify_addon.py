@@ -252,6 +252,16 @@ def gap_build(bundle, client):
         if name == "W13" and rows:
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict)
                     and r["v"].get("complete") is True and isinstance(r["v"].get("frames"), dict)}
+            if len(rows) == 1:
+                frames = next(iter(rows.values()))["v"]["frames"]
+                expected = {"ActionButton1": "MainActionBarButtonContainer1", "ActionBarActionEventsFrame": None}
+                if client == "forever":
+                    expected["BackpackTokenFrame"] = "ContainerFrame1"
+                for key, parent in expected.items():
+                    frame = frames.get(key)
+                    if (not isinstance(frame, dict) or frame.get("parent") != parent
+                            or (frame.get("root") is True) != (parent is None)):
+                        return "missing"
         if name == "U6" and rows:
             # Target variants accumulate across sessions on the same build.
             if client == "forever":
@@ -322,7 +332,8 @@ def value_build(bundle):
     for templates in bundle.get("functions", {}).values():
         for row in templates.values():
             n = row.get("n")
-            if type(n) is int and 0 <= n <= ct.VALUE_MAX_RETURNS and isinstance(row.get("v", {}), (dict, list)):
+            if (row.get("build") == bundle["build"] and type(n) is int
+                    and 0 <= n <= ct.VALUE_MAX_RETURNS and isinstance(row.get("v"), (dict, list))):
                 return bundle["build"]
     return "missing"
 

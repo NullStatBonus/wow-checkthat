@@ -63,6 +63,76 @@ class Candidate(unittest.TestCase):
             self.assertEqual(row["unresolved"], 0)
             self.assertEqual(row["detected"], len(corpus_scan.SEEDS))
 
+    def pinned_report(self):
+        data = copy.deepcopy(self.data)
+        data["verified"] = False
+        self.pins = {"era": "a" * 40, "forever": "b" * 40}
+        for client, row in data["clients"].items():
+            row.update(verified=False, uiSourcePin=self.pins[client], unresolved=list(row["evidence"]))
+            row["confidence"]["uiSourceProviders"] = 42
+            row["seeds"]["source"] = "enabled"
+            row["seeds"]["confidence"]["uiSourceProviders"] = 40
+        return data
+
+    def test_pinned_comparison_requires_same_plan_clients_controls_and_outcomes(self):
+        data = self.pinned_report()
+        proof = live.pinned_summary(data, self.pins)
+        self.assertNotIn("sensitive", json.dumps(proof))
+        for client, row in proof.items():
+            self.assertEqual(row["commit"], self.pins[client])
+            self.assertEqual(row["providers"], 42)
+            self.assertEqual(row["controlProviders"], 40)
+            self.assertEqual(row["detected"], len(corpus_scan.SEEDS))
+        for path, value in (("planDigest", "old"), ("offlinePassed", False),
+                            ("clients.era.offlinePassed", False), ("clients.era.uiSourcePin", self.pins["forever"]),
+                            ("clients.forever.confidence.uiSourceProviders", 0),
+                            ("clients.forever.seeds.detected", 0), ("clients.era.scenarios", []),
+                            ("clients.era.strictFailures", 1), ("clients.forever.verified", True),
+                            ("clients.other", {})):
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                broken = copy.deepcopy(data)
+                row = broken
+                *parts, key = path.split(".")
+                for part in parts:
+                    row = row[part]
+                row[key] = value
+                live.pinned_summary(broken, self.pins)
+
+    @patch.object(live, "calibrate")
+    def test_live_success_waits_for_independent_pinned_replay(self, calibrate):
+        pinned = self.pinned_report()
+        seen = []
+        def run(cmd, **kwargs):
+            if cmd[0] == "git":
+                return subprocess.CompletedProcess(cmd, 0)
+            pin = "--ui-source" in cmd
+            seen.append(pin)
+            self.assertEqual("--offline-only" in cmd, pin)
+            self.assertEqual("--probe" in cmd, not pin)
+            self.assertEqual("--dest" in cmd, not pin)
+            output = Path(cmd[cmd.index("--out") + 1])
+            self.assertFalse(output.exists())
+            if not pin or mode != "missing":
+                output.write_text(json.dumps(pinned if pin else self.data))
+            return subprocess.CompletedProcess(cmd, int(pin and mode == "failed"))
+        args = ["verify_candidate", "--dest", "private", "--probe", "a", "--probe", "b"]
+        with patch.object(live, "candidate_tree", return_value="a" * 40), \
+                patch.object(live.verify_toolkit, "pinned_env", return_value=({}, self.pins)), \
+                patch.object(sys, "argv", args), patch.object(subprocess, "run", side_effect=run), \
+                patch.object(live.zipfile, "ZipFile"):
+            for mode in ("missing", "failed", "complete"):
+                seen.clear()
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    if mode == "complete":
+                        live.main()
+                        self.assertEqual(json.loads(out.getvalue())["pinnedUI"], live.pinned_summary(pinned, self.pins))
+                        self.assertNotIn("sensitive", out.getvalue())
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "pinned"):
+                            live.main()
+                        self.assertEqual(out.getvalue(), "")
+                self.assertEqual(seen, [False, True])
+
     def test_invalid_measurement_counts_cannot_support_a_claim(self):
         for counts in (None, {}, dict(current=0), dict(exact=True, current=1), dict(current=1, derived=1.0),
                        dict(exact=2, derived=-1, current=1), dict(exact="1", current=1),

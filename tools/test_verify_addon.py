@@ -15,13 +15,23 @@ import verify_addon as v
 
 
 class Verification(unittest.TestCase):
+    def test_value_bundle_needs_a_reading_from_its_declared_build(self):
+        templates = {"old": dict(build="1", n=1, v=[True]), "legacy": dict(n=0, v={})}
+        bundle = dict(build="2", functions={"Read": templates})
+        self.assertEqual(v.value_build(bundle), "missing")
+        for invalid in (dict(build="2", n=True, v=[]), dict(build="2", n=0), dict(build="2", err="failed")):
+            with patch.dict(templates, current=invalid):
+                self.assertEqual(v.value_build(bundle), "missing")
+        templates["current"] = dict(build="2", n=0, v={})
+        self.assertEqual(v.value_build(bundle), "2")
+
     def test_calibration_bundles_need_actual_observations_for_live_credit(self):
         source = Path(ct.ROOT) / "tools/clients"
         gaps = json.loads((source / "measured-gaps.json").read_text())["clients"]
         with tempfile.TemporaryDirectory() as tmp, patch.object(ct, "ROOT", tmp):
             root = Path(tmp) / "tools/clients"
             root.mkdir(parents=True)
-            clients = {cl: {"build": "1", "functions": {"Read": {"": {"n": 0, "v": {}}}}}
+            clients = {cl: {"build": "1", "functions": {"Read": {"": {"build": "1", "n": 0, "v": {}}}}}
                        for cl in ct.CLIENT_ALIAS}
             for cl in clients:
                 (root / (cl + ".json")).write_text(json.dumps({"build": "1"}))
@@ -70,6 +80,19 @@ class Verification(unittest.TestCase):
             sessions = gaps["forever"]["gaps"]["I13"]
             with patch.dict(sessions, {k: r for k, r in sessions.items() if "quests" not in r["v"]}, clear=True):
                 self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
+            for client in ("era", "forever"):
+                bundle = gaps[client]
+                captures = bundle["gaps"]["W13"]
+                complete = next(r for r in captures.values() if r["v"].get("complete"))
+                for frames in ({"Unknown": {"root": True}}, {"ActionButton1": {"parent": "Unknown"}},
+                               {"ActionBarActionEventsFrame": {"root": True}}):
+                    with patch.dict(captures, {"only": {"v": {"complete": True, "frames": frames}}}, clear=True):
+                        self.assertEqual(v.gap_build(bundle, client), "missing")
+                with patch.dict(captures, duplicate=complete):
+                    self.assertEqual(v.gap_build(bundle, client), "ambiguous")
+                for key in ["ActionButton1", "ActionBarActionEventsFrame"] + (["BackpackTokenFrame"] if client == "forever" else []):
+                    with patch.dict(complete["v"]["frames"], {key: {}}):
+                        self.assertEqual(v.gap_build(bundle, client), "missing")
             for capture in ({"frames": {"Root": {"root": True}}}, {"complete": True, "frames": [1]}):
                 with patch.dict(readings, W13={"one": {"v": capture}}):
                     self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
