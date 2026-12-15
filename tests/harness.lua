@@ -1842,6 +1842,17 @@ function H.taint(st)
         if type(prevIsSecure) == "function" then return prevIsSecure() end
         return true
     end
+    -- Match the original client slot only. An addon may define a method with the same name.
+    local forbidden = {}
+    for path in pairs(st.forbiddenHooks or {}) do
+        local ns, key = path:match("^([^.]+)%.(.+)$")
+        local owner = _G
+        if ns then owner = rawget(_G, ns) else key = path end
+        if type(owner) == "table" and type(rawget(owner, key)) == "function" then
+            forbidden[owner] = forbidden[owner] or {}
+            forbidden[owner][key] = rawget(owner, key)
+        end
+    end
     _G.hooksecurefunc = function(a, b, c)
         local tbl, name, fn = _G, a, b
         if type(a) == "table" then tbl, name, fn = a, b, c end
@@ -1849,6 +1860,9 @@ function H.taint(st)
         if type(orig) == "table" and H.guessedKeys[orig] then orig = function() end end -- level 9: a guessed child frame is a mixin method (gap W13)
         if type(name) ~= "string" or type(orig) ~= "function" or type(fn) ~= "function" then
             error('Usage: hooksecurefunc([table,] "function", hookfunc)', 2)
+        end
+        if forbidden[tbl] and forbidden[tbl][name] == orig then
+            error("secure hook forbidden for " .. name, 2)
         end
         local function pack(...) return { n = select("#", ...), ... } end
         local function wrapper(...)
@@ -5224,7 +5238,7 @@ function H.recordedData(client, dirs)
 end
 
 -- Level 9 (#385): the documented return types of the client's functions (tools/clients/function-returns.json), read once.
-function H.functionReturns(client)
+function H.functionReturns(client, build)
     local cache = package.loaded["checkthat.functionReturns"]
     if not cache then
         cache = {}
@@ -5236,12 +5250,20 @@ function H.functionReturns(client)
             local data = jns.Json.Decode(f:read("*a"))
             cache = type(data) == "table" and data.clients or {}
             package.loaded["checkthat.functionArgs"] = type(data) == "table" and data.args or {} -- optional key: older files have none
+            package.loaded["checkthat.functionSources"] = type(data) == "table" and data.source or {}
+            package.loaded["checkthat.forbiddenHooks"] = type(data) == "table" and data.forbiddenHooks or {}
             package.loaded["checkthat.functionArrays"] = type(data) == "table" and data.arrays or {} -- optional key (#407)
         end
         if f then f:close() end
         package.loaded["checkthat.functionReturns"] = cache
     end
-    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client], (package.loaded["checkthat.functionArrays"] or {})[client]
+    local source = (package.loaded["checkthat.functionSources"] or {})[client]
+    local version, id = tostring(source):match(" (%d+%.%d+%.%d+) %((%d+)%)$")
+    local forbidden
+    if version and version .. "." .. id == build then
+        forbidden = (package.loaded["checkthat.forbiddenHooks"] or {})[client]
+    end
+    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client], (package.loaded["checkthat.functionArrays"] or {})[client], forbidden
 end
 
 -- Level 9: the wiki signatures of the globals the documentation lacks (tools/clients/undocumented-returns.json), read once. Returns the
@@ -5602,7 +5624,8 @@ function H.level8(st, env)
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
-        local returns, args, arrays = H.functionReturns(env.client)
+        local returns, args, arrays, forbidden = H.functionReturns(env.client, st.surface and st.surface.build)
+        st.forbiddenHooks = forbidden
         -- id to name, built on the first read: the harvested items are decoded only when a call asks for one (perf/surface-cache)
         local data = type(env.data) == "table" and env.data or nil
         if data then

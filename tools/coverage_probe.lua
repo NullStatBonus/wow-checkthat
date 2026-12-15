@@ -121,6 +121,7 @@ end
 classify.tableMethods = classify.cApi
 -- A hooksecurefunc target needs the global function to exist; what it answers does not matter to the hook.
 function classify.hooks(name)
+    if st.forbiddenHooks and st.forbiddenHooks[name] then return "missing", "SecureHooksAllowed=false" end
     if type(rawget(_G, name)) == "function" then return "modeled", "exists for hooksecurefunc" end
     return "missing", ""
 end

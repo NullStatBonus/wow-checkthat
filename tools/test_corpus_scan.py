@@ -688,7 +688,9 @@ return function() return nil, nil, nil, nil, {
             script = ("api", "SetLootPortrait")
             broken = [("tableMethods", name + ".OnLoad") for name in
                       ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
-            got = cov.probe(client, keys + [template, button_hook, script] + items + controls + maps + empty + broken)
+            forbidden = ("hooks", "Mixin")
+            got = cov.probe(client, keys + [template, button_hook, script, forbidden] + items + controls + maps + empty + broken)
+            self.assertEqual(tuple(got[forbidden]), ("missing", "SecureHooksAllowed=false"))
             for key in broken:
                 self.assertEqual(tuple(got[key]), ("defaulted", "missing dependency: ModelSceneControlButtonMixin.OnLoad"))
             for key in empty:

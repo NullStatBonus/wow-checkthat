@@ -334,6 +334,8 @@ Replacing `bags` or `equipment` with `ctx.character` creates new item instances.
 
 Level 9 directional targeting requires `ctx.character` input with `targetConeAngle` and candidate `targetBearing` values in radians. Selection on finish and nearest-unit ranking are simulator assumptions. Native priority and timing are unverified.
 
+At level 9, `hooksecurefunc` raises an error before it replaces a client function marked `SecureHooksAllowed=false` on the matching build. For example, both clients forbid hooks on `Mixin`. An addon's own table can still define and hook a method with that name. A successful offline hook does not establish live permission.
+
 Forever level 9 checks for retained secret keys on tables marked `DisallowSecretKeys` at `ctx.assertClean()`, including with `allowTaint=true`. Keep `settablesecurity` defaulted. Native access restrictions need live evidence.
 
 Level 9 tracks frozen table identity. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak contents and changes undone before the check escape detection. Keep `table.freeze` unresolved for native write errors and ownership checks.
