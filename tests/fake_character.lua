@@ -13647,6 +13647,7 @@ return function(env)
         return f
     end
     d.AbbreviateNumbers = function(value)
+        if value == nil then error("bad argument #1 to '?' (Usage: local result = AbbreviateNumbers(number [, options]))", 2) end
         value = tonumber(value) or 0
         local data = rawget(_G, "NUMBER_ABBREVIATION_DATA")
         if client == "era" then -- measured: from 1e10 Era reads the bare number, past the five rows of its own data

@@ -321,7 +321,7 @@ local HELPERS = {
     tan = function(d) return math.tan(math.rad(d)) end, asin = function(x) return math.deg(math.asin(x)) end,
     acos = function(x) return math.deg(math.acos(x)) end, atan = function(x) return math.deg(math.atan(x)) end,
     atan2 = function(y, x) return math.deg(math.atan2(y, x)) end,
-    -- MathUtil (Era's Lua; Forever aliases its C math.clamp, math.round, math.lerp and math.saturate, not measured to differ) (gap M7)
+    -- MathUtil defaults. Forever's native aliases have distinct argument checks at level 9 (M7).
     Clamp = function(v, lo, hi) if v > hi then return hi elseif v < lo then return lo end; return v end,
     Saturate = function(v) if v > 1 then return 1 elseif v < 0 then return 0 end; return v end,
     Lerp = function(a, b, t) return (1 - t) * a + t * b end,
@@ -3827,10 +3827,42 @@ function H.applyGameData(st, game, generic)
         table = { contains = HELPERS.tContains, indexof = HELPERS.tIndexOf, wipe = HELPERS.wipe },
         string = { split = HELPERS.strsplit, trim = HELPERS.strtrim, join = HELPERS.strjoin } }
     if st.level9 then
-        -- Forever LuaMathExtensionsDocumentation: ties away from zero, including negative places.
-        REAL.math.round = function(value, places)
-            local scale = 10 ^ (places or 0)
-            return HELPERS.Round(value * scale) / scale
+        -- M7. Keep the library and global aliases on the same implementation.
+        REAL.string.split = function(delimiter, ...)
+            if delimiter == nil then error("bad argument #1 to '?' (string expected, got nil)", 2) end
+            return HELPERS.strsplit(delimiter, ...)
+        end
+        REAL.string.trim = function(value, chars)
+            if value == nil then error("bad argument #1 to '?' (Usage: local trimmed = string.trim(str [, characters]))", 2) end
+            return HELPERS.strtrim(value, chars)
+        end
+        REAL.table.wipe = function(t)
+            if type(t) ~= "table" then error("bad argument #1 to '?' (table expected, got " .. type(t) .. ")", 2) end
+            return HELPERS.wipe(t)
+        end
+        if strsplit then strsplit, string.split = REAL.string.split, REAL.string.split end
+        if strtrim then strtrim, string.trim = REAL.string.trim, REAL.string.trim end
+        if wipe then wipe, table.wipe = REAL.table.wipe, REAL.table.wipe end
+        if st.surface.client == "forever" then
+            REAL.table.indexof = function(t, item) return (HELPERS.tIndexOf(t, item)) end
+            REAL.math.clamp = function(value, lo, hi)
+                if type(value) ~= "number" then error("bad argument #1 to '?' (Usage: local clampedValue = math.clamp(value, minimum, maximum))", 2) end
+                return HELPERS.Clamp(value, lo, hi)
+            end
+            REAL.math.lerp = function(a, b, amount)
+                if type(amount) ~= "number" then error("bad argument #3 to '?' (Usage: local interpolatedValue = math.lerp(startValue, endValue, amount))", 2) end
+                return HELPERS.Lerp(a, b, amount)
+            end
+            -- Forever LuaMathExtensionsDocumentation: ties away from zero, including negative places.
+            REAL.math.round = function(value, places)
+                if type(value) ~= "number" then error("bad argument #1 to '?' (Usage: local roundedValue = math.round(value [, decimalPlaces]))", 2) end
+                local scale = 10 ^ (places or 0)
+                return HELPERS.Round(value * scale) / scale
+            end
+            if tIndexOf then tIndexOf = REAL.table.indexof end
+            if Clamp then Clamp = REAL.math.clamp end
+            if Lerp then Lerp = REAL.math.lerp end
+            if Round then Round = REAL.math.round end
         end
     end
     -- Level 9 only: below it these stay the generic stub, as on main.
