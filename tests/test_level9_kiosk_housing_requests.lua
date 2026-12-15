@@ -1,0 +1,27 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Forever housing reset records only an explicit idle kiosk request", function()
+    W.ok(9, function(ctx)
+        local function session()
+            return ctx.state().account.kioskSession
+        end
+        ctx.state({ account = { kioskSession = { isHousingResetPending = false } } })
+        Kiosk.RequestHousingReset()
+        T.eq(session().housingResetRequested, nil)
+        ctx.state({ account = { kioskEnabled = true, kioskSession = {} } })
+        Kiosk.RequestHousingReset()
+        T.eq(session().housingResetRequested, nil)
+        ctx.state({ account = { kioskEnabled = true, kioskSession = { isHousingResetPending = true } } })
+        Kiosk.RequestHousingReset()
+        T.eq(session().housingResetRequested, nil)
+        ctx.state({ account = { kioskEnabled = true, kioskSession = { isHousingResetPending = false } } })
+        Kiosk.RequestHousingReset(true)
+        T.eq(session().housingResetRequested, nil)
+        T.eq(select("#", Kiosk.RequestHousingReset()), 0)
+        T.eq(session().housingResetRequested, true)
+        T.eq(Kiosk.IsHousingResetPending(), false)
+    end, W.FOREVER)
+end)
+
+W.finish()

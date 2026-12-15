@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Both clients support `pcallwithenv(fn, scope, ...)` for addon Lua functions loaded by the runner. The call restores the previous environment on success or failure. It does not simulate changes to taint. `C_Debug.FrameXMLDebug(1)` enables a local flag and `0` disables it. Read it with no argument. No files are written.
+
+Forever supports [virtual conduit cursors](../tests/test_level9_virtual_cursor.lua) for a unique configured item and virtual ID. Inspect the selection through `C_Soulbinds.GetConduitCollectionDataAtCursor()`. No bag item moves. Other virtual item kinds and the native `GetCursorInfo` tuple remain unverified.
+
+On Forever, enable `ctx.state({artifactSolveRequests={}})` to record branch and spell IDs for affordable selected archaeology projects. Set the field to false to disable it. With an enabled kiosk and `kioskSession.isHousingResetPending=false`, the reset call sets `housingResetRequested` only. Neither call supplies a server reply.
+
 On both clients, inspect `ctx.character().cinematic.mouseOverride` after a cancel dialog changes the cinematic mouse override. This records the switch without changing playback or controlling the mouse.
 
 For local diagnostic tests, enable `ctx.state({frameText={capacity=256}})`. Calls to `addframetext` append to `ctx.state().frameText.text` across frames. Choose 1–65536 bytes. Overflow clears the old text, and an entry larger than the buffer is discarded. Use synthetic text only. Set `frameText=false` to clear and disable capture.
@@ -585,7 +591,7 @@ For active Forever item interactions, inspect `ctx.state().itemInteractionInitia
 
 On both clients, `ctx.state({userFeedback={bugSuccess=true,suggestionSuccess=false}})` supplies the two feedback results. Read `ctx.state().userFeedback.suppressNotification` after a bug report and `suggestionRequested` after a suggestion. No report text is kept or sent. Pass `userFeedback=false` to clear. On Forever, closing the fullscreen browser sets `fullscreenBrowserCloseRequested` without changing the survey.
 
-The opt-in `telemetryRequests` list records receipt times without notification IDs. Forever also records tutorial choices and expansion trial dialog calls. On Forever, inspect `ctx.state().lobbyQueueRequest` for abandon or response attempts and `wowLabsPartyRequest` for invite, accept, decline, remove or leave attempts. These calls leave the supplied snapshots unchanged.
+The opt-in `telemetryRequests` list records receipt times without notification IDs. Forever also records tutorial choices and expansion trial dialog calls. On Forever, inspect `ctx.state().lobbyQueueRequest` for entry, abandon or response attempts and `wowLabsPartyRequest` for invite, accept, decline, remove or leave attempts. Entry requires an idle lobby fixture with `queueFromMainlineEnabled=true` and a valid playlist. These calls leave the supplied snapshots unchanged.
 
 Both clients read `player.gmSurveyQuestions={{text="Helpful?",answers={"Yes","No"}}}` and the optional `gmEuropaBugsEnabled`, `gmEuropaComplaintsEnabled`, `gmEuropaSuggestionsEnabled` and `gmEuropaTicketsEnabled` player flags. For War Game menus supply `pvp.warGameTypes` and `pvp.selectedWarGameType`. The [menu fixture](../tests/test_level9_war_game_reads.lua) shows a header and a selectable map. Missing lists stay unknown.
 

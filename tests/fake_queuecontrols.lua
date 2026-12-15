@@ -78,7 +78,14 @@ bind("C_LobbyMatchmakerInfo", {
     GetCurrQueuePlaylistEntry = function() return capiState.lobbyQueue and capiState.lobbyQueue.playlistEntryID end,
     GetCurrQueueState = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueState end,
     GetQueueStartTime = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueStartTime or 0 end,
-    -- QueueStatusFrame leave button and PVPHelper queue popup record attempts only.
+    -- Record attempts only. The supplied queue snapshot owns membership.
+    EnterQueue = function(playlistEntryID)
+        local queue = capiState.lobbyQueue
+        if queue and queue.queueFromMainlineEnabled and not queue.isQueueActive
+            and not issecretvalue(playlistEntryID) and enumValue(playlistEntryID, Enum.PartyPlaylistEntryMeta) then
+            capiState.lobbyQueueRequest = { kind = "enter", playlistEntryID = playlistEntryID }
+        end
+    end,
     AbandonQueue = function()
         if capiState.lobbyQueue and capiState.lobbyQueue.isQueueActive then
             capiState.lobbyQueueRequest = { kind = "abandon" }

@@ -310,6 +310,7 @@ local function cursorChanged(dispatch, current, previous)
     local types = _G.Enum.UICursorType
     local function kind(row)
         if not row or not row.type then return types.Default end
+        if row.virtualCursorType then return row.virtualCursorType end
         if row.type == "action" then return types.ActionBar end
         for name, id in pairs(types) do
             if type(name) == "string" and name:lower() == row.type then return id end
@@ -4080,7 +4081,7 @@ return function(env)
     end
     d.GetCursorInfo = function()
         local c = S.cursor
-        if not c then return nil end
+        if not c or c.virtualCursorType then return nil end
         if c.type == "item" then local it = itemOf(c.id); return "item", it.id, c.link or it.link end
         if c.type == "spell" then return "spell", c.index or 1, c.bookType or "spell", c.id end
         if c.type == "petaction" and c.spellBookIndex then return c.type, c.id, c.spellBookIndex end
@@ -6741,6 +6742,25 @@ return function(env)
     end
     d.ClearCursor = function() if S.cursor then setCursor(nil) end end
     if client == "forever" then
+        -- Soulbinds starts a collection cursor and resolves its virtual ID on clear.
+        d.SetCursorVirtualItem = function(itemInfo, cursorType)
+            if cursorType ~= _G.Enum.UICursorType.ConduitCollectionItem then return end
+            local itemID = itemInfo
+            if type(itemInfo) == "string" then itemID = tonumber(itemInfo:match("item:(%d+)") or itemInfo) end
+            if not isID(itemID) then return end
+            local progression = st.capi.get().progression
+            local virtualID
+            for id, conduitID in pairs(progression.conduitVirtualIDs or {}) do
+                local row = (progression.conduits or {})[conduitID]
+                if isID(id) and row and row.conduitItemID == itemID then
+                    if virtualID then return end
+                    virtualID = id
+                end
+            end
+            if virtualID then
+                setCursor({ type = "conduit", id = virtualID, virtualID = virtualID, virtualCursorType = cursorType })
+            end
+        end
         d.SetCursorHoveredItem = function(loc)
             if not _G.C_Item.DoesItemExist(loc) then return end
             S.cursorHoveredItem = { bagID = loc.bagID, slotIndex = loc.slotIndex, equipmentSlotIndex = loc.equipmentSlotIndex }

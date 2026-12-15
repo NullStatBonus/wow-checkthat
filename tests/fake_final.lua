@@ -39,6 +39,32 @@ return function(env)
     local addonGlobals = _G
     def("GetGlobalEnvironment", function() return addonGlobals end)
     def("GetCurrentEnvironment", function() return addonGlobals end)
+    -- Only run an existing addon Lua closure. Host and stock functions keep their own environments.
+    do
+        local getfenv, setfenv, pcall = getfenv, setfenv, pcall
+        def("pcallwithenv", function(fn, scope, ...)
+            local info = type(fn) == "function" and debug.getinfo(fn, "S")
+            if not info or info.what ~= "Lua" or not env.isAddonSource(info.source) or type(scope) ~= "table" then
+                env.onDefault("pcallwithenv", fn, scope, ...)
+                return
+            end
+            local original = getfenv(fn)
+            local mt = debug.getmetatable(original)
+            if mt and rawget(mt, "__environment") ~= nil then error("protected function environment", 2) end
+            local function restore(...)
+                setfenv(fn, original)
+                return ...
+            end
+            setfenv(fn, scope)
+            return restore(pcall(fn, ...))
+        end)
+    end
+    -- Simulate the client flag without creating FrameXML or GlueXML log files.
+    local frameXMLDebug = 0
+    def("C_Debug.FrameXMLDebug", function(level)
+        if level == 0 or level == 1 then frameXMLDebug = level end
+        return frameXMLDebug
+    end)
     if st.moduleValue then
         def("import", function(name)
             if st.moduleDirectory then

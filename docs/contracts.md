@@ -663,6 +663,10 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both censuses include [pcallwithenv](https://warcraft.wiki.gg/wiki/API:pcallwithenv) and [FrameXMLDebug](https://warcraft.wiki.gg/wiki/API:C_Debug.FrameXMLDebug). The runner accepts addon Lua closures, preserves nil result slots and rejects a protected original environment. Host functions and native taint propagation remain outside this model. The logging flag starts at zero by simulator choice.
+
+Forever GameCursorDocumentation and the Soulbinds conduit list and tree provide the cursor arguments and virtual ID lookup. LobbyMatchmakerInfoDocumentation gives the playlist enum. Camelot excludes the Mainline queue button, so it supplies a call signature only. ArchaeologyUI checks affordability before solving. The historical Gamescom2025 kiosk checks for a pending reset. These fixtures establish no live transaction or mode availability.
+
 Both CinematicFrame and MovieFrame XML files enable the mouse override when the cancel dialog opens and disable it on hide. CinematicDocumentation defaults the argument to false. The [frame text reference](https://warcraft.wiki.gg/wiki/API:addframetext) describes a bounded buffer across frames. The opt-in capacity and overflow rule are offline choices. The simulator produces no crash dump.
 
 The [resistance query](https://warcraft.wiki.gg/wiki/API:ResistancePercent) and Forever UnitDocumentation give the input order. No curve is inferred. PlayerScriptDocumentation supplies separate boolean queries for insanity and splash display. The Mainline PvP panel supplies rated join signatures only. Camelot excludes the panel.

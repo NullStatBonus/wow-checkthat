@@ -18,6 +18,29 @@ test("Forever lobby recorded requests leave the queue snapshot intact", function
     end, W.FOREVER), "returned [true|respond|false|abandon|true|true|false]")
 end)
 
+test("Forever lobby entry needs an enabled idle queue and a playlist", function()
+    W.ok(9, function(ctx)
+        local api, lists = C_LobbyMatchmakerInfo, Enum.PartyPlaylistEntry
+        local snapshot = { isQueueActive = false, playlistEntryID = lists.SoloGameMode,
+            queueState = Enum.PlunderstormQueueState.None, queueStartTime = 0 }
+        ctx.state({ lobbyQueue = snapshot })
+        api.EnterQueue(lists.DuoGameMode)
+        T.eq(ctx.state().lobbyQueueRequest, nil)
+        snapshot.queueFromMainlineEnabled = true
+        ctx.state({ lobbyQueue = snapshot })
+        api.EnterQueue(-1)
+        T.eq(ctx.state().lobbyQueueRequest, nil)
+        api.EnterQueue(lists.DuoGameMode)
+        T.same(ctx.state().lobbyQueueRequest, { kind = "enter", playlistEntryID = lists.DuoGameMode })
+        T.eq(api.IsInQueue(), false)
+        T.eq(api.GetCurrQueuePlaylistEntry(), lists.SoloGameMode)
+        snapshot.isQueueActive, snapshot.queueState = true, Enum.PlunderstormQueueState.Proposed
+        ctx.state({ lobbyQueue = snapshot })
+        api.EnterQueue(lists.SoloGameMode)
+        T.eq(ctx.state().lobbyQueueRequest.playlistEntryID, lists.DuoGameMode)
+    end, W.FOREVER)
+end)
+
 test("Forever WoWLabs records party requests without handling invitations", function()
     T.eq(W.withState(9, function(ctx, st)
         local state, api = st.capi.get(), C_WoWLabsMatchmaking

@@ -2497,6 +2497,13 @@ return function(env)
             -- Gamescom2025 Game.lua reads these flags before updating its splash.
             def("Kiosk.IsInLobby", function() return kioskSession().isInLobby end)
             def("Kiosk.IsHousingResetPending", function() return kioskSession().isHousingResetPending end)
+            -- Gamescom2025 Game.lua requests a server reset. Record the call in an opted-in snapshot.
+            def("Kiosk.RequestHousingReset", function(...)
+                local session = kioskSession()
+                if select("#", ...) == 0 and session.isHousingResetPending == false then
+                    session.housingResetRequested = true
+                end
+            end)
             -- ReadinessCheck and BlizzCon2026 Glue use template IDs keyed by experience.
             def("Kiosk.GetCharacterTemplateSetID", function(experience)
                 return (kioskSession().templateSetIDs or {})[experience]
@@ -16763,16 +16770,28 @@ return function(env)
             return nil, 0, 0
         end
         def("GetArtifactProgress", progress)
-        def("CanSolveArtifact", function()
+        local function canSolveArtifact()
             local base, bonus, cost = progress()
             return base ~= nil and cost ~= nil and base + bonus >= cost
+        end
+        def("CanSolveArtifact", canSolveArtifact)
+        capi.areas.artifactSolveRequests = function(value)
+            assert(value == false or (type(value) == "table" and next(value) == nil),
+                "artifactSolveRequests needs an empty table or false")
+            S.artifactSolveRequests = value ~= false and {} or nil
+        end
+        def("SolveArtifact", function(...)
+            local requests = S.artifactSolveRequests
+            if requests and select("#", ...) == 0 and canSolveArtifact() then
+                requests[#requests + 1] = { branchID = race(raceIndex).id, spellID = selected().spellID }
+            end
         end)
         def("ItemAddedToArtifact", function(index)
             local a = not artifactIndex and selected()
             return a and a.socketed and a.socketed[index] == true or false
         end)
         -- ArchaeologyFrame offers the first empty socket. Reserve bag keystones
-        -- against the selected project, leaving actual consumption to a solve.
+        -- against the selected project. Fixture updates supply any consumption.
         local function sockets()
             local a = not artifactIndex and selected()
             if not a or not a.fragmentsPerKeystone or not nonnegativeInteger(a.sockets) then return end
