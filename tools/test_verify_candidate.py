@@ -1,0 +1,101 @@
+"""Candidate claims require a new two-client comparison, never a prior report."""
+import copy
+import json
+from pathlib import Path
+import sys
+import contextlib
+import io
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import corpus_scan
+import ct
+import verify_addon
+import verify_candidate as live
+
+
+class Candidate(unittest.TestCase):
+    def setUp(self):
+        self.plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
+        self.builds = verify_addon.provenance()
+        mocked = patch.object(verify_addon, "provenance", return_value=self.builds)
+        mocked.start()
+        self.addCleanup(mocked.stop)
+        self.data = dict(verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
+                         strictFailures=0, seededControlsPassed=True, conflictingRevisions=0, unreadableRevisions=0,
+                         planDigest=ct.encode(self.plan).split("!")[2], clients={}, private="sensitive")
+        for client, builds in self.builds.items():
+            steps = [step["id"] for section in self.plan["sections"] for step in section["steps"]]
+            evidence = dict.fromkeys(steps, ["matched"])
+            scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],
+                            matchedEvents=[dict(event="ADDON_LOADED", source="simulator")] * 2)
+            cases = dict.fromkeys(corpus_scan.SEEDS, "detected")
+            def clean(names):
+                return dict(level="HIGH", passed=len(names), failed=0, scenarios=sorted(names), interactions=2,
+                            unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
+            seeds = dict(build=builds["census"], expected=len(cases), executed=len(cases), detected=len(cases),
+                         missed=[], cases=cases, confidence=clean(cases))
+            self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[],
+                pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
+                alignedBuilds=True, attributedCalls=True, measuredCalls={}, builds=dict(builds), evidence=evidence,
+                required=1, exercised=1, scenarios=[scenario], confidence=clean(["row.restore"]), seeds=seeds,
+                probe=dict(build=builds["census"], status="matched", differences=[], provenanceDifferences=[], note="sensitive"))
+
+    def test_claim_includes_tree_and_only_reviewed_fields(self):
+        result = live.summary(self.data, "a" * 40)
+        self.assertEqual(result["tree"], "a" * 40)
+        self.assertEqual(result["planDigest"], self.data["planDigest"])
+        self.assertEqual(set(result["clients"]), set(ct.CLIENT_ALIAS))
+        self.assertNotIn("sensitive", json.dumps(result))
+        for row in result["clients"].values():
+            self.assertEqual(row["steps"], 4)
+            self.assertEqual(row["detected"], len(corpus_scan.SEEDS))
+
+    def test_false_passes(self):
+        for path, value in (("verified", False), ("planDigest", "old"), ("version", "0"), ("conflictingRevisions", 1),
+                            ("unreadableRevisions", 1), ("clients.era.evidence.row.restore", ["open-matched"]),
+                            ("clients.forever.evidence.row.restore", ["matched", "open-partial"]),
+                            ("clients.forever.probe.build", "old"), ("clients.era.probe.differences", ["dragAnchor"]),
+                            ("clients.era.pendingSteps", ["row.saved"]), ("clients.forever.seeds.detected", 0),
+                            ("clients.era.strictFailures", 1), ("clients.era.builds.census", "old")):
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                data = copy.deepcopy(self.data)
+                row = data
+                *parts, key = path.split(".", 3)
+                for part in parts:
+                    row = row[part]
+                row[key] = value
+                live.summary(data, "a" * 40)
+
+    def test_changed_tree_and_substituted_reports_cannot_issue_claims(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", root], check=True)
+            def commit():
+                subprocess.run(["git", "-C", root, "add", "."], check=True)
+                subprocess.run(["git", "-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                                "commit", "-qm", "fixture"], check=True)
+            (root / "tools").mkdir()
+            runner = root / "tools/ct.py"
+            runner.write_text("print('sensitive')\n")
+            commit()
+            args = ["verify_candidate", "--dest", tmp, "--probe", "a", "--probe", "b"]
+            with patch.object(ct, "ROOT", str(root)), patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as out:
+                (root / "private.json").write_text(json.dumps(self.data))
+                with self.assertRaisesRegex(SystemExit, "clean"):
+                    live.main()
+                commit()
+                with self.assertRaisesRegex(SystemExit, "No live claim"):
+                    live.main()
+                runner.write_text("import pathlib,sys\npathlib.Path(sys.argv[sys.argv.index('--out') + 1]).write_text('{}')\n")
+                commit()
+                with patch.object(live, "summary", return_value={"verified": True}) as summarize:
+                    tree = live.candidate_tree()
+                    with patch.object(live, "candidate_tree", side_effect=[tree, "changed"]):
+                        with self.assertRaisesRegex(SystemExit, "changed"):
+                            live.main()
+                    summarize.assert_called_once_with({}, tree)
+                self.assertEqual(out.getvalue(), "")

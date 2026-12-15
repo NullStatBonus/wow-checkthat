@@ -50,14 +50,14 @@ def clean_controls(summary, cases):
             and set(summary["nilReads"]) <= set(summary["freshSavedReads"]))
 
 
-def check_pilot(data, plan):
-    """Compare the offline claim to the pilot and fault inventory in the checkout."""
+def check_pilot(data, plan, *, live=False):
+    """Compare the claim to the pilot and fault inventory in the checkout."""
     pilot = Path(ct.ROOT) / "examples" / "RowCheck"
     expected = ct.merge_sections(ct.load_yaml(str(pilot / "plans" / "row.yaml")))
     if (plan != expected or data.get("addon") != "RowCheck" or data.get("version") != "0.1.0"
-            or data.get("verified") is not False or data.get("replayPassed") is not True
+            or data.get("verified") is not live or data.get("replayPassed") is not True
             or data.get("seededControlsPassed") is not True or data.get("strictFailures") != 0):
-        sys.exit("Invalid RowCheck offline claim or pilot")
+        sys.exit("Invalid RowCheck claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
     builds = verify_addon.provenance()
     for client, flavor in ct.CLIENT_ALIAS.items():
@@ -76,8 +76,19 @@ def check_pilot(data, plan):
             sys.exit(f"Invalid RowCheck {client} measured calls")
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]]
-        if result.get("verified") is not False or result.get("unresolved") != steps:
-            sys.exit(f"RowCheck {client} must leave all live checks unresolved")
+        if result.get("verified") is not live or result.get("unresolved") != ([] if live else steps):
+            sys.exit(f"Invalid RowCheck {client} live check status")
+        if live:
+            probe = result.get("probe", {})
+            evidence = result.get("evidence", {})
+            if (result.get("offlinePassed") is not True or result.get("strictFailures") != 0
+                    or probe.get("status") != "matched" or probe.get("build") != expected_build
+                    or probe.get("differences") != [] or probe.get("provenanceDifferences") != []
+                    or any(result.get(k) != [] for k in ("openConflicts", "pendingSteps", "pendingEnd",
+                                                          "pendingCalibration", "unlinked", "unknownSteps"))
+                    or set(evidence) != set(steps) or any("matched" not in states
+                        or any(ct.evidence_conflict(s) for s in states) for states in evidence.values())):
+                sys.exit(f"Incomplete RowCheck {client} live evidence")
         rows = result.get("scenarios", [])
         cases = required[client]
         if (not clean_controls(result.get("confidence", {}), cases)

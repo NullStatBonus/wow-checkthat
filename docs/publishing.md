@@ -56,6 +56,18 @@ The `row-offline` workflow artifact contains `build/row-offline/report.json` and
 - `make test` builds both and runs `claude plugin validate` on the plugin and the marketplace when `claude` is installed.
 - A tag, or a manual publish run with no tag, publishes both: the plugin to the `plugin` branch, which `.claude-plugin/marketplace.json` names, and the zip on the GitHub release.
 
+### Verify the live RowCheck pilot
+
+From a clean checkout of the candidate, run the private comparison with both collected probes and the finished run evidence. Keep these inputs outside the release artifacts.
+
+```sh
+.venv/bin/python tools/verify_candidate.py --dest <evidence-dir> --probe <era-CTProbe.lua> --probe <forever-CTProbe.lua>
+```
+
+The command extracts the committed Git tree into a new folder and launches the two-client verification there. It accepts no previous report. A failed or incomplete run emits no success JSON. Use [the private verification guide](addon-tests.md#verify-both-clients) to review unresolved checks.
+
+Only retain stdout from a successful invocation on a trusted runner. Compare its `tree` with `git rev-parse 'HEAD^{tree}'` on the release candidate. The result identifies the CheckThat version, RowCheck version, plan digest, client builds and verified counts. A copied JSON file alone cannot prove who generated it. The tree identifies the code used for offline comparison. The in-game exports identify the addon by version and the plan by digest. They do not record a hash of the installed files. This pilot does not certify other addons. Ordinary tag publication stays independent of the private comparison.
+
 **Without a tag.** A change to the tools or skills alone gets no version bump and no tag. To publish it, run the Release workflow by hand on `main` (Actions, Release, Run workflow) and tick `publish`. It runs the tests, builds and validates the plugin and the toolkit, replaces the toolkit zip on the release of the current version, then commits the plugin to the `plugin` branch. When that release does not exist yet (a version bump that is not tagged), the run fails before the plugin is published. A manual run never packages the addon or creates a release, even when it runs from a tag. Without `publish` it is a dry run: it uploads both as the `developer-toolkit` workflow artifact and publishes nothing.
 
 `tools/publish_plugin.sh` makes the plugin commit. It publishes nothing when the commit is not on `main`, when the branch already holds tools from a newer commit, or when only the version changed. When another run pushed first, it retries on top of that push.

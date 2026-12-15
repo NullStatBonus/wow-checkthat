@@ -1,0 +1,74 @@
+"""Run the RowCheck live pilot from a clean candidate. Only a sanitized success goes to stdout."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+import ct
+import verify_toolkit
+
+
+def summary(report, tree):
+    plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
+    digest = ct.encode(plan).split("!")[2]
+    if (report.get("offlinePassed") is not True or report.get("planDigest") != digest
+            or report.get("conflictingRevisions") != 0 or report.get("unreadableRevisions") != 0
+            or set(report.get("clients", {})) != set(ct.CLIENT_ALIAS)):
+        sys.exit("Incomplete or conflicting candidate evidence")
+    verify_toolkit.check_pilot(report, plan, live=True)
+    versions = {ct.toc_version_raw(Path(ct.ROOT) / "CheckThat" / f"CheckThat_{suffix}.toc")
+                for suffix in ("Vanilla", "Camelot")}
+    if len(versions) != 1 or None in versions:
+        sys.exit("Candidate TOC versions differ or are missing")
+    clients = {}
+    for client, result in report["clients"].items():
+        clients[client] = dict(build=result["builds"]["census"], steps=len(result["evidence"]),
+                               scenarios=result["exercised"], detected=result["seeds"]["detected"],
+                               expected=result["seeds"]["expected"])
+    return dict(tree=tree, checkThat=versions.pop(), pilot="RowCheck", version=report["version"],
+                planDigest=digest, clients=clients, verified=True)
+
+
+def candidate_tree():
+    def git(*args):
+        return subprocess.check_output(["git", "-C", ct.ROOT, *args], text=True).strip()
+    if git("status", "--porcelain", "--untracked-files=normal"):
+        sys.exit("Use a clean candidate checkout")
+    return git("rev-parse", "HEAD^{tree}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dest", type=Path, required=True, help="private collected evidence")
+    parser.add_argument("--probe", type=Path, action="append", required=True, help="one CTProbe.lua per client")
+    args = parser.parse_args()
+    if len(args.probe) != 2:
+        parser.error("supply both client probes")
+    tree = candidate_tree()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        archive = folder / "candidate.zip"
+        subprocess.run(["git", "-C", ct.ROOT, "archive", "--format=zip", "-o", archive, tree], check=True)
+        root = folder / "candidate"
+        with zipfile.ZipFile(archive) as source:
+            source.extractall(root)
+        report = folder / "private.json"
+        cmd = [sys.executable, "-Es", "tools/ct.py", "verify-addon", "examples/RowCheck",
+               "examples/RowCheck/plans/row.yaml", "--expect-version", "0.1.0", "--dest", args.dest.resolve(),
+               "--out", report]
+        for probe in args.probe:
+            cmd.extend(["--probe", probe.resolve()])
+        result = subprocess.run(cmd, cwd=root, env=verify_toolkit.packaged_env(), capture_output=True)
+        if result.returncode or not report.is_file():
+            sys.exit("No live claim. Inspect the private verify-addon report and handoff locally.")
+        claim = summary(json.loads(report.read_text(encoding="utf-8")), tree)
+    if candidate_tree() != tree:
+        sys.exit("Candidate changed during verification")
+    print(json.dumps(claim, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
