@@ -1008,10 +1008,11 @@ local function run(spec, opts)
                 -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
                 rawset(f, "IsEventRegistered", function(self, ev)
                     if type(ev) == "string" and not self.events[ev] and self.events[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
-                    if not self.events[ev] then return false end
-                    local order = unitOrder[self] and unitOrder[self][ev]
+                    local registered = not not self.events[ev]
+                    local order = registered and unitOrder[self] and unitOrder[self][ev]
                     if order then return true, unpack(order) end
-                    return true
+                    if l9 then return registered, nil end -- H6 on both clients includes the empty unit result
+                    return registered
                 end)
                 rawset(f, "UnregisterEvent", function(self, ev)
                     if timed and events then -- gap H6: an event the client does not have raises

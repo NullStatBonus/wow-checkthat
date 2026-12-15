@@ -40,12 +40,14 @@ test("a current bundle cannot certify a stale or ambiguous observation", functio
     local out = assert(io.open(file, "w"))
     out:write([[{"clients":{"era":{"build":"1.15.9.2","gaps":{
         "T2":{"old":{"sourceBuild":"1.15.9.1","v":{}}},
+        "H3":{"one":{"v":{}},"two":{"sourceBuild":"1.15.9.1","v":{}}},
         "W6":{"one":{"v":{}},"two":{"v":{}}}
     }}}}]])
     out:close()
     local read = W.calibration(file)
     local st = { surface = { client = "era", build = "1.15.9.2" } }
     T.raises(function() read(st, "T2") end, "observation build mismatch")
+    T.raises(function() read(st, "H3", function() end) end, "observation build mismatch")
     T.raises(function() read(st, "W6") end, "one unambiguous measurement")
 end)
 

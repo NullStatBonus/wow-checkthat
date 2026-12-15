@@ -17,16 +17,20 @@ local function calibration(path)
     local text = f:read("*a")
     f:close()
     local clients = assert(ns.Json.Decode(text)).clients
-    return function(st, id)
+    return function(st, id, replay)
         local surface = st.surface
         local client = assert(clients[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
         assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
         local rows = assert(client.gaps[id], label .. " missing measurement")
-        local key, reading = next(rows)
-        assert(key and not next(rows, key), label .. " needs one unambiguous measurement")
-        assert((reading.sourceBuild or client.build) == surface.build, label .. " observation build mismatch")
-        return assert(reading.v, label .. " missing observation")
+        local key = next(rows)
+        assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
+        for _, reading in pairs(rows) do
+            assert((reading.sourceBuild or client.build) == surface.build, label .. " observation build mismatch")
+            assert(reading.v ~= nil, label .. " missing observation")
+            if not replay then return reading.v end
+            replay(reading.v)
+        end
     end
 end
 

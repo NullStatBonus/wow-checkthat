@@ -965,8 +965,16 @@ TOOLTIP9 = {
     end,
     SetHyperlink = function(self, link)
         if self ~= rawget(_G, "ItemRefTooltip") then
+            local id = type(link) == "string" and tonumber(link:match("^item:(%d+)$"))
+            -- T4 uses the cached item lines without ItemRefTooltip's click toggle.
+            if id then tipReset(self) end
+            if id and itemInfo(id) and charTip(self, "itemRef", link) then
+                local shown = charTipShow(self, "SetHyperlink", link)
+                if self._frames.surface.client == "forever" then return shown end
+                return
+            end
             TOOLTIP7.SetHyperlink(self, link)
-            if type(link) == "string" then return unresolvedTooltip(self, tonumber(link:match("^item:(%d+)$"))) end
+            if id then return unresolvedTooltip(self, id) end
             return
         end
         local item = rawget(self, "_item")

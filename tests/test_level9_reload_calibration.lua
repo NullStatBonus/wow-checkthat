@@ -1,6 +1,12 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
+local sample = W.calibration()
+
+local function packed(...)
+    return { n = select("#", ...), v = { ... } }
+end
+
 local function loadLoD()
     T.same({ C_AddOns.IsAddOnLoaded("CTProbeLoD") }, { false, false })
     T.eq(CTProbeLoD, nil)
@@ -14,47 +20,50 @@ local function loadLoD()
     T.same({ C_AddOns.IsAddOnLoaded("CTProbeLoD") }, { true, true })
 end
 
--- CTProbe H3, Era 1.15.9.71313 and Forever 1.60.1.71346.
--- Normalize the saved counter to 1. All retained readings agree on the relative values.
+-- Replay each saved counter, including the previous session seen by the dependent addon.
 for _, suffix in ipairs({ "Vanilla", "Camelot" }) do
     local toc = "tools/ctprobe/CTProbeDepB/CTProbeDepB_" .. suffix .. ".toc"
     test("reload restores dependency data before dependent files on " .. suffix, function()
-        W.ok(9, function(ctx)
-            ctx.reload()
-            T.same(CTProbeDepA, {
-                fileScope = { db = "nil" },
-                addonLoaded = { db = "table", counterBefore = 1, counterAfter = 2 },
-                order = { "file", "ADDON_LOADED" },
-            })
-            T.same(CTProbeDepB, {
-                fileScope = { depADb = "table", depACounter = 2, depAGlobal = "table", depAAddonLoadedSeen = true },
-                addonLoaded = { depADb = "table", depACounter = 2, depAGlobal = "table", ownDb = "table",
-                    previousSession = { depACounter = 1 } },
-                order = { "file", "ADDON_LOADED" },
-            })
-            T.same(CTProbeDepADB, { counter = 2 })
-            T.same(CTProbeDepBDB, { last = { depACounter = 2 } })
+        W.final(function(ctx, st)
+            sample(st, "H3", function(expected)
+                local before = assert(expected.a.addonLoaded.counterBefore)
+                CTProbeDepADB.counter = before
+                CTProbeDepBDB.last = { depACounter = before }
+                ctx.reload()
+                T.same(CTProbeDepA, expected.a)
+                T.same(CTProbeDepB, expected.b)
+                T.eq(type(CTProbeDepADB), expected.depADb)
+                T.same(CTProbeDepADB, { counter = expected.depACounterNow })
+                T.same(CTProbeDepBDB, { last = expected.depBDbLast })
+                T.same(packed(C_AddOns.IsAddOnLoaded("CTProbeDepA")), expected.depALoaded)
+                T.same(packed(C_AddOns.IsAddOnLoaded("CTProbeDepB")), expected.depBLoaded)
+            end)
         end, toc)
     end)
 
-    -- CTProbe H5, same builds. Check the second session, after a real runner reload.
     test("reload restores demand-loaded data at ADDON_LOADED on " .. suffix, function()
-        W.ok(9, function(ctx)
+        W.final(function(ctx, st)
             loadLoD()
-            ctx.reload()
-            loadLoD()
-            ctx.advance(1)
-            T.same(CTProbeLoD, {
-                fileScope = { db = "nil", loggedIn = true },
-                ADDON_LOADED = { db = "table", loggedIn = true, counterBefore = 1, counterAfter = 2 },
-                order = { "file", "ADDON_LOADED" },
-            })
-            T.same(CTProbeLoDDB, { loads = 2 })
+            sample(st, "H5", function(expected)
+                CTProbeLoDDB.loads = assert(expected.record.ADDON_LOADED.counterBefore)
+                ctx.reload()
+                T.eq(type(CTProbeLoD), expected.globalBefore)
+                T.eq(CTProbeLoDDB, nil)
+                T.same(packed(C_AddOns.IsAddOnLoaded("CTProbeLoD")), expected.loadedBefore)
+                T.same(packed(C_AddOns.IsAddOnLoadOnDemand("CTProbeLoD")), expected.lod)
+                T.same(packed(C_AddOns.LoadAddOn("CTProbeLoD")), expected.load)
+                T.same(packed(C_AddOns.IsAddOnLoaded("CTProbeLoD")), expected.loadedAfter)
+                ctx.advance(1)
+                T.same(CTProbeLoD, expected.record)
+                T.eq(type(CTProbeLoDDB), expected.dbNow)
+                T.same(CTProbeLoDDB, { loads = expected.counterNow })
+            end)
+            local loads = CTProbeLoDDB.loads
             ctx.reload()
             T.eq(CTProbeLoDDB, nil)
             ctx.reload()
             loadLoD()
-            T.eq(CTProbeLoDDB.loads, 3)
+            T.eq(CTProbeLoDDB.loads, loads + 1)
             CTProbeLoDDB = nil
             ctx.reload()
             loadLoD()
