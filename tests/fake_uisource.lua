@@ -1178,6 +1178,9 @@ function M.sandbox(index, st, late, registrants)
                     end,
                 }, { __index = E, __newindex = E })
             end
+            if id == "Blizzard_AuraContainer/Blizzard_AuraContainerGroups.lua" and st.secureAuraMap then
+                scope = setmetatable({ settablesecurity = st.secureAuraMap }, { __index = E, __newindex = E })
+            end
             if id == "Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua" then
                 -- Panel commands use the active social UI and its frame state.
                 scope = setmetatable({}, { __newindex = E, __index = function(_, key)

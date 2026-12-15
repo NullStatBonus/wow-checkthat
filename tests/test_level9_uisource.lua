@@ -15,6 +15,33 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+if H.uiSourceDir("forever") then
+    test("stock aura maps reject secret keys before lookup or assignment", function()
+        local ui
+        local st = uisClient("forever", H.uiSourceDir("forever"), nil, function(_, env) ui = env end)
+        local group = ui.AuraContainerUtil.CreateAuraGroup({ filterString="HELPFUL", frameProvider={} })
+        local map = group:GetFramesByAura()
+        st.character.set({ secrets={health=true} })
+        local key = UnitHealth("player")
+        T.eq(issecretvalue(key), true)
+        map[42] = key
+        T.eq(map[42], key)
+        T.eq(map[43], nil)
+        T.raises(function() return map[key] end, "secret key")
+        T.raises(function() map[key] = 42 end, "secret key")
+        T.eq(rawget(map, key), nil)
+        map[42] = nil
+        T.eq(next(map), nil)
+        rawset(map, key, true)
+        T.eq(st.hasDisallowedSecretKey(), true)
+        rawset(map, key, nil)
+        local ordinary = {}
+        ui.settablesecurity(ordinary, Enum.TableSecurityOption.DisallowSecretKeys)
+        T.eq(getmetatable(ordinary), nil)
+        T.eq(st.installedFrom.settablesecurity, "fake_typed.lua (nothing)")
+    end)
+end
+
 for _,client in ipairs({"era","forever"}) do
     test("environment access: "..client.." separates addon globals from stock exports",function()
         local st=uisClient(client,UIS)

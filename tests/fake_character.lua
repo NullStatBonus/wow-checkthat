@@ -784,12 +784,26 @@ return function(env)
         return nil
     end
     def("issecretvalue", function(_, v) return SECRET_VALUES[v] ~= nil end)
-    -- Forever AuraContainerGroups marks its map DisallowSecretKeys. Audit only
-    -- retained keys, without replacing the table or intercepting its reads.
+    -- Addon tables retain their metatables. Only stock aura maps opt into immediate checks.
     if client == "forever" then
         local marked, next = setmetatable({}, { __mode = "k" }), next
         function st.trackSecretKeys(t, option, ...)
             if type(t) == "table" and option == 1 and select("#", ...) == 0 then marked[t] = true end
+        end
+        local function checkKey(_, key)
+            if SECRET_VALUES[key] then error("aura map cannot use a secret key", 2) end
+        end
+        local function insertKey(t, key, value)
+            checkKey(t, key)
+            rawset(t, key, value)
+        end
+        function st.secureAuraMap(t, option, ...)
+            _G.settablesecurity(t, option, ...)
+            -- AuraContainerGroups creates an empty table before assigning frames.
+            -- Raw writes bypass these handlers and still need the retained-key audit.
+            if option == 1 and select("#", ...) == 0 and marked[t] and not next(t) and getmetatable(t) == nil then
+                setmetatable(t, { __index = checkKey, __newindex = insertKey })
+            end
         end
         function st.hasDisallowedSecretKey()
             for t in next, marked do
