@@ -437,6 +437,50 @@ local function customAura()
     return CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate"), st
 end
 
+if H.uiSourceDir("forever") then
+    test("custom aura: pinned group manager owns frame assignments across refreshes", function()
+        local f, st = customAura()
+        local original = st.stockAuraGroups.CreateAuraGroupManager
+        local calls, group = 0
+        st.stockAuraGroups.CreateAuraGroupManager = function(...)
+            local manager = original(...)
+            local refresh = manager.RefreshAuraGroup
+            function manager:RefreshAuraGroup(g, unit)
+                calls, group = calls + 1, g
+                return refresh(self, g, unit)
+            end
+            return manager
+        end
+        local function show(auras)
+            st.character.set({auras={player=auras}})
+            f:GetScript("OnEvent")(f, "UNIT_AURA", "player")
+            f:GetScript("OnUpdate")(f, .1)
+        end
+        f:SetUnit("player")
+        f:SetEnabled(true)
+        f:AddAuraGroup("buff", "HELPFUL", {maxFrameCount=2, sortMethod=AuraContainerSortMethod.NameOnly})
+        local a = {name="A", instanceID=1, spellId=10, icon=1}
+        local b = {name="B", instanceID=2, spellId=20, icon=2}
+        show({b,a})
+        T.eq(calls, 1)
+        local first, second = group:GetFramesByAura()[1], group:GetFramesByAura()[2]
+        T.ok(first and second and first ~= second)
+        T.eq(group:GetFramesByIndex()[1], first)
+        show({b})
+        T.eq(group:GetFramesByIndex()[1], second)
+        T.eq(first:IsShown(), false)
+        T.eq(second:IsShown(), true)
+        show({a,b})
+        T.eq(group:GetFramesByAura()[1], first)
+        T.eq(group:GetFramesByAura()[2], second)
+        T.eq(f:GetAuraGroupFrameCount("buff"), 10)
+        local key = secretwrap(1)
+        T.raises(function() return group:GetFramesByAura()[key] end, "secret key")
+        T.eq(calls, 3)
+        T.eq(secretunwrap, nil)
+    end)
+end
+
 test("custom aura: measured frame type, independent flow settings and reset", function()
     local f = customAura()
     T.eq(f:GetObjectType(), "Frame")

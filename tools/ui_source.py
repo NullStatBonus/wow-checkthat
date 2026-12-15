@@ -326,8 +326,10 @@ def main():
     check_templates(build)
     check_layouts(build)
     os.environ.update(env)
-    subprocess.run(["luajit", "tests/run.lua", "tests/test_level9_blizzlua.lua", "logout cancellation and browser dispatch"],
-                   cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)
+    for module, case in (("blizzlua", "logout cancellation and browser dispatch"),
+                         ("idle", "pinned group manager")):
+        subprocess.run(["luajit", "tests/run.lua", f"tests/test_level9_{module}.lua", case],
+                       cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)
     out = build / "coverage-ui"
     ui_files = {}
     if cov.main(["--inventory", "--out", str(out), "--top", "0"], ui_files=ui_files):

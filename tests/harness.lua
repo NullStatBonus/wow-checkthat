@@ -4593,7 +4593,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
         if frames.l9 then H.xmlSize(f, def) end
         if def == frames.customAuraTemplate then
             H.customAura = H.customAura or assert(loadfile(here .. "/fake_aura_container.lua"))()
-            H.customAura(f)
+            H.customAura(f, frames.st and frames.st.stockAuraGroups)
         end
         -- Mainline/GameTooltip.xml replaces the inherited clear script with an inline body omitted by the census.
         if frames.l9 and def.name == "GameTooltipTemplate" and def.inherits == "SharedTooltipTemplate" then

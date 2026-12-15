@@ -99,6 +99,13 @@ end
 local comparators = {Default="DefaultAuraCompare", BigDefensive="BigDefensiveAuraCompare", UnitFrameDebuff="UnitFrameDebuffComparator",
     ImportantOnly="ImportantOnlyAuraCompare", Expiration="ExpirationAuraCompare", ExpirationOnly="ExpirationOnlyAuraCompare",
     Name="NameAuraCompare", NameOnly="NameOnlyAuraCompare", AuraInstanceIDOnly="AuraInstanceIDOnlyAuraCompare"}
+local function comparator(row)
+    local cmp = AuraUtil[comparators[row.sortName]]
+    if row.sortDirection == AuraContainerSortDirection.Reverse then
+        return function(a, b) return cmp(b, a) end
+    end
+    return cmp
+end
 local function candidates(s, row)
     local list = {}
     if s.enabled and row.enabled and s.unit and row.maxFrameCount > 0 then
@@ -109,40 +116,57 @@ local function candidates(s, row)
             if matches(s, a, row.candidateFilters) then list[#list + 1] = a end
             i = i + 1
         end
-        if #list > 1 then
-            local cmp = AuraUtil[comparators[row.sortName]]
-            if row.sortDirection == AuraContainerSortDirection.Reverse then
-                table.sort(list, function(a, b) return cmp(b, a) end)
-            else table.sort(list, cmp) end
-        end
+        if #list > 1 and not row.group then table.sort(list, comparator(row)) end
     end
     return list
 end
-local function refresh(f, s)
-    if not s.dirty then return end
-    s.dirty = false
-    for _, row in pairs(s.groups) do
-        local list, keep = candidates(s, row), {}
-        local n = math.min(#list, row.maxFrameCount)
-        for i = 1, n do keep[list[i].auraInstanceID] = true end
-        for id, button in pairs(row.active) do
-            if not keep[id] then
-                row.active[id] = nil
-                row.display[button](nil)
-                row.free[#row.free + 1] = button
-            end
+local function acquire(row)
+    if #row.free == 0 then batch(row.parent, row) end
+    return table.remove(row.free)
+end
+local function release(row, button)
+    row.display[button](nil)
+    row.free[#row.free + 1] = button
+end
+local function refreshGroup(s, row)
+    local list = candidates(s, row)
+    local group = row.group
+    if group then
+        group:ClearAuras()
+        group:SetFilterString(row.filter)
+        group:SetAuraComparator(comparator(row))
+        group:SetMaxFrameCount(row.maxFrameCount)
+        local auras = group:GetAuras()
+        for _, aura in ipairs(list) do
+            auras[aura.auraInstanceID] = aura
+            group:MarkAuraInstanceChanged(aura.auraInstanceID)
         end
-        for i = 1, n do
-            local a = list[i]
-            local button = row.active[a.auraInstanceID]
-            if not button then
-                if #row.free == 0 then batch(f, row) end
-                button = table.remove(row.free)
-                row.active[a.auraInstanceID] = button
-            end
-            row.display[button](a)
+        row.manager:RefreshAuraGroup(group, s.unit)
+        return
+    end
+    local keep = {}
+    local n = math.min(#list, row.maxFrameCount)
+    for i = 1, n do keep[list[i].auraInstanceID] = true end
+    for id, button in pairs(row.active) do
+        if not keep[id] then
+            row.active[id] = nil
+            release(row, button)
         end
     end
+    for i = 1, n do
+        local a = list[i]
+        local button = row.active[a.auraInstanceID]
+        if not button then
+            button = acquire(row)
+            row.active[a.auraInstanceID] = button
+        end
+        row.display[button](a)
+    end
+end
+local function refresh(s)
+    if not s.dirty then return end
+    s.dirty = false
+    for _, row in pairs(s.groups) do refreshGroup(s, row) end
     for _, row in pairs(s.slots) do row.display[row.frames[1]](candidates(s, row)[1]) end
     for key, row in pairs(s.enchants) do
         local info
@@ -194,7 +218,7 @@ local function add(f, set, key, filter, options, kind, batchSize)
     set[key] = row
     return row.frames[1]
 end
-return function(f)
+return function(f, stock)
     local s = {groups={}, slots={}, enchants={}, preview=true, policy=CustomAuraContainerAuraProcessingPolicy.None}
     f.kind = "Frame"
     local registered = {}
@@ -275,6 +299,14 @@ return function(f)
     function f:GetAuraGroupFrameCount(key) return s.groups[key] and #s.groups[key].frames or 0 end
     function f:AddAuraGroup(k, filter, options)
         add(self, s.groups, k, filter, options, "aura group", 10)
+        local row = s.groups[k]
+        row.parent = self
+        if stock then
+            row.AcquireFrame, row.ReleaseFrame = acquire, release
+            local function display(_, _, button, _, aura) row.display[button](aura) end
+            row.manager = stock.CreateAuraGroupManager({InitializeAuraGroupFrame=display, UpdateAuraGroupFrame=display})
+            row.group = stock.CreateAuraGroup({filterString=filter, frameProvider=row})
+        end
         updateEvents()
     end
     function f:AddAuraSlot(k, filter, options)
@@ -316,7 +348,7 @@ return function(f)
         s.enchantLayout = o
     end
     function f:ResetItemEnchantmentLayout() s.enchantLayout = nil end
-    f:SetScript("OnUpdate", function(self) refresh(self, s) end)
+    f:SetScript("OnUpdate", function() refresh(s) end)
     f:HookScript("OnEvent", function(_, event, unit)
         if event ~= "UNIT_AURA" or unit == s.unit then s.dirty = true end
     end)

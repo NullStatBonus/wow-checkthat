@@ -1179,7 +1179,9 @@ function M.sandbox(index, st, late, registrants)
                 }, { __index = E, __newindex = E })
             end
             if id == "Blizzard_AuraContainer/Blizzard_AuraContainerGroups.lua" and st.secureAuraMap then
-                scope = setmetatable({ settablesecurity = st.secureAuraMap }, { __index = E, __newindex = E })
+                -- Fixture instance IDs are public. Leave secret keys boxed for the map guard.
+                scope = setmetatable({ settablesecurity = st.secureAuraMap, secretunwrap = function(id) return id end },
+                    { __index = E, __newindex = E })
             end
             if id == "Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua" then
                 -- Panel commands use the active social UI and its frame state.
@@ -1492,6 +1494,8 @@ function M.load(st, folder, client, env, late)
     if late and rawget(E, "RegisterAutoHide") and rawget(E, "UnregisterAutoHide") and rawget(E, "AddToAutoHide") then
         st.hoverDriver = E
     end
+    local groups = late and rawget(E, "AuraContainerUtil")
+    if groups and groups.CreateAuraGroup and groups.CreateAuraGroupManager then st.stockAuraGroups = groups end
     if late then st.unitPositionSecure = rawget(E,"UnitPositionFrameUpdateSecureMixin") end
     if env and env.inspectUISource then env.inspectUISource(index, E, report) end
     -- Era's late Classic/SharedUIPanelTemplates.lua replaces FrameUtil's parent lookup.
