@@ -5,6 +5,11 @@ W.both("SimpleHTML formatting methods require a text type", function()
     local html = CreateFrame("SimpleHTML")
     local font = CreateFont("CTSimpleHTMLTestFont")
     local setters = {
+        Font = { "Fonts\\FRIZQT__.TTF", 14, "" },
+        ShadowColor = { 1, 0, 1, 0 },
+        ShadowOffset = { 2, -3 },
+        Spacing = { 4 },
+        IndentedWordWrap = { true },
         FontObject = { "CTSimpleHTMLTestFont" },
         JustifyH = { "RIGHT" },
         JustifyV = { "TOP" },
@@ -17,6 +22,15 @@ W.both("SimpleHTML formatting methods require a text type", function()
         assert(pcall(set, html, "P", unpack(args)), property .. " setter rejected a paragraph text type")
         assert(pcall(get, html, "P"), property .. " getter rejected a paragraph text type")
     end
+    assert(not pcall(html.SetFont, html, "P", "Fonts\\FRIZQT__.TTF", 12))
+    T.eq(select("#", html:SetFont("P", unpack(setters.Font))), 0)
+    T.same({ html:GetFont("P") }, setters.Font)
+    T.same({ html:GetShadowColor("P") }, setters.ShadowColor)
+    T.same({ html:GetShadowOffset("P") }, setters.ShadowOffset)
+    html:SetSpacing("H1", 7)
+    T.eq(html:GetSpacing("P"), 4)
+    T.eq(html:GetSpacing("H1"), 7)
+    T.eq(html:GetIndentedWordWrap("P"), true)
     html:SetJustifyH("H1", "LEFT")
     assert(html:GetJustifyH("P") == "RIGHT")
     assert(html:GetJustifyH("H1") == "LEFT")

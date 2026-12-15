@@ -6804,9 +6804,11 @@ for _, client in ipairs({ "era", "forever" }) do
         local line=pool:Acquire()
         line:Show()
         line:SetPoint("CENTER")
+        line.calls.ClearAllPoints=nil
         pool:Release(line)
         T.eq(line:IsShown(),false)
-        T.eq(line:GetNumPoints(),0)
+        T.ok(line.calls.ClearAllPoints)
+        T.raises(function() line:GetNumPoints() end, "Wrong object type")
         if client=="forever" then
             T.ok(u:IsCenterManagedFrame(MicroMenu) and not u:IsCenterManagedFrame(UIParent))
             T.eq(u:CalculateCenterManagedSystemWidth(),MainActionBar:GetWidth()+MicroMenu:GetWidth()+BagsBar:GetWidth())

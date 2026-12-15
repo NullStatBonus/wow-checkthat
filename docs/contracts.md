@@ -1873,6 +1873,15 @@ All 14 report two false values for `IsProtected` and allow protected state chang
 at idle. The W19 secure handler reports two true values. These observations
 do not establish behavior during combat.
 
+Historical W23 replay compares 843 getter outcomes on Era and 940 on Forever.
+That includes all recorded boolean results and errors, plus the focused reads
+and `GetWindow`. The 11 fresh frame types return one nil for `GetWindow`.
+Lines reject `GetPoint()` and `GetNumPoints()` with a wrong object type error.
+Calls without the vertex index, texture mask index, message ID or text for
+width measurement raise errors. SimpleHTML formatting queries require a text
+type. Agreement on a fresh widget does not verify later state changes.
+The focused capture checks only 201 Era or 215 Forever getter outcomes.
+
 Full historical W23 captures include 266 setter calls per client. Replay runs
 the probe sequence in order and compares 264 before/error/after triples on
 each client. Focused getter captures provide no setter evidence. Fresh buttons

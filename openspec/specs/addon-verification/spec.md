@@ -788,3 +788,14 @@ Level 9 SHALL compare the archived W23 color transitions on both clients using t
 #### Scenario: Untextured status bar
 - **WHEN** an addon reads the texture and sets the color on a fresh status bar
 - **THEN** the texture remains absent and the color remains white
+
+### Requirement: Fresh widget getter outcomes
+Full historical W23 replay SHALL compare recorded boolean results, raised errors and window references on each client without requiring full captures from focused collection.
+
+#### Scenario: Fresh frame
+- **WHEN** an addon calls GetWindow on a fresh frame without a window
+- **THEN** it receives a single nil value
+
+#### Scenario: Missing required index
+- **WHEN** an addon requests a mask texture without an index
+- **THEN** the level 9 client raises an error

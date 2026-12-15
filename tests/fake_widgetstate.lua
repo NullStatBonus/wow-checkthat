@@ -75,7 +75,7 @@ local function defaultFontReference(self, slots)
     return font
 end
 local DEFAULT9 = {
-    IsEnabled = D(true),
+    IsEnabled = D(true), GetWindow = D(nil),
     GetFrameLevel = function(self) return levelOf(self) end,
     GetFrameStrata = function(self) return strataOf(self) end,
     GetBlendMode = D("BLEND"), GetDrawLayer = D("ARTWORK", 0), GetJustifyH = D("CENTER"), GetJustifyV = D("MIDDLE"),

@@ -1539,11 +1539,15 @@ function H.keyedMixin(key, frame, deferView)
 end
 -- W23 measured these calls without arguments. Error wording is illustrative.
 local NEEDS_ARGUMENT9 = { GetPointByName = true, GetScript = true, HasScript = true,
-    IsObjectType = true, GetAttribute = true, GetInheritableForbiddenAspects = true }
+    IsObjectType = true, GetAttribute = true, GetInheritableForbiddenAspects = true,
+    GetVertexOffset = true, GetMaskTexture = true, GetUnboundedStringWidthForText = true,
+    GetFontStringByID = true, HasMessageByID = true }
 -- W23 measured these SimpleHTML errors. Both pins require a text type before formatting arguments.
 local HTML_TAG9 = { P = true, H1 = true, H2 = true, H3 = true }
 local HTML_FORMAT_ARGS9 = {
+    GetFont = 1, GetIndentedWordWrap = 1, GetShadowColor = 1, GetShadowOffset = 1, GetSpacing = 1,
     GetFontObject = 1, GetJustifyH = 1, GetJustifyV = 1, GetTextColor = 1,
+    SetFont = 4, SetIndentedWordWrap = 2, SetShadowColor = 4, SetShadowOffset = 3, SetSpacing = 2,
     SetFontObject = 2, SetJustifyH = 2, SetJustifyV = 2, SetTextColor = 4,
 }
 local NUMBER_SUFFIX9
@@ -1565,8 +1569,10 @@ local function sharedMeta(frames, kind, census)
         if w9 and w9[k] then return w9[k] end
         if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and (FONTABLE9[k] or SMF9[k])) then return nil end
         local requiresArg = frames.l9 and NEEDS_ARGUMENT9[k]
+        local lineAnchor = frames.l9 and (key == "line" or key == "census9:line") and (k == "GetPoint" or k == "GetNumPoints")
         local htmlArgs = frames.l9 and (key == "simplehtml" or key == "census9:simplehtml") and HTML_FORMAT_ARGS9[k]
         local fn = function(self, ...)
+            if lineAnchor then error("Line:" .. k .. "(): Wrong object type for function", 2) end
             if requiresArg and select("#", ...) == 0 then
                 error("Usage: " .. k .. " requires an argument", 2)
             end
@@ -1632,6 +1638,7 @@ local function sharedMeta(frames, kind, census)
                     style = { kind = "FontString", _frames8 = frames }
                     state.htmlStyles[tag] = style
                 end
+                if k == "SetFont" then real(style, select(2, ...)); return end
                 return real(style, select(2, ...))
             end
             return real(self, ...)
