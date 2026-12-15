@@ -11,10 +11,20 @@ for _, client in ipairs(W.BOTH) do
             local actual
             readers()("P9", function(result) actual = result end)
             local frame = st.frames[#st.frames]
-            -- Supply the sample's power updates as input. Their occurrence rate was session-specific.
-            if name == "era" then
-                ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
-                ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
+            -- P9 records traffic volume, not payloads. Dispatch synthetic arguments
+            -- through the listener for each observed occurrence.
+            local args = {
+                UNIT_AURA = { "player", { isFullUpdate = true } }, UNIT_HEALTH = { "player" },
+                UNIT_POWER_UPDATE = { "player", "MANA" }, BAG_UPDATE = { 0 },
+                COMBAT_LOG_EVENT_UNFILTERED = {}, ACTIONBAR_UPDATE_COOLDOWN = {},
+            }
+            for event, row in pairs(expected.events) do
+                local n = row.count
+                T.ok(type(n) == "number" and n >= 0 and n % 1 == 0 and n <= 10000, event .. " P9 count")
+                if n > 0 then
+                    T.ok(row.registered and args[event], event .. " P9 traffic")
+                    for _ = 1, n do ctx.fire(event, unpack(args[event])) end
+                end
             end
             ctx.advance(expected.seconds - 1)
             T.eq(actual, nil, "sample still open")

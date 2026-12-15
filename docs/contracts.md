@@ -1925,6 +1925,9 @@ recording does not isolate which call determined the cursor position.
 The Forever 1.60.1.71427 watch recorded the following observations. The
 bundled census still targets 71346. These comparisons do not certify 71427.
 
+- C3 recorded `autoRangedCombat` flags `01010` and a nil default for `PraiseTheSun`. The bundled replay uses `01000` and the string `0`. This comparison leaves the older defaults intact.
+- P9 observed two aura updates, four health updates and ten power updates in ten seconds. Replay uses these counts as inputs with synthetic arguments. Registration, delivery and cleanup matched. The traffic does not establish when the client produces these events.
+- M16 recorded the spell response before the first frame update and the quest response after five updates. The bundled Forever simulator delivers both before the first update.
 - I3 returned a single zero with two damaged items at a merchant without repairs. A repair merchant returned a two-copper quote and true.
 - I7 recorded `BANKFRAME_OPENED`. I18 recorded `BREATH` with a maximum of 60000. These two replays matched the saved event shapes.
 - I9 recorded one slot at ready, open, clear and close. The simulator preserves the count inside `LOOT_CLOSED` for this single cleared slot. The capture does not establish counts after other close sequences.

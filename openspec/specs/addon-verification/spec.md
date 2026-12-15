@@ -853,3 +853,10 @@ I10 SHALL require both pickups and the second drop on one profile. Forever SHALL
 #### Scenario: Two movements on Forever
 - **WHEN** an item returns to the original slot then moves to an empty slot with the same number in another bag
 - **THEN** matching event traces satisfy both move requirements
+
+### Requirement: Session-specific console and event replay
+C3 SHALL compare the completed callback with the saved console metadata. P9 SHALL use the recorded traffic counts as inputs and verify registration, delivery counts and listener cleanup.
+
+#### Scenario: Active session
+- **WHEN** a ten-second sample includes aura, health and power events
+- **THEN** replay checks each registered delivery without treating the historical idle rate as a client guarantee

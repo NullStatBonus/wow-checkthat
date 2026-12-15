@@ -33,7 +33,8 @@ for _, client in ipairs(W.BOTH) do
     end)
     test(name .. " C3 CVar flags and defaults", function()
         W.final(function(ctx, st)
-            local expected, actual = sample(st, "C3")
+            local expected = sample(st, "C3")
+            local actual
             readers()("C3", function(result) actual = result end)
             for _ = 1, math.ceil(expected.n / 100) do
                 if actual then break end

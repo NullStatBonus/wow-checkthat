@@ -276,6 +276,25 @@ class Verification(unittest.TestCase):
             with patch.dict(empty[1], event="ITEM_UNLOCKED"):
                 self.assertNotEqual(replay().returncode, 0)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_busy_event_replay_uses_session_traffic_and_checks_registration(self):
+        bundle = aligned_gaps()["forever"]
+        readings = bundle["gaps"]["P9"]
+        events = next(iter(readings.values()))["v"]["events"]
+        for event, count in (("UNIT_AURA", 2), ("UNIT_HEALTH", 4), ("UNIT_POWER_UPDATE", 10)):
+            events[event]["count"] = count
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, CT_CALIBRATION_DIR=tmp)
+            def replay():
+                data = dict(build=bundle["build"], gaps={"P9": readings})
+                Path(tmp, "P9.json").write_text(json.dumps({"forever": data}))
+                return ct.run_luajit(["tests/test_level9_event_sample_calibration.lua", "forever"], ct.ROOT, env=env)
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for bad in (dict(registered=False), dict(count=-1), dict(count=0.5), dict(count=10001)):
+                with patch.dict(events["UNIT_HEALTH"], bad):
+                    self.assertNotEqual(replay().returncode, 0)
+
     def test_idle_profile_replays_without_binding_credit_and_checks_level_cost(self):
         bundle = aligned_gaps()["forever"]
         row = next(iter(bundle["gaps"]["M15"].values()))
