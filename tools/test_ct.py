@@ -1170,6 +1170,33 @@ end)
                 "C_SpellDiminish.GetAllSpellDiminishCategories", "SecureActionButton_OnClick"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    @unittest.mock.patch.dict(os.environ)
+    def test_template_initialization_tracks_the_creator(self):
+        for var, _ in ct.UI_SOURCE_VARS:
+            os.environ.pop(var, None)
+        create = 'CreateFrame("GameTooltip", "FixtureTip", UIParent, "GameTooltipTemplate")'
+        for origin, call in (("test", create), ("external", create), ("addon", "ctx.ns.create()"), ("tail", "ctx.ns.tail()")):
+            with self.subTest(origin=origin):
+                folder = self.folder({
+                    "Core.lua": "local _, ns = ...\nfunction ns.create() local tip = " + create +
+                                "; return tip end\nfunction ns.tail() return " + create + " end",
+                    "tests/test_fixture.lua": 'local ct = ...; ct.test("tooltip", function(ctx) ' + call + ' end)',
+                }, bare=True)
+                tests = None
+                if origin == "external":
+                    tests = os.path.join(os.path.dirname(folder), "outside")
+                    shutil.move(os.path.join(folder, "tests"), tests)
+                report = ct.confidence_report(ct.addon_tests(folder, tests=tests, track_measurements=True))
+                for cl, row in report.items():
+                    self.assertEqual(row["passed"], 1)
+                    self.assertEqual(row["level"], "HIGH" if call == create else "PARTIAL", row)
+                    if call != create:
+                        if cl == "era":
+                            self.assertIn("GameTooltipMixin.OnLoadGameTooltip", row["unmodeledStubs"])
+                        else:
+                            self.assertIn("SharedTooltip_OnLoad", row["chosenDefaults"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_widget_defaults_stop_high_confidence(self):
         folder = self.folder({
             "Core.lua": """

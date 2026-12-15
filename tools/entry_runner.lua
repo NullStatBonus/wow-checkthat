@@ -1127,6 +1127,7 @@ local function run(spec, opts)
         end
         if type(opts.testDir) == "string" then -- ct test: the addon's whole tests folder (helpers too) is test code
             local td = pathJoin(root, opts.testDir)
+            cur.st.testPrefix = "@" .. H.foldPath(td) .. "/"
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
         H.addonRoots[(folder:gsub("^%./", ""))] = folder:match("[^/\\]+$") -- debugstack names the addon's files by its folder (#389)

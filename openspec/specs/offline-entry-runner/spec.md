@@ -7737,3 +7737,14 @@ The verifier SHALL check M4 against the matching Forever census and reject contr
 #### Scenario: Contradictory active rule
 - **WHEN** M4 records false but the same-build template for the same rule returns zero or true
 - **THEN** the verifier reports a mismatch and withholds live verification
+
+### Requirement: Attribute template initialization to the frame creator
+The confidence report SHALL exclude synchronous template initialization gaps from a direct test fixture call and retain those gaps for addon-owned frame construction.
+
+#### Scenario: Fixture creates a tooltip
+- **WHEN** a test inside the addon or in an external test folder creates a tooltip directly
+- **THEN** the standalone fixture's template setup alone cannot lower addon confidence
+
+#### Scenario: Addon constructs a tooltip
+- **WHEN** the test calls a named addon helper that creates or tail-returns a tooltip
+- **THEN** missing initialization providers remain visible in the confidence report

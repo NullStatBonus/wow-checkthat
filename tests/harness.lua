@@ -3025,6 +3025,7 @@ function H.stubClient(opts)
         end
         return f
     end
+    st.frameFactory = createFrame
     _G.CreateFrame = function(kind, name, parent, template)
         return createFrame(kind, name, parent, template)
     end
@@ -3562,6 +3563,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
                 return true
             end
         end
+        if file and st.testPrefix and file:sub(1, #st.testPrefix) == st.testPrefix then return false end
     end
     hear = function(name, defaulted, ...)
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
@@ -3586,6 +3588,21 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
                 or file:match("tests/fake_shared_utils%.lua$") or file:match("tests/fake_uisource%.lua$"))) then
                 src = file
                 break
+            end
+        end
+        -- Template OnLoad runs synchronously inside CreateFrame. Follow only harness frames
+        -- to its caller, keeping addon callbacks and uncertain origins in the report.
+        if st.frameFactory and src == modelPrefix .. "harness.lua" then
+            for level = 3, 16 do
+                local info = debug.getinfo(level, "Sf")
+                if not info then break end
+                if info.func == st.frameFactory then
+                    local caller = debug.getinfo(level + 1, "S")
+                    local file = caller and caller.source
+                    if addonSource(file) == false then src, clientFrame = file, level end
+                    break
+                end
+                if info.what ~= "C" and info.source ~= src then break end
             end
         end
         -- Only an excluded test file can call a named namespace helper here.
