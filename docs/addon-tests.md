@@ -1356,6 +1356,8 @@ Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK reque
 
 Use `ctx.character({ lfg = ... })` at level 9. On either client, supply a known dungeon and a proposal. Calling `AcceptProposal()` records the local response. Replace the proposal with `proposalResult = "succeeded"` or `"failed"` on the next finder snapshot to model the server result. Clearing a pending proposal without a result delivers `LFG_PROPOSAL_DONE`. On either client, set `lfg.random = { 11 }` with dungeon 11 in `lfg.dungeons`. Adding, reordering or removing IDs fires `LFG_UPDATE_RANDOM_INFO` after `GetLFGRandomDungeonInfo` reflects the new order. On Era, snapshots exercise the queue status callbacks while dungeon and raid finder access stays disabled.
 
+To test local preferences on either client, supply `ctx.character({ lfg = { dungeons = { [11] = { groupID = -7 } }, choices = {}, collapsed = {} } })`. Call `SetLFGDungeonEnabled(11, true)` and `SetLFGHeaderCollapsed(-7, true)`. Read the maps with `GetLFDChoiceEnabledState()` and `GetLFDChoiceCollapseState()`. The latter includes header -7 and dungeon 11. Each getter can refill an output table. Era requires the corresponding map. Omitting it preserves the unresolved call report. Preference changes never join a queue.
+
 Set `input.device` to `"gamepad"` and back to `"keyboard"` or `"mouse"` to exercise hotkey refreshes. The harness uses `input.gamepad.enabled` for cursor capability. Free look and cursor control have separate switches. On Forever, removing a temporary CVar reveals its saved value.
 
 `GetLootInfo()` returns a separate table indexed by loot slot. Forever's `C_AutoLoot.SetUseAutoLootToggle(true)` changes the auto-loot flag for the next loot window. The fixture still controls item transfers.

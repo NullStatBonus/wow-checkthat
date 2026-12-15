@@ -331,6 +331,8 @@ Both builds accept `ctx.state` with `adventureMap.followerTypeID` or an `archaeo
 
 On Forever, seed offers with `ctx.character({questgiver={available={{id=7, title="Scout", adventure=true, normalizedX=.2, normalizedY=.5}}}})`. Add `zoneChoice=true` for a zone choice. Use `ctx.state({adventureMap={mapID=91, insets={{mapID=17, detailTiles={71,84}}}}, adventureJournal={canBeShown=true, pages={{{title="Scout", action="AJ_QUEST_LOG_OPEN", questID=7, uiMapID=9}}}}})`. Map inset and tile indices start at one. The journal page offset starts at zero. Supply up to three suggestions per page in the desired order.
 
+Use `ctx.character({lfg={dungeons={[11]={groupID=-7}}, choices={}, collapsed={}}})` for local finder preference tests. Era requires the explicit choice or collapse map for its matching calls. Queue access stays disabled.
+
 On Era, use consecutive `ctx.character` snapshots for changes in `player.honor`, an eligible neutral player's faction, or complete `location.canGlide` and `location.gliding` pairs. These listener fixtures add no access to the underlying features.
 
 For level 9 event tests, supply consecutive `ctx.character` snapshots. Era compares `traits.glyphSlots` maps of slot to spell ID and accepts a separate `traits.glyphUseSpellID`. Both clients compare `player.runes[i].type` and `.ready`. Only Era exposes `GetRuneType`.

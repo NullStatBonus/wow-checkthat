@@ -15412,22 +15412,41 @@ return function(env)
                 d.GetLFDChoiceOrder = function()
                     return copy(lfg().choiceOrder or _G.C_LFGInfo.GetAllEntriesForCategory(_G.LE_LFG_CATEGORY_LFD))
                 end
-                d.GetLFDChoiceEnabledState = function(out) return refill(out, lfg().choices) end
-                d.GetLFDChoiceCollapseState = function(out) return refill(out, lfg().collapsed) end
-                d.SetLFGDungeonEnabled = function(id, enabled)
-                    if not dungeon(id) then return end
-                    local s = state()
-                    s.choices = s.choices or {}
-                    s.choices[id] = enabled == true
+            end
+            -- Shared LFGFrame maintains checkbox and collapse maps separately from queue access.
+            local function preference(key, name, out)
+                local values = lfg()[key]
+                if client == "era" and not values then
+                    if st.onEmpty then st.onEmpty(name, out) end
+                    return
                 end
-                d.SetLFGHeaderCollapsed = function(header, collapsed)
-                    local s = state()
-                    s.collapsed = s.collapsed or {}
-                    s.collapsed[header] = collapsed == true
-                    for id, row in pairs(s.dungeons or {}) do
-                        if row.groupID == header then s.collapsed[id] = collapsed == true end
-                    end
+                return refill(out, values)
+            end
+            d.GetLFDChoiceEnabledState = function(out) return preference("choices", "GetLFDChoiceEnabledState", out) end
+            d.GetLFDChoiceCollapseState = function(out) return preference("collapsed", "GetLFDChoiceCollapseState", out) end
+            d.SetLFGDungeonEnabled = function(id, enabled)
+                if client == "era" and not lfg().choices then
+                    if st.onDefault then st.onDefault("SetLFGDungeonEnabled", id, enabled) end
+                    return
                 end
+                if not dungeon(id) then return end
+                local s = state()
+                s.choices = s.choices or {}
+                s.choices[id] = enabled == true
+            end
+            d.SetLFGHeaderCollapsed = function(header, collapsed)
+                if client == "era" and not lfg().collapsed then
+                    if st.onDefault then st.onDefault("SetLFGHeaderCollapsed", header, collapsed) end
+                    return
+                end
+                local s = state()
+                s.collapsed = s.collapsed or {}
+                s.collapsed[header] = collapsed == true
+                for id, row in pairs(s.dungeons or {}) do
+                    if row.groupID == header then s.collapsed[id] = collapsed == true end
+                end
+            end
+            if client == "forever" then
                 -- The UI keeps checkbox preferences, pending selections and live queues separate.
                 d.ClearAllLFGDungeons = function(category)
                     local s = state()
@@ -19138,7 +19157,17 @@ return function(env)
             need(not out.proposal and (out.proposalResult == "failed" or out.proposalResult == "succeeded"),
                 "lfg.proposalResult needs failed or succeeded without a current proposal")
         end
-        if client == "forever" then
+        if client == "era" then
+            for _, key in ipairs({ "choices", "collapsed" }) do
+                if out[key] ~= nil then
+                    need(type(out[key]) == "table", "lfg." .. key .. " needs a preference map")
+                    for id, value in pairs(out[key]) do
+                        need(type(id) == "number" and id % 1 == 0 and id ~= 0 and type(value) == "boolean",
+                            "lfg." .. key .. " needs integer IDs and boolean values")
+                    end
+                end
+            end
+        else
             references(out.choiceOrder, "lfg.choiceOrder", true)
             references(out.raidChoiceOrder, "lfg.raidChoiceOrder", true)
             if out.bestRaidChoice ~= nil then references({out.bestRaidChoice}, "lfg.bestRaidChoice") end
