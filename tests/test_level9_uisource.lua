@@ -9172,6 +9172,32 @@ end)
 
 
 for _,client in ipairs({"era","forever"}) do
+    local source = H.uiSourceDir(client)
+    if source then
+        test("model controls: "..client.." only direct button loads reproduce the stock missing method", function()
+            local load, scope = loadfile, setfenv
+            local st = uisClient(client, source)
+            local stock = { CreateFromMixins = CreateFromMixins }
+            scope(assert(load(source.."/Interface/AddOns/Blizzard_SharedXML/ModelSceneControlFrame.lua")), stock)()
+            T.eq(stock.ModelSceneControlButtonMixin.OnLoad, nil)
+            local f = CreateFrame("Frame", nil, UIParent, "ModelSceneControlFrameTemplate")
+            for _, pair in ipairs({{"ModelSceneResetButtonMixin", f.resetButton},
+                                   {"ModelScenelRotateButtonMixin", f.rotateLeftButton}}) do
+                local name, button = unpack(pair)
+                T.eq(button:GetScript("OnLoad"), nil)
+                T.eq(st.installedFrom[name..".OnLoad"], "blizzard-ui")
+                local ok, message = pcall(stock[name].OnLoad, button)
+                T.eq(ok, false)
+                T.ok(message:find("attempt to call field 'OnLoad' (a nil value)", 1, true))
+                T.eq(button.OnLoad, _G[name].OnLoad)
+                local success, actual = pcall(button.OnLoad, button)
+                T.eq(success, false)
+                T.eq(actual, message)
+            end
+            T.eq(f.rotateLeftButton.rotateDirection, "left")
+            T.eq(f.resetButton.Icon:GetAtlas(), "common-icon-undo")
+        end)
+    end
     test("model controls: "..client.." runtime reports recorded-only actions without payloads",function()
         local st=uisClient(client,H.uiSourceDir(client))
         local m=CreateFrame("PlayerModel")

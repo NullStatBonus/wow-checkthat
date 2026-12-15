@@ -24,6 +24,7 @@ local function emptyBody(fn)
     end
     return info.bytecodes == 2 and jitutil.funcbc(fn, 1) % 256 == ret0
 end
+local scope, info = setfenv, debug.getinfo
 local H = select(5, dofile("tests/harness.lua")())
 local surface = assert(H.clientSurface(client, "."))
 local addons = { { name = "CoverageProbe", fields = { title = "CoverageProbe", version = "1" }, state = function() return true, true end } }
@@ -71,9 +72,29 @@ local generatedName = {}
 for name, fn in pairs(st.generated) do
     if type(fn) == "function" then generatedName[fn] = name end
 end
+-- Compare the two known direct failures with the same file in isolation.
+-- Do not infer a stock defect from an arbitrary missing harness dependency.
+local function stockSceneError(path, missing)
+    if missing ~= "ModelSceneControlButtonMixin.OnLoad" or from[path] ~= "blizzard-ui" then return false end
+    local owner = path:match("^([^.]+)%.OnLoad$")
+    if owner ~= "ModelSceneResetButtonMixin" and owner ~= "ModelScenelRotateButtonMixin" then return false end
+    local fn = lookup(path)
+    local file = H.uiSourceDir(client) .. "/Interface/AddOns/Blizzard_SharedXML/ModelSceneControlFrame.lua"
+    if info(fn, "S").source ~= "@" .. file then return false end
+    local stock = { CreateFromMixins = CreateFromMixins }
+    scope(assert(loadfile(file)), stock)()
+    if stock.ModelSceneControlButtonMixin.OnLoad ~= nil then return false end
+    local ok, err = pcall(stock[owner].OnLoad, {})
+    if ok or not tostring(err):find("attempt to call field 'OnLoad' (a nil value)", 1, true) then return false end
+    local success, actual = pcall(fn, {})
+    return not success and actual == err
+end
 local function fnClass(path)
     local missing = st.missingDependencies and st.missingDependencies[path]
-    if missing then return "defaulted", "missing dependency: " .. missing end
+    if missing then
+        if stockSceneError(path, missing) then return "defaulted", "verified stock error: " .. missing end
+        return "defaulted", "missing dependency: " .. missing
+    end
     local src = from[path]
     local fn = lookup(path)
     local original = generatedName[fn]

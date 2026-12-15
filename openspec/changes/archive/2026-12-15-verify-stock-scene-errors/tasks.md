@@ -1,0 +1,3 @@
+- [x] Reproduce the swallowed Era error and compare both pinned revisions.
+- [x] Verify direct errors and preserve normal button initialization.
+- [x] Separate matched failures from missing dependencies without fidelity credit.

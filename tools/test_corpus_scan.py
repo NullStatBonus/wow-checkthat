@@ -345,7 +345,7 @@ class CoverageTest(unittest.TestCase):
         gaps = {"clientHook": {"api": 2, "tableMethods": 3},
                 "emptyBlizzardLua": {"tableMethods": 4}, "stub": {"api": 7},
                 "defaulted": {"widgetMethods": 1}, "unknown": {"api": 2}}
-        self.assertEqual(cov.gap_work(gaps), {"confirmedHooks": 5, "verifiedAfterLoad": 0, "reviewEmpty": 4,
+        self.assertEqual(cov.gap_work(gaps), {"confirmedHooks": 5, "verifiedStockErrors": 0, "verifiedAfterLoad": 0, "reviewEmpty": 4,
                                               "otherGaps": 10, "unresolved": 14})
         self.assertEqual(cov.gap_work({})["unresolved"], 0)
 
@@ -356,7 +356,7 @@ class CoverageTest(unittest.TestCase):
         verified = {key: "Blizzard_MacroUI -> EditMacro"}
         def work():
             return cov.gap_work(cov.active_gaps(classes, classes, {}, verified))
-        self.assertEqual(work(), {"confirmedHooks": 0, "verifiedAfterLoad": 1,
+        self.assertEqual(work(), {"confirmedHooks": 0, "verifiedStockErrors": 0, "verifiedAfterLoad": 1,
                                   "reviewEmpty": 1, "otherGaps": 0, "unresolved": 1})
         self.assertEqual(classes[key], ("defaulted", "blizzard-ui (nothing)"))
         classes[key] = ("stub", "census name")
@@ -365,6 +365,13 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(work()["unresolved"], 2)
         self.assertEqual(cov.active_gaps(classes, classes, {key}, verified),
                          {"emptyBlizzardLua": {"api": 1}})
+
+    def test_reproduced_stock_failures_stay_separate_from_missing_dependencies(self):
+        classes = {("tableMethods", "A.OnLoad"): ("defaulted", "verified stock error: ModelSceneControlButtonMixin.OnLoad"),
+                   ("tableMethods", "B.OnLoad"): ("defaulted", "missing dependency: ModelSceneControlButtonMixin.OnLoad")}
+        work = cov.gap_work(cov.active_gaps(classes, classes, {}))
+        self.assertEqual(work["verifiedStockErrors"], 1)
+        self.assertEqual(work["unresolved"], 1)
 
     def test_active_gaps_keep_empty_sources_separate_from_defaults(self):
         classes = {("api", "Hook"): ("defaulted", "client hook (nothing)"),
@@ -1385,7 +1392,11 @@ class TargetTest(unittest.TestCase):
                     registrants = [key for key in cov.inventory_names(json.load(f))
                                    if key[1].startswith("SettingsRegistrar.registrants.#")]
                 self.assertTrue(registrants)
-                answers = cov.probe(client, names + empty + [dialog] + registrants)
+                buttons = [("tableMethods", name + ".OnLoad") for name in
+                           ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
+                answers = cov.probe(client, names + empty + [dialog] + registrants + buttons)
+                for key in buttons:
+                    self.assertEqual(tuple(answers[key]), ("defaulted", "verified stock error: ModelSceneControlButtonMixin.OnLoad"))
                 self.assertEqual(tuple(answers[dialog]), ("defaulted", "client hook (nothing)"))
                 for key in registrants:
                     self.assertEqual(tuple(answers[key]), ("modeled", "Blizzard UI Lua"), key)

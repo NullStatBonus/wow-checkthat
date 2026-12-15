@@ -1516,6 +1516,10 @@ function M.load(st, folder, client, env, late)
     end
     local function take(path, value)
         installedPath(path)
+        -- Preserve direct calls to these stock methods. The template never binds them as load scripts.
+        if path == "ModelSceneResetButtonMixin.OnLoad" or path == "ModelScenelRotateButtonMixin.OnLoad" then
+            return value
+        end
         if (late or trace) and type(value) == "function" then
             local inner = value
             local function pass(ok, ...)

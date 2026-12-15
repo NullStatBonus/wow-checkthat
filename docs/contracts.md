@@ -548,7 +548,10 @@ and shares a ticker across active shines. These tests exercise Lua and simulated
 On both pinned builds, ModelSceneControlFrame.lua calls `ModelSceneControlButtonMixin.OnLoad`
 from the rotate and reset buttons. Neither the source nor the captured base mixin supplies this
 method. ModelSceneControlFrame.xml binds mouse and click handlers on the base template.
-The two derived calls per client remain unresolved (#643).
+Only the parent frame binds a load script. The reset and rotate buttons initialize through that parent.
+Direct calls to the two derived load methods fail on both pinned builds. The coverage probe compares
+the loaded functions with the same file executed in isolation. A matching error stays defaulted.
+The packaged fallback lacks this verification. Live behavior remains unobserved (#643).
 
 On Era 1.15.9.71313 and Forever 1.60.1.71346, `Blizzard_HelpFrame/HelpFrame.lua` supplies
 the external link popup callbacks and loading indicator. The shared help tooltip needs the

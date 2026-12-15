@@ -599,6 +599,8 @@ item notification, use `ctx.state({housing={enabled=true, acquiredItem={itemType
 The icon is optional. The notification is consumed once per supplied snapshot
 and grants no item. Use `ctx.state({housing=false})` to reset the fixture.
 
+On both pinned clients, create `ModelSceneControlFrameTemplate` and let the parent initialize its buttons. Calling `OnLoad` directly on the rotate or reset button raises an error because the base mixin has no such method. The template does not register these child methods as load scripts.
+
 At level 9, `hooksecurefunc` raises an error before it replaces a client function marked `SecureHooksAllowed=false` on the matching build. For example, both clients forbid hooks on `Mixin`. An addon's own table can still define and hook a method with that name. A successful offline hook does not establish live permission.
 
 At level 9, call `ctx.assertClean()` after using `SetTableSecurityOption(t, Enum.TableSecurityOption.DisallowSecretKeys)` on Era or `settablesecurity(t, Enum.TableSecurityOption.DisallowSecretKeys)` on Forever. A retained secret key fails the check even after `rawset`. A secret value under an ordinary key is allowed. The check cannot see reads, removed keys or writes to tables that have already been collected. With Forever UI source loaded, the stock aura group's frame map also raises an immediate error on a normal read or write with an absent secret key. Raw operations and existing keys bypass this immediate check.

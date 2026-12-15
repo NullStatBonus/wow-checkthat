@@ -253,6 +253,8 @@ def active_gaps(inventory, classes, deferred, verified=()):
             kind = empty.get(source, cls)
             if kind == "emptyBlizzardLua" and cls == "defaulted" and key in verified:
                 kind = "verifiedAfterLoad"
+            if cls == "defaulted" and source.startswith("verified stock error: "):
+                kind = "verifiedStockError"
             gaps.setdefault(kind, Counter())[key[0]] += 1
     return gaps
 
@@ -262,8 +264,10 @@ def gap_work(gaps):
     hooks = totals.pop("clientHook", 0)
     empty = totals.pop("emptyBlizzardLua", 0)
     verified = totals.pop("verifiedAfterLoad", 0)
+    stock_errors = totals.pop("verifiedStockError", 0)
     other = sum(totals.values())
-    return {"confirmedHooks": hooks, "verifiedAfterLoad": verified, "reviewEmpty": empty, "otherGaps": other, "unresolved": empty + other}
+    return {"confirmedHooks": hooks, "verifiedAfterLoad": verified, "verifiedStockErrors": stock_errors,
+            "reviewEmpty": empty, "otherGaps": other, "unresolved": empty + other}
 
 
 # Only reviewed providers. An unmarked model makes no claim about outcomes.
