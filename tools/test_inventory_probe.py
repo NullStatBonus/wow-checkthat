@@ -75,13 +75,28 @@ class CompareInventory(unittest.TestCase):
         with self.assertRaises(ValueError):
             report.compare(snapshot["build"], {"a": [True]}, snapshot)
 
+    def test_w23_idle_widget_readings(self):
+        clients = json.loads((report.ROOT / "clients" / "measured-gaps.json").read_text())["clients"]
+        frames = set("Frame Button CheckButton ColorSelect Cooldown EditBox MessageFrame ScrollFrame SimpleHTML Slider StatusBar".split())
+        for client in ("era", "forever"):
+            readings = clients[client]["gaps"]["W23"]
+            self.assertTrue(readings)
+            for capture in readings.values():
+                types = capture["v"]["types"]
+                for kind in frames | {"Texture", "Line", "FontString"}:
+                    row = types[kind]["getters"]
+                    self.assertIs(row["IsPreventingSecretValues"], False)
+                    if kind in frames:
+                        self.assertEqual(row["GetRaisedFrameLevel"], 0)
+
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_real_catalog_runs_on_both_simulated_clients(self):
         for client in ("era", "forever"):
             snapshot = report.offline(client)
             self.assertEqual(set(snapshot["calls"]), {name.decode() for name in report.catalog()})
             self.assertEqual(snapshot["calls"]["C_GameRules.IsStandard"]["value"], [True])
-            self.assertEqual(snapshot["calls"]["Frame.GetRaisedFrameLevel"]["class"], "defaulted")
+            for method in ("GetRaisedFrameLevel", "IsPreventingSecretValues"):
+                self.assertEqual(snapshot["calls"]["Frame." + method]["class"], "measured" if client == "era" else "modeled")
             self.assertNotEqual(snapshot["calls"]["C_GameRules.IsStandard"]["class"], "stub")
             # The fixture holds only the live values. The section identifies the reviewed level of agreement.
             path = report.ROOT.parent / "tests" / "fixtures" / "CTProbe" / f"{client}-inventory.json"

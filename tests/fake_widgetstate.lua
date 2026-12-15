@@ -1714,6 +1714,36 @@ for name in ([[SetScript HookScript GetScript HasScript SetAttribute GetAttribut
     OTHER[name] = true
 end
 
+-- W23 measured these getters before any setters. Inventory.lua independently
+-- checks the two Frame results without a parent. No raised-stack value is inferred.
+local idleBuild = { era = "1.15.9.71313", forever = "1.60.1.71346" }
+local idleKinds = { frame=true, button=true, checkbutton=true, colorselect=true, cooldown=true, editbox=true,
+    messageframe=true, scrollframe=true, simplehtml=true, slider=true, statusbar=true }
+local idleRegions = { texture=true, fontstring=true, line=true }
+function M.idleClass(frames, k)
+    if k ~= "GetRaisedFrameLevel" and k ~= "IsPreventingSecretValues" then return false end
+    local surface = frames.surface
+    if surface and surface.build and idleBuild[surface.client] == surface.build then
+        -- W23 originally ran on Forever 71309. Only plain Frame has a separate 71346 check.
+        return surface.client == "era" and "measured" or "modeled"
+    end
+end
+local function idleRead(frames, k, fallback)
+    return function(self, ...)
+        local kind, s, parent = kindOf(self), slots(self), parentOf(self)
+        local region = idleRegions[kind] and k == "IsPreventingSecretValues"
+        local plain = idleKinds[kind] and (parent == _G.UIParent or (not parent and kind == "frame"))
+        if (plain or (region and kindOf(parent) == "frame" and parentOf(parent) == _G.UIParent))
+            and not (rawget(self, "name") or rawget(self, "template") or s.stackOrder or s.FrameLevel or s.FrameStrata
+                or X.HasAccessConstraints(self) or X.HasAnySecretAspect(self)) and select("#", ...) == 0 then
+            if k == "GetRaisedFrameLevel" then return 0 end
+            return false
+        end
+        if frames.st and frames.st.onDefault then frames.st.onDefault("widgetMethods." .. k) end
+        return fallback(self, ...)
+    end
+end
+
 local cache = setmetatable({}, { __mode = "k" })
 function M._clickRegistered(self, button) return X._clickRegistered(self, button) end
 function M._dragRegistered(self, button) return X._dragRegistered(self, button) end
@@ -1729,6 +1759,7 @@ function M.member(frames, k)
         local role, slot, defaults = spec[1], spec[2], spec[3]
         if role == "g" then fn = getter(frames, k, slot, defaults) else fn = setter(frames, k, role, slot, defaults) end
     end
+    if M.idleClass(frames, k) then fn = idleRead(frames, k, fn or getter(frames, k, k)) end
     c[k] = fn or false
     return fn
 end

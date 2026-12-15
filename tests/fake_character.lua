@@ -19896,8 +19896,15 @@ return function(env)
         local active = v.device == "gamepad"
         if active ~= (old.device == "gamepad") then ev("GAME_PAD_ACTIVE_CHANGED", active) end
     end
+    function fires.mana(unit, current, previous)
+        local before, after = resource(previous, 0), resource(current, 0)
+        if before and after and type(before.power) == "number" and type(after.power) == "number" and before.power ~= after.power then
+            ev("UNIT_MANA", unit)
+        end
+    end
     function fires.power(v, old)
         local current, previous = playerRec(v), playerRec(old)
+        fires.mana("player", current, previous)
         local kind, token = powerOf(current)
         local oldKind = powerOf(previous)
         if kind ~= oldKind then ev("UNIT_DISPLAYPOWER", "player") end
@@ -20678,6 +20685,7 @@ return function(env)
             local prior, rec = previous[id], entry.rec
             if not entry.isPlayer and prior then
                 local unit = g.type == "raid" and "raid" .. entry.index or "party" .. entry.party
+                fires.mana(unit, rec, prior)
                 if enabled(prior) ~= enabled(rec) then ev(enabled(rec) and "PARTY_MEMBER_ENABLE" or "PARTY_MEMBER_DISABLE", unit) end
                 fires.distance(unit, rec, prior)
                 if prior.phaseReason ~= rec.phaseReason then ev("UNIT_PHASE", unit) end
@@ -20709,6 +20717,7 @@ return function(env)
             elseif key == "pet" then ev(name, "player") elseif key == "targettarget" then ev(name, "target") else ev(name) end
             if not v.guid or v.guid ~= old.guid then return end
             fires.unitChanges(key, v, old)
+            fires.mana(key, v, old)
             if key == "pet" then
                 -- PetInfo and SpecializationInfo expose separate legacy tree names and modern spec IDs.
                 local treeChanged = type(v.specialization) == "string" and v.specialization ~= ""

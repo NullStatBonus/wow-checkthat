@@ -293,9 +293,7 @@
     "C_WeeklyRewards.HasInteraction": [false],
     "C_WeeklyRewards.IsWeeklyChestRetired": [false],
     "C_WeeklyRewards.ShouldShowFinalRetirementMessage": [false],
-    "C_WeeklyRewards.ShouldShowRetirementMessage": [false]
-  },
-  "defaulted": {
+    "C_WeeklyRewards.ShouldShowRetirementMessage": [false],
     "Frame.GetRaisedFrameLevel": [0],
     "Frame.IsPreventingSecretValues": [false]
   },

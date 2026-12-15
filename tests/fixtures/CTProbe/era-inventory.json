@@ -165,9 +165,7 @@
     "C_VoiceChat.IsTranscribing": [false],
     "C_VoiceChat.IsTranscriptionAllowed": [true],
     "C_VoiceChat.IsVoiceChatConnected": [true],
-    "C_VoiceChat.ShouldDiscoverChannels": [false]
-  },
-  "defaulted": {
+    "C_VoiceChat.ShouldDiscoverChannels": [false],
     "Frame.GetRaisedFrameLevel": [0],
     "Frame.IsPreventingSecretValues": [false]
   },

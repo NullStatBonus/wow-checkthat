@@ -523,6 +523,15 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients, change a unit's numeric mana between snapshots to receive
+`UNIT_MANA(unit)`. Keep the same target or party member GUID. For a unit
+with another primary resource, set `powerByType[0]={power=50,maxPower=80}`
+and change its `power`. A capacity change alone sends no mana callback.
+
+For the idle readings of `GetRaisedFrameLevel` and `IsPreventingSecretValues`,
+use a fresh anonymous frame. A raised or restricted frame still reports a
+default. Do not infer stack order or secret handling from the idle result.
+
 With pinned Era UI source, call `MacroFrame_LoadUI()` to load the stock
 macro editor. The editor replaces the empty save function before
 `ADDON_LOADED`. Without the stock TOC, the runner reports the addon load

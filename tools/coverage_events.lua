@@ -127,7 +127,7 @@ local function exercise(ctx)
         screenshotFails = true, comboTargetGUID = guard, comboPoints = 2, percentMaxHealthAdjusted = 0.25,
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
-        target = { name = "Guard", guid = guard, faction = "Horde", distance = 249 },
+        target = { name = "Guard", guid = guard, powerType = 0, power = 60, faction = "Horde", distance = 249 },
         softenemy = { name = "Guard", guid = guard }, softfriend = { name = "Friend", guid = "Player-1-4" },
         softinteract = { name = "Guard", guid = guard },
         pet = { name = "Pet", guid = "Pet-1", canRename = true, actions = { { name = "Bite", spellID = 17, usable = false } } }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
@@ -137,7 +137,7 @@ local function exercise(ctx)
     action("party-kill", ctx.state, { combatHit = { attacker = "player", target = "target", amount = 10, schoolMask = 1, partyKill = true } })
     change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
     action("inspect", NotifyInspect, "focus")
-    change("unit-status", { target = { name = "Guard", guid = guard, distance = 250, faction = "Alliance", classification = "elite", targetable = false },
+    change("unit-status", { target = { name = "Guard", guid = guard, powerType = 0, power = 55, distance = 250, faction = "Alliance", classification = "elite", targetable = false },
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })

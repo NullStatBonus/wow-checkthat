@@ -126,6 +126,7 @@ function classify.hooks(name)
 end
 function classify.widgetMethods(name)
     local class = H.memberClass(st.frames, name)
+    if H.state9.idleClass(st.frames, name) then return class, "CTProbe W23 idle widget" end
     local spec = st.frames.state9 and st.frames.state9[name]
     -- Older harnesses count every generic action. Check for an independent implementation.
     if class == "modeled" and spec and spec[1] == "a" and name ~= "Clear" then

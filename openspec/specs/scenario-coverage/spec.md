@@ -786,3 +786,10 @@ The observer SHALL exercise Era generic config additions, deletions and active p
 #### Scenario: Change unlocked specialization
 - **WHEN** a snapshot selects a different unlocked specialization in the same group
 - **THEN** the observer sees both the player unit event and the active specialization event
+
+### Requirement: Independent idle widget evidence
+The coverage report SHALL identify W23 as the source of the idle widget reads and preserve the inventory as a separate check.
+
+#### Scenario: Compare the later Forever capture
+- **WHEN** the two Frame getters agree with the independent 71346 capture
+- **THEN** their comparison records agreement and their W23 provider remains modeled

@@ -1651,6 +1651,8 @@ local MEMBER_MODELED = { SetScript = true, HookScript = true, SetAttribute = tru
     IsVisible = true, GetText = true, SetText = true, SetShown = true, CreateFontString = true, CreateTexture = true }
 local MEMBER_CONSTANT = { GetPoint = true, GetStringHeight = true, GetStringWidth = true, GetWidth = true, GetHeight = true, CreateAnimationGroup = true }
 function H.memberClass(frames, k)
+    local idle = frames.l9 and H.state9.idleClass(frames, k)
+    if idle then return idle end
     if REAL8[k] or TOOLTIP7[k] or (frames.l9 and TOOLTIP9[k]) or (frames.real and REAL[k]) or MEMBER_MODELED[k] then return "modeled" end
     if frames.l9 and H.state9.modeled(frames, k) then return "modeled" end -- feat/l9-widgetstate
     if MEMBER_CONSTANT[k] or (frames.returns and frames.returns[k]) then return "defaulted" end

@@ -611,7 +611,7 @@ return function() return nil, nil, nil, nil, {
             for phase in phases:
                 self.assertEqual(got[phase][0] == "modeled", client == "forever", (client, phase, got[phase]))
             self.assertEqual([tuple(got[key]) for key in keys], [
-                ("defaulted", "widget action (nothing)"), ("defaulted", "widget"),
+                ("defaulted", "widget action (nothing)"), ("measured" if client == "era" else "modeled", "CTProbe W23 idle widget"),
             ] + [("modeled", "widget")] * 5)
 
 
@@ -728,7 +728,7 @@ return function() return nil, nil, nil, nil, {
                    "UNIT_ABSORB_AMOUNT_CHANGED": ["questgiver", "units"],
                    "UNIT_HEAL_ABSORB_AMOUNT_CHANGED": ["questgiver", "units"],
                    "UNIT_HEAL_PREDICTION": ["questgiver", "units"], "PLAYER_DEAD": ["death"],
-                   "UNIT_MAXPOWER": ["questgiver", "units"], "UNIT_POWER_FREQUENT": ["questgiver", "units"],
+                   "UNIT_MANA": ["unit-status"], "UNIT_MAXPOWER": ["questgiver", "units"], "UNIT_POWER_FREQUENT": ["questgiver", "units"],
                    "UNIT_DISPLAYPOWER": ["questgiver", "units"], "UNIT_ENTERED_VEHICLE": ["character"],
                    "UNIT_EXITED_VEHICLE": ["vehicle-exit"], "UPDATE_SHAPESHIFT_FORM": ["form"],
                    "UNIT_NAME_UPDATE": ["pet-rename"], "PET_BAR_UPDATE": ["pet-attack", "pet-mode", "pet-stop", "pet-training"],
