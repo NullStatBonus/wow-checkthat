@@ -43,7 +43,7 @@ class Candidate(unittest.TestCase):
                          missed=[], cases=cases, confidence=clean(cases))
             self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[],
                 completeRunWriters=["1.4.0"], pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
-                alignedBuilds=True, attributedCalls=True, measuredCalls={}, measurementInventory=dict(self.inventories[client]), builds=dict(builds), evidence=evidence,
+                alignedBuilds=True, attributedCalls=True, measuredCalls={}, measurementInventory=dict(self.inventories[client]), builds=dict(builds), evidence=evidence, observations={},
                 required=1, exercised=1, scenarios=[scenario], confidence=clean(["row.restore"]), seeds=seeds,
                 probe=dict(build=builds["census"], status="matched", differences=[], provenanceDifferences=[], note="sensitive"))
 
@@ -164,6 +164,18 @@ class Candidate(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "forever.*mixed"):
                 live.main()
             run.assert_not_called()
+
+    def test_live_claim_requires_consistent_step_evidence(self):
+        row = self.data["clients"]["era"]
+        for states in (["matched", "missing"], ["matched", "stale-unknown"], {"matched": False}):
+            with self.subTest(states=states), self.assertRaises(SystemExit):
+                row["evidence"]["row.restore"] = states
+                live.summary(self.data, "a" * 40)
+        row["evidence"]["row.restore"] = ["stale-plan", "stale-version", "stale-build", "open-matched", "matched"]
+        live.summary(self.data, "a" * 40)
+        row["observations"] = {"row.restore": [{"verdict": "fail"}]}
+        with self.assertRaises(SystemExit):
+            live.summary(self.data, "a" * 40)
 
     def test_false_passes(self):
         for path, value in (("verified", False), ("planDigest", "old"), ("version", "0"), ("conflictingRevisions", 1),

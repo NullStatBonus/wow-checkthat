@@ -117,10 +117,12 @@ def check_pilot(data, plan, *, live=False, pins=None):
         evidence = result.get("evidence", {})
         probe = result.get("probe", {})
         if live:
+            allowed = ("matched", "open-matched", "stale-plan", "stale-version", "stale-build")
             if (probe.get("status") != "matched" or probe.get("build") != expected_build
                     or probe.get("differences") != [] or probe.get("provenanceDifferences") != []
-                    or set(evidence) != set(steps) or any("matched" not in states
-                        or any(ct.evidence_conflict(s) for s in states) for states in evidence.values())):
+                    or result.get("observations") != {} or not isinstance(evidence, dict) or set(evidence) != set(steps)
+                    or any(not isinstance(states, list) or "matched" not in states
+                           or any(s not in allowed for s in states) for states in evidence.values())):
                 sys.exit(f"Incomplete RowCheck {client} live evidence")
         elif (probe != {"status": "missing"} or result.get("completeRunWriters") != []
               or evidence != {sid: ["missing"] for sid in steps}
