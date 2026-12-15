@@ -122,7 +122,9 @@ FEATURE_PATHS = {
         r"C_WowLabsDataManager\.(GetConfirmedWoWLabsArea|GetWoWLabsAreaInfo|SelectWoWLabsArea|"
         r"QuerySelectedWoWLabsArea|QueryWoWLabsAreaInfo|PushCircleInfoToLua)"),
     "C_LFGInfo.IsLFDEnabled": r"GetLFDChoiceOrder|DungeonAppearsInRandomLFD",
-    "C_LFGInfo.IsLFREnabled": r"GetLFRChoiceOrder",
+    # RaidFinder selects the suggested raid. Shared lock, role and queue
+    # operations still have consumers outside the raid finder.
+    "C_LFGInfo.IsLFREnabled": r"GetLFRChoiceOrder|GetBestRFChoice",
     "C_ClubFinder.IsEnabled": (
         r"ClubFinder\w+|ClubFinder\w+\.\w+|ClubLookingForDropdownMixin\.\w+|"
         r"ClubsRecruitmentDialogMixin\.\w+|GetClubFinderLink|ToggleGuildFinder|"
