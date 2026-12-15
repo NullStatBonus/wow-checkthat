@@ -11275,6 +11275,29 @@ test("panel helpers: Forever raid controls, help context, quick join and Legacy 
     end, FOREVER), "returned [true, true, tickets, true, 3, 1]")
 end)
 
+test("panel helpers: Forever opens weekly rewards only after a successful load", function()
+    T.eq(ok(9, function(ctx)
+        local load, show, oldFrame = C_AddOns.LoadAddOn, ShowUIPanel, WeeklyRewardsFrame
+        local panel = CreateFrame("Frame")
+        panel:Hide()
+        local succeeds, opened, addon, forced = false, 0
+        C_AddOns.LoadAddOn = function(name)
+            addon = name
+            if succeeds then WeeklyRewardsFrame = panel end
+            return succeeds
+        end
+        ShowUIPanel = function(frame, force)
+            if frame == panel then opened, forced = opened + 1, force end
+        end
+        WeeklyRewards_ShowUI()
+        local failedDidNotOpen = opened == 0
+        succeeds = true
+        ctx.character({ interaction = { type = Enum.PlayerInteractionType.WeeklyRewards } })
+        C_AddOns.LoadAddOn, ShowUIPanel, WeeklyRewardsFrame = load, show, oldFrame
+        return failedDidNotOpen, addon, opened, forced
+    end, FOREVER), "returned [true, Blizzard_WeeklyRewards, 1, true]")
+end)
+
 test("panel helpers: class colors follow chat groups and level 8 keeps the empty popup helper", function()
     for _, c in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)

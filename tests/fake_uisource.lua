@@ -110,6 +110,8 @@ function M.scan(text, file, byName)
         if not fname and file:match("^Blizzard_CombatLog/") then
             -- The menu factories share private state inside do blocks.
             fname = line:match("^%s+function%s+(Blizzard_CombatLog_%w+)%s*%(")
+        elseif not fname and file:match("^Blizzard_QueueStatusFrame/") then
+            fname = line:match("^%s+function%s+(QueueStatusFrame_%w+)%s*%(")
         end
         if fname then add(fname)
         else
@@ -232,6 +234,7 @@ local bootstrap = {
     "Blizzard_GMChatUI", "Blizzard_BehavioralMessaging", "Blizzard_WowSurveyUI",
     "Blizzard_MacroUI", "Blizzard_RaidUI", "Blizzard_CombatText", "Blizzard_EventTrace",
     "Blizzard_BattlefieldMap", "Blizzard_HybridMinimap", "Blizzard_MovePad", "Blizzard_Commentator", "Blizzard_BoostTutorial",
+    "Blizzard_WeeklyRewards", "Blizzard_Collections",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
 M.LATE_SET.Blizzard_StatusTrayManager = true
@@ -806,8 +809,9 @@ function M.sandbox(index, st, late, registrants)
                 and (currentAddon == "Blizzard_PlayerChoice" or currentAddon == "Blizzard_SplashFrame") then
                 return function() end
             end
-            -- Register only the mail definitions. The fixture owns interaction events.
-            if loading and currentAddon == "Blizzard_MailFrame" and k == "RegisterPlayerInteraction" then
+            -- The interaction fixture registers these after the source pass.
+            if loading and k == "RegisterPlayerInteraction"
+                and (currentAddon == "Blizzard_MailFrame" or currentAddon == "Blizzard_WeeklyRewards") then
                 return function() end
             end
             -- Keep the class flyout definitions without starting login setup.
@@ -934,6 +938,10 @@ function M.sandbox(index, st, late, registrants)
                     }, { __index = E })
                 end
                 scope = tokenScope
+            end
+            if id == "Blizzard_WeeklyRewards/Blizzard_WeeklyRewards_Bootstrap.lua" then
+                -- The loaded panel and ShowUIPanel hooks belong to the active client.
+                scope = setmetatable({ ShowUIPanel = function(...) return _G.ShowUIPanel(...) end }, { __index = E, __newindex = E })
             end
             if id == "Blizzard_LegacyChallengeTracker/Blizzard_LegacyChallengeTracker.lua" then
                 -- Its only listener maintains the stock category index from earned achievements.
@@ -1369,6 +1377,8 @@ function M.load(st, folder, client, env, late)
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function"
             and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")
+                or (late and st.installedFrom[name] == "fake_defaults.lua"
+                    and (name == "ConvertSecondsToUnits" or name == "UICheckButtonFontString_SetParentKeyAlias" or name == "SharedTooltip_OnLoad"))
                 or (late and name == "InClickBindingMode" and st.installedFrom[name] == "character-state")) then
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
@@ -1475,6 +1485,10 @@ function M.load(st, folder, client, env, late)
     if _G.tUnorderedRemove then rawset(E, "tUnorderedRemove", nil) end
     -- GuildMicroButton replaces this table on initial load. Rows read the same live acknowledgements.
     if late then rawset(E, "DISPLAYED_COMMUNITIES_INVITATIONS", nil) end
+    -- Collection shortcuts use the existing panel bridge until the journal supplies CollectionsJournal_SetTab.
+    if late and st.installedFrom.SetCollectionsJournalShown == "fake_blizzard.lua" then
+        rawset(E, "SetCollectionsJournalShown", nil)
+    end
     if st.level9 and client == "forever" then
         rawset(E,"GetKeysArray",nil)
         rawset(E,"GetValuesArray",nil)

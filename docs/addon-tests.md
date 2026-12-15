@@ -521,6 +521,26 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Connections, loot and group rewards
+
+At level 9, set `player.net.protocolHome` and `protocolWorld` to 1 for TCP or
+2 for UDP. These values are independent of the IP versions. Omit both for
+an unknown connection. Set `talents.hasLootSpecializations` to enable the
+loot specialization menu capability. Set `player.reagentsFromBankAllowed`
+on Forever to allow bank reagents.
+
+On Forever, give a target a GUID, a distance and
+`worldLootObject = { inventoryType = Enum.InventoryType.IndexWeaponType, inRange = true }`.
+Change `atMaxQuality` or `isUpgrade` on the same object to notify observers.
+Range eligibility comes from the record. A GUID deletion request through
+`C_Item.ConfirmDeleteItem` leaves the item in place until confirmation.
+
+Supply `lfg.locks` or a group member's `lfgLocks` before a player or party
+lock request. Call `ctx.advance(0)` to receive the reply. On Forever, start
+with a `reputation.factions` row with an `id` and a `major` record. Change
+`major.isUnlocked` from false to true, then change `major.renownLevel`
+to observe both events. A first snapshot only sets the baseline.
+
 ### Unit feedback and failed actions
 
 At level 9, set `player.comboTargetGUID` to a unit GUID in `ctx.character`.

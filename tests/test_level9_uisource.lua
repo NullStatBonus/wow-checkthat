@@ -5472,6 +5472,68 @@ test("raid notices: Forever chains debuffs and boss emotes after the lowest acti
     anchor(emote, debuff, "BOTTOM")
 end)
 
+for _, client in ipairs({"era", "forever"}) do
+    if H.uiSourceDir(client) then
+        test("stock helpers: "..client.." fractional seconds and checkbox alias", function()
+            local st = uisClient(client, H.uiSourceDir(client))
+            st.onUIFailure = function(path) error(path) end
+            T.eq(st.installedFrom.ConvertSecondsToUnits, "blizzard-ui")
+            local units = ConvertSecondsToUnits(90061.25)
+            T.eq(units.days, 1)
+            T.eq(units.milliseconds, .25)
+            T.eq(st.installedFrom.UICheckButtonFontString_SetParentKeyAlias, "blizzard-ui")
+            local button = CreateFrame("CheckButton")
+            local label = button:CreateFontString()
+            UICheckButtonFontString_SetParentKeyAlias(label)
+            T.eq(button.text, label)
+            T.eq(button.Text, nil)
+        end)
+    end
+end
+
+if H.uiSourceDir("forever") then
+    test("stock helpers: Forever collection shortcuts load before choosing a page", function()
+        local st = uisClient("forever", H.uiSourceDir("forever"))
+        st.onUIFailure = function(path) error(path) end
+        local loaded, requested, closest = false
+        H.stub(_G, "LoadAddOnWithErrorHandling", function(name) requested = name return loaded end)
+        H.stub(_G, "CollectionsJournal", CreateFrame("Frame"))
+        H.stub(_G, "ToyBox", {})
+        H.stub(_G, "HeirloomsJournal", { SetFindClosestUpgradeablePage = function(_, value) closest = value end })
+        CollectionsJournal:Hide()
+        ToggleToyCollection(123)
+        ShowHeirloomsJournalToClosestUpgradeablePage()
+        T.eq(requested, "Blizzard_Collections")
+        T.eq(ToyBox.autoPageToCollectedToyID, nil)
+        T.eq(closest, nil)
+        T.eq(CollectionsJournal:IsShown(), false)
+        loaded = true
+        ToggleToyCollection(123)
+        T.eq(ToyBox.autoPageToCollectedToyID, 123)
+        T.eq(CollectionsJournal.selectedTab, 3)
+        ShowHeirloomsJournalToClosestUpgradeablePage()
+        T.eq(closest, true)
+        T.eq(CollectionsJournal.selectedTab, 4)
+        T.eq(CollectionsJournal:IsShown(), true)
+        T.eq(st.installedFrom.ToggleToyCollection, "blizzard-ui")
+        T.eq(st.installedFrom.ShowHeirloomsJournalToClosestUpgradeablePage, "blizzard-ui")
+    end)
+end
+
+if H.uiSourceDir("era") then
+    test("stock helpers: Era tooltip initializes the template clamp and fonts", function()
+        local st = uisClient("era", H.uiSourceDir("era"))
+        st.onUIFailure = function(path) error(path) end
+        local tip = CreateFrame("GameTooltip", "StockHelperTip", UIParent, "GameTooltipTemplate")
+        tip.TextLeft1 = tip.TextLeft1 or tip:CreateFontString()
+        tip.textLeft1Font = GameFontNormal
+        SharedTooltip_OnLoad(tip)
+        T.eq(select(3, tip:GetClampRectInsets()), 25)
+        T.eq(tip.TextLeft1:GetFontObject(), GameFontNormal)
+        T.eq(st.installedFrom.SharedTooltip_OnLoad, "blizzard-ui")
+    end)
+end
+
 test("time helpers: Era localizes the noon marker without changing escaped tokens", function()
     uisClient("era", H.uiSourceDir("era"))
     H.stub(_G, "date", function(fmt, hour) if fmt == "*t" then return {hour=hour} end return fmt end)
@@ -6408,6 +6470,25 @@ end
 for _, client in ipairs({ "era", "forever" }) do
     local source = H.uiSourceDir(client)
     if source then
+        test("queue source: " .. client .. " stock pool helpers create and sort entries", function()
+            local st = uisClient(client, source)
+            T.eq(st.installedFrom.QueueStatusFrame_CreateEntriesPool, "blizzard-ui")
+            T.eq(st.installedFrom.QueueStatusFrame_SortAndAnchorEntries, "blizzard-ui")
+            local frame = CreateFromMixins(QueueStatusFrameMixin)
+            local host = CreateFrame("Frame")
+            Mixin(host, frame)
+            host:OnLoad()
+            T.eq(host.statusEntriesPool:GetTemplate(), "QueueStatusEntryTemplate")
+            local later = host:GetEntry(2)
+            local first = host:GetEntry(1)
+            later.active, first.active = false, true
+            QueueStatusFrame_SortAndAnchorEntries(host)
+            T.eq(select(2, first:GetPoint()), host)
+            T.eq(select(2, later:GetPoint()), first)
+            T.eq(first.EntrySeparator:IsShown(), false)
+            T.eq(later.EntrySeparator:IsShown(), true)
+        end)
+
         test("navigation source: " .. client .. " queue, roles, map and tooltip helpers", function()
             local st = uisClient(client, source)
             local tooltip = { BottomFontString = UIParent:CreateFontString() }

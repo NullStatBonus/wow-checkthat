@@ -102,6 +102,12 @@ if era then
     end,nil,EncounterJournal_LoadUI)
 else
     RegisterPlayerInteraction(kinds.GuildRename,{frame="GuildRenameFrame",showFunc=function() GuildRenameFrame:BeginInteraction() end})
+    -- Use the stock bootstrap when the local UI source provides it.
+    bind(_G,"WeeklyRewards_LoadUI",function() return LoadAddOnWithErrorHandling("Blizzard_WeeklyRewards") end)
+    bind(_G,"WeeklyRewards_ShowUI",function()
+        if WeeklyRewards_LoadUI() then ShowUIPanel(WeeklyRewardsFrame,true) end
+    end)
+    RegisterPlayerInteraction(kinds.WeeklyRewards,{frame="WeeklyRewardsFrame",loadFunc=WeeklyRewards_LoadUI,showFunc=WeeklyRewards_ShowUI})
 end
 -- Source import suppresses event registration. Keep one active manager per client.
 local frame=Mixin(CreateFrame("Frame"),mixin)

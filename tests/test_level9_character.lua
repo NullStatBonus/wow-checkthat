@@ -1833,6 +1833,24 @@ test("game events: dropping a bag item into the world requests deletion", functi
 end)
 
 -- === feat/l9-charstate: the character state model (tests/fake_character.lua, ctx.character) ===
+test("inventory deletion: GUID requests confirmation without moving or deleting the item", function()
+    T.eq(ok(9, function(ctx)
+        GameEvent.RegisterCamelotEvents()
+        ctx.character({ bags = { [0] = { slots = { { id = 2589, name = "Cloth" }, 6948 } } } })
+        local loc = ItemLocation:CreateFromBagAndSlot(0, 1)
+        local guid = C_Item.GetItemGUID(loc)
+        C_Container.PickupContainerItem(0, 2)
+        C_Item.ConfirmDeleteItem(guid)
+        local dialog = assert(StaticPopup_FindVisible("DELETE_ITEM"), "missing GUID deletion popup")
+        assert(dialog.data.itemGUID == guid and C_Item.GetItemGUID(loc) == guid and CursorHasItem())
+        ctx.click(dialog:GetButton1())
+        ctx.advance(0)
+        assert(not C_Item.GetItemGUID(loc) and CursorHasItem(), "deletion changed the held item")
+        C_Item.ConfirmDeleteItem(guid)
+        return StaticPopup_FindVisible("DELETE_ITEM") == nil
+    end, FOREVER), "returned [true]")
+end)
+
 -- Each area: the idle answer, then the answer with a filled state, then the level 8 answer (ctx.character needs level 9).
 
 for _, client in ipairs({ "era", "forever" }) do
@@ -4337,6 +4355,24 @@ for _, toc in ipairs({ ERA, FOREVER }) do
                 select(2, GetLFDLockInfo(12, 1)), select(2, GetLFDLockInfo(12, 2)),
                 GetLFDLockInfo(11, 0) == nil, GetLFDLockInfo(11, 3) == nil, #C_LFGInfo.GetLFDLockStates())
         end, toc), "returned [2|true|7|29|4|9|Wait|Ann|0|0|8|true|true|1]")
+    end)
+    test("LFD locks: " .. toc .. " requests deliver fixture lock information", function()
+        T.eq(ok(9, function(ctx)
+            local events = watch("LFG_LOCK_INFO_RECEIVED")
+            RequestLFDPlayerLockInfo()
+            RequestLFDPartyLockInfo()
+            ctx.advance(0)
+            local withoutData = #events
+            ctx.character({ group = { members = { { name = "Ally", lfgLocks = { { lfgID = 11, reason = 8 } } } } },
+                lfg = { locks = { { lfgID = 11, reason = 7 } } } })
+            RequestLFDPlayerLockInfo()
+            local pending = #events
+            ctx.advance(0)
+            local player = #events
+            RequestLFDPartyLockInfo()
+            ctx.advance(0)
+            return J(withoutData, pending, player, #events, select(2, GetLFDLockInfo(11, 2)))
+        end, toc), "returned [0|0|1|2|8|nil|nil|nil|nil]")
     end)
     test("LFD locks: " .. toc .. " role reasons are copied and invite restrictions combine selected slots", function()
         T.eq(ok(9, function(ctx)
@@ -7367,6 +7403,27 @@ test("reputation inventory: Forever renown tracks return copies and filter by ex
     end, FOREVER), "returned [10,20|20|20|true|true|true|3|20|2|false|true|true|2|222|350|18|5|true|false|0|true]")
 end)
 
+test("reputation inventory: Forever publishes major faction unlocks and renown changes by ID", function()
+    T.eq(ok(9, function(ctx)
+        local function update(first, second)
+            ctx.character({ reputation = { factions = { first, second } } })
+        end
+        local function faction(id, unlocked, level, earned)
+            return { id = id, major = { isUnlocked = unlocked, renownLevel = level, renownReputationEarned = earned } }
+        end
+        local events = watch("MAJOR_FACTION_UNLOCKED", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED")
+        local locked, unlocked = faction(11, false, 0), faction(22, true, 3)
+        update(locked, unlocked)
+        update(unlocked, locked)
+        update(faction(22, true, 3, 50), locked)
+        local before = #events
+        update(faction(11, true, 1), unlocked)
+        update(faction(11, true, 1), faction(22, true, 4))
+        update(faction(11, true, 1), faction(22, true, 4))
+        return J(before, #events, events[1], events[2])
+    end, FOREVER), "returned [0|2|MAJOR_FACTION_UNLOCKED|11|MAJOR_FACTION_RENOWN_LEVEL_CHANGED|22|4|3]")
+end)
+
 test("reputation inventory: Era legacy actions update visible rows and faction state", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ reputation = { factions = {
@@ -7771,6 +7828,20 @@ test("client environment: connection and input follow unit, GUID and active loca
             return J(before, connected({ guid = "Player-1-A" }), IsKeyDown("K"), IsOutdoors())
         end, toc), "returned [true|false|true|false|true|false|true|false|true]")
     end
+end)
+
+test("client environment: home and world protocols are independent of IP versions", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local count = select("#", GetProtocolTypes())
+            ctx.character({player = {net = {protocolHome = 2, protocolWorld = 1, ipHome = 1, ipWorld = 2}}})
+            local pair = J(GetProtocolTypes())
+            ctx.character({player = {net = {protocolWorld = 2}}})
+            return J(count, pair, GetProtocolTypes())
+        end, toc), "returned [0|2|1|nil|2]")
+    end
+    charError({ player = { net = { protocolHome = 3 } } }, "protocolHome")
+    charError({ player = { net = { protocolWorld = true } } }, "protocolWorld")
 end)
 
 test("client environment: streaming fraction, connection types and build flags", function()
@@ -8799,6 +8870,20 @@ test("talent state: specializations, groups, tiers and loot selection share expl
     end
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, f, client), "returned [2|2|Fury|DAMAGER|33,44|true|71|3|true|2|15|false|nil|30|0]")
+    end
+end)
+
+test("talent state: loot specialization capability is separate from the selected loot spec", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local idle = HasLootSpecializations()
+            ctx.character({ talents = { hasLootSpecializations = true, tabs = { { id = 71, name = "Arms" } } } })
+            local enabled = HasLootSpecializations()
+            SetLootSpecialization(71)
+            local chosen = GetLootSpecialization()
+            ctx.character({ talents = { hasLootSpecializations = false } })
+            return J(idle, enabled, chosen, HasLootSpecializations())
+        end, client), "returned [false|true|71|false]")
     end
 end)
 
@@ -16714,6 +16799,47 @@ test("sorting and loot: bank types stay isolated and direction does not bypass d
         b.SortAccountBankBags()
         return J(closed, skipped, separate, get(15, 1), get(15, 2), get(16, 1))
     end, FOREVER), "returned [3|4|9|9|9|7|nil|7|1]")
+end)
+
+test("sorting and loot: Forever crafting reagent eligibility follows player state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { slots = { 2589 } }, [-1] = { slots = { { id = 2589, count = 4 } } } } })
+        local idle = ReagentsFromBankAllowed()
+        local withoutBank = ItemUtil.GetCraftingReagentCount(2589)
+        ctx.character({ player = { reagentsFromBankAllowed = true } })
+        local withBank = ItemUtil.GetCraftingReagentCount(2589)
+        ctx.character({ player = { reagentsFromBankAllowed = false } })
+        return J(idle, withoutBank, withBank, ItemUtil.GetCraftingReagentCount(2589))
+    end, FOREVER), "returned [false|1|5|1]")
+end)
+
+test("sorting and loot: Forever world loot queries and updates share the attached unit", function()
+    T.eq(ok(9, function(ctx)
+        local guid = "GameObject-0-0-0-0-123-0000000001"
+        local kind = Enum.InventoryType.IndexWeaponType
+        local c = C_WorldLootObject
+        assert(not c.IsWorldLootObject("target") and not c.GetWorldLootObjectInfo("target"))
+        assert(c.IsWorldLootObjectInRange("target") == false and c.GetWorldLootObjectDistanceSquared("target") == nil)
+        local valid, why = pcall(ctx.character, { target = { name = "Chest", worldLootObject = {} } })
+        assert(not valid and tostring(why):find("worldLootObject", 1, true), "accepted world loot without an inventory type")
+        ctx.character({ target = { name = "Chest", guid = guid, distance = 4,
+            worldLootObject = { inventoryType = kind, inRange = true } } })
+        assert(c.IsWorldLootObject("target") and c.IsWorldLootObjectByGUID(guid), "fixture did not identify world loot")
+        assert(c.GetWorldLootObjectDistanceSquared("target") == 16 and c.IsWorldLootObjectInRange("target"))
+        local info = c.GetWorldLootObjectInfo("target")
+        assert(info.inventoryType == kind and info.atMaxQuality == false and info.isUpgrade == false)
+        info.inventoryType = 0
+        assert(c.GetWorldLootObjectInfoByGUID(guid).inventoryType == kind)
+        local seen
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("WORLD_LOOT_OBJECT_INFO_UPDATED")
+        f:SetScript("OnEvent", function(_, _, id)
+            seen = J(id == guid, c.GetWorldLootObjectInfo("target").atMaxQuality)
+        end)
+        ctx.character({ target = { name = "Chest", guid = guid,
+            worldLootObject = { inventoryType = kind, atMaxQuality = true } } })
+        return J(seen, c.IsWorldLootObjectInRange("target"))
+    end, FOREVER), "returned [true|true|false]")
 end)
 
 test("sorting and loot: HasKey tracks occupied keyring slots", function()

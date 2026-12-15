@@ -752,6 +752,7 @@ return function() return nil, nil, nil, nil, {
         actions.update(COMBO_TARGET_CHANGED=["questgiver", "units"], UNIT_MAX_HEALTH_MODIFIERS_CHANGED=["questgiver", "units"],
                        ENCOUNTER_STATE_CHANGED=["engage", "victory"], SCREENSHOT_FAILED=["screenshot-failure"],
                        UPDATE_CHAT_WINDOWS=["reset-chat"], UPDATE_FLOATING_CHAT_WINDOWS=["redock-chat"])
+        actions["LFG_LOCK_INFO_RECEIVED"] = ["party-locks", "player-locks"]
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -796,6 +797,8 @@ return function() return nil, nil, nil, nil, {
                                 USER_WAYPOINT_UPDATED=["waypoint"], QUEST_DATA_LOAD_RESULT=["quest-data"],
                                 TRADE_SKILL_SHOW=["open-recipe", "profession"], REPLICATE_ITEM_LIST_UPDATE=["auction-replicate"])
                 expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]
+                expected.update(MAJOR_FACTION_UNLOCKED=["renown-unlock"], MAJOR_FACTION_RENOWN_LEVEL_CHANGED=["renown-level"],
+                                WORLD_LOOT_OBJECT_INFO_UPDATED=["world-loot-update"])
                 expected.update(TRAIT_NODE_CHANGED=["stage-failed-commit"], CONFIG_COMMIT_FAILED=["commit-failure"])
                 expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["halt", "move", "war-mode", "zone-pvp"])
             weights = usage.copy()

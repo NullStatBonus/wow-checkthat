@@ -624,6 +624,25 @@ local function exercise(ctx)
     action("settings-loaded", C_SettingsUtil.NotifySettingsLoaded)
     action("loot-spec", SetLootSpecialization, 71)
     action("toy-filter", C_ToyBox.SetCollectedShown, false)
+    change("lock-fixture", { group = { members = { { name = "Ally", lfgLocks = { { lfgID = 11, reason = 8 } } } } },
+        lfg = { locks = { { lfgID = 11, reason = 7 } } } })
+    action("player-locks", RequestLFDPlayerLockInfo)
+    action("party-locks", RequestLFDPartyLockInfo)
+    if C_MajorFactions then
+        local faction = { id = 11, major = { isUnlocked = false, renownLevel = 0 } }
+        change("renown-setup", { reputation = { factions = { faction } } })
+        faction.major.isUnlocked, faction.major.renownLevel = true, 1
+        change("renown-unlock", { reputation = { factions = { faction } } })
+        faction.major.renownLevel = 2
+        change("renown-level", { reputation = { factions = { faction } } })
+    end
+    if C_WorldLootObject then
+        local chest = { name = "Chest", guid = "GameObject-0-0-0-0-123-0000000001",
+            worldLootObject = { inventoryType = Enum.InventoryType.IndexWeaponType } }
+        change("world-loot", { mouseover = chest })
+        chest.worldLootObject.atMaxQuality = true
+        change("world-loot-update", { mouseover = chest })
+    end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

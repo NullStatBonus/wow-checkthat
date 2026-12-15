@@ -456,3 +456,10 @@ The event exercise SHALL record addon callbacks from unit snapshots, encounter t
 #### Scenario: Distinct layout notifications
 - **WHEN** the exercise redocks and resets chat windows
 - **THEN** the observer attributes the floating window update to redocking and the settings update to reset
+
+### Requirement: Observe group lock and reward changes
+The observer SHALL distinguish deferred lock replies, world loot updates, faction unlocks and renown level changes.
+
+#### Scenario: Reputation rows change order
+- **WHEN** a Forever fixture reorders major factions without changing their state
+- **THEN** the observer receives no unlock or renown level change

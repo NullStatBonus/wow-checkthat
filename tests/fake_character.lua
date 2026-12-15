@@ -416,6 +416,16 @@ return function(env)
         for _, key in ipairs({ "hasLoot", "canLoot", "lootInteraction" }) do
             need(spec[key] == nil or type(spec[key]) == "boolean", who .. "." .. key .. " needs a boolean")
         end
+        local object = spec.worldLootObject
+        if object ~= nil and type(object) ~= "boolean" then
+            need(type(object) == "table" and type(object.inventoryType) == "number"
+                and object.inventoryType >= 0 and object.inventoryType % 1 == 0,
+                who .. ".worldLootObject needs an inventoryType")
+            for _, key in ipairs({ "atMaxQuality", "isUpgrade", "inRange" }) do
+                need(object[key] == nil or type(object[key]) == "boolean",
+                    who .. ".worldLootObject." .. key .. " needs a boolean")
+            end
+        end
         local r = copy(spec)
         if r.name == nil then error(who .. " needs a name", 0) end
         if r.player == nil then r.player = r.class ~= nil or isPlayer or false end
@@ -719,7 +729,9 @@ return function(env)
     onUnit("PlayerIsPVPInactive", function(r) return r.pvpInactive == true end, false)
     onUnit("UnitIsUnconscious", function(r) return r.unconscious == true end, false)
     onUnit("UnitIsControlling", function(r) return r.controlling == true end, false)
-    onUnit("WorldLootObjectExists", function(r) return r.worldLootObject == true end, false)
+    onUnit("WorldLootObjectExists", function(r)
+        return r.worldLootObject == true or type(r.worldLootObject) == "table"
+    end, false)
     onUnit("UnitInVehicleHidesPetFrame", function(r) return r.vehicle == true and r.vehicleHidesPet == true end, false)
     onUnit("UnitTargetsVehicleInRaidUI", function(r) return r.vehicle == true and r.targetsVehicleInRaidUI == true end, false)
     d.PetUsesPetFrame = function() return S.pet ~= nil and S.pet.usesPetFrame == true end
@@ -961,6 +973,8 @@ return function(env)
     d.GetParryChance = stat("parry", 0)
     d.GetBlockChance = stat("block", 0)
     d.GetLootSpecialization = function() return S.player.lootSpecID or 0 end
+    -- UnitPopup keeps client loot-spec capability separate from the active specialization.
+    d.HasLootSpecializations = function() return (S.talents or {}).hasLootSpecializations == true end
     d.GetInspectSpecialization = function(u) local r = unitRec(u); return r and r.specID or 0 end
     d.HasPetUI = function() local r = S.pet; return r ~= nil and true or false, r and r.canRename and true or false end
     d.IsInInstance = function() local i = S.instance; if not i then return false, "none" end; return true, i.type or "party" end
@@ -1278,6 +1292,7 @@ return function(env)
     end
     d.GetItemCount = function(item, includeBank) return count(item, includeBank) end
     d["C_Item.GetItemCount"] = d.GetItemCount
+    d.ReagentsFromBankAllowed = function() return S.player.reagentsFromBankAllowed == true end
 
     -- ===== cooldowns =====
     local function spellKey(s)
@@ -5821,6 +5836,34 @@ return function(env)
         local token = d.UnitTokenFromGUID(g)
         if token then return unitRec(token) end
     end
+    if client == "forever" then
+        -- WorldLootObjectDocumentation and UIWidgetTemplateBase read the
+        -- attached unit; the fixture supplies range without assuming a cutoff.
+        local function info(r)
+            local row = r and r.worldLootObject
+            if type(row) == "table" then
+                return { inventoryType = row.inventoryType,
+                    atMaxQuality = row.atMaxQuality == true, isUpgrade = row.isUpgrade == true }
+            end
+        end
+        d["C_WorldLootObject.IsWorldLootObject"] = d.WorldLootObjectExists
+        d["C_WorldLootObject.IsWorldLootObjectByGUID"] = function(id)
+            return d.WorldLootObjectExists(d.UnitTokenFromGUID(id))
+        end
+        d["C_WorldLootObject.GetWorldLootObjectInfo"] = function(unit) return info(unitRec(unit)) end
+        d["C_WorldLootObject.GetWorldLootObjectInfoByGUID"] = function(id) return info(byGuid(id)) end
+        d["C_WorldLootObject.GetWorldLootObjectDistanceSquared"] = function(unit)
+            local r = unitRec(unit)
+            if d.WorldLootObjectExists(unit) and type(r.distance) == "number" and r.distance >= 0 then
+                return r.distance ^ 2
+            end
+        end
+        d["C_WorldLootObject.IsWorldLootObjectInRange"] = function(unit)
+            local r = unitRec(unit)
+            local row = r and r.worldLootObject
+            return type(row) == "table" and row.inRange == true
+        end
+    end
     d["C_PlayerInfo.ShouldDisplaySurname"] = function() return S.player.displaySurname == true end
     d["C_CreatureInfo.GetCreatureID"] = function(g)
         if type(g) ~= "string" then return nil end
@@ -6181,21 +6224,24 @@ return function(env)
         end
     end
     do
+        local function confirmDeletion(item, guid)
+            local bonding = item.bindType or _G.Enum.ItemBind.None
+            local questWarn = item.questWarn or (bonding == _G.Enum.ItemBind.Quest and 1 or 0)
+            if client == "forever" then
+                fire("DELETE_ITEM_CONFIRM", item.name, item.quality, bonding, questWarn, guid)
+            else
+                fire("DELETE_ITEM_CONFIRM", item.name, item.quality, bonding, questWarn)
+            end
+        end
         -- A world click requests confirmation. The popup calls the deletion API after acceptance.
         function st.requestCursorDeletion()
             local cur = S.cursor
             if not cur or cur.type ~= "item" or (cur.from and cur.from.guildTab) then return end
             local item = cursorSource(cur, false)
             if not item or item.locked then return end
-            local bonding = item.bindType or _G.Enum.ItemBind.None
-            local questWarn = item.questWarn or (bonding == _G.Enum.ItemBind.Quest and 1 or 0)
-            if client == "forever" then
-                -- A split pickup still shares the source stack's GUID. Delete only the held part.
-                local loc = not cur.split and _G.C_Cursor.GetCursorItem()
-                fire("DELETE_ITEM_CONFIRM", item.name, item.quality, bonding, questWarn, loc and _G.C_Item.GetItemGUID(loc) or nil)
-            else
-                fire("DELETE_ITEM_CONFIRM", item.name, item.quality, bonding, questWarn)
-            end
+            -- The source GUID would delete a whole stack instead of the held part.
+            local loc = client == "forever" and not cur.split and _G.C_Cursor.GetCursorItem()
+            confirmDeletion(item, loc and _G.C_Item.GetItemGUID(loc) or nil)
         end
         local function removePickup(cur)
             local from = cur.from or cur
@@ -6212,6 +6258,13 @@ return function(env)
             return true
         end
         if client == "forever" then
+            d["C_Item.ConfirmDeleteItem"] = function(guid)
+                local loc = _G.C_Item.GetItemLocation(guid)
+                if not loc then return end
+                local bag, slot = loc:GetBagAndSlot()
+                local item = bag and slotItem(bag, slot) or S.equipment[loc:GetEquipmentSlot()]
+                if item and not item.locked then confirmDeletion(item, guid) end
+            end
             d["C_Item.DeleteItem"] = function(guid)
                 runOrQueue(function()
                     local loc = _G.C_Item.GetItemLocation(guid)
@@ -6642,6 +6695,10 @@ return function(env)
     d.GetNetIpTypes = function()
         local net = S.player.net or {}
         if net.ipHome or net.ipWorld then return net.ipHome, net.ipWorld end
+    end
+    d.GetProtocolTypes = function()
+        local net = S.player.net or {}
+        if net.protocolHome or net.protocolWorld then return net.protocolHome, net.protocolWorld end
     end
     d.GetAvailableBandwidth = function() return (S.player.net or {}).availableBandwidth or 0 end
     d.GetDownloadedPercentage = function() return (S.player.net or {}).downloaded or 1 end
@@ -13149,6 +13206,18 @@ return function(env)
             end
             return first, hide
         end
+        -- QueueUpdater requests a refresh. Replay only lock data provided by the fixture.
+        local function deliverLocks()
+            _G.C_Timer.After(0, function() fire("LFG_LOCK_INFO_RECEIVED") end)
+        end
+        d.RequestLFDPlayerLockInfo = function()
+            if lfg().locks then deliverLocks() end
+        end
+        d.RequestLFDPartyLockInfo = function()
+            for _, member in ipairs(S.group and S.group.members or {}) do
+                if member.lfgLocks then deliverLocks(); return end
+            end
+        end
         d.GetLFDLockPlayerCount = function() return S.group and #S.group.members + 1 or 1 end
         d.GetLFDLockInfo = function(id, i)
             local name, lock
@@ -15574,6 +15643,10 @@ return function(env)
         end
         if v.net ~= nil then
             need(type(v.net) == "table", "player.net needs a table")
+            for _, key in ipairs({ "protocolHome", "protocolWorld" }) do
+                local value = v.net[key]
+                need(value == nil or value == 1 or value == 2, "player.net." .. key .. " needs TCP (1) or UDP (2)")
+            end
             local fraction = v.net.downloaded
             need(fraction == nil or type(fraction) == "number" and fraction >= 0 and fraction <= 1, "player.net.downloaded is a fraction from 0 to 1")
         end
@@ -16717,6 +16790,10 @@ return function(env)
     end
     function fires.unitChanges(unit, v, old)
         fires.distance(unit, v, old)
+        if client == "forever" and v.guid and type(v.worldLootObject) == "table"
+            and (v.guid ~= old.guid or not deepEq(v.worldLootObject, old.worldLootObject)) then
+            ev("WORLD_LOOT_OBJECT_INFO_UPDATED", v.guid)
+        end
         local adjustment = v.percentMaxHealthAdjusted or 0
         if adjustment ~= (old.percentMaxHealthAdjusted or 0) then
             ev("UNIT_MAX_HEALTH_MODIFIERS_CHANGED", unit, isSecRestricted(client, S, "health") and makeSecret(adjustment) or adjustment)
@@ -17206,7 +17283,26 @@ return function(env)
             if (v.classification or "normal") ~= (old.classification or "normal") then ev("UNIT_CLASSIFICATION_CHANGED", key) end
         end
     end
-    function fires.reputation() ev("UPDATE_FACTION") end
+    function fires.reputation(v, old)
+        ev("UPDATE_FACTION")
+        if client ~= "forever" then return end
+        local previous = {}
+        for _, row in ipairs(old.factions or {}) do
+            if row.major and isID(row.id) then previous[row.id] = row.major end
+        end
+        -- MajorFactionsDocumentation. A first snapshot supplies state, then updates are keyed by faction ID.
+        for _, row in ipairs(v.factions or {}) do
+            local prior, major = previous[row.id], row.major
+            if prior and major then
+                if prior.isUnlocked == false and major.isUnlocked == true then
+                    ev("MAJOR_FACTION_UNLOCKED", row.id)
+                elseif major.isUnlocked ~= false and type(prior.renownLevel) == "number"
+                    and type(major.renownLevel) == "number" and prior.renownLevel ~= major.renownLevel then
+                    ev("MAJOR_FACTION_RENOWN_LEVEL_CHANGED", row.id, major.renownLevel, prior.renownLevel)
+                end
+            end
+        end
+    end
     function fires.skills() ev("SKILL_LINES_CHANGED") end
     function fires.professions() ev("SKILL_LINES_CHANGED") end
     function fires.tradeskill(v, old)

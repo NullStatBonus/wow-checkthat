@@ -1,0 +1,4 @@
+- [x] 1.1 Check both source inventories and client evidence.
+- [x] 1.2 Exercise missing callbacks and provider behavior before and after implementation.
+- [x] 1.3 Verify focused tests with packaged and local providers and record observer triggers.
+- [x] 1.4 Update fixture documentation and the integration contract.
