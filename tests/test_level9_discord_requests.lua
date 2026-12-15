@@ -43,6 +43,23 @@ test("Forever Discord lobby refresh records guild management requests before aut
     end
 end)
 
+test("Forever Discord refresh preserves authorization and records only an eligible request", function()
+    local st = start("forever")
+    st.fireEvent = function(event) error("unexpected event " .. event) end
+    for _, fixture in ipairs({ { enabled = false, authorized = true }, { enabled = true, authorized = false } }) do
+        st.character.set({ discord = fixture })
+        C_Discord.RefreshAuth()
+        T.same(st.character.get().discord, fixture)
+    end
+    st.character.set({ discord = { enabled = true, authorized = true, userID = 42 } })
+    C_Discord.RefreshAuth(1)
+    T.eq(st.character.get().discord.authRefreshRequested, nil)
+    T.eq(select("#", C_Discord.RefreshAuth()), 0)
+    T.same(st.character.get().discord, { enabled = true, authorized = true, userID = 42, authRefreshRequested = true })
+    T.eq(st.character.forReload().discord.authRefreshRequested, nil)
+    T.eq(C_Discord.IsUserOAuthed(), true)
+end)
+
 test("Era leaves Discord requests unavailable", function()
     start("era")
     T.eq(C_Discord, nil)

@@ -554,6 +554,8 @@ Use `channels.invites={{channel="Workshop",inviter="One"}}` for pending invitati
 
 On both clients, use `lfg.queue={id=11,category=1,mode="suspended",suspendedPlayers={"One"}}` for a paused queue. Optional fields include `comment`, `achievements` and `noPartialClear`. Mark the local proposal member with `isPlayer=true`. Use `lfg.readyCheck={isRequeue=true,battlegroundName="Basin"}` for a battlefield ready check. Omit the name for a dungeon. For an LFG group, `lfg.partyID` identifies its dungeon outside the instance. Set the dungeon's `category`, `lfg.canTeleport` and `lfg.serverControlledBackfill` as needed. A teleport request leaves arrival to the next `ctx.character` snapshot.
 
+Forever accepts `ctx.state({prototypeDialog={options={[31]={[2]=true}}}})` to trace dialog requests by instance and option in `ctx.state().prototypeDialog.requests`. An enabled, authorized `ctx.character` Discord fixture records refresh attempts in `discord.authRefreshRequested`. Neither trace establishes a service response.
+
 On Forever, `SortBGList()` uses optional `pvp.battlegrounds` row fields named `sortRank` in ascending order and preserves the selected battlemaster. Without ranks the order is unverified.
 
 Set `pvp.battlemasterIndex` to a one-based `pvp.battlegrounds` row with `groupsAllowed=true` and, on Era, `instances={21,32}`. Accepting a confirmed battlefield slot before its `portSeconds` countdown ends changes its status to active. Declining removes the slot. Set `canBeRaidTarget=false` on a unit to exclude it from raid targets. A pending trade enchant permits item targeting.

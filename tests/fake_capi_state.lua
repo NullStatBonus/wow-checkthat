@@ -17072,6 +17072,33 @@ return function(env)
         def("C_ImmersiveInteraction.HasImmersiveInteraction", function() return active end)
     end
     if client == "forever" then
+        -- Only the argument shapes are documented. Fixtures supply the exact
+        -- option indices, including their base, and own dialog lifetime.
+        capi.areas.prototypeDialog = function(value)
+            if value == false then S.prototypeDialog = nil; return end
+            assert(type(value) == "table" and type(value.options) == "table" and value.requests == nil,
+                "prototypeDialog needs options keyed by instance ID and no prefilled requests")
+            for id, options in pairs(value.options) do
+                assert(nonnegativeInteger(id) and type(options) == "table", "invalid prototypeDialog instance")
+                for index, enabled in pairs(options) do
+                    assert(nonnegativeInteger(index) and enabled == true, "invalid prototypeDialog option")
+                end
+            end
+            S.prototypeDialog = { options = copy(value.options), requests = {} }
+        end
+        for _, method in ipairs({ "SelectOption", "EnsureRemoved" }) do
+            local path = "C_PrototypeDialog." .. method
+            def(path, function(...)
+                local id, index = ...
+                local dialog = S.prototypeDialog
+                local options = dialog and dialog.options[id]
+                local count = select("#", ...)
+                if options and (method == "SelectOption" and count == 2 and options[index]
+                    or method == "EnsureRemoved" and count == 1) then
+                    dialog.requests[#dialog.requests + 1] = { method, ... }
+                elseif st.onEmpty then st.onEmpty(path, ...) end
+            end)
+        end
         capi.areas.playerSwing = function(value)
             local kind, duration
             if type(value) == "table" then kind, duration = value.swingType, value.swingDuration end

@@ -3515,6 +3515,11 @@ return function(env)
                 S.discord.authorizationRequested = true
             end
         end
+        d["C_Discord.RefreshAuth"] = function(...)
+            if select("#", ...) == 0 and discord().enabled == true and discord().authorized == true then
+                S.discord.authRefreshRequested = true
+            elseif st.onDefault then st.onDefault("C_Discord.RefreshAuth") end
+        end
         d["C_Discord.UpdateGuildLobby"] = function()
             if canAccessDiscordLobby() then S.discord.guildLobbyUpdateRequested = true end
         end
@@ -22050,6 +22055,7 @@ return function(env)
         snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
         snapshot.gmSurveyRequests, snapshot.supportRequests = nil, nil
         snapshot.atlasMemberRequest = nil
+        if snapshot.discord then snapshot.discord.authRefreshRequested = nil end
         if snapshot.pvp then snapshot.pvp.ratedQueueRequest = nil end
         local actions = snapshot.talents and snapshot.talents.legacyActions
         if actions then actions.requests = nil end

@@ -1,0 +1,3 @@
+- [x] 1.1 Check client boundaries, argument contracts and existing providers.
+- [x] 1.2 Reproduce absent traces before implementing the requests.
+- [x] 1.3 Verify request order, invalid calls, snapshot isolation and client boundaries.
