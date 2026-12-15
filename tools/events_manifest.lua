@@ -34,7 +34,7 @@ for _, file in ipairs(lines("ls " .. q(docDir) .. "/*.lua")) do
                         payload = payload + 1
                         if not p.Nilable then required = payload end
                     end
-                    events[e.LiteralName] = { payload = payload, required = required }
+                    events[e.LiteralName] = { payload = payload, required = required, callback = e.CallbackEvent }
                     documented = documented + 1
                 end
             end
@@ -67,15 +67,16 @@ if client == "forever" then
     end
 end
 local version = (io.open(src .. "/version.txt") or io.open("/dev/null")):read("*l") or ""
+if version == "" then version = lines("git -C " .. q(src) .. " show HEAD:version.txt 2>/dev/null")[1] or "" end
 local major, build = version:match("^(%S+)%s*%((%d+)%)")
 local commit = (lines("git -C " .. q(src) .. " rev-parse HEAD 2>/dev/null")[1]) or "unknown"
 io.stderr:write(("%d documented events, %d more from Blizzard code\n"):format(documented, extra))
 -- One event per line, sorted, so a new build's list diffs cleanly.
 local J = ns.Json.Encode
-local head = { format = 1, client = client, build = major and (major .. "." .. build) or version, interface = interface,
+local head = { format = 1, revision = 2, client = client, build = major and (major .. "." .. build) or version, interface = interface,
     source = "Gethe/wow-ui-source " .. commit }
 local out = { "{" }
-for _, k in ipairs({ "format", "client", "build", "interface", "source" }) do out[#out + 1] = ("  %s: %s,"):format(J(k), J(head[k])) end
+for _, k in ipairs({ "format", "revision", "client", "build", "interface", "source" }) do out[#out + 1] = ("  %s: %s,"):format(J(k), J(head[k])) end
 out[#out + 1] = '  "events": {'
 local names = {}
 for n in pairs(events) do names[#names + 1] = n end
@@ -83,6 +84,7 @@ table.sort(names)
 for i, n in ipairs(names) do
     local e = events[n]
     local v = e.documented == false and '{"documented": false}' or ('{"payload": %d, "required": %d}'):format(e.payload, e.required)
+    if e.callback then v = v:sub(1, -2) .. ', "callback": true}' end
     out[#out + 1] = ("    %s: %s%s"):format(J(n), v, i < #names and "," or "")
 end
 out[#out + 1] = "  }"

@@ -101,6 +101,11 @@ The census takes several minutes on Forever and pauses in combat. The debug log 
   luajit tools/events_manifest.lua <wow-ui-source checkout> <client> <interface>
   ```
 
+  Format 1 revision 2 adds optional callback flags. Earlier lists omit the revision and flags.
+  Keep each manifest on its UI source pin. The generator reads the pinned
+  version from Git for sparse checkouts. Only events marked `CallbackEvent`
+  in generated API documentation receive `callback: true`.
+
   Events registered only in Blizzard Lua (without API docs) are marked `documented: false` and skip payload arity checks.
 
 ## Bundled recordings

@@ -5906,3 +5906,10 @@ Level 9 SHALL scope Era roster selections to the selected team and keep craft an
 #### Scenario: A quest watch moves
 - **WHEN** an Era addon shifts a watched quest
 - **THEN** the watch order changes and the quest log retains its row order
+
+### Requirement: Use per-client callback metadata
+Level 9 SHALL read callback flags from the selected event manifest and accept earlier manifests without flags.
+
+#### Scenario: Original event manifest
+- **WHEN** an event exists but has no callback flag
+- **THEN** its validity remains true and its callback query returns false

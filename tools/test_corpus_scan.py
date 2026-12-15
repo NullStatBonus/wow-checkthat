@@ -555,6 +555,12 @@ return function() return nil, nil, nil, nil, {
                  "UNIT_SPELLCAST_FAILED": [1], "ADDON_ACTION_FORBIDDEN": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"GET_ITEM_INFO_RECEIVED": ["item-info"], "ITEM_DATA_LOAD_RESULT": ["item-load"],
+                   "FORBIDDEN_NAME_PLATE_CREATED": ["restricted-plate"],
+                   "FORBIDDEN_NAME_PLATE_UNIT_ADDED": ["restricted-plate"], "FORBIDDEN_NAME_PLATE_UNIT_REMOVED": ["restricted-plate"],
+                   "AZERITE_ITEM_EXPERIENCE_CHANGED": ["heart-progress"], "AZERITE_ITEM_POWER_LEVEL_CHANGED": ["heart-progress"],
+                   "AZERITE_EMPOWERED_ITEM_SELECTION_UPDATED": ["select-power"],
+                   "AZERITE_ESSENCE_UPDATE": ["activate-essence", "unlock-essence"],
+                   "AZERITE_ESSENCE_MILESTONE_UNLOCKED": ["unlock-essence"], "AZERITE_ESSENCE_ACTIVATED": ["activate-essence"],
                    "ADDON_ACTION_BLOCKED": ["combat"],
                    "DAMAGE_METER_CURRENT_SESSION_UPDATED": ["meter-session"],
                    "DAMAGE_METER_COMBAT_SESSION_UPDATED": ["meter-session"], "DAMAGE_METER_RESET": ["meter-reset"],
@@ -846,6 +852,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected["WEAPON_SLOT_CHANGED"] = ["inventory", "repair-funds", "socket-items"]
                 expected.update(DIEL_CYCLE_CHANGED=["day-night"], WEATHER_CHANGED=["rain"],
                                 COVENANT_CHOSEN=["calling-board"], SOULBIND_ACTIVATED=["soulbind"],
                                 CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN=["keystone-frame"],
@@ -855,6 +862,11 @@ return function() return nil, nil, nil, nil, {
                                 COOLDOWN_VIEWER_TABLE_HOTFIXED=["cooldown-hotfix"],
                                 TRACKED_ACHIEVEMENT_LIST_CHANGED=["tracked-list"],
                                 LOOT_HISTORY_GO_TO_ENCOUNTER=["history-select"],
+                                PLAYER_CAN_GLIDE_CHANGED=["glide", "land"], PLAYER_IS_GLIDING_CHANGED=["glide", "land"],
+                                ACTIVE_DELVE_DATA_UPDATE=["delve-exit", "delve-tier"],
+                                GARRISON_BUILDING_PLACED=["place-building"],
+                                ARTIFACT_XP_UPDATE=["forge-power"], ARTIFACT_UPDATE=["forge-power"],
+                                GARRISON_BUILDING_ACTIVATABLE=["board-tick"],
                                 GARRISON_MISSION_FINISHED=["board-tick"], GARRISON_TALENT_UPDATE=["board-tick"],
                                 GARRISON_RECRUITMENT_FOLLOWERS_GENERATED=["recruits"], GARRISON_RECRUIT_FOLLOWER_RESULT=["hire"],
                                 GARRISON_TALENT_RESEARCH_STARTED=["research"],

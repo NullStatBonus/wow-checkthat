@@ -521,6 +521,29 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Progress and movement fixtures
+
+On both clients, equip an item and set `ctx.state({azerite={location={equipmentSlotIndex=2}, xp=30, level=9}})`
+for the item in slot 2. Subsequent XP and level changes on that item report
+old and new values. Supply `unlockedEmpoweredItemsInfo` as an array of
+`{unlockedItem={equipmentSlotIndex=3}, tierIndex=2}` records for a level change.
+Replacing the item starts a new baseline.
+
+Use `ctx.character` with `nameplates[i].forbidden=true` for restricted plates.
+Pass true to `C_NamePlate.GetNamePlates` to include them. On Forever,
+`location.gliding=true` implies `canGlide`. Use `ctx.state` with
+`delves.activeTier` and `delves.eligible` keyed by unit for party changes.
+Set `delves=false` to end the session.
+
+On both clients, `AcknowledgeSurvey` clears a matching single survey in
+`player.webTicket`. Supply `player.reportSubmittedGUID` for one report notification.
+On Era, set `majorBonuses`, `minorBonuses` and `earlySpells` on talent tabs or
+pet and inspected specializations. Supply `pet.talentLevels` for progression.
+An inventory item's `statDeltas[secondLink]` supplies that ordered comparison.
+On Forever use `traits.covenantSanctum` for `currentTalentTreeID` and `sanctumType`,
+`traits.covenantPreviews[responseID]` for choices and `location.archaeologyFind`
+with `numFindsCompleted`, `totalFinds` and `researchBranchID` for one find.
+
 ### Roster, recipe and quest fixtures
 
 On Era, set `pvp.arenaSeasonUsesTeams=true` and supply `arenaTeams` inside `pvp`.

@@ -128,6 +128,8 @@ local function exercise(ctx)
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
     change("nameplates", { nameplates = {} })
+    change("restricted-plate", { nameplates = { { name = "Scout", guid = "Creature-0-0-0-0-2-0000000002", forbidden = true } } })
+    change("restricted-plate", { nameplates = {} })
     change("pet-training", { pet = { name = "Pet", guid = "Pet-1", specializations = { { id = 11 }, { id = 12 } }, selectedSpec = 1, xp = 5, totalPoints = 5, usedPoints = 1, happiness = 2, canRename = true,
         actions = { { name = "Bite", spellID = 17 } } } })
     action("drag-pet", PickupPetAction, 1)
@@ -206,7 +208,8 @@ local function exercise(ctx)
             abilities = { [12] = { name = "Tracker", isTrait = true, icon = 7, description = "Trail" } },
             recruiter = { traits = { 12 }, candidates = { { followerID = "x", garrFollowerID = 8, name = "Scout",
                 followerTypeID = 1, abilities = { 12 } } } },
-            currentTreeID = 40, sites = { [3] = {} }, trees = {
+            currentTreeID = 40, sites = { [3] = {}, [2] = { plots = { { id = 1, size = 2 } },
+                blueprints = { { buildingID = 11, size = 2, name = "Mill", rank = 1, buildTime = 1 } } } }, trees = {
                 { treeID = 40, garrisonType = 3, talents = { { id = 41, researchDuration = 1 } } } },
             missions = {}, shipmentsReceived = 0, shipmentContainerID = 2,
             shipments = { { containerID = 2, shipmentCapacity = 3, duration = 3600 } } }
@@ -221,11 +224,16 @@ local function exercise(ctx)
         action("recruits", g.GenerateRecruits, 0, 12)
         action("hire", g.RecruitFollower, 1)
         action("research", g.ResearchTalent, 41, 1)
+        action("place-building", g.PlaceBuilding, 1, 11)
         action("board-tick", ctx.advance, 1)
         action("leave-board", g.CloseMissionNPC)
         action("shipments", g.RequestLandingPageShipmentInfo)
         action("place-order", g.RequestShipmentCreation, 1)
         action("leave-garrison", ctx.state, { garrison = false })
+    end
+    if C_DelvesUI then
+        action("delve-tier", ctx.state, { delves = { activeTier = { tier = 3 }, eligible = { player = true } } })
+        action("delve-exit", ctx.state, { delves = false })
     end
     if C_TalkingHead and C_TalkingHead.GetCurrentLineInfo then
         change("dialogue", { talkingHead = { displayInfo = 9, text = "Halt", duration = 5, lineNumber = 1, numLines = 1 } })
@@ -237,6 +245,12 @@ local function exercise(ctx)
         action("close-choice", C_PlayerChoice.OnUIClosed)
     end
     action("difficulty", SetDungeonDifficultyID, 2)
+    if C_PlayerInfo.GetGlidingInfo then
+        local field = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false, gliding = true, forwardSpeed = 12 }
+        change("glide", { location = field })
+        field.gliding, field.forwardSpeed = false, 0
+        change("land", { location = field })
+    end
     change("enter-building", { location = { wmoChunk = "Inn", farsightFocus = "Window", zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true } })
     change("explore", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true,
         maps = { [1429] = { pois = { { areaPoiID = 11 } },
@@ -780,13 +794,31 @@ local function exercise(ctx)
     action("apply-gamepad", C_GamePad.ApplyConfigs)
     change("keyboard", { input = { device = "keyboard", gamepad = { enabled = true } } })
     if QuestPOIUpdateIcons then action("refresh-poi", QuestPOIUpdateIcons) end
-    change("socket-items", { equipment = { [5] = { id = 80, socketTypes = { "Red" } } },
+    local gear = { [1] = 92, [2] = 158075, [5] = { id = 80, socketTypes = { "Red" } } }
+    if C_ArtifactUI and C_ArtifactUI.AddPower then
+        gear[16] = { id = 70, quality = 6, artifact = { xp = 15, powerIDs = { 7 }, powers = { [7] = { cost = 10, maxRank = 1 } } } }
+    end
+    change("socket-items", { equipment = gear,
         bags = { [0] = { slots = { { id = 82, gemType = "Red" } } } } })
     action("open-socket", SocketInventoryItem, 5)
     action("pickup-gem", C_Container.PickupContainerItem, 0, 1)
     action("preview-gem", C_ItemSocketInfo.ClickSocketButton, 1)
     action("accept-gem", C_ItemSocketInfo.AcceptSockets)
     action("close-socket", C_ItemSocketInfo.CloseSocketInfo)
+    if gear[16] then
+        action("forge", ctx.state, { progression = { artifactUI = { location = { equipmentSlotIndex = 16 }, atForge = true } } })
+        action("forge-power", C_ArtifactUI.AddPower, 7)
+    end
+    local heart = { itemID = 158075, location = { equipmentSlotIndex = 2 }, xp = 2, level = 2, atForge = true,
+        empoweredItems = { [92] = { tiers = { { unlockLevel = 3, azeritePowerIDs = { 11, 12 } } } } },
+        essences = { { ID = 7, unlocked = true, valid = true } },
+        milestones = { { ID = 40, slot = 0, requiredLevel = 3, canUnlock = true } } }
+    action("heart", ctx.state, { azerite = heart })
+    heart.xp, heart.level = 3, 3
+    action("heart-progress", ctx.state, { azerite = heart })
+    action("select-power", C_AzeriteEmpoweredItem.SelectPower, { equipmentSlotIndex = 1 }, 11)
+    action("unlock-essence", C_AzeriteEssence.UnlockMilestone, 40)
+    action("activate-essence", C_AzeriteEssence.ActivateEssence, 7, 40)
     action("settings-loaded", C_SettingsUtil.NotifySettingsLoaded)
     action("loot-spec", SetLootSpecialization, 71)
     action("toy-filter", C_ToyBox.SetCollectedShown, false)

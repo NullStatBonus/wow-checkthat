@@ -589,3 +589,10 @@ The event probe SHALL exercise damage meter resets on both clients and distingui
 #### Scenario: An item roll has no currency ID
 - **WHEN** a Forever fixture reports an item bonus roll without currency
 - **THEN** the addon receives nine arguments with nil at position seven and no inventory award
+
+### Requirement: Dispatch item progress for an unchanged physical item
+Level 9 SHALL supply item locations and prior and current values for observed Azerite XP and level changes.
+
+#### Scenario: Replace an equipped item
+- **WHEN** a fixture replaces an equipped item with another instance of the same item ID
+- **THEN** the first progress snapshot for the replacement establishes a baseline without a progress callback

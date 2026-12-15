@@ -14,7 +14,7 @@ class EventManifest(unittest.TestCase):
             docs = addons / "Blizzard_APIDocumentationGenerated"
             docs.mkdir(parents=True)
             (docs / "Events.lua").write_text(
-                'APIDocumentation:AddDocumentationTable({Events={{LiteralName="KNOWN",Payload={{}}}}})')
+                'APIDocumentation:AddDocumentationTable({Events={{LiteralName="KNOWN",CallbackEvent=true,Payload={{}}}}})')
             for track in ("Shared", "Mainline", "Camelot", "Classic"):
                 path = addons / "Blizzard_Game" / track / "EventRouting.lua"
                 path.parent.mkdir(parents=True)
@@ -26,8 +26,10 @@ class EventManifest(unittest.TestCase):
             raw = subprocess.check_output(["luajit", "tools/events_manifest.lua", directory, "forever", "16001"],
                                           cwd=root, stderr=subprocess.PIPE)
             unknown = {"documented": False}
-            self.assertEqual(json.loads(raw)["events"], {
-                "KNOWN": {"payload": 1, "required": 1}, "SHARED": unknown,
+            manifest = json.loads(raw)
+            self.assertEqual((manifest["format"], manifest["revision"], manifest["client"]), (1, 2, "forever"))
+            self.assertEqual(manifest["events"], {
+                "KNOWN": {"payload": 1, "required": 1, "callback": True}, "SHARED": unknown,
                 "MAINLINE": unknown, "CAMELOT": unknown})
 
     def test_pinned_forever_routes_have_no_invented_payload(self):

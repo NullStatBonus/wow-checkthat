@@ -408,6 +408,10 @@ end
 local function bnetFriendsListEnabled(social)
     return social.friendsListSupported ~= false and social.featuresEnabled == true and social.friendsListEnabled ~= false
 end
+local function glideState(location)
+    local gliding = location.gliding == true
+    return gliding, gliding or location.canGlide == true
+end
 
 return function(env)
     local st, client = env.st, env.client
@@ -455,6 +459,16 @@ return function(env)
         if spec == nil or spec == false then return nil end
         local r = type(spec) == "table" and copy(spec) or { id = spec }
         if type(r.id) ~= "number" then error("an item is an id or { id = n, count =, quality =, link =, texture = }", 0) end
+        if client == "era" and r.statDeltas ~= nil then
+            need(type(r.statDeltas) == "table", "statDeltas needs a table keyed by item link")
+            for link, stats in pairs(r.statDeltas) do
+                need(type(link) == "string" and type(stats) == "table", "statDeltas needs item links mapped to stats")
+                for stat, delta in pairs(stats) do
+                    need(type(stat) == "string" and type(delta) == "number" and math.abs(delta) < math.huge,
+                        "statDeltas needs finite changes keyed by stat name")
+                end
+            end
+        end
         local h = items[r.id]
         r.name = r.name or (type(h) == "table" and h.name) or (type(h) == "string" and h) or ("Item " .. r.id)
         r.quality = r.quality or (type(h) == "table" and h.quality) or 1
@@ -2091,30 +2105,57 @@ return function(env)
         if t then return t.name, t.icon or QM, spent(t), t.fileName or t.name, preview(t) end
         if not trees() and before then return before(i) end
     end)
-    -- Legacy specialization queries return ordered spell ID and learned-level pairs.
-    d.GetSpecializationSpells = function(index, inspect, pet)
-        local inspected
-        if inspect then
-            local request = S.inspectRequest
-            if not request or not request.ready or d.UnitGUID(S.inspecting) ~= request.guid then return end
-            inspected = unitRec(S.inspecting)
-            if pet then inspected = inspected and inspected.pet end
+    do
+        local function talentSpec(index, inspect, pet)
+            local specs
+            if inspect then
+                local request = S.inspectRequest
+                if not request or not request.ready or d.UnitGUID(S.inspecting) ~= request.guid then return end
+                local inspected = unitRec(S.inspecting)
+                if pet then inspected = inspected and inspected.pet end
+                specs = inspected and inspected.specializations
+            elseif pet then
+                specs = S.pet and S.pet.specializations
+            else
+                specs = trees()
+            end
+            return (specs or {})[index]
         end
-        local specs
-        if inspect then
-            specs = inspected and inspected.specializations
-        elseif pet then
-            specs = S.pet and S.pet.specializations
-        else
-            specs = trees()
+        -- Legacy specialization queries return ordered spell ID and learned-level pairs.
+        d.GetSpecializationSpells = function(index, inspect, pet)
+            local spec, out = talentSpec(index, inspect, pet), {}
+            for _, row in ipairs(spec and spec.spells or {}) do
+                if type(row) == "table" and isID(row.spellID) and type(row.level) == "number" then
+                    out[#out + 1], out[#out + 2] = row.spellID, row.level
+                end
+            end
+            return unpack(out)
         end
-        local spec, out = (specs or {})[index], {}
-        for _, row in ipairs(spec and spec.spells or {}) do
-            if type(row) == "table" and isID(row.spellID) and type(row.level) == "number" then
-                out[#out + 1], out[#out + 2] = row.spellID, row.level
+        if client == "era" then
+            -- Cata TalentUI consumes these Era census entries as separate spell ID lists.
+            for name, key in pairs({ GetMajorTalentTreeBonuses = "majorBonuses",
+                GetMinorTalentTreeBonuses = "minorBonuses", GetTalentTreeEarlySpells = "earlySpells" }) do
+                d[name] = function(index, inspect, pet)
+                    local spec, out = talentSpec(index, inspect, pet), {}
+                    local ids = spec and spec[key]
+                    for _, id in ipairs(type(ids) == "table" and ids or {}) do
+                        if isID(id) then out[#out + 1] = id end
+                    end
+                    return unpack(out)
+                end
+            end
+            d.GetNextPetTalentLevel = function(current)
+                local pet = S.pet
+                if not pet then return end
+                if current == nil then current = pet.level end
+                if current ~= 0 and not isID(current) then return end
+                local nextLevel
+                for _, candidate in ipairs(pet.talentLevels or {}) do
+                    if candidate > current and (not nextLevel or candidate < nextLevel) then nextLevel = candidate end
+                end
+                return nextLevel
             end
         end
-        return unpack(out)
     end
     d.GetNumTalents = function(i) local t = tab(i); return t and #(t.talents or {}) or 0 end
     local function talentName(x) return x.name or ("Talent " .. tostring(x.id or "")) end
@@ -4039,7 +4080,8 @@ return function(env)
     d.IsOutdoors = function() return loc().indoors == false end
     d["C_PlayerInfo.GetGlidingInfo"] = function()
         local l = loc()
-        return l.gliding == true, l.gliding == true or l.canGlide == true, l.forwardSpeed or 0
+        local gliding, canGlide = glideState(l)
+        return gliding, canGlide, l.forwardSpeed or 0
     end
     local function vec(x, y)
         local mk = rawget(_G, "CreateVector2D")
@@ -4622,6 +4664,31 @@ return function(env)
         for _, it in pairs(S.equipment) do if it.id == id then return it end end
         for _, b in pairs(S.bags) do for _, it in pairs(b.slots or {}) do if it.id == id then return it end end end
         if not ownedOnly and items[id] then return itemOf(id) end
+    end
+    if client == "era" then
+        -- The legacy API accepts an optional destination for the ordered pair's stats.
+        local function statDelta(slots, first, second)
+            for _, it in pairs(slots) do
+                if it.link == first and it.statDeltas then
+                    local delta = it.statDeltas[second]
+                    if type(delta) == "table" then return delta end
+                end
+            end
+        end
+        d.GetItemStatDelta = function(first, second, out)
+            if type(first) ~= "string" or type(second) ~= "string" or (out ~= nil and type(out) ~= "table") then
+                error("Usage: GetItemStatDelta(itemLink1, itemLink2 [, statTable])", 2)
+            end
+            local delta = statDelta(S.equipment, first, second)
+            for _, bag in pairs(S.bags) do
+                if delta then break end
+                delta = statDelta(bag.slots, first, second)
+            end
+            if not delta then return end
+            out = out or {}
+            for stat, value in pairs(delta) do out[stat] = value end
+            return out
+        end
     end
     tipSource.SetInventoryItemByID = function(id) return itemTip(knownItem(id)) end
     function tipSource.itemRef(link)
@@ -12244,6 +12311,14 @@ return function(env)
                 t.waitTimeMinutes, t.waitMessage, t.caseTitle, t.caseDescription)
         end)
     end
+    -- HelpFrame.xml acknowledges the displayed web survey by its case index.
+    d.AcknowledgeSurvey = function(caseIndex)
+        local ticket, survey = S.player.webTicket, _G.LE_TICKET_STATUS_SURVEY
+        if survey ~= nil and type(caseIndex) == "number" and type(ticket) == "table" and ticket.caseIndex == caseIndex
+            and ticket.ticketStatus == survey and ticket.numTickets == 1 then
+            S.player.webTicket = false
+        end
+    end
     d.GetRestrictedAccountData = function()
         local r = S.player.restrictedAccount or {}
         return r.maxLevel or 0, r.maxMoney or 0, r.professionCap or 0
@@ -12501,13 +12576,19 @@ return function(env)
         for i, f in pairs(plateFrames) do f:SetShown(visible and S.nameplates and S.nameplates[i] ~= nil) end
     end
     local function plateFrame(i)
+        local forbidden = S.nameplates[i].forbidden == true
         local f = plateFrames[i]
+        if f and f:IsForbidden() ~= forbidden then
+            f:Hide()
+            f = nil
+        end
         if not f then
             local mk = rawget(_G, "CreateFrame")
             if type(mk) ~= "function" then return nil end
             local ok, made = pcall(mk, "Frame", nil, rawget(_G, "WorldFrame") or rawget(_G, "UIParent"))
             if not ok then return nil end
             f = made
+            if forbidden then env.state9.X.AddForbiddenAspects(f, 1) end
             if not st.attachNamePlate then
                 local ok2, uf = pcall(mk, "Frame", nil, f)
                 f.UnitFrame = ok2 and uf or {}
@@ -12534,13 +12615,17 @@ return function(env)
             end
         end
     end
-    def("C_NamePlate.GetNamePlates", function()
+    def("C_NamePlate.GetNamePlates", function(_, includeForbidden)
         local out = {}
-        for i = 1, #list(S.nameplates) do out[#out + 1] = plateFrame(i) end
+        for i, row in ipairs(list(S.nameplates)) do
+            if includeForbidden == true or row.forbidden ~= true then out[#out + 1] = plateFrame(i) end
+        end
         return out
     end)
-    def("C_NamePlate.GetNamePlateForUnit", function(_, u)
-        for i = 1, #list(S.nameplates) do if same(u, "nameplate" .. i) then return plateFrame(i) end end
+    def("C_NamePlate.GetNamePlateForUnit", function(_, u, includeForbidden)
+        for i, row in ipairs(list(S.nameplates)) do
+            if (includeForbidden == true or row.forbidden ~= true) and same(u, "nameplate" .. i) then return plateFrame(i) end
+        end
         return nil
     end)
     def("C_NamePlate.GetNamePlateSize", function() return plateSize[1], plateSize[2] end)
@@ -15183,6 +15268,20 @@ return function(env)
     -- are game data the harvest (docs/harvesting.md) will fill; a test gives the nodes it needs.
     local function traits() return S.traits or {} end
     local function byId(key) return function(_, a, b) local id = b ~= nil and b or a; return copy(list(traits()[key])[id]) end end
+    if client == "forever" then
+        -- CovenantSanctumDocumentation and CovenantPreviewDocumentation return current snapshots.
+        d["C_CovenantSanctumUI.GetCurrentTalentTreeID"] = function()
+            local id = list(traits().covenantSanctum).currentTalentTreeID
+            if isID(id) then return id end
+        end
+        d["C_CovenantSanctumUI.GetSanctumType"] = function()
+            local kind = list(traits().covenantSanctum).sanctumType
+            if kind == 0 or isID(kind) then return kind end
+        end
+        d["C_CovenantPreview.GetCovenantInfoForPlayerChoiceResponseID"] = function(id)
+            if isID(id) then return copy(list(traits().covenantPreviews)[id]) end
+        end
+    end
     def("C_Traits.GetConfigInfo", function(_, id) return copy(list(traits().configs)[id]) end)
     -- SharedTraitsDocumentation.lua: tree currencies and subtrees belong
     -- to a config. A staged build overlays the active config until commit.
@@ -16865,6 +16964,9 @@ return function(env)
             end
             need(supported, "player.surveyDeliveryMoment needs a client-supported enum value")
         end
+        local reported = v.reportSubmittedGUID
+        need(reported == nil or type(reported) == "string" and reported ~= "" and not reported:find("%z"),
+            "player.reportSubmittedGUID needs a player GUID")
         local status = v.gmStatus
         need(status == nil or type(status) == "number" and status % 1 == 0, "player.gmStatus needs an integer")
         local ticket = v.webTicket
@@ -17447,6 +17549,12 @@ return function(env)
     end
     function build.location(v)
         need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
+        if client == "forever" and v.archaeologyFind ~= nil then
+            local find = v.archaeologyFind
+            need(type(find) == "table" and isID(find.totalFinds) and isID(find.researchBranchID)
+                and isID(find.numFindsCompleted) and find.numFindsCompleted <= find.totalFinds,
+                "location.archaeologyFind needs valid numFindsCompleted, totalFinds and researchBranchID")
+        end
         if client == "forever" and v.navigation ~= nil then
             local nav = v.navigation
             need(type(nav) == "table" and (nav.reachedWaypoint == nil or type(nav.reachedWaypoint) == "boolean"),
@@ -17618,7 +17726,11 @@ return function(env)
     function build.nameplates(v)
         need(type(v) == "table", "nameplates is a list of units, such as { { name = \"Boar\", hostile = true } }")
         local out, reserved = {}, {}
-        for _, u in ipairs(v) do if u.guid then reserved[u.guid] = true end end
+        for _, u in ipairs(v) do
+            need(type(u) == "table", "nameplates needs unit records")
+            need(u.forbidden == nil or type(u.forbidden) == "boolean", "nameplates.forbidden needs a boolean")
+            if u.guid then reserved[u.guid] = true end
+        end
         for i, u in ipairs(v) do
             -- A generated GUID must not alias a supplied unit in another slot.
             repeat out[i] = unitOf(u, "nameplate " .. i) until u.guid or not reserved[out[i].guid]
@@ -18500,6 +18612,7 @@ return function(env)
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
     function build.pet(v)
         local pet = buildUnit(v)
+        validateIDs("pet.talentLevels", pet.talentLevels)
         need(pet.expiresAt == nil or (type(pet.expiresAt) == "number" and pet.expiresAt >= 0 and pet.expiresAt < math.huge),
             "pet.expiresAt needs a nonnegative GetTime timestamp")
         need(pet.dismissDelay == nil or (type(pet.dismissDelay) == "number" and pet.dismissDelay >= 0 and pet.dismissDelay < math.huge),
@@ -18625,6 +18738,10 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if v.reportSubmittedGUID then
+            ev("PLAYER_REPORT_SUBMITTED", v.reportSubmittedGUID)
+            v.reportSubmittedGUID = nil
+        end
         if v.portraitRevision ~= nil and old.portraitRevision ~= nil and v.portraitRevision ~= old.portraitRevision then
             ev("PORTRAITS_UPDATED")
         end
@@ -18844,10 +18961,17 @@ return function(env)
     end
     function fires.nameplates(v, old)
         -- Plate frames belong to token slots. A GUID moving to another
-        -- slot must invalidate both bindings even if it remains visible.
+        -- slot or changing forbidden status invalidates its bindings.
+        local function changed(a, b)
+            return not b or a.guid ~= b.guid or (a.forbidden == true) ~= (b.forbidden == true)
+        end
+        local function signal(unit, suffix, ...)
+            local prefix = unit.forbidden == true and "FORBIDDEN_NAME_PLATE_" or "NAME_PLATE_"
+            ev(prefix .. suffix, ...)
+        end
         for i, u in ipairs(old) do
-            if not v[i] or v[i].guid ~= u.guid then
-                ev("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i)
+            if changed(u, v[i]) then
+                signal(u, "UNIT_REMOVED", "nameplate" .. i)
                 local frame = plateFrames[i]
                 if frame then
                     if st.detachNamePlate then st.detachNamePlate(frame) else frame.UnitFrame.unit = nil end
@@ -18857,15 +18981,16 @@ return function(env)
             end
         end
         for i, u in ipairs(v) do
-            if not old[i] or old[i].guid ~= u.guid then
-                local created = not plateFrames[i]
+            if changed(u, old[i]) then
+                local previous = plateFrames[i]
                 local made = plateFrame(i)
                 if made then
+                    local created = made ~= previous
                     if st.attachNamePlate then st.attachNamePlate(made, "nameplate" .. i, created) end
-                    if created then ev("NAME_PLATE_CREATED", made) end
+                    if created then signal(u, "CREATED", made) end
                     made:SetShown(S.worldUIVisible ~= false)
                 end
-                ev("NAME_PLATE_UNIT_ADDED", "nameplate" .. i)
+                signal(u, "UNIT_ADDED", "nameplate" .. i)
             end
         end
     end
@@ -18917,6 +19042,12 @@ return function(env)
     function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
     function fires.markers() ev("RAID_TARGET_UPDATE") end
     function fires.location(v, old)
+        if client == "forever" then
+            local gliding, canGlide = glideState(v)
+            local wasGliding, couldGlide = glideState(old)
+            if canGlide ~= couldGlide then ev("PLAYER_CAN_GLIDE_CHANGED", canGlide) end
+            if gliding ~= wasGliding then ev("PLAYER_IS_GLIDING_CHANGED", gliding) end
+        end
         local near = v.corpse and v.corpse.inRange == true
         local wasNear = old.corpse and old.corpse.inRange == true
         if S.player.ghost and (not near) ~= (not wasNear) then ev(near and "CORPSE_IN_RANGE" or "CORPSE_OUT_OF_RANGE") end
@@ -18945,6 +19076,12 @@ return function(env)
             ev("ZONE_CHANGED_INDOORS")
         end
         if client == "forever" then
+            -- ResearchInfoDocumentation: an incoming find is a notification with three fields.
+            local find = v.archaeologyFind
+            if find then
+                v.archaeologyFind = nil
+                ev("ARCHAEOLOGY_FIND_COMPLETE", find.numFindsCompleted, find.totalFinds, find.researchBranchID)
+            end
             -- SuperTrackedFrame registers the native region lifecycle and arrival events.
             local nav, prior = v.navigation or {}, old.navigation or {}
             if nav.frameName ~= prior.frameName then

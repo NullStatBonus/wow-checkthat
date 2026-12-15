@@ -2956,7 +2956,7 @@ return function(env)
             return {}
         end
     end
-    area("challenge", nil, { maps = {}, affixes = {} }); area("azerite", "AZERITE_ITEM_EXPERIENCE_CHANGED", nil)
+    area("challenge", nil, { maps = {}, affixes = {} }); area("azerite", nil, nil)
     -- QuestSession.lua disables the initiator's own vote. A request waits
     -- until the next frame for its simulated party response.
     do
@@ -8655,7 +8655,8 @@ return function(env)
     end
 
     -- ===== Azerite, scenarios, Battle.net =====
-    def("C_AzeriteItem.FindActiveAzeriteItem", function() local a = S.azerite; return a and (a.location or { bagID = a.bagID or 0, slotIndex = a.slotIndex or 1 }) or nil end)
+    local function azeriteLocation(a) return a and (a.location or { bagID = a.bagID or 0, slotIndex = a.slotIndex or 1 }) or nil end
+    def("C_AzeriteItem.FindActiveAzeriteItem", function() return azeriteLocation(S.azerite) end)
     def("C_AzeriteItem.IsAzeriteItemAtMaxLevel", function() local a = S.azerite; return a and (a.level or 0) >= (a.maxLevel or 50) or false end)
     def("C_AzeriteItem.GetAzeriteItemXPInfo", function() local a = S.azerite; if a then return a.xp or 0, a.totalLevelXP or 0 end end)
     def("C_AzeriteItem.GetPowerLevel", function() local a = S.azerite; if a then return a.level or 0 end end)
@@ -8663,6 +8664,46 @@ return function(env)
     do
         -- AzeriteItem and AzeriteEmpoweredItem documentation. Preview data
         -- belongs to the item ID, but selections travel with the physical item.
+        local setAzerite = capi.areas.azerite
+        local activeItem
+        local function eventLocation(loc)
+            local kind, a, b = locOf(loc)
+            if kind == "bag" and type(a) == "number" and a % 1 == 0 and nonnegativeInteger(b) and b > 0 then
+                return _G.ItemLocation:CreateFromBagAndSlot(a, b)
+            end
+            if kind == "equip" and nonnegativeInteger(a) and a > 0 then
+                return _G.ItemLocation:CreateFromEquipmentSlot(a)
+            end
+        end
+        capi.areas.azerite = function(v)
+            if v == false then activeItem = nil; return setAzerite(v) end
+            assert(type(v) == "table" and (v.xp == nil or nonnegativeInteger(v.xp))
+                and (v.level == nil or nonnegativeInteger(v.level)), "azerite needs valid xp and level or false")
+            local unlocked = {}
+            if v.unlockedEmpoweredItemsInfo ~= nil then
+                checkedList(v.unlockedEmpoweredItemsInfo, function(row)
+                    return type(row) == "table" and nonnegativeInteger(row.tierIndex) and row.tierIndex > 0
+                        and eventLocation(row.unlockedItem) ~= nil
+                end, "azerite.unlockedEmpoweredItemsInfo needs item locations and tier indices")
+                for i, row in ipairs(v.unlockedEmpoweredItemsInfo) do
+                    unlocked[i] = { unlockedItem = eventLocation(row.unlockedItem), tierIndex = row.tierIndex }
+                end
+            end
+            local before, previous = S.azerite, activeItem
+            local loc = eventLocation(azeriteLocation(v))
+            activeItem = v.enabled ~= false and itemAt(loc) or nil
+            if activeItem and v.itemID ~= nil and v.itemID ~= activeItem.id then activeItem = nil end
+            local events = setAzerite(v)
+            if not before or not activeItem or activeItem ~= previous then return events end
+            if before.xp ~= nil and v.xp ~= nil and before.xp ~= v.xp then
+                events[#events + 1] = { "AZERITE_ITEM_EXPERIENCE_CHANGED", loc, before.xp, v.xp, n = 4 }
+            end
+            if before.level ~= nil and v.level ~= nil and before.level ~= v.level then
+                events[#events + 1] = { "AZERITE_ITEM_POWER_LEVEL_CHANGED", eventLocation(loc), before.level, v.level,
+                    unlocked, activeItem.id, n = 6 }
+            end
+            return events
+        end
         local function az() return S.azerite or {} end
         local function heart(loc)
             if not S.azerite then return false end
@@ -11045,6 +11086,30 @@ return function(env)
         local function entrance() return S.delves.entrance or {} end
         local function companion(id) return (S.delves.companions or {})[id or S.delves.companionID] or {} end
         local function active() return (S.scenario or {}).delve == true or S.delves.activeTier ~= nil end
+        if client == "forever" then
+            local setDelves = capi.areas.delves
+            local function eligibleMembers(record)
+                local members = {}
+                for unit, eligible in pairs(record.eligible or {}) do
+                    if eligible == true then members[unit] = true end
+                end
+                return members
+            end
+            capi.areas.delves = function(value)
+                if value ~= false and (type(value) ~= "table"
+                    or (value.activeTier ~= nil and type(value.activeTier) ~= "table")
+                    or (value.eligible ~= nil and type(value.eligible) ~= "table")) then
+                    error("delves needs a table with optional activeTier and eligible tables, or false", 0)
+                end
+                local previous, wasActive = S.delves, active()
+                local events = setDelves(value)
+                if not sameValue(previous.activeTier, S.delves.activeTier)
+                    or ((wasActive or active()) and not sameValue(eligibleMembers(previous), eligibleMembers(S.delves))) then
+                    events[#events + 1] = { "ACTIVE_DELVE_DATA_UPDATE", n = 1 }
+                end
+                return events
+            end
+        end
         api("HasActiveDelve", active)
         api("GetActiveDelveTier", function() return copy(S.delves.activeTier) end)
         api("HasActiveLair", function() return S.delves.activeLair ~= nil end)

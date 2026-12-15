@@ -115,6 +115,19 @@ return function(env)
     -- ===== events: the client's event list =====
     if type(env.events) == "table" then
         def("C_EventUtils.IsEventValid", function(ev) return type(ev) == "string" and env.events[ev] ~= nil end, "events-list")
+        def("C_EventUtils.IsCallbackEvent", function(ev)
+            local row = env.events[ev]
+            return type(row) == "table" and row.callback == true
+        end, "census-data")
+    end
+    if client == "era" then
+        def("C_TableUtil.FindIndexedMismatch", function(a, b)
+            assert(type(a) == "table" and type(b) == "table", "expected two tables")
+            for i = 1, math.max(#a, #b) do
+                if a[i] ~= b[i] then return i end
+            end
+            return nil
+        end, "census-data")
     end
 
     -- ===== items: the item database =====

@@ -661,6 +661,19 @@ More facts of this group, one per line:
 - **Offline taint, `ADDON_ACTION_BLOCKED`, and state-driver conditionals (#477):** `H.taint` tracks table-field taint on `C_*` namespaces (`issecurevariable(tbl, k)` returns `false, "Addon"` after replacement even if restored; `hooksecurefunc` leaves the field secure and runs its post-hook with `issecure() == false`). Calling a protected frame method in combat records `st.blockedActions` and fires `ADDON_ACTION_BLOCKED("Addon", method)` before raising the combat error. `SecureCmdOptionParse` / `RegisterStateDriver` evaluate `[exists]`, `[harm]`, `[help]`, `[dead]`, `[group]` (`:party`, `:raid`), `[mounted]`, `[stealth]`, `[form:N]`/`[stance:N]` (plus `no*` negations and `@unit`/`target=unit`), and `ctx.character(...)` re-resolves registered state drivers.
 - **Interactive dropdown, slider, chat edit box, and Blizzard LoD (#403, #404):** At level 9, `DropDownList<level>Button<n>:Click()` runs `info.func` and closes menus unless `keepShownOnClick`; `UIDropDownMenu_Refresh` and `UIDropDownMenu_SetSelectedName`/`GetSelectedName`/`GetSelectedID` are modeled; `DropdownButton` adds `OpenMenu`/`CloseMenu`/`Pick`/`Rotate`/`UpdateSelections`; `MinimalSliderWithSteppersMixin` adds `OnLoad` (creating `Slider`/`Back`/`Forward` steppers) and `UpdateStepperStates`; `ChatEdit_ActivateChat` activates the chat edit box for `ChatEdit_InsertLink`. `C_AddOns.LoadAddOn` answers `true` and fires `ADDON_LOADED` for known `Blizzard_*` load-on-demand UI addons, and seeds sibling LoD saved variables from `savedVariables` when provided.
 
+### Callback metadata and progress events
+
+The generated Era 71313 and Forever 71346 event tables mark 8 and 12 callback
+events respectively. `C_EventUtils.IsCallbackEvent` reads that flag. Missing
+flags default to false. Era LuaTableUtil documents indexed equality checks.
+The model treats the first additional non-nil element as a mismatch.
+
+Both NamePlateManager and AzeriteItem contracts distinguish forbidden plates
+and changes to the active item. Forever uses the documented glide, delve,
+archaeology and covenant fields. HelpFrame supplies the survey case index.
+Legacy Era talent and item comparisons use historical callers and explicit
+fixture data. Native timing, live unlocks and report submission remain unverified.
+
 ### Roster queries and session notifications
 
 Era 11509 exposes legacy roster, craft and watch calls. Their fixtures use the
