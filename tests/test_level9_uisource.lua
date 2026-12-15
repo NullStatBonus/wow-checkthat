@@ -13251,24 +13251,38 @@ test("quality color gaps: Forever color updates isolate defaults, override data 
     T.eq(m.GetAtlasDataForMawBuff(q).overrideColor,nil)
     T.eq(m.GetAtlasDataForNewItemQuality(q),"bags-glow-blue")
 end)
-test("quality color gaps: Forever updates and reset deliver distinct events and restore all channels",function()
+test("quality color gaps: Forever setters deliver synchronous events with committed overrides",function()
     T.eq(ok(9,function(ctx)
         local f=CreateFrame("Frame")
         local calls={}
-        f:RegisterEvent("COLOR_OVERRIDE_UPDATED")
-        f:RegisterEvent("COLOR_OVERRIDES_RESET")
-        f:SetScript("OnEvent",function(_,event,k) calls[#calls+1]=k or event end)
         local api=C_ColorOverrides
         local a,b=Enum.ColorOverride.ItemQualityPoor,Enum.ColorOverride.ItemQualityEpic
+        f:RegisterEvent("COLOR_OVERRIDE_UPDATED")
+        f:RegisterEvent("COLOR_OVERRIDES_RESET")
+        f:SetScript("OnEvent",function(_,event,...)
+            local k=...
+            local info=k~=nil and api.GetColorOverrideInfo(k) or nil
+            calls[#calls+1]={event,select("#",...),k,info and info.overrideColorString,
+                api.GetColorOverrideInfo(b)~=nil}
+        end)
         api.SetColorOverride(a,CreateColor(0,1,0))
+        T.eq(#calls,1)
         api.SetColorOverride(b,CreateColor(0,0,1))
+        T.eq(#calls,2)
         api.RemoveColorOverride(a)
+        T.eq(#calls,3)
         ctx.fire("VARIABLES_LOADED")
-        local kept=api.GetColorOverrideInfo(b)~=nil and ITEM_QUALITY_COLORS[Enum.ItemQuality.Epic].hex=="|cff0000ff"
+        T.eq(ITEM_QUALITY_COLORS[Enum.ItemQuality.Epic].hex,"|cff0000ff")
         api.ClearColorOverrides()
+        T.eq(#calls,4)
         ctx.advance(0)
-        return table.concat(calls,","),kept,api.GetColorOverrideInfo(b)==nil
-    end,FOREVER),"returned [0,4,0,COLOR_OVERRIDES_RESET, true, true]")
+        T.same(calls,{
+            {"COLOR_OVERRIDE_UPDATED",1,a,"ff00ff00",false},
+            {"COLOR_OVERRIDE_UPDATED",1,b,"ff0000ff",true},
+            {"COLOR_OVERRIDE_UPDATED",1,a,nil,true},
+            {"COLOR_OVERRIDES_RESET",0,nil,nil,false},
+        })
+    end,FOREVER),"returned []")
 end)
 test("icon selection gaps: era grid initializes before callbacks and wraps to the previous row",function()
     uisClient("era",H.uiSourceDir("era"))

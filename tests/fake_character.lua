@@ -8718,8 +8718,9 @@ return function(env)
             if (...) ~= nil and isSecRestricted(client, S, "stats") then return d.secretwrap(...) end
             return ...
         end
-        for _, path in ipairs({ "GetCritChanceFromStat", "GetRangedAttackPowerForStat", "GetSpellCritChanceFromStat",
-            "GetGlancingBlowChance", "GetGlancingBlowPenalty", "PlayerEffectiveAttackPower", "UnitWeaponAttackPower" }) do
+        for _, path in ipairs({ "GetCritChanceFromStat", "GetAttackPowerForStat", "GetRangedAttackPowerForStat",
+            "GetSpellCritChanceFromStat", "GetGlancingBlowChance", "GetGlancingBlowPenalty",
+            "PlayerEffectiveAttackPower", "UnitWeaponAttackPower" }) do
             local read = d[path]
             d[path] = function(...) return restricted(read(...)) end
         end
@@ -20912,8 +20913,7 @@ return function(env)
             ev("UNIT_MANA", unit)
         end
     end
-    function fires.power(v, old)
-        local current, previous = playerRec(v), playerRec(old)
+    function fires.power(current, previous)
         fires.mana("player", current, previous)
         local kind, token = powerOf(current)
         local oldKind = powerOf(previous)
@@ -20991,6 +20991,10 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        local initial = not S.hasPlayerSnapshot
+        S.hasPlayerSnapshot = true
+        local current, previous = playerRec(v), playerRec(old)
+        local healthChanged = (current.dead and 0 or current.health) ~= (previous.dead and 0 or previous.health)
         if v.level ~= old.level then env.refreshItemLinks() end
         if (d.IsTrialAccount() or d.IsVeteranTrialAccount() or d.IsExpansionTrial()) and (v.trialXP or 0) ~= (old.trialXP or 0) then
             ev("PLAYER_TRIAL_XP_UPDATE", "player")
@@ -21108,7 +21112,7 @@ return function(env)
         end
         if client == "era" then
             if (v.pvpRank or 0) ~= (old.pvpRank or 0) then ev("PLAYER_PVP_RANK_CHANGED", "player") end
-            if (v.dead and 0 or v.health or 100) ~= (old.dead and 0 or old.health or 100) then ev("UNIT_HEALTH_FREQUENT", "player") end
+            if healthChanged then ev("UNIT_HEALTH_FREQUENT", "player") end
         else
             -- Camelot's character frame refreshes UnitPVPName on a rank change.
             if v.pvpName ~= old.pvpName then ev("PLAYER_PVP_RANK_CHANGED", "player") end
@@ -21187,8 +21191,8 @@ return function(env)
         if v.vehiclePitch and not deepEq(v.vehiclePitch, old.vehiclePitch) then
             ev("VEHICLE_ANGLE_UPDATE", v.vehiclePitch.normalizedPitch, v.vehiclePitch.radians)
         end
-        local _, powerToken = d.UnitPowerType("player")
-        ev("UNIT_HEALTH", "player"); ev("UNIT_MAXHEALTH", "player")
+        if initial or healthChanged then ev("UNIT_HEALTH", "player") end
+        if initial or current.maxHealth ~= previous.maxHealth then ev("UNIT_MAXHEALTH", "player") end
         if (v.absorb or 0) ~= (old.absorb or 0) then ev("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.healAbsorb or 0) ~= (old.healAbsorb or 0) then ev("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.incomingHeal or 0) ~= (old.incomingHeal or 0) then ev("UNIT_HEAL_PREDICTION", "player") end
@@ -21208,8 +21212,12 @@ return function(env)
             and v.skinnedHasFreeRepop ~= old.skinnedHasFreeRepop then
             ev("PLAYER_SKINNED", v.skinnedHasFreeRepop)
         end
-        ev("UNIT_POWER_UPDATE", "player", powerToken); ev("UNIT_LEVEL", "player")
-        fires.power(v, old)
+        local kind, token = powerOf(current)
+        if initial or current.power ~= previous.power or kind ~= powerOf(previous) then
+            ev("UNIT_POWER_UPDATE", "player", token)
+        end
+        if initial or current.level ~= previous.level then ev("UNIT_LEVEL", "player") end
+        fires.power(current, previous)
         if v.summon or old.summon then ev("INCOMING_SUMMON_CHANGED", "player") end
         if v.summon and v.summon.timeLeft > 0 then ev("CONFIRM_SUMMON", v.summon.reason or 0, v.summon.skippingStartExperience == true) end
         if old.summon and not old.summon.reply and old.summon.expires > now()
@@ -23087,6 +23095,7 @@ return function(env)
             S.conversationsDeferred = nil
             S.lastPointerX, S.lastPointerY = nil, nil
             local fresh = idle()
+            S.hasPlayerSnapshot = nil
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following, S.sharedQuest = nil, nil, nil, nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.preferredGamepadInteractTarget = nil

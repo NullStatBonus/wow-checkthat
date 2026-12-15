@@ -413,6 +413,10 @@ Set `pet.spellbook[slot]={spellID=201,name="Claw",texture=132140}` independently
 
 Use `ctx.state({challenge={active={mapID=375}}})` for a start event. The legacy `challengeMode` flag only sets activity. Equipment snapshots report changed slots only. The simulator passes true for an emptied slot and false for an occupied slot.
 
+The first `player` snapshot after startup or reset initializes health, maximum health, active power and level listeners. Later snapshots notify only when the corresponding value or active power type changes. Health reads as zero during death. Use `ctx.fire` to test repeated notifications with identical values.
+
+On both clients, toy filter, favorite and fanfare updates reach handlers before the setter returns. Forever color override setters also deliver events immediately. Use `ctx.character({secrets={stats=true}})` to exercise restricted Forever `GetAttackPowerForStat` samples, including zero.
+
 Compare successive `ctx.character` snapshots. Change `player.trialXP` on a trial account. For a trial or veteran account, increase `money` from below `player.restrictedAccount.maxMoney` to the cap. To simulate a completed interaction, increase `softinteract.interactions` on the same interactable GUID. Forever also reports changes between known `areaID` values on the same unit.
 
 On Forever, an active pet battle accepts `ctx.state` chat distributions `PET_BATTLE_INFO` and `PET_BATTLE_COMBAT_LOG`. For an enabled linked guild, supply `incomingChat.distribution="GUILD_DISCORD"` with `discordInfo={userID="123",globalName="Scout",fromDiscord=true}` and message text. The simulator uses `guild.discordStreamSeparate` to choose the separate or shared guild stream.

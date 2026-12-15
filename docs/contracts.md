@@ -466,6 +466,10 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
 
 ### Character events and frame queries (2026-12-15)
 
+Both pins mark `TOYS_UPDATED` and color override events synchronous in ToyBoxInfoDocumentation and ColorOverridesDocumentation. Only Forever exposes the override setters. Forever PlayerScriptDocumentation marks `GetAttackPowerForStat` secret during unit stat restrictions. No direct CTProbe sample confirms setter timing or restricted reads.
+
+UnitDocumentation defines the player event arguments. CTProbe's ten-second samples include health and power counts without corresponding resource deltas. Initial notifications and subsequent value comparisons are simulator choices. These samples cannot establish native repetition rates.
+
 Both pins document direct children by default and recursive traversal with true in SimpleFrameAPIDocumentation. CTProbe W23 covers fresh widgets. Era Vanilla SpellBookFrame uses the pet book separately. Forever SpellBookDocumentation defines the numeric Pet bank. S2 covers the player book. Neither trace establishes populated pet slots or nested frame results.
 
 ChallengeModeInfoDocumentation requires a map ID for `CHALLENGE_MODE_START`. The simulator infers a start from a new active map. PaperDollInfoDocumentation names the equipment boolean `hasCurrent`. The simulator follows the [equipment event reference](https://warcraft.wiki.gg/wiki/Event:PLAYER_EQUIPMENT_CHANGED) for polarity, true when empty. No matching live trace confirms polarity or timing on either pin (#854).

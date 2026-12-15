@@ -14677,15 +14677,15 @@ return function(env)
             end
             S.colorOverrides = S.colorOverrides or {}
             S.colorOverrides[key] = { color.r, color.g, color.b }
-            fire("COLOR_OVERRIDE_UPDATED", key)
+            event("COLOR_OVERRIDE_UPDATED", key)
         end)
         def("C_ColorOverrides.RemoveColorOverride", function(key)
             if S.colorOverrides then S.colorOverrides[key] = nil end
-            fire("COLOR_OVERRIDE_UPDATED", key)
+            event("COLOR_OVERRIDE_UPDATED", key)
         end)
         def("C_ColorOverrides.ClearColorOverrides", function()
             S.colorOverrides = nil
-            fire("COLOR_OVERRIDES_RESET")
+            event("COLOR_OVERRIDES_RESET")
         end)
     end
 
@@ -16207,10 +16207,14 @@ return function(env)
         local function filters(isToy)
             local get, api = isToy and toyFilters or heirFilters, isToy and toy or heir
             local prefix = isToy and "C_ToyBoxInfo." or "C_HeirloomInfo."
-            local event = isToy and "TOYS_UPDATED" or "HEIRLOOMS_UPDATED"
             local function save(f)
-                if isToy then S.toyBox.filters, toyView = f, nil else S.account.heirloomFilters, heirView = f, nil end
-                fire(event)
+                if isToy then
+                    S.toyBox.filters, toyView = f, nil
+                    event("TOYS_UPDATED")
+                else
+                    S.account.heirloomFilters, heirView = f, nil
+                    fire("HEIRLOOMS_UPDATED")
+                end
             end
             local function toggle(name, field)
                 api("Get" .. name, function() return get()[field] ~= false end)
@@ -16314,7 +16318,7 @@ return function(env)
         toy("GetNumFilteredToys", function() return #toys() end)
         toy("GetToyFromIndex", function(i) return toys()[i] end)
         toy("GetToyLink", function(id) local t = S.toyBox[id]; if t then return item(id, t).link end end)
-        toy("ForceToyRefilter", function() toyView = nil; fire("TOYS_UPDATED") end)
+        toy("ForceToyRefilter", function() toyView = nil; event("TOYS_UPDATED") end)
         toy("GetIsFavorite", function(id) return (S.toyBox[id] or {}).isFavorite == true end)
         toy("HasFavorites", function()
             for id, t in pairs(S.toyBox) do if type(id) == "number" and t.isFavorite then return true end end
@@ -16324,7 +16328,7 @@ return function(env)
             local t = S.toyBox[id]
             if t and _G.PlayerHasToy(id) and (t.isFavorite == true) ~= on then
                 t.isFavorite, toyView = on, nil
-                fire("TOYS_UPDATED", id, false, t.hasFanfare == true)
+                event("TOYS_UPDATED", id, false, t.hasFanfare == true)
             end
         end)
         def("C_ToyBoxInfo.HasAnyToy", function()
@@ -16334,7 +16338,7 @@ return function(env)
         def("C_ToyBoxInfo.NeedsFanfare", function(id) return (S.toyBox[id] or {}).hasFanfare == true end)
         def("C_ToyBoxInfo.ClearFanfare", function(id)
             local t = S.toyBox[id]
-            if t and t.hasFanfare then t.hasFanfare = false; fire("TOYS_UPDATED", id, false, false) end
+            if t and t.hasFanfare then t.hasFanfare = false; event("TOYS_UPDATED", id, false, false) end
         end)
 
         -- The legacy account.heirlooms map is an ownership set. Catalog rows

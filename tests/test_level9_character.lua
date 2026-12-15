@@ -19843,7 +19843,7 @@ for _,client in ipairs({ERA,FOREVER}) do
                 frame:GetHorizontalSelectionPositionForIndex(5),frame:GetHorizontalSelectionPositionForIndex(6),frame:IsEventRegistered("GLOBAL_MOUSE_UP"))
             frame:OnEvent("GLOBAL_MOUSE_UP")
             return J(start,update,layout,frame:IsShown(),frame:IsEventRegistered("GLOBAL_MOUSE_UP"))
-        end,client),"returned [2|true|2|21|22|1|0|5|true||true|false|false|2|1|2|3|3|true|false|false]")
+        end,client),"returned [2|true|2|21|22|1|0|5|true||true|false|false|2|1|2|3|3|true|nil|false|false|nil]")
     end)
     test(label.."buy current, block inspection, select alternate and refund",function()
         T.eq(ok(9,function()
@@ -20933,7 +20933,7 @@ test("class power gaps: class and spec gate subscriptions through talent changes
         bar.spec=nil
         ctx.fire("PLAYER_TALENT_UPDATE")
         return J(inactive,active,hidden,table.concat(updates,","))
-    end,FOREVER),"returned [false|false|true|true|true|player|false|true|false|false|false|true,false,true]")
+    end,FOREVER),"returned [false|false|nil|true|true|true|player|false|true|false|false|false|nil|true,false,true]")
 end)
 
 test("class power gaps: tooltip scripts require both title and text",function()
