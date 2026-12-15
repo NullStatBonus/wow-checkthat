@@ -839,3 +839,10 @@ I13 SHALL retain and compare integer option IDs for the first six options or all
 #### Scenario: Index substituted for ID
 - **WHEN** the first recorded option has ID 95408 and the simulator returns 1
 - **THEN** calibration fails
+
+### Requirement: Detect consumed secure callback errors
+Forced addon verification SHALL fail a test if a secure callback raises an error during any load, even when a custom error handler returns normally.
+
+#### Scenario: A background task fails before reload
+- **WHEN** a timer invokes a failing secure callback, a custom handler consumes its error and the test reloads
+- **THEN** verification reports the failure even if the test opts out of ordinary strict error checks

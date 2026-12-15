@@ -132,7 +132,7 @@ for _, t in ipairs(tests) do
         local matched = sequence and {}
         local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = out.measuredCalls, chosenDefaults = out.chosenDefaults, mockAnswers = out.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            failOnError = foe, optionalDeps = optDeps, cacheToc = true })
+            failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
         if t.options.predicts then res.predicts = t.options.predicts end
         if t.options.scenario then res.scenario, res.checks = t.options.scenario, checks end

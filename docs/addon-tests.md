@@ -162,7 +162,7 @@ end)
 
 - **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs the newest level (9), whose typed defaults, state models, dependencies, and XML frames can change what a test sees. Keep `{ level = 7 }` or `{ level = 8 }` until you update older tests ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 - **`state = { ... }`** (level 9) sets the starting character state, using the same table shape as `ctx.character`. The runner reapplies it on every reload.
-- **`failOnError = true|false`** (level 9) controls whether an error reaching the default error handler (for example through `securecall`) fails the test. `true` fails the test instead of reporting it as a level 9 warning; `false` opts the test out under `--strict` (for tests that deliberately exercise error paths). `ct verify-addon` always fails on these errors.
+- **`failOnError = true|false`** (level 9) controls whether an error reaching the default error handler (for example through `securecall`) fails the test. `true` fails the test instead of reporting it as a level 9 warning; `false` opts the test out under `--strict` (for tests that deliberately exercise error paths). `ct verify-addon` always fails on these errors. It also fails if a secure callback raises an error that a custom handler consumes, even before a reload.
 
 ## Test your CheckThat integration
 

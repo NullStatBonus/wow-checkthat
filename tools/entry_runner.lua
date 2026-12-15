@@ -2371,6 +2371,16 @@ local function run(spec, opts)
             end
         end
     end
+    -- A custom handler can consume a secure callback failure before reload.
+    -- Keep the richer default handler diagnostic when one already fails verification.
+    if opts.forceErrors and #handledErrors == 0 then
+        for _, c in ipairs(madeClients) do
+            if c.errors and c.errors[1] then
+                handledErrors[1] = { message = c.errors[1], stack = "" }
+                break
+            end
+        end
+    end
     local failOnError = spec.failOnError
     if failOnError == nil then failOnError = opts.failOnError end
     if failOnError and #handledErrors > 0 then

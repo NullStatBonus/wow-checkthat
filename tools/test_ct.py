@@ -2517,6 +2517,34 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         self.assertNotIn("second skipped", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_verification_catches_secure_callback_errors_before_reload(self):
+        folder = self.folder({"tests/test_background.lua": """
+local ct = ...
+ct.test("background", { failOnError = false }, function(ctx)
+    local caught
+    seterrorhandler(function(message) caught = message end)
+    C_Timer.After(0, function()
+        securecallfunction(function() error("background callback failed", 0) end)
+    end)
+    ctx.advance(.1)
+    ctx.eq(caught, "background callback failed")
+    ctx.reload()
+end)
+ct.test("clean", function(ctx)
+    seterrorhandler(function() end)
+    ctx.eq(securecallfunction(function() return 42 end), 42)
+end)
+"""}, bare=True)
+        ordinary = ct.addon_tests(folder, fail_on_error=True)
+        self.assertTrue(all(r["ok"] for r in ordinary["results"]), ordinary["results"])
+        forced = ct.addon_tests(folder, force_errors=True)
+        for client in ct.CLIENT_ALIAS:
+            rows = {r["name"]: r for r in forced["results"] if r["client"] == client}
+            self.assertTrue(rows["clean"]["ok"], rows)
+            self.assertFalse(rows["background"]["ok"], rows)
+            self.assertIn("background callback failed", rows["background"]["detail"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_strict_and_fail_on_error(self):
         # Error reaching the error handler passes by default, fails with failOnError or --strict, and opts out with failOnError = false
         f = self.folder({
