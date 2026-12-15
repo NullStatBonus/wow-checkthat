@@ -78,8 +78,10 @@ test("load-on-demand and dependency character data stay with their owner", funct
         ["Main/Main.lua"] = "",
         ["Early/Early.toc"] = "## Interface: 11509\n## SavedVariablesPerCharacter: EarlyDB\nEarly.lua\n",
         ["Early/Early.lua"] = "",
-        ["Late/Late.toc"] = "## Interface: 11509\n## LoadOnDemand: 1\n## SavedVariablesPerCharacter: LateDB\nLate.lua\n",
-        ["Late/Late.lua"] = "",
+        ["Late/Late.toc"] = "## Interface: 11509\n## LoadOnDemand: 1\n## SavedVariablesPerCharacter: LateDB\nLate.xml\n",
+        ["Late/Late.xml"] = [[<Ui><Frame name="DeferredFixture"><Scripts>
+            <OnLoad>self.initialized = dofile == nil and io == nil</OnLoad>
+        </Scripts></Frame></Ui>]],
     }
     local dir = W.tmpTree(files)
     T.finally(function()
@@ -88,7 +90,11 @@ test("load-on-demand and dependency character data stay with their owner", funct
         os.remove(dir)
     end)
     W.ok(9, function(ctx)
-        T.ok(C_AddOns.LoadAddOn("Late"))
+        local loaded, reason
+        C_Timer.After(0, function() loaded, reason = C_AddOns.LoadAddOn("Late") end)
+        ctx.advance(0)
+        T.ok(loaded, reason)
+        T.eq(DeferredFixture.initialized, true)
         EarlyDB, LateDB = "first", false
         ctx.reload({ character = { name = "Other", realm = "Realm" } })
         T.eq(EarlyDB, nil)

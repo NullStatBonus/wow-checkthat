@@ -8525,7 +8525,8 @@ return function(env)
     -- PaperDollFrame uses stat contributions and rating caps separately
     -- from totals. Only answer conversions for supplied input values.
     do
-        for path, key in pairs({ GetSpeed = "speed", GetMastery = "mastery", GetAvoidance = "avoidance", GetRangedHitModifier = "rangedHit",
+        d.GetMastery = stat("mastery", 0) -- M15 idle baseline on both clients
+        for path, key in pairs({ GetSpeed = "speed", GetAvoidance = "avoidance", GetRangedHitModifier = "rangedHit",
             GetModResilienceDamageReduction = "resilienceReduction", GetPvpPowerDamage = "pvpPowerDamage", GetPvpPowerHealing = "pvpPowerHealing" }) do
             d[path] = stat(key)
         end
@@ -8921,6 +8922,12 @@ return function(env)
         if not id then return nil end
         for _, s in ipairs((book())) do if s.id == id then return s end end
         return spellOf(id)
+    end
+    function tipSource.SetSpellByID(id)
+        local spell = bookSpell(id)
+        if spell and spell.tooltip then
+            return tipLines({ left = spell.name, color = QRGB[1] }, spell.tooltip)
+        end
     end
     -- SpellDocumentation: cast counts reflect configured uses, with the measured idle answer otherwise.
     def("C_Spell.GetSpellCastCount", function(earlier, spell)
@@ -19102,6 +19109,7 @@ return function(env)
             out.tabs[i] = copy(t); out.tabs[i].spells = {}
             for j, s in ipairs(t.spells or {}) do
                 local row = spellOf(s)
+                need(row.tooltip == nil or type(row.tooltip) == "table", "a spell tooltip is a list of lines: text or { left =, right =, color = }")
                 local slot = row.introSlot
                 if slot ~= nil then
                     need(isID(slot) and not introSlots[slot], "each pending spell intro needs a distinct positive action slot")

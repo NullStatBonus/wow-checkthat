@@ -114,6 +114,7 @@ CALIBRATION_FIELDS = {
     "C7": ("SAY",),
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H1": ("addonLoaded", "exists", "types"), "H2": ("fields",), "H7": ("addonLoaded", "fields"),
+    "H4": ("absent", "addons", "invented"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
@@ -121,6 +122,7 @@ CALIBRATION_FIELDS = {
     "I6": ("items",),
     "I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I9": ("ready", "opened", "order"),
     "I10": ("pickup1", "pickup2", "putdownEmpty"),
+    "I12": ("azerite", "engraving", "equipmentSets", "lootHistory", "lossOfControl", "mounts", "mythicPlus", "scenario", "toys"),
     "I13": ("options",),
     "I15": ("cvars", "enemy", "friendly", "size"),
     "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"), "I18": ("BREATH",),
@@ -144,12 +146,14 @@ CALIBRATION_FIELDS = {
     "M11": ("compress", "functions", "levels", "methods", "serialize"),
     "M12": ("functions", "known", "knownId", "knownNil", "knownZero"),
     "M13": ("cities", "bestMapInfo", "bestMapNilUnit", "bestMapNoUnit"),
+    "M15": ("GetMastery", "GetNumBindings", "UnitArmor(player)", "IsInInstance", "BNGetNumFriends"),
     "M17": ("atlases", "nilArg", "emptyArg", "numberArg"),
     "M16": ("calls", "events", "registered"),
     "S1": ("actionOld", "actionNew", "spellOld", "spellNew", "itemOld", "itemNew", "item6948"),
     "S8": ("numSpecGroupsC", "numSpecGroups", "activeSpecGroupC", "activeSpecGroup",
            "numTalentGroups", "activeTalentGroup"),
     "S11": ("unknown", "unknownHidden", "unknownBank", "autoAttack", "isKnown"),
+    "T3": ("gear", "bags", "aura", "spells"),
     "T1": ("atOnce", "later"),
     "T2": ("uncachedItemId", "uncachedLink"), "T4": ("setHyperlink", "refresh"),
     "W1": ("frame", "texture", "fontString"),
@@ -217,7 +221,7 @@ def gap_build(bundle, client):
                 r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("C1", "C2", "C5", "H3", "H5", "H10", "I10", "U1", "U2", "U4", "U8", "U10", "W17", "W18"):
+        if len(rows) > 1 and name not in ("C1", "C2", "C5", "H3", "H5", "H10", "I10", "I12", "U1", "U2", "U4", "U8", "U10", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")

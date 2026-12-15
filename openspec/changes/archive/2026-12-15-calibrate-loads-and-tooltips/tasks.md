@@ -1,0 +1,5 @@
+- [x] Replay client-specific stock addon state, blocked loads and events.
+- [x] Reproduce timer-driven XML failure and verify loader isolation.
+- [x] Compare all 72 idle queries on both clients and four idle collection snapshots.
+- [x] Compare inventory, bag, aura and spell tooltip lines with synthetic text.
+- [x] Check calibration requirements, adjacent regressions and stock source overlap.

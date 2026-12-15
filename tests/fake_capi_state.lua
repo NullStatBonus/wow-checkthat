@@ -12525,7 +12525,13 @@ return function(env)
         -- BonusObjectiveTracker passes a step ID, independent of the stage number.
         def("C_Scenario.GetStepInfo", function(id)
             local s = S.scenario
-            if not s then return end
+            if not s then
+                -- CTProbe I12 measured the no-argument tuple outside a scenario.
+                if id == nil and not d["C_Scenario.IsInScenario"]() then
+                    return nil, nil, 0, false, false, false, false, 0, nil, nil, nil, nil
+                end
+                return
+            end
             if not id and not s.steps then
                 -- Preserve the original summary tuple for legacy flat fixtures.
                 local i = scenarioInfo()

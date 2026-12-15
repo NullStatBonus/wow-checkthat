@@ -404,7 +404,9 @@ At level 9, `ContinuableContainer` can invoke the completion callback before `Co
 
 At level 9 on Forever, use `player.spellConfirmations={{spellID=41,confirmType=0,text="Enter?",duration=12}}` for pending prompts. Supply a dense list with distinct positive integer spell IDs, nonnegative integer confirmation types and string text. Optional duration is in seconds. Replies and expiry remove prompts from subsequent snapshots. Set `player.summon.canTeleport=false` to block acceptance during an offer. It defaults to true during the offer.
 
-At level 9, check dependency and load-on-demand saved variables at each owner’s `ADDON_LOADED`. Test a reload with the optional addon closed before opening it again.
+At level 9, check dependency and load-on-demand saved variables at each owner’s `ADDON_LOADED`. Test a reload with the optional addon closed before opening it again. Check the load result even when an addon exists. A stock addon can return `WRONG_GAME_TYPE`.
+
+For spell tooltips, put `tooltip` lines on the spell row in `ctx.character` under `spellbook.tabs[i].spells[j]`. Check title and detail lines separately.
 
 At level 9, `ctx.reload()` preserves saved sets, edit mode layouts and running map timers. A character switch shares account settings and layouts marked `Enum.EditModeLayoutType.Account`. Layouts marked `Enum.EditModeLayoutType.Character` stay with their owner. A new test group starts with fresh stores.
 

@@ -452,6 +452,7 @@ return function(env)
     local function loadable(a, onlyDemand, seen)
         if not a then return false, "MISSING" end
         if off(a) then return false, "DISABLED" end
+        if a.reason then return false, a.reason end
         if onlyDemand and not demand(a) then return false, "NOT_DEMAND_LOADED" end
         if failed[a.name:lower()] then return false, failed[a.name:lower()] end
         if a.deps and #a.deps > 0 then
@@ -1334,7 +1335,9 @@ return function(env)
         -- C_AddOns.LoadAddOn(name) -> loaded, reason (wiki: API C_AddOns.LoadAddOn). The run's addons (the list above) are
         -- installed and already loading or loaded, so they answer true; any other name is not installed: false, "MISSING".
         d["C_AddOns.LoadAddOn"] = function(n)
-            if find(n) then return true end
+            local installed = find(n)
+            if installed and installed.stock then return true, nil end
+            if installed then return true end
             -- level 9 (#400): the runner loads a load-on-demand folder beside the addon; without it nothing else is installed
             if env.loadOnDemand then
                 if type(n) == "string" and disabled[n:lower()] then return false, "DISABLED" end

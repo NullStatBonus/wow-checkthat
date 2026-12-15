@@ -66,6 +66,32 @@ function Runner.mockable(api, surface, H)
     return not (H.luaFunction(api) or Runner.UNMOCKABLE[api] or (ns and Runner.UNMOCKABLE[ns .. "."]))
 end
 
+-- H4 records availability separately from loadability. Keep the prior fallback
+-- for unprobed panels, including the deliberately skipped Forever talent UI.
+local function stockAddons(era)
+    local catalog = {}
+    local function add(names, demand, reason)
+        for suffix in names:gmatch("%S+") do
+            local name = "Blizzard_" .. suffix
+            catalog[name:lower()] = { name = name, fields = { loadondemand = demand and "1" or "0" }, reason = reason }
+        end
+    end
+    add("BarbershopUI BlackMarketUI CombatLog DeathRecap GlyphUI GuildUI ItemAlterationUI LookingForGroupUI MapCanvas " ..
+        "OrderHallUI ScrappingMachineUI Settings SharedMapDataProviders SharedXML SocialUI Soulbinds StoreUI SubZoneMap TalkingHeadUI VoidStorageUI", true)
+    add("BattlefieldMap Calendar CombatText DebugTools GMChatUI InspectUI ItemSocketingUI MacroUI RaidUI TalentUI TrainerUI", true)
+    if era then
+        add("ArenaUI AuctionUI BindingUI CraftUI TradeSkillUI", true)
+        add("AchievementUI AuctionHouseUI GuildBankUI", true, "WRONG_GAME_TYPE")
+        add("PetBattleUI", false, "WRONG_GAME_TYPE")
+    else
+        add("AchievementUI AuctionHouseUI ClassTalentUI Collections FlightMap GuildBankUI ItemUpgradeUI PlayerChoice " ..
+            "Professions ProfessionsBook WeeklyRewards", true)
+        add("ChallengesUI EncounterJournal PVPUI", true, "WRONG_GAME_TYPE")
+    end
+    return catalog
+end
+local STOCK_ADDONS = { era = stockAddons(true), forever = stockAddons(false) }
+
 -- An absolute path (/x, C:\x, C:/x or \\server\x) is kept; any other is under root.
 local function pathJoin(root, p)
     if p:sub(1, 1) == "/" or p:match("^%a:[/\\]") or p:sub(1, 2) == "\\\\" then return p end
@@ -899,6 +925,15 @@ local function run(spec, opts)
         end
         for _, d in ipairs(deps) do -- level 8: a dependency is loaded before the addon
             list[#list + 1] = { name = d.name, fields = H.tocFields(d.toc) or {}, deps = l9 and dependencies(d.toc), loader = d, state = function() return true, d.done == true end }
+        end
+        if l9 then
+            local function preloaded(suffix, demand)
+                list[#list + 1] = { name = "Blizzard_" .. suffix, fields = { loadondemand = demand and "1" or "0" },
+                    stock = true, state = function() return true, true end }
+            end
+            for _, suffix in ipairs({ "CUFProfiles", "Communities", "Minimap", "TokenUI" }) do preloaded(suffix) end
+            preloaded("TimeManager", true)
+            if surface.client == "forever" then preloaded("ObjectiveTracker"); preloaded("PetBattleUI") end
         end
         list.preferences = addonPreferences
         curList, lodSeen = list, {} -- a reload unloads the load-on-demand addons
@@ -1955,26 +1990,13 @@ local function run(spec, opts)
     -- run's addon list does not hold, so a second call, or a call from the addon being loaded, never gets here.
     lodLoad = function(n, inspect)
         if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:find("%z") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
-        -- #404: known Blizzard_* load-on-demand UI addons answer true and fire ADDON_LOADED; unknown names still return false, "MISSING".
-        local BLIZZARD_LOD = {
-            Blizzard_AchievementUI = true, Blizzard_AuctionHouseUI = true, Blizzard_AuctionUI = true, Blizzard_BarbershopUI = true,
-            Blizzard_BattlefieldMap = true, Blizzard_BindingUI = true, Blizzard_BlackMarketUI = true, Blizzard_Calendar = true,
-            Blizzard_ClassTalentUI = true, Blizzard_Collections = true, Blizzard_CombatLog = true, Blizzard_Communities = true,
-            Blizzard_CraftUI = true, Blizzard_DeathRecap = true, Blizzard_DebugTools = true, Blizzard_EncounterJournal = true,
-            Blizzard_FlightMap = true, Blizzard_GMChatUI = true, Blizzard_GlyphUI = true, Blizzard_GuildBankUI = true,
-            Blizzard_GuildUI = true, Blizzard_InspectUI = true, Blizzard_ItemAlterationUI = true, Blizzard_ItemSocketingUI = true,
-            Blizzard_ItemUpgradeUI = true, Blizzard_LookingForGroupUI = true, Blizzard_MacroUI = true, Blizzard_MapCanvas = true,
-            Blizzard_OrderHallUI = true, Blizzard_PVPUI = true, Blizzard_PlayerChoice = true, Blizzard_Professions = true,
-            Blizzard_ProfessionsBook = true, Blizzard_RaidUI = true, Blizzard_ScrappingMachineUI = true, Blizzard_Settings = true,
-            Blizzard_SharedMapDataProviders = true, Blizzard_SharedXML = true, Blizzard_SocialUI = true, Blizzard_Soulbinds = true,
-            Blizzard_StoreUI = true, Blizzard_SubZoneMap = true, Blizzard_TalkingHeadUI = true, Blizzard_TalentUI = true,
-            Blizzard_TimeManager = true, Blizzard_TokenUI = true, Blizzard_TradeSkillUI = true, Blizzard_TrainerUI = true,
-            Blizzard_VoidStorageUI = true, Blizzard_WeeklyRewards = true,
-        }
+        local stock = STOCK_ADDONS[surface.client][n:lower()]
+        if stock then n = stock.name end
         -- Era's Macro UI replaces its save placeholder when the pinned XML creates MacroFrame.
         local stockToc = n == "Blizzard_MacroUI" and cur.st.stockMacroUIToc
-        if BLIZZARD_LOD[n] and not stockToc then
-            if inspect then return { name = n, fields = { loadondemand = "1" } } end
+        if stock and not stockToc then
+            if inspect then return stock end
+            if stock.reason then return false, stock.reason end
             curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
             lodSeen[n:lower()] = true
             if n == "Blizzard_TalentUI" and cur.st.loadTalentUI then cur.st.loadTalentUI() end

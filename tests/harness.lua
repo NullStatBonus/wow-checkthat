@@ -884,7 +884,7 @@ local TOOLTIP7 = setmetatable({
 -- Offline level 9: GameTooltip:IsOwned is true for the frame that SetOwner named, until Hide (Blizzard_SharedXML Classic/Mainline
 -- SharedUIPanelTemplates.lua PanelTemplates hides a tab's tooltip when IsOwned(tab); unmeasured, chosen (gap T1): the wiki gives no more).
 local TOOLTIP9
--- Level 9 (gap T3): the lines the character state gives a gear slot, bag slot or aura (tests/fake_character.lua, st.frames.charTooltip).
+-- Level 9 (gap T3): the lines the character state gives a gear slot, bag slot, aura or spell (tests/fake_character.lua, st.frames.charTooltip).
 -- charTip asks without showing anything; charTipShow fills the tooltip from the last answer and runs the item hooks.
 local lastCharTip
 local function charTip(self, kind, ...)
@@ -1040,21 +1040,27 @@ TOOLTIP9 = {
     end,
     -- AddFontStrings(left, right) hands the tooltip the font strings of its next line (Blizzard GameTooltip.xml); the fake keeps its own.
     AddFontStrings = function() end,
-    -- SetSpellByID(id) fills the first line with the spell's name and GetSpell answers it (wiki: API GameTooltip:SetSpellByID, GetSpell;
-    -- the name is the fake client's GetSpellInfo, the harvested one): an id with no name shows nothing and GetSpell answers nothing.
+    -- T3 measures a white spell title on both clients and a true first result on Forever.
     SetSpellByID = function(self, id)
         tipReset(self)
-        local name
-        local c = rawget(_G, "C_Spell")
-        if type(c) == "table" and type(c.GetSpellName) == "function" then name = c.GetSpellName(id) end
-        if name == nil and type(rawget(_G, "GetSpellInfo")) == "function" then
-            local n = GetSpellInfo(id)
-            name = type(n) == "table" and n.name or n
+        local lines = charTip(self, "SetSpellByID", id)
+        local name = lines and lines[1].left
+        if not name then
+            local c = rawget(_G, "C_Spell")
+            if type(c) == "table" and type(c.GetSpellName) == "function" then name = c.GetSpellName(id) end
+            if name == nil and type(rawget(_G, "GetSpellInfo")) == "function" then
+                local n = GetSpellInfo(id)
+                name = type(n) == "table" and n.name or n
+            end
+            if type(name) ~= "string" or name == "" then return false end -- CTProbe T2: unknown spell
+            lines = {{ left = name, color = { 1, 1, 1 } }}
+            lastCharTip = lines
         end
-        if type(name) ~= "string" or name == "" then return false end -- measured (CTProbe v19, gap T2): false for an id the game does not have
         rawset(self, "_spell", { name = name, id = id })
-        primaryTip(self, "Spell", id, nil, {{left = name}})
-        TOOLTIP.SetText(self, name); tipSync(self); setShown(self, true)
+        primaryTip(self, "Spell", id, nil, lines)
+        charTipShow(self)
+        local frames = rawget(self, "_frames")
+        if frames and frames.surface and frames.surface.client == "forever" then return true end
     end,
     GetSpell = function(self)
         if rawget(self, "processingInfo") then return GameTooltipDataMixin.GetSpell(self) end
@@ -5059,16 +5065,16 @@ end
 -- arguments>) <body> end, named after the file so the nil-read report and the error lines point at it.
 -- The body is read with Lua 5.1's string escapes (tools/lua51_check.lua fixText), as a .lua file is. Each finding and a body that
 -- does not compile go to warnings (a list), and that handler is left out, as the game leaves it out with an error.
-local lua51
+local lua51, xmlDofile, xmlCompile = nil, dofile, loadstring
 function H.compileXmlScripts(def, file, warnings)
-    lua51 = lua51 or dofile(here .. "/../tools/lua51_check.lua")
+    lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
     for _, s in ipairs(def.scripts or {}) do
         if s.body and s.body:match("%S") and not s.method and not s.func then
             for _, m in ipairs(lua51.checkText(s.body, file .. " <" .. tostring(s.handler) .. ">")) do
                 if warnings then warnings[#warnings + 1] = m end
             end
             local body = lua51.fixText(s.body)
-            local chunk, err = loadstring("return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend", "@" .. file)
+            local chunk, err = xmlCompile("return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend", "@" .. file)
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
         end

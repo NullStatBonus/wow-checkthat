@@ -54,7 +54,7 @@ class Verification(unittest.TestCase):
             for group in ("M3", "M4", "C7", "U10", "I15"):
                 with self.subTest(group=group), patch.dict(gaps["forever"]["gaps"], {group: {}}):
                     self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
-            for group in ("H12", "M13", "M17", "I13"):
+            for group in ("H4", "H12", "M13", "M15", "M17", "I12", "I13", "T3"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):
                     self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
             sessions = gaps["forever"]["gaps"]["I13"]
