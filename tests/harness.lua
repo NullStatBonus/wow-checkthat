@@ -2527,7 +2527,8 @@ function H.level7(st, opts)
         if load then p.load = true else p.info = true end
         return p
     end
-    st.requestItem = request    local listener = {} -- ItemEventListener: item id to its callbacks (era Item.lua:255-306 / forever AsyncCallbackSystem.lua:30-85)
+    st.requestItem = request
+    local listener = {} -- ItemEventListener: item id to its callbacks (era Item.lua:255-306 / forever AsyncCallbackSystem.lua:30-85)
     local function dispatch(id, success)
         local list = listener[id]
         if not list then return end
@@ -2543,21 +2544,37 @@ function H.level7(st, opts)
     end
     -- An ITEM_DATA_LOAD_RESULT a test fires (a failed load, success false) reaches the listener too, before the addon's frames.
     st.itemLoadResult = dispatch
+    -- Share level 9's out-of-range ID convention with cooldowns. A missing recording alone never proves failure.
+    local function missing(id)
+        return st.pastData and st.pastData(id) and not (st.harvestedItems and st.harvestedItems[id])
+    end
     function st.deliverItems()
         local order = st.items.order
         if #order == 0 then return end
         st.items.order, st.items.pending = {}, {}
         local fire = st.fireEvent or function() return 0 end
         for _, p in ipairs(order) do
-            st.items.uncached[p.id] = nil
-            st.items.loaded[p.id] = true -- level 9 (#407): the item has a name from now on
-            if p.info then local n, err = fire("GET_ITEM_INFO_RECEIVED", p.id, true); if not n then return err end end
-            if p.tooltip then
+            -- I4: failed loads precede the failed info reply.
+            local id = p.id
+            local failed = missing(id)
+            if failed then
+                st.items.uncached[id] = true
+                if p.load then
+                    dispatch(id, false)
+                    local n, err = fire("ITEM_DATA_LOAD_RESULT", id, false)
+                    if not n then return err end
+                end
+            else
+                st.items.uncached[id] = nil
+                st.items.loaded[id] = true
+            end
+            if p.info then local n, err = fire("GET_ITEM_INFO_RECEIVED", id, not failed); if not n then return err end end
+            if p.tooltip and not failed then
                 -- A sparse lookup without a dataInstanceID refreshes all interested tooltips.
                 local n, err = fire("TOOLTIP_DATA_UPDATE", nil)
                 if not n then return err end
             end
-            if p.load then
+            if p.load and not failed then
                 dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
                 local n, err = fire("ITEM_DATA_LOAD_RESULT", p.id, true)
                 if not n then return err end
@@ -2568,7 +2585,7 @@ function H.level7(st, opts)
     local item = {}
     for k, v in pairs(rawget(_G, "C_Item") or {}) do item[k] = v end
     item.RequestLoadItemDataByID = function(x) request(itemId(x), true) end
-    item.IsItemDataCachedByID = function(x) local id = itemId(x); return not (id and st.items.uncached[id]) end
+    item.IsItemDataCachedByID = function(x) local id = itemId(x); return not (id and (st.items.uncached[id] or missing(id))) end
     _G.C_Item = item
     -- The gate: wraps the item info functions the client has now (mocks included), so an uncached item answers nothing.
     local function packed(...) return { n = select("#", ...), ... } end
@@ -4251,7 +4268,12 @@ function H.clock(st, clock)
                 local ok, err = st.pathCall(H.budgeted, st.scriptBudget, _G.StaticPopup_UpdateAll, elapsed)
                 if not ok and not firstErr then firstErr = tostring(err) end
             end
-            for _, f in ipairs(st.frames) do -- ipairs: a frame an OnUpdate script makes runs from the next frame
+            -- W3: Forever's newer one-shot frame runs before the older counter.
+            local reverse = st.level9 and st.surface and st.surface.client == "forever"
+            local i, step = reverse and #st.frames or 1, reverse and -1 or 1
+            while st.frames[i] do
+                local f = st.frames[i]
+                i = i + step
                 local fn = f.scripts.OnUpdate
                 if fn and visible(f) then
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, fn, f, elapsed)

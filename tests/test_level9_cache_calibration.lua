@@ -47,6 +47,57 @@ for _, client in ipairs(W.BOTH) do
             T.same({ tip:GetItem() }, { "Sample", link })
         end, client[2], { uncachedItems = { 6948 } })
     end)
+    test(client[1] .. " I4 failed item requests preserve event order and stay uncached", function()
+        W.final(function(ctx, st)
+            local expected = sample(st, "I4")
+            local id = 999999999
+            local events, wanted = {}, {}
+            local f = CreateFrame("Frame")
+            for i, row in ipairs(expected.events) do
+                f:RegisterEvent(row.event)
+                wanted[i] = { row.event, id, row.success, row.time - expected.events[1].time }
+            end
+            local start = GetTime()
+            f:SetScript("OnEvent", function(_, event, item, success)
+                events[#events + 1] = { event, item, success, GetTime() - start }
+            end)
+            T.eq(select("#", C_Item.GetItemInfo(id)), expected.answers.big.info.n)
+            T.eq(select("#", C_Item.GetItemInfo("item:" .. id)), expected.answers.link.info.n)
+            T.eq(select("#", C_Item.RequestLoadItemDataByID(id)), expected.request.n)
+            T.same(events, {})
+            ctx.advance(0)
+            T.same(events, wanted)
+            T.eq(C_Item.IsItemDataCachedByID(id), false)
+            T.eq(C_Item.DoesItemExistByID(id), false)
+            T.eq(select("#", C_Item.GetItemInfo(id)), 0)
+        end, client[2])
+    end)
+    test(client[1] .. " failed loads notify only eligible continuations and leave other IDs alone", function()
+        W.final(function(ctx)
+            local bad, good = 10000000, 1006948
+            local item = Item:CreateFromItemID(bad)
+            T.eq(item:IsItemDataCached(), false)
+            local seen = {}
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+            f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+            f:SetScript("OnEvent", function(_, ...) seen[#seen + 1] = { ... } end)
+            item:ContinueOnItemLoad(function(...) seen[#seen + 1] = { "callback", ... } end)
+            C_Item.RequestLoadItemDataByID(good)
+            ctx.advance(0)
+            local expected = { { "ITEM_DATA_LOAD_RESULT", bad, false }, { "ITEM_DATA_LOAD_RESULT", good, true } }
+            if client[1] == "forever" then table.insert(expected, 1, { "callback", bad, false }) end
+            T.same(seen, expected)
+            T.eq(item:IsItemDataCached(), false)
+            T.eq(C_Item.IsItemDataCachedByID(good), true)
+            seen = {}
+            f:RegisterEvent("TOOLTIP_DATA_UPDATE")
+            GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+            GameTooltip:SetItemByID(bad)
+            ctx.advance(0)
+            T.same(seen, { { "GET_ITEM_INFO_RECEIVED", bad, false } })
+        end, client[2])
+    end)
     check(client[1], client[2], "uncachedLink", "SetHyperlink", "item:9999999")
     check(client[1], client[2], "uncachedItemId", "SetItemByID", 9999999)
 end

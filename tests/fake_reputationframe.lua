@@ -29,6 +29,8 @@ local function standing(reaction)
     return g.GetText("FACTION_STANDING_LABEL"..reaction,g.UnitSex("player"))
 end
 if era then
+    -- Vanilla/ReputationFrame.xml: ReputationListScrollFrame has an explicit size.
+    g.ReputationListScrollFrame:SetSize(296,354)
     bind("ReputationFrame_OnShow",function(self)
         g.ReputationFrame_Update()
         self:RegisterEvent("QUEST_LOG_UPDATE")
@@ -138,6 +140,10 @@ mix("ReputationBarMixin",bar)
 
 local R=g.C_Reputation
 local frame=g.ReputationFrame
+-- Camelot CharacterFrameConstants.lua and CharacterFrame.xml: the 398-wide
+-- LeftPaneHost begins 20 below the 484-high character frame. ReputationFrame.xml
+-- insets the viewport by 10/25 horizontally and 40/15 vertically.
+frame.ScrollBox:SetSize(398-10-25,484-20-40-15)
 local detail=frame.ReputationDetailFrame
 local function selectFaction(index)
     R.SetSelectedFaction(index)
@@ -566,7 +572,14 @@ function F:OnLoad()
 end
 mix("ReputationFrameMixin",F,frame)
 local stockView=frame.ScrollBox:GetView()
-if stockView and stockView.SetElementFactory then configure(stockView) end
+if stockView and stockView.SetElementFactory then
+    configure(stockView)
+    -- The captured view predates stock Lua. Bind its data callbacks through
+    -- ScrollBoxListMixin so SetDataProvider updates the rows on its own.
+    if st.installedFrom["ScrollBoxListMixin.SetView"]=="blizzard-ui" then
+        frame.ScrollBox:SetView(stockView)
+    end
+end
 pools(detail)
 if not detail.Description.SetText then
     local container=detail.Description.ScrollBox.FontStringContainer

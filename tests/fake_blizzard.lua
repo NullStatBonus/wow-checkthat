@@ -9978,7 +9978,16 @@ return function(env)
             local extent = view and view.GetElementExtent and view:GetElementExtent()
             if size == 0 or type(extent) ~= "number" then return 0 end
             local padding = view.GetPadding and view:GetPadding()
-            return size * extent + (size - 1) * (padding and padding.spacing or 0) + self:GetExtentPadding()
+            local content = size * extent
+            -- The packaged view materializes every row. Factories may mix
+            -- templates of different heights (W6 reputation headers and entries).
+            if env.level9 and view.frames and #view.frames == size and (view.elementFactory or view.elementExtentCalculator) then
+                content = 0
+                for _, row in ipairs(view.frames) do
+                    content = content + (self:IsHorizontal() and row:GetWidth() or row:GetHeight())
+                end
+            end
+            return content + (size - 1) * (padding and padding.spacing or 0) + self:GetExtentPadding()
         end
         SB.RecalculateDerivedExtent = SB.GetDerivedExtent
         function SB:GetDerivedScrollRange() return math.max(0, self:GetDerivedExtent() - self:GetVisibleExtent()) end
@@ -10734,8 +10743,10 @@ return function(env)
         function View:SetPanExtent(panExtent) self.panExtent = panExtent end
         function View:SetMaxPanExtent(maxPanExtent) self.maxPanExtent = maxPanExtent end
         function View:GetPanExtent()
-            if not self.panExtent then return 0 end
-            local extent = self.panExtent + (self.padding and self.padding.spacing or 0)
+            local pan = self.panExtent
+            if not pan and env.level9 and self.frames and self.frames[1] then pan = self:GetElementExtent() end
+            if not pan then return 0 end
+            local extent = pan + (self.padding and self.padding.spacing or 0)
             return self.maxPanExtent and math.min(extent, self.maxPanExtent) or extent
         end
         defs.CreateScrollBoxListTreeListView = function(...)

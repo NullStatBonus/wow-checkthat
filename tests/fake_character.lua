@@ -1635,6 +1635,7 @@ return function(env)
     -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap S1): the table form answers nothing for an id the game does not have, and an item id
     -- it does not have answers 0, 0, 0. An id past the game's data (more than 9999999, such as the probe's 999999999) stands for such an id here.
     local function pastData(k) return type(k) == "number" and k > 9999999 end
+    st.pastData = pastData
     d.GetSpellCooldown = function(s) local k = spellKey(s); if k == nil then return end; return cdOf("spells", k) end
     d["C_Spell.GetSpellCooldown"] = function(s)
         local k = spellKey(s); if k == nil or pastData(k) then return end

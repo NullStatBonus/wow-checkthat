@@ -316,7 +316,7 @@ At level 9, inspect anchors after a layout change and advance time before checki
 
 At level 9, use `UnitPopupManager:GetMenu("SELF")` and `AssembleMenuEntries` to check menu order. A menu entry can exist even when the client hides it. Verify visibility and protected actions in game.
 
-At level 9, advance the virtual clock for animation callbacks and spell loads. Allow one OnUpdate before the Era spell result. Check exact popup layout and animation timing in game.
+At level 9, advance the virtual clock for animation callbacks and spell loads. Allow one OnUpdate before the Era spell result. Check exact popup layout and animation timing in game. For an item load failure use unrecorded ID `999999999`. Request both info and load to check the two failure events.
 
 At level 9, send a chat line through the registered filters and check what reaches the frame. Advance one update before checking an opened chat draft. For edit mode and bag settings, assert the saved values and callbacks. Use in-game evidence for final placement, resource animations and live spell recommendations.
 
