@@ -1140,6 +1140,8 @@ Use these fields with `ctx.character` on both clients.
 
 With `ctx.state`, add or remove IDs in `worldTimers` for timer start and stop events. On either client, initialize `petJournal.pets` before adding a collected `petID` to trigger `NEW_PET_ADDED`. Initial and repeated snapshots stay silent.
 
+On Forever, use `ctx.state({petJournal={legacySummonError={errorType=17, message="Unavailable"}}})` to test a legacy `SummonRandomCritter()` call. Advance one frame to receive `UI_ERROR_MESSAGE`. The example values are synthetic. The summoned pet stays unchanged. Omit the error to keep the default response.
+
 On either client, `ctx.state({ adventureMap = { followerTypeID = 2 } })` sends `ADVENTURE_MAP_OPEN`. Each `ctx.state({ archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6, researchBranchID = 12, successfulFind = 1 } })` reports one survey outcome. Update digsite progress separately.
 
 On Era, set `ctx.state({ archaeologyOpen = true })` then `ctx.state({ archaeologyOpen = false })` to send `ARCHAEOLOGY_CLOSED` once. These Era fixtures exercise listeners only. They do not open panels or install map and research APIs.

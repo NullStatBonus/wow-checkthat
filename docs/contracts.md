@@ -1896,3 +1896,7 @@ Forever 71346 `Blizzard_FrameXML/Bindings_Camelot.xml` calls `C_Debug.ToggleWind
 ## Secure hook permissions
 
 The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitly set `SecureHooksAllowed=false` for 22 censused functions on Era 71313 and 23 on Forever 71346. These include the global `Mixin` and the namespace member `C_RestrictedActions.CheckAllowProtectedFunctions`. The harness rejects a hook on the original client slot before replacing it. The error text is local. The pins do not establish dynamic `setsecurehookforbidden` behavior or reveal the client's error text. Regenerating Forever signatures from 71346 preserved all 71309 return, argument and array entries.
+
+## Legacy critter summon
+
+Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical API entry](https://warcraft.wiki.gg/wiki/API:SummonRandomCritter) describes a UI error after deprecation. Forever's shared SlashCommands uses `C_PetJournal.SummonRandomPet` for modern summons. The Forever event manifest specifies a numeric index and string for `UI_ERROR_MESSAGE`. Level 9 uses a supplied error and the existing event queue. CTProbe did not observe this call, its payload or its timing on Forever.

@@ -657,7 +657,7 @@ For community settings tests, use `ctx.state({locale={available={{localeId=11,lo
 
 Level 9 social fixtures use `ctx.character` for `social.clubs`, `social.finder`, `social.applications` and `lfg`. Use `ctx.state` for `voice`. Supply new application statuses in the next social snapshot to simulate server invitations. See [fixture contracts](contracts.md#character-and-c_-state-models).
 
-Level 9 `ctx.state` accepts `calendar`, `mounts`, `petJournal`, `petBattle`, `petBattleData`, `petBattleQueue` and `petBattleDuel`. A battle action selects a move. Supply the next round with a new `petBattle` snapshot. See [fixture contracts](contracts.md#character-and-c_-state-models).
+Level 9 `ctx.state` accepts `calendar`, `mounts`, `petJournal`, `petBattle`, `petBattleData`, `petBattleQueue` and `petBattleDuel`. On Forever, supply `petJournal.legacySummonError={errorType=17, message="Unavailable"}` to simulate a legacy critter summon error. A battle action selects a move. Supply the next round with a new `petBattle` snapshot. See [fixture contracts](contracts.md#character-and-c_-state-models).
 
 Level 9 widget fixtures can set `ctx.character({ input = { fieldSizes = { Title = 64 } } })` for a named font string's byte limit. Model fixtures under `screen.models.displays[displayID]` can supply `animations`, `geoReady` and `worldScale`. See [contracts](contracts.md) for simulator limits.
 

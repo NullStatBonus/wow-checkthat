@@ -68,10 +68,41 @@ end, "returned [BattlePet-1|7]")
 
 test("Era initial journal snapshot does not announce existing pets", function()
     T.eq(W.ok(9, function(ctx)
+        T.eq(SummonRandomCritter, nil)
         local seen = W.watch("NEW_PET_ADDED")
         ctx.state({ petJournal = { pets = { { speciesID = 7, petID = "BattlePet-1" } } } })
         return #seen, (C_PetJournal.GetPetInfoByPetID("BattlePet-1"))
     end, W.ERA), "returned [0, 7]")
+end)
+
+test("Forever legacy critter requests report a supplied error without summoning", function()
+    W.final(function(ctx, st)
+        local seen = W.watch("UI_ERROR_MESSAGE", "UPDATE_SUMMONPETS_ACTION")
+        local defaults = 0
+        st.onDefault = function(path) if path == "SummonRandomCritter" then defaults = defaults + 1 end end
+        SummonRandomCritter()
+        ctx.advance(0)
+        T.eq(defaults, 1)
+        T.same(seen, {})
+        local failure = { errorType = 17, message = "Unavailable" }
+        ctx.state({ petJournal = { legacySummonError = failure, summoned = "BattlePet-1",
+            pets = { { petID = "BattlePet-1" }, { petID = "BattlePet-2" } } } })
+        failure.message = "changed"
+        T.eq(select("#", SummonRandomCritter()), 0)
+        ctx.advance(0)
+        T.same(seen, { "UI_ERROR_MESSAGE|17|Unavailable" })
+        T.eq(defaults, 1)
+        T.eq(C_PetJournal.GetSummonedPetGUID(), "BattlePet-1")
+        for _, bad in ipairs({ true, { errorType = 1.5, message = "x" }, { errorType = 2 } }) do
+            T.raises(function() ctx.state({ petJournal = { legacySummonError = bad } }) end, "legacySummonError")
+        end
+        T.eq(C_PetJournal.GetSummonedPetGUID(), "BattlePet-1")
+        ctx.state({ petJournal = false })
+        SummonRandomCritter()
+        ctx.advance(0)
+        T.eq(defaults, 2)
+        T.eq(#seen, 1)
+    end, W.FOREVER)
 end)
 
 W.finish()

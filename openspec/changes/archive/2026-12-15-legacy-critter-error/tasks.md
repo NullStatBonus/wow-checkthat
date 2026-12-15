@@ -1,0 +1,3 @@
+- [x] Reproduce the missing error and verify client boundaries.
+- [x] Validate the supplied error and preserve journal state on rejection.
+- [x] Document the historical evidence and the unobserved fields.

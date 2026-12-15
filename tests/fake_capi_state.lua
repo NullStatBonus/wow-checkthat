@@ -15031,6 +15031,11 @@ return function(env)
     do
         local function rows() return S.petJournal and S.petJournal.pets or {} end
         capi.areas.petJournal = function(v)
+            local failure = v and v.legacySummonError
+            if client == "forever" and v and failure ~= nil then
+                assert(type(failure) == "table" and nonnegativeInteger(failure.errorType)
+                    and type(failure.message) == "string", "petJournal.legacySummonError needs errorType and message")
+            end
             local events, known, seen = {}, {}, {}
             for _, pet in ipairs(rows()) do
                 if pet.petID then known[pet.petID] = true end
@@ -15306,6 +15311,17 @@ return function(env)
         register("GetSummonedPetGUID", function() return journal().summoned end)
         register("IsCurrentlySummoned", function(id) return id ~= nil and journal().summoned == id end)
         register("GetSummonRandomFavoritePetGUID", function() return journal().randomFavoriteGUID end)
+        if client == "forever" then
+            -- The retired companion call reports an error. Its exact payload needs a fixture.
+            def("SummonRandomCritter", function()
+                local failure = S.petJournal and S.petJournal.legacySummonError
+                if failure then
+                    fire("UI_ERROR_MESSAGE", failure.errorType, failure.message)
+                elseif st.onDefault then
+                    st.onDefault("SummonRandomCritter")
+                end
+            end)
+        end
         register("SummonRandomPet", function(favorites)
             local options = {}
             for _, p in ipairs(rows()) do
