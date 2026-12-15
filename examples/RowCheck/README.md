@@ -14,7 +14,7 @@ ct replay-flow examples/RowCheck/plans/row.yaml
 ct compile examples/RowCheck/plans/row.yaml -o build/row.ct
 ```
 
-Both clients must verify the named scenario. Replay supplies synthetic facts. Its warning about waiting for a press is intentional. The saved row number, scroll position (191 or 192) and label text cannot establish whether any letters are clipped.
+Both clients must verify the named scenario. Replay supplies synthetic facts. Its warning about waiting for a press is intentional. After reload, the offline test checks that the selected row is visible and fits vertically inside the list. For this fixed layout, subtract the scroll offset from the distance below the content’s top edge, then add the row height to find the bottom. Only the player can confirm that the game renders every letter without clipping.
 
 ## Check in game
 

@@ -13,6 +13,12 @@ ct.test("last row survives reload", {
     ctx.eq(ctx.ns.scroll:GetVerticalScroll(), 192, "restored offset")
     ctx.eq(ctx.ns.last:GetText(), "Row 12 (selected)", "selection label")
     ctx.entry("position")
+    local scroll, row = ctx.ns.scroll, ctx.ns.last
+    local point, parent, relative, _, y = row:GetPoint(1)
+    local top = y and -y - scroll:GetVerticalScroll()
+    ctx.eq(row:IsVisible() and parent == scroll:GetScrollChild() and row:GetParent() == parent
+        and point == "TOPLEFT" and relative == "TOPLEFT" and row:GetHeight() > 0
+        and top >= 0 and top + row:GetHeight() <= scroll:GetHeight(), true, "selected row inside viewport")
     ctx.eq(ctx.ns.selectLast:IsShown(), false, "cannot change selection while judging")
     ctx.same(ctx.reports(), { "[RowCheck] restored=12", "[RowCheck] selected=12", "[RowCheck] offset=192" }, "selection facts")
     ctx.run("end")

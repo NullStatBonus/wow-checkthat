@@ -146,7 +146,7 @@ make build-toolkit TOOLKIT_DIR=build/review/toolkit
 .venv/bin/python tools/verify_toolkit.py build/review/CheckThat-toolkit-*.zip
 ```
 
-The gate compares the packaged census, calibration bundles and seeded controls with the checkout for each client. It checks the underlying confidence counts, the two focus commands and the order, mode and scenario link of each card. Local UI source paths, test census overrides and Lua startup settings cannot supply these results. The offline pilot must leave all four live checks unresolved per client. A historical widget comparison cannot grant live credit.
+Before it runs the pilot, the gate compares the packaged RowCheck code, TOCs, plan, tests and required checks with the checkout. It compares the packaged census, calibration bundles and seeded controls with the checkout for each client. It checks the underlying confidence counts, the two focus commands and the order, mode and scenario link of each card. Local UI source paths, test census overrides and Lua startup settings cannot supply these results. The offline pilot must leave all four live checks unresolved per client. A historical widget comparison cannot grant live credit.
 
 ### Check known addon defects
 

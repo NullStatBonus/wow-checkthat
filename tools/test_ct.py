@@ -5930,11 +5930,30 @@ class BuildToolkit(unittest.TestCase):
                 self.assertEqual([k for k in sorted(got) if got[k] != installed[k]], [], name)
 
 class ReleaseWorkflow(unittest.TestCase):
-    def add_guides(self, archive):
+    def add_guides(self, archive, omit=None):
         root = Path(ROOT) / "skills"
         for path in root.glob("ct-*/*"):
             if path.suffix in (".md", ".yaml"):
                 archive.write(path, path.relative_to(root))
+
+        pilot = Path(ROOT) / "examples/RowCheck"
+        for path in pilot.rglob("*"):
+            if path.is_file() and path.name != omit:
+                archive.write(path, Path("ct-test-plan/ct/examples/RowCheck") / path.relative_to(pilot))
+
+    def test_packaged_pilot_cannot_drop_a_required_check(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            archive = Path(d) / "weaker.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z, omit="scenarios.json")
+                requirements = json.loads((Path(ROOT) / "examples/RowCheck/tests/scenarios.json").read_text())
+                requirements["era"]["row.restore"]["checks"].remove("selected row inside viewport")
+                z.writestr("ct-test-plan/ct/examples/RowCheck/tests/scenarios.json", json.dumps(requirements))
+            with unittest.mock.patch.object(subprocess, "call", return_value=1) as run:
+                with self.assertRaisesRegex(SystemExit, "RowCheck.*scenarios.json"):
+                    verify_toolkit.main([archive])
+                run.assert_not_called()
 
     def test_packaged_skill_drift_stops_before_simulation(self):
         import verify_toolkit
@@ -6485,6 +6504,23 @@ class Drift(unittest.TestCase):
         preds = dict(self.preds(a="pass"), forever=self.preds(a="pass")["era"])
         rep = ct.drift_report(preds, self.runs({"a": "pass"}), version="2")
         self.assertEqual([rep["outcomes"][c]["stale"] for c in preds], [1, 0])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_correct_offset_cannot_hide_a_clipped_or_hidden_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "RowCheck"
+            shutil.copytree(Path(ROOT) / "examples" / "RowCheck", folder)
+            required = ct.scenario_requirements(str(folder / "tests" / "scenarios.json"))
+            core = folder / "Core.lua"
+            source = core.read_text()
+            for old, new in (("-(i - 1) * 24", "-(i - 1) * 24 - 4"),
+                             ("ns.check:Hide()", "ns.check:Hide() ns.last:Hide()")):
+                with self.subTest(change=new):
+                    self.assertEqual(source.count(old), 1)
+                    core.write_text(source.replace(old, new))
+                    got = ct.addon_tests(str(folder), check_scenarios=required)
+                    self.assertEqual([r.get("failedCheck") for r in got["results"]],
+                                     ["selected row inside viewport"] * 2)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_selection_requires_player_even_when_every_fact_matches(self):

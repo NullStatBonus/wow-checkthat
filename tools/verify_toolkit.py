@@ -182,6 +182,14 @@ def main(archives, *, ui_source=False):
             sys.exit("Packaged guidance differs from checkout: " + ", ".join(changed))
         root = Path(tmp) / "ct-test-plan" / "ct"
         addon = root / "examples" / "RowCheck"
+        def pilot_files(folder):
+            return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*")
+                    if p.is_file() and p.suffix in {".lua", ".toc", ".json", ".yaml"}}
+        source = pilot_files(Path(ct.ROOT) / "examples" / "RowCheck")
+        packed = pilot_files(addon)
+        for path in sorted(source.keys() | packed.keys()):
+            if source.get(path) != packed.get(path):
+                sys.exit(f"Packaged RowCheck differs from checkout: {path}")
         # Ignore Python environment overrides and user site packages.
         report = Path(tmp) / "report.json"
         guide = Path(tmp) / "guide.txt"

@@ -7605,3 +7605,14 @@ The test command SHALL report attributed measurement counts by client, API, meth
 #### Scenario: Recorded sound mismatch
 - **WHEN** an addon plays the checkbox kit on SFX then repeats it without a channel in the same frame with the first handle active
 - **THEN** report PlaySound as a chosen default and withhold high confidence
+
+### Requirement: RowCheck viewport and packaged inputs
+The offline RowCheck scenario SHALL require a visible selected row within the vertical viewport on both clients. Toolkit verification SHALL compare the packaged pilot code, manifests, plan, tests and scenario requirements with the checkout before execution.
+
+#### Scenario: Offset conceals a clipped row
+- **WHEN** the offset is correct but the selected row extends below the viewport
+- **THEN** the scenario fails before live comparison
+
+#### Scenario: Packaged requirements omit an assertion
+- **WHEN** one client loses a required check in the package
+- **THEN** verification stops before running the pilot
