@@ -756,6 +756,8 @@ no signature. On a quest row, a `criteriaUpdate` with `specificTreeID`,
 `ClearBattlemaster()` clears the selected battleground and preserves queues.
 Set `pvp.spectator` to true or false for the spectating query on either
 client. An absent flag returns nil on Era and false on Forever.
+On Forever, set `pvp.spectator=false` explicitly to record a start request. For an active spectator, supply `ctx.character({pvp={spectator=true,spectateTarget={targetName="Scout",qualityBySlot={[16]=3}}}})`. Slot zero is valid. Missing qualities remain unresolved. Read `ctx.character().pvp.spectateRequest` for the last request (`start`, `next`, `previous` or `leave`). Supply the next PvP snapshot to change the target or stop spectating. Requests do not change game mode or generate server replies.
+
 On Forever, changes to
 `pvp.battlegrounds`, `pvp.brawl` and `pvp.specialBrawl` notify the PvP lists.
 Supply `sounds.autoAcceptQuestSoundKitID` to observe the sound request from

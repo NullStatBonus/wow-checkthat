@@ -725,6 +725,8 @@ is incoming data. These observations establish no live housing availability.
 
 Only the Forever census lists the fast login, match search and prematch queries and ClearFastLogin. PlunderstormLobby, Blizzard_EndOfMatchUI and WM_WoWLabsAreaDataProvider supply call shapes in mode-specific code. The simulator assumes that clearing fast login resets only that flag. CTProbe did not measure these calls. The explicit party snapshot provides no evidence of mode availability.
 
+Both censuses list the spectator request and target APIs. Only Forever supplies the relevant caller evidence. EventToastManager requests spectating from the loss toast. SpectateFrame reads targetName, sends a boolean direction and requests leave. WoWLabs ActionButtonOverrides passes a slot or zero. These mode-specific paths establish call shapes only. No live calls, event payloads or mode activation were verified. Era requests remain unresolved.
+
 Both censuses list `C_SpectatingUI.IsSpectating`. The Forever Escape handler
 reads the boolean. Era shares the explicit arena spectator flag. No live
 sample establishes the Era idle result.

@@ -11243,6 +11243,34 @@ return function(env)
             if client == "era" then return spectator end
             return spectator == true
         end
+        if client == "forever" then
+            -- EventToastManager, SpectateFrame and WoWLabs ActionButtonOverrides
+            -- give call shapes only. Requests never activate a mode or pick a player.
+            local function spectate(name, active, fn)
+                local path = "C_SpectatingUI." .. name
+                d[path] = function(...)
+                    local pvp = S.pvp
+                    if pvp and pvp.spectator == active then return fn(pvp, ...) end
+                    if st.onDefault then st.onDefault(path, ...) end
+                end
+            end
+            spectate("StartSpectating", false, function(pvp) pvp.spectateRequest = "start" end)
+            spectate("LeaveSpectateMode", true, function(pvp) pvp.spectateRequest = "leave" end)
+            spectate("SpectateChange", true, function(pvp, forward)
+                if type(forward) == "boolean" then
+                    pvp.spectateRequest = forward and "next" or "previous"
+                elseif st.onDefault then st.onDefault("C_SpectatingUI.SpectateChange", forward) end
+            end)
+            spectate("GetSpectateTargetInfo", true, function(pvp)
+                if pvp.spectateTarget then return { targetName = pvp.spectateTarget.targetName } end
+                if st.onDefault then st.onDefault("C_SpectatingUI.GetSpectateTargetInfo") end
+            end)
+            spectate("GetSpectatingPlayerSpellItemQuality", true, function(pvp, slot)
+                local quality = pvp.spectateTarget and pvp.spectateTarget.qualityBySlot
+                if quality and quality[slot] ~= nil then return quality[slot] end
+                if st.onDefault then st.onDefault("C_SpectatingUI.GetSpectatingPlayerSpellItemQuality", slot) end
+            end)
+        end
         d.GetNumBattlegroundTypes = function() return #catalog() end
         -- Cata PVPFrame reads the name and team size. Neither is inferred from the queue or catalog.
         d.GetRatedBattleGroundInfo = function()
@@ -19846,6 +19874,15 @@ return function(env)
         need(out.mapIconScale == nil or type(out.mapIconScale) == "number"
             and out.mapIconScale > 0 and out.mapIconScale < math.huge, "pvp.mapIconScale needs a positive finite number")
         need(out.spectator == nil or type(out.spectator) == "boolean", "pvp.spectator needs a boolean")
+        if client == "forever" and out.spectateTarget ~= nil then
+            local t = out.spectateTarget
+            need(type(t) == "table" and type(t.targetName) == "string" and (t.qualityBySlot == nil
+                or type(t.qualityBySlot) == "table"), "pvp.spectateTarget needs a targetName and optional qualityBySlot map")
+            for slot, quality in pairs(t.qualityBySlot or {}) do
+                need((slot == 0 or isID(slot)) and (quality == 0 or isID(quality)) and quality <= _G.Enum.ItemQualityMeta.MaxValue,
+                    "pvp.spectateTarget needs nonnegative slots and valid item qualities")
+            end
+        end
         if out.readyCheck ~= nil then
             local ready = out.readyCheck
             need(client == "forever" and type(ready) == "table" and type(ready.shown) == "boolean",

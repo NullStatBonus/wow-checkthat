@@ -58,4 +58,57 @@ test("Forever PvP lists see new fixture data when notified", function()
     end, W.FOREVER)
 end)
 
+test("Forever spectator requests leave responses to the next snapshot", function()
+    W.withState(9, function(ctx)
+        local api = C_SpectatingUI
+        local mode = C_GameRules.IsPlunderstorm()
+        ctx.character({ pvp = { spectator = false } })
+        T.eq(select("#", api.StartSpectating()), 0)
+        T.eq(ctx.character().pvp.spectateRequest, "start")
+        T.eq(api.IsSpectating(), false)
+        local target = { targetName = "Scout", qualityBySlot = { [0] = 0, [16] = 3 } }
+        ctx.character({ pvp = { spectator = true, spectateTarget = target } })
+        T.eq(ctx.character().pvp.spectateRequest, nil)
+        target.targetName = "Changed"
+        local info = api.GetSpectateTargetInfo()
+        T.same(info, { targetName = "Scout" })
+        info.targetName = "Changed"
+        T.eq(api.GetSpectatingPlayerSpellItemQuality(0), 0)
+        T.eq(api.GetSpectatingPlayerSpellItemQuality(16), 3)
+        api.SpectateChange(true)
+        T.eq(ctx.character().pvp.spectateRequest, "next")
+        api.SpectateChange(false)
+        T.eq(ctx.character().pvp.spectateRequest, "previous")
+        api.SpectateChange(1)
+        T.eq(ctx.character().pvp.spectateRequest, "previous")
+        T.eq(api.GetSpectateTargetInfo().targetName, "Scout")
+        api.LeaveSpectateMode()
+        T.eq(ctx.character().pvp.spectateRequest, "leave")
+        T.eq(api.IsSpectating(), true)
+        ctx.character({ pvp = { spectator = false } })
+        T.eq(api.IsSpectating(), false)
+        T.eq(select("#", api.GetSpectateTargetInfo()), 0)
+        T.eq(C_GameRules.IsPlunderstorm(), mode)
+    end, W.FOREVER)
+end)
+
+test("Forever spectate target validation preserves the prior response", function()
+    W.withState(9, function(ctx, st)
+        local function set(target) ctx.character({ pvp = { spectator = true, spectateTarget = target } }) end
+        set({ targetName = "First" })
+        for _, value in ipairs({ false, {}, { targetName = 1 }, { targetName = "Bad", qualityBySlot = { [1] = 99 } },
+            { targetName = "Bad", qualityBySlot = { [-1] = 1 } } }) do
+            T.raises(function() set(value) end, "spectateTarget")
+        end
+        T.eq(C_SpectatingUI.GetSpectateTargetInfo().targetName, "First")
+        local seen, original = {}, st.onDefault
+        st.onDefault = function(path) seen[#seen + 1] = path end
+        C_SpectatingUI.GetSpectatingPlayerSpellItemQuality(16)
+        ctx.character({ pvp = false })
+        C_SpectatingUI.StartSpectating()
+        st.onDefault = original
+        T.same(seen, { "C_SpectatingUI.GetSpectatingPlayerSpellItemQuality", "C_SpectatingUI.StartSpectating" })
+    end, W.FOREVER)
+end)
+
 W.finish()
