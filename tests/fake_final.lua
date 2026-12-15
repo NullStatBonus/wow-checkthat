@@ -39,6 +39,15 @@ return function(env)
     local addonGlobals = _G
     def("GetGlobalEnvironment", function() return addonGlobals end)
     def("GetCurrentEnvironment", function() return addonGlobals end)
+    if st.moduleValue then
+        def("import", function(name)
+            if st.moduleDirectory then
+                local value = st.moduleValue(st.moduleExports, st.moduleDirectory, name)
+                if value ~= nil then return value end
+            end
+            env.onDefault("import", name)
+        end, true)
+    end
 
     -- FrameScript.CreateWindow is nullable. Only a fixture with extra displays can create one.
     def("CreateWindow", function(popupStyle, topMost)

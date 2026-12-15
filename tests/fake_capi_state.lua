@@ -2473,6 +2473,20 @@ return function(env)
         local function kioskSession()
             return (S.account.kioskEnabled == true and S.account.kioskSession) or {}
         end
+        -- The kiosk UI requests a start. Only record the request in an opted-in snapshot.
+        def("Kiosk.StartSession", function(...)
+            local session = S.account.kioskSession
+            if S.account.kioskEnabled ~= true or type(session) ~= "table" then return end
+            if client == "era" and select("#", ...) == 0 then
+                session.startRequest = {}
+            elseif client == "forever" and select("#", ...) == 1 then
+                local durationSeconds = ...
+                if _G.issecretvalue and _G.issecretvalue(durationSeconds) then return end
+                if type(durationSeconds) == "number" and durationSeconds >= 0 and durationSeconds < math.huge then
+                    session.startRequest = { durationSeconds = durationSeconds }
+                end
+            end
+        end)
         def("Kiosk.IsExpired", function() return kioskSession().isExpired == true end)
         def("Kiosk.IsCompetitiveModeEnabled", function() return kioskSession().isCompetitive == true end)
         if client == "era" then
@@ -12068,10 +12082,12 @@ return function(env)
     local maps = (env.data or {}).maps or {}
     -- WM_DebugDataProvider consumes snapshots of pins only on a GM client.
     do
+        local function normalizedPosition(x, y)
+            return type(x) == "number" and type(y) == "number" and x >= 0 and x <= 1 and y >= 0 and y <= 1
+        end
         local function hasPosition(row)
             local p = type(row) == "table" and row.position
-            return type(p) == "table" and type(p.x) == "number" and type(p.y) == "number"
-                and p.x >= 0 and p.x <= 1 and p.y >= 0 and p.y <= 1
+            return type(p) == "table" and normalizedPosition(p.x, p.y)
         end
         local function debugObject(row)
             return hasPosition(row) and nonnegativeInteger(row.index)
@@ -12096,9 +12112,12 @@ return function(env)
             end
             S.mapDebug = copy(snapshot)
         end
-        local function pins(mapID, key)
+        local function isDebugGM()
             local player = (C() or {}).player
-            if not player or player.gmClient ~= true or not nonnegativeInteger(mapID) then return end
+            return player and player.gmClient == true
+        end
+        local function pins(mapID, key)
+            if not isDebugGM() or not nonnegativeInteger(mapID) then return end
             local map = S.mapDebug and S.mapDebug[mapID]
             local rows = map and copy(map[key])
             if not rows then return end
@@ -12109,6 +12128,25 @@ return function(env)
         end
         def("C_Debug.GetMapDebugObjects", function(id) return pins(id, "objects") end)
         def("C_Debug.GetAllPortLocsForMap", function(id) return pins(id, "portLocations") end)
+        -- Keep the fixture-local request. The map and player never move.
+        def("C_Debug.TeleportToMapLocation", function(mapID, x, y)
+            if isDebugGM() and S.mapDebug and S.mapDebug[mapID] and normalizedPosition(x, y) then
+                S.mapDebugRequest = { kind = "location", mapID = mapID, x = x, y = y }
+            end
+        end)
+        def("C_Debug.TeleportToMapDebugObject", function(index)
+            if not isDebugGM() or not S.mapDebug or not nonnegativeInteger(index) then return end
+            local mapID
+            for id, map in pairs(S.mapDebug) do
+                for _, object in ipairs(map.objects or {}) do
+                    if object.index == index then
+                        if mapID then return end
+                        mapID = id
+                    end
+                end
+            end
+            if mapID then S.mapDebugRequest = { kind = "object", mapID = mapID, index = index } end
+        end)
     end
     def("C_Map.GetAreaInfo", function(id) return S.areas[id] end)
     def("C_Map.GetMapGroupID", function(mapID) local m = maps[mapID]; return S.mapGroups[mapID] or (m and m.group) or nil end)

@@ -663,6 +663,10 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Forever GamepadSmartNavigation imports the table returned by SecureHelper.lua. GamepadActionBars imports ActionBarFocusFX. The loader shares the stock relative-name resolver with addon Lua files during TOC loading. The addon scope, order and missing-module fallback are offline choices. No CTProbe result establishes arbitrary addon access or cross-addon imports.
+
+Both WorldMap debug providers pass an object index or a map ID and normalized position. The GM fixture records only known targets. Era Housing/Game.lua starts a kiosk session without arguments. Forever BlizzCon2026/Glue.lua passes a duration. The requests model argument capture only. Historical Cata and 7.3.5 TalentUI calls distinguish point budgets and specialization IDs. Neither pin has live results for those reads.
+
 The [Lua function reference](https://warcraft.wiki.gg/wiki/Lua_functions) describes signed `bit.mod`. Both censuses list it. The simulator uses the host remainder for integer dividends and nonzero integer divisors. Overflow and zero divisors remain unmeasured.
 
 Era QuestDataProvider consumes `QUEST_POI_UPDATE`. The Wrath QuestMapFrame call after map selection supports reuse of the Forever refresh path. Both SocialQueueDocumentation files describe the group GUID and optional count. Queue diffs and synchronous refresh timing are simulator choices.

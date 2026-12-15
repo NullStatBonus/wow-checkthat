@@ -523,6 +523,10 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+At level 9, Forever Lua files can call `import(".Local")` during TOC loading to read the first value returned by an earlier `Local.lua` in the same directory. Use `import(".Nested.Local")` for a child directory. Each TOC load has its own exports. Missing modules, cross-addon imports, traversal and calls outside loading return no value. Import never reads a file from disk.
+
+Both clients read `talents.primarySpecID` as a specialization ID. Era reads `talents.pointBudget` separately from unspent points. Omitted values stay unknown.
+
 Supply `arenaRatings[bracket]` under `pvp.inspect` on Era or on the inspected unit on Forever. Each row has `rating`, `seasonPlayed`, `seasonWon`, `weeklyPlayed` and `weeklyWon`. Call `NotifyInspect`, then `RequestInspectHonorData` on Era only. Advance the clock by zero before reading `GetInspectArenaData`.
 
 To exercise social queue listeners, set both `social.quickJoinSupported` and `social.quickJoinEnabled` to true. Change rows in the `social.groups` list identified by `groupGUID` with `queues` rows containing `clientID`. Era delivers the group event without adding Quick Join methods.
@@ -534,6 +538,8 @@ On Forever, supply [credits display rows](../tests/test_level9_legacy_character_
 Enable the exception trace with `ctx.state({exceptionRequests={}})`. On both clients, `ProcessExceptionClient` records only `framesToSkip` for up to 50 reports. It does not call the error handler again. Pass `exceptionRequests=false` to clear the trace. Legacy ticket and feedback attempts appear as API names in `ctx.character().supportRequests` until reset or reload. The harness sends nothing and keeps no report text.
 
 With `player.gmClient=true`, [debug map fixtures](../tests/test_level9_map_debug_queries.lua) supply independent copies of `mapDebug[mapID].objects` and `portLocations`. Positions become vectors. The fixture grants no privileges.
+
+Check `ctx.state().mapDebugRequest` for the last valid debug location or unique object request. The player stays in place. For an enabled kiosk session fixture, `Kiosk.StartSession()` on Era and `Kiosk.StartSession(seconds)` on Forever record `account.kioskSession.startRequest` without starting a session.
 
 On Forever, set `lfg.bestRaidChoice` to a dungeon ID in the supplied catalog. The query requires raid finder availability. A `wowLabsParty` snapshot also records ready, playlist and logout preference attempts in `wowLabsPartyRequest`. The snapshot remains unchanged.
 

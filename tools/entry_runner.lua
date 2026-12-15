@@ -176,6 +176,7 @@ local function materializeChunks(H, items)
             chunks[i] = function() H.xmlWidget(def) end
         else
             chunks[i] = it.chunk
+            if it.moduleFile then chunks[it.chunk] = it.moduleFile end
         end
     end
     return chunks
@@ -250,7 +251,7 @@ local function compileToc(Lua51, H, path, tocOpts)
                 if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
                 return false, lerr
             end
-            items[#items + 1] = { chunk = chunk }
+            items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
         end
     end
     if cacheKey then
@@ -277,11 +278,18 @@ local function restoreHostLoaders()
     if rawget(_G, "dofile") == nil then rawset(_G, "dofile", hostDofile) end
 end
 
-local function runChunks(chunks, name, ns)
+local function runChunks(chunks, name, ns, st)
+    local exports = st.moduleValue and {}
     for _, chunk in ipairs(chunks) do
         setfenv(chunk, _G)
+        -- A nested LoadAddOn has its own exports, even when both TOCs use the same filenames.
+        local path = exports and chunks[chunk]
+        local previous, directory = st.moduleExports, st.moduleDirectory
+        st.moduleExports, st.moduleDirectory = exports, path and (path:match("^.*/") or "")
         local ok, e = pcall(chunk, name, ns)
+        st.moduleExports, st.moduleDirectory = previous, directory
         if not ok then return false, tostring(e) end
+        if path then exports[path] = e end
     end
     return true
 end
@@ -1083,7 +1091,7 @@ function Runner.run(spec, opts)
                 for _, d in ipairs(deps) do
                     for _, n in ipairs(d.saved) do rawset(_G, n, nil) end -- empty before its files run, so their defaults stay (as the addon's own)
                     d.namespace = {}
-                    local dok, derr = runChunks(d.chunks, d.name, d.namespace)
+                    local dok, derr = runChunks(d.chunks, d.name, d.namespace, cur.st)
                     -- the game goes on loading after an error in another addon's file: a warning, and the addon still loads
                     if not dok then
                         d.loadError = true
@@ -1108,7 +1116,7 @@ function Runner.run(spec, opts)
             if spec.mockAfterLoad then
                 if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
-                if ok then ok, err = runChunks(chunks, name, ns) end
+                if ok then ok, err = runChunks(chunks, name, ns, cur.st) end
                 applyMocks(mocks, counts, cur.saved, cur.boxes, cur.st.onMock)
                 if real then st.gateItems() end
             else
@@ -1116,7 +1124,7 @@ function Runner.run(spec, opts)
                 if real then st.gateItems() end -- the uncached item gate goes over the mocks
                 if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
-                if ok then ok, err = runChunks(chunks, name, ns) end
+                if ok then ok, err = runChunks(chunks, name, ns, cur.st) end
             end
             if ok and lifecycle then
                 if not meta.savedVariablesFirst then assign() end
@@ -1986,7 +1994,7 @@ function Runner.run(spec, opts)
             end
             -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
             d.namespace = {}
-            local rok, rerr = asAddon(runChunks, d.chunks, d.name, d.namespace)
+            local rok, rerr = asAddon(runChunks, d.chunks, d.name, d.namespace, cur.st)
             d.loadError = not rok
             if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
             d.done = true

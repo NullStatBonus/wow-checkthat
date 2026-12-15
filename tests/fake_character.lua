@@ -2336,6 +2336,12 @@ return function(env)
         return t and t.unspent or 0
     end
     d.GetNumUnspentTalents = d.GetUnspentTalentPoints
+    if client == "era" then
+        -- Cata TalentUI checks the player's budget separately from unspent points.
+        d.GetNumTalentPoints = function() return S.talents and S.talents.pointBudget end
+    end
+    -- The historical TalentUI compares the primary specialization to a specialization ID.
+    d.GetPrimarySpecialization = function() return S.talents and S.talents.primarySpecID end
     -- The historical Mists TalentUI reads the five fields from this Era native global.
     d.GetTalentClearInfo = function()
         local info = S.talents and S.talents.clearInfo
@@ -18269,6 +18275,11 @@ return function(env)
     function build.talents(v)
         need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }")
         validateIDs("talents.activationSpells", v.activationSpells)
+        if v.pointBudget ~= nil then
+            need(client == "era" and (v.pointBudget == 0 or isID(v.pointBudget)),
+                "talents.pointBudget needs a nonnegative integer on Era")
+        end
+        need(v.primarySpecID == nil or isID(v.primarySpecID), "talents.primarySpecID needs a positive specialization ID")
         if v.failedTalentIDs ~= nil or v.locked ~= nil then
             need(client == "forever", "talents.failedTalentIDs and talents.locked need Forever")
             validateIDs("talents.failedTalentIDs", v.failedTalentIDs)

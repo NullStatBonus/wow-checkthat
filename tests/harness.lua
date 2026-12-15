@@ -5359,11 +5359,15 @@ function H.level8(st, env)
     end
     -- Level 9 (#157): Blizzard's own Lua for the names still census stubs, from a local source (tests/fake_uisource.lua). Before the hand
     -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
-    if st.level9 and env.uiSource then
+    if st.level9 and (env.uiSource or env.client == "forever") then
         env.emptyBody = H.emptyBody
         local chunk = loadfile(here .. "/fake_uisource.lua")
         env.loadfile = loadfile
-        if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client, env)) do installed[#installed + 1] = path end end
+        local source = chunk and chunk()
+        if source and env.client == "forever" then st.moduleValue = source.moduleValue end
+        if source and env.uiSource then
+            for _, path in ipairs(source.load(st, env.uiSource, env.client, env)) do installed[#installed + 1] = path end
+        end
     end
     -- Level 9: a call the fake defaults answer with nothing on purpose reaches the answered-nothing report (st.onDefault, set while a
     -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.

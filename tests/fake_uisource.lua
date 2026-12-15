@@ -914,6 +914,14 @@ local chatOptions = {
     COMBAT_CONFIG_MESSAGETYPES_MISC = true, COMBAT_CONFIG_MESSAGETYPES_RIGHT = true,
 }
 
+-- Resolve only earlier TOC exports. A module name never becomes a filesystem request.
+function M.moduleValue(exports, directory, name)
+    local key = type(name) == "string" and name:match("^%.([%w_][%w_.]*)$")
+    if key and not key:find("..", 1, true) and key:sub(-1) ~= "." then
+        return exports[directory .. key:gsub("%.", "/") .. ".lua"]
+    end
+end
+
 -- Runs every indexed file in the sandbox. Returns the sandbox table E (what the files defined) and { loaded = {...}, skipped = { id = error } }.
 function M.sandbox(index, st, late, registrants)
     local loading, journal = true, nil
@@ -988,11 +996,7 @@ function M.sandbox(index, st, late, registrants)
     local exports = {}
     local function importer(directory)
         return function(name)
-            local key = type(name) == "string" and name:match("^%.([%w_][%w_.]*)$")
-            local value
-            if key and not key:find("..", 1, true) and key:sub(-1) ~= "." then
-                value = exports[directory .. key:gsub("%.", "/") .. ".lua"]
-            end
+            local value = M.moduleValue(exports, directory, name)
             if value == nil then error("unavailable local UI module", 2) end
             return value
         end
