@@ -25,6 +25,37 @@ def current_calls(calls):
         for api, c in calls.items())
 
 
+def step_observations(runs, plan, digest, version, flavor, steps, unresolved):
+    """Explain unresolved checks without copying player data or deciding eligibility."""
+    observations = {sid: [] for sid in unresolved}
+    for _, run in sorted(runs.items()):
+        if (run.get("client"), run.get("addon"), run.get("planTitle")) != (flavor, plan["addon"], plan["title"]):
+            continue
+        for sid, rows in observations.items():
+            rec = run.get("steps", {}).get(sid)
+            if not rec:
+                continue
+            attempt = (rec.get("attempts") or [{}])[-1]
+            build = attempt.get("build", run.get("build"))
+            revision = run.get("revision")
+            verdict = rec.get("verdict")
+            category = steps[sid]
+            selected = None
+            if verdict == "deselected":
+                selected = False
+            elif run.get("cat", {}).get(sid) == category and "selected" in run:
+                selected = run["selected"].get(category) is True
+            rows.append(dict(
+                category=category, selected=selected, finished=ct._pos(run.get("endedAt")),
+                revision=revision if type(revision) is int and revision >= 0 else None,
+                build=build if isinstance(build, str) and re.fullmatch(r"[0-9]+(?:[.][0-9]+){0,3}", build) else None,
+                verdict=verdict if verdict in ("pending", "pass", "partial", "fail", "skip", "unverified",
+                                               "deselected", "inapplicable") else "unknown",
+                retry=ct.awaiting_retry(rec), samePlan=run.get("planDigest") == digest,
+                sameVersion=run.get("targetVersion") == version))
+    return observations
+
+
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True):
     cases = ct.scenario_report(got, required)
@@ -33,7 +64,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
     checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
     predictions = ct.test_predictions({"results": [r for r in got["results"]
                                                     if (r["client"], r.get("scenario")) in checked]})
-    report = dict(format=12, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
+    report = dict(format=13, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
                   strictFailures=len(strict), seededControlsPassed=seed_ok, clients={})
     for cl, flavor in ct.CLIENT_ALIAS.items():
@@ -92,7 +123,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         attributed = current_calls(got["measuredCalls"][cl]) and (block is None or current_calls(block["measuredCalls"]))
         live = (current and attributed and not unreadable and not conflicts and probe["status"] == "matched" and probe.get("build") == build
                 and evidence["complete"] and not unresolved)
-        report["clients"][cl] = dict(scenarios=scenarios, required=len(scenarios), exercised=verified,
+        observations = step_observations(runs, plan, report["planDigest"], version, flavor, steps, unresolved)
+        report["clients"][cl] = dict(observations=observations, scenarios=scenarios, required=len(scenarios), exercised=verified,
                                      confidence=checks, strictFailures=strict_count, measuredCalls=measured, seeds=seed, builds=provenance,
                                      alignedBuilds=current, attributedCalls=attributed, probe=probe, evidence=states, unresolved=unresolved,
                                      completeRunWriters=writers, categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
@@ -371,6 +403,11 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("Check measuredCalls for API answers from an older or unknown build. Refresh those measurements.")
             if result["openConflicts"]:
                 lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
+                builds = (result["builds"]["census"], result["probe"].get("build"))
+                for sid in result["openConflicts"]:
+                    if any(r["retry"] and not r["finished"] and r["samePlan"] and r["sameVersion"]
+                           and r["build"] and r["build"] in builds for r in result.get("observations", {}).get(sid, [])):
+                        lines.append(f"{sid} is awaiting a retry. Open its card in /ct tracker.")
                 lines.append("Investigate the result. If a retry is needed, use the card or rerun the category. Reload and collect again.")
                 continue
 
@@ -421,7 +458,8 @@ def write_handoff(folder, plan, report, got, hooks=None):
             remaining = [sid for sid in result["unresolved"]
                          if sid not in result["pendingEnd"] and sid not in result["pendingCalibration"]]
             if result["pendingEnd"]:
-                lines.append(f'On the original character, confirm {plan["addon"]} is active. Finish that run with /ct end, reload and collect.')
+                lines.append(f'On the original character, use /ct status run to confirm {plan["addon"]} is active.')
+                lines.append("If complete, use /ct end, reload and collect. If it already ended, collect the latest saved results.")
             if not remaining:
                 lines.append("No new player checks requested.")
                 continue

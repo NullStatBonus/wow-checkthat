@@ -255,7 +255,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 12)
+        self.assertEqual(result["format"], 13)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])
@@ -594,6 +594,42 @@ end)
         with patch.dict(run["steps"]["row.restore"], attempts=[{"build": "old"}]):
             self.assertEqual(self.report()["clients"]["forever"]["pendingSteps"], ["row.select", "row.reload"])
 
+    def test_unresolved_observations_are_private_and_do_not_supply_proof(self):
+        run = self.runs["era-private"]
+        run.update(endedAt=None, revision=17, selected={"rows": True}, cat={"row.restore": "rows"})
+        run["steps"]["row.restore"].update(verdict="pending", attempts=[dict(build="1", note="private")])
+        run["steps"]["row.reload"] = dict(verdict="deselected", attempts=[])
+        del run["steps"]["row.select"]
+        run["steps"]["row.saved"] = dict(verdict="private", attempts=[dict(build="private")])
+        result = self.report()["clients"]["era"]
+        self.assertFalse(result["verified"])
+        seen = result["observations"]
+        self.assertEqual(seen["row.select"], [])
+        self.assertEqual(seen["row.restore"], [dict(category="rows", selected=True, revision=17, build="1",
+            finished=False, verdict="pending", retry=False, samePlan=True, sameVersion=True)])
+        self.assertIs(seen["row.reload"][0]["selected"], False)
+        self.assertEqual(seen["row.saved"][0]["verdict"], "unknown")
+        self.assertNotIn("private", json.dumps(seen))
+        self.assertEqual(self.report()["clients"]["forever"]["observations"], {})
+
+    def test_retry_guidance_uses_only_the_current_run(self):
+        run = self.runs["forever-private"]
+        run.update(endedAt=None, revision=9)
+        retry = dict(verdict="pending", reopened=True, attempts=[])
+        self.runs["old"] = dict(run, build="0", steps={"row.restore": retry})
+        with tempfile.TemporaryDirectory() as d:
+            def guide():
+                report = self.report()
+                self.assertFalse(report["verified"])
+                v.write_handoff(d, self.plan, report, self.got)
+                return (Path(d) / "guide.txt").read_text()
+            self.assertNotIn("awaiting a retry", guide())
+            run["steps"]["row.restore"] = retry
+            text = guide()
+            self.assertIn("row.restore is awaiting a retry", text)
+            self.assertNotIn("/ct end", text)
+            self.assertNotIn("private", text)
+
     def test_open_run_prompts_for_collection_without_certifying_or_repeating_it(self):
         run = self.runs["forever-private"]
         run["endedAt"] = None
@@ -610,6 +646,8 @@ end)
             self.assertNotIn("/ct tracker", guide)
             self.assertIn("collect", guide)
             self.assertIn("calibration", guide)
+            self.assertIn("already ended", guide)
+            self.assertIn("/ct status run", guide)
         run["targetVersion"] = "old"
         self.assertEqual(self.report()["clients"]["forever"]["pendingEnd"], [])
 

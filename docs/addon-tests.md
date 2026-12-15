@@ -1851,6 +1851,10 @@ A player decision covers what remains after the automatic readings. Background s
 
 If `unreadableRevisions` is positive, run `ct status` on the same evidence folder. A renamed revision or a run copied into another run’s folder can block verification. For each passing card, the final attempt must agree with the card result and any recorded claim and evidence markers. An earlier pass cannot supply proof during an unfinished retry.
 
+Format 13 adds `observations` for unresolved steps on each client. An empty list means no matching addon and plan title supplied a record for that step. Each observation shows the plan category, selection when known, saved verdict, retry flag, revision, build and whether the run ended. Check `samePlan` and `sameVersion` before comparing an observation to the current request. These details explain the status without granting verification. They omit names, run IDs, notes and logs.
+
+For a reopened card, use `/ct tracker` on the original character. If all checks passed and the latest export still shows an open run, check `/ct status run` first. End only the correct completed run. If it already ended, collect the latest saved results without repeating the checks.
+
 Format 12 adds `completeRunWriters` per client. Each listed CheckThat version wrote a finished run that matched every required step. Missing or invalid versions appear as `unknown`. Older reports omit this field. An empty list can accompany a verified addon when different runs cover different steps. The RowCheck release pilot requires the entire selection and reload sequence in one run per client.
 
 Report format 5 adds `pendingCalibration`. When the probe and simulator builds differ, the guide sets aside finished matches from the probe build. Update the simulator and rerun verification with the saved evidence. These steps stay unresolved for release until the builds agree. Conflicting results still need review.

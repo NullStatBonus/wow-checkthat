@@ -1,0 +1,3 @@
+- [x] Distinguish absent, pending, stale, retry and deselected observations.
+- [x] Verify privacy and keep observations outside the eligibility decision.
+- [x] Check handoff wording and replay both collected client exports.
