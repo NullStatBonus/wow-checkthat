@@ -8,7 +8,7 @@ local function clientState(name)
     T.finally(H.snapshot())
     -- Resolve the probe's tick path against the shipped CheckThat media.
     return H.stubClient({ client = assert(H.clientSurface(name, ".")), addonsRoot = ".",
-        widgets = true, gameData = true, level8 = true, level9 = true })
+        clock = { frameStep = 1 / 32 }, widgets = true, gameData = true, level8 = true, level9 = true })
 end
 
 for _, client in ipairs(W.BOTH) do
@@ -19,7 +19,22 @@ for _, client in ipairs(W.BOTH) do
     end)
     test("level 9: " .. name .. " sound kit replay differs on the immediate channel-less repeat", function()
         local st = clientState(name)
-        local actual, captured = readers()("C8"), partialSample(st, "C8")
+        local actual
+        readers()("C8", function(row) actual = row end)
+        st.advance(5)
+        local captured = partialSample(st, "C8")
+        -- Older probes did not isolate same-channel repeats.
+        if captured.controls then
+            T.eq(captured.controls.interrupted, nil, "C8 needs both delayed pairs")
+            for _, key in ipairs({ "default", "sfx" }) do
+                local pair = captured.controls[key]
+                T.ok(pair.elapsed >= 1.9, "C8 pair must follow a delay")
+                actual.controls[key].elapsed = nil
+                pair.elapsed = nil
+            end
+        else
+            actual.controls = nil
+        end
         -- CTProbe repeats the same kit immediately. Channel and repeat effects are unresolved.
         T.same(actual.kitNoChannel, { n = 2, v = { true, "number" } })
         T.same(captured.kitNoChannel, { n = 0, v = { "nil", "nil" } })

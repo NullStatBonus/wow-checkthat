@@ -1547,12 +1547,13 @@
     "forever"
    ],
    "issues": [
-    229
+    229,
+    882
    ],
    "title": "`PlaySoundFile` for CheckThat's `.ogg` and `PlaySound` return values.",
    "source": "probe:idle",
    "notes": [
-    "How: record `willPlay` and the handle. Whether it is audible is X."
+    "Record return counts and handle types. Compare immediate checkbox kit repeats with the channel omitted and with SFX, waiting two seconds before each pair. Audibility is X."
    ]
   },
   {

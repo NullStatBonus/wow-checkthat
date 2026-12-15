@@ -461,16 +461,40 @@ G.scene("C7", {
 -- SOUNDKIT id and an invalid id, and records willPlay and the handle (numbers masked to their type: the handle changes). Audibility is X.
 local function played(name, ...)
     local r = G.ret(name, ...)
-    if r.v then r.v = { own(type(r.v[1]) == "boolean" and r.v[1] or type(r.v[1])), own(type(r.v[2]) == "number" and "number" or type(r.v[2])) } end
+    if r.v then
+        local first = r.v[1]
+        if type(first) ~= "boolean" then first = type(first) end
+        r.v = { own(first), own(type(r.v[2])) }
+    end
     return r
 end
-G.idle("C8", function()
+G.async("C8", function(finish)
     local soundkit = rawget(_G, "SOUNDKIT")
     local checkbox = type(soundkit) == "table" and soundkit.IG_MAINMENU_OPTION_CHECKBOX_ON or 856
-    return { file = played("PlaySoundFile", "Interface\\AddOns\\CheckThat\\Media\\Sounds\\tick.ogg", "SFX"),
+    local out = { file = played("PlaySoundFile", "Interface\\AddOns\\CheckThat\\Media\\Sounds\\tick.ogg", "SFX"),
         missingFile = played("PlaySoundFile", "Interface\\AddOns\\CheckThat\\Media\\Sounds\\nosuch.ogg", "SFX"),
         fileId = played("PlaySoundFile", 567482, "SFX"), kit = played("PlaySound", checkbox, "SFX"), kitNoChannel = played("PlaySound", checkbox),
         invalid = played("PlaySound", 99999999, "SFX"), zero = played("PlaySound", 0, "SFX"), stringId = played("PlaySound", "x", "SFX") }
+    -- The original pair changed channel and repeated the same kit in one frame.
+    -- Space the two same-channel pairs apart and record actual elapsed game time.
+    local started = GetTime()
+    out.controls = {}
+    local function pair(key, previous, ...)
+        local now = GetTime()
+        if InCombatLockdown() or now - started >= G.ASYNC_TIMEOUT then
+            out.controls.interrupted = true
+            finish(out)
+            return
+        end
+        local first = played("PlaySound", checkbox, ...)
+        out.controls[key] = { elapsed = now - previous, first = first, repeatCall = played("PlaySound", checkbox, ...) }
+        if key == "default" then
+            C_Timer.After(2, function() pair("sfx", now, "SFX") end)
+        else
+            finish(out)
+        end
+    end
+    C_Timer.After(2, function() pair("default", started) end)
 end)
 -- P7: the same PlaySoundFile for CheckThat's tick tone on each channel; audibility is X.
 -- The tick plays once (Master); every other channel is read with a path that does not exist, which makes no sound.

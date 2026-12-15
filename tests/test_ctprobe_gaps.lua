@@ -477,6 +477,45 @@ test("C7 records the chat line whether ChatFrame1 or CTProbe gets the event firs
     T.ok(not G.has("C7", "EMOTE"), "a line of a later frame is not the event's line")
 end)
 
+test("C8 separates channel choice from immediate kit repeats", function()
+    local st, _, G = session("forever")
+    local calls, out = {}, nil
+    H.stub(_G, "PlaySound", function(id, ...)
+        if type(id) ~= "number" or id == 0 or id == 99999999 then return end
+        calls[#calls + 1] = { id, select("#", ...), ... }
+        if #calls % 2 == 0 then return end
+        return false, 731
+    end)
+    G.readers.C8.fn(function(row) out = row end)
+    T.eq(#calls, 2)
+    st.advance(1.9)
+    T.eq(#calls, 2)
+    st.advance(0.2)
+    T.eq(#calls, 4)
+    T.eq(out, nil)
+    st.advance(2)
+    local kit = calls[1][1]
+    T.same(calls, { {kit, 1, "SFX"}, {kit, 0}, {kit, 0}, {kit, 0}, {kit, 1, "SFX"}, {kit, 1, "SFX"} })
+    for _, pair in ipairs({out.controls.default, out.controls.sfx}) do
+        T.ok(pair.elapsed >= 2)
+        T.same(pair.first, { n = 2, v = { false, "number" } })
+        T.eq(pair.repeatCall.n, 0)
+    end
+end)
+
+test("C8 skips delayed sounds if combat begins", function()
+    local st, _, G = session("era")
+    local calls, out = 0, nil
+    H.stub(_G, "PlaySound", function() calls = calls + 1 end)
+    G.readers.C8.fn(function(row) out = row end)
+    local initial = calls
+    H.stub(_G, "InCombatLockdown", function() return true end)
+    st.advance(5)
+    T.eq(calls, initial)
+    T.eq(out.controls.interrupted, true)
+    T.eq(out.controls.default, nil)
+end)
+
 test("P7 plays the tick once and I17 reads and cancels the timeline events in one call", function()
     local st, _, G = session("forever")
     local ticks = 0
