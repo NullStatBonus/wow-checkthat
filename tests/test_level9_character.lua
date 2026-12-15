@@ -12469,8 +12469,8 @@ test("quest refresh: Forever POI updates invalidate the current cached quest lis
     end, FOREVER), "returned [7|1|0|QUEST_POI_UPDATE]")
 end)
 
-test("quest refresh: Forever special item starts its configured cooldown through a visible quest row", function()
-    T.eq(ok(9, function(ctx)
+test("quest refresh: special item starts its configured cooldown through a visible quest row", function()
+    local function run(ctx)
         ctx.character({ quests = {
             { header = true, collapsed = true, title = "Hidden" },
             { id = 7, title = "Hidden item", specialItem = { id = 333, cooldown = 10 } },
@@ -12488,9 +12488,11 @@ test("quest refresh: Forever special item starts its configured cooldown through
         local start, duration = GetQuestLogSpecialItemCooldown(3)
         ctx.advance(4)
         UseQuestLogSpecialItem(3)
-        return J(select(2, C_Item.GetItemCooldown(333)), select(2, C_Item.GetItemCooldown(335)), duration,
+        local cooldown = C_Item.GetItemCooldown or C_Container.GetItemCooldown
+        return J(select(2, cooldown(333)), select(2, cooldown(335)), duration,
             started == start, GetQuestLogSpecialItemCooldown(3) - start, #got)
-    end, FOREVER), "returned [0|0|5|true|5|2]")
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, run, client), "returned [0|0|5|true|5|2]") end
 end)
 
 test("progress events: reject malformed device lists, login flags and quest metadata", function()

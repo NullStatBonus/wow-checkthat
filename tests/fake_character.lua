@@ -4199,6 +4199,26 @@ return function(env)
     d.AreDangerousScriptsAllowed = function() return st.allowDangerousScripts == true end
     d.SetAllowDangerousScripts = function(allowed) st.allowDangerousScripts = allowed == true end
     d.IsPlayerAtEffectiveMaxLevel = function() return (S.player.level or level) >= (S.player.maxLevel or 60) end
+    -- TalentUI 6.2.4 passes one ID for drag/removal and unpacks tier
+    -- selections into LearnTalents. Record intent without changing ranks.
+    for _, name in ipairs({ "PickupTalent", "RemoveTalent", "LearnTalents" }) do
+        d[name] = function(...)
+            local actions = S.talents and S.talents.legacyActions
+            local count = select("#", ...)
+            local learn = name == "LearnTalents"
+            local valid = actions and (learn and actions.learnResult ~= nil and count > 0 or not learn and count == 1)
+            for i = 1, count do
+                if not isID(select(i, ...)) then valid = false; break end
+            end
+            if not valid then
+                if st.onEmpty then st.onEmpty(name, ...) end
+                return
+            end
+            actions.requests = actions.requests or {}
+            actions.requests[#actions.requests + 1] = { name, ... }
+            if learn then return actions.learnResult end
+        end
+    end
     -- LearnTalent(tab, index) spends a point when one is unspent and the talent has room (wiki: API LearnTalent).
     d.LearnTalent = function(i, j, pet, group)
         local tb = tab(i, pet, group); local x = tb and tb.talents and tb.talents[j]
@@ -9190,16 +9210,16 @@ return function(env)
                     return 0, 0
                 end
             end
-            -- ObjectiveTrackerShared uses a visible quest log row and reads back its item cooldown.
-            d.UseQuestLogSpecialItem = function(index)
-                local item = index and (questTextEntry(index) or {}).specialItem
-                if type(item) ~= "table" or item.inRange == false or not item.cooldown then return end
-                local start, duration = cdOf("items", item.id)
-                if start + duration > now() then return end
-                S.cooldowns.items = S.cooldowns.items or {}
-                S.cooldowns.items[item.id] = { start = now(), duration = item.cooldown }
-                fire("BAG_UPDATE_COOLDOWN")
-            end
+        end
+        -- WatchFrame and ObjectiveTrackerShared use a visible quest log row and reads back its item cooldown.
+        d.UseQuestLogSpecialItem = function(index)
+            local item = index and (questTextEntry(index) or {}).specialItem
+            if type(item) ~= "table" or item.inRange == false or not item.cooldown then return end
+            local start, duration = cdOf("items", item.id)
+            if start + duration > now() then return end
+            S.cooldowns.items = S.cooldowns.items or {}
+            S.cooldowns.items[item.id] = { start = now(), duration = item.cooldown }
+            fire("BAG_UPDATE_COOLDOWN")
         end
         -- QuestInfo.lua reads log status from the selection, but offer fields from the open dialog.
         local function knownQuest(id)
@@ -18576,6 +18596,11 @@ return function(env)
     end
     function build.talents(v)
         need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }")
+        if v.legacyActions ~= nil then
+            local actions = v.legacyActions
+            need(type(actions) == "table" and (actions.learnResult == nil or type(actions.learnResult) == "boolean")
+                and actions.requests == nil, "talents.legacyActions needs an optional boolean learnResult and no prefilled requests")
+        end
         validateIDs("talents.activationSpells", v.activationSpells)
         if v.pointBudget ~= nil then
             need(client == "era" and (v.pointBudget == 0 or isID(v.pointBudget)),

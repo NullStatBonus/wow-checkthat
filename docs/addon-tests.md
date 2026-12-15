@@ -967,6 +967,10 @@ watches preserves the log order. Supply an explicit `OFFER` popup for a visible
 quest to open its offer. Both clients read `specialItem.charges` (defaults to
 count) and `specialItem.showItemWhenComplete`.
 
+On both clients, set `specialItem={id=9,cooldown=30}` on a quest. `UseQuestLogSpecialItem(index)` uses the visible log index. Check `GetQuestLogSpecialItemCooldown(index)` and `BAG_UPDATE_COOLDOWN`. The simulator ignores out-of-range items and active cooldowns. This does not establish permission to use the item in game.
+
+For legacy talent intent, supply `ctx.character({talents={legacyActions={learnResult=true}}})`. Inspect `ctx.character().talents.legacyActions.requests` for ordered rows such as `{"PickupTalent",11}`, `{"RemoveTalent",11}` and `{"LearnTalents",33,22}`. Set `learnResult=false` to test rejection. Without a result the batch call stays unresolved. A new snapshot clears the trace. The simulator does not move the cursor, spend points or change ranks for these requests.
+
 On both clients, pass `cooldownViewer` to `ctx.state` to load a catalog or
 change a spell override. Use `cooldownViewerHotfix` for a replacement catalog.
 Change `transmog.sources[id].isCollected` between snapshots to add or remove a source.

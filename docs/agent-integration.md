@@ -498,7 +498,9 @@ On Forever, set `lootInteraction=true` on a unit to offer a loot interaction. Th
 
 At level 9, use `ctx.character` to set `hasLoot` and `canLoot` on a unit, `player.allowLowLevelRaid` for the raid preference and `resettable=true` on individual `lockouts.instances` rows. Reset preserves raids, locked saves and extended saves.
 
-On Forever, set a quest's `specialItem={id=9,cooldown=30}` to start a 30-second item cooldown on use. Set `inRange=false` on the item to block use. Supply `ctx.state({lootHistory={encounterInfos={{encounterID=99,encounterName="Hall",startTime=0,duration=30}},encounters={[99]={{lootListKey=1}}}}})` for encounter queries. The fixture controls encounter order and the fake clock supplies loot history time.
+Both clients accept `talents.legacyActions={learnResult=true}` in `ctx.character` for ordered pickup, removal and batch learning requests. Inspect `legacyActions.requests` on the resulting talent state. Supply any changed ranks and cursor state separately.
+
+On both clients, set a quest's `specialItem={id=9,cooldown=30}` to start a 30-second item cooldown on use. Set `inRange=false` on the item to block use. On Forever, supply `ctx.state({lootHistory={encounterInfos={{encounterID=99,encounterName="Hall",startTime=0,duration=30}},encounters={[99]={{lootListKey=1}}}}})` for encounter queries. The fixture controls encounter order and the fake clock supplies loot history time.
 
 Forever's level 9 `C_Intl` model supports common decimal, integer, percent and plural cases in `en_US`, `en_GB`, `de_DE` and `fr_FR`. Currency formatting and parsing cover USD, EUR, GBP and JPY. Use `C_Intl.CreateLocaleContext("de_DE")` to select independent rules. Context methods cover the modeled number and text operations. String comparison requires the active locale. Test dates, other currencies, complex graphemes and exact native rounding in game when they matter. English case conversion and character counts cover a Latin subset. Title casing and search use ASCII letters. Unsupported requests can record a fallback.
 
