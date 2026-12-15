@@ -108,6 +108,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
 CALIBRATION_FIELDS = {
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
+    "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
     "M16": ("calls", "events", "registered"),
     "S1": ("actionOld", "actionNew", "spellOld", "spellNew", "itemOld", "itemNew", "item6948"),
     "T1": ("atOnce", "later"),
@@ -131,7 +132,7 @@ def gap_build(bundle):
         rows = gaps.get(name)
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("H3", "H5", "W17", "W18"):
+        if len(rows) > 1 and name not in ("H3", "H5", "H10", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")

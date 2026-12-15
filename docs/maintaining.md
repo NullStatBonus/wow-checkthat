@@ -273,7 +273,7 @@ Every guessed fact is a gap in `tools/ctprobe/gaps.json` (#424). A line of `docs
 
 Category R tracks open questions that require targeted evidence. Each entry names a GitHub issue and explains which observation is missing. These entries have no probe reader or session step. They add no calls to the game and give no measurement credit.
 
-The level 9 replay tests read each calibration input from `measured-gaps.json`. Keep `CALIBRATION_FIELDS` in `tools/verify_addon.py` aligned with the required readings. The verifier checks presence and build labels. Run the corresponding Lua calibration tests to check behavior. Only H3, H5, W17 and W18 currently replay multiple sessions per client.
+The level 9 replay tests read each calibration input from `measured-gaps.json`. Keep `CALIBRATION_FIELDS` in `tools/verify_addon.py` aligned with the required readings. The verifier checks presence and build labels. Run the corresponding Lua calibration tests to check behavior. Only H3, H5, H10, W17 and W18 currently replay multiple sessions per client.
 
 `ct gaps` writes format 2. Each reading stores its source build. Merging preserves older readings, and a newer reading for the same character and gap takes precedence. Readiness counts only the newest build. A mixed bundle cannot certify build alignment. An import migrates the stored build labels on both clients even if it updates only one client. Format 1 bundles identify the import build only. Their rows inherit that label on migration, so use them as regression references without claiming each observation was repeated on that build.
 

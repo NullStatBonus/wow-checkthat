@@ -37,6 +37,36 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
         T.same(result, expected, name .. " H6 registration")
     end)
+    test("level 9: error handler round trip matches " .. name .. " H10", function()
+        W.final(function(_, st)
+            sample(st, "H10", function(expected)
+                local loaded, original = pcall(geterrorhandler)
+                local calls = 0
+                local function mine(message) calls = calls + 1; return message end
+                local function change(ok, ...)
+                    if not ok then return { ok = false, err = ... } end
+                    return { ok = true, n = select("#", ...), v = { ... } }
+                end
+                local result = { get = type(geterrorhandler), set = type(seterrorhandler),
+                    now = { ok = loaded, handler = type(original) } }
+                result.set1 = change(pcall(seterrorhandler, mine))
+                result.sameAfterSet = geterrorhandler() == mine
+                local ok, message = pcall(error, "ctprobe test")
+                result.pcallError = { ok = ok, text = message, handlerCalled = calls }
+                ok, message = xpcall(function() error("ctprobe test") end, geterrorhandler())
+                result.xpcallError = { ok = ok, text = message, handlerCalled = calls }
+                result.nonFunction = change(pcall(seterrorhandler, 5))
+                result.afterNonFunction = type(geterrorhandler())
+                result.restore = change(pcall(seterrorhandler, original))
+                result.restored = geterrorhandler() == original
+                -- The probe and the replay raise the same error at different source locations.
+                for _, row in ipairs({ expected, result }) do
+                    row.xpcallError.text = row.xpcallError.text:gsub("^.-:%d+: ", "")
+                end
+                for key, value in pairs(result) do T.same(value, expected[key], name .. " H10 " .. key) end
+            end)
+        end, toc)
+    end)
 end
 
 W.finish()

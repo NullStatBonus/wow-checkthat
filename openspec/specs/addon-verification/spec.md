@@ -275,3 +275,12 @@ The candidate summary SHALL report required and exercised scenarios, exact and d
 #### Scenario: Invalid input counters
 - **WHEN** a measurement row has no calls, invalid counts or inconsistent attribution before aggregation
 - **THEN** verification fails even if another source masks the invalid counts
+
+### Requirement: Replay error handler measurements
+Candidate verification SHALL require each client's H10 error handler observations and replay every recorded session.
+#### Scenario: Missing restoration evidence
+- **WHEN** a recorded session lacks the setter result for restoring the original handler
+- **THEN** that client cannot receive verification credit
+#### Scenario: Error handler drift
+- **WHEN** the handler call count for a protected call differs from a recorded session
+- **THEN** candidate calibration fails
