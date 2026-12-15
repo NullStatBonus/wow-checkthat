@@ -523,6 +523,25 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On either client, set `ctx.state({account={kioskEnabled=true}})` to test
+menu and chat restrictions without opening a kiosk session. In
+`ctx.character`, supply `macros.runningIndex` and `macros.runningButton`
+to test queries from inside a macro. Each field is optional. The harness
+does not execute a macro or derive this context from a request.
+
+For guild news, place a `GUILD_EVENT` or `GUILD_ANNOUNCEMENT` in an event
+row under `ctx.state` → `calendar.days["2027-01-02"]`. Changing a guild
+event or its position refreshes listeners. Editing an unrelated personal
+event leaves them quiet. This works independently of the calendar button.
+
+On Era, set `barber.open` and `barber.confirmPending` in `ctx.state` to
+confirm a pending customization once. On Forever, set an item's
+`followerAbilityCastResults[followerGUID][abilityID]` to a value from
+`Enum.FollowerAbilityCastResult`. The query reads the item on the cursor.
+Supply `lootNotifications.questLoot={questID=34,itemLink="item:2589",quantity=2}`
+or `lootNotifications.questCurrencyLoot={questID=57,currencyID=18,quantity=3}`
+in `ctx.character` for incoming notices. Neither notice grants rewards.
+
 With `player={vehicle=true,controllingVehicle=true}`, the vehicle aim start
 and stop calls record `ctx.character().vehicleAimRequest` with a direction
 and phase. On Forever, the stock spell display passes its attached world loot

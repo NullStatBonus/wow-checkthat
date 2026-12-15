@@ -497,6 +497,19 @@ return function(env)
                 end
             end
         end
+        if client == "forever" and r.followerAbilityCastResults ~= nil then
+            local key = "item.followerAbilityCastResults"
+            need(type(r.followerAbilityCastResults) == "table", key.." needs follower IDs mapped to ability results")
+            for followerID, results in pairs(r.followerAbilityCastResults) do
+                need(type(followerID) == "string" and followerID ~= "", key.." needs follower ID strings")
+                need(type(results) == "table" and next(results) ~= nil, key.." needs at least one result per follower")
+                for abilityID, result in pairs(results) do
+                    need(isID(abilityID), key.." needs positive ability IDs")
+                    need(type(result) == "number" and result >= 0 and result <= 14 and result % 1 == 0,
+                        key.." needs FollowerAbilityCastResult values")
+                end
+            end
+        end
         local h = items[r.id]
         r.name = r.name or (type(h) == "table" and h.name) or (type(h) == "string" and h) or ("Item " .. r.id)
         r.quality = r.quality or (type(h) == "table" and h.quality) or 1
@@ -7096,6 +7109,10 @@ return function(env)
         end
         return false
     end
+    -- SecureTemplates passes the saved macro and click button to RunMacro.
+    -- Explicit context represents a query from inside a running macro.
+    d.GetRunningMacro = function() return S.macros and S.macros.runningIndex end
+    d.GetRunningMacroButton = function() return S.macros and S.macros.runningButton end
     d.GetNumMacros = function() return #macroList(false), #macroList(true) end
     -- Blizzard_MacroIconSelector passes the account or character data index to both queries.
     d["C_Macro.GetMacroName"] = function(i)
@@ -7352,6 +7369,15 @@ return function(env)
         if not S.player.pendingBindLocation then return end
         S.player.bindLocation, S.player.pendingBindLocation = S.player.pendingBindLocation, nil
         fire("HEARTHSTONE_BOUND")
+    end
+    if client == "era" then
+        -- The Classic confirmation popup calls the native global without arguments.
+        d.ConfirmBarbersChoice = function()
+            local barber = st.capi.get().barber
+            if not barber.open or barber.confirmPending ~= true then return end
+            barber.confirmPending = nil
+            _G.C_BarberShop.ApplyCustomizationChoices()
+        end
     end
     d.GetBindLocation = function() return S.player.bindLocation or "" end
     d.GetTrackingTexture = function() return S.player.trackingTexture end
@@ -8715,6 +8741,17 @@ return function(env)
                     if id == abilityID then return true end
                 end
                 return false
+            end
+            -- GarrisonSharedTemplates probes (0, 0) for the held item and reads the failure code for a specific ability.
+            d.ItemCanTargetGarrisonFollowerAbility = function(followerID, abilityID)
+                local cursor = S.cursor
+                local item = cursor and cursor.type == "item" and cursorSource(cursor, false)
+                local followers = item and item.followerAbilityCastResults
+                if not followers then return false end
+                if followerID == 0 and abilityID == 0 then return next(followers) ~= nil end
+                local abilities = followers[followerID]
+                local result = abilities and abilities[abilityID]
+                return result == _G.Enum.FollowerAbilityCastResult.Success, result
             end
             d.SpellCanTargetGarrisonMission = function()
                 local target = garrisonTarget()
@@ -19027,6 +19064,8 @@ return function(env)
         need(type(v) == "table", "lootNotifications needs a record")
         need(v.cancelAll == nil or type(v.cancelAll) == "boolean", "lootNotifications.cancelAll needs a boolean")
         for name, fields in pairs({
+            questLoot = { questID = "positive integer", itemLink = "string", quantity = "positive integer" },
+            questCurrencyLoot = { questID = "positive integer", currencyID = "positive integer", quantity = "positive integer" },
             encounterLoot = { encounterID = "positive integer", itemID = "positive integer", itemLink = "string",
                 quantity = "positive integer", itemName = "string", fileName = "string" },
             confirmDisenchant = { rollID = "positive integer", rollType = "number" },
@@ -19280,6 +19319,9 @@ return function(env)
     function build.macros(v)
         need(type(v) == "table", "macros is a list of { name =, icon =, body =, character = true }")
         for i, m in ipairs(v) do need(type(m) == "table" and m.name, "macro " .. i .. " needs a name") end
+        need(v.runningIndex == nil or isID(v.runningIndex), "macros.runningIndex needs a positive integer")
+        need(v.runningButton == nil or (type(v.runningButton) == "string" and v.runningButton ~= ""),
+            "macros.runningButton needs a button name")
         return copy(v)
     end
     function build.trade(v)
@@ -20355,6 +20397,9 @@ return function(env)
             end
             ev("CANCEL_ALL_LOOT_ROLLS")
         end
+        local item, currency = v.questLoot, v.questCurrencyLoot
+        if item then ev("QUEST_LOOT_RECEIVED", item.questID, item.itemLink, item.quantity) end
+        if currency then ev("QUEST_CURRENCY_LOOT_RECEIVED", currency.questID, currency.currencyID, currency.quantity) end
         local loot, confirm, needRoll = v.encounterLoot, v.confirmDisenchant, v.mainSpecNeed
         if loot then
             ev("ENCOUNTER_LOOT_RECEIVED", loot.encounterID, loot.itemID, loot.itemLink, loot.quantity, loot.itemName, loot.fileName)

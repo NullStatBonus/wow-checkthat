@@ -685,6 +685,9 @@ local function exercise(ctx)
             } } } })
             cal.ContextMenuSelectEvent(0, now.monthDay, 1)
             action("calendar-response", cal.ContextMenuInviteAvailable)
+            action("guild-news-calendar", ctx.state, { calendar = { days = { [date] = {
+                { event = { title = "Gather", calendarType = "GUILD_EVENT" } },
+            } } } })
         end
     end
     local profession = { open = true, name = "Tailoring", recipes = {
@@ -888,6 +891,8 @@ local function exercise(ctx)
         } })
         change("incoming-item", { itemNotifications = { changed = { previousHyperlink = "item:2589", newHyperlink = "item:2592" } } })
         change("incoming-loot", { lootNotifications = { cancelAll = true,
+            questLoot = { questID = 34, itemLink = "item:2589", quantity = 2 },
+            questCurrencyLoot = { questID = 57, currencyID = 18, quantity = 3 },
             encounterLoot = { encounterID = 112, itemID = 2589, itemLink = "item:2589", quantity = 2,
                 itemName = "Linen Cloth", fileName = "cloth" },
             confirmDisenchant = { rollID = 3, rollType = 3 },

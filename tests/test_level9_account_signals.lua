@@ -2,6 +2,19 @@ local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local ok, J = W.ok, W.J
 
+W.both("kiosk availability drives the micro button tooltip without loading a kiosk session", function(ctx)
+    local frame = {minLevel = 20}
+    SetKioskTooltip(frame)
+    local idle = J(Kiosk.IsEnabled(), frame.minLevel)
+    ctx.state({account = {kioskEnabled = true}})
+    SetKioskTooltip(frame)
+    local invalid = pcall(ctx.state, {account = {kioskEnabled = 1}})
+    local enabled = Kiosk.IsEnabled()
+    ctx.state({account = false})
+    return J(idle, enabled, frame.minLevel, frame.disabledTooltip == ERR_SYSTEM_DISABLED,
+        invalid, Kiosk.IsEnabled())
+end, "returned [false|20|true|nil|true|false|false]")
+
 test("Forever location visibility notifies after the setting changes", function()
     T.eq(ok(9, function()
         local seen, f = {}, CreateFrame("Frame")
@@ -55,4 +68,4 @@ test("Forever preferred play listeners see newly loaded account settings", funct
     end, W.FOREVER), "returned [0|true|2,0|true|3,0|true|3]")
 end)
 
-finish()
+W.finish()

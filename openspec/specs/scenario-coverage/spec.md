@@ -661,3 +661,10 @@ The inventory SHALL defer only reviewed Plunderstorm paths on a matching inactiv
 #### Scenario: Shared world loot widget
 - **WHEN** the capture reports Plunderstorm inactive
 - **THEN** the mode-specific slot matcher is deferred and the shared click handler stays active
+
+### Requirement: Reviewed callback declarations and Hardcore handoff scope
+The inventory SHALL verify empty implementations before attributing reviewed one-line callbacks and limit inactive Hardcore handoff deferrals to the reviewed dialog.
+
+#### Scenario: Inactive Hardcore mode
+- **WHEN** the matching build records Hardcore inactive
+- **THEN** shared death and guild functions remain active while the five handoff callbacks are deferred

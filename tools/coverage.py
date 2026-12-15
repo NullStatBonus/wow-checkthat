@@ -111,6 +111,10 @@ def inventory_losses(before, after):
 # Only reviewed feature-specific actions and UI. Shared APIs and availability
 # checks still need to reproduce the disabled state.
 FEATURE_PATHS = {
+    # Camelot checks Hardcore and guild leadership before showing this dialog.
+    "C_GameRules.IsHardcoreActive": (
+        r"StaticPopupDialogs\.HARDCORE_DEATH_GUILD_HANDOFF\."
+        r"(EditBoxOnEnterPressed|EditBoxOnTextChanged|OnAccept|OnShow|OnUpdate)"),
     # EndOfMatchType has only None and Plunderstorm. The area provider and
     # slot matcher require the WoWLabs scripts. Shared widgets still handle clicks.
     "C_GameRules.IsPlunderstorm": (

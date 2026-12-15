@@ -456,6 +456,49 @@ local emptyTableMethods = {
         ["InvisibleMouseOverFrameMixin.OnEnter"] = true,
         ["InvisibleMouseOverFrameMixin.OnLeave"] = true,
     },
+    ["Blizzard_Communities/ClubFinderApplicantList.lua"] = { ["ClubFinderApplicantListMixin.OnHide"] = true },
+    ["Blizzard_FramerateFrame/Mainline/FramerateFrame.lua"] = { ["FramerateFrameMixin.UpdatePosition"] = true },
+    ["Blizzard_GamepadActionBars/ActionBarButton.lua"] = { ["GamepadActionBarButtonFlyoutMixin.UpdateBorderShadow"] = true },
+    ["Blizzard_GamepadActionBars/TargetActionBars/StaticOverrideActionBar.lua"] = {
+        ["StaticOverrideActionBarMixin.ResetDpadBottom"] = true,
+        ["StaticOverrideActionBarMixin.ResetDpadLeft"] = true,
+        ["StaticOverrideActionBarMixin.ResetDpadRight"] = true,
+        ["StaticOverrideActionBarMixin.ResetDpadTop"] = true,
+        ["StaticOverrideActionBarMixin.ResetFaceBottom"] = true,
+        ["StaticOverrideActionBarMixin.ResetFaceLeft"] = true,
+        ["StaticOverrideActionBarMixin.ResetFaceRight"] = true,
+        ["StaticOverrideActionBarMixin.ResetFaceTop"] = true,
+    },
+    ["Blizzard_NamePlates/Mainline/Blizzard_ClassNameplateBar.lua"] = {
+        ["ClassNameplateBar.OnOptionsUpdated"] = true,
+        ["ClassNameplateBar.UpdateMaxPower"] = true,
+        ["ClassNameplateBar.UpdatePower"] = true,
+    },
+    ["Blizzard_PVPMatch/Camelot/PVPMatchResults.lua"] = {
+        ["PVPMatchResultsMixin.AddItemReward"] = true,
+        ["PVPMatchResultsMixin.DisplayRewards"] = true,
+        ["PVPMatchResultsMixin.InitConquestFrame"] = true,
+        ["PVPMatchResultsMixin.InitHonorFrame"] = true,
+        ["PVPMatchResultsMixin.InitRatingFrame"] = true,
+    },
+    ["Blizzard_PlayerChoice/Blizzard_PlayerChoiceCovenantChoiceOptionTemplate.lua"] = {
+        ["PlayerChoiceCovenantChoiceOptionTemplateMixin.Reset"] = true,
+    },
+    ["Blizzard_PlayerChoice/Blizzard_PlayerChoiceNormalOptionTemplate.lua"] = {
+        ["PlayerChoiceNormalOptionGridTemplateMixin.Reset"] = true,
+    },
+    ["Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"] = {
+        ["PlayerChoiceBaseOptionTemplateMixin.GetOptionFontInfo"] = true,
+        ["PlayerChoiceBaseOptionTemplateMixin.OnShow"] = true,
+        ["PlayerChoiceBaseOptionTemplateMixin.SetupHeader"] = true,
+        ["PlayerChoiceBaseOptionTemplateMixin.SetupRewards"] = true,
+        ["PlayerChoiceBaseOptionTemplateMixin.SetupSubHeader"] = true,
+        ["PlayerChoiceBaseOptionTemplateMixin.SetupTextFonts"] = true,
+    },
+    ["Blizzard_RecruitAFriend/RecruitAFriendSocialView.lua"] = { ["RecruitListButtonSocialMixin.MakeDivider"] = true },
+    ["Blizzard_SettingsDefinitions_Frame/Camelot/ControlsOverrides.lua"] = { ["ControlsOverrides.SetupAutoDismountSetting"] = true },
+    ["Blizzard_SettingsDefinitions_Frame/Camelot/NameplatesOverrides.lua"] = { ["NameplatesOverrides.AdjustNameplateSettings"] = true },
+    ["Blizzard_SettingsDefinitions_Frame/Classic/CombatOverrides.lua"] = { ["CombatOverrides.CreateOccludedSilhouettePlayerSetting"] = true },
     ["Blizzard_SettingsDefinitions_Frame/Classic/SocialOverrides.lua"] = {
         ["SocialOverrides.AdjustSocialSettings"] = true,
         ["SocialOverrides.CreateBlockNeighborhoodInvitesSetting"] = true,
@@ -464,13 +507,52 @@ local emptyTableMethods = {
     ["Blizzard_SettingsDefinitions_Frame/Mainline/SocialOverrides.lua"] = {
         ["SocialOverrides.AdjustSocialSettings"] = true,
     },
+    ["Blizzard_SettingsDefinitions_Frame/Mainline/CombatOverrides.lua"] = { ["CombatOverrides.AdjustCombatSettings"] = true },
+    ["Blizzard_SettingsDefinitions_Frame/Mainline/NameplatesOverrides.lua"] = { ["NameplatesOverrides.AdjustNameplateSettings"] = true },
     ["Blizzard_SettingsDefinitions_Frame/Camelot/SocialOverrides.lua"] = {
         ["SocialOverrides.CreateBlockNeighborhoodInvitesSetting"] = true,
     },
+    ["Blizzard_Settings_Shared/Blizzard_SettingControls.lua"] = { ["SettingsColorSwatchControlMixin.SetButtonState"] = true },
+    ["Blizzard_Settings_Shared/Mainline/GraphicsOverrides.lua"] = { ["GraphicsOverrides.AdjustAdvancedQualityControls"] = true },
+    ["Blizzard_SharedMapDataProviders/AreaPOIEventDataProvider.lua"] = {
+        ["AreaPOIEventDataProviderMixin.GetBountyInfo"] = true,
+        ["AreaPOIEventPinMixin.SetTexture"] = true,
+    },
+    ["Blizzard_SharedMapDataProviders/NeighborhoodMapDataProvider.lua"] = { ["NeighborhoodMapBasePinMixin.Refresh"] = true },
+    ["Blizzard_SharedMapDataProviders/VignetteDataProvider.lua"] = {
+        ["FyrakkFlightVignettePinMixin.ApplyTextures"] = true,
+        ["FyrakkFlightVignettePinMixin.UpdateFogOfWar"] = true,
+    },
+    ["Blizzard_SharedXML/Mainline/ModelControlButtonMixin.lua"] = { ["ModelPanningFrameMixin.OnLoad"] = true },
     ["Blizzard_SharedXML/Classic/SharedUIPanelTemplates.lua"] = sliderHoverHooks,
     ["Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua"] = sliderHoverHooks,
     ["Blizzard_SharedXML/Shared/FrameTemplate/RingedFrameTemplate.lua"] = {
         ["RingedFrameWithTooltipMixin.AddExtraStuffToTooltip"] = true,
+    },
+    ["Blizzard_StatusTrackingBar/Mainline/HonorBar.lua"] = { ["HonorBarMixin.OnShow"] = true, ["HonorBarMixin.UpdateTick"] = true },
+    ["Blizzard_UIPanels_Game/Camelot/PVPRankFrame.lua"] = {
+        ["RewardBadgeMixin.OnEnter"] = true,
+        ["RewardBadgeMixin.OnLeave"] = true,
+        ["RewardBadgeMixin.Update"] = true,
+    },
+    ["Blizzard_UIPanels_Game/Camelot/QuestFrameTemplates.lua"] = {
+        ["QuestAccountCompletedNoticeMixin.OnEnter"] = true,
+        ["QuestAccountCompletedNoticeMixin.OnLeave"] = true,
+        ["QuestAccountCompletedNoticeMixin.Refresh"] = true,
+    },
+    ["Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua"] = { ["ContainerFrameCombinedBagsMixin.UpdateFilterIcon"] = true },
+    ["Blizzard_UIPanels_Game/Mainline/LootFrame.lua"] = { ["LootFrameBaseElementMixin.Init"] = true },
+    ["Blizzard_UIPanels_Game/Mainline/RoleSelectionTemplate.lua"] = {
+        ["RoleSelectionMixin.OnAccept"] = true,
+        ["RoleSelectionMixin.OnCancel"] = true,
+    },
+    ["Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua"] = {
+        ["UnitPopupAchievementButtonMixin.GetInteractDistance"] = true,
+        ["UnitPopupAchievementButtonMixin.GetText"] = true,
+        ["UnitPopupAchievementButtonMixin.OnClick"] = true,
+        ["UnitPopupRafGrantLevelButtonMixin.GetText"] = true,
+        ["UnitPopupRafGrantLevelButtonMixin.IsEnabled"] = true,
+        ["UnitPopupRafGrantLevelButtonMixin.OnClick"] = true,
     },
 }
 -- Reviewed empty overrides. Require both the declaring method and its reason.
@@ -528,7 +610,13 @@ local function indexHooks(hooks, path, text, reviewed)
         note = note and note:lower() or ""
         local signature = body:gsub("%s+%-%-.*$", "")
         local owner, name = signature:match("^function%s+([%w_]+)[:%.]([%w_]+)%b()%s*$")
-        if reviewed and owner and reviewed[owner .. "." .. name] then mark(name, line) end
+        if reviewed then
+            local declaringOwner, declaringName = owner, name
+            if not declaringOwner then
+                declaringOwner, declaringName = signature:match("^function%s+([%w_]+)[:%.]([%w_]+)%b()%s+end%s*$")
+            end
+            if declaringOwner and reviewed[declaringOwner .. "." .. declaringName] then mark(declaringName, line) end
+        end
         -- EventToastManager declares one contiguous group of empty methods.
         if group then
             if method and body:match("^end%s*$") then

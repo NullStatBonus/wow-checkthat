@@ -2442,6 +2442,8 @@ return function(env)
         def("C_Reincarnation.StopReincarnation", function() pending = nil end)
         -- WowSurveyUI accepts the survey invitation by requesting a browser open.
         def("C_WowSurvey.OpenSurvey", function() S.surveyOpenRequested = true end)
+        -- Shared menu and chat gates read this before the kiosk panel loads.
+        def("Kiosk.IsEnabled", function() return S.account.kioskEnabled == true end)
         -- CharacterSelect and AccountSaveUI read the account flags after each status update.
         local function saveState() return S.account.save or {} end
         local setAccount = capi.areas.account
@@ -2452,6 +2454,8 @@ return function(env)
             if v ~= false and (type(v) ~= "table" or (v.save ~= nil and type(v.save) ~= "table")) then
                 error("st.capi.set: account must be a table with an optional save table, or false", 0)
             end
+            assert(not v or v.kioskEnabled == nil or type(v.kioskEnabled) == "boolean",
+                "account.kioskEnabled needs a boolean")
             local interstitial = v and v.subscriptionInterstitial
             local previousInterstitial = S.account.subscriptionInterstitial
             local previousPreferredPlay = S.account.preferredPlay
@@ -15086,9 +15090,9 @@ return function(env)
         -- CalendarDocumentation / Blizzard_Calendar Classic. Selection follows the row across
         -- month changes. Only UpdateEvent publishes draft settings. Invite replies apply immediately.
         local function cal(name, fn) def("C_Calendar." .. name, fn) end
-        local function rows()
+        local function rows(calendar)
             local list = {}
-            for key, day in pairs(S.calendar.days or {}) do
+            for key, day in pairs((calendar or S.calendar).days or {}) do
                 local y, m, n = key:match("^(%d+)%-(%d+)%-(%d+)$")
                 for i, r in ipairs(day) do
                     if r.event then
@@ -15359,13 +15363,28 @@ return function(env)
             local r = selected()
             if r and r.event.inviteStatus and r.event.modStatus ~= "CREATOR" then remove(r); fire("CALENDAR_UPDATE_PENDING_INVITES") end
         end)
-        local function guild()
+        local function guild(calendar)
             local out = {}
-            for _, x in ipairs(rows()) do
+            for _, x in ipairs(rows(calendar)) do
                 local kind = x.row.event.calendarType
                 if kind == "GUILD_EVENT" or kind == "GUILD_ANNOUNCEMENT" then out[#out + 1] = x end
             end
             return out
+        end
+        -- GuildNews reads the guild subset independently of the calendar button.
+        -- Compare the event and its position, never unrelated rows in x.day.
+        local setCalendar = capi.areas.calendar
+        capi.areas.calendar = function(v)
+            assert(v == false or type(v) == "table", "calendar needs a table or false")
+            local before, after = guild(), guild(v or {})
+            local result = setCalendar(v)
+            for i = 1, math.max(#before, #after) do
+                local a, b = before[i], after[i]
+                if not a or not b or a.key ~= b.key or a.i ~= b.i or not sameValue(a.row.event, b.row.event) then
+                    return { { "CALENDAR_UPDATE_GUILD_EVENTS", n = 1 } }
+                end
+            end
+            return result
         end
         cal("GetNumGuildEvents", function() return #guild() end)
         cal("GetGuildEventSelectionInfo", function(i) return index(guild()[i]) end)

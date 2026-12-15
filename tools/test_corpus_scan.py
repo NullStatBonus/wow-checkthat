@@ -112,6 +112,19 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_hardcore_deferral_leaves_shared_death_paths_and_guild_calls_active(self):
+        gate = "C_GameRules.IsHardcoreActive"
+        prefix = "StaticPopupDialogs.HARDCORE_DEATH_GUILD_HANDOFF."
+        hidden = {("tableMethods", prefix + name): gate for name in
+                  ("EditBoxOnEnterPressed", "EditBoxOnTextChanged", "OnAccept", "OnShow", "OnUpdate")}
+        names = set(hidden) | {("tableMethods", "StaticPopupDialogs.DEATH.OnAccept"),
+                               ("tableMethods", prefix + "OnHide"), ("api", "GetDeathStaticPopup"),
+                               ("api", "CheckHardcoreGuildLeadStatus"), ("cApi", "C_GuildInfo.SetLeader")}
+        capture = {"build": "1", "match": {gate: [False]}}
+        self.assertEqual(cov.deferred_features("1", names, capture), hidden)
+        capture["match"][gate] = [True]
+        self.assertFalse(cov.deferred_features("1", names, capture))
+
     def test_plunderstorm_defers_only_mode_specific_end_match_map_and_action_paths(self):
         gate = "C_GameRules.IsPlunderstorm"
         paths = {"C_EndOfMatchUI.GetEndOfMatchDetails", "C_WorldLootObject.DoesSlotMatchInventoryType"}
@@ -672,6 +685,7 @@ return function() return nil, nil, nil, nil, {
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
+                   "CALENDAR_UPDATE_GUILD_EVENTS": ["guild-news-calendar"],
                    "CALENDAR_UPDATE_EVENT_LIST": ["calendar", "calendar-add", "calendar-remove", "calendar-response", "calendar-update"],
                    "TRADE_SKILL_CLOSE": ["close-profession"], "TRADE_SHOW": ["open-trade"], "TRADE_CLOSED": ["close-trade"],
                    "TRAINER_SHOW": ["trainer"], "TRAINER_UPDATE": ["learn-skill"], "TRAINER_CLOSED": ["close-trainer"],
@@ -1036,7 +1050,8 @@ return function() return nil, nil, nil, nil, {
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
                 expected["ITEM_CHANGED"] = ["incoming-item"]
                 client_inbound.add("ITEM_CHANGED")
-                for name in ("BONUS_ROLL_STARTED", "BONUS_ROLL_RESULT", "CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED", "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL"):
+                for name in ("BONUS_ROLL_STARTED", "BONUS_ROLL_RESULT", "CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED",
+                             "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL", "QUEST_LOOT_RECEIVED", "QUEST_CURRENCY_LOOT_RECEIVED"):
                     expected[name] = ["incoming-loot"]
                     client_inbound.add(name)
             weights = usage.copy()

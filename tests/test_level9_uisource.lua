@@ -10235,6 +10235,65 @@ for _, client in ipairs({"era", "forever"}) do
     end)
 end
 
+for _, client in ipairs({"era", "forever"}) do
+    test("empty stock table methods: " .. client .. " preserves the remaining reviewed callbacks", function()
+        local source = H.uiSourceDir(client)
+        if not source then return end
+        local st = uisClient(client, source)
+        local hooks = {
+            ClubFinderApplicantListMixin = "OnHide",
+            SettingsColorSwatchControlMixin = "SetButtonState",
+            UnitPopupRafGrantLevelButtonMixin = "GetText IsEnabled OnClick",
+        }
+        if client == "era" then
+            hooks.CombatOverrides = "CreateOccludedSilhouettePlayerSetting"
+            hooks.UnitPopupAchievementButtonMixin = "GetText GetInteractDistance OnClick"
+            T.eq(st.clientHooks["CombatOverrides.AdjustCombatSettings"], nil)
+        else
+            hooks.AreaPOIEventDataProviderMixin = "GetBountyInfo"
+            hooks.AreaPOIEventPinMixin = "SetTexture"
+            hooks.ClassNameplateBar = "OnOptionsUpdated UpdateMaxPower UpdatePower"
+            hooks.CombatOverrides = "AdjustCombatSettings"
+            hooks.ContainerFrameCombinedBagsMixin = "UpdateFilterIcon"
+            hooks.ControlsOverrides = "SetupAutoDismountSetting"
+            hooks.FramerateFrameMixin = "UpdatePosition"
+            hooks.FriendsPlotPinMixin = "Refresh"
+            hooks.FyrakkFlightVignettePinMixin = "ApplyTextures UpdateFogOfWar"
+            hooks.GamepadActionBarButtonFlyoutMixin = "UpdateBorderShadow"
+            hooks.GamepadHostileTargetingActionBarMixin = "ResetDpadBottom ResetDpadLeft ResetDpadRight ResetDpadTop ResetFaceBottom"
+            hooks.GamepadShortcutsActionBarMixin = "ResetDpadBottom ResetDpadLeft ResetDpadRight ResetDpadTop ResetFaceLeft ResetFaceRight ResetFaceTop"
+            hooks.GraphicsOverrides = "AdjustAdvancedQualityControls"
+            hooks.HonorBarMixin = "OnShow UpdateTick"
+            hooks.LootFrameBaseElementMixin = "Init"
+            hooks.ModelPanningFrameMixin = "OnLoad"
+            hooks.NameplatesOverrides = "AdjustNameplateSettings"
+            hooks.NeighborhoodMapBasePinMixin = "Refresh"
+            hooks.OccupiedPlotPinMixin = "Refresh"
+            hooks.PVPMatchResultsMixin = "AddItemReward DisplayRewards InitConquestFrame InitHonorFrame InitRatingFrame"
+            hooks.PlayerChoiceCovenantChoiceOptionTemplateMixin = "GetOptionFontInfo OnShow Reset SetupHeader SetupRewards SetupSubHeader SetupTextFonts"
+            hooks.PlayerChoiceNormalOptionGridTemplateMixin = "Reset"
+            hooks.PlayerChoicePowerChoiceTemplateMixin = "SetupRewards SetupSubHeader"
+            hooks.PlayersPlotPinMixin = "Refresh"
+            hooks.QuestAccountCompletedNoticeMixin = "OnEnter OnLeave Refresh"
+            hooks.RecruitListButtonSocialMixin = "MakeDivider"
+            hooks.RewardBadgeMixin = "OnEnter OnLeave Update"
+            hooks.RoleSelectionMixin = "OnAccept OnCancel"
+            hooks.UnoccupiedPlotPinMixin = "Refresh"
+            T.eq(st.clientHooks["PVPMatchResultsMixin.OnHide"], nil)
+            T.eq(st.clientHooks["PlayerChoicePowerChoiceTemplateMixin.Reset"], nil)
+            T.eq(st.clientHooks["QuestAccountCompletedNoticeMixin.OnLoad"], nil)
+        end
+        for owner, methods in pairs(hooks) do
+            for method in methods:gmatch("%S+") do
+                local path = owner .. "." .. method
+                T.eq(st.installedFrom[path], "blizzard-ui", path)
+                T.eq(st.clientHooks[path], true, path)
+                T.eq(select("#", _G[owner][method]({})), 0, path)
+            end
+        end
+    end)
+end
+
 test("popup source: Forever uses the Camelot bind-warning result", function()
     local source = H.uiSourceDir("forever")
     if not source then return end

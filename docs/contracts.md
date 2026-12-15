@@ -663,6 +663,23 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both pins read kiosk state before enabling menu actions. GuildNews reads
+the guild subset of the calendar even when the calendar button is disabled.
+The harness compares guild rows across snapshots. It does not infer live
+refresh timing. SecureTemplates and historical macro usage inform the
+explicit running index and button. Live macro context remains unmeasured.
+The Classic barber popup invokes the existing customization flow.
+Forever GarrisonSharedTemplates checks the held item. Loot documentation
+defines the quest item and currency payloads.
+
+The source index verifies reviewed empty base and client methods in the
+active file, including one-line declarations and inherited callbacks.
+Examples include player choice, PvP results, role selection and nameplates.
+Camelot checks Hardcore and guild leadership before showing the death
+handoff. CTProbe recorded Hardcore inactive on both builds. Only the five
+handoff dialog callbacks qualify for deferral. Shared death and guild
+operations remain active.
+
 Both pinned OverrideActionBar XML files bind vehicle aim press and release.
 PetitionFrame and the guild, quest and PvP event documentation supply the
 registrar, offer and update paths. The Forever Escape handler checks
