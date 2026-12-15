@@ -200,6 +200,17 @@ class CoverageTest(unittest.TestCase):
                 capture["match"][gate] = [True]
                 self.assertEqual(cov.event_gaps("1", names, capture, {})["active"], names)
 
+    def test_recruitment_limits_require_support_but_status_stays_visible(self):
+        gate = "C_RecruitAFriend.IsSystemSupported"
+        names = ["RAF_SYSTEM_INFO_UPDATED", "RAF_SYSTEM_ENABLED_STATUS"]
+        capture = {"build": "1", "match": {gate: [False]}}
+        scope = cov.event_gaps("1", names, capture, {})
+        self.assertEqual(scope["deferredBy"], {names[0]: gate})
+        self.assertEqual(scope["active"], names[1:])
+        self.assertEqual(cov.event_gaps("2", names, capture, {})["active"], names)
+        capture["match"] = {"C_RecruitAFriend.IsRecruitingEnabled": [False]}
+        self.assertEqual(cov.event_gaps("1", names, capture, {})["active"], names)
+
     def test_duplicate_hardcore_samples_keep_death_alerts_active(self):
         gate = "C_GameRules.IsHardcoreActive"
         capture = {"build": "1", "match": {gate: [False]}}
@@ -1392,6 +1403,7 @@ return function() return nil, nil, nil, nil, {
                      "close-runeforge", "incoming-leave-runeforge")
                 also("GARRISON_BUILDING_PLACED", "garrison-start-building", "garrison-start-second-building")
                 also("GARRISON_BUILDING_ACTIVATABLE", "garrison-construction-finished")
+                also("CONTENT_TRACKING_LIST_UPDATE", "incoming-tracking-disabled")
                 also("GARRISON_MISSION_LIST_UPDATE", "garrison-open-mission-chest")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
@@ -1543,6 +1555,19 @@ return function() return nil, nil, nil, nil, {
                 "purchase-store-item": "ACCOUNT_STORE_CURRENCY_AVAILABLE_UPDATED ACCOUNT_STORE_ITEM_INFO_UPDATED",
                 "repeat-store-purchase": "ACCOUNT_STORE_TRANSACTION_ERROR",
                 "refund-store-item": "ACCOUNT_STORE_CURRENCY_AVAILABLE_UPDATED ACCOUNT_STORE_ITEM_INFO_UPDATED",
+                "validate-character-service-assignment": "ASSIGN_VAS_RESPONSE",
+                "essence-activation-rejected": "AZERITE_ESSENCE_ACTIVATION_FAILED",
+                "essence-close-forge": "AZERITE_ESSENCE_FORGE_CLOSE",
+                "essence-pending": "PENDING_AZERITE_ESSENCE_CHANGED",
+                "essence-clear-pending": "PENDING_AZERITE_ESSENCE_CHANGED",
+                "catalog-shop-refund-disabled": "BULK_REFUND_RESULT_RECEIVED",
+                "catalog-shop-open-disabled": "CATALOG_SHOP_DISABLED",
+                "catalog-shop-refresh-unknown-balance": "CATALOG_SHOP_VIRTUAL_CURRENCY_BALANCE_UPDATE_FAILURE",
+                "incoming-widget-display": "GENERIC_WIDGET_DISPLAY_SHOW",
+                "request-current-affixes": "MYTHIC_PLUS_CURRENT_AFFIX_UPDATE",
+                "photo-sharing-disabled-upload": "PHOTO_SHARING_PHOTO_UPLOAD_STATUS",
+                "token-buy-disabled": "TOKEN_BUY_RESULT",
+                "request-token-confirmation": "TOKEN_BUY_CONFIRM_REQUIRED",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1767,6 +1792,24 @@ return function() return nil, nil, nil, nil, {
                     "close-runeforge": "RUNEFORGE_LEGENDARY_CRAFTING_CLOSED",
                     "incoming-open-runeforge": "RUNEFORGE_LEGENDARY_CRAFTING_OPENED",
                     "incoming-open-runeforge-upgrade": "RUNEFORGE_LEGENDARY_CRAFTING_OPENED",
+                    "request-map-leaders": "CHALLENGE_MODE_LEADERS_UPDATE",
+                    "request-map-list": "CHALLENGE_MODE_MAPS_UPDATE",
+                    "request-chest-rewards": "CHEST_REWARDS_UPDATED_FROM_SERVER",
+                    "incoming-tracking-disabled": "CONTENT_TRACKING_IS_ENABLED_UPDATE",
+                    "incoming-instance-leaver": "INSTANCE_LEAVER_STATUS_CHANGED",
+                    "incoming-instance-leaver-cleared": "INSTANCE_LEAVER_STATUS_CHANGED",
+                    "incoming-tutorial-departure": "LEAVING_TUTORIAL_AREA",
+                    "incoming-mentor": "MENTORSHIP_STATUS_CHANGED",
+                    "perks-refund-closed-vendor": "PERKS_PROGRAM_RESULT_ERROR",
+                    "shipment-crafter": "SHIPMENT_CRAFTER_INFO",
+                    "soulbind-commit": "SOULBIND_CONDUIT_INSTALLED SOULBIND_CONDUIT_UNINSTALLED SOULBIND_NODE_UPDATED SOULBIND_PENDING_CONDUIT_CHANGED",
+                    "soulbind-queue-removal": "SOULBIND_PENDING_CONDUIT_CHANGED",
+                    "soulbind-queue-install": "SOULBIND_PENDING_CONDUIT_CHANGED",
+                    "soulbind-select-branch": "SOULBIND_NODE_LEARNED SOULBIND_NODE_UNLEARNED SOULBIND_PATH_CHANGED",
+                    "soulbind-close-forge": "SOULBIND_FORGE_INTERACTION_ENDED",
+                    "favorite-owned-scene": "WARBAND_SCENE_FAVORITES_UPDATED",
+                    "generate-weekly-rewards": "WEEKLY_REWARDS_UPDATE",
+                    "claim-weekly-reward": "WEEKLY_REWARDS_UPDATE",
                     "journal-quest": "AJ_QUEST_LOG_OPEN",
                     "map-quest-lines": "QUESTLINE_UPDATE",
                     "incoming-tutorial-combat": "TUTORIAL_COMBAT_EVENT",

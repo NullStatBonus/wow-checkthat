@@ -214,7 +214,7 @@ EVENT_GATES = {
     "C_RecentAllies.IsSystemSupported": (
         "LET_RECENT_ALLIES_SEE_LOCATION_SETTING_UPDATED", "RECENT_ALLIES_CACHE_UPDATE",
         "RECENT_ALLIES_DATA_READY", "RECENT_ALLY_DATA_UPDATED"),
-    "C_RecruitAFriend.IsSystemSupported": ("RAF_INFO_UPDATED", "RAF_REWARD_CLAIM_FAILED"),
+    "C_RecruitAFriend.IsSystemSupported": ("RAF_INFO_UPDATED", "RAF_REWARD_CLAIM_FAILED", "RAF_SYSTEM_INFO_UPDATED"),
     "C_EncounterWarnings.IsFeatureAvailable": ("ENCOUNTER_WARNING",),
     "C_EncounterTimeline.IsFeatureAvailable": (
         "ENCOUNTER_TIMELINE_EVENT_ADDED", "ENCOUNTER_TIMELINE_EVENT_REMOVED",

@@ -280,6 +280,7 @@ local function exercise(ctx)
         action("board-tick", ctx.advance, 1)
         action("leave-board", g.CloseMissionNPC)
         action("shipments", g.RequestLandingPageShipmentInfo)
+        action("shipment-crafter", g.RequestShipmentInfo)
         action("place-order", g.RequestShipmentCreation, 1)
         action("leave-garrison", ctx.state, { garrison = false })
     end
@@ -2147,6 +2148,7 @@ local function exercise(ctx)
     } })
     action("token-market-price", C_WowTokenPublic.UpdateMarketPrice)
     action("token-listed-distributions", C_WowTokenPublic.UpdateListedAuctionableTokens)
+    action("request-token-confirmation", C_WowTokenPublic.BuyToken)
     action("incoming-token-market-status", ctx.state, { tokenMarket = {
         enabled = true, displayInAH = true, pollTimeSeconds = 60, statusChanged = true,
     } })
@@ -2255,6 +2257,102 @@ local function exercise(ctx)
         action("close-covenant-preview", C_CovenantPreview.CloseFromUI)
         change("incoming-open-island-queue", { interaction = { type = kinds.IslandQueue } })
         action("close-island-queue", C_IslandsQueue.CloseIslandsQueueScreen)
+    end
+    action("incoming-widget-display", ctx.state, { genericWidgetDisplay = {
+        frameWidth = 500, frameHeight = 200, uiWidgetSetID = 22, title = "Completed",
+        extraButtonText = "Details", closeButtonText = "Done",
+    } })
+    action("acknowledge-widget", C_GenericWidgetDisplay.Acknowledge)
+    if C_WeeklyRewards and C_WeeklyRewards.OnUIInteract then
+        action("incoming-weekly-chest", ctx.state, { challenge = { maps = { [375] = { mapID = 2290 } },
+            weekly = { interaction = true, available = true, activities = {
+                { id = 7, claimID = 80, rewards = { { id = 12 } } },
+            } },
+        } })
+        action("request-map-list", C_MythicPlus.RequestMapInfo)
+        action("request-map-leaders", C_ChallengeMode.RequestLeaders, 375)
+        action("generate-weekly-rewards", C_WeeklyRewards.OnUIInteract)
+        action("claim-weekly-reward", C_WeeklyRewards.ClaimReward, 80)
+        action("leave-weekly-chest", C_WeeklyRewards.CloseInteraction)
+    end
+    if C_MythicPlus and C_MythicPlus.RequestCurrentAffixes then
+        action("request-current-affixes", C_MythicPlus.RequestCurrentAffixes)
+    end
+    if C_WarbandScene and C_WarbandScene.SetFavorite then
+        local previous, account = ctx.state().account, {}
+        for key, value in pairs(previous) do account[key] = value end
+        account.warbandScenes = { entries = { [4] = { name = "Camp", quality = 2, owned = true } } }
+        action("incoming-owned-scene", ctx.state, { account = account })
+        action("favorite-owned-scene", C_WarbandScene.SetFavorite, 4, true)
+        action("restore-account-after-scene", ctx.state, { account = previous })
+    end
+    if C_PerksProgram and C_PerksProgram.RequestPendingChestRewards then
+        action("incoming-chest-rewards", ctx.state, { perks = { pendingRewards = { { rewardAmount = 10 } } } })
+        action("request-chest-rewards", C_PerksProgram.RequestPendingChestRewards)
+    end
+    if interface == 16001 then
+        action("incoming-mentor", ctx.state, { mentorship = { status = Enum.PlayerMentorshipStatus.Mentor } })
+        action("incoming-instance-leaver", ctx.state, { instanceLeaver = true })
+        action("incoming-instance-leaver-cleared", ctx.state, { instanceLeaver = false })
+        action("incoming-tutorial-departure", ctx.state, { tutorialArea = "leaving" })
+        action("return-to-tutorial", C_Tutorial.ReturnToTutorialArea)
+        local tracking = {}
+        for key, value in pairs(ctx.state().contentTracking) do tracking[key] = value end
+        tracking.enabled = false
+        action("incoming-tracking-disabled", ctx.state, { contentTracking = tracking })
+    end
+    do
+        local shop = C_CatalogShop
+        action("catalog-shop-reset", ctx.state, { catalogShop = false })
+        action("catalog-shop-open-disabled", shop.OpenCatalogShopInteractionFromShop)
+        action("catalog-shop-refresh-unknown-balance", shop.RefreshVirtualCurrencyBalance, "TEST")
+        action("catalog-shop-refund-disabled", shop.BulkRefundDecors, { "Decor-1" })
+    end
+    if C_PerksProgram and C_PerksProgram.RequestRefund then
+        action("perks-refund-closed-vendor", C_PerksProgram.RequestRefund, 1)
+    end
+    do
+        local token = C_WowTokenPublic
+        action("token-buy-disabled", token.BuyToken)
+    end
+    do
+        local services = C_CharacterServices
+        action("incoming-character-service-distribution", ctx.state, { characterServices = {
+            distributions = { { serviceType = 7, amount = 1, storeError = 4 } },
+        } })
+        action("validate-character-service-assignment", services.AssignNameChangeDistribution,
+            "Player-1", "Scout", "", true, 7)
+        action("character-service-distribution-reset", ctx.state, { characterServices = false })
+    end
+    if C_PhotoSharing and C_PhotoSharing.UploadPhotoToService and not C_PhotoSharing.IsEnabled() then
+        action("photo-sharing-disabled-upload", C_PhotoSharing.UploadPhotoToService, "", "")
+    end
+    if C_Soulbinds and C_Soulbinds.SelectNode then
+        local s = C_Soulbinds
+        local nodes, tx = Enum.SoulbindNodeState, Enum.SoulbindConduitTransactionType
+        action("soulbind-forge-fixture", ctx.state, { progression = { soulbindForge = true,
+            conduits = { [2] = { conduitType = 0, conduitRank = 4 } },
+            soulbinds = { [7] = { tree = { editable = true, nodes = {
+                { ID = 11, row = 2, state = nodes.Selected, conduitType = 0, conduitID = 2, conduitRank = 4 },
+                { ID = 12, row = 2, state = nodes.Selectable, conduitType = 0 },
+            } } } },
+        } })
+        action("soulbind-select-branch", s.SelectNode, 12)
+        action("soulbind-queue-removal", s.ModifyNode, 11, 2, tx.Uninstall)
+        action("soulbind-queue-install", s.ModifyNode, 12, 2, tx.Install)
+        action("soulbind-commit", s.CommitPendingConduitsInSoulbind, 7)
+        action("soulbind-close-forge", s.CloseUI)
+    end
+    if C_AzeriteEssence and C_AzeriteEssence.SetPendingActivationEssence then
+        local e = C_AzeriteEssence
+        action("essence-forge-fixture", ctx.state, { azerite = { atForge = true,
+            essences = { { ID = 7, unlocked = true, valid = true }, { ID = 8, unlocked = true, valid = false } },
+            milestones = { { ID = 40, slot = 0, unlocked = true } },
+        } })
+        action("essence-pending", e.SetPendingActivationEssence, 7)
+        action("essence-clear-pending", e.ClearPendingActivationEssence)
+        action("essence-activation-rejected", e.ActivateEssence, 8, 40)
+        action("essence-close-forge", e.CloseForge)
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
