@@ -1,20 +1,22 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
-test("Forever scenario POI updates track icon additions, edits and removals", function()
-    T.eq(W.ok(9, function(ctx)
-        local scenario = { name = "Trial", iconsByMap = { [2444] = {
-            { x = .2, y = .4, atlas = "Scenario", description = "Objective" },
-        } } }
-        local events = W.watch("SCENARIO_POI_UPDATE")
-        ctx.state({ scenario = scenario })
-        ctx.state({ scenario = scenario })
-        scenario.iconsByMap[2444][1].description = "New objective"
-        ctx.state({ scenario = scenario })
-        local name = C_ScenarioInfo.GetScenarioIconInfo(2444)[1].description
-        ctx.state({ scenario = false })
-        return W.J(name, table.concat(events, ","))
-    end, W.FOREVER), "returned [New objective|SCENARIO_POI_UPDATE,SCENARIO_POI_UPDATE,SCENARIO_POI_UPDATE]")
+test("scenario POI updates track icon additions, edits and removals", function()
+    for _, client in ipairs({ W.ERA, W.FOREVER }) do
+        T.eq(W.ok(9, function(ctx)
+            local scenario = { name = "Trial", iconsByMap = { [2444] = {
+                { x = .2, y = .4, atlas = "Scenario", description = "Objective" },
+            } } }
+            local events = W.watch("SCENARIO_POI_UPDATE")
+            ctx.state({ scenario = scenario })
+            ctx.state({ scenario = scenario })
+            scenario.iconsByMap[2444][1].description = "New objective"
+            ctx.state({ scenario = scenario })
+            local name = C_ScenarioInfo.GetScenarioIconInfo(2444)[1].description
+            ctx.state({ scenario = false })
+            return W.J(name, table.concat(events, ","))
+        end, client), "returned [New objective|SCENARIO_POI_UPDATE,SCENARIO_POI_UPDATE,SCENARIO_POI_UPDATE]")
+    end
 end)
 
 test("Forever scenario spell updates track changes to the current step", function()

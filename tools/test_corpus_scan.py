@@ -1014,7 +1014,6 @@ return function() return nil, nil, nil, nil, {
                                 LORE_TEXT_UPDATED_CAMPAIGN=["campaign-lore"])
                 expected.update(NAVIGATION_FRAME_CREATED=["navigation-start"], NAVIGATION_DESTINATION_REACHED=["arrival"],
                                 NAVIGATION_FRAME_DESTROYED=["vignette"], NEW_PET_ADDED=["pet-collection"],
-                                SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
                                 ARCHAEOLOGY_SURVEY_CAST=["survey"])
                 expected["BAG_CONTAINER_UPDATE"] = sorted(["bank-tabs"] + expected["BAG_CONTAINER_UPDATE"])
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"], ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
@@ -1075,9 +1074,10 @@ return function() return nil, nil, nil, nil, {
                                 OPEN_SPLASH_SCREEN=["show-news"], VIGNETTES_UPDATED=["minimap", "vignette"],
                                 VIGNETTE_MINIMAP_UPDATED=["minimap"], CRITERIA_COMPLETE=["criterion"],
                                 ACHIEVEMENT_SEARCH_UPDATED=["achievement-search"],
-                                SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
-                                SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"],
                                 CHAT_MSG_COLLECTED_APPEARANCE=["incoming-chat"])
+            expected.update(SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
+                            SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
+                            SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"])
             client_inbound = set(inbound)
             if client == "era":
                 client_inbound.add("ARENA_TEAM_INVITE_REQUEST")

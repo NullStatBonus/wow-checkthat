@@ -11726,7 +11726,7 @@ return function(env)
         end
         local function applyScenario(v, old)
             local events = setScenario(v)
-            if client == "forever" and not sameValue(pois(old), pois(v)) then
+            if not sameValue(pois(old), pois(v)) then
                 events[#events + 1] = { "SCENARIO_POI_UPDATE", n = 1 }
             end
             return events
@@ -11775,23 +11775,21 @@ return function(env)
                     assert(count == #icons, "scenario icons need consecutive indices")
                 end
             end
-            if client == "forever" then
-                assert(v.tieredEntrance == nil or type(v.tieredEntrance) == "boolean",
-                    "scenario.tieredEntrance needs a boolean")
-                local spells = v.tieredEntranceSpells
-                if spells ~= nil then
-                    assert(type(spells) == "table", "scenario.tieredEntranceSpells needs a list of spell IDs")
-                    local count = 0
-                    for index, id in pairs(spells) do
-                        assert(finite(index) and index >= 1 and index <= #spells and index % 1 == 0
-                            and finite(id) and id > 0 and id % 1 == 0, "scenario.tieredEntranceSpells needs a list of spell IDs")
-                        count = count + 1
-                    end
-                    assert(count == #spells, "scenario.tieredEntranceSpells needs a list of spell IDs")
+            assert(v.tieredEntrance == nil or type(v.tieredEntrance) == "boolean",
+                "scenario.tieredEntrance needs a boolean")
+            local spells = v.tieredEntranceSpells
+            if spells ~= nil then
+                assert(type(spells) == "table", "scenario.tieredEntranceSpells needs a list of spell IDs")
+                local count = 0
+                for index, id in pairs(spells) do
+                    assert(finite(index) and index >= 1 and index <= #spells and index % 1 == 0
+                        and finite(id) and id > 0 and id % 1 == 0, "scenario.tieredEntranceSpells needs a list of spell IDs")
+                    count = count + 1
                 end
+                assert(count == #spells, "scenario.tieredEntranceSpells needs a list of spell IDs")
             end
             local events = applyScenario(v, old)
-            if client == "forever" and type(old) == "table" and old.scenarioID == v.scenarioID
+            if type(old) == "table" and old.scenarioID == v.scenarioID
                 and (v.scenarioID ~= nil or old.name == v.name) then
                 if (v.stepID or v.currentStage or 1) ~= (old.stepID or old.currentStage or 1) then
                     events[1] = { "SCENARIO_UPDATE", true, n = 2 }
@@ -11808,7 +11806,7 @@ return function(env)
                 for _, id in ipairs(changed) do
                     events[#events + 1] = { "SCENARIO_CRITERIA_UPDATE", id, n = 2 }
                     -- BonusObjectiveTracker resolves the criteria ID against its bonus steps.
-                    if bonus[id] and previous[id] and previous[id].completed ~= true and current[id].completed == true then
+                    if client == "forever" and bonus[id] and previous[id] and previous[id].completed ~= true and current[id].completed == true then
                         events[#events + 1] = { "CRITERIA_COMPLETE", id, n = 2 }
                     end
                 end
@@ -11825,18 +11823,17 @@ return function(env)
             return { startSoundKitID = info.startSoundKitID,
                 themeColor = color and _G.CreateColor(color.r, color.g, color.b, 1) }
         end)
-        if client == "forever" then
-            def("C_ScenarioInfo.IsTieredEntranceScenario", function()
-                return (S.scenario or {}).tieredEntrance == true
-            end)
-            def("C_ScenarioInfo.GetTieredEntranceActiveSpells", function()
-                return copy((tieredSpells(S.scenario)))
-            end)
-            def("C_ScenarioInfo.GetScenarioIconInfo", function(mapID)
-                local icons = ((S.scenario or {}).iconsByMap or {})[mapID]
-                if icons then return copy(icons) end
-            end)
-        end
+        def("C_ScenarioInfo.IsTieredEntranceScenario", function()
+            return (S.scenario or {}).tieredEntrance == true
+        end)
+        def("C_ScenarioInfo.GetTieredEntranceActiveSpells", function()
+            return copy((tieredSpells(S.scenario)))
+        end)
+        def("C_ScenarioInfo.GetScenarioIconInfo", function(mapID)
+            local icons = ((S.scenario or {}).iconsByMap or {})[mapID]
+            if icons then return copy(icons) end
+            if client == "era" then return {} end
+        end)
         def("C_Scenario.IsInScenario", function()
             local c = C()
             return not not S.scenario or (c and c.instance or {}).type == "scenario"

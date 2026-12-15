@@ -11213,6 +11213,13 @@ return function(env)
             if r then return r.name, r.canEnter == true, r.isHoliday == true, r.isRandom == true, r.battlegroundID, r.mapDescription,
                 r.mapID, r.maxPlayers, r.gameType, r.icon, r.shortDescription, r.longDescription, r.hasControllingHoliday == true end
         end
+        -- Cataclysm's honor frame passes the same index as GetBattlegroundInfo.
+        d.CanInitiateWarGame = function(index)
+            if not isID(index) then return end
+            local row = catalog()[index]
+            local eligibility = row and row.warGameEligibility
+            if eligibility then return eligibility.canInitiate, eligibility.minPlayers, eligibility.maxPlayers end
+        end
         d.GetMaxBattlefieldID = function()
             local limit = S.pvp and S.pvp.queueLimit or _G.MAX_BATTLEFIELD_QUEUES or 0
             for i in pairs(S.pvp and S.pvp.queues or {}) do if type(i) == "number" and i > limit then limit = i end end
@@ -12973,11 +12980,28 @@ return function(env)
         d.GetGMTicket = function() recordSupportRequest("GetGMTicket") end
         d.DeleteGMTicket = function() recordSupportRequest("DeleteGMTicket") end
         d.GMResponseResolve = function() recordSupportRequest("GMResponseResolve") end
+        -- Legacy HelpFrame passes a lag category from STATIC_CONSTANTS. Both client censuses give IDs 1-6.
+        d.GMReportLag = function(category)
+            if isID(category) and category <= 6 then recordSupportRequest("GMReportLag") end
+        end
         d.ReportBug = function(description)
             if type(description) == "string" then recordSupportRequest("ReportBug") end
         end
         d.ReportSuggestion = function(description)
             if type(description) == "string" then recordSupportRequest("ReportSuggestion") end
+        end
+        -- 7.3.5 HelpFrame.lua checks each feedback form and the shared ticket throttle.
+        if client == "era" then
+            d.GMSubmitBug = function(description)
+                if d.GMEuropaBugsEnabled() and not d.GMQuickTicketSystemThrottled() and type(description) == "string" then
+                    recordSupportRequest("GMSubmitBug")
+                end
+            end
+            d.GMSubmitSuggestion = function(description)
+                if d.GMEuropaSuggestionsEnabled() and not d.GMQuickTicketSystemThrottled() and type(description) == "string" then
+                    recordSupportRequest("GMSubmitSuggestion")
+                end
+            end
         end
     end
     d.GMRequestPlayerInfo = function(name)
@@ -19668,6 +19692,14 @@ return function(env)
         for _, row in ipairs(out.battlegrounds or {}) do
             validateIDs("battleground.instances", row.instances)
             need(row.groupsAllowed == nil or type(row.groupsAllowed) == "boolean", "groupsAllowed needs a boolean")
+            local eligibility = row.warGameEligibility
+            if eligibility ~= nil then
+                need(type(eligibility) == "table" and type(eligibility.canInitiate) == "boolean"
+                    and (eligibility.minPlayers == nil or isID(eligibility.minPlayers))
+                    and (eligibility.maxPlayers == nil or isID(eligibility.maxPlayers))
+                    and (not eligibility.minPlayers or not eligibility.maxPlayers or eligibility.minPlayers <= eligibility.maxPlayers),
+                    "pvp.battlegrounds.warGameEligibility needs boolean canInitiate and optional ordered positive size bounds")
+            end
         end
         need(out.queueLimit == nil or type(out.queueLimit) == "number" and out.queueLimit >= 0 and out.queueLimit % 1 == 0,
             "pvp.queueLimit must be a nonnegative integer")

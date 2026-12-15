@@ -940,6 +940,8 @@ local function exercise(ctx)
         change("vignette", { location = { vignettes = { vignette } } })
         vignette.onMinimap = true
         change("minimap", { location = { vignettes = { vignette } } })
+    end
+    if C_ScenarioInfo then
         local bonus = { criteriaID = 9, completed = false }
         local scenario = { scenarioID = 12, currentStage = 1, criteria = { { criteriaID = 8, quantity = 0 } },
             iconsByMap = { [2444] = { { x = .2, y = .4, atlas = "Scenario", description = "Objective" } } },

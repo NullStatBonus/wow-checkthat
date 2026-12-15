@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On either client, use `ctx.state({scenario={scenarioID=12, tieredEntrance=true, tieredEntranceSpells={41}}})`. Change the same scenario’s icons, active spells, criteria, step or completion to exercise callbacks. Set `scenario=false` to clear it. This fixture does not enable a finder or load a tracker.
+
+Set `pvp.battlegrounds[index].warGameEligibility={canInitiate=true,minPlayers=2,maxPlayers=5}` for either client. The query takes the list index. Both size limits are optional. Without eligibility data the query returns no values.
+
+Both clients record `GMReportLag(1)` through `GMReportLag(6)` in `supportRequests`. Era also records bug and suggestion requests when the matching `player.gmEuropaBugsEnabled` or `player.gmEuropaSuggestionsEnabled` flag is true and `gmQuickTicketThrottled` is false or absent. The trace stores only API names.
+
 Both clients support `pcallwithenv(fn, scope, ...)` for addon Lua functions loaded by the runner. The call restores the previous environment on success or failure. It does not simulate changes to taint. `C_Debug.FrameXMLDebug(1)` enables a local flag and `0` disables it. Read it with no argument. No files are written.
 
 Forever supports [virtual conduit cursors](../tests/test_level9_virtual_cursor.lua) for a unique configured item and virtual ID. Inspect the selection through `C_Soulbinds.GetConduitCollectionDataAtCursor()`. No bag item moves. Other virtual item kinds and the native `GetCursorInfo` tuple remain unverified.
@@ -997,7 +1003,7 @@ Use `ctx.character` on both clients to supply these snapshots.
 
 Use `ctx.state({modelInfo={fov={default=90,min=60,max=100}}})` for camera limits in degrees. Supply `ctx.state` with a `console` record containing optional `collections`, `scripts` and `colors` indexed by ID. A collection has a name, optional unique tag and ordered elements with either `collectionID` or `consoleScriptID`. Script records contain `name`, `help`, `params`, `script` and `isLuaScript`. Scripts remain inert. Colors use `r`, `g` and `b` between zero and one.
 
-On Forever, use `location.closestUnits[creatureID]={x=0.3,y=0.5,distance=12}` and unit fields `alliedRace`, `heritageArmorUnlocked` and `mouseoverHighlight`. Set `social.legacyFriends`, `friendsListEnabled`, `friendTagsEnabled` and `titleFriendCustomNamesEnabled` to exercise service changes. Supply `scenario.tieredEntrance=true` and `tieredEntranceSpells` through `ctx.state`. An archaeology race's `current.artifactIndex` identifies its active project. Map counts use the configured dig sites.
+On Forever, use `location.closestUnits[creatureID]={x=0.3,y=0.5,distance=12}` and unit fields `alliedRace`, `heritageArmorUnlocked` and `mouseoverHighlight`. Set `social.legacyFriends`, `friendsListEnabled`, `friendTagsEnabled` and `titleFriendCustomNamesEnabled` to exercise service changes. An archaeology race's `current.artifactIndex` identifies its active project. Map counts use the configured dig sites.
 
 For Forever item selection, use `ctx.state({itemInteraction={info={titleText="Convert"},spellID=191,charge={newChargeAmount=2,rechargeRate=86400,timeToNextCharge=20}}})`. Set the item's `conversion.currencyCost={currencyID=160,amount=12}` or `conversion.valid=false`. Selecting the same location twice clears it. This fixture does not perform a conversion.
 

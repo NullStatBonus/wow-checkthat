@@ -728,3 +728,10 @@ Coverage SHALL defer the vendor currency refresh on matching disabled Trading Po
 #### Scenario: Vendor is unavailable
 - **WHEN** the active build reports Trading Post availability false
 - **THEN** shared currency and activity updates stay active and the raw vendor gap stays visible
+
+### Requirement: Observe scenario transitions independently of perks
+Coverage SHALL exercise configured scenario snapshots on each client with ScenarioInfo independently of the perks service.
+
+#### Scenario: Era scenario callback evidence
+- **WHEN** the event observer exercises Era scenario fixtures
+- **THEN** it can record map, spell, criteria, stage and completion callbacks without enabling gameplay

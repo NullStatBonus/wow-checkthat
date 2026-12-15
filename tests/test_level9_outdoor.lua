@@ -68,30 +68,32 @@ test("Forever vignette updates expose new world map data once per change", funct
     end, W.FOREVER), "returned [2|nil,2|2,0|nil|false]")
 end)
 
-test("Forever scenario progress reports criteria, new steps and one completion", function()
-    T.eq(ok(9, function(ctx)
-        local scenario = { scenarioID = 12, currentStage = 1, stepID = 9, numStages = 2,
-            steps = { [9] = { criteria = { { criteriaID = 70, quantity = 0 } } },
-                [15] = { isBonusStep = true, criteria = { { criteriaID = 71, quantity = 0 } } } } }
-        local function change() ctx.state({ scenario = scenario }) end
-        change()
-        local detail = watch("SCENARIO_CRITERIA_UPDATE", "SCENARIO_COMPLETED")
-        local newSteps = 0
-        local f = CreateFrame("Frame")
-        f:RegisterEvent("SCENARIO_UPDATE")
-        f:SetScript("OnEvent", function(_, _, newStep) if newStep then newSteps = newSteps + 1 end end)
-        scenario.steps[9].criteria[1].quantity = 1
-        scenario.steps[15].criteria[1].quantity = 2
-        change()
-        change()
-        scenario.currentStage, scenario.stepID = 2, 10
-        change()
-        scenario.isComplete, scenario.rewardQuestID, scenario.xp, scenario.money = true, 120, 10, 20
-        change()
-        change()
-        ctx.state({ scenario = false })
-        return J(table.concat(detail, ","), newSteps)
-    end, W.FOREVER), "returned [SCENARIO_CRITERIA_UPDATE|70,SCENARIO_CRITERIA_UPDATE|71,SCENARIO_COMPLETED|120|10|20|1]")
+test("scenario progress reports criteria, new steps and one completion", function()
+    for _, client in ipairs({ W.ERA, W.FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local scenario = { scenarioID = 12, currentStage = 1, stepID = 9, numStages = 2,
+                steps = { [9] = { criteria = { { criteriaID = 70, quantity = 0 } } },
+                    [15] = { isBonusStep = true, criteria = { { criteriaID = 71, quantity = 0 } } } } }
+            local function change() ctx.state({ scenario = scenario }) end
+            change()
+            local detail = watch("SCENARIO_CRITERIA_UPDATE", "SCENARIO_COMPLETED")
+            local newSteps = 0
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("SCENARIO_UPDATE")
+            f:SetScript("OnEvent", function(_, _, newStep) if newStep then newSteps = newSteps + 1 end end)
+            scenario.steps[9].criteria[1].quantity = 1
+            scenario.steps[15].criteria[1].quantity = 2
+            change()
+            change()
+            scenario.currentStage, scenario.stepID = 2, 10
+            change()
+            scenario.isComplete, scenario.rewardQuestID, scenario.xp, scenario.money = true, 120, 10, 20
+            change()
+            change()
+            ctx.state({ scenario = false })
+            return J(table.concat(detail, ","), newSteps)
+        end, client), "returned [SCENARIO_CRITERIA_UPDATE|70,SCENARIO_CRITERIA_UPDATE|71,SCENARIO_COMPLETED|120|10|20|1]")
+    end
 end)
 
 test("Forever scenario notifications tolerate opaque legacy records and ignore repeated flat progress", function()

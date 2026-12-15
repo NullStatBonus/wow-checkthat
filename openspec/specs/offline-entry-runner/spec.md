@@ -6258,3 +6258,14 @@ Forever SHALL keep virtual conduits separate from held bag items and record elig
 #### Scenario: Request a playlist
 - **WHEN** an eligible idle lobby fixture receives a valid playlist request
 - **THEN** the trace contains the requested playlist and queue membership stays unchanged
+
+### Requirement: Scenario snapshots and legacy service fixtures
+Level 9 SHALL return independent scenario icon and tiered spell lists and read configured battleground eligibility by list index on both clients.
+
+#### Scenario: Report privacy
+- **WHEN** an enabled and unthrottled Era feedback form submits a string
+- **THEN** only the API name enters the transient request trace
+
+#### Scenario: Scenario progress
+- **WHEN** a configured scenario progresses to another step and then completes
+- **THEN** the step callback marks the change and completion fires once with the configured rewards
