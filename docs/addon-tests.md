@@ -907,6 +907,8 @@ old and new values. Supply `unlockedEmpoweredItemsInfo` as an array of
 `{unlockedItem={equipmentSlotIndex=3}, tierIndex=2}` records for a level change.
 Replacing the item starts a new baseline.
 
+At level 9, set `distance` on nameplates and group members. `TargetNearest()` cycles through eligible friendly and hostile units together. `TargetNearest(true)` reverses the cycle. The harness breaks distance ties by fixture order, with nameplates first. Live targeting priority is unverified.
+
 Use `ctx.character` with `nameplates[i].forbidden=true` for restricted plates.
 Pass true to `C_NamePlate.GetNamePlates` to include them.
 

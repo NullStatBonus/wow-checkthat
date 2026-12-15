@@ -6548,3 +6548,10 @@ Level 9 SHALL consume each supplied mouse allowance once for valid addon calls, 
 #### Scenario: The test supplies no allowance
 - **WHEN** an addon requests a wheel action without a wheel allowance in the map
 - **THEN** the call remains unresolved
+
+### Requirement: Cycle eligible targets across factions
+Level 9 SHALL use the existing nearest-unit order without a hostility filter for TargetNearest on both clients.
+
+#### Scenario: Reverse from the nearest target
+- **WHEN** the first eligible unit is selected and TargetNearest(true) runs
+- **THEN** the last eligible unit becomes the target

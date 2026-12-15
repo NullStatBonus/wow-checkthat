@@ -6516,7 +6516,7 @@ return function(env)
                 local candidates, seen = {}, {}
                 local function add(r)
                     if seen[r.guid] or r.guid == guid or r.dead or r.ghost or r.outOfPhase or r.connected == false
-                        or r.targetable == false or r.visible == false or hostile(r) ~= enemy or players and not r.player then return end
+                        or r.targetable == false or r.visible == false or (enemy ~= nil and hostile(r) ~= enemy) or players and not r.player then return end
                     seen[r.guid] = true
                     candidates[#candidates + 1] = { unit = r, distance = r.distance or math.huge, order = #candidates + 1 }
                 end
@@ -6532,6 +6532,7 @@ return function(env)
                 target(candidates[index].unit)
             end
         end
+        d.TargetNearest = nearest(nil)
         d.TargetNearestEnemy, d.TargetNearestEnemyPlayer = nearest(true), nearest(true, true)
         d.TargetNearestFriend, d.TargetNearestFriendPlayer = nearest(false), nearest(false, true)
         d.TargetNearestPartyMember, d.TargetNearestRaidMember = nearest(false, false, "party"), nearest(false, false, "raid")

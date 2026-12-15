@@ -3119,6 +3119,22 @@ test("unit selection API gaps: scan selects on release and self highlight toggle
     for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, client), "returned [Guard|Guard|Near|Far|2|true|false|false|true]") end
 end)
 
+test("unit selection: TargetNearest cycles across factions and reverses through ties", function()
+    local function f(ctx)
+        ctx.character({ nameplates = { { name = "Wolf", hostile = true, distance = 3 },
+            { name = "Guard", distance = 3 }, { name = "Hidden", visible = false, distance = 1 } },
+            group = { members = { { name = "Scout", distance = 2 } } } })
+        local function pick(reverse)
+            TargetNearest(reverse)
+            return (UnitName("target"))
+        end
+        return J(pick(), pick(), pick(), pick(), pick(true), pick(true))
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, f, client), "returned [Scout|Wolf|Guard|Scout|Guard|Wolf]")
+    end
+end)
+
 test("unit selection: nearest cycles by distance, skips invalid units and restricts party and raid searches", function()
     local function f(ctx)
         ctx.character({ nameplates = { { name = "Far", hostile = true, distance = 12, player = true },
