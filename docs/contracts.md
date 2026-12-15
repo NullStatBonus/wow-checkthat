@@ -670,6 +670,19 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both Vanilla-style listing XML files call `StoreSecureReference` with
+`LFGListingComment` and the comment edit box. The listing mixin clears
+and copies creation fields and passes activity IDs when posting. The
+harness connects only that stock field to creation state. Other reference
+tags remain unresolved. Native edit restrictions still need verification
+(#865).
+
+The [binding signature](https://warcraft.wiki.gg/wiki/Patch_2.0.1/API_changes)
+lists a key and an optional command for `SetMouselookOverrideBinding`.
+Both censuses include the function. The harness uses the existing key
+normalizer and records requests only. No observation establishes binding
+precedence or whether omitting a command removes an override.
+
 The shared SlashCommands files check game rules, kiosk mode, beta restrictions
 and the script preference before calling the dump formatter. The offline
 loader binds this handler only when the data-only formatter is available.

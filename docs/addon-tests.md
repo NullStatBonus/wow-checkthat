@@ -523,6 +523,18 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients, type into the visible
+`LFGListingFrame.ActivityView.Comment.EditBox` with `ctx.type`.
+Posting or updating a premade listing carries the user edit into
+`C_LFGList.GetActiveEntryInfo().comment`. Clearing creation fields clears
+the box. Copying the active entry restores its comment. A script-only
+text change does not supply a user edit.
+
+After `SetMouselookOverrideBinding(key, command)`, read the last request
+in `ctx.character().bindings.mouselookOverrideRequest`. It contains the
+normalized key and optional command. The request leaves normal bindings
+and mouse state unchanged. No input runs.
+
 Both pinned clients use the stock `SlashCmdList.DUMP` handler with the
 offline data formatter. The warning preference still applies. A function
 call in the input produces an unsupported-expression message. Plans

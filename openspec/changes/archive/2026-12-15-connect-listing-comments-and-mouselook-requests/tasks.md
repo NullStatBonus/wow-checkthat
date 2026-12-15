@@ -1,0 +1,3 @@
+- [x] 1.1 Reproduce lost comments and missing binding requests on both clients.
+- [x] 1.2 Wire the registered box, user changes and creation field operations.
+- [x] 1.3 Test local binding requests and run focused listing and input checks.

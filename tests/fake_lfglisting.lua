@@ -632,7 +632,13 @@ function st.setupLFGListing(f)
         for _,b in ipairs(self.CategoryButtons) do b:SetScript("OnClick",LFGListingCategorySelectionButton_OnClick) end
     end)
     a:SetScript("OnShow",LFGListingActivityView_OnShow)
+    StoreSecureReference("LFGListingComment",a.Comment.EditBox)
+    ScrollingEdit_OnLoad(a.Comment.EditBox)
+    a.Comment.EditBox:SetMaxLetters(255)
+    a.Comment.EditBox:SetSecurityDisableSetText()
+    a.Comment.EditBox:SetSecurityDisablePaste()
     a.Comment.EditBox:SetScript("OnTextChanged",function(self,user)
+        if user then st.listingCommentChanged(self) end
         LFGListingComment_OnTextChanged(self:GetParent(),user)
         InputScrollFrame_OnTextChanged(self,user)
     end)

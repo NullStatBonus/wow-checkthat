@@ -12283,6 +12283,15 @@ return function(env)
         return key and actionOf(key) or ""
     end
     def("GetBindingAction", function(_, key, checkOverride) return actionAt(key, checkOverride) end, true)
+    -- Patch 2.0.1 lists the key and optional command. Record the request without dispatching input.
+    d.SetMouselookOverrideBinding = function(key, command)
+        local isSecret = _G.issecretvalue
+        if isSecret and (isSecret(key) or isSecret(command)) then return end
+        key = normKey(key)
+        if key and (command == nil or type(command) == "string") then
+            bs().mouselookOverrideRequest = { key = key, command = command }
+        end
+    end
     -- GetBindingFromClick(input) (Blizzard_UIParent): the held modifiers and the mouse button name a key; the answer is the command on it.
     local BUTTON_KEY = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3" }
     def("GetBindingFromClick", function(_, input)
@@ -15994,10 +16003,34 @@ return function(env)
             local a = activity(id) or {}
             return a.prebuiltTitle or a.fullName or (list(lfg().groups)[group] or {}).name
         end
-        function api.ClearCreationTextFields() edit().creation = nil end
+        -- Both Vanilla-style listing XML files register this edit box on load.
+        -- Bind only that field. A subsequent call cannot redirect the listing.
+        local commentBox
+        d.StoreSecureReference = function(tag, box)
+            local frame = rawget(_G, "LFGListingFrame")
+            if not commentBox and tag == "LFGListingComment" and type(box) == "table"
+                and type(frame) == "table" and frame.ActivityView and frame.ActivityView.Comment
+                and box == frame.ActivityView.Comment.EditBox then
+                commentBox = box
+            elseif st.onDefault then st.onDefault("StoreSecureReference") end
+        end
+        function st.listingCommentChanged(box)
+            if box ~= commentBox then return end
+            local l = edit()
+            local entry = l.activeEntry or {}
+            l.creation = l.creation or { name = entry.name, voiceChat = entry.voiceChat }
+            l.creation.comment = box:GetText()
+        end
+        function api.ClearCreationTextFields()
+            edit().creation = nil
+            if commentBox then commentBox:SetText("") end
+        end
         function api.CopyActiveEntryInfoToCreationFields()
             local a = lfg().activeEntry
-            if a then edit().creation = { name = a.name, comment = a.comment, voiceChat = a.voiceChat } end
+            if a then
+                edit().creation = { name = a.name, comment = a.comment, voiceChat = a.voiceChat }
+                if commentBox then commentBox:SetText(a.comment or "") end
+            end
         end
         function api.SetEntryTitle(...)
             local l = edit()
