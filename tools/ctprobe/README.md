@@ -126,6 +126,8 @@ PRIVACY: a reading keeps numbers, booleans, enum tokens, game paths and game tex
 
 W13 resumes by frame name across reloads. Each part keeps prior readings for names still present and reads up to 3,000 remaining frames. The progress count can change when the UI changes. A missing frame list leaves the previous readings intact. During import, a partial scan cannot replace a completed scan for the same character key. Earlier measurements keep their original build.
 
+Readiness counts a bank opening and a breath timer separately. A bank interaction alone or a fatigue timer leaves the corresponding check open. Era also requires the banker interaction. Forever needs both vendor types on one character profile. Chat, target and conversation variants can come from different profiles on the same build. Readiness checks presence. Replay checks behavior.
+
 Use `ct gaps --src <CTProbe.lua> --preview` to check the merged readings without writing files. After the session: `ct gaps --src <CTProbe.lua> --check` prints the same readiness lines from the saved variables; without `--check` it merges the readings into `tools/clients/measured-gaps.json`. The importer drops every private field name (`name`, `realm`, `guild`, `money` and others) except `name` in S3 and U12, where it is game text (talent, spec and skill line names), and unpacks v21 packed strings in C1 (`rows`), C2 (`chunks`) and W13 (`frames`) for validation.
 
 ## Versions

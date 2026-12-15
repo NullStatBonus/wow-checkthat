@@ -227,6 +227,34 @@ class Importer(unittest.TestCase):
         rows["three"] = {"v": {"player": {"reaction": 5}, "tapped": {"reaction": 2}}}
         self.assertIn("1 of", report("forever")[0])
 
+    def test_watch_readiness_requires_matching_profile_and_preserves_separate_saves(self):
+        build = "1.60.1.71427"
+        bundle = {"build": build, "gaps": {}}
+        def save(gid, key, variant, source=build):
+            rows = bundle["gaps"].setdefault(gid, {})
+            self.ct._store_gap(rows, gid, key, {"sourceBuild": source, "v": {variant: {"seen": 1}}})
+        def count(client):
+            return int(self.ct.gap_readiness({client: bundle}, client)[0].split()[1])
+        save("I7", "one", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
+        save("I18", "one", "EXHAUSTION")
+        save("I3", "one", "repair")
+        save("I3", "two", "norepair")
+        self.assertEqual(count("forever"), 0)
+        self.assertEqual(count("era"), 1)
+        save("I7", "one", "BANKFRAME_OPENED")
+        save("I18", "one", "BREATH")
+        save("I18", "one", "FEIGNDEATH")
+        save("I3", "one", "norepair")
+        self.assertEqual(count("era"), 3)
+        self.assertEqual(count("forever"), 3)
+        save("I18", "one", "EXHAUSTION", "1.60.1.71428")
+        self.assertNotIn("BREATH", bundle["gaps"]["I18"]["one"]["v"])
+        for variant in ("empty", "options"):
+            save("I13", "one", variant)
+        self.assertIn("forever: I13 missing current scenes: quests", self.ct.gap_readiness({"forever": bundle}, "forever"))
+        save("I13", "one", "quests")
+        self.assertEqual(set(bundle["gaps"]["I13"]["one"]["v"]), {"empty", "options", "quests"})
+
     def test_readiness_counts_i17_only_with_the_edit_mode_reading(self):
         found = {"forever": {"gaps": {"I17": {"MAGE-Gnome-10": {"v": {"closed": {"list": {"count": 0}}}}}}}}
         waiting = lambda: [l for l in self.ct.gap_readiness(found, "forever") if "step 14" in l]

@@ -571,3 +571,14 @@ Use a private copy of the previous save. Start outside combat on Forever build 7
 3. After saving, type `/ctp gaps play` on a level 10 character.
    Check: a black hover box appears unless you already used it on this build.
    Log: follow the [additional scenes](../tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.
+
+## 23. Focused scene readiness (CTProbe)
+
+Use the [Forever guide](../tools/ctprobe/forever-refresh.md) during an existing watch. Check only missing scenes.
+
+1. Open the character bank.
+   Check: the bank window opens.
+   Log: I7 contains BANKFRAME_OPENED.
+2. Swim below the surface until the breath bar appears, then surface immediately.
+   Check: the breath bar starts to refill.
+   Log: I18 contains BREATH. A fatigue timer alone leaves this check open.

@@ -4448,6 +4448,11 @@ def _gap_build(build):
     return tuple(map(int, build.split(".")))
 
 
+# Unlike chat and target scenes, these variants must share a character profile.
+PROFILE_SCENES = {"I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I18": ("BREATH",)}
+PROFILE_EXTRAS = {("forever", "I3"): ("norepair",), ("era", "I7"): ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)}
+
+
 def _store_gap(rows, gid, key, reading):
     old = rows.get(key)
     if old is not None:
@@ -4456,7 +4461,8 @@ def _store_gap(rows, gid, key, reading):
         if gid == "W13" and GAP_DONE[gid](old) and not GAP_DONE[gid](reading):
             return  # Partial scans can fill holes but cannot replace a complete frame map.
         # Like the probe, keep independent scene observations for this profile and build.
-        if (gid in REQUIRED_SCENES and reading["sourceBuild"] == old["sourceBuild"]
+        if ((gid in REQUIRED_SCENES or gid in PROFILE_SCENES)
+                and reading["sourceBuild"] == old["sourceBuild"]
                 and "err" not in old and "err" not in reading
                 and isinstance(old.get("v"), dict) and isinstance(reading.get("v"), dict)
                 and old["v"] and reading["v"]):
@@ -4514,8 +4520,8 @@ def probe_gaps(sv_path):
     return out
 
 
-REQUIRED_SCENES = {"C7": ("SAY",), "U6": ("dead", "friendly", "hostile", "neutralAttackable")}
-FOREVER_SCENES = {"C7": ("CHANNEL", "SYSTEM", "YELL"), "U6": ("player", "tapped")}
+REQUIRED_SCENES = {"I13": ("options",), "C7": ("SAY",), "U6": ("dead", "friendly", "hostile", "neutralAttackable")}
+FOREVER_SCENES = {"I13": ("quests", "empty"), "C7": ("CHANNEL", "SYSTEM", "YELL"), "U6": ("player", "tapped")}
 
 
 def missing_scenes(client, gid, rows):
@@ -4545,6 +4551,10 @@ def gap_readiness(found, client):
         chars = have.get(g["id"], {})
         eligible = [r for c, r in chars.items() if r.get("sourceBuild", build) == build
                     and (g["category"] != "C" or c.endswith("-1"))]
+        if g["id"] in PROFILE_SCENES:
+            fields = PROFILE_SCENES[g["id"]] + PROFILE_EXTRAS.get((client, g["id"]), ())
+            eligible = [r for r in eligible if isinstance(r.get("v"), dict)
+                        and all(isinstance(r["v"].get(f), dict) and r["v"][f] for f in fields)]
         if g["id"] in REQUIRED_SCENES:
             missing = missing_scenes(client, g["id"], eligible)
             if missing:

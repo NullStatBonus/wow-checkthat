@@ -172,12 +172,12 @@ CALIBRATION_FIELDS = {
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
     "H12": ("meta", "secrets", "gamePad", "createSecureDelegate", "issecretvalue"),
     "I6": ("items",),
-    "I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I9": ("ready", "opened", "order"),
+    **ct.PROFILE_SCENES,
+    "I9": ("ready", "opened", "order"),
     "I10": ("pickup1", "pickup2", "putdownEmpty"),
     "I12": ("azerite", "engraving", "equipmentSets", "lootHistory", "lossOfControl", "mounts", "mythicPlus", "scenario", "toys"),
-    "I13": ("options",),
     "I15": ("cvars", "enemy", "friendly", "size"),
-    "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"), "I18": ("BREATH",),
+    "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"),
     "I19": ("bow", "gun", "mace", "potion", "sword", "wand"),
     "I20": ("samples",),
     "U1": ("stats",), "U2": ("defense",), "U3": ("xp", "xpMax", "exhaustion"),
@@ -530,22 +530,19 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 archived_trees.update(tree_node_lists(row.get("v")))
 
     def check(name, fields, rows, *, with_archives=False):
-        if name == "I3" and client == "forever":
-            fields += ("norepair",)
-        if name == "I7" and client == "era":
-            fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
+        fields += ct.PROFILE_EXTRAS.get((client, name), ())
         if name == "S3" and client == "era":
             fields += ("tabs",)
         if name == "M5" and client == "era" and rows:
             rows = {k: r for k, r in rows.items() if not (
                 r.get("v") is None and r.get("err") == "integer overflow attempting to store 2147483648")}
-        if name in ct.REQUIRED_SCENES and rows:
+        if name in ct.REQUIRED_SCENES and name != "I13" and rows:
             if any(not isinstance(row.get("v"), dict) or not row["v"] for row in rows.values()):
                 return "missing"
             return "missing" if ct.missing_scenes(client, name, rows.values()) else None
         if name in ("I13", "I17") and rows:
             if client == "forever" and name == "I13":
-                fields += ("quests", "empty")
+                fields += ct.FOREVER_SCENES[name]
             scenes = {}
             for row in rows.values():
                 data = row.get("v")

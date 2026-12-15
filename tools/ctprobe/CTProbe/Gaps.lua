@@ -384,7 +384,16 @@ function G.sceneRead(id, variant, v)
 end
 
 -- A gap whose reading counts as collected only when it holds a case (v20: I17 needs the Edit Mode reading; v21: W13 needs complete = true).
+local function observed(rec, key)
+    local value = type(rec.v) == "table" and rec.v[key]
+    return type(value) == "table" and next(value) ~= nil
+end
 G.DONE = {
+    I3 = function(rec) return observed(rec, "repair") and (G.client() == "era" or observed(rec, "norepair")) end,
+    I7 = function(rec)
+        return observed(rec, "BANKFRAME_OPENED") and (G.client() == "forever" or observed(rec, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW"))
+    end,
+    I18 = function(rec) return observed(rec, "BREATH") end,
     I6 = function(rec)
         local v = rec.v
         return type(v) == "table" and v.complete == true and type(v.items) == "table" and next(v.items) ~= nil
@@ -393,9 +402,25 @@ G.DONE = {
     W13 = function(rec) return type(rec.v) == "table" and rec.v.complete == true end,
 }
 -- The readiness report: what this client still needs, by session step.
+local scenesByClient = {
+    era = { I13 = { "options" }, C7 = { "SAY" }, U6 = { "dead", "friendly", "hostile", "neutralAttackable" } },
+    forever = { I13 = { "options", "quests", "empty" }, C7 = { "SAY", "CHANNEL", "SYSTEM", "YELL" },
+        U6 = { "dead", "friendly", "hostile", "neutralAttackable", "player", "tapped" } },
+}
 local function collected(g)
     local b = CTProbeDB and CTProbeDB.gaps and CTProbeDB.gaps[G.build()]
     if not b then return false end
+    local scenes = scenesByClient[G.client()][g.id]
+    if scenes then
+        for _, variant in ipairs(scenes) do
+            local found = false
+            for _, recs in pairs(b) do
+                if recs[g.id] and observed(recs[g.id], variant) then found = true; break end
+            end
+            if not found then return false end
+        end
+        return true
+    end
     for key, recs in pairs(b) do
         local rec = recs[g.id]
         if rec and (g.cat ~= "C" or key:find("%-1$")) and (not G.DONE[g.id] or G.DONE[g.id](rec)) then return true end
@@ -422,7 +447,7 @@ function G.report()
         end
     end
     say(("gaps: %d of %d collected on this client"):format(done, total))
-    if #idle > 0 then say("gaps: not read yet (type /ctp collect): " .. table.concat(idle, " ")) end
+    if #idle > 0 then say("gaps: not read yet: " .. table.concat(idle, " ")) end
     for _, s in ipairs(ns.gapSteps or {}) do
         if byStep[s.step] then say(("gaps: step %d%s, waiting for %s: %s"):format(s.step, s.optional and " (optional)" or "", table.concat(byStep[s.step], " "), s.text)) end
     end

@@ -622,6 +622,43 @@ test("P7 plays the tick once and I17 reads and cancels the timeline events in on
     T.ok(out and out.closed.list.count == 2)
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " readiness requires bank open, breath and the right vendor variants", function()
+        local _, _, G = session(client)
+        local function done(id) return G.collected({ id = id, cat = "B" }) end
+        G.put("I7", { containers = {} }, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
+        G.put("I18", { args = {} }, "EXHAUSTION")
+        G.put("I3", { cost = 1 }, "repair")
+        T.eq(done("I7"), false)
+        T.eq(done("I18"), false)
+        T.eq(done("I3"), client == "era")
+        G.put("I7", { containers = {} }, "BANKFRAME_OPENED")
+        G.put("I18", { args = {} }, "BREATH")
+        G.put("I3", { cost = 0 }, "norepair")
+        for _, id in ipairs({ "I3", "I7", "I18" }) do T.ok(done(id)) end
+    end)
+end
+
+test("Forever readiness combines current scenes without suggesting bulk collection", function()
+    local _, _, G = session("forever")
+    local other = {}
+    G.db()
+    CTProbeDB.gaps[G.build()]["WARRIOR-Human-10"] = other
+    for id, names in pairs({
+        I13 = { "options", "quests", "empty" },
+        U6 = { "friendly", "dead", "hostile", "neutralAttackable", "player", "tapped" },
+        C7 = { "SAY", "CHANNEL", "SYSTEM", "YELL" },
+    }) do
+        local gap = { id = id, cat = "B" }
+        for i = 1, #names - 1 do G.put(id, { ok = true }, names[i]) end
+        T.eq(G.collected(gap), false)
+        other[id] = { v = { [names[#names]] = { ok = true } } }
+        T.ok(G.collected(gap))
+    end
+    G.report()
+    T.ok(not CP.has("type /ctp collect"))
+end)
+
 test("v20: I17 reads the timeline with Edit Mode open without adding events, and waits for Edit Mode once the closed reading is saved", function()
     local st, _, G = session("forever")
     local calls, list = {}, {}
