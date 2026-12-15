@@ -265,7 +265,7 @@ With source requirements, `ct test` JSON format 3 and `verify-addon` report form
 
 Run `ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.json` to try the full example. Each required scenario must have exactly one passing test per listed client. Labels match the final string argument of successful `ctx.eq`, `ctx.same`, `ctx.ok` and `ctx.raises(fn, text, label)` calls. Pure logic tests need no clicks. Raw Lua assertions do not supply labels. Use stable labels without private data. Deliberately break each outcome once to check the test catches it.
 
-A skipped, filtered, missing, duplicated, failed or unchecked case fails the gate even with `--name` or `--client`. Exit codes are 0 for success, 1 for test or gate failures and 2 for invalid input. JSON lists `scenarios` with `status` and `missingChecks`. JUnit includes gate failures. Add `--confidence-min HIGH` to check simulation limitations separately.
+A skipped, filtered, missing, duplicated, failed or unchecked case fails the gate even with `--name` or `--client`. Exit codes are 0 for success, 1 for test or gate failures and 2 for invalid input. JSON lists `scenarios` with `status` and `missingChecks`. A missing check may never have run. When a required `ctx.eq`, `ctx.same`, `ctx.ok` or `ctx.raises` assertion stops the test, look for its label in `failedCheck` on the scenario (test format 7 and verification format 14). The verification report omits undeclared labels and raw assertion values. JUnit includes gate failures. Add `--confidence-min HIGH` to check simulation limitations separately.
 
 ## The `ctx` reference
 

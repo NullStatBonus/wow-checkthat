@@ -1228,7 +1228,14 @@ local function run(spec, opts)
         return unpack(r, 2, r.n)
     end
     local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
-    local failedEq
+    local failedCheck
+    local function failCheck(label, detail)
+        if opts.checks and type(label) == "string" then
+            local site = getinfo(3, "Sl")
+            if site then failedCheck = { label = label, message = ("%s:%d: %s"):format(site.short_src, site.currentline, detail) } end
+        end
+        error(detail, 3)
+    end
     local function checked(label)
         if opts.checks and type(label) == "string" then opts.checks[#opts.checks + 1] = label end
     end
@@ -1842,29 +1849,25 @@ local function run(spec, opts)
             eq = function(got, want, what)
                 if got ~= want then
                     local detail = ("%s: expected %s, got %s"):format(what or "value", tostring(want), tostring(got))
-                    if opts.checks and type(what) == "string" then
-                        local site = getinfo(2, "Sl")
-                        if site then failedEq = { label = what, message = ("%s:%d: %s"):format(site.short_src, site.currentline, detail) } end
-                    end
-                    error(detail, 2)
+                    failCheck(what, detail)
                 end
                 checked(what)
             end,
             same = function(got, want, what)
                 local p, x, y = differ(got, want, what or "value", {})
-                if p then error(("%s: expected %s, got %s"):format(p, tostring(y), tostring(x)), 2) end
+                if p then failCheck(what, ("%s: expected %s, got %s"):format(p, tostring(y), tostring(x))) end
                 checked(what)
             end,
             ok = function(v, what)
-                if not v then error(("%s: expected a true value, got %s"):format(what or "value", tostring(v)), 2) end
+                if not v then failCheck(what, ("%s: expected a true value, got %s"):format(what or "value", tostring(v))) end
                 checked(what)
             end,
             -- fn must raise, with the plain text in its error when text is given. Returns the error.
             raises = function(fn, text, what)
                 local rok, rerr = pcall(fn)
-                if rok then error(("%s: expected an error, the call returned"):format(what or "raises"), 2) end
+                if rok then failCheck(what, ("%s: expected an error, the call returned"):format(what or "raises")) end
                 if text ~= nil and not tostring(rerr):find(tostring(text), 1, true) then
-                    error(("%s: expected an error containing %q, got %q"):format(what or "raises", tostring(text), tostring(rerr)), 2)
+                    failCheck(what, ("%s: expected an error containing %q, got %q"):format(what or "raises", tostring(text), tostring(rerr)))
                 end
                 checked(what)
                 return rerr
@@ -2252,7 +2255,7 @@ local function run(spec, opts)
                         break
                     end
                 elseif step.hook ~= nil then
-                    failedEq = nil
+                    failedCheck = nil
                     local r = runHook(step.hook, step.args or {}, counts, mocks)
                     if step.throws ~= nil then
                         if r[1] then add(i, "hook", false, "expected a throw, got " .. show({ n = r.n - 1, unpack(r, 2, r.n) }))
@@ -2260,7 +2263,7 @@ local function run(spec, opts)
                         else add(i, "hook", false, ("threw %q, expected text %q"):format(tostring(r[2]), step.throws)) end
                     elseif not r[1] then
                         add(i, "hook", false, "threw " .. tostring(r[2]))
-                        if failedEq and r[2] == failedEq.message then results[#results].failedCheck = failedEq.label end
+                        if failedCheck and r[2] == failedCheck.message then results[#results].failedCheck = failedCheck.label end
                     else
                         local got = { n = r.n - 1, unpack(r, 2, r.n) }
                         if step.returns == nil or sameList(got, step.returns) then add(i, "hook", true, "returned " .. show(got))

@@ -313,6 +313,15 @@ end)
             self.assertIn("GetBattlefieldMapIconScale", block["confidence"]["typedDefaults"])
             self.assertEqual(block["confidence"]["chosenDefaults"], ["GetNumDisplayChannels"])
 
+    def test_scenario_failure_exports_only_a_required_label(self):
+        for row in self.got["results"]:
+            row.update(ok=False, checks=[], detail="private error",
+                       failedCheck="offset" if row["client"] == "era" else "private assertion")
+        report = self.report()
+        self.assertEqual(report["clients"]["era"]["scenarios"][0]["failedCheck"], "offset")
+        self.assertNotIn("failedCheck", report["clients"]["forever"]["scenarios"][0])
+        self.assertNotIn("private", json.dumps(report))
+
     def test_unmatched_mock_blocks_only_its_client(self):
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}

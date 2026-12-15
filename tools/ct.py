@@ -2605,6 +2605,8 @@ def scenario_report(got, required):
                 matched = test.get("matchedEvents", [])
                 status = "failed" if not test["ok"] else "unverified" if missing or matched != sequence else "verified"
             rows.append({"client": client, "scenario": name, "status": status, "missingChecks": missing})
+            if status == "failed" and test.get("failedCheck") in labels:
+                rows[-1]["failedCheck"] = test["failedCheck"]
             if sequence:
                 rows[-1].update(matchedEvents=matched, missingEvents=sequence[len(matched):])
     return rows
@@ -6602,6 +6604,8 @@ def main(argv=None):
                 if row["status"] != "verified":
                     gates.append("%s scenario %s: %s (missing checks: %s)" % (
                         row["client"], row["scenario"], row["status"], ", ".join(row["missingChecks"]) or "none"))
+                    if row.get("failedCheck"):
+                        gates[-1] += " failed check: " + row["failedCheck"]
                     if row.get("missingEvents"):
                         gates[-1] += " missing event sequence: " + " -> ".join(
                             f'{ev["event"]} ({ev["source"]})' if isinstance(ev, dict) else ev for ev in row["missingEvents"])
@@ -6624,6 +6628,8 @@ def main(argv=None):
                     payload["format"] = 6
                 if readings or a.require_current_measurements:
                     payload.update(format=7, measuredCalls=measured)
+                if any("failedCheck" in row for row in scenarios):
+                    payload["format"] = 7
                 if gates:
                     payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"

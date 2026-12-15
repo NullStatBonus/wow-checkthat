@@ -1612,6 +1612,37 @@ ct.test("fresh", function() end)
         self.assertEqual(report["freshSavedReads"], ["CharDB", "DB"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenarios_name_only_the_required_assertion_that_failed(self):
+        failures = {
+            "equal": 'ctx.eq(1, 2, "expected")',
+            "nested": 'ctx.same({a=1}, {a=2}, "expected")',
+            "truth": 'ctx.ok(false, "expected")',
+            "returned": 'ctx.raises(function() end, "specific expected error", "expected")',
+            "wrong": 'ctx.raises(function() error("other") end, "specific expected error", "expected")',
+            "private": 'ctx.ok(false, "private")',
+            "caught": 'pcall(function() ctx.ok(false, "expected") end) error("elsewhere")',
+        }
+        cases = {name: ["expected", "later"] for name in failures}
+        tests = ["local ct = ..."] + [
+            f'ct.test("{name}", {{scenario="{name}"}}, function(ctx) {body} end)'
+            for name, body in failures.items()]
+        folder = self.folder({"tests/test_bad.lua": "\n".join(tests),
+                              "checks.json": json.dumps(dict(era=cases, forever=cases))}, bare=True)
+        code, out, err = self.run_test(folder, "--require-scenarios", os.path.join(folder, "checks.json"),
+                                       "--format", "json")
+        self.assertEqual(code, 1, err)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 7)
+        self.assertEqual(len(report["scenarios"]), 2 * len(cases))
+        for row in report["scenarios"]:
+            self.assertEqual(row["status"], "failed", row)
+            if row["scenario"] in ("private", "caught"):
+                self.assertNotIn("failedCheck", row)
+            else:
+                self.assertEqual(row.get("failedCheck"), "expected", row)
+        self.assertIn("failed check: expected", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_required_scenarios(self):
         required = {client: {"sum": ["value", "shape", "valid", "reject"]} for client in ("era", "forever")}
         folder = self.folder({"checks.json": json.dumps(required), "tests/test_cases.lua": """
