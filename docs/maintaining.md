@@ -135,6 +135,20 @@ CTProbe harvests static game data that is identical for every player:
 
 After `/reload`, run `ct.py values --src <CTProbe.lua>` to update `tools/clients/measured-values.json`. It rejects unlisted functions or argument templates, keeps numbers, booleans, and tables of them, and redacts any string absent from the client's census, harvests, enum tokens, color codes, game asset paths, or the GUID placeholder. Format 2 stores the source build on each imported answer. Within one save the latest build wins for each template. Across imports the record with more returns wins, then the newer build on a tie. A retained legacy answer without a build stays unattributed. The client build only identifies the newest import. At level 9, `tests/fake_measured.lua` reads this file and `tools/coverage_probe.lua` counts those answers as measured. Run `python3 tools/coverage.py` after an import and review the diff for unexpected strings before opening a pull request.
 
+### Compare table key access
+
+This optional check for #864 runs only when requested. It has no inventory or collection dependency. Do not rerun the withdrawn inventory. The probe has been tested offline. Native behavior and crash safety have not been verified.
+
+With the current CTProbe installed, stay out of combat. Run `/ctp tablekeys` once. If it reports a status, use `/reload` to save it. Keep the saved file private. Compare it locally with the matching client build.
+
+```sh
+ct behavior --table-keys --src /path/to/SavedVariables/CTProbe.lua
+```
+
+Each operation uses a fresh table. `plain` uses a numeric key on a marked table, `control` uses a wrapped key on an unmarked table and `marked` uses a wrapped key on a marked table. The probe uses the number 17 and tests both an empty table and one with a public entry at 17. It checks normal and raw reads and writes. A true flag means only that the operation returned without raising an error. The probe never compares the wrapped key or saves returned values.
+
+Exit 0 means all flags agree. Exit 1 lists differing operations. Exit 2 means the reading cannot be compared. If wrapping or marking was unavailable or rejected, retain the status from `CTProbeDB.measure.tableKeys` and stop. Never infer support from an incomplete reading. A comparison does not certify private aura handling or add release credit.
+
 ### Check the verification command
 
 CI runs [the two-client offline check](addon-tests.md#verify-both-clients) on RowCheck. Plugin validation repeats it from the staged toolkit. Its outcome gates toolkit publication under the existing release workflow. The full check needs private evidence and runs locally. A public CI pass makes no claim about live client results.

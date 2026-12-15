@@ -4399,9 +4399,9 @@ def gap_readiness(found, client):
         lines.append("%s: the CheckThat self-test plan covers %s (ct verify reads its run)" % (client, " ".join(plan)))
     return lines
 
-def offline_behavior(client):
+def offline_behavior(client, suite="behavior"):
     root = os.path.join(ROOT, "tools", "ctprobe")
-    got = addon_tests(os.path.join(root, "CTProbe"), client, tests=os.path.join(root, "behavior"))
+    got = addon_tests(os.path.join(root, "CTProbe"), client, tests=os.path.join(root, suite))
     if len(got["results"]) != 1 or not got["results"][0]["ok"] or len(got["outputs"]) != 1:
         raise ValueError("offline behavior probe failed for " + client)
     return json.loads(next(iter(got["outputs"].values())))
@@ -4440,15 +4440,44 @@ def behavior_diff(trace):
     return differences
 
 
+def table_key_diff(trace):
+    if not isinstance(trace, dict) or type(trace.get("interface")) is not int:
+        raise ValueError("missing table key interface")
+    client = toc_client(trace["interface"])
+    if not client:
+        raise ValueError("unsupported table key interface")
+    groups = ("plain", "control", "marked")
+    operations = {state + op for state in ("absent", "present") for op in ("Read", "Write", "RawRead", "RawWrite")}
+
+    def validate(row):
+        if (not isinstance(row, dict) or type(row.get("revision")) is not int or row["revision"] != 1
+                or row.get("complete") is not True or row.get("status") != "complete"
+                or row.get("api") != ("settablesecurity" if client == "forever" else "SetTableSecurityOption")
+                or not isinstance(row.get("build"), str) or not row["build"]
+                or type(row.get("interface")) is not int
+                or any(not isinstance(row.get(g), dict) or row[g].keys() != operations
+                       or any(type(v) is not bool for v in row[g].values()) for g in groups)):
+            raise ValueError("incomplete or incompatible table key reading")
+
+    validate(trace)
+    offline = offline_behavior(client, "table_keys")
+    validate(offline)
+    if any(trace[k] != offline[k] for k in ("build", "interface")):
+        raise ValueError("table key build or interface differs from the offline client")
+    return [g + "." + op for g in groups for op in sorted(operations) if trace[g][op] != offline[g][op]]
+
+
 def cmd_behavior(a):
+    command = "tablekeys" if a.table_keys else "behavior"
     try:
-        trace = sv_json(a.src)["CTProbeDB"]["measure"]["behavior"]
-        differences = behavior_diff(trace)
+        trace = sv_json(a.src)["CTProbeDB"]["measure"]["tableKeys" if a.table_keys else "behavior"]
+        differences = table_key_diff(trace) if a.table_keys else behavior_diff(trace)
     except (OSError, ValueError, KeyError, TypeError) as e:
-        print("error: cannot compare /ctp behavior:", e, file=sys.stderr)
+        print(f"error: cannot compare /ctp {command}:", e, file=sys.stderr)
         return 2
+    matched = "all 24 table key checks matched" if a.table_keys else "all four behavior checks matched"
     print("%s %s: %s" % (toc_client(trace["interface"]), trace["build"],
-                          "different " + ", ".join(differences) if differences else "all four behavior checks matched"))
+                          "different " + ", ".join(differences) if differences else matched))
     return int(bool(differences))
 
 
@@ -6356,7 +6385,8 @@ def main(argv=None):
     p.add_argument("--handoff", metavar="DIR", help="write plan.ct and a replayed guide.txt for remaining client checks")
     p.add_argument("--out", help="write the report to this file instead of stdout")
     p = sub.add_parser("behavior", help=MAINTAINER_NOTE + "compare /ctp behavior with the same client build offline")
-    p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior")
+    p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior or /ctp tablekeys")
+    p.add_argument("--table-keys", action="store_true", help="compare the manual /ctp tablekeys reading instead")
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")

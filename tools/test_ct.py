@@ -7167,6 +7167,34 @@ class ShapesImport(unittest.TestCase):
 
 class BehaviorProbe(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_table_key_comparison_requires_matching_controls_and_provenance(self):
+        for client, api in (("era", "SetTableSecurityOption"), ("forever", "settablesecurity")):
+            trace = ct.offline_behavior(client, "table_keys")
+            self.assertEqual(trace["api"], api)
+            self.assertEqual(len(trace["marked"]), 8)
+            self.assertFalse(trace["marked"]["absentRawWrite"])
+            self.assertTrue(trace["plain"]["presentRawWrite"])
+            with unittest.mock.patch.object(ct, "offline_behavior", return_value=trace), \
+                    unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB":{"measure":{"tableKeys":trace}}}):
+                def compare(code, expected):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        self.assertEqual(ct.main(["behavior", "--table-keys", "--src", "sample"]), code)
+                    self.assertIn(expected, buf.getvalue())
+                compare(0, "24")
+                for change in (dict(complete=False), dict(revision=True), dict(status="option-rejected"),
+                               dict(marked={}), dict(plain=dict(trace["plain"], absentRead=1))):
+                    with unittest.mock.patch.dict(trace, change):
+                        compare(2, "incomplete")
+                with unittest.mock.patch.object(ct, "offline_behavior", return_value=dict(trace, build="old")):
+                    compare(2, "build")
+                for group in ("plain", "control", "marked"):
+                    changed = dict(trace)
+                    changed[group] = dict(trace[group], presentRead=not trace[group]["presentRead"])
+                    with unittest.mock.patch.object(ct, "offline_behavior", return_value=changed):
+                        compare(1, group + ".presentRead")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_compare_and_detect_divergence(self):
         for client in ("era", "forever"):
             with open(os.path.join(ROOT, "tools", "clients", client + ".json")) as f:
