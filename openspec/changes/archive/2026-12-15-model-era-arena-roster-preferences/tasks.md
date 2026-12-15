@@ -1,0 +1,3 @@
+- [x] Check Era and Forever census evidence and pinned sibling calls.
+- [x] Test missing, false and true flags, input validation, roster selection and client boundaries.
+- [x] Document chosen conventions.

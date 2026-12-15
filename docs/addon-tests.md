@@ -988,6 +988,8 @@ with `numFindsCompleted`, `totalFinds` and `researchBranchID` for one find.
 
 ### Roster, recipe and quest fixtures
 
+For Era season comparisons, set `pvp.previousArenaSeasonUsesTeams` independently of `pvp.arenaSeasonUsesTeams`. To test an offline member filter, enable teams, supply `arenaTeams` and set `pvp.arenaTeamRosterShowOffline=false`. Call `SetArenaTeamRosterShowOffline(true)` and pass `GetArenaTeamRosterShowOffline()` to `GetNumArenaTeamMembers(1,showOffline)` as the second argument. The roster and selection stay unchanged. These booleans use chosen conventions. Omitted values remain unknown.
+
 On Era, set `pvp.arenaSeasonUsesTeams=true` and supply `arenaTeams` inside `pvp`.
 Each team has its own `roster`, `captain` flag and `rosterSelection`. Use
 `pvp.inspectArenaTeams` for inspected players. Set `craft.open=true` and provide

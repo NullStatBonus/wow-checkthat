@@ -11641,6 +11641,30 @@ return function(env)
             d.GetCurrentArenaSeasonUsesTeams = function()
                 return S.pvp and S.pvp.arenaSeasonUsesTeams
             end
+            -- Era census only. Use explicit booleans and report these sibling API conventions as chosen.
+            local function arenaFlag(name, key, ...)
+                local value = S.pvp and S.pvp[key]
+                if value ~= nil and select("#", ...) == 0 then
+                    if st.onChosen then st.onChosen(name) end
+                    return value
+                end
+                if st.onEmpty then st.onEmpty(name, ...) end
+            end
+            d.GetPreviousArenaSeasonUsesTeams = function(...)
+                return arenaFlag("GetPreviousArenaSeasonUsesTeams", "previousArenaSeasonUsesTeams", ...)
+            end
+            d.GetArenaTeamRosterShowOffline = function(...)
+                if arenaTeams() then return arenaFlag("GetArenaTeamRosterShowOffline", "arenaTeamRosterShowOffline", ...) end
+                if st.onEmpty then st.onEmpty("GetArenaTeamRosterShowOffline", ...) end
+            end
+            d.SetArenaTeamRosterShowOffline = function(...)
+                local enabled = ...
+                if arenaTeams() and S.pvp.arenaTeamRosterShowOffline ~= nil
+                    and select("#", ...) == 1 and type(enabled) == "boolean" then
+                    if st.onChosen then st.onChosen("SetArenaTeamRosterShowOffline") end
+                    S.pvp.arenaTeamRosterShowOffline = enabled
+                elseif st.onEmpty then st.onEmpty("SetArenaTeamRosterShowOffline", ...) end
+            end
             d.GetArenaTeam = function(index)
                 local team = arenaTeam(index)
                 if team then
@@ -19956,6 +19980,9 @@ return function(env)
             "pvp.arenaSeasonActive needs an Era boolean")
         need(v.arenaSeasonUsesTeams == nil or (client == "era" and type(v.arenaSeasonUsesTeams) == "boolean"),
             "pvp.arenaSeasonUsesTeams needs an Era boolean")
+        for _, key in ipairs({ "previousArenaSeasonUsesTeams", "arenaTeamRosterShowOffline" }) do
+            need(v[key] == nil or (client == "era" and type(v[key]) == "boolean"), "pvp." .. key .. " needs an Era boolean")
+        end
         local function validateArenaTeams(teams, field)
             if teams == nil then return end
             need(client == "era" and type(teams) == "table", field .. " needs an Era table keyed by team index")
