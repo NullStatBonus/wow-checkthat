@@ -1387,6 +1387,12 @@ return function() return nil, nil, nil, nil, {
             also("UNIT_POWER_UPDATE", "incoming-corpse-instance", "incoming-corpse-reset", "incoming-corpse-skinned",
                  "incoming-summon-offer", "incoming-summon-withdrawn")
             also("PLAYER_UNGHOST", "incoming-summon-offer")
+            if client == "forever":
+                also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-covenant-preview", "close-island-queue",
+                     "close-runeforge", "incoming-leave-runeforge")
+                also("GARRISON_BUILDING_PLACED", "garrison-start-building", "garrison-start-second-building")
+                also("GARRISON_BUILDING_ACTIVATABLE", "garrison-construction-finished")
+                also("GARRISON_MISSION_LIST_UPDATE", "garrison-open-mission-chest")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
             also("MERCHANT_CLOSED", "incoming-item-merchant-close")
@@ -1530,6 +1536,13 @@ return function() return nil, nil, nil, nil, {
                 "equip-tradeable": "EQUIP_BIND_TRADEABLE_CONFIRM",
                 "incoming-chat-suppressed": "NOTIFY_CHAT_SUPPRESSED",
                 "incoming-corpse-skinned": "PLAYER_SKINNED",
+                "incoming-account-save-enabled": "ACCOUNT_SAVE_ENABLED_UPDATE",
+                "incoming-account-save-complete": "ACCOUNT_SAVE_RESULT ACCOUNT_LOCKED_POST_SAVE_UPDATE",
+                "incoming-account-save-reset": "ACCOUNT_SAVE_ENABLED_UPDATE ACCOUNT_LOCKED_POST_SAVE_UPDATE",
+                "refresh-account-store": "ACCOUNT_STORE_FRONT_UPDATED",
+                "purchase-store-item": "ACCOUNT_STORE_CURRENCY_AVAILABLE_UPDATED ACCOUNT_STORE_ITEM_INFO_UPDATED",
+                "repeat-store-purchase": "ACCOUNT_STORE_TRANSACTION_ERROR",
+                "refund-store-item": "ACCOUNT_STORE_CURRENCY_AVAILABLE_UPDATED ACCOUNT_STORE_ITEM_INFO_UPDATED",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1633,6 +1646,7 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
                 paths["incoming-alternative-language"] += " CAN_PLAYER_SPEAK_LANGUAGE_CHANGED"
+                self.assertIn("incoming-leave-runeforge", catalog["triggers"]["RUNEFORGE_LEGENDARY_CRAFTING_CLOSED"])
                 paths["incoming-age-restriction-alert"] = "ALERT_AGE_VERIFICATION_RESTRICTED"
                 paths["incoming-regional-chat-send-failed"] = "CHAT_REGIONAL_SEND_FAILED"
                 paths["incoming-bind-conversion"] = "CONVERT_TO_BIND_TO_ACCOUNT_CONFIRM"
@@ -1734,6 +1748,25 @@ return function() return nil, nil, nil, nil, {
                     "auction-overstock": "AUCTION_HOUSE_POST_ERROR",
                     "auction-post": "AUCTION_HOUSE_POST_WARNING",
                     "auction-confirm": "AUCTION_HOUSE_AUCTION_CREATED",
+                    "incoming-open-covenant-preview": "COVENANT_PREVIEW_OPEN",
+                    "close-covenant-preview": "COVENANT_PREVIEW_CLOSE",
+                    "garrison-close-architect": "GARRISON_ARCHITECT_CLOSED",
+                    "garrison-activate-building": "GARRISON_BUILDING_ACTIVATED",
+                    "garrison-cancel-construction": "GARRISON_BUILDING_REMOVED",
+                    "garrison-building-specialization": "GARRISON_BUILDING_UPDATE",
+                    "garrison-heal-follower": "GARRISON_FOLLOWER_HEALED",
+                    "garrison-upgrade-follower": "GARRISON_FOLLOWER_UPGRADED",
+                    "garrison-open-mission-chest": "GARRISON_MISSION_BONUS_ROLL_COMPLETE",
+                    "garrison-complete-mission": "GARRISON_MISSION_COMPLETE_RESPONSE",
+                    "garrison-close-recruiter": "GARRISON_RECRUITMENT_NPC_CLOSED",
+                    "garrison-close-talent": "GARRISON_TALENT_NPC_CLOSED",
+                    "garrison-close-tradeskill": "GARRISON_TRADESKILL_NPC_CLOSED",
+                    "garrison-upgrade-eligibility": "GARRISON_UPGRADEABLE_RESULT",
+                    "incoming-open-island-queue": "ISLANDS_QUEUE_OPEN",
+                    "close-island-queue": "ISLANDS_QUEUE_CLOSE",
+                    "close-runeforge": "RUNEFORGE_LEGENDARY_CRAFTING_CLOSED",
+                    "incoming-open-runeforge": "RUNEFORGE_LEGENDARY_CRAFTING_OPENED",
+                    "incoming-open-runeforge-upgrade": "RUNEFORGE_LEGENDARY_CRAFTING_OPENED",
                     "journal-quest": "AJ_QUEST_LOG_OPEN",
                     "map-quest-lines": "QUESTLINE_UPDATE",
                     "incoming-tutorial-combat": "TUTORIAL_COMBAT_EVENT",

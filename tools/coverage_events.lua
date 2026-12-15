@@ -2186,6 +2186,76 @@ local function exercise(ctx)
         action("incoming-auction-error", ctx.state, { auctions = { notices = { error = Enum.AuctionHouseError.NotEnoughMoney } } })
         action("incoming-auction-notices-clear", ctx.state, { auctions = false })
     end
+    do
+        local previous, account = ctx.state().account, {}
+        for key, value in pairs(previous) do account[key] = value end
+        account.save = { enabled = true }
+        action("incoming-account-save-enabled", ctx.state, { account = account })
+        action("start-account-save", C_AccountServices.SaveAccountData)
+        account.save = { enabled = true, locked = true, result = Enum.AccountExportResult.Success,
+            outputFolderPath = "out", outputFilePath = "out/result" }
+        action("incoming-account-save-complete", ctx.state, { account = account })
+        action("incoming-account-save-reset", ctx.state, { account = previous })
+    end
+    do
+        local store = C_AccountStore
+        action("incoming-account-store", ctx.state, { accountStore = {
+            stores = { [3] = { state = Enum.AccountStoreState.Available, currencyID = 1, categoryIDs = { 4 } } },
+            categories = { [4] = { itemIDs = { 8 } } }, items = { [8] = { price = 5, currencyID = 1 } },
+            currencies = { [1] = { amount = 12 } }, refundSeconds = 60,
+        } })
+        action("refresh-account-store", store.RequestStoreFrontInfoUpdate, 3)
+        action("purchase-store-item", store.BeginPurchase, 8)
+        action("repeat-store-purchase", store.BeginPurchase, 8)
+        action("refund-store-item", store.RefundItem, 8)
+        action("clear-account-store", ctx.state, { accountStore = false })
+    end
+    if C_Garrison and C_Garrison.IsAtGarrisonMissionNPC then
+        local g = C_Garrison
+        action("garrison-result-fixtures", ctx.state, { garrison = {
+            architectOpen = true, tradeskillOpen = true, currentTreeID = 40, recruiter = { open = true },
+            sites = { [2] = {
+                canUpgrade = true,
+                plots = { { id = 1, size = 2 }, { id = 2, size = 2 } },
+                blueprints = { { buildingID = 11, size = 2, name = "Mill", rank = 1, buildTime = 1 } },
+                specs = { [3] = { name = "Milling" } },
+            } },
+            followers = { { followerID = "a", followerTypeID = 1, health = 2, maxHealth = 10, iLevel = 600 } },
+            followerSpell = { itemLevelUpgrade = 5 },
+            missions = { { missionID = 7, followerTypeID = 1, canBeCompleted = true, success = true,
+                bonusRollSuccess = true } },
+        } })
+        action("garrison-upgrade-eligibility", g.RequestGarrisonUpgradeable, 1)
+        action("garrison-start-building", g.PlaceBuilding, 1, 11)
+        action("garrison-construction-finished", ctx.advance, 1)
+        action("garrison-activate-building", g.SetBuildingActive, 1)
+        action("garrison-building-specialization", g.SetBuildingSpecialization, 1, 3)
+        action("garrison-start-second-building", g.PlaceBuilding, 2, 11)
+        action("garrison-cancel-construction", g.CancelConstruction, 2)
+        action("garrison-heal-follower", g.RushHealFollower, "a")
+        action("garrison-upgrade-follower", g.CastSpellOnFollower, "a")
+        action("garrison-complete-mission", g.MarkMissionComplete, 7)
+        action("garrison-open-mission-chest", g.MissionBonusRoll, 7)
+        action("garrison-close-architect", g.CloseArchitect)
+        action("garrison-close-recruiter", g.CloseRecruitmentNPC)
+        action("garrison-close-tradeskill", g.CloseGarrisonTradeskillNPC)
+        action("garrison-close-talent", g.CloseTalentNPC)
+        action("garrison-result-fixtures-clear", ctx.state, { garrison = false })
+    end
+    if interface == 16001 then
+        local kinds = Enum.PlayerInteractionType
+        change("incoming-open-runeforge", { interaction = { type = kinds.LegendaryCrafting, runeforgeIsUpgrade = false } })
+        action("close-runeforge", C_LegendaryCrafting.CloseRuneforgeInteraction)
+        change("incoming-open-runeforge-upgrade", { interaction = { type = kinds.LegendaryCrafting, runeforgeIsUpgrade = true } })
+        change("incoming-leave-runeforge", { interaction = false })
+        local traits = ctx.character().traits
+        traits.covenantPreviews = { [7] = { covenantName = "Example", fromPlayerChoice = true } }
+        change("incoming-open-covenant-preview", { traits = traits,
+            interaction = { type = kinds.CovenantPreview, playerChoiceResponseID = 7 } })
+        action("close-covenant-preview", C_CovenantPreview.CloseFromUI)
+        change("incoming-open-island-queue", { interaction = { type = kinds.IslandQueue } })
+        action("close-island-queue", C_IslandsQueue.CloseIslandsQueueScreen)
+    end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns
