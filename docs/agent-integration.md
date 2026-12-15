@@ -647,6 +647,8 @@ Level 9 accepts an optional `player.profiler.message` in `ctx.character`. Supply
 
 Level 9 player and group fixtures use `ctx.character`. Set `player` appearance and unlock fields, `social.friends`, `social.ignores` and `social.whoDirectory` for repeatable searches. Set `group.lootMethod`, `group.confirmations`, `group.abandonVote` and member `abandonResponse` for party changes. Use `guild.members`, `guild.rankFlags`, `guild.news` and `guild.rewards` for roster and permission checks. Set `pvp.battlegrounds`, `pvp.arena` and `pvp.rewards` for battlefield queries. Use `ctx.state` for `zonePvP`, `mounts` and `stable`. Server outcomes and timing require separate evidence.
 
+Use `trainer.services[].requiredLevel` and `skillRequirement = { name, rank, met }` for visible trainer rows. On Forever, supply `auctions.rows[].itemKeyInfo` and optional `filteredItemKeyInfo` for the exact item key. Bundled mock labels alone give no coverage credit.
+
 Level 9 commerce fixtures use `ctx.character({ tradeskill = { recipes = ... } })` and `ctx.state` areas `auctions`, `orders` and `tooltipData`. In Forever, pass a `C_FunctionContainers.CreateCallback` handle to order queries. Advance the simulation to receive a page. See [fixture contracts](contracts.md#character-and-c_-state-models).
 
 Level 9 `ctx.state` accepts `barber` for character customization and `transmog` for the wardrobe. Use inventory slot numbers for `sets[id].slots` and custom sets. Use `Enum.TransmogOutfitSlot` for outfit edits. See [fixture contracts](contracts.md#character-and-c_-state-models).

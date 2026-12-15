@@ -510,6 +510,10 @@ Use `FlagTutorial(id)` to build navigation history and `ResetTutorials()` to cle
 
 ### Trainer and auction queries
 
+Set `requiredLevel` and `skillRequirement = { name = "Herbalism", rank = 50, met = false }` on a `trainer.services` row. Both requirement queries follow visible row indices. Omitted requirements return level 0 and the tuple nil, 0, true.
+
+On Forever, set `itemKeyInfo` on an `auctions.rows` entry in `ctx.state`. `C_AuctionHouse.GetItemKeyInfo(key)` returns a copy for the matching ID, level, suffix and pet species. Passing true selects only `filteredItemKeyInfo`. Missing data returns nil.
+
 At level 9, set `trainer.rank`, `max` and `rankModifier` in `ctx.character` for the profession rank display. Give each service an `itemLink` to test modified clicks. Service indices follow visible rows. Headers have no link.
 
 For Era, set `auctions.subClasses[classID]` in `ctx.state` to an ordered list of IDs. Set `auctions.sell.itemID`, `sell.count` and `deposits[itemID][duration]` for a deposit quote. The quote multiplies your unit price by the selected count or the requested stack size and stack count. A missing quote returns zero. This fixture does not calculate native prices.

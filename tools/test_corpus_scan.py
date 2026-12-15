@@ -628,6 +628,23 @@ class CoverageTest(unittest.TestCase):
 
 class ProbeTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_explicit_mock_does_not_change_installed_provider(self):
+        key = ("api", "GetAchievementReward")
+        with tempfile.TemporaryDirectory() as root:
+            for folder in ("tests", "CheckThat"):
+                os.symlink(os.path.join(cov.ROOT, folder), os.path.join(root, folder))
+            recordings = os.path.join(root, "tools", "recordings")
+            os.makedirs(recordings)
+            for name in os.listdir(cov.HERE):
+                if name != "recordings":
+                    os.symlink(os.path.join(cov.HERE, name), os.path.join(root, "tools", name))
+            before = cov.probe("era", [key], root=root)
+            with open(os.path.join(recordings, "era.json"), "w") as f:
+                json.dump({"calls": {"GetAchievementReward(1)": {"args": [1], "returns": [7], "n": 1}}}, f)
+            self.assertEqual(cov.probe("era", [key], root=root), before)
+
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_untagged_dialog_callbacks_distinguish_noop_from_action(self):
         keys = [("tableMethods", "StaticPopupDialogs.CONFIRM_GUILD_RENAME_REFUND." + k)
                 for k in ("OnCancel", "OnAccept")]

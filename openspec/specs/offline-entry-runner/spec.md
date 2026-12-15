@@ -7136,3 +7136,10 @@ Level 9 SHALL return two numeric defaults for GetBattlegroundPoints on both clie
 #### Scenario: Team point query
 - **WHEN** the addon queries either team without an override
 - **THEN** the default provider returns zero for both current and maximum points and reports the defaulted call
+
+### Requirement: Recorded window query fixtures
+Level 9 SHALL read trainer requirements by visible index and Forever auction metadata by exact key.
+
+#### Scenario: Recorded window query fixtures
+- **WHEN** a trainer row is hidden or a filtered key result is missing
+- **THEN** use visible indices and return nil for absent filtered metadata

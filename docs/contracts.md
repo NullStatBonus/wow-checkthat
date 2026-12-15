@@ -155,6 +155,7 @@ Item data: `C_Item.RequestLoadItemDataByID` exists on both clients. A recording 
 
 Added for CTProbe v5 to v7 (source-reviewed 2026-11-27, #240):
 
+- CTProbe recordings on Era 1.15.9.70576 and Forever 1.60.1.71139 show `GetTrainerServiceSkillReq(3)` returning Herbalism, rank 50 or 125 respectively, and false. Class trainers returned nil, 0, true and required level 14 or 12 respectively. Forever recorded an unfiltered `C_AuctionHouse.GetItemKeyInfo` table for a level 13 key. Filtered results remain fixture data.
 - `GetAuctionItemLink("list", index)` exists on Era only. `GetTrainerServiceLevelReq(index)` is in the Era source and not in the Forever source, but Forever has it: it answered 0 for each Herbalism row (measured 2026-11-27). Forever's `GetTrainerServiceInfo` also carries the required level (return 4).
 - `IsTradeskillTrainer()` exists on both, and both trainer windows read it for truth only. It answered `false` at a class trainer on both clients (measured 2026-11-27), a boolean, not 1 or nil. `GetTrainerServiceTypeFilter` answered `true`, `true`, `false` for available, unavailable, used. Forever also has `C_Trainer.GetTrainerType()`.
 - Both trainer windows set the filter on every show: available on, unavailable on, used off. A row the filter hides is not in `GetNumTrainerServices()`, and header rows have a cost of 0 and no rank.

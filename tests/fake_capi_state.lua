@@ -5144,6 +5144,10 @@ return function(env)
                 end
             end
         end
+        api("GetItemKeyInfo", function(k, restrictQualityToFilter)
+            local info = metadata(k, restrictQualityToFilter and "filteredItemKeyInfo" or "itemKeyInfo")
+            return type(info) == "table" and copy(info) or nil
+        end)
         api("GetItemKeySampleLink", function(k) return metadata(k, "itemLink") end)
         api("GetItemKeyRequiredLevel", function(k) return metadata(k, "requiredLevel") end)
         api("GetExtraBrowseInfo", function(k) return metadata(k, "extraInfo") end)

@@ -873,6 +873,17 @@ return function(env)
         if lookup("C_Trainer.GetTrainerType") then return r.name, r.category, r.icon, r.requiredLevel, r.rank, r.skillLine or "" end
         return r.name, r.rank or (r.category == "header" and "" or nil), r.category, r.expanded ~= false and 1 or nil
     end)
+    def("GetTrainerServiceLevelReq", function(i)
+        local r = service(i)
+        if r then return r.requiredLevel or 0 end
+    end)
+    def("GetTrainerServiceSkillReq", function(i)
+        local r = service(i)
+        if not r then return end
+        local req = r.skillRequirement
+        if req then return req.name, req.rank, req.met end
+        return nil, 0, true
+    end)
     def("GetTrainerServiceCost", function(i)
         local r = service(i)
         if not r then return end

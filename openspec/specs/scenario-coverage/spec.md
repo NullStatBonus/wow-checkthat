@@ -960,3 +960,10 @@ Level 9 SHALL preserve direct stock reset and rotate button load errors. The inv
 #### Scenario: Normal template creation
 - **WHEN** an addon creates the scene control frame from its template
 - **THEN** the parent initializes the buttons without invoking the two unbound child load methods
+
+### Requirement: Recording label isolation
+The inventory SHALL classify the installed provider independently of explicit mock labels.
+
+#### Scenario: Recording label isolation
+- **WHEN** a recording names a census stub
+- **THEN** the stub keeps its classification

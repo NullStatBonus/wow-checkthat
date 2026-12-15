@@ -4,7 +4,7 @@
 --   luajit tools/coverage_probe.lua <era|forever> <names file>
 --
 -- The names file has one "category<TAB>name" line per name; the output one "category<TAB>name<TAB>class<TAB>source" line.
--- Classes: modeled (the fake client keeps state or behaves), measured (census, harvest or recordings), defaulted (a chosen or
+-- Classes: modeled (the fake client keeps state or behaves), measured (installed client data), defaulted (a chosen or
 -- typed default), stub (answers nothing, or a chainable stub), missing (the fake client has no such name), catalog (event name only),
 -- partial (some table methods are stubs).
 local client, namesPath, loadfile = arg[1], arg[2], loadfile
@@ -47,16 +47,6 @@ local function sourceClass(src)
     if type(src) == "string" and src:sub(-9) == "(nothing)" then return "defaulted" end
     return SOURCE_CLASS[src]   -- nil for a tag nobody classified: the callers say "unknown", never "modeled"
 end
-local function recorded()
-    local f = io.open("tools/recordings/" .. client .. ".json", "r")
-    if not f then return {} end
-    local text = f:read("*a"); f:close()
-    local out = {}
-    for call in text:gmatch('"([%w_%.]+)%(') do out[call] = true end
-    return out
-end
-local rec = recorded()
-
 local lookup
 -- Only confirmed extension points can coexist with working methods without
 -- making the table partial. Other empty bodies include load-on-demand stubs.
@@ -100,7 +90,7 @@ local function fnClass(path)
     local original = generatedName[fn]
     if original and original ~= path then return "stub", "census name via " .. original end
     if not src and original then
-        if rec[path] then return "measured", "recordings" end
+        -- Explicit recording mocks do not install a provider in this environment.
         return "stub", "census name"
     end
     -- Every modeled provider must pass the same empty-body check, including

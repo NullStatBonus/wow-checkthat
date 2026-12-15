@@ -20161,7 +20161,18 @@ return function(env)
         end
         return craft
     end
-    build.trainer = tableArea("trainer is { greeting, trainerType, services = { { name, category, cost } } }")
+    function build.trainer(v)
+        need(type(v) == "table", "trainer is { greeting, trainerType, services = { { name, category, cost } } }")
+        for _, row in ipairs(v.services or {}) do
+            local req = row.skillRequirement
+            if req ~= nil then
+                need(type(req) == "table" and type(req.name) == "string" and req.name ~= ""
+                    and type(req.rank) == "number" and req.rank >= 0 and req.rank % 1 == 0 and type(req.met) == "boolean",
+                    "trainer skillRequirement needs a name, nonnegative integer rank and boolean met")
+            end
+        end
+        return copy(v)
+    end
     function build.lootRolls(v)
         need(type(v) == "table", "lootRolls is a list of { item = id, timeLeft = ms, canNeed = true, bop = true }")
         local out = copy(v)
