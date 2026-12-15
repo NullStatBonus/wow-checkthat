@@ -418,7 +418,7 @@ return function(env)
     end
     d["C_AddOns.GetNumAddOns"] = function() return #list end
     d.GetNumAddOns = d["C_AddOns.GetNumAddOns"]
-    -- name, title, notes, loadable, reason, security, updateAvailable (wiki: API C_AddOns.GetAddOnInfo)
+    -- H9 and both pinned AddOnsDocumentation files give six results. Older levels keep the seventh.
     -- Level 9: C_AddOns.DisableAddOn and EnableAddOn keep a flag per addon (wiki: API C_AddOns.DisableAddOn); a disabled addon has
     -- enable state 0 and is not loadable (reason "DISABLED"). Levels 1 to 8 answer as before.
     local disabled = {}
@@ -476,7 +476,7 @@ return function(env)
     d["C_AddOns.GetAddOnInfo"] = function(n)
         local a = metadata(n)
         if env.level9 then
-            -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H9): a name that is no addon answers its own name, no title or notes,
+            -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71346, gap H9): a name that is no addon answers its own name, no title or notes,
             -- loadable false, reason "MISSING" and "INSECURE"; an index outside 1 to the count raises; a loadable addon has the reason "" (not nil);
             -- a name in another case answers the name as it was written.
             if not a and type(n) == "string" then return n, nil, nil, false, "MISSING", "INSECURE" end
@@ -485,7 +485,7 @@ return function(env)
             end
             if not a then return nil end
             local ok, reason = loadable(a)
-            return type(n) == "string" and n or a.name, a.fields.title or a.name, a.fields.notes, ok, reason, "INSECURE", false
+            return type(n) == "string" and n or a.name, a.fields.title or a.name, a.fields.notes, ok, reason, "INSECURE"
         end
         if not a then return nil end
         return a.name, a.fields.title or a.name, a.fields.notes, not off(a), off(a) and "DISABLED" or nil, "INSECURE", false
@@ -541,6 +541,9 @@ return function(env)
     end
     d["C_AddOns.DoesAddOnExist"] = function(n) return metadata(n) ~= nil end
     d["C_AddOns.GetAddOnEnableState"] = function(n)
+        if env.level9 and n == nil then
+            error("bad argument #1 to '?' (Usage: local state = C_AddOns.GetAddOnEnableState(name [, character]))", 2)
+        end
         local a = metadata(n)
         if a and not off(a) then return 2 end
         return 0

@@ -1,0 +1,3 @@
+- [x] Compare stock sources and both client captures.
+- [x] Reproduce and correct the installed tuple and invalid name handling.
+- [x] Test earlier levels, candidate evidence and replay.

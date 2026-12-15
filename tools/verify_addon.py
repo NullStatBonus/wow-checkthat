@@ -108,6 +108,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
 CALIBRATION_FIELDS = {
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
+    "H9": ("info", "exists", "enable", "deps", "index"),
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
     "M16": ("calls", "events", "registered"),
     "S1": ("actionOld", "actionNew", "spellOld", "spellNew", "itemOld", "itemNew", "item6948"),

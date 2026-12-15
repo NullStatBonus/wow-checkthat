@@ -57,6 +57,8 @@ class Verification(unittest.TestCase):
                 check("gaps", "missing")
             with patch.dict(readings, H6={"one": {"error": "failed"}}):
                 check("gaps", "missing")
+            with patch.dict(next(iter(readings["H9"].values()))["v"], enable={}):
+                check("gaps", "missing")
             with patch.dict(next(iter(readings["H10"].values()))["v"], restore={}):
                 check("gaps", "missing")
             with patch.dict(readings["W6"], duplicate=next(iter(readings["W6"].values()))):
