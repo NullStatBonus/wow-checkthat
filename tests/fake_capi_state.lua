@@ -2528,6 +2528,16 @@ return function(env)
                 return (kioskSession().blizzCon or {}).coldSwapEnabled == true
             end)
         end
+        if client == "forever" then
+            -- SubscriptionInterstitialUI sends one response enum. Never open a product or URL.
+            def("SendSubscriptionInterstitialResponse", function(response, ...)
+                local prompt, kind = S.account.subscriptionInterstitial, Enum.SubscriptionInterstitialResponseType
+                if prompt == nil or select("#", ...) ~= 0 or (_G.issecretvalue and _G.issecretvalue(response)) then return end
+                if response == kind.Clicked or response == kind.Closed or response == kind.WebRedirect then
+                    S.subscriptionResponse = { interstitial = prompt, response = response }
+                end
+            end)
+        end
         -- CharacterSelect and AccountSaveUI read the account flags after each status update.
         local function saveState() return S.account.save or {} end
         local setAccount = capi.areas.account
@@ -4807,7 +4817,7 @@ return function(env)
     if client == "forever" then
         -- ItemInteractionUIDocumentation and Blizzard_ItemInteractionUI:
         -- selection events carry the location being selected or toggled off.
-        local interaction, pendingItem = {}, nil
+        local interaction, pendingItem, selectedItem = {}, nil, nil
         local function chargeInfo()
             return interaction.charge or { newChargeAmount = 0, rechargeRate = 0, timeToNextCharge = 0 }
         end
@@ -4821,7 +4831,7 @@ return function(env)
             end
             local old = chargeInfo()
             interaction = copy(v)
-            if not interaction.info then pendingItem = nil end
+            if not interaction.info then pendingItem, selectedItem = nil, nil end
             local charge = chargeInfo()
             if old.newChargeAmount ~= charge.newChargeAmount or old.rechargeRate ~= charge.rechargeRate
                 or old.timeToNextCharge ~= charge.timeToNextCharge then
@@ -4844,9 +4854,16 @@ return function(env)
         end)
         local function clearPendingItem()
             local previous = pendingItem
-            pendingItem = nil
+            pendingItem, selectedItem = nil, nil
             if previous then event("ITEM_INTERACTION_ITEM_SELECTION_UPDATED", previous) end
         end
+        -- CompleteItemInteraction passes no arguments. Record only the attempt on the
+        -- selected instance, without deciding whether the server would allow the conversion.
+        def("C_ItemInteraction.PerformItemInteraction", function(...)
+            if select("#", ...) ~= 0 or not pendingItem or itemAt(pendingItem) ~= selectedItem
+                or not _G.C_PlayerInteractionManager.IsValidNPCInteraction(_G.Enum.PlayerInteractionType.ItemInteraction) then return end
+            S.itemInteractionRequest = { itemGUID = _G.C_Item.GetItemGUID(pendingItem), spellID = interaction.spellID }
+        end)
         def("C_ItemInteraction.ClearPendingItem", clearPendingItem)
         def("C_ItemInteraction.Reset", function()
             clearPendingItem()
@@ -4859,7 +4876,7 @@ return function(env)
             local location = kind == "bag" and _G.ItemLocation:CreateFromBagAndSlot(a, b)
                 or _G.ItemLocation:CreateFromEquipmentSlot(a)
             if pendingItem and pendingItem:IsEqualTo(location) then clearPendingItem(); return true end
-            pendingItem = location
+            pendingItem, selectedItem = location, item
             local update = kind == "bag" and _G.ItemLocation:CreateFromBagAndSlot(a, b)
                 or _G.ItemLocation:CreateFromEquipmentSlot(a)
             event("ITEM_INTERACTION_ITEM_SELECTION_UPDATED", update)

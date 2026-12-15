@@ -670,6 +670,19 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+The shared SlashCommands files check game rules, kiosk mode, beta restrictions
+and the script preference before calling the dump formatter. The offline
+loader binds this handler only when the data-only formatter is available.
+The script and table inspection handlers remain unavailable.
+
+Forever ExpansionDocumentation and SubscriptionInterstitialUI specify
+Clicked, Closed and WebRedirect responses. ItemInteractionUIDocumentation
+and CompleteItemInteraction specify a zero-argument call after selection.
+Both functions have native restrictions. Local requests do not simulate
+authorization, cost checks, web navigation or completion. QuestInfo calls
+`ProcessQuestLogRewardFactions()` while displaying selected log rewards.
+The simulator records that request and leaves the reward rows intact.
+
 Both pinned UnitDocumentation files specify a single unit token for
 `UNIT_MANA`. The historical Wrath AlternatePowerBar reads mana separately
 from the primary resource. The simulator infers delivery from numeric

@@ -389,7 +389,7 @@ local tutorialFiles = {
 local publicCommands = {
     ["Blizzard_ChatFrameBase/Shared/SlashCommands.lua"] = [[
         COMMENTATOR_ASSIGNPLAYER COMMENTATOR_NAMETEAM COMMENTATOR_OVERRIDE RESET_COMMENTATOR_SETTINGS
-        DISABLE_ADDONS ENABLE_ADDONS RELOAD RAID_INFO VOICECHAT MAKGORA TRANSMOG_OUTFIT
+        DISABLE_ADDONS ENABLE_ADDONS RELOAD RAID_INFO VOICECHAT MAKGORA TRANSMOG_OUTFIT DUMP
         DISMISSBATTLEPET RANDOMFAVORITEPET RANDOMPET SUMMON_BATTLE_PET WARGAME]],
     ["Blizzard_ChatFrameBase/Classic/SlashCommandsOverrides.lua"] = "FRAMESTACK LOOT_MASTER PERFREPORT SPECTATOR_WARGAME",
     ["Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua"] = [[
@@ -1597,13 +1597,19 @@ function M.load(st, folder, client, env, late)
                 end
             end
             if commands and _G.SlashCmdList then
+                local safeDump = st.installedFrom.DevTools_DumpCommand == "fake_clientpanels.lua" and _G.DevTools_DumpCommand
                 for _, id in ipairs(report.loaded) do
                     for key in (publicCommands[id] or ""):gmatch("%S+") do
                         local path, fn = "SlashCmdList." .. key, commands[key]
                         if st.generated[path] and type(_G["SLASH_" .. key .. "1"]) == "string"
                             and _G.SlashCmdList[key] == st.generated[path]
                             and not st.installedFrom[path] and type(fn) == "function"
-                            and debug.getinfo(fn,"S").source == "@" .. index.text[id].path then
+                            and debug.getinfo(fn,"S").source == "@" .. index.text[id].path
+                            and (key ~= "DUMP" or type(safeDump) == "function") then
+                            if key == "DUMP" then
+                                -- The stock command's guards still run, but the dump dependency reads data only.
+                                setfenv(fn, setmetatable({ DevTools_DumpCommand = safeDump }, { __index = getfenv(fn) }))
+                            end
                             _G.SlashCmdList[key] = take(path, fn)
                             all[#all+1] = path
                         end

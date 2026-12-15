@@ -523,6 +523,24 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Both pinned clients use the stock `SlashCmdList.DUMP` handler with the
+offline data formatter. The warning preference still applies. A function
+call in the input produces an unsupported-expression message. Plans
+continue to reject `/dump`.
+
+On Forever, inspect these local requests after an addon calls the API.
+They do not establish server acceptance or change the player's account.
+
+- Set `account.subscriptionInterstitial` in `ctx.state`. After a response,
+  `ctx.state().subscriptionResponse` holds the prompt type and response enum.
+- Select a quest with visible rewards. After `ProcessQuestLogRewardFactions()`,
+  `ctx.character().quests.rewardFactionRequest` holds its ID.
+- Set `itemInteraction.info`, open an ItemInteraction NPC fixture and select
+  an item with `C_ItemInteraction.SetPendingItem`. After
+  `PerformItemInteraction()`, `ctx.state().itemInteractionRequest` holds
+  the item GUID and optional spell ID. Replacing the selected item
+  invalidates the request target. The harness spends no currency or items.
+
 On both clients, change a unit's numeric mana between snapshots to receive
 `UNIT_MANA(unit)`. Keep the same target or party member GUID. For a unit
 with another primary resource, set `powerByType[0]={power=50,maxPower=80}`

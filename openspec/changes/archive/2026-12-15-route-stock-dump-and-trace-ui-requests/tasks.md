@@ -1,0 +1,3 @@
+- [x] 1.1 Test both stock dump handlers and reject function evaluation.
+- [x] 1.2 Test Forever prompt, pending item and quest request boundaries.
+- [x] 1.3 Verify plan restrictions, regression tests and pinned source ownership.

@@ -9374,6 +9374,14 @@ return function(env)
                 return skillPoints(rewardQuest(id))
             end
             d.QuestLogRewardHasTreasurePicker = function(id) return (rewardQuest(id) or {}).treasurePicker == true end
+            -- QuestInfo processes faction rewards when it renders a visible quest log reward.
+            if client == "forever" then
+                d.ProcessQuestLogRewardFactions = function(...)
+                    if select("#", ...) ~= 0 then return end
+                    local q = questTextEntry()
+                    if q and d["C_QuestLog.ShouldShowQuestRewards"](q.id) then S.quests.rewardFactionRequest = q.id end
+                end
+            end
             d.GetNumQuestLogRewardFactions = function(id) return #((rewardQuest(id) or {}).reputationRewards or {}) end
             -- Forever CTProbe returned two zeros at 1 and 999. Populated
             -- rows use the documented QuestRewardReputationInfo fields.
