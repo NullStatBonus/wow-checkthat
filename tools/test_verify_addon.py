@@ -40,6 +40,28 @@ class Verification(unittest.TestCase):
         templates["current"] = dict(build="2", n=0, v={})
         self.assertEqual(v.value_build(bundle), "2")
 
+    def test_failed_item_lookup_requires_matching_returns_and_ordered_callbacks(self):
+        gaps = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        for client, bundle in gaps.items():
+            row = next(iter(bundle["gaps"]["I4"].values()))["v"]
+            events, answers = row["events"], row["answers"]
+            self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+            for target, changes, expected in (
+                (row, dict(events=events[:1]), "missing"),
+                (row, dict(events=events[::-1]), "mismatch"),
+                (events[0], dict(success=0), "missing"),
+                (events[1], dict(success=True), "mismatch"),
+                (events[1], dict(time=True), "missing"),
+                (events[1], dict(time=events[0]["time"] + 1), "mismatch"),
+                (row, dict(request={"n": 1, "v": []}), "mismatch"),
+                (answers, dict(link={}), "missing"),
+                (answers["zero"], dict(info={"n": False, "v": []}), "missing"),
+                (answers["text"], dict(globalInstant={"missing": True} if client == "era" else {"n": 0, "v": []}), "mismatch"),
+                (answers["nilId"], dict(instant={"err": ""}), "missing"),
+            ):
+                with self.subTest(client=client, changes=changes), patch.dict(target, changes):
+                    self.assertEqual(v.gap_build(bundle, client), expected)
+
     def test_item_fields_cannot_certify_malformed_packed_data(self):
         gaps = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
         for client, bundle in gaps.items():

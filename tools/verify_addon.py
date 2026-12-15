@@ -263,6 +263,42 @@ def rule_gap(data, build, rules, functions):
                 return "mismatch"
 
 
+def item_cache_gap(data, client):
+    """I4 records return arity and relative callback timing, not request latency."""
+    events, answers = data["events"], data["answers"]
+    if not isinstance(events, list) or len(events) < 2 or not isinstance(answers, dict):
+        return "missing"
+    for row in events:
+        if (not isinstance(row, dict) or not isinstance(row.get("event"), str) or not row["event"]
+                or type(row.get("success")) is not bool or type(row.get("time")) not in (int, float)
+                or not 0 <= row["time"] < math.inf):
+            return "missing"
+    if (len(events) != 2 or [row["event"] for row in events] != ["ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED"]
+            or any(row["success"] for row in events) or events[0]["time"] != events[1]["time"]):
+        return "mismatch"
+    calls = [(data["request"], False)]
+    for key in ("big", "zero", "negative", "link", "text", "nilId"):
+        result = answers.get(key)
+        if not isinstance(result, dict):
+            return "missing"
+        if key == "nilId":
+            for name in ("info", "instant"):
+                error = result.get(name)
+                if not isinstance(error, dict) or set(error) != {"err"} or not isinstance(error["err"], str) or not error["err"]:
+                    return "missing"
+                if "Usage" not in error["err"]:
+                    return "mismatch"
+            continue
+        for name in ("info", "instant", "globalInfo", "globalInstant"):
+            calls.append((result.get(name), client == "forever" and name.startswith("global")))
+    for call, absent in calls:
+        missing = isinstance(call, dict) and set(call) == {"missing"} and call["missing"] is True
+        if not missing and (not valid_value(call) or "missing" in call):
+            return "missing"
+        if absent != missing or not missing and call["n"] != 0:
+            return "mismatch"
+
+
 def gap_build(bundle, client, rules=None, functions=None):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
@@ -349,6 +385,10 @@ def gap_build(bundle, client, rules=None, functions=None):
                 return "missing"
             if name == "H12" and data.get("loggedIn") is not False:
                 return "missing"
+            if name == "I4":
+                issue = item_cache_gap(data, client)
+                if issue:
+                    return issue
             if name == "I6":
                 if data.get("complete") is not True or not isinstance(data["items"], dict):
                     return "missing"

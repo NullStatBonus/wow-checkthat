@@ -64,6 +64,26 @@ for _, client in ipairs(W.BOTH) do
             T.same({ tip:GetItem() }, { "Sample", link })
         end, client[2], { uncachedItems = { 6948 } })
     end)
+    test(client[1] .. " I4 lookup arity and availability match each recorded input", function()
+        W.final(function(_, st)
+            local answers = sample(st, "I4").answers
+            local inputs = { big = 999999999, zero = 0, negative = -1, link = "item:999999999", text = "notanitem" }
+            local lookup = { info = C_Item.GetItemInfo, instant = C_Item.GetItemInfoInstant,
+                globalInfo = _G.GetItemInfo, globalInstant = _G.GetItemInfoInstant }
+            for label, rows in pairs(answers) do
+                for name, result in pairs(rows) do
+                    local fn = lookup[name]
+                    if result.missing then
+                        T.eq(fn, nil, name)
+                    elseif result.err then
+                        T.raises(function() fn(inputs[label]) end, "Usage")
+                    else
+                        T.eq(select("#", fn(inputs[label])), result.n, label .. " " .. name)
+                    end
+                end
+            end
+        end, client[2])
+    end)
     test(client[1] .. " I4 failed item requests preserve event order and stay uncached", function()
         W.final(function(ctx, st)
             local expected = sample(st, "I4")
