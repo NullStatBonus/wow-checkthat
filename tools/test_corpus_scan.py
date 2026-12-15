@@ -178,6 +178,8 @@ class CoverageTest(unittest.TestCase):
 
     def test_catalog_actions_follow_same_build_gates_without_hiding_shared_or_status_signals(self):
         examples = {
+            "C_GameRules.IsHardcoreActive": ("HARDCORE_DEATHS", "PLAYER_DEAD"),
+            "C_GameRules.IsPlunderstorm": ("SHOW_END_OF_MATCH_UI", "ACTIVE_GAME_MODE_UPDATED"),
             "C_ClubFinder.IsEnabled": ("CLUB_FINDER_APPLICATIONS_UPDATED", "CLUB_FINDER_ENABLED_OR_DISABLED"),
             "C_GuildBank.IsGuildBankEnabled": ("GUILDBANK_UPDATE_TEXT", "GUILDBANKLOG_UPDATE"),
             "C_ChallengeMode.IsChallengeModeEnabled": ("CHALLENGE_MODE_LEADERS_UPDATE", "LFG_UPDATE"),
@@ -197,6 +199,14 @@ class CoverageTest(unittest.TestCase):
                 self.assertEqual(cov.event_gaps("2", names, capture, {})["active"], names)
                 capture["match"][gate] = [True]
                 self.assertEqual(cov.event_gaps("1", names, capture, {})["active"], names)
+
+    def test_duplicate_hardcore_samples_keep_death_alerts_active(self):
+        gate = "C_GameRules.IsHardcoreActive"
+        capture = {"build": "1", "match": {gate: [False]}}
+        for build in ("1", "2"):
+            measured = {gate: {"": {"build": build, "n": 1, "v": {"1": False}}}}
+            names = ["HARDCORE_DEATHS"]
+            self.assertEqual(cov.event_gaps("1", names, capture, measured)["active"], names)
 
     def test_event_scope_requires_exact_gates_and_keeps_raw_gaps(self):
         gate = "C_ChallengeMode.IsChallengeModeEnabled"
@@ -978,7 +988,9 @@ return function() return nil, nil, nil, nil, {
                      "COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL MONSTER_YELL MONSTER_SAY "
                      "MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE "
                      "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT "
-                     "BN_INLINE_TOAST_BROADCAST COMMUNITIES_CHANNEL GUILD_ACHIEVEMENT").split():
+                     "BN_INLINE_TOAST_BROADCAST COMMUNITIES_CHANNEL GUILD_ACHIEVEMENT ACHIEVEMENT VOICE_TEXT "
+                     "FILTERED IGNORED PET_INFO RESTRICTED TARGETICONS BN_INLINE_TOAST_BROADCAST_INFORM "
+                     "BN_WHISPER_PLAYER_OFFLINE").split():
             inbound["CHAT_MSG_" + kind] = ["incoming-chat"]
         for name in ("QUEST_BOSS_EMOTE", "CLEAR_BOSS_EMOTES", "CAUTIONARY_CHAT_MESSAGE"):
             inbound[name] = ["incoming-chat"]
@@ -1337,6 +1349,10 @@ return function() return nil, nil, nil, nil, {
                 expected["ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED"] = ["account-currency"]
                 expected["CURRENCY_TRANSFER_LOG_UPDATE"] = ["account-currency"]
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
+                for name in ("CHAT_MSG_PING", "CHAT_MSG_GUILD_ITEM_LOOTED"):
+                    expected[name] = ["incoming-chat"]
+                    client_inbound.add(name)
+                expected["CHAT_MSG_CHANNEL_LEAVE_PREVENTED"] = ["leave-required-channel"]
                 expected["ECLIPSE_DIRECTION_CHANGE"] = ["incoming-eclipse"]
                 client_inbound.add("ECLIPSE_DIRECTION_CHANGE")
                 expected["ITEM_CHANGED"] = ["incoming-item"]

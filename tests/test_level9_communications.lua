@@ -199,4 +199,62 @@ test("Forever binder acceptance consumes only a valid active offer", function()
     end, W.FOREVER)
 end)
 
+both("incoming chat keeps line IDs and client payloads for notices and player messages", function(ctx)
+    local forever = select(4, GetBuildInfo()) == 16001
+    local frame, seen = CreateFrame("Frame"), 0
+    frame:SetScript("OnEvent", function(_, event, ...)
+        seen = seen + 1
+        T.eq(select("#", ...), forever and 18 or 17)
+        T.eq(select(11, ...), 800 + seen)
+        T.eq(C_ChatInfo.GetChatLineText(800 + seen), event)
+        if event:match("^CHAT_MSG_BN_") then T.eq(select(13, ...), 42) end
+    end)
+    local function receive(kind, row)
+        frame:RegisterEvent("CHAT_MSG_" .. kind)
+        row.distribution, row.text, row.lineID = kind, "CHAT_MSG_" .. kind, 801 + seen
+        ctx.state({ incomingChat = row })
+    end
+    for kind in ("FILTERED IGNORED PET_INFO RESTRICTED TARGETICONS"):gmatch("%S+") do receive(kind, {}) end
+    for kind in ("ACHIEVEMENT VOICE_TEXT"):gmatch("%S+") do receive(kind, { name = "Scout", guid = "Player-1-2" }) end
+    for kind in ("BN_INLINE_TOAST_BROADCAST_INFORM BN_WHISPER_PLAYER_OFFLINE"):gmatch("%S+") do
+        receive(kind, { name = "Scout", bnSenderID = 42 })
+    end
+    T.eq(seen, 9)
+    local ping = { distribution = "PING", name = "Scout", guid = "Player-1-2", text = "Here", lineID = 810 }
+    local loot = { incomingChat = { distribution = "GUILD_ITEM_LOOTED", text = "Loot", lineID = 811 } }
+    local offline = { incomingChat = { distribution = "BN_WHISPER_PLAYER_OFFLINE", text = "Offline", name = "Scout", lineID = 812 } }
+    T.raises(function() ctx.state(offline) end, "bnSenderID")
+    if forever then
+        ctx.character({ guild = false })
+        ctx.state(loot)
+        T.eq(C_ChatInfo.IsValidChatLine(811), false)
+        receive("PING", ping)
+        ctx.character({ guild = { name = "Guild" } })
+        receive("GUILD_ITEM_LOOTED", {})
+        T.eq(seen, 11)
+    else
+        T.raises(function() ctx.state(loot) end, "supported distribution")
+        T.raises(function() ctx.state({ incomingChat = ping }) end, "supported distribution")
+    end
+end, "returned []", nil, true)
+
+both("blocked leaves keep the Forever channel joined", function(ctx)
+    local function channels(value)
+        ctx.character({ channels = { { name = "General", leavePrevented = value } } })
+    end
+    if select(4, GetBuildInfo()) ~= 16001 then
+        T.raises(function() channels(true) end, "leavePrevented")
+        return
+    end
+    T.raises(function() channels(1) end, "leavePrevented")
+    channels(true)
+    local events = watch("CHAT_MSG_CHANNEL_LEAVE_PREVENTED", "CHANNEL_LEFT")
+    LeaveChannelByName("General")
+    T.same(events, { "CHAT_MSG_CHANNEL_LEAVE_PREVENTED|General" })
+    T.eq(GetChannelName("General"), 1)
+    channels(false)
+    LeaveChannelByName("General")
+    T.eq(GetChannelName("General"), 0)
+end, "returned []", nil, true)
+
 W.finish()

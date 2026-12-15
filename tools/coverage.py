@@ -187,6 +187,9 @@ def deferred_features(build, names, capture):
 
 # Only feature-specific callbacks. Shared queue and calendar signals stay active.
 EVENT_GATES = {
+    # DeathAlert and EndOfMatchUI. Shared death and mode transitions remain visible.
+    "C_GameRules.IsHardcoreActive": ("HARDCORE_DEATHS",),
+    "C_GameRules.IsPlunderstorm": ("SHOW_END_OF_MATCH_UI",),
     # EngravingInfoDocumentation. Class resource runes have separate callbacks.
     "C_Engraving.IsEngravingEnabled": ("RUNE_UPDATED",),
     "C_ChallengeMode.IsChallengeModeEnabled": (

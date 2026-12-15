@@ -377,6 +377,10 @@ ctx.state({ incomingAddon = { prefix = "MYADDON", distribution = "PARTY",
 For additional server lines use the following `distribution` values. Supply the received text explicitly. The fixture does not generate server replies.
 
 - For `CHANNEL_JOIN`, `CHANNEL_LEAVE`, `CHANNEL_NOTICE` and `CHANNEL_NOTICE_USER`, set `channel` to an active channel name. Join and leave accept empty text. Send notice codes in `text`. Only `CHANNEL_NOTICE` permits omitted sender fields among these four. Use `playerName2` for a second user. These messages do not edit the roster.
+- Use `ACHIEVEMENT` and `VOICE_TEXT` with a sender name and GUID. `PING` also needs an enabled ping system. The default is enabled on Forever and disabled on Era.
+- Use `BN_INLINE_TOAST_BROADCAST_INFORM` or `BN_WHISPER_PLAYER_OFFLINE` with a name and positive `bnSenderID`.
+- Sender fields are optional for `FILTERED`, `IGNORED`, `PET_INFO`, `RESTRICTED` and `TARGETICONS`. Forever also accepts `GUILD_ITEM_LOOTED` while in a guild.
+- On Forever, set `leavePrevented = true` on a joined row in `ctx.character({ channels = ... })`. Calling `LeaveChannelByName` then emits `CHAT_MSG_CHANNEL_LEAVE_PREVENTED(channelName)` and keeps the channel joined. This callback has no chat line ID.
 - Player and creature messages use `name` and `guid`. Supported values include `TEXT_EMOTE`, `WHISPER_INFORM`, `AFK`, `DND`, `MONSTER_SAY`, `MONSTER_YELL`, `MONSTER_PARTY`, `MONSTER_EMOTE`, `MONSTER_WHISPER`, `RAID_BOSS_EMOTE` and `RAID_BOSS_WHISPER`. Optional `playerName2` supplies the fifth argument.
 - `COMMUNITIES_CHANNEL` requires an active channel with `clubId` and `streamId`. `GUILD_ACHIEVEMENT` requires guild membership.
 - `BN`, `BN_INLINE_TOAST_ALERT`, `BN_INLINE_TOAST_BROADCAST`, `BN_WHISPER` and `BN_WHISPER_INFORM` require a name and positive integer `bnSenderID`. The GUID is optional.

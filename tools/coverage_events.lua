@@ -581,7 +581,7 @@ local function exercise(ctx)
     change("channels", { channels = { { name = "General", memberList = "Scout" }, { name = "Club", clubId = 7, streamId = 9 } } })
     action("channel-list", ListChannelByName, "General")
     change("channel-roster", { channels = {
-        { name = "General", memberList = "Scout", roster = { { name = "Scout" } }, count = 7, moderator = true },
+        { name = "General", memberList = "Scout", leavePrevented = interface == 16001 or nil, roster = { { name = "Scout" } }, count = 7, moderator = true },
         { name = "Club", clubId = 7, streamId = 9 }, passwordRequests = { "Private" } } })
     do
         local channel = { channelID = 71, channelType = 2, isActive = true, members = { { memberID = 7 } } }
@@ -631,6 +631,16 @@ local function exercise(ctx)
     end
     for _, kind in ipairs({ "BN_WHISPER", "BN_WHISPER_INFORM", "BN", "BN_INLINE_TOAST_ALERT", "BN_INLINE_TOAST_BROADCAST" }) do
         receive(kind, { name = "Friend", bnSenderID = 81 })
+    end
+    for kind in ("FILTERED IGNORED PET_INFO RESTRICTED TARGETICONS"):gmatch("%S+") do receive(kind, {}) end
+    receive("ACHIEVEMENT", member)
+    receive("VOICE_TEXT", member)
+    receive("BN_INLINE_TOAST_BROADCAST_INFORM", { name = "Friend", bnSenderID = 81 })
+    receive("BN_WHISPER_PLAYER_OFFLINE", { name = "Friend", bnSenderID = 81 })
+    if C_Ping.IsPingSystemEnabled() then receive("PING", member) end
+    if interface == 16001 then
+        receive("GUILD_ITEM_LOOTED", {})
+        action("leave-required-channel", LeaveChannelByName, "General")
     end
     for _, group in ipairs({ { "party", 1 }, { "raid", 1 }, { "party", 2 } }) do
         change("chat-roster", { group = { type = group[1], category = group[2], members = { invitation, member } } })

@@ -267,9 +267,9 @@ local function clubInvited(n) return n == 2 or n == 4 end
 local chatKinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD = true,
     OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = "channel", CHANNEL_JOIN = "channel",
     CHANNEL_LEAVE = "channel", CHANNEL_NOTICE = "notice", CHANNEL_NOTICE_USER = "channel" }
-for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS OPENING COLLECTED_APPEARANCE COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
-for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
-for kind in ("BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT BN_INLINE_TOAST_BROADCAST"):gmatch("%S+") do
+for kind in ("FILTERED IGNORED PET_INFO RESTRICTED TARGETICONS GUILD_ITEM_LOOTED LOOT MONEY CURRENCY SKILL TRADESKILLS OPENING COLLECTED_APPEARANCE COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
+for kind in ("ACHIEVEMENT PING VOICE_TEXT MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
+for kind in ("BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT BN_INLINE_TOAST_BROADCAST BN_INLINE_TOAST_BROADCAST_INFORM BN_WHISPER_PLAYER_OFFLINE"):gmatch("%S+") do
     chatKinds[kind] = "account"
 end
 chatKinds.COMMUNITIES_CHANNEL, chatKinds.GUILD_ACHIEVEMENT = "channel", true
@@ -13077,6 +13077,10 @@ return function(env)
         d.LeaveChannelByName = function(name)
             local c, i = channel(name)
             if not c then return end
+            if c.leavePrevented then
+                fire("CHAT_MSG_CHANNEL_LEAVE_PREVENTED", c.name)
+                return
+            end
             for id in pairs(S.chatWindows or {}) do
                 d.RemoveChatWindowChannel(id, c.name)
                 if c.shortcut then d.RemoveChatWindowChannel(id, c.shortcut) end
@@ -20486,6 +20490,12 @@ return function(env)
     function build.bindings(v) need(type(v) == "table", "bindings is { list = { { command =, category =, key1 = } }, modifiedClick = { AUTOLOOTTOGGLE = \"SHIFT\" } }"); return copy(v) end
     function build.channels(v)
         need(type(v) == "table", "channels is a list of { name = }")
+        for _, row in ipairs(v) do
+            if type(row) == "table" and row.leavePrevented ~= nil then
+                need(client == "forever" and type(row.leavePrevented) == "boolean",
+                    "channels.leavePrevented needs a Forever boolean")
+            end
+        end
         if v.display ~= nil then
             need(type(v.display) == "table", "channels.display must be a list")
             for _, row in ipairs(v.display) do
@@ -22251,7 +22261,9 @@ return function(env)
                 for key in pairs(row) do need(key == "distribution", "CLEAR_BOSS_EMOTES takes no payload") end
                 return { { kind } }
             end
-            need((chatKinds[kind] or kind == "QUEST_BOSS_EMOTE") and (kind ~= "COLLECTED_APPEARANCE" or client == "forever"),
+            need((chatKinds[kind] or kind == "QUEST_BOSS_EMOTE") and
+                (client == "forever" or kind ~= "COLLECTED_APPEARANCE" and kind ~= "GUILD_ITEM_LOOTED") and
+                (kind ~= "PING" or _G.C_Ping.IsPingSystemEnabled()),
                 "incomingChat needs a supported distribution")
             -- ChatInfoDocumentation gives the warning its own target and duration.
             local warning
@@ -22307,7 +22319,7 @@ return function(env)
                     kind = S.group.category == 2 and "INSTANCE_CHAT" or inRaid() and "RAID" or "PARTY"
                     if sender.leader then kind = kind .. "_LEADER" end
                 end
-            elseif (kind == "GUILD" or kind == "GUILD_ACHIEVEMENT" or kind == "OFFICER") and not d.IsInGuild() then
+            elseif (kind == "GUILD" or kind == "GUILD_ACHIEVEMENT" or kind == "GUILD_ITEM_LOOTED" or kind == "OFFICER") and not d.IsInGuild() then
                 return {}
             end
             local message = { "CHAT_MSG_" .. kind, chatPayload(client, row.text, channel, index, row) }
