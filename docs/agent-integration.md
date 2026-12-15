@@ -576,6 +576,8 @@ Use `channels.invites={{channel="Workshop",inviter="One"}}` for pending invitati
 
 On both clients, use `lfg.queue={id=11,category=1,mode="suspended",suspendedPlayers={"One"}}` for a paused queue. Optional fields include `comment`, `achievements` and `noPartialClear`. Mark the local proposal member with `isPlayer=true`. Use `lfg.readyCheck={isRequeue=true,battlegroundName="Basin"}` for a battlefield ready check. Omit the name for a dungeon. For an LFG group, `lfg.partyID` identifies its dungeon outside the instance. Set the dungeon's `category`, `lfg.canTeleport` and `lfg.serverControlledBackfill` as needed. A teleport request leaves arrival to the next `ctx.character` snapshot.
 
+Treat configured kiosk start requests on either client and Forever housing reset and god mode requests as chosen. Verify request intent only. On Forever, read `account.kioskSession.godModeRequested` before replacing the account fixture.
+
 For arrow callouts on either client, supply `ctx.state({arrowCallouts={[42]=true}})`. Assert only the acknowledgement request IDs in `ctx.state().arrowCallouts.requests`. Check display and dismissal separately.
 
 Forever accepts `ctx.state({prototypeDialog={options={[31]={[2]=true}}}})` to trace dialog requests by instance and option in `ctx.state().prototypeDialog.requests`. An enabled, authorized `ctx.character` Discord fixture records refresh attempts in `discord.authRefreshRequested`. Neither trace establishes a service response.

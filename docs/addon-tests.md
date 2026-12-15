@@ -682,6 +682,8 @@ Enable the exception trace with `ctx.state({exceptionRequests={}})`. On both cli
 
 With `player.gmClient=true`, [debug map fixtures](../tests/test_level9_map_debug_queries.lua) supply independent copies of `mapDebug[mapID].objects` and `portLocations`. Positions become vectors. The fixture grants no privileges.
 
+On Forever, supply `ctx.state({account={kioskEnabled=true,kioskSession={}}})`. After `Kiosk.EnableGodMode()`, check `ctx.state().account.kioskSession.godModeRequested`. Replacing the account clears this flag even when reusing a session snapshot. This request does not change player abilities.
+
 Check `ctx.state().mapDebugRequest` for the last valid debug location or unique object request. The player stays in place. For an enabled kiosk session fixture, `Kiosk.StartSession()` on Era and `Kiosk.StartSession(seconds)` on Forever record `account.kioskSession.startRequest` without starting a session.
 
 On Forever, set `lfg.bestRaidChoice` to a dungeon ID in the supplied catalog. The query requires raid finder availability. A `wowLabsParty` snapshot also records ready, playlist and logout preference attempts in `wowLabsPartyRequest`. The snapshot remains unchanged.

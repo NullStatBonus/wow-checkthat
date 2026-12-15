@@ -2516,19 +2516,26 @@ return function(env)
         local function kioskSession()
             return (S.account.kioskEnabled == true and S.account.kioskSession) or {}
         end
-        -- The kiosk UI requests a start. Only record the request in an opted-in snapshot.
-        def("Kiosk.StartSession", function(...)
+        -- The kiosk UI requests an action. Only record intent in an opted-in snapshot.
+        local function kioskRequest(path, key, value, ...)
             local session = S.account.kioskSession
-            if S.account.kioskEnabled ~= true or type(session) ~= "table" then return end
+            if S.account.kioskEnabled == true and type(session) == "table" and value then
+                session[key] = value
+                if st.onChosen then st.onChosen(path) end
+            elseif st.onEmpty then st.onEmpty(path, ...) end
+        end
+        def("Kiosk.StartSession", function(...)
+            local request
             if client == "era" and select("#", ...) == 0 then
-                session.startRequest = {}
+                request = {}
             elseif client == "forever" and select("#", ...) == 1 then
                 local durationSeconds = ...
-                if _G.issecretvalue and _G.issecretvalue(durationSeconds) then return end
-                if type(durationSeconds) == "number" and durationSeconds >= 0 and durationSeconds < math.huge then
-                    session.startRequest = { durationSeconds = durationSeconds }
+                if type(durationSeconds) == "number" and not (_G.issecretvalue and _G.issecretvalue(durationSeconds))
+                    and durationSeconds >= 0 and durationSeconds < math.huge then
+                    request = { durationSeconds = durationSeconds }
                 end
             end
+            return kioskRequest("Kiosk.StartSession", "startRequest", request, ...)
         end)
         def("Kiosk.IsExpired", function() return kioskSession().isExpired == true end)
         def("Kiosk.IsCompetitiveModeEnabled", function() return kioskSession().isCompetitive == true end)
@@ -2540,12 +2547,13 @@ return function(env)
             -- Gamescom2025 Game.lua reads these flags before updating its splash.
             def("Kiosk.IsInLobby", function() return kioskSession().isInLobby end)
             def("Kiosk.IsHousingResetPending", function() return kioskSession().isHousingResetPending end)
-            -- Gamescom2025 Game.lua requests a server reset. Record the call in an opted-in snapshot.
+            -- Gamescom2025 Game.lua requests both on world entry.
+            def("Kiosk.EnableGodMode", function(...)
+                return kioskRequest("Kiosk.EnableGodMode", "godModeRequested", select("#", ...) == 0, ...)
+            end)
             def("Kiosk.RequestHousingReset", function(...)
-                local session = kioskSession()
-                if select("#", ...) == 0 and session.isHousingResetPending == false then
-                    session.housingResetRequested = true
-                end
+                local allowed = select("#", ...) == 0 and kioskSession().isHousingResetPending == false
+                return kioskRequest("Kiosk.RequestHousingReset", "housingResetRequested", allowed, ...)
             end)
             -- ReadinessCheck and BlizzCon2026 Glue use template IDs keyed by experience.
             def("Kiosk.GetCharacterTemplateSetID", function(experience)
@@ -2664,6 +2672,9 @@ return function(env)
                 end
             end
             local events = setAccount(v)
+            if client == "forever" and S.account.kioskSession then
+                S.account.kioskSession.godModeRequested = nil
+            end
             local after = saveState()
             if before.inProgress and after.result ~= nil then
                 events[#events + 1] = { "ACCOUNT_SAVE_RESULT", after.result, after.outputFolderPath, after.outputFilePath, n = 4 }
