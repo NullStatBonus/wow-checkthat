@@ -567,6 +567,8 @@ At level 9, player movement uses `walkSpeed`, `runSpeed`, `swimSpeed` or `flight
 
 For pending spells, set `targetItemID` or, on Forever, `targetQuestIDs = { [17] = true }`. Set `criteriaSpell` on the current quest offer to test criteria independently of the selected log entry. Forever offer reads also use `hideRequiredItems`, `suggestedGroup`, `rewardSkill`, `rewardCurrencies`, `choiceCurrencies` and `requiredCurrencies`. Use structured rows for currency detail checks.
 
+For a known repair price, supply `merchant = { canRepair = true, repairAllCost = 33 }` in copper. A successful repair or replacement equipment clears the quote. An estimated price lowers confidence.
+
 For Forever merchants, set `merchant.currencies` to a list of currency IDs. An item with `filters = { [LE_LOOT_FILTER_BOE] = true }` appears under that filter and All. Omit `filters` for a row visible under all filters. Set `refundable = false` for a nonrefundable item.
 
 Set `input.device` in `ctx.character` to `"mouse"`, `"gamepad"` or `"keyboard"` for the current device. An enabled gamepad alone does not select it. For offline movement, call paired functions such as `MoveForwardStart()` and `MoveForwardStop()`. Movement, strafing, move-and-steer and autorun share the moving flag. Left and right turns have separate events. An updated player snapshot replaces held directions. These calls simulate transitions only. They never drive hardware or advance coordinates.

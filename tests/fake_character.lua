@@ -1493,10 +1493,16 @@ return function(env)
         return bag and (bag.bagType or 0) ~= 0 or false
     end
     d.GetRepairAllCost = function()
-        local cost = 0
+        local quote = S.merchant and S.merchant.repairAllCost
+        if quote ~= nil then return quote, quote > 0 end
+        local cost, estimated = 0, false
         for _, i in pairs(S.equipment) do
-            if i.maxDurability then cost = cost + (i.maxDurability - (i.durability or i.maxDurability)) * (i.repairCost or 10) end
+            if i.maxDurability and i.durability and i.durability < i.maxDurability then
+                cost = cost + (i.maxDurability - i.durability) * (i.repairCost or 10)
+                if not i.repairCost then estimated = true end
+            end
         end
+        if estimated and st.onChosen then st.onChosen("GetRepairAllCost") end
         -- Measured (CTProbe gaps, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I3): away from a repair vendor one value; at one, two, and the second is true only when something costs money.
         if not (S.merchant and S.merchant.canRepair) then return cost end
         return cost, cost > 0
@@ -7069,6 +7075,7 @@ return function(env)
                 else
                     local before = averageItemLevel(S.equipment)
                     S.equipment[from.equip] = nil
+                    if S.merchant then S.merchant.repairAllCost = nil end
                     if before ~= averageItemLevel(S.equipment) then fire("PLAYER_AVG_ITEM_LEVEL_UPDATE") end
                 end
             end
@@ -8401,6 +8408,7 @@ return function(env)
                     i.durability, i.alertStatus, i.pendingAlertStatus = i.maxDurability, nil, nil
                 end
             end
+            S.merchant.repairAllCost = nil
             if refreshed then fire("UPDATE_INVENTORY_ALERTS") end
             if not useGuild then S.money = S.money - cost; fire("PLAYER_MONEY") end
             fire("UPDATE_INVENTORY_DURABILITY")
@@ -20702,7 +20710,13 @@ return function(env)
         end
         return trade
     end
-    function build.merchant(v) need(type(v) == "table", "merchant is { canRepair = true, items = { ... } }"); return copy(v) end
+    function build.merchant(v)
+        need(type(v) == "table", "merchant is { canRepair = true, items = { ... } }")
+        local cost = v.repairAllCost
+        need(cost == nil or v.canRepair == true and (cost == 0 or isID(cost)),
+            "merchant.repairAllCost needs a repair vendor and a nonnegative integer in copper")
+        return copy(v)
+    end
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
     function build.softinteract(v)
         local target = buildUnit(v)
@@ -21099,6 +21113,7 @@ return function(env)
         if v.selfResurrectOptions or old.selfResurrectOptions then ev("SELF_RES_SPELL_CHANGED") end
     end
     function fires.equipment(v, old)
+        if S.merchant then S.merchant.repairAllCost = nil end
         if averageItemLevel(v) ~= averageItemLevel(old) then ev("PLAYER_AVG_ITEM_LEVEL_UPDATE") end
         for _, slot in ipairs(alertSlots) do
             if alertStatus(v[slot]) ~= alertStatus(old[slot]) then ev("UPDATE_INVENTORY_ALERTS"); break end
@@ -22015,10 +22030,11 @@ return function(env)
             end
             return
         end
-        local autoLoot = S.useAutoLootToggle == true
+        local autoLoot = S.useAutoLootToggle
+        if autoLoot == nil then autoLoot = _G.GetCVarBool("autoLootDefault") == true end
         S.useAutoLootToggle = nil
         ev("LOOT_READY", autoLoot)
-        if client == "era" then ev("LOOT_OPENED", false) else ev("LOOT_OPENED", autoLoot, false) end -- isFromItem on Forever
+        if client == "era" then ev("LOOT_OPENED", autoLoot) else ev("LOOT_OPENED", autoLoot, false) end -- isFromItem on Forever
     end
     function fires.casting(v, old)
         local seen, order = {}, {}

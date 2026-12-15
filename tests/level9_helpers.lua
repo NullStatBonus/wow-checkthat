@@ -52,7 +52,10 @@ local function probeReaders(...)
         local ns = { pack = function(...) return { n = select("#", ...), ... } end,
             valueEncode = function(v) return v end }
         for _, file in ipairs(files) do file("CTProbe", ns) end
-        return function(id, ...) return ns.gaps.readers[id].fn(...) end
+        return function(id, ...)
+            local reader = ns.gaps.readers[id]
+            return (reader.fn or reader.spec.read)(...)
+        end
     end
 end
 

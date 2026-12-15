@@ -110,6 +110,7 @@ CALIBRATION_FIELDS = {
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
+    "I3": ("repair",), "I9": ("ready", "opened", "order"),
     "I19": ("bow", "gun", "mace", "potion", "sword", "wand"),
     "I20": ("samples",),
     "U9": ("itemIDByGUID", "itemIDByBadGUID"),
@@ -130,12 +131,14 @@ CALIBRATION_FIELDS = {
 }
 
 
-def gap_build(bundle):
+def gap_build(bundle, client):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
     if any(row.get("sourceBuild", build) != build for rows in gaps.values() for row in rows.values()):
         return "mixed"
     for name, fields in CALIBRATION_FIELDS.items():
+        if name == "I3" and client == "forever":
+            fields += ("norepair",)
         rows = gaps.get(name)
         if not rows:
             return "missing"
@@ -165,7 +168,7 @@ def provenance():
             return json.load(f)
     values = read("measured-values")["clients"]
     gaps = read("measured-gaps")["clients"]
-    return {cl: dict(census=read(cl)["build"], gaps=gap_build(gaps[cl]),
+    return {cl: dict(census=read(cl)["build"], gaps=gap_build(gaps[cl], cl),
                      values=value_build(values[cl]))
             for cl in ct.CLIENT_ALIAS}
 

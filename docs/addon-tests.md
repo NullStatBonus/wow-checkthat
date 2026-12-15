@@ -306,6 +306,8 @@ At level 9, register addon handlers before you change a fixture. Assert the valu
 - Add an unknown ID to `spellbook.tabs[i].spells` to exercise `LEARNED_SPELL_IN_SKILL_LINE`. The first matching tab supplies the skill line index. Change an existing spell's `disabled`, `passive` or `noMana` flag to change usability. Change the number or identity of `player.forms` to refresh the shapeshift list.
 - Keep each member's GUID stable across group updates. Disconnect and reconnect a member to exercise the disable and enable events. Transfer leadership to exercise `PARTY_LEADER_CHANGED`.
 - Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it.
+- Set `merchant = { canRepair = true, repairAllCost = 33 }` for a 33 copper quote. A successful repair or an equipment replacement clears it. Supply a new quote with new equipment. Without a quote, each damaged slot uses its `repairCost` per point or an estimated 10 copper per point.
+- Set `autoLootDefault` before opening a loot window. Both loot events receive the setting. On Forever, `C_AutoLoot.SetUseAutoLootToggle` overrides the next window.
 - Select a reachable flight with `TakeTaxiNode` to lose control. Give the route a positive `legSeconds` and advance time to land and regain control.
 
 ### Classic panel fixtures

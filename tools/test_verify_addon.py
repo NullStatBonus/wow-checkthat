@@ -49,6 +49,8 @@ class Verification(unittest.TestCase):
             with patch.dict(gaps["era"], gaps={}):
                 check("gaps", "missing")
             readings = gaps["era"]["gaps"]
+            with patch.dict(next(iter(gaps["forever"]["gaps"]["I3"].values()))["v"], norepair={}):
+                self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
             with patch.dict(readings, W6={}):
                 check("gaps", "missing")
             with patch.dict(readings, W6={"one": {"v": {"FriendsFrame": {}}}}):
@@ -61,7 +63,7 @@ class Verification(unittest.TestCase):
                 check("gaps", "missing")
             with patch.dict(next(iter(readings["H10"].values()))["v"], restore={}):
                 check("gaps", "missing")
-            for group in ("I19", "I20", "U9", "M6", "M7", "M8"):
+            for group in ("I3", "I9", "I19", "I20", "U9", "M6", "M7", "M8"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):
                     check("gaps", "missing")
             with patch.dict(readings["W6"], duplicate=next(iter(readings["W6"].values()))):
