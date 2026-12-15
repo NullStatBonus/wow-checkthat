@@ -521,6 +521,25 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### World and communication changes
+
+At level 9, update the same group member's `phaseReason` or the same pet's
+`actions` to notify listeners. Include a `castBarID` in a cast record to
+preserve it when the cast stops. For Forever party tooltips, set a unit's
+`chromieTimeID` and supply `progression.chromieOptions` through `ctx.state`.
+A selected option has `alreadyOn = true`. These fields simulate a phase
+for the tooltip. They do not establish live access to that phase.
+
+Change a pending channel invitation's inviter, remove a pending Battle.net
+invite or change the same guild's `motd` in `ctx.character` to test refreshes.
+Use stable channel and member IDs in `ctx.state` for voice changes. Set
+`isMuted` or `volume` on the channel and `guid`, `isMutedForAll`,
+`isMutedForMe`, `isSilenced` or `volume` on a member.
+
+On Forever, use `ctx.state({ shardTransfer = { deadline = GetTime() + 10 } })`
+for the warning. The countdown stops at zero. Supply `shardTransfer = false`
+to cancel or `shardTransfer = { transferred = true }` to complete the transfer.
+
 ### Layout replay and client settings
 
 At level 9, supply exact import and export pairs through `ctx.state`.

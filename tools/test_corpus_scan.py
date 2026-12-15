@@ -229,6 +229,34 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(rows[ui[1]]["class"], "stub")
 
 
+    def test_revision_evidence_separates_client_presence_live_result_and_provider(self):
+        gate = ("cApi", "C_PlayerInfo.CanPlayerEnterChromieTime")
+        unit = ("api", "UnitChromieTimeID")
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "revision-evidence.csv")
+            for client, build in (("era", "1"), ("forever", "2")):
+                rows = {gate: ("modeled", "fixture"), unit: ("modeled", "fixture")} if client == "forever" else {}
+                cov.write_inventory(os.path.join(d, client + "-inventory.csv"), {"client": client, "build": build},
+                                    rows, rows, {}, {})
+            captures = {"era": ("1", {"build": "1", "both_missing": {gate[1]: "missing"}}),
+                        "forever": ("2", {"build": "2", "value": {gate[1]: [True]}})}
+            cov.write_revision_evidence(d, captures)
+            with open(path, newline="") as f:
+                rows = {row["name"]: row for row in csv.DictReader(f)}
+            self.assertEqual(rows[gate[1]]["eraCensus"], "absent")
+            self.assertEqual(rows[gate[1]]["eraProbe"], "both_missing")
+            self.assertEqual(rows[gate[1]]["foreverBuild"], "2")
+            self.assertEqual(rows[gate[1]]["foreverLive"], "[true]")
+            self.assertEqual(rows[gate[1]]["foreverProbe"], "value")
+            self.assertEqual(rows[unit[1]]["foreverClass"], "modeled")
+            self.assertEqual(rows[unit[1]]["foreverProbe"], "unobserved")
+            captures["forever"][1]["build"] = "old"
+            cov.write_revision_evidence(d, captures)
+            with open(path, newline="") as f:
+                rows = {row["name"]: row for row in csv.DictReader(f)}
+            self.assertEqual(rows[gate[1]]["foreverLive"], "")
+            self.assertEqual(rows[gate[1]]["foreverProbe"], "build-mismatch")
+
     def test_inventory_losses_cannot_cancel_out(self):
         before = {("api", "A"): "modeled", ("api", "B"): "stub", ("tableMethods", "T.F"): "measured",
                   ("widgetMethods", "Click"): "defaulted", ("api", "Gone"): "stub"}
@@ -580,7 +608,7 @@ return function() return nil, nil, nil, nil, {
                    "UNIT_MAXPOWER": ["questgiver", "units"], "UNIT_POWER_FREQUENT": ["questgiver", "units"],
                    "UNIT_DISPLAYPOWER": ["questgiver", "units"], "UNIT_ENTERED_VEHICLE": ["character"],
                    "UNIT_EXITED_VEHICLE": ["vehicle-exit"], "UPDATE_SHAPESHIFT_FORM": ["form"],
-                   "UNIT_NAME_UPDATE": ["pet-rename"], "PET_BAR_UPDATE": ["pet-attack", "pet-mode", "pet-stop"],
+                   "UNIT_NAME_UPDATE": ["pet-rename"], "PET_BAR_UPDATE": ["pet-attack", "pet-mode", "pet-stop", "pet-training"],
                    "NEW_MOUNT_ADDED": ["mount-collection"], "PLAYER_MOUNT_DISPLAY_CHANGED": ["dismount", "mount"],
                    "GROUP_JOINED": ["accept-invite"], "READY_CHECK_CONFIRM": ["confirm-ready"],
                    "PARTY_INVITE_REQUEST": ["party-invite"], "PARTY_INVITE_CANCEL": ["cancel-invite"],
@@ -753,6 +781,10 @@ return function() return nil, nil, nil, nil, {
                        ENCOUNTER_STATE_CHANGED=["engage", "victory"], SCREENSHOT_FAILED=["screenshot-failure"],
                        UPDATE_CHAT_WINDOWS=["reset-chat"], UPDATE_FLOATING_CHAT_WINDOWS=["redock-chat"])
         actions["LFG_LOCK_INFO_RECEIVED"] = ["party-locks", "player-locks"]
+        actions["CHANNEL_INVITE_REQUEST"] = ["channel-invite"]
+        for suffix in ("MUTE_STATE_CHANGED", "VOLUME_CHANGED", "MEMBER_GUID_UPDATED", "MEMBER_MUTE_FOR_ALL_CHANGED",
+                       "MEMBER_MUTE_FOR_ME_CHANGED", "MEMBER_SILENCED_CHANGED", "MEMBER_VOLUME_CHANGED"):
+            actions["VOICE_CHAT_CHANNEL_" + suffix] = ["voice-controls"]
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -797,6 +829,8 @@ return function() return nil, nil, nil, nil, {
                                 USER_WAYPOINT_UPDATED=["waypoint"], QUEST_DATA_LOAD_RESULT=["quest-data"],
                                 TRADE_SKILL_SHOW=["open-recipe", "profession"], REPLICATE_ITEM_LIST_UPDATE=["auction-replicate"])
                 expected["ACTIVE_TALENT_GROUP_CHANGED"] = ["talent-group", "traits"]
+                expected.update(SHARD_TRANSFER_IMMINENT=["shard-warning"], SHARD_TRANSFER_CANCELLED=["shard-cancel"],
+                                SHARD_TRANSFER=["shard-complete"])
                 expected.update(MAJOR_FACTION_UNLOCKED=["renown-unlock"], MAJOR_FACTION_RENOWN_LEVEL_CHANGED=["renown-level"],
                                 WORLD_LOOT_OBJECT_INFO_UPDATED=["world-loot-update"])
                 expected.update(TRAIT_NODE_CHANGED=["stage-failed-commit"], CONFIG_COMMIT_FAILED=["commit-failure"])

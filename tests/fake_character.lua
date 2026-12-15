@@ -283,7 +283,15 @@ local function continuingCast(c, old, time)
         and (not not c.channel) == (not not old.channel) and empowered(c) == empowered(old) and time < old.startTime + old.duration
 end
 
-local function channelStop(dispatch, unit, cast, cancelled)
+local function castStop(dispatch, unit, cast, cancelled)
+    if not cast.channel then
+        if cast.castBarID ~= nil then
+            dispatch("UNIT_SPELLCAST_STOP", unit, cast.castID, cast.spellID, cast.castBarID)
+        else
+            dispatch("UNIT_SPELLCAST_STOP", unit, cast.castID, cast.spellID)
+        end
+        return
+    end
     if empowered(cast) then
         local complete = not cancelled and not cast.interruptedBy
         if cast.castBarID ~= nil then
@@ -7943,8 +7951,7 @@ return function(env)
             local c = castingNow("player")
             if not c then return false end
             if S.casting and S.casting.player == c then S.casting.player = nil else S.player.cast = nil end
-            if c.channel then channelStop(fire, "player", c, true)
-            else fire("UNIT_SPELLCAST_STOP", "player", c.castID, c.spellID) end
+            castStop(fire, "player", c, true)
             return true
         end
         d.IsSelectedSpellBookItem = function(i, bank)
@@ -15217,6 +15224,17 @@ return function(env)
     end
     onUnit("UnitRealmRelationship", function(r) return r.realmRelation or 1 end)
     onUnit("UnitPhaseReason", function(r) return r.phaseReason end)
+    if client == "forever" then
+        d.UnitChromieTimeID = function(unit)
+            local r, key = unitRec(unit)
+            if key == "player" then
+                for _, option in ipairs(st.capi.get().progression.chromieOptions or {}) do
+                    if option.alreadyOn then return option.id end
+                end
+            end
+            return r and r.chromieTimeID or 0
+        end
+    end
     -- Both UI trees restore pending confirmations on world entry. Keep an
     -- independent snapshot so a caller cannot acknowledge a different spell.
     do
@@ -17266,6 +17284,7 @@ return function(env)
                 local unit = g.type == "raid" and "raid" .. entry.index or "party" .. entry.party
                 if enabled(prior) ~= enabled(rec) then ev(enabled(rec) and "PARTY_MEMBER_ENABLE" or "PARTY_MEMBER_DISABLE", unit) end
                 fires.distance(unit, rec, prior)
+                if prior.phaseReason ~= rec.phaseReason then ev("UNIT_PHASE", unit) end
                 if (not prior.outOfRange) ~= (not rec.outOfRange) then ev("UNIT_IN_RANGE_UPDATE", unit, not rec.outOfRange) end
                 if (prior.otherParty == true) ~= (rec.otherParty == true) then ev("UNIT_OTHER_PARTY_CHANGED", unit) end
             end
@@ -17295,6 +17314,7 @@ return function(env)
             if not v.guid or v.guid ~= old.guid then return end
             fires.unitChanges(key, v, old)
             if key == "pet" then
+                if not deepEq(v.actions, old.actions) then ev("PET_BAR_UPDATE") end
                 for slot, action in pairs(v.actions or {}) do
                     local prior = (old.actions or {})[slot]
                     if prior and (prior.usable ~= false and old.actionsUsable ~= false and not old.dead) ~= d.GetPetActionSlotUsable(slot) then
@@ -17367,7 +17387,13 @@ return function(env)
         ev("UPDATE_PENDING_MAIL")
         ev("MAIL_INBOX_UPDATE")
     end
-    function fires.guild() ev("PLAYER_GUILD_UPDATE", "player"); ev("GUILD_ROSTER_UPDATE", false) end
+    function fires.guild(v, old)
+        ev("PLAYER_GUILD_UPDATE", "player")
+        ev("GUILD_ROSTER_UPDATE", false)
+        if v.name == old.name and type(v.motd) == "string" and v.motd ~= old.motd then
+            ev("GUILD_MOTD", v.motd)
+        end
+    end
     function fires.guildInvitation(v, old)
         if v.inviter then
             if S.guild or S.player.autoDeclineGuild then
@@ -17463,8 +17489,7 @@ return function(env)
                     notify(empowered(c) and "UNIT_SPELLCAST_EMPOWER_START" or c.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START")
                 end
             elseif was then
-                if was.channel then channelStop(ev, unit, was)
-                else ev("UNIT_SPELLCAST_STOP", unit, was.castID, was.spellID) end
+                castStop(ev, unit, was)
             end
         end
     end
@@ -17518,9 +17543,15 @@ return function(env)
         elseif before == states.Inactive or before == states.Complete then ev("PVP_MATCH_ACTIVE") end
     end
     function fires.bindings() ev("UPDATE_BINDINGS") end
-    function fires.channels(v)
+    function fires.channels(v, old)
         ev("CHANNEL_UI_UPDATE")
-        for _, invite in ipairs(v.invites or {}) do ev("CHANNEL_INVITE_REQUEST", invite.channel, invite.inviter) end
+        local previous = {}
+        for _, invite in ipairs(old.invites or {}) do previous[lower(invite.channel)] = lower(invite.inviter) end
+        for _, invite in ipairs(v.invites or {}) do
+            if previous[lower(invite.channel)] ~= lower(invite.inviter) then
+                ev("CHANNEL_INVITE_REQUEST", invite.channel, invite.inviter)
+            end
+        end
     end
     function fires.cooldowns(v, old)
         ev("SPELL_UPDATE_COOLDOWN"); ev("BAG_UPDATE_COOLDOWN"); ev("ACTIONBAR_UPDATE_COOLDOWN")
@@ -17675,6 +17706,15 @@ return function(env)
             local pending = {}
             for _, row in ipairs(old.invites) do
                 if type(row) == "table" and isID(row.inviteID) then pending[row.inviteID] = true end
+            end
+            local current = {}
+            for _, row in ipairs(v.invites) do
+                if type(row) == "table" and isID(row.inviteID) then current[row.inviteID] = true end
+            end
+            for _, row in ipairs(old.invites) do
+                if type(row) == "table" and isID(row.inviteID) and not current[row.inviteID] then
+                    ev("BN_FRIEND_INVITE_REMOVED")
+                end
             end
             for _, row in ipairs(v.invites) do
                 if type(row) == "table" and isID(row.inviteID) and not pending[row.inviteID] and isID(row.bnetAccountID) then

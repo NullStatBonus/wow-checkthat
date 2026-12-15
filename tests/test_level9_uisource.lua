@@ -580,6 +580,103 @@ test("bootstrap scope: Forever forwards load requests and skips unavailable pane
     T.ok(toggled)
 end)
 
+test("bootstrap scope: Forever achievement inspection loads its addon before dispatch", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    T.eq(st.installedFrom.InspectAchievements, "blizzard-ui")
+    T.eq(st.installedFrom.ShowAchievementFrameForAchievement, "blizzard-ui")
+    local loaded, inspected
+    H.stub(_G, "LoadAddOnWithErrorHandling", function(name)
+        T.eq(name, "Blizzard_AchievementUI")
+        return loaded
+    end)
+    H.stub(_G, "AchievementFrame_DisplayComparison", function(unit) inspected = unit end)
+    InspectAchievements("target")
+    ShowAchievementFrameForAchievement(100, true)
+    T.eq(inspected, nil)
+    loaded = true
+    InspectAchievements("target")
+    T.eq(inspected, "target")
+    local frame, calls = CreateFrame("Frame"), {}
+    frame:Hide()
+    H.stub(_G, "AchievementFrame", frame)
+    H.stub(C_AchievementInfo, "IsGuildAchievement", function(id) return id == 100 end)
+    H.stub(_G, "AchievementFrame_ToggleAchievementFrame", function(stats, guild)
+        calls[#calls+1] = {"toggle", stats, guild}
+        frame:Show()
+    end)
+    H.stub(_G, "AchievementFrame_SelectAchievement", function(id) calls[#calls+1] = {"select", id} end)
+    ShowAchievementFrameForAchievement(100, false)
+    ShowAchievementFrameForAchievement(200, false)
+    T.same(calls, {{"toggle", false, true}, {"select", 100}, {"select", 200}})
+end)
+
+test("bootstrap scope: Forever profession entry points open the selected skill and customer panel", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    for _, name in ipairs({"OpenProfessionUIToSkillLine", "ShowProfessionEquipmentHelpTip",
+        "ProfessionsCustomerOrders_LoadUI", "ShowProfessionsCustomerOrdersFrame", "HideProfessionsCustomerOrdersFrame"}) do
+        T.eq(st.installedFrom[name], "blizzard-ui", name)
+    end
+    local loaded, skill, tab, visible, help
+    local page, orders = {}, {}
+    H.stub(_G, "ProfessionsFrame", {
+        CraftingPage = page, recipesTabID = 2, SetTab = function(_, id) tab = id end,
+    })
+    H.stub(_G, "ProfessionsCustomerOrdersFrame", orders)
+    H.stub(_G, "LoadAddOnWithErrorHandling", function(name)
+        T.ok(name == "Blizzard_Professions" or name == "Blizzard_ProfessionsCustomerOrders")
+        return loaded
+    end)
+    H.stub(C_AddOns, "IsAddOnLoaded", function(name) return name == "Blizzard_ProfessionsCustomerOrders" and loaded end)
+    H.stub(C_TradeSkillUI, "GetBaseProfessionInfo", function() return skill and {professionID = skill} end)
+    local opened = {}
+    H.stub(C_TradeSkillUI, "OpenTradeSkill", function(id) opened[#opened+1] = id; skill = id end)
+    H.stub(_G, "ShowUIPanel", function(panel) visible = panel end)
+    H.stub(_G, "HideUIPanel", function(panel) T.eq(visible, panel); visible = nil end)
+    H.stub(HelpTip, "Show", function(_, owner, info, relative)
+        T.eq(owner, page)
+        T.eq(relative, page)
+        help = info
+    end)
+    loaded = false
+    ShowProfessionsCustomerOrdersFrame()
+    HideProfessionsCustomerOrdersFrame()
+    OpenProfessionUIToSkillLine(171)
+    T.eq(visible, nil)
+    T.same(opened, {})
+    loaded = true
+    ShowProfessionsCustomerOrdersFrame()
+    T.eq(visible, orders)
+    HideProfessionsCustomerOrdersFrame()
+    T.eq(visible, nil)
+    OpenProfessionUIToSkillLine(171)
+    ShowProfessionEquipmentHelpTip(171)
+    T.same(opened, {171})
+    T.eq(tab, 2)
+    T.eq(visible, ProfessionsFrame)
+    T.eq(help.targetPoint, HelpTip.Point.LeftEdgeTop)
+end)
+
+test("bootstrap scope: Forever tutorial initialization uses the loaded NPE addon", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    T.eq(st.installedFrom.NPE_InitializeIfLoaded, "blizzard-ui")
+    local loaded, initialized = false, 0
+    H.stub(C_AddOns, "IsAddOnLoaded", function(name)
+        T.eq(name, "Blizzard_NewPlayerExperience")
+        return loaded
+    end)
+    T.eq(NPE_InitializeIfLoaded(), false)
+    H.stub(_G, "NewPlayerExperience", {Initialize = function() initialized = initialized + 1 end})
+    loaded = true
+    T.eq(NPE_InitializeIfLoaded(), true)
+    T.eq(initialized, 1)
+end)
+
 test("bootstrap scope: Forever status tray offsets default buffs by tallest visible loaded frame",function()
     local source=H.uiSourceDir("forever")
     if not source then return end

@@ -199,6 +199,44 @@ def write_inventory(path, surface, names, classes, usage, deferred=None):
     return totals
 
 
+def write_revision_evidence(out, captures):
+    """Keep census membership, offline implementation and live observations independent."""
+    columns = ["category", "name"]
+    inventories, evidence = {}, {}
+    for client, (build, capture) in captures.items():
+        columns.extend(client + suffix for suffix in ("Build", "Census", "Class", "Probe", "Live", "DeferredBy"))
+        with open(os.path.join(out, client + "-inventory.csv"), newline="", encoding="utf-8") as stream:
+            rows = inventories[client] = {}
+            for row in csv.DictReader(stream):
+                if row["client"] != client or row["build"] != build:
+                    raise ValueError(f"{client}: inventory does not match {build}")
+                rows[row["category"], row["name"]] = (row["class"], row["deferredBy"])
+        results = evidence[client] = {}
+        if not build or capture.get("build") != build:
+            continue
+        for status, group in capture.items():
+            if not isinstance(group, dict):
+                continue
+            for name, value in group.items():
+                if name in results:
+                    raise ValueError(f"{client}: duplicate CTProbe result for {name}")
+                results[name] = (status, json.dumps(value, separators=(",", ":")))
+    with open(os.path.join(out, "revision-evidence.csv"), "w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(columns)
+        for key in sorted(set().union(*inventories.values())):
+            cat, name = key
+            fields = [cat, name]
+            for client, (build, capture) in captures.items():
+                cls, gate = inventories[client].get(key, ("", ""))
+                query = "Frame." + name if cat == "widgetMethods" else name
+                status, value = evidence[client].get(query, ("unobserved", ""))
+                if not build or capture.get("build") != build:
+                    status = "build-mismatch"
+                fields.extend((build, "present" if cls else "absent", cls, status, value, gate))
+            writer.writerow(fields)
+
+
 def event_delivery(client, usage):
     """Count each used event once even when several simulator actions reach the fixture."""
     with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
@@ -383,6 +421,7 @@ def main(argv=None, *, ui_files=None):
     with open(args.usage, encoding="utf-8") as f:
         doc = json.load(f)
     os.makedirs(args.out, exist_ok=True)
+    captures = {}
     for client in args.client or ("era", "forever"):
         usage = doc["usage"].get(client) or {}
         names = [(cat, name) for cat, rows in usage.items() for name in rows]
@@ -393,7 +432,9 @@ def main(argv=None, *, ui_files=None):
             all_classes = probe(client, names + sorted(inventory.difference(names)),
                                 ui_files=ui_files.setdefault(client, {}) if ui_files is not None else None)
             with open(os.path.join(ROOT, "tests", "fixtures", "CTProbe", client + "-inventory.json"), encoding="utf-8") as f:
-                deferred = deferred_features(surface["build"], inventory, json.load(f))
+                capture = json.load(f)
+            captures[client] = (surface["build"], capture)
+            deferred = deferred_features(surface["build"], inventory, capture)
             totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage, deferred)
             scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values())}
             scope["activeGaps"] = active_gaps(inventory, all_classes, deferred)
@@ -435,6 +476,8 @@ def main(argv=None, *, ui_files=None):
                 for k, old, new in changed[:50]:
                     print("    %-60s %s -> %s" % (k.replace("\t", " "), old, new))
         print()
+    if captures:
+        write_revision_evidence(args.out, captures)
     return 0
 
 

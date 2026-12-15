@@ -2846,6 +2846,69 @@ test("cast results deliver one outcome with the original IDs and preserve other 
     end
 end)
 
+test("unit phases notify matching party and raid subscriptions after a snapshot", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local phases = {}
+            local f = CreateFrame("Frame")
+            f:RegisterUnitEvent("UNIT_PHASE", "party1", "raid2")
+            f:SetScript("OnEvent", function(_, _, unit)
+                phases[#phases + 1] = J(unit, UnitPhaseReason(unit))
+            end)
+            for _, groupType in ipairs({ "party", "raid" }) do
+                local member = { name = "Traveler", guid = "Player-1-5" }
+                local snapshot = { type = groupType, members = { member } }
+                ctx.character({ group = snapshot })
+                member.phaseReason = Enum.PhaseReason.Sharding
+                ctx.character({ group = snapshot })
+                ctx.character({ group = snapshot })
+                member.phaseReason = nil
+                ctx.character({ group = snapshot })
+            end
+            return table.concat(phases, ",")
+        end, client), "returned [party1|1,party1|nil,raid2|1,raid2|nil]")
+    end
+end)
+
+test("pet action snapshots notify bar listeners when a continuing pet changes actions", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local changes = {}
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("PET_BAR_UPDATE")
+            f:SetScript("OnEvent", function(_, _, ...)
+                changes[#changes + 1] = J(select("#", ...), GetPetActionInfo(1))
+            end)
+            local pet = { name = "Scout", guid = "Pet-1", actions = { { name = "Bite", spellID = 17253 } } }
+            ctx.character({ pet = pet })
+            pet.actions[1].name = "Claw"
+            ctx.character({ pet = pet })
+            ctx.character({ pet = pet })
+            pet.actions = {}
+            ctx.character({ pet = pet })
+            return table.concat(changes, ",")
+        end, client), "returned [0|Claw|134400|false|false|false|false|17253,0]")
+    end
+end)
+
+test("cast stops retain the cast bar ID on clear and cancel", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local stops = watch("UNIT_SPELLCAST_STOP")
+            local function start()
+                ctx.character({ casting = { player = { name = "Test", spellID = 133, castID = "Cast-1", castBarID = 8 } } })
+            end
+            start()
+            ctx.character({ casting = false })
+            start()
+            assert(SpellStopCasting())
+            assert(not SpellStopCasting())
+            assert(UnitCastingInfo("player") == nil)
+            return table.concat(stops, ",")
+        end, client), "returned [UNIT_SPELLCAST_STOP|player|Cast-1|133|8,UNIT_SPELLCAST_STOP|player|Cast-1|133|8]")
+    end
+end)
+
 test("cast results reject invalid transitions without changing the active cast", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
@@ -3579,6 +3642,25 @@ test("progression fixture: Chromie selection checks eligibility and option ident
         return J(blocked, invalid, p.CanPlayerEnterChromieTime(), p.IsPlayerInChromieTime(),
             c.GetChromieTimeExpansionOptions()[1].alreadyOn, C_IslandsQueue.GetIslandsWeeklyQuestID())
     end, FOREVER), "returned [false|false|true|true|true|42]")
+end)
+
+test("progression fixture: Chromie phase reads the unit and selected expansion", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({ progression = { chromieOptions = { { id = 2, name = "Past" }, { id = 3, name = "Older" } },
+            canEnterChromieTime = true } })
+        ctx.character({ target = { name = "Traveler", chromieTimeID = 3 } })
+        local c = C_ChromieTime
+        local first = UnitChromieTimeID("player")
+        local location = c.GetChromieTimeExpansionOption(UnitChromieTimeID("target"))
+        assert(location and location.name == "Older", "phase tooltip needs the target's expansion")
+        location.name = "changed"
+        c.SelectChromieTimeOption(2)
+        return J(first, UnitChromieTimeID("player"), c.GetChromieTimeExpansionOption(3).name,
+            c.GetChromieTimeExpansionOption(99), UnitChromieTimeID("focus"))
+    end, FOREVER), "returned [0|2|Older|nil|0]")
+    T.eq(ok(9, function()
+        return J(type(UnitChromieTimeID), type(C_ChromieTime))
+    end, ERA), "returned [nil|nil]")
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do

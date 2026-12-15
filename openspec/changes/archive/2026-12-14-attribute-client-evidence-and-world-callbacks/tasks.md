@@ -1,0 +1,4 @@
+- [x] 1.1 Check both census revisions and matching CTProbe inventory values.
+- [x] 1.2 Verify stock panel entry points and state transitions with focused tests.
+- [x] 1.3 Generate the comparison and check missing data and stale revisions.
+- [x] 1.4 Verify observer triggers and update author guidance.

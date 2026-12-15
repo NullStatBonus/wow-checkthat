@@ -341,6 +341,11 @@ local function exercise(ctx)
         local channel = { channelID = 71, channelType = 2, isActive = true, members = { { memberID = 7 } } }
         local state = { voice = { enabled = true, loggedIn = true, transcriptionAllowed = true, channels = { channel } } }
         action("voice", ctx.state, state)
+        local member = channel.members[1]
+        channel.isMuted, channel.volume = true, 40
+        member.guid, member.isMutedForAll, member.isMutedForMe = "Player-1-4", true, true
+        member.isSilenced, member.volume = true, 50
+        action("voice-controls", ctx.state, state)
         channel.isTransmitting = true
         channel.members[1].isSpeaking, channel.members[1].energy = true, .75
         action("voice-speak", ctx.state, state)
@@ -642,6 +647,13 @@ local function exercise(ctx)
         change("world-loot", { mouseover = chest })
         chest.worldLootObject.atMaxQuality = true
         change("world-loot-update", { mouseover = chest })
+    end
+    change("channel-invite", { channels = { invites = { { channel = "Example", inviter = "Guide" } } } })
+    if GetEvictionTimeRemaining then
+        action("shard-warning", ctx.state, { shardTransfer = { deadline = GetTime() + 10 } })
+        action("shard-cancel", ctx.state, { shardTransfer = false })
+        action("shard-warning", ctx.state, { shardTransfer = { deadline = GetTime() + 5 } })
+        action("shard-complete", ctx.state, { shardTransfer = { transferred = true } })
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)

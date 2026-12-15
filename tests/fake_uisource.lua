@@ -235,6 +235,7 @@ local bootstrap = {
     "Blizzard_MacroUI", "Blizzard_RaidUI", "Blizzard_CombatText", "Blizzard_EventTrace",
     "Blizzard_BattlefieldMap", "Blizzard_HybridMinimap", "Blizzard_MovePad", "Blizzard_Commentator", "Blizzard_BoostTutorial",
     "Blizzard_WeeklyRewards", "Blizzard_Collections",
+    "Blizzard_AchievementUI", "Blizzard_Professions", "Blizzard_ProfessionsCustomerOrders", "Blizzard_NewPlayerExperience",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
 M.LATE_SET.Blizzard_StatusTrayManager = true
@@ -940,9 +941,14 @@ function M.sandbox(index, st, late, registrants)
                 end
                 scope = tokenScope
             end
-            if id == "Blizzard_WeeklyRewards/Blizzard_WeeklyRewards_Bootstrap.lua" then
-                -- The loaded panel and ShowUIPanel hooks belong to the active client.
-                scope = setmetatable({ ShowUIPanel = function(...) return _G.ShowUIPanel(...) end }, { __index = E, __newindex = E })
+            if id == "Blizzard_WeeklyRewards/Blizzard_WeeklyRewards_Bootstrap.lua"
+                or id == "Blizzard_Professions/Blizzard_Professions_Bootstrap.lua"
+                or id == "Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrders_Bootstrap.lua" then
+                -- The loaded panels and their visibility hooks belong to the active client.
+                scope = setmetatable({
+                    ShowUIPanel = function(...) return _G.ShowUIPanel(...) end,
+                    HideUIPanel = function(...) return _G.HideUIPanel(...) end,
+                }, { __index = E, __newindex = E })
             end
             if id == "Blizzard_LegacyChallengeTracker/Blizzard_LegacyChallengeTracker.lua" then
                 -- Its only listener maintains the stock category index from earned achievements.

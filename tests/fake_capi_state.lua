@@ -8612,6 +8612,11 @@ return function(env)
             for _, option in ipairs(S.progression.chromieOptions or {}) do if option.alreadyOn then return true end end
             return false
         end)
+        def("C_ChromieTime.GetChromieTimeExpansionOption", function(id)
+            for _, option in ipairs(S.progression.chromieOptions or {}) do
+                if option.id == id then return copy(option) end
+            end
+        end)
         def("C_ChromieTime.GetChromieTimeExpansionOptions", function() return copy(S.progression.chromieOptions or {}) end)
         def("C_ChromieTime.SelectChromieTimeOption", function(id)
             if not S.progression.canEnterChromieTime then return end
@@ -10830,6 +10835,26 @@ return function(env)
         return true
     end)
     def("C_PartyInfo.InviteUnit", function(name) S.invites[#S.invites + 1] = name end)
+    if client == "forever" then
+        -- SocialToast and the static popup read the timer when the server announces a transfer.
+        -- Crossing the deadline makes the timer zero. The fixture supplies the server outcome.
+        def("GetEvictionTimeRemaining", function()
+            return S.shardTransferDeadline and math.max(0, S.shardTransferDeadline - now()) or 0
+        end)
+        capi.areas.shardTransfer = function(v)
+            if v == false or (type(v) == "table" and v.transferred == true and v.deadline == nil) then
+                if not S.shardTransferDeadline then return end
+                S.shardTransferDeadline = nil
+                return { { v == false and "SHARD_TRANSFER_CANCELLED" or "SHARD_TRANSFER", n = 1 } }
+            end
+            assert(type(v) == "table" and v.transferred == nil and type(v.deadline) == "number"
+                and v.deadline >= 0 and v.deadline < math.huge,
+                "shardTransfer needs a finite nonnegative deadline, false, or transferred = true")
+            if v.deadline == S.shardTransferDeadline then return end
+            S.shardTransferDeadline = v.deadline
+            return { { "SHARD_TRANSFER_IMMINENT", n = 1 } }
+        end
+    end
     -- ChatInfoDocumentation, ItemRefHandlersShared and ClubDocumentation. A message
     -- line ID is distinct from a chat channel index or a community stream ID.
     area("chat", nil, {})
@@ -11586,6 +11611,12 @@ return function(env)
                     if type(c.isTransmitting) == "boolean" and c.isTransmitting ~= (old.isTransmitting == true) then
                         changed("TRANSMIT_CHANGED", id, c.isTransmitting)
                     end
+                    if type(c.isMuted) == "boolean" and c.isMuted ~= (old.isMuted == true) then
+                        changed("MUTE_STATE_CHANGED", id, c.isMuted)
+                    end
+                    if type(c.volume) == "number" and c.volume ~= old.volume then
+                        changed("VOLUME_CHANGED", id, c.volume)
+                    end
                     local previous, current = {}, {}
                     for _, m in ipairs(c.members or {}) do
                         if m.memberID then current[m.memberID] = m end
@@ -11604,6 +11635,21 @@ return function(env)
                             end
                             if type(m.energy) == "number" and m.energy ~= (before.energy or 0) then
                                 changed("MEMBER_ENERGY_CHANGED", m.memberID, id, m.energy)
+                            end
+                            if type(m.guid) == "string" and m.guid ~= before.guid then
+                                changed("MEMBER_GUID_UPDATED", m.memberID, id)
+                            end
+                            if type(m.isMutedForAll) == "boolean" and m.isMutedForAll ~= (before.isMutedForAll == true) then
+                                changed("MEMBER_MUTE_FOR_ALL_CHANGED", m.memberID, id, m.isMutedForAll)
+                            end
+                            if type(m.isMutedForMe) == "boolean" and m.isMutedForMe ~= (before.isMutedForMe == true) then
+                                changed("MEMBER_MUTE_FOR_ME_CHANGED", m.memberID, id, m.isMutedForMe)
+                            end
+                            if type(m.isSilenced) == "boolean" and m.isSilenced ~= (before.isSilenced == true) then
+                                changed("MEMBER_SILENCED_CHANGED", m.memberID, id, m.isSilenced)
+                            end
+                            if type(m.volume) == "number" and m.volume ~= before.volume then
+                                changed("MEMBER_VOLUME_CHANGED", m.memberID, id, m.volume)
                             end
                         elseif m.memberID then
                             changed("MEMBER_ADDED", m.memberID, id)
