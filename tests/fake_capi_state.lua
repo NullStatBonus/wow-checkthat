@@ -2427,6 +2427,32 @@ return function(env)
         end)
     end
 
+    -- UserFeedbackDocumentation. Keep only the request flags, never report text.
+    capi.areas.userFeedback = function(v)
+        if v == false then S.userFeedback = nil; return end
+        assert(type(v) == "table" and (v.bugSuccess == nil or type(v.bugSuccess) == "boolean")
+            and (v.suggestionSuccess == nil or type(v.suggestionSuccess) == "boolean"),
+            "userFeedback needs boolean results or false")
+        S.userFeedback = { bugSuccess = v.bugSuccess, suggestionSuccess = v.suggestionSuccess }
+    end
+    def("C_UserFeedback.SubmitBug", function(text, suppress)
+        local feedback = S.userFeedback
+        if not feedback or type(text) ~= "string"
+            or (_G.issecretvalue and (_G.issecretvalue(text) or _G.issecretvalue(suppress)))
+            or (suppress ~= nil and type(suppress) ~= "boolean") then return false end
+        feedback.suppressNotification = suppress == true
+        return feedback.bugSuccess == true
+    end)
+    def("C_UserFeedback.SubmitSuggestion", function(text)
+        local feedback = S.userFeedback
+        if not feedback or type(text) ~= "string" or (_G.issecretvalue and _G.issecretvalue(text)) then return false end
+        feedback.suggestionRequested = true
+        return feedback.suggestionSuccess == true
+    end)
+    if client == "forever" then
+        def("C_Browser.CloseFullscreenBrowser", function() S.fullscreenBrowserCloseRequested = true end)
+    end
+
     -- PreferredPlaySettings.lua, AlliedRacesFrameDocumentation and Deprecated_AutoComplete.lua.
     area("account", nil, {})
     do
@@ -11645,9 +11671,30 @@ return function(env)
     traceTelemetry("C_AchievementTelemetry.LinkAchievementInClub", true)
     traceTelemetry("C_AchievementTelemetry.LinkAchievementInWhisper", true)
     traceTelemetry("C_AchievementTelemetry.ShowAchievements")
+    def("C_BehavioralMessaging.SendNotificationReceipt", function(dbId, openTimeSeconds, readTimeSeconds)
+        local requests = S.telemetryRequests
+        if not requests or type(dbId) == "nil" then return end
+        local isSecret = _G.issecretvalue
+        if isSecret and (isSecret(dbId) or isSecret(openTimeSeconds) or isSecret(readTimeSeconds)) then return end
+        if type(openTimeSeconds) ~= "number" or type(readTimeSeconds) ~= "number" then return end
+        -- The notification ID is opaque and unnecessary for checking the receipt timing.
+        requests[#requests + 1] = {
+            api = "C_BehavioralMessaging.SendNotificationReceipt",
+            openTimeSeconds = openTimeSeconds,
+            readTimeSeconds = readTimeSeconds,
+        }
+    end)
     if client == "forever" then
         traceTelemetry("C_SplashScreen.SendSplashScreenActionLaunchedTelem")
         traceTelemetry("C_SplashScreen.SendSplashScreenCloseTelem")
+        traceTelemetry("C_ExpansionTrial.OnTrialLevelUpDialogClicked")
+        traceTelemetry("C_ExpansionTrial.OnTrialLevelUpDialogShown")
+        def("C_Tutorial.SendTutorialStartButtonTelem", function(skipTutorial)
+            local requests = S.telemetryRequests
+            if not requests or type(skipTutorial) ~= "boolean"
+                or (_G.issecretvalue and _G.issecretvalue(skipTutorial)) then return end
+            requests[#requests + 1] = { api = "C_Tutorial.SendTutorialStartButtonTelem", skipTutorial = skipTutorial }
+        end)
     end
 
     def("GetAchievementNumRewards", function(id)

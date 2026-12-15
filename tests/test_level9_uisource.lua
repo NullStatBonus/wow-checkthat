@@ -10294,6 +10294,23 @@ for _, client in ipairs({"era", "forever"}) do
     end)
 end
 
+test("empty stock quest template aliases: Era keeps group-size slots", function()
+    local source = H.uiSourceDir("era")
+    if not source then return end
+    local st = uisClient("era", source)
+    for template, slot in pairs({
+        QUEST_TEMPLATE_DETAIL = 19,
+        QUEST_TEMPLATE_LOG = 22,
+        QUEST_TEMPLATE_MAP_DETAILS = 22,
+    }) do
+        local elements = _G[template].elements
+        T.eq(H.emptyBody(elements[slot]), true, template)
+        T.eq(st.clientHooks[template .. ".elements.#" .. slot], true, template)
+        T.eq(st.clientHooks[template .. ".elements.#" .. (slot - 3)], nil, template)
+        T.eq(select("#", elements[slot]()), 0, template)
+    end
+end)
+
 test("pet ability tooltip source: Forever exports the stock parser closures", function()
     local source = H.uiSourceDir("forever")
     if not source then return end

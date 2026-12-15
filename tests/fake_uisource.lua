@@ -1925,6 +1925,20 @@ function M.load(st, folder, client, env, late)
         end
         for member, fn in pairs(reg) do if wrapped[fn] then reg[member] = wrapped[fn] end end
     end
+    if late and client == "era" and st.clientHooks and st.clientHooks.QuestInfo_ShowGroupSize then
+        -- QuestInfo wiring runs later. Record only callback slots confirmed by stock.
+        local groupSize = rawget(E, "QuestInfo_ShowGroupSize")
+        for _, name in ipairs({"QUEST_TEMPLATE_DETAIL", "QUEST_TEMPLATE_LOG", "QUEST_TEMPLATE_MAP_DETAILS"}) do
+            local stock = rawget(E, name)
+            if stock and stock.elements then
+                for slot, callback in ipairs(stock.elements) do
+                    if callback == groupSize then
+                        st.clientHooks[name .. ".elements.#" .. slot] = true
+                    end
+                end
+            end
+        end
+    end
     if type(rawget(E, "GetLFGMode")) == "function" then st.stockLFGMode = E.GetLFGMode end
     if late then
         st.uiSource = st.uiSource or { folder = folder, client = client, installed = {} }

@@ -66,6 +66,18 @@ bind("C_LobbyMatchmakerInfo", {
     GetCurrQueueState = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueState end,
     GetQueueStartTime = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueStartTime or 0 end,
     IsInQueue = function() return capiState.lobbyQueue ~= nil and capiState.lobbyQueue.isQueueActive end,
+    -- QueueStatusFrame leave button and PVPHelper queue popup record attempts only.
+    AbandonQueue = function()
+        if capiState.lobbyQueue and capiState.lobbyQueue.isQueueActive then
+            capiState.lobbyQueueRequest = { kind = "abandon" }
+        end
+    end,
+    RespondToQueuePop = function(accept)
+        if type(accept) == "boolean" and capiState.lobbyQueue
+            and capiState.lobbyQueue.queueState == Enum.PlunderstormQueueState.Proposed then
+            capiState.lobbyQueueRequest = { kind = "respond", accept = accept }
+        end
+    end,
 })
 
 -- Camelot FriendsFrame converts row IDs to zero-based invite indices.
@@ -99,6 +111,16 @@ end
 local function wowLabsParty()
     return capiState.wowLabsParty
 end
+local function requestPartyInviteResponse(kind, guid)
+    local party = wowLabsParty()
+    if not party then return end
+    for _, invite in ipairs(party.invites) do
+        if invite.inviterGUID == guid then
+            capiState.wowLabsPartyRequest = { kind = kind, guid = guid }
+            return
+        end
+    end
+end
 bind("C_WoWLabsMatchmaking", {
     GetNumPartyInvites = function()
         local party = wowLabsParty()
@@ -115,6 +137,22 @@ bind("C_WoWLabsMatchmaking", {
     IsPlayer = function(guid)
         local party = wowLabsParty()
         if party and party.playerGUID ~= nil then return guid == party.playerGUID end
+    end,
+    -- FriendsFrame invite buttons and UnitPopupShared Glue menu actions.
+    AcceptPartyInvite = function(guid) requestPartyInviteResponse("accept", guid) end,
+    DeclinePartyInvite = function(guid) requestPartyInviteResponse("decline", guid) end,
+    SendPartyInvite = function(accountID)
+        if wowLabsParty() and type(accountID) == "number" and accountID > 0 and accountID % 1 == 0 then
+            capiState.wowLabsPartyRequest = { kind = "invite", bnetIDAccount = accountID }
+        end
+    end,
+    RemovePlayerFromParty = function(guid)
+        if wowLabsParty() and type(guid) == "string" and guid ~= "" then
+            capiState.wowLabsPartyRequest = { kind = "remove", guid = guid }
+        end
+    end,
+    LeaveParty = function()
+        if wowLabsParty() then capiState.wowLabsPartyRequest = { kind = "leave" } end
     end,
 })
 

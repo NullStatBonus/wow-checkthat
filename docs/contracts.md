@@ -663,6 +663,12 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both inventories expose legacy survey and War Game queries. The 3.3.5 GMSurveyUI uses one-based question and answer indices. Historical HelpFrame checks the four Europa flags. The pinned Cata PVPFrame and 7.3.5 PVPUI define the War Game tuple. These callers establish fixture shapes only. The active clients supplied no default data or service availability evidence.
+
+Both UserFeedbackDocumentation files specify boolean results and default notification suppression to false. The harness takes results from fixtures. Forever BrowserDocumentation and FullscreenBrowserSpinner establish the close request. Receipt traces retain timing only. Camelot tutorial logic and ExpansionTrialDocumentation establish the additional Forever call shapes. No transport or server response was measured.
+
+Forever QueueStatusFrame and PVPHelper supply the lobby actions. Camelot FriendsFrame XML and UnitPopupShared supply the party arguments in login paths. These fixtures neither enable login features nor change membership. Era quest templates reuse the verified empty QuestInfo_ShowGroupSize callback. The loader checks each stock slot by function identity.
+
 Forever FrameScriptDocumentation defines four script budget fields. CTProbe supplied no values. PlayerScriptDocumentation defines the weekly island visibility boolean. SharedMapPoiTemplates tests `info.type` while QuestPOIMapInfo documents `questTagType`. The test supplies the caller field explicitly. The loader publishes the two stock pet tooltip parsers from the private block in SharedPetBattleTemplates.
 
 Forever Camelot FriendsFrame uses zero-based party invite indices in its login branch. UnitPopupShared checks party state and identity there. These calls support explicit snapshots only. GuildControlUI and Social supply the Discord request paths. Classic GameDialogDefs passes an index to UnlearnSpecialization. Neither client supplies a measured service outcome.

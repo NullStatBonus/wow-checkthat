@@ -679,3 +679,10 @@ Coverage SHALL exercise premade searches independently of dungeon queues and ver
 #### Scenario: Class callback has no instructions
 - **WHEN** a reviewed nested tutorial callback matches its pinned declaration and empty body
 - **THEN** coverage classifies it as an intentional client hook
+
+### Requirement: Era quest template callback attribution
+Coverage SHALL recognize Era quest template slots that refer to the confirmed empty group size callback.
+
+#### Scenario: An adjacent callback has a different identity
+- **WHEN** a template includes the verified group size function beside another callback
+- **THEN** group size attribution applies only to the matching slot

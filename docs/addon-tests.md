@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients, `ctx.state({userFeedback={bugSuccess=true,suggestionSuccess=false}})` supplies the two feedback results. Read `ctx.state().userFeedback.suppressNotification` after a bug report and `suggestionRequested` after a suggestion. No report text is kept or sent. Pass `userFeedback=false` to clear. On Forever, closing the fullscreen browser sets `fullscreenBrowserCloseRequested` without changing the survey.
+
+The opt-in `telemetryRequests` list records receipt times without notification IDs. Forever also records tutorial choices and expansion trial dialog calls. On Forever, inspect `ctx.state().lobbyQueueRequest` for abandon or response attempts and `wowLabsPartyRequest` for invite, accept, decline, remove or leave attempts. These calls leave the supplied snapshots unchanged.
+
+Both clients read `player.gmSurveyQuestions={{text="Helpful?",answers={"Yes","No"}}}` and the optional `gmEuropaBugsEnabled`, `gmEuropaComplaintsEnabled`, `gmEuropaSuggestionsEnabled` and `gmEuropaTicketsEnabled` player flags. For War Game menus supply `pvp.warGameTypes` and `pvp.selectedWarGameType`. The [menu fixture](../tests/test_level9_war_game_reads.lua) shows a header and a selectable map. Missing lists stay unknown.
+
 Enable local call recording with `ctx.state({telemetryRequests={}})`. Inspect `ctx.state().telemetryRequests` for achievement calls on both clients and splash calls on Forever. Rows contain `api` and, when applicable, a nonsecret `achievementID`. Pass `false` to disable recording. Nothing leaves the harness.
 
 In `ctx.character()`, Era records the specialization index in `unlearnSpecializationRequest`. Forever records `discord.authorizationRequested` and `discord.guildLobbyUpdateRequested`. These requests do not remove talents, authorize accounts or contact a service.

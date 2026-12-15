@@ -11636,6 +11636,19 @@ return function(env)
                     if q and (q.status == "queued" or q.status == "confirm") then removeWorldQueue(slot) end
                 end
             end
+            -- The pinned legacy PvP panels give the tuple order. Only an explicit snapshot supplies a list.
+            d.GetNumWarGameTypes = function()
+                local types = p().warGameTypes
+                if types then return #types end
+            end
+            d.GetSelectedWarGameType = function() return p().selectedWarGameType end
+            d.GetWarGameTypeInfo = function(index)
+                local row = isID(index) and rows("warGameTypes")[index]
+                if row then
+                    return row.name, row.gameType, row.collapsed, row.battlegroundID, row.minPlayers,
+                        row.maxPlayers, row.isRandom, row.iconTexture, row.shortDescription, row.longDescription
+                end
+            end
             -- PVPHelper on both clients sends an answer. Match creation remains a server snapshot.
             d.WarGameRespond = function(accept)
                 local invite = p().warGameInvite
@@ -12726,6 +12739,24 @@ return function(env)
     d.GMQuickTicketSystemEnabled = function() return S.player.gmQuickTicketEnabled end
     d.GMQuickTicketSystemThrottled = function() return S.player.gmQuickTicketThrottled end
     d.GMItemRestorationButtonEnabled = function() return S.player.gmItemRestorationEnabled end
+    d.GMEuropaBugsEnabled = function() return S.player.gmEuropaBugsEnabled end
+    d.GMEuropaComplaintsEnabled = function() return S.player.gmEuropaComplaintsEnabled end
+    d.GMEuropaSuggestionsEnabled = function() return S.player.gmEuropaSuggestionsEnabled end
+    d.GMEuropaTicketsEnabled = function() return S.player.gmEuropaTicketsEnabled end
+    -- The legacy survey UI reads question and answer labels with one-based indexes.
+    do
+        local function surveyQuestion(index)
+            return S.player.gmSurveyQuestions and S.player.gmSurveyQuestions[index]
+        end
+        d.GMSurveyQuestion = function(index)
+            local question = surveyQuestion(index)
+            return question and question.text
+        end
+        d.GMSurveyAnswer = function(index, answerIndex)
+            local question = surveyQuestion(index)
+            return question and question.answers and question.answers[answerIndex]
+        end
+    end
     d.GMRequestPlayerInfo = function(name)
         local info = S.player.gmPlayerInfo and S.player.gmPlayerInfo[name]
         if info ~= nil then _G.C_Timer.After(0, function() fire("GM_PLAYER_INFO", name, info) end) end
@@ -17546,8 +17577,17 @@ return function(env)
         local seconds = v.expansionTrialRemainingSeconds
         need(seconds == nil or seconds == 0 or isID(seconds),
             "player.expansionTrialRemainingSeconds needs a nonnegative integer")
-        for _, key in ipairs({"gmQuickTicketEnabled", "gmQuickTicketThrottled", "gmItemRestorationEnabled"}) do
+        for _, key in ipairs({"gmQuickTicketEnabled", "gmQuickTicketThrottled", "gmItemRestorationEnabled",
+            "gmEuropaBugsEnabled", "gmEuropaComplaintsEnabled", "gmEuropaSuggestionsEnabled", "gmEuropaTicketsEnabled"}) do
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
+        end
+        if v.gmSurveyQuestions ~= nil then
+            need(type(v.gmSurveyQuestions) == "table", "player.gmSurveyQuestions needs indexed questions")
+            for index, question in pairs(v.gmSurveyQuestions) do
+                need(isID(index) and type(question) == "table" and type(question.text) == "string",
+                    "player.gmSurveyQuestions needs positive question indexes and text")
+                validateNames("player.gmSurveyQuestions answers", question.answers)
+            end
         end
         if v.gmPlayerInfo ~= nil then
             need(type(v.gmPlayerInfo) == "table", "player.gmPlayerInfo needs a table")
@@ -19329,6 +19369,28 @@ return function(env)
                 "pvp.queues needs a valid battlefield slot")
         end
         out.snapshotTime = now()
+        if out.warGameTypes ~= nil then
+            recordList(out.warGameTypes, "pvp.warGameTypes")
+            for _, row in ipairs(out.warGameTypes) do
+                need(type(row.name) == "string" and row.name ~= "" and (row.gameType == 0 or isID(row.gameType)),
+                    "pvp.warGameTypes rows need a name and nonnegative gameType")
+                for _, key in ipairs({ "collapsed", "isRandom" }) do
+                    need(row[key] == nil or type(row[key]) == "boolean", "pvp.warGameTypes." .. key .. " needs a boolean")
+                end
+                for _, key in ipairs({ "battlegroundID", "minPlayers", "maxPlayers" }) do
+                    need(row[key] == nil or row[key] == 0 or isID(row[key]),
+                        "pvp.warGameTypes." .. key .. " needs a nonnegative integer")
+                end
+                need(row.iconTexture == nil or type(row.iconTexture) == "string" or isID(row.iconTexture),
+                    "pvp.warGameTypes.iconTexture needs a texture path or file ID")
+                for _, key in ipairs({ "shortDescription", "longDescription" }) do
+                    need(row[key] == nil or type(row[key]) == "string", "pvp.warGameTypes." .. key .. " needs a string")
+                end
+            end
+        end
+        local selection = out.selectedWarGameType
+        need(selection == nil or selection == 0 or isID(selection) and (out.warGameTypes or {})[selection] ~= nil,
+            "pvp.selectedWarGameType needs zero or a war game row index")
         need(out.warGameInviteSent == nil or isID(out.warGameInviteSent), "pvp.warGameInviteSent needs a positive ID")
         local reply = out.warGameReply
         need(reply == nil or type(reply) == "table" and type(reply.guid) == "string" and reply.guid ~= ""
