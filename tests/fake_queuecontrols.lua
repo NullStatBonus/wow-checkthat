@@ -39,7 +39,6 @@ function size:Minimize(automatic,skip)
     self:SetMaximizedLook()
 end
 bind("MaximizeMinimizeButtonFrameMixin",size)
-if era then return end
 
 -- QueueStatusFrame reads the native LobbyMatchmakerQueueInfo snapshot.
 local capiState = st.capi.get()
@@ -49,23 +48,36 @@ end
 st.capi.areas.lobbyQueue = function(value)
     if value == false then
         capiState.lobbyQueue = nil
+    elseif era then
+        -- Era LobbyMatchmakerInfoDocumentation exposes only the membership query.
+        assert(type(value) == "table" and type(value.isQueueActive) == "boolean",
+            "lobbyQueue needs a boolean isQueueActive or false")
+        capiState.lobbyQueue = { isQueueActive = value.isQueueActive }
     else
         assert(type(value) == "table" and type(value.isQueueActive) == "boolean"
+            and (value.queueFromMainlineEnabled == nil or type(value.queueFromMainlineEnabled) == "boolean")
             and enumValue(value.playlistEntryID, Enum.PartyPlaylistEntryMeta)
             and enumValue(value.queueState, Enum.PlunderstormQueueStateMeta)
             and value.isQueueActive == (value.queueState ~= Enum.PlunderstormQueueState.None)
             and type(value.queueStartTime) == "number" and value.queueStartTime >= 0 and value.queueStartTime < math.huge,
             "lobbyQueue needs a consistent LobbyMatchmakerQueueInfo record or false")
         capiState.lobbyQueue = { isQueueActive = value.isQueueActive, playlistEntryID = value.playlistEntryID,
-            queueState = value.queueState, queueStartTime = value.queueStartTime }
+            queueState = value.queueState, queueStartTime = value.queueStartTime,
+            queueFromMainlineEnabled = value.queueFromMainlineEnabled }
     end
     return {}
 end
 bind("C_LobbyMatchmakerInfo", {
+    IsInQueue = function() return capiState.lobbyQueue ~= nil and capiState.lobbyQueue.isQueueActive end,
+})
+if era then return end
+bind("C_LobbyMatchmakerInfo", {
+    GetQueueFromMainlineEnabled = function()
+        return capiState.lobbyQueue ~= nil and capiState.lobbyQueue.queueFromMainlineEnabled == true
+    end,
     GetCurrQueuePlaylistEntry = function() return capiState.lobbyQueue and capiState.lobbyQueue.playlistEntryID end,
     GetCurrQueueState = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueState end,
     GetQueueStartTime = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueStartTime or 0 end,
-    IsInQueue = function() return capiState.lobbyQueue ~= nil and capiState.lobbyQueue.isQueueActive end,
     -- QueueStatusFrame leave button and PVPHelper queue popup record attempts only.
     AbandonQueue = function()
         if capiState.lobbyQueue and capiState.lobbyQueue.isQueueActive then
@@ -118,7 +130,7 @@ st.capi.areas.wowLabsParty = function(value)
     assert(type(value) == "table" and (value.playerGUID == nil or type(value.playerGUID) == "string"),
         "wowLabsParty needs a party record or false")
     local party = { playerGUID = value.playerGUID, invites = {} }
-    for _, key in ipairs({ "isPartyFull", "isPartyLeader", "isAlone", "isPlayerReady", "autoQueue" }) do
+    for _, key in ipairs({ "isPartyFull", "isPartyLeader", "isAlone", "isPlayerReady", "autoQueue", "canEnterMatchmaking" }) do
         assert(value[key] == nil or type(value[key]) == "boolean", "wowLabsParty." .. key .. " needs a boolean")
         party[key] = value[key]
     end
@@ -159,6 +171,10 @@ local function requestPartyInviteResponse(kind, guid)
 end
 bind("C_WoWLabsMatchmaking", {
     -- MatchmakingQueueDisplay reads a millisecond queue start, playlist and ready status.
+    CanEnterMatchmaking = function()
+        local party = wowLabsParty()
+        return party and party.canEnterMatchmaking
+    end,
     GetPartySize = function() local party = wowLabsParty(); return party and party.partySize end,
     GetPartyPlaylistEntry = function() local party = wowLabsParty(); return party and party.playlistEntryID end,
     GetInQueueTimeStart = function() local party = wowLabsParty(); return party and party.queueStartTimeMS end,

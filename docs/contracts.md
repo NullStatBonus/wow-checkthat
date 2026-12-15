@@ -663,6 +663,10 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+LobbyMatchmakerInfoDocumentation exposes only queue membership on Era. On Forever, PVEFrame and QueueReadyButtonMixin check queue availability and party eligibility separately. BlizzCon2026Documentation and the kiosk selector use the two experience enum values. These fixtures leave the default mode unchanged.
+
+Historical InterfaceOptionsPanels and PVPUI supply the tutorial reset predicate and War Game target and map arguments. Forever world area requests use the battleground ID. The Mainline skirmish call supplies an arena ID, although Camelot excludes that panel. The Classic ReforgingUI and Forever RuneforgeCreateFrame supply the item request arguments. Request records prove local argument selection only. Server acceptance, player authorization and live activation remain unverified.
+
 Forever GamepadSmartNavigation imports the table returned by SecureHelper.lua. GamepadActionBars imports ActionBarFocusFX. The loader shares the stock relative-name resolver with addon Lua files during TOC loading. The addon scope, order and missing-module fallback are offline choices. No CTProbe result establishes arbitrary addon access or cross-addon imports.
 
 Both WorldMap debug providers pass an object index or a map ID and normalized position. The GM fixture records only known targets. Era Housing/Game.lua starts a kiosk session without arguments. Forever BlizzCon2026/Glue.lua passes a duration. The requests model argument capture only. Historical Cata and 7.3.5 TalentUI calls distinguish point budgets and specialization IDs. Neither pin has live results for those reads.

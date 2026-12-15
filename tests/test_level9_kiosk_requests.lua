@@ -28,4 +28,26 @@ test("Forever kiosk start records the requested duration without starting a sess
     end, W.FOREVER)
 end)
 
+test("Forever experience selection requires an explicit BlizzCon kiosk", function()
+    W.ok(9, function(ctx)
+        local api, kinds = C_BlizzCon2026, Enum.Bc26Experience
+        ctx.state({ account = { kioskEnabled = true, kioskSession = {} } })
+        api.SetExperience(kinds.Dungeon)
+        T.eq(api.GetExperience(), nil)
+        local session = { blizzCon = { experience = kinds.Skyborne, coldSwapEnabled = true } }
+        ctx.state({ account = { kioskEnabled = true, kioskSession = session } })
+        T.eq(select("#", api.SetExperience(kinds.Dungeon)), 0)
+        T.eq(api.GetExperience(), kinds.Dungeon)
+        api.SetExperience(-1)
+        api.SetExperience("Skyborne")
+        T.eq(api.GetExperience(), kinds.Dungeon)
+        T.eq(api.IsColdSwapFeatureEnabled(), true)
+        T.eq(Kiosk.IsSessionActive(), false)
+        T.eq(session.blizzCon.experience, kinds.Skyborne)
+        ctx.state({ account = { kioskEnabled = false, kioskSession = session } })
+        api.SetExperience(kinds.Dungeon)
+        T.eq(ctx.state().account.kioskSession.blizzCon.experience, kinds.Skyborne)
+    end, W.FOREVER)
+end)
+
 W.finish()

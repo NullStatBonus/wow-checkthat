@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients, `player.canResetTutorials` supplies the legacy reset query. With a player target and selected War Game map, inspect `ctx.character().pvp.warGameRequest`. Forever records `skirmishRequest` for a configured arena and `battlefieldMgrQueueRequest` for a world area with a matching `bgID` and `canQueue=true`. These requests leave queues and matches unchanged.
+
+Inspect [item requests](../tests/test_level9_item_transaction_requests.lua) through `ctx.state()`. On Era, `reforgeRequest` records the selected item's option or a restore with ID −1. On Forever, `runeforgeRequest` records a craft or upgrade in the matching legendary crafting interaction. Inventory and currency stay unchanged.
+
+With an enabled Forever kiosk and a configured `kioskSession.blizzCon`, `C_BlizzCon2026.SetExperience` selects Dungeon or Skyborne in the local fixture. It does not start a session.
+
 At level 9, Forever Lua files can call `import(".Local")` during TOC loading to read the first value returned by an earlier `Local.lua` in the same directory. Use `import(".Nested.Local")` for a child directory. Each TOC load has its own exports. Missing modules, cross-addon imports, traversal and calls outside loading return no value. Import never reads a file from disk.
 
 Both clients read `talents.primarySpecID` as a specialization ID. Era reads `talents.pointBudget` separately from unspent points. Omitted values stay unknown.
@@ -591,7 +597,7 @@ Era also accepts `lootNotifications.historyAutoShow={rollID=61,isMasterLoot=true
 
 On either client, `ctx.state({testCVars={"Example"}})` marks registered settings for `C_CVar.ResetTestCVars()`. Only changed settings with known defaults reset. Use `testCVars=false` to clear the list.
 
-On Forever, supply `ctx.state({lobbyQueue={isQueueActive=true, playlistEntryID=Enum.PartyPlaylistEntry.DuoGameMode, queueState=Enum.PlunderstormQueueState.Proposed, queueStartTime=12.5}})` to test queue status displays. Clear with `lobbyQueue=false`. This snapshot leaves matchmaking disabled.
+On Era, `ctx.state({lobbyQueue={isQueueActive=true}})` supplies only the membership query. On Forever, supply `ctx.state({lobbyQueue={isQueueActive=true, playlistEntryID=Enum.PartyPlaylistEntry.DuoGameMode, queueState=Enum.PlunderstormQueueState.Proposed, queueStartTime=12.5}})` to test queue status displays. Set `lobbyQueue.queueFromMainlineEnabled` and `wowLabsParty.canEnterMatchmaking` independently to exercise eligibility checks. Clear the snapshot with `lobbyQueue=false`. No mode or queue service starts.
 
 On either client, set `ctx.state({account={kioskEnabled=true}})` to test
 menu and chat restrictions without opening a kiosk session. In

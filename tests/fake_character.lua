@@ -7623,6 +7623,7 @@ return function(env)
     do
         local flagged, cleared = {}, false
         d.GetTutorialsEnabled = function() return _G.GetCVarBool("showTutorials") end
+        d.CanResetTutorials = function() return S.player.canResetTutorials end
         d.IsTutorialFlagged = function(id) return cleared or flagged[id] == true end
         d.FlagTutorial = function(id) flagged[id] = true end
         d.ClearTutorials = function() cleared = true end
@@ -11761,6 +11762,18 @@ return function(env)
             d.GetWorldPVPQueueMapName = function(isEntry)
                 return rows("worldQueueNames")[isEntry and "entry" or "queue"]
             end
+            if client == "forever" then
+                -- The legacy honor panel passes the world area's battleground ID, not its list index.
+                d.BattlefieldMgrQueueRequest = function(bgID)
+                    if not isID(bgID) then return end
+                    for _, area in ipairs(rows("worldAreas")) do
+                        if type(area) == "table" and area.bgID == bgID and area.canQueue == true then
+                            p().battlefieldMgrQueueRequest = { bgID = bgID }
+                            return
+                        end
+                    end
+                end
+            end
             if client == "era" then
                 -- Both world PvP popups send the prompt kind and whether the leader chose group entry.
                 d.JoinWorldPVPQueue = function(isEntry, asGroup)
@@ -11821,6 +11834,14 @@ return function(env)
                         tournamentRules = rules, soloShuffle = soloShuffle }
                 end
                 d.StartWarGameByName = function(args) startByName(args) end
+                -- The legacy War Game button supplies the selected map and current player target.
+                d.StartWarGame = function(target, map, tournamentRules)
+                    if target ~= "target" or not d.UnitIsPlayer(target) or type(map) ~= "string"
+                        or map == "" or map == "header" then return end
+                    if tournamentRules ~= nil and type(tournamentRules) ~= "boolean" then return end
+                    if d.GetWarGameTypeInfo(d.GetSelectedWarGameType()) ~= map then return end
+                    config().warGameRequest = { target = target, map = map, tournamentRules = tournamentRules }
+                end
                 d.StartSpectatorWarGame = function(a, b, bracket, map, rules)
                     if type(bracket) == "string" and bracket ~= "" then spectate(a, b, bracket, map, rules) end
                 end
@@ -11907,6 +11928,14 @@ return function(env)
                 end)
             end
             api("GetSkirmishInfo", function(bracket) return copy(rows("skirmishes")[bracket]) end)
+            if client == "forever" then
+                -- HonorFrame_Queue passes the selected arena ID. Only snapshots supply queues.
+                d.JoinSkirmish = function(arenaID, ...)
+                    if select("#", ...) ~= 0 or not isID(arenaID)
+                        or type(rows("skirmishes")[arenaID]) ~= "table" then return end
+                    p().skirmishRequest = { arenaID = arenaID }
+                end
+            end
             api("GetAvailableBrawlInfo", function() return copy(p().brawl) end)
             api("GetSpecialEventBrawlInfo", function() return copy(p().specialBrawl) end)
             api("JoinBrawl", function(special)
@@ -17763,6 +17792,8 @@ return function(env)
         local seconds = v.expansionTrialRemainingSeconds
         need(seconds == nil or seconds == 0 or isID(seconds),
             "player.expansionTrialRemainingSeconds needs a nonnegative integer")
+        need(v.canResetTutorials == nil or type(v.canResetTutorials) == "boolean",
+            "player.canResetTutorials needs a boolean")
         for _, key in ipairs({"gmQuickTicketEnabled", "gmQuickTicketThrottled", "gmItemRestorationEnabled",
             "gmEuropaBugsEnabled", "gmEuropaComplaintsEnabled", "gmEuropaSuggestionsEnabled", "gmEuropaTicketsEnabled"}) do
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")

@@ -2511,6 +2511,12 @@ return function(env)
             def("C_BlizzCon2026.GetExperience", function()
                 return (kioskSession().blizzCon or {}).experience
             end)
+            def("C_BlizzCon2026.SetExperience", function(experience)
+                local bc = kioskSession().blizzCon
+                if not bc or (_G.issecretvalue and _G.issecretvalue(experience)) then return end
+                local kinds = Enum.Bc26Experience
+                if experience == kinds.Dungeon or experience == kinds.Skyborne then bc.experience = experience end
+            end)
             def("C_BlizzCon2026.IsColdSwapFeatureEnabled", function()
                 return (kioskSession().blizzCon or {}).coldSwapEnabled == true
             end)
@@ -4757,6 +4763,38 @@ return function(env)
         end)
         def("C_LegendaryCrafting.IsUpgradeItemValidForRuneforgeLegendary", function(base, candidate)
             return upgradeCost(base, candidate) ~= nil
+        end)
+        local function runeforgeMode(isUpgrade)
+            local interaction = (C() or {}).interaction
+            return interaction and (interaction.runeforgeIsUpgrade == true) == isUpgrade
+                and _G.C_PlayerInteractionManager.IsValidNPCInteraction(_G.Enum.PlayerInteractionType.LegendaryCrafting)
+        end
+        local function configuredModifier(id)
+            if not validID(id) then return false end
+            for _, configured in ipairs(S.runeforge.modifiers or {}) do
+                if id == configured then return true end
+            end
+            return false
+        end
+        -- RuneforgeCreateFrame dispatches after confirmation. Retain only a local request.
+        def("C_LegendaryCrafting.CraftRuneforgeLegendary", function(description)
+            if not runeforgeMode(false) or type(description) ~= "table" or not validID(description.runeforgePowerID) then return end
+            local data, info = itemData(description.baseItem), power(description.runeforgePowerID)
+            if not data or data.validBase ~= true or not info or info.state ~= _G.Enum.RuneforgePowerState.Available then return end
+            local modifiers = description.modifiers
+            if type(modifiers) ~= "table" or not configuredModifier(modifiers[1]) or not configuredModifier(modifiers[2])
+                or modifiers[1] == modifiers[2] then return end
+            for key in pairs(modifiers) do if key ~= 1 and key ~= 2 then return end end
+            S.runeforgeRequest = { kind = "craft", baseGUID = _G.C_Item.GetItemGUID(description.baseItem),
+                runeforgePowerID = description.runeforgePowerID, modifiers = { modifiers[1], modifiers[2] } }
+        end)
+        def("C_LegendaryCrafting.UpgradeRuneforgeLegendary", function(base, candidate)
+            if not runeforgeMode(true) or not upgradeCost(base, candidate) then return end
+            local baseItem, upgradeItem = itemAt(base), itemAt(candidate)
+            if baseItem ~= upgradeItem then
+                S.runeforgeRequest = { kind = "upgrade", baseGUID = _G.C_Item.GetItemGUID(base),
+                    upgradeGUID = _G.C_Item.GetItemGUID(candidate) }
+            end
         end)
     end
     if client == "forever" then
@@ -7057,13 +7095,16 @@ return function(env)
             def("C_Reforge.GetReforgeItemStats", function() return copy(reforgeRows("stats")) end)
             def("C_Reforge.GetSourceReforgeStats", function() return copy(reforgeRows("sources")) end)
             def("C_Reforge.GetNumReforgeOptions", function() return #reforgeRows("options") end)
-            def("C_Reforge.GetReforgeOptionInfo", function(index)
+            local function reforgeOption(index)
                 if type(index) ~= "number" then return end
                 for _, row in ipairs(reforgeRows("options")) do
-                    if type(row) == "table" and row.reforgeID == index then
-                        return row.srcStatName, row.srcStat, row.srcStatReduction,
-                            row.dstStatName, row.dstStat, row.dstStatAddition
-                    end
+                    if type(row) == "table" and row.reforgeID == index then return row end
+                end
+            end
+            def("C_Reforge.GetReforgeOptionInfo", function(index)
+                local row = reforgeOption(index)
+                if row then
+                    return row.srcStatName, row.srcStat, row.srcStatReduction, row.dstStatName, row.dstStat, row.dstStatAddition
                 end
             end)
             def("C_Reforge.GetDestinationReforgeStats", function(srcStat, srcStatValue)
@@ -7076,6 +7117,15 @@ return function(env)
                     end
                 end
                 return result
+            end)
+            -- The Classic frame uses -1 for restore and an explicit option ID for reforge.
+            def("C_Reforge.ReforgeItem", function(index)
+                local item = live(reforge)
+                local data = item and item.reforge
+                if type(data) ~= "table" then return end
+                if (index == -1 and nonnegativeInteger(data.index)) or (nonnegativeInteger(index) and reforgeOption(index)) then
+                    S.reforgeRequest = { optionID = index, itemGUID = _G.C_Item.GetItemGUID(reforge.location) }
+                end
             end)
         end
         def("C_Reforge.CloseReforge", function()
