@@ -11194,9 +11194,12 @@ return function(env)
         d.ClearBattlemaster = function()
             if S.pvp then S.pvp.battlemasterIndex = nil end
         end
-        if client == "forever" then
-            -- Mainline Game checks this on Escape outside the Plunderstorm UI.
-            d["C_SpectatingUI.IsSpectating"] = function() return (S.pvp or {}).spectator == true end
+        -- Mainline Game checks this on Escape. Both clients' arena timers
+        -- already use the explicit spectator flag from the PvP fixture.
+        d["C_SpectatingUI.IsSpectating"] = function()
+            local spectator = (S.pvp or {}).spectator
+            if client == "era" then return spectator end
+            return spectator == true
         end
         d.GetNumBattlegroundTypes = function() return #catalog() end
         -- Cata PVPFrame reads the name and team size. Neither is inferred from the queue or catalog.

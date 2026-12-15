@@ -523,6 +523,16 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Both clients start with the simulated housing service off. To test an incoming
+item notification, use `ctx.state({housing={enabled=true, acquiredItem={itemType=Enum.HousingItemToastType.Decor, itemName="Chair", icon=42}}})`.
+The icon is optional. The notification is consumed once per supplied snapshot
+and grants no item. Use `ctx.state({housing=false})` to reset the fixture.
+
+An ordinary addon call to `issecurevalue` returns false. The simulator has
+no taint owner to report. For simulated stock callers the value check stays
+unresolved. `dropsecretaccess()` disables the immediate function's
+`canaccesssecrets()` result while leaving sibling functions unchanged.
+
 On Era, change `talents.selectedSpec` between distinct unlocked tabs in the
 same active group. The player specialization callback sees the new selection.
 For trait changes, supply consecutive `traits.trees` or `traits.entries` maps
@@ -675,7 +685,9 @@ no signature. On a quest row, a `criteriaUpdate` with `specificTreeID`,
 `description`, `numFulfilled` and `numRequired` sends one progress update.
 
 `ClearBattlemaster()` clears the selected battleground and preserves queues.
-On Forever, set `pvp.spectator` for the spectating query. Changes to
+Set `pvp.spectator` to true or false for the spectating query on either
+client. An absent flag returns nil on Era and false on Forever.
+On Forever, changes to
 `pvp.battlegrounds`, `pvp.brawl` and `pvp.specialBrawl` notify the PvP lists.
 Supply `sounds.autoAcceptQuestSoundKitID` to observe the sound request from
 `PlayAutoAcceptQuestSound()`.

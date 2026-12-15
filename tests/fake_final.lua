@@ -1797,12 +1797,28 @@ return function(env)
     ---------------------------------------------------------------- execution, popups, inspect, artifacts
     -- wiki: API issecure: true when the running code is secure. Code of Blizzard's own files is secure; code from anywhere else (an addon, the test) is not.
     -- The caller's chunk name tells which. Taint by a replaced game global is not read here (st.tainted holds the runner's own item gates).
-    def("issecure", function()
-        local info = debug.getinfo(2, "S")
-        local source = info and info.source or ""
-        return source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
-    end)
-    def("canaccesssecrets", d.issecure)
+    do
+        local dropped = setmetatable({}, { __mode = "k" })
+        local function secureCaller(info)
+            return not st.taintedExec and info ~= nil and info.source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
+        end
+        def("issecure", function() return secureCaller(debug.getinfo(2, "S")) end)
+        -- The wiki specifies the immediate function for these two APIs.
+        def("dropsecretaccess", function()
+            local caller = debug.getinfo(2, "Sf")
+            if secureCaller(caller) then dropped[caller.func] = true end
+        end)
+        def("canaccesssecrets", function()
+            local caller = debug.getinfo(2, "Sf")
+            return secureCaller(caller) and not dropped[caller.func]
+        end)
+        def("issecurevalue", function()
+            -- An insecure caller always gets false. The simulator cannot infer
+            -- a value's taint from its identity when a secure helper checks it.
+            if not secureCaller(debug.getinfo(2, "S")) then return false end
+            env.onDefault("issecurevalue")
+        end)
+    end
     -- wiki: API RegisterUnitWatch(frame [, asState]), UnregisterUnitWatch(frame), UnitWatchRegistered(frame): the frames watched for their unit. The
     -- registry is the area unitWatch (frame to true); the fake client shows no frame by itself, so a watched frame is only recorded.
     def("RegisterUnitWatch", function(frame, asState)

@@ -762,6 +762,10 @@ return function() return nil, nil, nil, nil, {
         inbound["ADDON_ACTION_FORBIDDEN"] = ["incoming-diagnostic"]
         inbound["MINIMAP_PING"] = ["incoming-ping"]
         inbound["TRADE_REPLACE_ENCHANT"] = ["incoming-item"]
+        inbound["NEW_HOUSING_ITEM_ACQUIRED"] = ["incoming-item"]
+        actions.update(PLAYER_HOUSE_LIST_UPDATED=["housing-list"], TRACKED_HOUSE_CHANGED=["housing-track"],
+                       HOUSE_LEVEL_FAVOR_UPDATED=["housing-favor"], HOUSE_PLOT_ENTERED=["housing-enter"],
+                       HOUSE_PLOT_EXITED=["housing-leave"], HOUSE_EDITOR_MODE_CHANGED=["housing-edit", "housing-leave"])
         actions["TRAINER_DESCRIPTION_UPDATE"] = ["trainer-description"]
         actions["UNIT_FORM_CHANGED"] = ["form"]
         inbound["RAID_BOSS_EMOTE"] = ["incoming-chat"]

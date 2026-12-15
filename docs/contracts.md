@@ -664,6 +664,23 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both HousingUIDocumentation files give the acquisition toast type, item
+name and optional icon ID. The offline observer opts into the housing fixture
+for list, tracking, favor, visit and editor callbacks. The acquisition notice
+is incoming data. These observations establish no live housing availability.
+
+Both censuses list `C_SpectatingUI.IsSpectating`. The Forever Escape handler
+reads the boolean. Era shares the explicit arena spectator flag. No live
+sample establishes the Era idle result.
+
+[Secret access](https://warcraft.wiki.gg/wiki/API:canaccesssecrets) and
+[relinquishing access](https://warcraft.wiki.gg/wiki/API:dropsecretaccess)
+refer to the immediate function. The simulator tracks the function identity
+for the client session. The [value check](https://warcraft.wiki.gg/wiki/API:issecurevalue)
+denies insecure calls. A simulated secure caller receives an unresolved
+result because the harness cannot establish value provenance. No native
+taint owner or live lifetime was measured.
+
 Era Classic QueueStatusFrame registers proposal, queue and role callbacks.
 The fixture uses the existing queue and proposal snapshots for delivery.
 CTProbe reports both dungeon and raid finders disabled on 71313. The probe

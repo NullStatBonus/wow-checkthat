@@ -1,0 +1,16 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Era spectator read follows only the supplied PvP snapshot", function()
+    W.ok(9, function(ctx)
+        T.eq(C_SpectatingUI.IsSpectating(), nil)
+        ctx.character({ pvp = { spectator = true } })
+        T.eq(C_SpectatingUI.IsSpectating(), true)
+        ctx.character({ pvp = { spectator = false } })
+        T.eq(C_SpectatingUI.IsSpectating(), false)
+        ctx.character({ pvp = {} })
+        T.eq(C_SpectatingUI.IsSpectating(), nil)
+    end, W.ERA)
+end)
+
+finish()

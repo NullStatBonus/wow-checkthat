@@ -10381,7 +10381,25 @@ return function(env)
     end
 
     -- HousingUIDocumentation. Both house requests deliver event payloads.
-    area("housing", nil, {})
+    S.housing = {}
+    capi.areas.housing = function(v)
+        assert(v == false or type(v) == "table", "housing needs a table or false")
+        local h = v == false and {} or copy(v)
+        local item = h.acquiredItem
+        if item ~= nil then
+            assert(type(item) == "table" and nonnegativeInteger(item.itemType)
+                and item.itemType <= _G.Enum.HousingItemToastTypeMeta.MaxValue
+                and type(item.itemName) == "string" and item.itemName ~= ""
+                and (item.icon == nil or nonnegativeInteger(item.icon)),
+                "housing.acquiredItem needs a HousingItemToastType, itemName and optional icon file ID")
+            h.acquiredItem = nil
+        end
+        S.housing = h
+        if h.enabled == true and item then
+            return { { "NEW_HOUSING_ITEM_ACQUIRED", item.itemType, item.itemName, item.icon, n = 4 } }
+        end
+        return {}
+    end
     def("C_Housing.IsHousingServiceEnabled", function() return S.housing.enabled == true end)
     def("C_Housing.IsInsideHouseOrPlot", function() return S.housing.inside == true end)
     def("C_Housing.IsOnNeighborhoodMap", function() return S.housing.neighborhood == true end)

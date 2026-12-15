@@ -449,6 +449,21 @@ local function exercise(ctx)
     action("incoming-loot", ctx.state, { bonusRoll = { started = true, result = {
         typeIdentifier = "item", itemLink = "item:2589", quantity = 1, specID = 71, sex = 2,
         personalLootToast = false, isSecondaryResult = true, corrupted = false } } })
+    -- Explicit offline service fixture only. Do not infer live availability.
+    do
+        local h = C_Housing
+        action("incoming-item", ctx.state, { housing = { enabled = true,
+            owned = { { houseGUID = "H", neighborhoodGUID = "N", plotID = 1 } },
+            favor = { H = { houseLevel = 2, houseFavor = 45 } },
+            acquiredItem = { itemType = Enum.HousingItemToastType.Decor, itemName = "Chair" } } })
+        action("housing-list", h.GetPlayerOwnedHouses)
+        action("housing-track", h.SetTrackedHouseGuid, "H")
+        action("housing-favor", h.GetCurrentHouseLevelFavor, h.GetTrackedHouseGuid())
+        action("housing-enter", h.VisitHouse, "N", "H", 1)
+        action("housing-edit", C_HouseEditor.EnterHouseEditor)
+        action("housing-leave", h.ReturnAfterVisitingHouse)
+        action("housing-reset", ctx.state, { housing = false })
+    end
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
     change("mail", { mail = { open = true, { sender = "Sender", subject = "Mail", money = 50 } } })
     action("take-money", TakeInboxMoney, 1)

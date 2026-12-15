@@ -765,3 +765,10 @@ The observer SHALL use explicit queue state on Era and existing purchase and com
 #### Scenario: Trait commit retry
 - **WHEN** a configured Era commit fails and a second draft succeeds
 - **THEN** the observer records both failure and configuration update callbacks
+
+### Requirement: Isolated offline housing event observation
+The observer SHALL distinguish the incoming housing item notification from callbacks driven by simulated service operations.
+
+#### Scenario: Fixture visit
+- **WHEN** the observer enables a housing fixture and exercises ownership, tracking, favor, visiting and editing
+- **THEN** it records the delivered callbacks, counts the acquisition notice as inbound only and resets the fixture

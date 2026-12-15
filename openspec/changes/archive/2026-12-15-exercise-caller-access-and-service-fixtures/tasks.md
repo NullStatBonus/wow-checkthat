@@ -1,0 +1,3 @@
+- [x] 1.1 Test caller isolation and unknown value provenance.
+- [x] 1.2 Verify explicit Era spectator reads and one-shot housing notices.
+- [x] 1.3 Check both callback manifests and preserve disabled defaults.
