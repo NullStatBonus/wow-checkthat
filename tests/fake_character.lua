@@ -590,6 +590,8 @@ return function(env)
         if client == "forever" and spec.arenaRatings ~= nil then
             validateArenaRatings(spec.arenaRatings, who .. ".arenaRatings")
         end
+        need(spec.targetBearing == nil or type(spec.targetBearing) == "number" and math.abs(spec.targetBearing) < math.huge,
+            who .. ".targetBearing needs a finite angle")
         validatePowerByType(spec.powerByType)
         validateMobThreat(spec.threatByMob)
         validateHealthAdjustment(spec.percentMaxHealthAdjusted)
@@ -6511,12 +6513,17 @@ return function(env)
             return S.selfHighlight
         end
         -- Only observed units participate. Distance wins, then fixture order.
-        local function nearest(enemy, players, group, scan)
+        local function nearest(enemy, players, group, scan, cone)
             return function(reverse)
                 local candidates, seen = {}, {}
                 local function add(r)
                     if seen[r.guid] or r.guid == guid or r.dead or r.ghost or r.outOfPhase or r.connected == false
                         or r.targetable == false or r.visible == false or (enemy ~= nil and hostile(r) ~= enemy) or players and not r.player then return end
+                    if cone then
+                        if not r.targetBearing then return end
+                        local offset = (r.targetBearing - cone.facing + math.pi) % (2 * math.pi) - math.pi
+                        if math.abs(offset) > cone.angle / 2 then return end
+                    end
                     seen[r.guid] = true
                     candidates[#candidates + 1] = { unit = r, distance = r.distance or math.huge, order = #candidates + 1 }
                 end
@@ -6536,6 +6543,32 @@ return function(env)
         d.TargetNearestEnemy, d.TargetNearestEnemyPlayer = nearest(true), nearest(true, true)
         d.TargetNearestFriend, d.TargetNearestFriendPlayer = nearest(false), nearest(false, true)
         d.TargetNearestPartyMember, d.TargetNearestRaidMember = nearest(false, false, "party"), nearest(false, false, "raid")
+        -- TargetScriptDocumentation gives the arguments only. An explicit
+        -- fixture opts into a full-width cone in radians and selection on finish.
+        local function direction(name, enemy)
+            d[name] = function(...)
+                local facing, angle = ...
+                local input = S.input
+                if input then input.targetDirection = nil end
+                if not input or not input.targetConeAngle or type(facing) ~= "number" or not (math.abs(facing) < math.huge)
+                    or (angle ~= nil and not (type(angle) == "number" and angle > 0 and angle <= 2 * math.pi)) then
+                    if st.onDefault then st.onDefault(name, ...) end
+                    return
+                end
+                input.targetDirection = { enemy = enemy, facing = facing, angle = angle or input.targetConeAngle }
+            end
+        end
+        direction("TargetDirectionEnemy", true)
+        direction("TargetDirectionFriend", false)
+        d.TargetDirectionFinished = function()
+            local cone = S.input and S.input.targetDirection
+            if not cone then
+                if st.onDefault then st.onDefault("TargetDirectionFinished") end
+                return
+            end
+            S.input.targetDirection = nil
+            nearest(cone.enemy, false, nil, true, cone)()
+        end
         local scanEnemy = nearest(true, false, nil, true)
         -- The instant scan binding selects on release. The delayed binding's
         -- initial selection already happens through TargetNearestEnemy on key-down.
@@ -18786,6 +18819,9 @@ return function(env)
         end
         local out = { buttons = {}, clickedButton = v.clickedButton, zoom = v.zoom, initialZoom = v.zoom, mouselooking = v.mouselooking, gamepad = copy(v.gamepad) }
         out.device = v.device
+        need(v.targetConeAngle == nil or type(v.targetConeAngle) == "number" and v.targetConeAngle > 0
+            and v.targetConeAngle <= 2 * math.pi, "input.targetConeAngle needs a positive angle up to 2 pi")
+        out.targetConeAngle = v.targetConeAngle
         need(v.wowMouseDetected == nil or type(v.wowMouseDetected) == "boolean",
             "input.wowMouseDetected needs a boolean")
         out.wowMouseDetected = v.wowMouseDetected

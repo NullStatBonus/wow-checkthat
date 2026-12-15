@@ -327,6 +327,8 @@ On both clients, quest log and questgiver rows can include `rewardSpells={133}` 
 
 Replacing `bags` or `equipment` with `ctx.character` creates new item instances. This clears a pickup from the replaced storage unless the same update supplies a cursor. Use `C_Container.PickupContainerItem` or `PickupInventoryItem` to give the cursor an exact source for `C_Cursor.GetCursorItem()`.
 
+Level 9 directional targeting requires `ctx.character` input with `targetConeAngle` and candidate `targetBearing` values in radians. Selection on finish and nearest-unit ranking are simulator assumptions. Native priority and timing are unverified.
+
 At level 9, `ctx.assertClean()` reports insecure calls to `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` and `PortGraveyard` even outside combat. Allowing taint does not suppress blocked actions. Secure execution effects remain unresolved.
 
 Level 9 consumes each true `ctx.state` limitedInput allowance once per supplied map. Explicit false or spent allowances block addon attempts for `ctx.assertClean()`. A click consumes MouseDown and MouseUp together. Missing allowances, unsupported arguments and simulated secure calls stay unresolved. No mouse input is sent.

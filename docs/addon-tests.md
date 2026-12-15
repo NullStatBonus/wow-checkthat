@@ -927,6 +927,10 @@ Replacing the item starts a new baseline.
 
 At level 9, set `distance` on nameplates and group members. `TargetNearest()` cycles through eligible friendly and hostile units together. `TargetNearest(true)` reverses the cycle. The harness breaks distance ties by fixture order, with nameplates first. Live targeting priority is unverified.
 
+To simulate directional searches, supply `input.targetConeAngle` and `targetBearing` on each candidate in `ctx.character`. Use radians and the same reference direction for bearings and facing. The cone angle is the full width, greater than zero and at most 2π. For example, a width of 0.6 includes bearings within 0.3 radians of the facing.
+
+`TargetDirectionEnemy(facing)` or `TargetDirectionFriend(facing)` starts or replaces a search. A second argument overrides the width. `TargetDirectionFinished()` selects the nearest eligible unit in the cone at that time. Units without bearings are skipped. No match leaves the target unchanged. Replacing input cancels the search. Without the explicit width these calls stay unresolved.
+
 Use `ctx.character` with `nameplates[i].forbidden=true` for restricted plates.
 Pass true to `C_NamePlate.GetNamePlates` to include them.
 
