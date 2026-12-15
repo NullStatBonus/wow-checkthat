@@ -194,6 +194,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
+    "Blizzard_ClassMenu", "Blizzard_SimpleCheckout", "Blizzard_ClientSceneVisManager", "Blizzard_LegacyChallengeTracker",
     "Blizzard_CatalogShop", "Blizzard_CatalogShopTopUpFlow", "Blizzard_CatalogShopRefundFlow",
     "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse", "Blizzard_StoreUI", "Blizzard_WowTokenUI", "Blizzard_RestrictedAddOnEnvironment" }
 M.LATE_SKIP = {
@@ -537,6 +538,8 @@ function M.index(folder, client, late)
               local include = true
               if compatibility[addon] then
                   include = rel == compatibility[addon] or (addon == "Blizzard_Deprecated" and rel == clickAliases)
+              elseif addon == "Blizzard_SimpleCheckout" then
+                  include = rel == "Blizzard_SimpleCheckout_Inbound.lua"
               elseif addon == "Blizzard_CatalogShop" then
                   include = rel == "Blizzard_CatalogShop_Unsecure.lua" or rel == "Blizzard_CatalogShop_Gamepad.lua"
               elseif addon == "Blizzard_CatalogShopTopUpFlow" or addon == "Blizzard_CatalogShopRefundFlow" then
@@ -560,6 +563,7 @@ function M.index(folder, client, late)
                   include = client == "forever" and rel == "Shared/PrivateAurasTooltip.lua"
               elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor" or addon == "Blizzard_ButtonPulse"
                   or addon == "Blizzard_SplashFrame" or addon == "Blizzard_FramerateFrame" or addon == "Blizzard_UIModes"
+                  or addon == "Blizzard_ClientSceneVisManager" or addon == "Blizzard_LegacyChallengeTracker"
                   or addon == "Blizzard_GameMenuEsc" then
                   include = client == "forever"
               elseif addon == "Blizzard_PetBattleUI" then
@@ -930,6 +934,10 @@ function M.sandbox(index, st, late, registrants)
                     }, { __index = E })
                 end
                 scope = tokenScope
+            end
+            if id == "Blizzard_LegacyChallengeTracker/Blizzard_LegacyChallengeTracker.lua" then
+                -- Its only listener maintains the stock category index from earned achievements.
+                scope = setmetatable({ EventRegistry = _G.EventRegistry }, { __index = E, __newindex = E })
             end
             if id:match("^Blizzard_CatalogShopRefundFlow/.*_Outbound%.lua$") then
                 scope = setmetatable({ GetCurrentEnvironment = function() return E end }, { __index = E })
@@ -1477,6 +1485,20 @@ function M.load(st, folder, client, env, late)
     if late and client == "forever" and st.installedFrom.CooldownViewerAlert_PlayAlert == "blizzard-ui" then
         rawset(E,"CooldownViewerAlert_PlayAlert",nil)
         rawset(E,"CooldownViewerSettings",nil)
+    end
+    if late and st.installedFrom["SimpleCheckoutInboundInterface.IsShown"] == "blizzard-ui" then
+        local checkout = _G.CreateFrame("Frame", nil, _G.UIParent)
+        checkout:Hide()
+        checkout:SetAttribute("isshown", false)
+        checkout:SetScript("OnShow", function(self) self:SetAttribute("isshown", true) end)
+        checkout:SetScript("OnHide", function(self) self:SetAttribute("isshown", false) end)
+        rawset(E, "SimpleCheckout", checkout)
+    end
+    if late and st.installedFrom["ClientSceneVisManagerMixin.OnLoad"] == "blizzard-ui" then
+        local frame = _G.ClientSceneVisManager
+        _G.Mixin(frame, _G.ClientSceneVisManagerMixin)
+        frame:SetScript("OnEvent", frame.OnEvent)
+        frame:OnLoad()
     end
     if tokenReady then
         local redemption = _G.CreateFrame("Frame", nil, _G.UIParent)

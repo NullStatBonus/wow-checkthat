@@ -47,6 +47,9 @@ local function exercise(ctx)
     action("clear-new", C_NewItems.RemoveNewItem, 0, 1)
     action("pickup", C_Container.PickupContainerItem, 0, 1)
     action("return-item", C_Container.PickupContainerItem, 0, 1)
+    action("pickup-for-delete", C_Container.PickupContainerItem, 0, 1)
+    action("delete-request", ctx.click, "WorldFrame")
+    action("cancel-delete", ClearCursor)
     action("bag-search", C_Container.SetItemSearch, "cloth")
     action("bag-filter", C_Container.SetBagSlotFlag, 1, 1, true)
     if C_Container.IsBagSlotFlagEnabledOnOtherBankBags then
@@ -57,6 +60,9 @@ local function exercise(ctx)
     PutItemInBag(20)
     ctx.advance(0)
     collect("transfer", ctx.ns)
+    action("bag-open", OpenBag, 1)
+    change("bag-resize", { bags = { [0] = {}, [1] = { size = 8 } } })
+    action("close-resized-bag", CloseBag, 1)
     local guard = "Creature-0-0-0-0-2-0000000002"
     change("units", { player = { health = 50, maxHealth = 100, level = 20, maxLevel = 50, pvpRank = 3, chargedPowerPoints = { 2 },
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
@@ -66,6 +72,8 @@ local function exercise(ctx)
         softinteract = { name = "Guard", guid = guard },
         pet = { name = "Pet", guid = "Pet-1", canRename = true, actions = { { name = "Bite", spellID = 17, usable = false } } }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
         auras = { player = { { name = "Shield", spellId = 17 } } } })
+    action("combat-hit", ctx.state, { combatHit = { target = "player", amount = 42, schoolMask = 4, flagText = "CRITICAL" } })
+    action("party-kill", ctx.state, { combatHit = { attacker = "player", target = "target", amount = 10, schoolMask = 1, partyKill = true } })
     change("focus", { focus = { name = "Focus", guid = "Player-1-3", player = true }, targettarget = { name = "Target of target" } })
     action("inspect", NotifyInspect, "focus")
     change("unit-status", { target = { name = "Guard", guid = guard, distance = 250, faction = "Alliance", classification = "elite", targetable = false },

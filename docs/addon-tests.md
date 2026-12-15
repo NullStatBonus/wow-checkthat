@@ -521,6 +521,25 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Combat feedback, inventory events and client scenes
+
+At level 9, use `ctx.state({ combatHit = { target = "player", amount = 42, schoolMask = 4, flagText = "CRITICAL" } })`
+to report a hit. Supply `attacker` and `partyKill = true` for a killing blow.
+Both unit tokens must resolve. Repeating the hit reports another event.
+Health snapshots and combat log history do not imply hits.
+
+Looting an item signals its destination bag. Resizing an open equipped
+bag reports the old bag closed. To test a deletion request offline, pick
+up a bag item and call `ctx.click("WorldFrame")`. This requests confirmation
+and leaves the item on the cursor. To test the Forever popup itself,
+register `GameEvent.RegisterCamelotEvents()` before the click. A split
+stack has no independent GUID in the simulation.
+
+On Forever, pass an `Enum.ClientSceneType` as `ctx.state` field `clientScene`.
+Use `false` to close it. With local source, the minigame scene changes
+the UI mode. The stock challenge tracker observes an achievement earned
+between two available snapshots and marks its ancestor categories.
+
 ### Shop previews and permanent mail copies
 
 With pinned UI source, test store preview visibility, tooltip positions,

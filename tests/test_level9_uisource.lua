@@ -50,6 +50,76 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(st.capi.get().storeVisibility, nil)
     end)
     if H.uiSourceDir(client) then
+        test("panel sources: "..client.." class dropdown uses client classes and selection callbacks", function()
+            local st = uisClient(client, H.uiSourceDir(client))
+            st.onUIFailure = function(path) error(path) end
+            T.eq(st.installedFrom["ClassMenu.InitClassSpecDropdown"], "blizzard-ui")
+            local menu, rows, class, spec = {}, {}, 0, 0
+            function menu:EnableRegenerateOnResponse() self.regenerate = true end
+            function menu:SetSelectionText(fn) self.label = fn end
+            function menu:SetupMenu(fn) fn(self,self) end
+            function menu:SetTag(tag) self.tag = tag end
+            function menu:CreateRadio(label, selected, click, data)
+                rows[#rows+1] = {label=label, selected=selected, click=click, data=data}
+            end
+            ClassMenu.InitClassSpecDropdown(menu, function() return class end, function() return spec end,
+                function(c,s) class,spec = c,s end, true)
+            T.ok(menu.regenerate)
+            T.eq(menu.tag, "MENU_CLASS_FILTER")
+            T.eq(menu.label({rows[1]}), ALL_CLASSES)
+            T.ok(rows[1].selected(rows[1].data))
+            T.ok(#rows > 1)
+            rows[2].click(rows[2].data)
+            T.ok(rows[2].selected(rows[2].data))
+            T.eq(spec,0)
+            T.eq(rows[2].label, GetClassInfo(class))
+        end)
+        test("panel sources: "..client.." checkout consumes escape only while shown", function()
+            local env
+            local st = uisClient(client, H.uiSourceDir(client), nil, function(_, e) env=e end)
+            T.eq(st.installedFrom["SimpleCheckoutInboundInterface.EscapePressed"], "blizzard-ui")
+            local api = SimpleCheckoutInboundInterface
+            T.eq(api.IsShown(), false)
+            T.eq(api.EscapePressed(), false)
+            env.SimpleCheckout:Show()
+            T.eq(api.IsShown(), true)
+            T.eq(api.EscapePressed(), true)
+            if client == "forever" then T.eq(SimpleCheckout_EscapePressed(),true) end
+            T.eq(env.SimpleCheckout:IsShown(), true)
+            env.SimpleCheckout:Hide()
+            T.eq(api.EscapePressed(), false)
+        end)
+        if client == "forever" then
+            test("panel sources: Forever challenge notices follow earned categories and ancestors", function()
+                T.eq(ok(9, function(ctx)
+                    local a = { available = true, categories = { { id = 11, name = "A" }, { id = 12, name = "B", parentID = 11 } },
+                        [7] = { categoryID = 12, name = "Explore" } }
+                    ctx.character({ achievements = a })
+                    local util = LegacyChallengeViewedUtil
+                    local before = util.HasAnyUnviewedChallenges()
+                    a[7].completed = true
+                    ctx.character({ achievements = a })
+                    util.MarkCategoryViewed(11)
+                    local parent, child = util.CategoryHasUnviewedChallenges(11), util.CategoryHasUnviewedChallenges(12)
+                    util.MarkCategoryViewed(12)
+                    return W.J(before, parent, child, util.HasAnyUnviewedChallenges())
+                end, FOREVER), "returned [false|true|true|false]")
+            end)
+            test("panel sources: Forever scene manager switches UI mode for minigames only", function()
+                T.eq(ok(9, function(ctx)
+                    local got = W.watch("CLIENT_SCENE_OPENED", "CLIENT_SCENE_CLOSED")
+                    local kind = Enum.ClientSceneType.MinigameSceneType
+                    ctx.state({ clientScene = Enum.ClientSceneType.DefaultSceneType })
+                    local initial = UIModeUtil.IsModeActive("ClientScene")
+                    ctx.state({ clientScene = kind })
+                    ctx.state({ clientScene = kind })
+                    assert(not pcall(ctx.state, { clientScene = -1 }))
+                    local active = UIModeUtil.IsModeActive("ClientScene") and C_ClientScene.IsSceneTypeActive(kind)
+                    ctx.state({ clientScene = false })
+                    return W.J(initial, active, UIModeUtil.IsModeActive("ClientScene"), table.concat(got, ","))
+                end, FOREVER), "returned [false|true|false|CLIENT_SCENE_OPENED|0,CLIENT_SCENE_CLOSED,CLIENT_SCENE_OPENED|1,CLIENT_SCENE_CLOSED]")
+            end)
+        end
         test("token inbound: "..client.." stock dialog, balance, cancellation and error routing", function()
             local env
             local st = uisClient(client, H.uiSourceDir(client), {precise=true}, function(_, e) env = e end)

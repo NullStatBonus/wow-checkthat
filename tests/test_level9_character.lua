@@ -1783,6 +1783,55 @@ test("game events: dispatched camp cancellation and quest item confirmation", fu
     end, FOREVER), "returned [true|true|item-7]")
 end)
 
+test("game events: dropping a bag item into the world requests deletion", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            if GameEvent then GameEvent.RegisterCamelotEvents() end
+            local event
+            local watcher = CreateFrame("Frame")
+            watcher:RegisterEvent("DELETE_ITEM_CONFIRM")
+            watcher:SetScript("OnEvent", function(_, _, ...) event = { n = select("#", ...), ... } end)
+            local loc = ItemLocation:CreateFromBagAndSlot(0, 1)
+            local quality, bonding = Enum.ItemQuality.Rare, Enum.ItemBind.OnAcquire
+            ctx.character({ bags = { [0] = { slots = {
+                { id = 2589, name = "Relic", quality = quality, bindType = bonding, questWarn = 1 },
+                { id = 2589, count = 3 },
+            } } } })
+            local guid = C_Item.GetItemGUID(loc)
+            local key = GameEvent and "DELETE_GOOD_QUEST_ITEM" or "DELETE_GOOD_ITEM"
+            ctx.click("WorldFrame")
+            assert(event == nil, "empty world click requested deletion")
+            C_Container.PickupContainerItem(0, 1)
+            ctx.click("WorldFrame", "RightButton")
+            assert(event == nil, "right click requested deletion")
+            ctx.click("WorldFrame")
+            assert(event and event.n == (GameEvent and 5 or 4), "missing deletion event or wrong payload size")
+            assert(event[1] == "Relic" and event[2] == quality and event[3] == bonding and event[4] == 1)
+            assert(not GameEvent or event[5] == guid)
+            local dialog = assert(StaticPopup_FindVisible(key), "missing deletion popup")
+            assert(C_Item.GetItemGUID(loc) == guid and CursorHasItem())
+            ctx.click(dialog:GetButton2())
+            assert(C_Item.GetItemGUID(loc) == guid and not CursorHasItem(), "cancel changed the item")
+            C_Container.PickupContainerItem(0, 1)
+            ctx.click("WorldFrame")
+            dialog = assert(StaticPopup_FindVisible(key))
+            assert(not dialog:GetButton1():IsEnabled())
+            dialog:GetEditBox():SetText(DELETE_ITEM_CONFIRM_STRING)
+            ctx.click(dialog:GetButton1())
+            ctx.advance(0)
+            assert(not C_Item.GetItemGUID(loc) and not CursorHasItem(), "accept did not delete the item")
+            C_Container.SplitContainerItem(0, 2, 1)
+            ctx.click("WorldFrame")
+            dialog = assert(StaticPopup_FindVisible("DELETE_ITEM"), "missing split stack popup")
+            assert(event[5] == nil, "split deletion used the whole stack's GUID")
+            ctx.click(dialog:GetButton1())
+            ctx.advance(0)
+            assert(C_Container.GetContainerItemInfo(0, 2).stackCount == 2, "accept deleted the whole stack")
+            return true
+        end, client), "returned [true]")
+    end
+end)
+
 -- === feat/l9-charstate: the character state model (tests/fake_character.lua, ctx.character) ===
 -- Each area: the idle answer, then the answer with a filled state, then the level 8 answer (ctx.character needs level 9).
 
@@ -6285,6 +6334,53 @@ test("level 9 character: bags answer item info, free slots and counts, and fire 
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do
+    test("character event payloads: " .. toc .. " combat hits and party kills", function()
+        T.eq(ok(9, function(ctx)
+            local hits, kills = 0, 0
+            local f = CreateFrame("Frame")
+            f:RegisterUnitEvent("UNIT_COMBAT", "player")
+            f:RegisterEvent("PARTY_KILL")
+            local attacker, target = UnitGUID("player"), "Creature-0-0-0-0-2-0000000002"
+            ctx.character({target = {name = "Guard", guid = target}})
+            f:SetScript("OnEvent", function(_, event, ...)
+                if event == "UNIT_COMBAT" then
+                    local unit, action, flags, amount, school = ...
+                    assert(select("#", ...) == 5 and unit == "player" and action == "WOUND")
+                    assert(flags == "CRITICAL" and school == 4)
+                    if hits == 1 and toc == FOREVER then
+                        assert(issecretvalue(amount))
+                    else
+                        assert(amount == 42)
+                    end
+                    hits = hits + 1
+                else
+                    local killer, victim = ...
+                    assert(select("#", ...) == 2)
+                    if kills == 1 and toc == FOREVER then
+                        assert(issecretvalue(killer) and issecretvalue(victim))
+                    else
+                        assert(killer == attacker and victim == target)
+                    end
+                    kills = kills + 1
+                end
+            end)
+            local hit = {target = "player", amount = 42, schoolMask = 4, flagText = "CRITICAL"}
+            local kill = {attacker = "player", target = "target", amount = 10, schoolMask = 1, partyKill = true}
+            ctx.character({player = {health = 58}})
+            assert(hits == 0 and kills == 0)
+            local ok, err = pcall(ctx.state, {combatHit = {target = "target", amount = 10, schoolMask = 1, partyKill = true}})
+            assert(not ok and err:find("partyKill requires an attacker unit", 1, true))
+            ctx.state({combatHit = {target = "target", amount = 10, schoolMask = 1}})
+            assert(hits == 0 and kills == 0)
+            ctx.state({combatHit = hit})
+            ctx.state({combatHit = kill})
+            ctx.character({secrets = {health = true, identity = true}})
+            ctx.state({combatHit = hit})
+            ctx.state({combatHit = kill})
+            return J(hits, kills)
+        end, toc), "returned [2|2]")
+    end)
+
     test("character event payloads: " .. toc .. " player power changes", function()
         T.eq(ok(9, function(ctx)
             ctx.character({player = {class = "DRUID", power = 20, maxPower = 100}})
@@ -16630,6 +16726,40 @@ test("sorting and loot: loot all uses the open slots and preserves loot restrict
     T.eq(ok(9, function()
         return J(C_LootFrame and C_LootFrame.TryAutoLoot, UnitHasLootInteraction)
     end, ERA), "returned [nil|nil]")
+end)
+
+test("inventory events: successful item loot pushes the destination bag icon", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({
+                bags = { [0] = { size = 1 }, [1] = { size = 1 } },
+                loot = { { id = 2589, texture = 132889 }, { id = 2592, texture = 132911 },
+                    { id = 4306, texture = 132905 }, { money = 3 } },
+            })
+            local got = watch("ITEM_PUSH")
+            LootSlot(1)
+            LootSlot(1)
+            LootSlot(2)
+            LootSlot(3)
+            LootSlot(4)
+            return J(table.concat(got, ","), C_Container.GetContainerItemID(0, 1), C_Container.GetContainerItemID(1, 1))
+        end, toc), "returned [ITEM_PUSH|0|132889,ITEM_PUSH|20|132911|2589|2592]")
+    end
+end)
+
+test("inventory events: resizing an open equipped bag closes its old frame", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ bags = { [1] = { size = 6 } } })
+            if toc == FOREVER then SetCVar("combinedBags", "0") end
+            OpenBag(1)
+            assert(IsBagOpen(1), "bag must be open before resizing")
+            local got = watch("BAG_CLOSED", "BAG_CONTAINER_UPDATE")
+            ctx.character({ bags = { [1] = { size = 6, slots = { [1] = 2589 } } } })
+            ctx.character({ bags = { [1] = { size = 8 } } })
+            return J(table.concat(got, ","), C_Container.GetContainerNumSlots(1))
+        end, toc), "returned [BAG_CLOSED|1,BAG_CONTAINER_UPDATE|8]")
+    end
 end)
 
 test("sorting and loot: loot info snapshots retain slot indices and coin text", function()

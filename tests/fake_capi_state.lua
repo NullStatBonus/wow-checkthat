@@ -59,6 +59,21 @@ return function(env)
         end
     end
     if client == "forever" then
+        capi.areas.clientScene = function(kind)
+            local types = _G.Enum.ClientSceneType
+            if kind ~= false and kind ~= types.DefaultSceneType and kind ~= types.MinigameSceneType then
+                error("clientScene needs an Enum.ClientSceneType or false", 0)
+            end
+            if kind == S.clientScene then return end
+            local events = {}
+            if S.clientScene then events[1] = { "CLIENT_SCENE_CLOSED", n = 1 } end
+            S.clientScene = kind
+            if kind then events[#events+1] = { "CLIENT_SCENE_OPENED", kind, n = 2 } end
+            return events
+        end
+        def("C_ClientScene.IsSceneTypeActive", function(kind)
+            return S.clientScene ~= nil and S.clientScene ~= false and S.clientScene == kind
+        end)
         -- AdventureMapDocumentation, AM_QuestOfferDataProvider and AM_QuestChoiceDataProvider.
         -- Share the giver with GetQuestInfo and StartQuest so acceptance removes the offer.
         local function offers(zone, index)
@@ -11270,6 +11285,36 @@ return function(env)
             return {}
         end
         capi.areas.combatLog(false)
+        -- UnitDocumentation and CombatFeedback.lua. A hit carries combat context
+        -- that a health snapshot or a stored combat log row does not supply.
+        capi.areas.combatHit = function(hit)
+            if hit == false then return end
+            if type(hit) ~= "table" or type(hit.target) ~= "string"
+                or type(hit.amount) ~= "number" or not (hit.amount >= 0 and hit.amount < math.huge)
+                or type(hit.schoolMask) ~= "number" or not (hit.schoolMask >= 0 and hit.schoolMask < math.huge)
+                or hit.schoolMask % 1 ~= 0
+                or (hit.flagText ~= nil and type(hit.flagText) ~= "string")
+                or (hit.partyKill ~= nil and type(hit.partyKill) ~= "boolean") then
+                error("combatHit requires a target unit, nonnegative amount, and integer schoolMask")
+            end
+            local target = _G.UnitGUID(hit.target)
+            if not target then error("combatHit target must resolve to a unit") end
+            local attacker
+            if hit.partyKill then
+                attacker = type(hit.attacker) == "string" and _G.UnitGUID(hit.attacker)
+                if not attacker then error("combatHit partyKill requires an attacker unit") end
+            end
+            local amount, secrets = hit.amount, _G.C_Secrets
+            if client == "forever" then
+                if secrets.ShouldUnitHealthMaxBeSecret(hit.target) then amount = _G.secretwrap(amount) end
+                if attacker and secrets.ShouldUnitIdentityBeSecret(hit.target) then
+                    attacker, target = _G.secretwrap(attacker, target)
+                end
+            end
+            local events = { { "UNIT_COMBAT", hit.target, "WOUND", hit.flagText or "", amount, hit.schoolMask, n = 6 } }
+            if attacker then events[2] = { "PARTY_KILL", attacker, target, n = 3 } end
+            return events
+        end
         local function history()
             local x = log()
             if (x.retention or 0) > 0 then

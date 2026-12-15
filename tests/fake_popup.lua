@@ -290,6 +290,15 @@ function st.installPopupCallbacks()
     -- GameDialogDefs (shared, Classic and Mainline). Only Forever accepts a
     -- GUID independently of the cursor. Never redirect an expired GUID.
     local forever = st.surface.client == "forever"
+    -- Blizzard_UIParent/Vanilla/UIParent.lua handles the Era event directly.
+    if not forever and not g.UIParent:IsEventRegistered("DELETE_ITEM_CONFIRM") then
+        local frame = g.CreateFrame("Frame")
+        frame:RegisterEvent("DELETE_ITEM_CONFIRM")
+        frame:SetScript("OnEvent", function(_, _, name, quality)
+            local good = quality >= g.LE_ITEM_QUALITY_RARE and quality ~= g.LE_ITEM_QUALITY_HEIRLOOM
+            g.StaticPopup_Show(good and "DELETE_GOOD_ITEM" or "DELETE_ITEM", name)
+        end)
+    end
     local function delete(_, data)
         if forever and data and data.itemGUID then g.C_Item.DeleteItem(data.itemGUID)
         else g.DeleteCursorItem() end

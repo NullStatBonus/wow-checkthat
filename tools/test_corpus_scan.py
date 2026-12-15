@@ -536,7 +536,7 @@ return function() return nil, nil, nil, nil, {
                    "LEARNED_SPELL_IN_SKILL_LINE": ["learn-spell"], "SPELL_UPDATE_USABLE": ["spell-usability"],
                    "UPDATE_SHAPESHIFT_FORMS": ["character", "death"],
                    "RAID_TARGET_UPDATE": ["clear-raid-marker", "place-raid-marker", "units"],
-                   "GLOBAL_MOUSE_DOWN": ["click"], "GLOBAL_MOUSE_UP": ["click"], "MINIMAP_UPDATE_TRACKING": ["track"],
+                   "GLOBAL_MOUSE_DOWN": ["click", "delete-request"], "GLOBAL_MOUSE_UP": ["click", "delete-request"], "MINIMAP_UPDATE_TRACKING": ["track"],
                    "LOSS_OF_CONTROL_ADDED": ["stun"], "LOSS_OF_CONTROL_UPDATE": ["stun", "stun-end"],
                    "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW": ["proc"], "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE": ["proc-end"],
                    "SPELL_ACTIVATION_OVERLAY_SHOW": ["proc"], "SPELL_ACTIVATION_OVERLAY_HIDE": ["proc-end"],
@@ -556,7 +556,7 @@ return function() return nil, nil, nil, nil, {
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
                    "UI_ERROR_MESSAGE": ["dead-error", "purchase"], "MERCHANT_CLOSED": ["close-merchant"],
-                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-bank", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
+                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["cancel-delete", "clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-bank", "pickup-for-delete", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
                    "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
@@ -622,7 +622,7 @@ return function() return nil, nil, nil, nil, {
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
             TRADE_MONEY_CHANGED=["change-trade-offer"], TRADE_UPDATE=["change-trade-offer"],
             TRADE_TARGET_ITEM_CHANGED=["change-trade-offer"], UPDATE_INVENTORY_ALERTS=["repair", "repair-funds"],
-            BAG_CONTAINER_UPDATE=["inventory", "merchant", "socket-items"],
+            BAG_CONTAINER_UPDATE=["bag-resize", "inventory", "merchant", "socket-items"],
             MAIL_SUCCESS=["take-money"],
             MAIL_FAILED=["invalid-mail"],
             MAIL_CLOSED=["close-mail"],
@@ -747,6 +747,8 @@ return function() return nil, nil, nil, nil, {
                        PLAY_MOVIE=["movie-start"], STOP_MOVIE=["movie-stop"], SOUNDKIT_FINISHED=["sound-finish"],
                        SETTINGS_LOADED=["settings-loaded"], TOYS_UPDATED=["toy-filter"])
         actions["QUEST_ACCEPT_CONFIRM"] = ["shared-quest"]
+        actions.update(BAG_CLOSED=["bag-resize"], ITEM_PUSH=["confirm-loot"], DELETE_ITEM_CONFIRM=["delete-request"],
+                       PARTY_KILL=["party-kill"], UNIT_COMBAT=["combat-hit", "party-kill"])
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -758,7 +760,7 @@ return function() return nil, nil, nil, nil, {
                 expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
                 expected["NEW_AUCTION_UPDATE"] = ["auction-sell"]
                 expected["CURSOR_CHANGED"] = ["auction-pickup", "auction-sell"] + expected["CURSOR_CHANGED"]
-                expected["BAG_CONTAINER_UPDATE"] = ["craft"] + expected["BAG_CONTAINER_UPDATE"]
+                expected["BAG_CONTAINER_UPDATE"] = sorted(["craft"] + expected["BAG_CONTAINER_UPDATE"])
                 expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"],
                                 UNIT_HEALTH_FREQUENT=["bind-setup", "death", "questgiver", "recover", "units"])

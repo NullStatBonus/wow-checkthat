@@ -6175,6 +6175,22 @@ return function(env)
         end
     end
     do
+        -- A world click requests confirmation. The popup calls the deletion API after acceptance.
+        function st.requestCursorDeletion()
+            local cur = S.cursor
+            if not cur or cur.type ~= "item" or (cur.from and cur.from.guildTab) then return end
+            local item = cursorSource(cur, false)
+            if not item or item.locked then return end
+            local bonding = item.bindType or _G.Enum.ItemBind.None
+            local questWarn = item.questWarn or (bonding == _G.Enum.ItemBind.Quest and 1 or 0)
+            if client == "forever" then
+                -- A split pickup still shares the source stack's GUID. Delete only the held part.
+                local loc = not cur.split and _G.C_Cursor.GetCursorItem()
+                fire("DELETE_ITEM_CONFIRM", item.name, item.quality, bonding, questWarn, loc and _G.C_Item.GetItemGUID(loc) or nil)
+            else
+                fire("DELETE_ITEM_CONFIRM", item.name, item.quality, bonding, questWarn)
+            end
+        end
         local function removePickup(cur)
             local from = cur.from or cur
             if from.bag == nil and not from.equip then return not from.guildTab end
@@ -9081,7 +9097,18 @@ return function(env)
             else commitBags(changes) end
             S.loot[slot] = { looted = true }
             if S.loot.masterSlot == slot then S.loot.masterSlot = nil end
-            if x.money then fire("PLAYER_MONEY") else bagEvents(changes) end
+            if x.money then
+                fire("PLAYER_MONEY")
+            else
+                -- The bag bar matches the inventory slot ID, except for the backpack (0).
+                local icon = itemOf(x).texture
+                for bag = 0, 4 do
+                    if changes[bag] then
+                        fire("ITEM_PUSH", bag == 0 and 0 or _G.C_Container.ContainerIDToInventoryID(bag), icon)
+                    end
+                end
+                bagEvents(changes)
+            end
             fire("LOOT_SLOT_CLEARED", slot)
         end
         d.LootSlot = function(slot) loot(slot, false) end
@@ -16784,7 +16811,11 @@ return function(env)
                 for slot = 1, bankSlots() do
                     if not deepEq(now[slot], before[slot]) then ev("PLAYERBANKSLOTS_CHANGED", slot) end
                 end
-            elseif not v[bag] or not old[bag] or v[bag].size ~= old[bag].size then resized = true end
+            elseif not v[bag] or not old[bag] or v[bag].size ~= old[bag].size then
+                resized = true
+                -- The stock container manager can reopen a resized bag when setup updates.
+                if bag > 0 and old[bag] and _G.IsBagOpen(bag) then ev("BAG_CLOSED", bag) end
+            end
             ev("BAG_UPDATE", bag)
         end
         if resized then ev("BAG_CONTAINER_UPDATE") end

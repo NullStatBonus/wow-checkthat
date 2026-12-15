@@ -1218,8 +1218,12 @@ function Runner.run(spec, opts)
             end,
             -- Behavioral UI interaction primitives (ct.API 6): simulate real player input on addon frames so tests exercise behavior, not just load.
             click = function(frame, button)
-                cur.st.interactions = (cur.st.interactions or 0) + 1
-                if type(frame) == "string" then frame = rawget(_G, frame) end
+                local st = cur.st
+                st.interactions = (st.interactions or 0) + 1
+                if type(frame) == "string" then
+                    if frame == "WorldFrame" and st.requestCursorDeletion then frame = _G.WorldFrame
+                    else frame = rawget(_G, frame) end
+                end
                 if type(frame) ~= "table" then error("ctx.click: expected a frame or global frame name", 2) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
                     error(("ctx.click: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
@@ -1227,7 +1231,8 @@ function Runner.run(spec, opts)
                 if type(frame.IsEnabled) == "function" and frame:IsEnabled() == false then
                     error(("ctx.click: frame %s is disabled"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
-                if type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() == false then
+                local world = st.requestCursorDeletion and frame == rawget(_G, "WorldFrame")
+                if not world and type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() == false then
                     error(("ctx.click: frame %s does not have mouse enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
                 local btn = button or "LeftButton"
@@ -1250,7 +1255,6 @@ function Runner.run(spec, opts)
                 local mouse = cur.st.level9 and H.state9
                 if mouse and mouse._passThrough(frame, btn) then return end
                 if mouse then
-                    local st = cur.st
                     local old = st.clickButton
                     local ok, err = pcall(function()
                         st.clickButton = btn
@@ -1261,6 +1265,7 @@ function Runner.run(spec, opts)
                         n, why = asAddon(fire, "GLOBAL_MOUSE_UP", btn)
                         if not n then error(why, 0) end
                         if mouse._mouseRegistered(frame, btn, "up") then fireScript("OnMouseUp", btn) end
+                        if world and btn == "LeftButton" then asAddon(st.requestCursorDeletion) end
                     end)
                     st.clickButton = old
                     if not ok then error(err, 2) end
