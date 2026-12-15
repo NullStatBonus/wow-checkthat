@@ -9,6 +9,26 @@ local FAKE_MEASURED = dofile("tests/fake_measured.lua") -- the entry runner hide
 local NO_MEASURED = "tests/fixtures/measured-values-none.json"
 package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
+-- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
+local function calibration()
+    local ns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
+    local f = assert(io.open("tools/clients/measured-gaps.json", "r"))
+    local text = f:read("*a")
+    f:close()
+    local clients = assert(ns.Json.Decode(text)).clients
+    return function(st, id)
+        local surface = st.surface
+        local client = assert(clients[surface.client], "missing calibration client")
+        local label = surface.client .. " " .. id
+        assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
+        local rows = assert(client.gaps[id], label .. " missing measurement")
+        local key, reading = next(rows)
+        assert(key and not next(rows, key), label .. " needs one unambiguous measurement")
+        return assert(reading.v, label .. " missing observation")
+    end
+end
+
 local function withRealData()
     package.loaded["checkthat.measuredValuesFile"] = nil
     package.loaded["checkthat.recordedBundled"] = nil
@@ -148,7 +168,7 @@ local function tmpTree(files)
     return dir
 end
 local function final(fn, toc, spec) return withState(9, fn, toc, spec) end
-return { Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+return { calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
     both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
 end

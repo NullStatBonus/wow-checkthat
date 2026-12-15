@@ -841,12 +841,15 @@ return function(env)
     -- wiki: API C_Spell.RequestLoadSpellData: the data arrives with SPELL_DATA_LOAD_RESULT, true when the client has data for the spell.
     def("C_Spell.RequestLoadSpellData", function(spellID)
         if type(spellID) ~= "number" then return end
-        later(function()
+        local function respond()
             local info = call("C_Spell.GetSpellInfo", spellID)
             fire("SPELL_DATA_LOAD_RESULT", spellID, info ~= nil)
-        end)
+        end
+        -- CTProbe M16 saw one OnUpdate before the spell result on Era 1.15.9.71313,
+        -- and none on Forever 1.60.1.71346. Keep the observed frame order on the virtual clock.
+        if client == "era" then later(function() later(respond) end) else later(respond) end
     end)
-    -- Measured (CTProbe gaps M16, Forever 1.60.1.71309): C_QuestLog.RequestLoadQuestByID(1) answers nothing and QUEST_DATA_LOAD_RESULT(1, true) follows
+    -- Measured (CTProbe gaps M16, Forever 1.60.1.71346): C_QuestLog.RequestLoadQuestByID(1) answers nothing and QUEST_DATA_LOAD_RESULT(1, true) follows
     -- before the next OnUpdate, as the spell event does. Era has neither the function nor the event.
     def("C_QuestLog.RequestLoadQuestByID", function(questID)
         if type(questID) ~= "number" then return end

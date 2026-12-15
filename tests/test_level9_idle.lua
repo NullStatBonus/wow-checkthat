@@ -1418,7 +1418,7 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             local other = CreateFrame("Frame"):CreateAnimationGroup()
             local stops, finishes = 0, 0
             for _, group in ipairs({ g, paused, other }) do
-                group:CreateAnimation("Alpha"):SetDuration(1)
+                group:CreateAnimation("Alpha"):SetDuration(group == other and 3 or 1)
                 group:SetScript("OnStop", function() stops = stops + 1 end)
                 group:SetScript("OnFinished", function(_, requested) if not requested then finishes = finishes + 1 end end)
                 group:Play()

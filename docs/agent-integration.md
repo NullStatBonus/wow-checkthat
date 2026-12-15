@@ -316,6 +316,8 @@ At level 9, inspect anchors after a layout change and advance time before checki
 
 At level 9, use `UnitPopupManager:GetMenu("SELF")` and `AssembleMenuEntries` to check menu order. A menu entry can exist even when the client hides it. Verify visibility and protected actions in game.
 
+At level 9, advance the virtual clock for animation callbacks and spell loads. Allow one OnUpdate before the Era spell result. Check exact popup layout and animation timing in game.
+
 At level 9, send a chat line through the registered filters and check what reaches the frame. Advance one update before checking an opened chat draft. For edit mode and bag settings, assert the saved values and callbacks. Use in-game evidence for final placement, resource animations and live spell recommendations.
 
 At level 9, test a map provider by adding it to a map and asserting the state your callbacks change. Empty client extension points only supply a place to attach code. Check pin ownership and frame levels separately from visual overlap. For spell alerts, change the action slot and check both the active alert type and the old overlay. For help tips, check acknowledgements before and after hiding the target. Confirm actual placement and animation in game.

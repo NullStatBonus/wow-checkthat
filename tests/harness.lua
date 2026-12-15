@@ -871,6 +871,10 @@ local TOOLTIP7 = setmetatable({
         if not it then return nil end
         if it.name then return it.name, it.link end
         local name, link = itemInfo(it.id or it.link)
+        if it.unavailable and not name then
+            if self._frames.surface.client == "forever" then return end
+            return it.unavailable, it.link or ("item:" .. it.id)
+        end
         if it.id then return name, link end
         return name or it.link:match("|h%[(.-)%]|h"), link or it.link
     end,
@@ -943,9 +947,28 @@ local function primaryTip(tip, kind, id, guid, lines)
     end
     tip.infoList = { { tooltipData = data } }
 end
+-- T2 measures presence and arity only. Preserve named links and let later cache fills win.
+local function unresolvedTooltip(tip, id)
+    local it = rawget(tip, "_item")
+    if not it or not id or itemInfo(id) then return end
+    local forever = tip._frames.surface.client == "forever"
+    it.unavailable = rawget(_G, "RETRIEVING_ITEM_INFO") or "Retrieving item information"
+    if not forever then tip:AddLine(it.unavailable) end
+    if it.id then return forever end
+    if forever then return false end
+end
+
 TOOLTIP9 = {
+    SetItemByID = function(self, id)
+        TOOLTIP7.SetItemByID(self, id)
+        return unresolvedTooltip(self, id)
+    end,
     SetHyperlink = function(self, link)
-        if self ~= rawget(_G, "ItemRefTooltip") then return TOOLTIP7.SetHyperlink(self, link) end
+        if self ~= rawget(_G, "ItemRefTooltip") then
+            TOOLTIP7.SetHyperlink(self, link)
+            if type(link) == "string" then return unresolvedTooltip(self, tonumber(link:match("^item:(%d+)$"))) end
+            return
+        end
         local item = rawget(self, "_item")
         if self._frames.surface.client == "forever" and link and item and item.referenceLink == link then
             self:Hide()
@@ -2420,6 +2443,7 @@ function H.level7(st, opts)
         end
         if popup then popup.prepare(d, i) end
         d:Show()
+        if popup then d:Resize() end
         return d
     end
     -- StaticPopup_Hide (SP 418-430 / 450-): every shown dialog of which, newest first, when data is nil or the dialog's; OnHide runs,
@@ -4562,7 +4586,7 @@ end
 local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, line = true }
 -- Level 9 (fix/l9-idle2): an animation group keeps whether it plays. Play starts it (OnPlay), Pause holds it, Stop and Finish end it
 -- (OnStop, OnFinished). Blizzard's wiki: AnimationGroup:Play, Stop, Pause, Finish, IsPlaying, IsPaused, IsDone. Progress uses the simulated clock. A
--- started group stays playing until the addon stops or finishes it (unmeasured, chosen, gap W9).
+-- positive-length group completes or loops at a simulated cycle boundary (callback order measured in gap W9).
 function H.makeAnimGroup(frames, parent)
     local g = stubFrame(frames, nil, nil, nil, parent)
     local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {} }
@@ -4676,38 +4700,63 @@ function H.makeAnimGroup(frames, parent)
         end)
         return a
     end)
+    local function cancelBoundary()
+        if state.timer then state.timer:Cancel(); state.timer = nil end
+    end
+    local function finish()
+        cancelBoundary()
+        state.controls = nil
+        local was = state.playing or state.paused
+        state.playing, state.paused, state.done, state.pending = false, false, true, nil
+        if was then fire("OnFinished", false) end
+    end
+    local function scheduleBoundary(delay)
+        state.timer = _G.C_Timer.NewTimer(delay, function()
+            state.timer = nil
+            local total = timing()
+            if state.looping == "NONE" or state.pending then
+                finish()
+            elseif total > 0 then
+                scheduleBoundary(total)
+                fire("OnLoop")
+            end
+        end)
+    end
+    local function rearm()
+        cancelBoundary()
+        local total = timing()
+        if not state.playing or total <= 0 or not _G.C_Timer.NewTimer then return end
+        local played = clock() - state.started
+        if state.looping ~= "NONE" then played = played % total end
+        scheduleBoundary(math.max(total - played, 0))
+    end
     rawset(g, "GetAnimations", function() return unpack(state.anims) end)
     rawset(g, "Play", function(_, reverse, offset)
         state.controls = nil
         offset = type(offset) == "number" and offset or 0
         state.started, state.elapsed, state.pending = clock() - offset, offset, nil
         state.playing, state.paused, state.done = true, false, false
+        rearm()
         fire("OnPlay")
     end)
-    rawset(g, "Pause", function() if state.playing then state.elapsed = clock() - state.started; state.playing, state.paused = false, true; fire("OnPause") end end)
+    rawset(g, "Pause", function()
+        if not state.playing then return end
+        cancelBoundary()
+        state.elapsed = clock() - state.started
+        state.playing, state.paused = false, true
+        fire("OnPause")
+    end)
     rawset(g, "Stop", function()
+        cancelBoundary()
         state.controls = nil
         state.elapsed, state.pending = 0, nil
         local was = state.playing or state.paused
         state.playing, state.paused, state.done = false, false, false
         if was then fire("OnStop"); fire("OnFinished", true) end
     end)
-    local function finish()
-        state.controls = nil
-        local was = state.playing or state.paused
-        state.playing, state.paused, state.done, state.pending = false, false, true, nil
-        if was then fire("OnFinished", false) end
-    end
-    -- Looping groups finish at a cycle boundary. Invalidate stale callbacks on replay or stop.
     rawset(g, "Finish", function()
-        local total = timing()
-        if not state.playing or state.looping == "NONE" or total <= 0 then return finish() end
-        if state.pending then return end
-        local token = {}
-        state.pending = token
-        _G.C_Timer.After(total - (clock() - state.started) % total, function()
-            if state.pending == token and state.playing then finish() end
-        end)
+        if not state.playing or state.looping == "NONE" or timing() <= 0 then return finish() end
+        state.pending = true
     end)
     rawset(g, "IsPlaying", function() return state.playing end)
     rawset(g, "IsPaused", function() return state.paused end)
@@ -4716,7 +4765,7 @@ function H.makeAnimGroup(frames, parent)
         if not state.paused then return end
         state.started = clock() - state.elapsed
         state.playing, state.paused = true, false
-        if state.pending then state.pending = nil; g:Finish() end
+        rearm()
         fire("OnPlay")
     end)
     rawset(g, "SetPlaying", function(_,play)
@@ -4733,7 +4782,11 @@ function H.makeAnimGroup(frames, parent)
         if state.looping == "BOUNCE" and total > 0 and t % (2 * total) >= total then return "REVERSE" end
         return "FORWARD"
     end)
-    rawset(g, "SetLooping", function(_, v) state.looping = v end)
+    rawset(g, "SetLooping", function(_, v)
+        if state.looping == v then return end
+        state.looping = v
+        rearm()
+    end)
     rawset(g, "GetLooping", function() return state.looping end)
     return g
 end
