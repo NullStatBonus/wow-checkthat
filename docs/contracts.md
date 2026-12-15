@@ -1943,6 +1943,10 @@ More facts of this group, one per line:
 
 - **Screenshot file times on an SMB mount (#95).** Measured 2026-11-25 on a game folder mounted over SMB: 191 screenshots in the Era and Forever folders. File modification time minus the time in the file name (the game computer clock) was 0 s for 19 files and 1 s for 172 files. The 1 s comes from the name dropping fractions of a second. The file times agree with the game clock, so the default slack of 2 s in collect holds.
 
+## CTProbe argument matching
+
+CTProbe `valueArgs` converts decimal digits to numbers and resolves `guid:` tokens with `UnitGUID`. Both pinned value bundles record `UnitHasPowerType` at `player,1`. This is evidence for two arguments. The offline matcher preserves the earlier return for colliding keys but reports `nearest` when it loses argument type, boundaries or GUID identity. The same limit applies when measured wrappers ignore extra arguments. These cases provide no evidence that the game accepts the other input.
+
 ## CTProbe gap readings reconciled with the fake client
 
 Builds: Era 1.15.9.71313, Forever 1.60.1.71309 (CTProbe gap run, ids as in `tools/ctprobe/gaps.json`).

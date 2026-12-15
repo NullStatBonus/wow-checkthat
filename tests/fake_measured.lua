@@ -63,7 +63,13 @@ local function keyParts(...)
     for i = 1, select("#", ...) do
         local a = select(i, ...)
         if type(a) == "number" then out[i] = a % 1 == 0 and ("%d"):format(a) or tostring(a)
-        elseif type(a) == "string" then out[i] = a:find("^%a+%-%d+%-[%x%-]+$") and "guid:player" or a
+        elseif type(a) == "string" then
+            out[i] = a:find("^%a+%-%d+%-[%x%-]+$") and "guid:player" or a
+            -- CTProbe.valueArgs splits commas, converts digits and resolves GUID tokens.
+            -- Keep legacy answers but never certify a lossy key as the observed arguments.
+            if a == "" or a:find(",", 1, true) or a:match("^%d+$") or out[i]:match("^guid:") then
+                out.approximate = true
+            end
         else out[i] = "?" end
     end
     return out
@@ -110,7 +116,7 @@ local SPECIAL = {
             local key = max ~= nil and parts(seconds, abbr, max) or parts(seconds, abbr)
             local rec = prepared[table.concat(key, ",")]
             if rec and rec.n >= 1 then
-                if st.onMeasured then st.onMeasured(path, "exact", rec.build) end
+                if st.onMeasured then st.onMeasured(path, (key.approximate or select("#", ...) > 0) and "nearest" or "exact", rec.build) end
                 return rec.vals[1]
             end
             return before(self, seconds, abbreviation, ...)
@@ -123,11 +129,11 @@ local SPECIAL = {
         local rec = prepared[""]
         if not (rec and number(rec.vals[1]) and number(rec.vals[2])) then return nil end
         local resetAt = rec.vals[2] + rec.vals[1]
-        return function()
+        return function(...)
             local s = st and st.capi and st.capi.get and st.capi.get()
             if s and type(s.flags) == "table" and s.flags.dailyResetHour ~= nil then return before() end
             local now = rawget(_G, "GetServerTime") and _G.GetServerTime() or nil
-            if st.onMeasured then st.onMeasured(path, "derived", rec.build) end
+            if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "derived", rec.build) end
             if not number(now) then return rec.vals[1] end
             return (resetAt - now) % 86400
         end
@@ -139,7 +145,7 @@ local SPECIAL = {
             local zoom = type(m) == "table" and type(m.GetZoom) == "function" and m:GetZoom() or 0
             local rec = prepared[("%d"):format(tonumber(zoom) or 0)]
             if rec and rec.n >= 1 then
-                if st.onMeasured then st.onMeasured(path, "exact", rec.build) end
+                if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "exact", rec.build) end
                 return rec.vals[1]
             end
             return before(...)
@@ -231,9 +237,10 @@ return function(st, data)
                     local s = st.capi and st.capi.get and st.capi.get()
                     local set = s and s[area]
                     if type(set) == "table" and set[a] ~= nil then return before(a, ...) end
-                    local rec = prepared[table.concat(keyParts(a, ...), ",")]
+                    local parts = keyParts(a, ...)
+                    local rec = prepared[table.concat(parts, ",")]
                     if not rec then return before(a, ...) end
-                    if st.onMeasured then st.onMeasured(path, "exact", rec.build) end
+                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)
@@ -242,21 +249,23 @@ return function(st, data)
                 replacement = function(...)
                     -- Empty fixtures and explicit zeroes are answers too. Avoid reporting
                     -- a chosen fallback when the exact idle recording supplies the result. (gap M14)
-                    local rec
+                    local rec, parts
                     if fixture then
                         if fixture(st.character.state()) then return before(...) end
-                        rec = prepared[table.concat(keyParts(...), ",")]
+                        parts = keyParts(...)
+                        rec = prepared[table.concat(parts, ",")]
                         if not rec then return before(...) end
                     else
                         local got = (function(...) return { n = select("#", ...), ... } end)(before(...))
                         for i = 1, got.n do if got[i] ~= nil then return unpack(got, 1, got.n) end end
-                        rec = prepared[table.concat(keyParts(...), ",")]
+                        parts = keyParts(...)
+                        rec = prepared[table.concat(parts, ",")]
                         if not rec then
                             if channel then return unpack(got, 1, got.n) end
                             return
                         end
                     end
-                    if st.onMeasured then st.onMeasured(path, "exact", rec.build) end
+                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)
@@ -277,7 +286,7 @@ return function(st, data)
                         for i = 1, rec.n do if type(rec.vals[i]) == "table" and rec.vals[i].redacted == true then rec = nil; break end end
                     end
                     if not rec then return before(...) end
-                    if st.onMeasured then st.onMeasured(path, prepared[key] and "exact" or "nearest", rec.build) end
+                    if st.onMeasured then st.onMeasured(path, not parts.approximate and prepared[key] and "exact" or "nearest", rec.build) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)

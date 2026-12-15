@@ -234,6 +234,35 @@ test("feat/l9-v17-consumers: new measured values answer by exact template, the f
     T.eq(ok(9, function() return C_GameRules.IsGameRuleActive(10), C_GameRules.IsGameRuleActive(213) end, FOREVER), "returned [true, false]")
     T.eq(ok(9, function() return C_Minimap.GetViewRadius() end, FOREVER), "returned [300]", "zoom 0")
 end)
+test("recorded answers preserve return values but reject ambiguous measurement keys", function()
+    withMeasured(MV17)
+    local forever = false
+    local function check(_, st)
+        local kinds = {}
+        st.onMeasured = function(_, kind) kinds[#kinds + 1] = kind end
+        if forever then
+            C_Minimap.GetViewRadius()
+            C_Minimap.GetViewRadius(1)
+        else
+            local f = CreateFromMixins(SecondsFormatterMixin)
+            f:Init(0, 2)
+            f:Format(93)
+            f:Format("93")
+            f:Format(93, 2, 3)
+            C_DateAndTime.GetSecondsUntilDailyReset()
+            C_DateAndTime.GetSecondsUntilDailyReset(1)
+            C_Map.GetAreaInfo(4321)
+            C_Map.GetAreaInfo("4321")
+            C_ChatInfo.GetChannelShortcutForChannelID(1)
+            C_ChatInfo.GetChannelShortcutForChannelID("1")
+        end
+        return table.concat(kinds, ",")
+    end
+    T.eq(W.withState(9, check, ERA), "returned [exact,nearest,nearest,derived,nearest,exact,nearest,exact,nearest]")
+    forever = true
+    T.eq(W.withState(9, check, FOREVER), "returned [exact,nearest]")
+end)
+
 -- === end of feat/l9-v17-consumers ===
 
 -- === feat/bar-final: state models of the last calls addons make, and the Blizzard source the fake client reads for them ===

@@ -1497,6 +1497,27 @@ end)
         self.assertEqual(code, 0, err + out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measurement_gate_rejects_argument_template_collisions(self):
+        folder = self.folder({
+            "Core.lua": """
+UnitHasPowerType("player", 1)
+UnitHasPowerType("player,1")
+UnitHasPowerType("player", "1")
+""",
+            "tests/test_m.lua": 'local ct = ...; ct.test("load", function() end)',
+        }, bare=True)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        report = json.loads(out)
+        for client in ("era", "forever"):
+            counts = report["measuredCalls"][client]["UnitHasPowerType"]
+            self.assertEqual(counts["exact"], 1)
+            self.assertEqual(counts["nearest"], 2)
+            self.assertEqual(counts["current"], 3)
+        self.assertEqual(code, 1, err)
+        self.assertEqual(report["failed"], 0)
+        self.assertEqual(len(report["gateFailures"]), 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_measured_answers_distinguish_exact_nearest_and_test_code(self):
         folder = self.folder({
             "Core.lua": 'local x = UnitHasPowerType("player", 1)\nlocal y = UnitHasPowerType("party3", 1)',

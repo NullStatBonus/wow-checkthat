@@ -91,12 +91,18 @@ test("measured calls attribute each selected answer to its own build", function(
         ["player,1"] = { n = 0, build = "1.15.9.71313" },
         ["target,1"] = { n = 0, build = "1.15.9.70576" },
         ["pet,1"] = { n = 0 },
+        [""] = { n = 0 },
+        ["guid:player"] = { n = 0 },
     } })
     UnitHasPowerType("player", 1)
     UnitHasPowerType("target", 1)
     UnitHasPowerType("pet", 1)
+    UnitHasPowerType()
+    UnitHasPowerType("")
+    UnitHasPowerType("guid:player")
+    UnitHasPowerType("Player-1-ABCD")
     stop()
-    T.same(counts, { UnitHasPowerType = { exact = 3, current = 1, stale = 1, unknown = 1 } })
+    T.same(counts, { UnitHasPowerType = { exact = 4, nearest = 3, current = 1, stale = 1, unknown = 5 } })
 end)
 
 test("pet food records retain provenance only while the character has no pet", function()
