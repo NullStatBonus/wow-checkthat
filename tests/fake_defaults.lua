@@ -1683,12 +1683,26 @@ return function(env)
             st.activeSounds[h] = { kit = id, volume = volume or 1, runFinishCallback = callback == true or nil }
             return ok, h
         end
+        -- C8 observed zero results for this exact pair on both pins. The
+        -- cause (timing or channel) is unresolved, so flag the simulated answer.
+        local checkboxFrame, checkboxHandle
         d.PlaySound = function(id, channel, unique, callback, priority, volume)
+            local previous = checkboxHandle
+            checkboxHandle = nil
             if type(id) == "string" and not tonumber(id) then
                 error("bad argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local success, soundHandle = C_Sound.PlaySound(params))", 2)
             end
             id = tonumber(id)
             if not id or id <= 0 or id > 9999999 then return end
+            if id == 856 and unique == nil and callback == nil and priority == nil and volume == nil then
+                if channel == "SFX" then
+                    local ok, h = startSound(id)
+                    checkboxFrame, checkboxHandle = st.frameNo, h
+                    return ok, h
+                elseif channel == nil and previous and st.frameNo == checkboxFrame and st.activeSounds[previous] and st.onChosen then
+                    st.onChosen("PlaySound")
+                end
+            end
             return startSound(id, unique, volume, callback)
         end
         d["C_Sound.PlaySound"] = d.PlaySound

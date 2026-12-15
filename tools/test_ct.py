@@ -1316,6 +1316,49 @@ end)
         self.assertEqual(code, 0, err + out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_known_sound_repeat_mismatch_cannot_earn_high_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+local checkbox = SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
+function ns.start()
+    local ok, handle = PlaySound(checkbox, "SFX")
+    return handle
+end
+function ns.repeatKit()
+    local ok, handle = PlaySound(checkbox)
+    return ok, handle
+end
+""",
+            "tests/test_sound.lua": """
+local ct = ...
+ct.test("immediate", function(ctx)
+    ctx.ns.start()
+    local ok, handle = ctx.ns.repeatKit()
+    ctx.ok(ok and handle, "simulator still returns a handle")
+end)
+ct.test("other", function(ctx)
+    ctx.ns.start()
+    ctx.advance(.1)
+    ctx.ok(ctx.ns.repeatKit(), "later frame")
+    StopSound(ctx.ns.start())
+    ctx.ok(ctx.ns.repeatKit(), "stopped handle")
+    ctx.ns.start()
+    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+end)
+"""}, bare=True)
+        for name, status in (("immediate", 1), ("other", 0)):
+            with self.subTest(name=name):
+                code, out, err = self.run_test(folder, "--name", name, "--confidence-min", "HIGH", "--format", "json")
+                self.assertEqual(code, status, err)
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0)
+                for client in ct.CLIENT_ALIAS:
+                    confidence = report["confidence"][client]
+                    self.assertEqual(confidence["level"], "PARTIAL" if status else "HIGH")
+                    self.assertEqual(confidence.get("chosenDefaults", []), ["PlaySound"] if status else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_request_traces_cannot_certify_service_outcomes(self):
         folder = self.folder({
             "Core.lua": """
@@ -1465,6 +1508,54 @@ end)
             counts = got["measuredCalls"][client]["UnitHasPowerType"]
             self.assertEqual((counts["exact"], counts["nearest"]), (2, 2))
             self.assertEqual(counts["current"] + counts["stale"], 4)
+
+        code, text, err = self.run_test(folder, "--confidence")
+        self.assertEqual(code, 0, err)
+        self.assertIn("UnitHasPowerType", text)
+        self.assertIn("nearest=2", text)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        self.assertEqual(code, 1, err)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 7)
+        self.assertEqual(report["measuredCalls"], got["measuredCalls"])
+        self.assertEqual(report["failed"], 0)
+        self.assertEqual(len(report["gateFailures"]), 2)
+        for failure in report["gateFailures"]:
+            self.assertIn("UnitHasPowerType", failure)
+            self.assertIn("nearest", failure)
+            self.assertNotIn("party3", failure)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_mock_is_not_credited_as_measured(self):
+        folder = self.folder({
+            "Core.lua": 'local _, ns = ...; ns.value = UnitHasPowerType("party3", 1)',
+            "tests/test_mock.lua": """
+local ct = ...
+ct.test("mock", {mocks={UnitHasPowerType={returns={true}}}}, function(ctx)
+    ctx.eq(ctx.ns.value, true)
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual(report["measuredCalls"][client], {})
+            self.assertEqual(report["confidence"][client]["mockAnswers"]["UnitHasPowerType"]["matched"], 1)
+
+    def test_measurement_gate_allows_current_and_unused_but_rejects_mixed_origins(self):
+        got = dict(clients=["era", "forever"], results=[dict(client="era", name="read", file="test.lua", ok=True)],
+                   leftOut=0, outputs={}, skipped=[], emptyCalls={}, nilReads={}, warnings={}, builds={},
+                   measuredCalls={"era": {}, "forever": {}})
+        with unittest.mock.patch.object(ct, "addon_tests", return_value=got):
+            for counts, status in (({}, 0), ({"current": 3, "exact": 2, "derived": 1}, 0),
+                                   ({"current": 1, "stale": 1, "exact": 2}, 1), ({"unknown": 1, "exact": 1}, 1),
+                                   ({"current": 1, "derived": 2}, 1)):
+                got["measuredCalls"]["era"] = {"Read": counts} if counts else {}
+                with self.subTest(counts=counts):
+                    code, out, err = self.run_test("Example", "--format", "json", "--require-current-measurements")
+                    self.assertEqual(code, status, err)
+                    self.assertEqual(json.loads(out)["ok"], not status)
+                    self.assertNotIn("forever measurement", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_fresh_saved_reads_are_raw_but_do_not_lower_confidence(self):

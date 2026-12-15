@@ -88,7 +88,7 @@ function ct.test(name, options, fn)
 end
 
 local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
-if job.checkScenarios then out.measuredCalls = {} end
+if job.checkScenarios or job.trackMeasurements then out.measuredCalls = {} end
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")

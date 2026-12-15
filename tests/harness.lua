@@ -3528,6 +3528,8 @@ end
 function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace, mocks)
     local seen = {}
     local hear
+    local modelPrefix = "@" .. here .. "/"
+    local stockPrefix = st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
     st.onEmpty = function(name, ...) return hear(name, false, ...) end
     local uiFailure = {}
     st.onUIFailure = function(name) return hear(name, uiFailure) end
@@ -3559,17 +3561,27 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         local src
         local widget = defaulted == true and name:match("^widgetMethods%.")
         local camera = widget or name == "GetUICameraInfo"
+        local measurement = defaulted == "exact" or defaulted == "derived" or defaulted == "nearest"
+        local throughClient
         for level = 3, 12 do -- 1 hear (onEmpty and onDefault tail-call it, leaving no frame), 2 the stub, 3 its caller
             local info = debug.getinfo(level, "S")
             if not info then break end
             local file = info.source or ""
+            local model = measurement and file:sub(1, #modelPrefix) == modelPrefix
+                and file:sub(#modelPrefix + 1):match("^fake_[%w_]+%.lua$")
+            local stock = measurement and stockPrefix and file:sub(1, #stockPrefix) == stockPrefix
+                and ("/" .. file:sub(#stockPrefix + 1)):match("/Blizzard_[^/]+/")
             -- Look through camera helpers to attribute their native calls to the caller.
-            if file:sub(1,1) == "@" and not (camera and (file:match("/Blizzard_SharedXML/[^/]+/ModelFrames%.lua$")
+            if model or stock then
+                throughClient = true
+            elseif file:sub(1,1) == "@" and not (camera and (file:match("/Blizzard_SharedXML/[^/]+/ModelFrames%.lua$")
                 or file:match("tests/fake_shared_utils%.lua$") or file:match("tests/fake_uisource%.lua$"))) then
                 src = file
                 break
             end
         end
+        -- A measurement reached through client code needs a visible addon caller. Runner setup and direct test calls stop here.
+        if throughClient and not addonSource(src) then return end
         -- An alert may be displayed from a later event after the caller returned.
         -- The queue is modeled, but its missing setup still leaves the display unverified.
         local missingAlertSetup = src and src:match("tests/fake_alerts%.lua$") and name:match("^%w+Alert%w*System%.setUpFunction$")

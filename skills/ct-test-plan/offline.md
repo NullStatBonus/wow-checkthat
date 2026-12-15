@@ -8,6 +8,8 @@ For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accum
 
 Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to both `ct test` and `ct offline` in the same environment. Set both for a combined run. Quote paths and never evaluate command output. See `$CT/docs/offline-and-recordings.md` for setup and recovery.
 
+For evidence-sensitive runs, add `--require-current-measurements` to `ct test`. Review `measuredCalls` per client. Zero attributed answers provide no measured behavior evidence. Keep required scenario and confidence checks in place.
+
 Check `uiSourceProviders` per client in `ct test --confidence --format json` and the `ct offline` JUnit properties. Zero means a configured load installed no providers. An absent count gives no source coverage evidence. Investigate `uiSourceErrors` before relying on a result. A positive count alone cannot verify the pin or the behavior of a particular helper.
 
 When both local pins are available, use `ct verify-addon --ui-source` for a second two-client verification. Require `uiSourcePin`, positive provider counts on each client and `seeds.source` equal to `enabled`. The default verification ignores local source paths. Flow replay uses the plain harness in both modes.
