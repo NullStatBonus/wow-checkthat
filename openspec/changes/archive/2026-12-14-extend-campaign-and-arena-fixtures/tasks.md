@@ -1,0 +1,4 @@
+- [x] 1.1 Model explicit campaign, activity, collection, specialization and reward queries.
+- [x] 1.2 Exercise arena, role, aura, adventure map and barber transitions.
+- [x] 1.3 Use the stock party pose bootstrap and verify panel loading guards.
+- [x] 1.4 Check source overlap, test both clients and document evidence limits.

@@ -549,3 +549,14 @@ Event reporting SHALL keep explicit incoming item notices separate from simulate
 #### Scenario: Injected enchant completion
 - **WHEN** an addon receives enchant completion only from an incoming item fixture
 - **THEN** coverage counts the event as inbound only
+
+### Requirement: Arena and barber transitions
+Coverage SHALL observe arena cooldown and barber visit changes through addon callbacks on both clients.
+
+#### Scenario: Repeated visit state
+- **WHEN** the fixture updates an already open barber visit
+- **THEN** the listener receives no duplicate open event
+
+#### Scenario: Spectator cooldown changes
+- **WHEN** a spectator receives a changed arena cooldown timer
+- **THEN** the fixture delivers the affected unit and a general cooldown update

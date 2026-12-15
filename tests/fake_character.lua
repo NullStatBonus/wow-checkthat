@@ -2099,6 +2099,26 @@ return function(env)
         if t.canUseUI ~= nil then return t.canUseUI, t.failureReason or "" end
         return trees() ~= nil and #trees() > 0, t.failureReason or ""
     end
+    if client == "forever" then
+        -- The legacy grid query uses specialization index, tier and column.
+        d.GetTalentInfoBySpecialization = function(index, tier, column)
+            local tree = tab(index)
+            for _, talent in ipairs(tree and tree.talents or {}) do
+                if talent.id and talent.tier == tier and talent.column == column then
+                    return talent.id, talentName(talent), talent.icon, talent.selected, talent.available,
+                        talent.spellID, talent.isPVPTalentUnlocked == true, talent.tier, talent.column,
+                        talent.known, talent.grantedByAura
+                end
+            end
+        end
+        -- The PlayerSpells specialization frame classifies an interrupted spell by ID.
+        d.IsSpecializationActivateSpell = function(id)
+            for _, spellID in ipairs((S.talents or {}).activationSpells or {}) do
+                if id == spellID then return true end
+            end
+            return false
+        end
+    end
     d.GetTalentTreeRoles = function(i) local t = tab(i); if t then return t.role, t.secondaryRole end end
     d.GetMaxTalentTier = function() return #(S.talents and S.talents.tiers or {}) end
     d.GetTalentTierInfo = function(i)
@@ -8747,6 +8767,9 @@ return function(env)
             qs.dailyReset = t + d.GetQuestResetTime()
             return qs.dailyCompleted or 0
         end
+        if client == "era" then
+            d.GetMaxDailyQuests = function() return S.quests.maxDailyQuests end
+        end
         d.GetNumAutoQuestPopUps = function() return #(S.quests.popups or {}) end
         d.GetAutoQuestPopUp = function(i)
             local p = (S.quests.popups or {})[i]
@@ -8771,6 +8794,10 @@ return function(env)
         -- A chapter is also a quest line. Preserve fixture order in all lists.
         if client == "forever" then
             local function campaign(id) return (S.quests.campaigns or {})[id] end
+            d["C_LoreText.RequestLoreTextForCampaignID"] = function(id)
+                local row = campaign(id)
+                if row and row.lore then st.fireEvent("LORE_TEXT_UPDATED_CAMPAIGN", id, copy(row.lore)) end
+            end
             local function chapter(id) return (S.quests.chapters or {})[id] end
             local function campaignID(id)
                 local q = knownQuest(id)
@@ -10478,6 +10505,16 @@ return function(env)
             d.GetInspectPVPRankProgress = function() local r = inspect(); return r and r.progress end
         end
         d["C_PvP.GetHonorRewardInfo"] = function(level) return copy((honor().rewards or {})[level]) end
+        if client == "forever" then
+            -- Pinned PVPHonorSystem.lua supplies the return shapes. Reward packs are explicit fixture data.
+            for name, field in pairs({ Items = "items", Currencies = "currencies", Money = "money", Title = "title" }) do
+                d["GetRewardPack" .. name] = function(id)
+                    local row = ((S.pvp or {}).rewardPacks or {})[id]
+                    return row and copy(row[field])
+                end
+            end
+            d.GetRewardPackTitleName = function(id) return ((S.pvp or {}).rewardPackTitleNames or {})[id] end
+        end
         d.GetPersonalRatedInfo = function(bracket)
             local cfg = S.pvp or {}
             local r = (cfg.ratings or {})[bracket]
@@ -10507,6 +10544,9 @@ return function(env)
             local q = queue(i)
             if not q then return 0 end
             return (q.waitedMS or 0) + (q.status == "queued" and (elapsedMS() - (q.joinedMS or 0)) or 0)
+        end
+        d.GetBattlefieldMapIconScale = function()
+            return numberOrDefault(st, "GetBattlefieldMapIconScale", S.pvp and S.pvp.mapIconScale)
         end
         d.GetPVPTimer = function()
             if S.pvp and S.pvp.timerMS then return math.max(0, S.pvp.timerMS - elapsedMS()) end
@@ -13994,6 +14034,14 @@ return function(env)
                 if item then return item.link end
             end
             d.GetLFGDungeonRewardLink = function(id, i) return rewardLink(rewards(id), i) end
+            d.GetLFGDungeonRewardCapInfo = function(id)
+                local cap = (dungeon(id) or {}).rewardCap
+                if cap then
+                    return cap.currencyID, cap.currencyQuantity, cap.specificQuantity, cap.specificLimit,
+                        cap.overallQuantity, cap.overallLimit, cap.periodPurseQuantity, cap.periodPurseLimit,
+                        cap.purseQuantity, cap.purseLimit, cap.isWeekly
+                end
+            end
             d.GetLFGDungeonShortageRewardLink = function(id, shortage, i) return rewardLink(rewards(id, shortage), i) end
             d.GetLFGDungeonNumEncounters = function(id)
                 local r = dungeon(id)
@@ -16678,6 +16726,10 @@ return function(env)
             need(type(v.maxNumQuests) == "number" and v.maxNumQuests >= 0 and v.maxNumQuests % 1 == 0, "quests.maxNumQuests must be a nonnegative integer")
             out.maxNumQuests = v.maxNumQuests
         end
+        if v.maxDailyQuests ~= nil then
+            need(v.maxDailyQuests == 0 or isID(v.maxDailyQuests), "quests.maxDailyQuests needs a nonnegative integer")
+            out.maxDailyQuests = v.maxDailyQuests
+        end
         if v.questLines ~= nil then
             need(type(v.questLines) == "table","quests.questLines must be a list")
             local count = 0
@@ -16706,6 +16758,13 @@ return function(env)
                     need(r.info == nil or type(r.info) == "table","quests."..key.." info must be a table")
                     if key == "campaigns" then
                         validateIDs("quests.campaigns.chapterIDs",r.chapterIDs)
+                        if r.lore ~= nil then
+                            recordList(r.lore,"quests.campaigns.lore")
+                            for _,entry in ipairs(r.lore) do
+                                need(type(entry.text) == "string"
+                                    and type(entry.isHeader) == "boolean","quests.campaigns.lore needs text and isHeader")
+                            end
+                        end
                         need(r.state == nil or (type(r.state) == "number" and r.state >= 0 and r.state <= 3
                             and r.state % 1 == 0),"quests.campaigns state must be a CampaignState")
                         need(r.currentChapterID == nil or isID(r.currentChapterID),"quests.campaigns currentChapterID must be an ID")
@@ -16829,6 +16888,7 @@ return function(env)
     end
     function build.talents(v)
         need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }")
+        validateIDs("talents.activationSpells", v.activationSpells)
         need(v.involuntaryReset == nil or v.involuntaryReset == "player" or v.involuntaryReset == "pet",
             "talents.involuntaryReset needs player or pet")
         need(v.failedLearn == nil or v.failedLearn == "talent" or v.failedLearn == "pvp",
@@ -17329,6 +17389,15 @@ return function(env)
             if r then need(type(r) == "table" and type(list(out.dungeons)[r.id]) == "table", "lfg." .. field .. " needs a known dungeon") end
         end
         for _, row in pairs(list(out.dungeons)) do
+            if type(row) == "table" and row.rewardCap ~= nil then
+                local cap = row.rewardCap
+                need(type(cap) == "table" and isID(cap.currencyID) and type(cap.isWeekly) == "boolean",
+                    "dungeon rewardCap needs a currencyID and boolean isWeekly")
+                for _, key in ipairs({ "currencyQuantity", "specificQuantity", "specificLimit", "overallQuantity", "overallLimit",
+                    "periodPurseQuantity", "periodPurseLimit", "purseQuantity", "purseLimit" }) do
+                    need(cap[key] == 0 or isID(cap[key]), "dungeon rewardCap." .. key .. " needs a nonnegative integer")
+                end
+            end
             if type(row) == "table" and row.roleLocks ~= nil then
                 need(type(row.roleLocks) == "table", "roleLocks needs a role map")
                 for role, reasons in pairs(row.roleLocks) do
@@ -17744,6 +17813,28 @@ return function(env)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
         need(v.numArenaOpponents == nil or v.numArenaOpponents == 0 or isID(v.numArenaOpponents),
             "pvp.numArenaOpponents needs a nonnegative integer")
+        if v.rewardPacks ~= nil then
+            need(type(v.rewardPacks) == "table", "pvp.rewardPacks needs a map keyed by reward pack ID")
+            for id, row in pairs(v.rewardPacks) do
+                need(isID(id) and type(row) == "table", "pvp.rewardPacks needs records keyed by reward pack ID")
+                validateIDs("reward pack items", row.items)
+                if row.currencies ~= nil then
+                    recordList(row.currencies, "reward pack currencies")
+                    for _, currency in ipairs(row.currencies) do
+                        need(isID(currency.currencyType) and (currency.quantity == 0 or isID(currency.quantity)),
+                            "reward pack currencies need currencyType IDs and nonnegative integer quantities")
+                    end
+                end
+                need(row.money == nil or row.money == 0 or isID(row.money), "reward pack money needs nonnegative integer copper")
+                need(row.title == nil or isID(row.title), "reward pack title needs a title ID")
+            end
+        end
+        if v.rewardPackTitleNames ~= nil then
+            need(type(v.rewardPackTitleNames) == "table", "pvp.rewardPackTitleNames needs a map keyed by title ID")
+            for id, name in pairs(v.rewardPackTitleNames) do
+                need(isID(id) and type(name) == "string", "pvp.rewardPackTitleNames needs names keyed by title ID")
+            end
+        end
         local out = copy(v)
         for _, key in ipairs({ "inspect", "honor" }) do
             local row = out[key]
@@ -17754,6 +17845,29 @@ return function(env)
                 end
                 local n = row.progress
                 need(n == nil or type(n) == "number" and n >= 0 and n <= 1, "pvp." .. key .. ".progress must be between 0 and 1")
+            end
+        end
+        need(out.mapIconScale == nil or type(out.mapIconScale) == "number"
+            and out.mapIconScale > 0 and out.mapIconScale < math.huge, "pvp.mapIconScale needs a positive finite number")
+        need(out.spectator == nil or type(out.spectator) == "boolean", "pvp.spectator needs a boolean")
+        if out.readyCheck ~= nil then
+            local ready = out.readyCheck
+            need(client == "forever" and type(ready) == "table" and type(ready.shown) == "boolean",
+                "pvp.readyCheck needs a Forever popup record with boolean shown")
+            local info = ready.info
+            if ready.shown or info ~= nil then
+                local function validateCounts(row, keys)
+                    for _, key in ipairs(keys) do
+                        need(row[key] == 0 or isID(row[key]), "pvp.readyCheck " .. key .. " needs a nonnegative integer")
+                    end
+                end
+                need(type(info) == "table", "pvp.readyCheck needs info with roles")
+                recordList(info.roles, "pvp.readyCheck roles")
+                validateCounts(info, { "numPlayersAccepted", "numPlayersDeclined", "totalNumPlayers" })
+                for _, role in ipairs(info.roles) do
+                    need(type(role.role) == "string", "pvp.readyCheck roles need a role string")
+                    validateCounts(role, { "totalRole", "totalAccepted", "totalDeclined" })
+                end
             end
         end
         for _, opponent in ipairs(out.arena or {}) do
@@ -18848,6 +18962,23 @@ return function(env)
             if visible ~= was then
                 ev("ARENA_OPPONENT_UPDATE", "arena" .. i, visible and "seen" or visible == false and "unseen" or "cleared")
             end
+        end
+        -- UnitDocumentation restricts per-unit cooldown notifications to spectators and commentators.
+        local changedCooldown = false
+        for i = 1, math.max(#arena, #previous) do
+            local current = (arena[i] or {}).crowdControl or {}
+            local priorCooldown = (previous[i] or {}).crowdControl or {}
+            if current.startTime ~= priorCooldown.startTime or current.duration ~= priorCooldown.duration then
+                changedCooldown = true
+                if v.spectator then ev("UNIT_ARENA_COOLDOWNS_UPDATE", "arena" .. i) end
+            end
+        end
+        if changedCooldown then ev("ARENA_COOLDOWNS_UPDATE") end
+        local ready, priorReady = v.readyCheck, old.readyCheck
+        if ready and ready.shown and not deepEq(ready, priorReady) then
+            ev("PVP_ROLE_POPUP_SHOW", copy(ready.info))
+        elseif priorReady and priorReady.shown and not (ready and ready.shown) then
+            ev("PVP_ROLE_POPUP_HIDE", ready and copy(ready.info))
         end
         for i, opponent in ipairs(arena) do
             local before = (old.arena or {})[i] or {}

@@ -521,6 +521,21 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Campaign, collection and arena fixtures
+
+On both clients, `ctx.state({ barber = { open = true } })` starts a visit. Keep `open` true when replacing options during the visit. Use `barber = false` to close or call `C_BarberShop.Cancel()` and advance a frame.
+
+In `ctx.character`, set `pvp.mapIconScale` to a positive number. Changes to `pvp.arena[i].crowdControl.startTime` or `duration` notify arena cooldown listeners. Set `pvp.spectator = true` to receive per-unit updates too. Era accepts `quests.maxDailyQuests` independently of quest log size.
+
+Forever accepts these additional character fields.
+
+- Set `quests.campaigns[id].lore` to an ordered list of `{ text = "Chapter", isHeader = true }` rows. Requesting lore returns the list through the campaign event. An empty list sends an empty reply. Omit the field for no reply.
+- Supply `talents.activationSpells` as spell IDs and `talents.tabs[index].talents` as rows with an ID, tier and column for specialization queries.
+- Set `pvp.readyCheck = { shown = true, info = info }`. Include `numPlayersAccepted`, `numPlayersDeclined`, `totalNumPlayers` and a `roles` list with `role`, `totalRole`, `totalAccepted` and `totalDeclined`. Hide with `shown = false` and optional final info.
+- Supply `pvp.rewardPacks[id]` with item IDs in `items`, `currencies` rows with `currencyType` and `quantity`, copper in `money`, and a title ID in `title`. Key `pvp.rewardPackTitleNames` by title ID. See [dungeon cap fields](../tests/test_level9_reward_packs.lua) for `lfg.dungeons[id].rewardCap`.
+
+In Forever `ctx.state`, supply `account.alliedRaceAbilities[raceID]` rows with name, description and icon. Set `lootJournal.setsByClassAndSpec[classID][specID]` to rows with setID, itemLevel and name. Use zero for an unspecified class or spec. Set `lootJournal.itemsBySet[setID]` to rows with itemID, icon and invType. Supply `perksActivities.tags`, `themePrefix` and `pendingIDs` for activity queries. Clearing pending completions preserves progress. These fixtures do not open the journal or enable the vendor.
+
 ### Interaction and world fixtures
 
 On both clients, use `ctx.character` to supply an absolute `player.classTrialLogoutAt` on the GetTime clock, an explicit `pvp.numArenaOpponents` independent of known specs, or a new positive `player.impulseID`. Change a rune’s boolean `ready` between snapshots for a power update. Era also reports changes to its numeric `type`.

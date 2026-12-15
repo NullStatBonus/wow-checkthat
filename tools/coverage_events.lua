@@ -26,6 +26,18 @@ local function exercise(ctx)
     action("timer-start", ctx.state, { worldTimers = { [9] = { name = "Timer", elapsed = 0, type = 1 } } })
     action("timer-stop", ctx.state, { worldTimers = false })
     action("played", RequestTimePlayed)
+    action("barber-visit", ctx.state, { barber = { open = true } })
+    action("barber-cancel", C_BarberShop.Cancel)
+    action("aura-edit", C_UnitAuras.SwitchAuraDataProvider)
+    action("aura-reset", C_UnitAuras.ResetAuraDataProvider)
+    if C_AdventureMap then
+        action("adventure-map", ctx.state, { adventureMap = { followerTypeID = 2, mapID = 1 } })
+        action("adventure-close", C_AdventureMap.Close)
+    end
+    if C_LoreText then
+        change("campaign-setup", { quests = { campaigns = { [3] = { lore = { { text = "Title", isHeader = true } } } } } })
+        action("campaign-lore", C_LoreText.RequestLoreTextForCampaignID, 3)
+    end
     action("screenshot", Screenshot)
     action("duel", ctx.state, { duel = { name = "Rival" } })
     action("duel-end", ctx.state, { duel = false })
@@ -439,7 +451,12 @@ local function exercise(ctx)
         distribution = "INSTANCE_CHAT", sender = member.name, logged = true } })
     change("bindings", { bindings = { list = { { command = "ACTIONBUTTON1", key1 = "1" } } } })
     change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
-    change("arena", { pvp = { timerMS = 5000, honor = { lifetime = { honorableKills = 5 } }, arena = { { specID = 71, visible = true, crowdControl = { spellID = 42292, itemID = 18854 } } } } })
+    local ready = interface == 16001 and { shown = true, info = {
+        roles = { { role = "HEALER", totalRole = 1, totalAccepted = 0, totalDeclined = 0 } },
+        numPlayersAccepted = 0, numPlayersDeclined = 0, totalNumPlayers = 1,
+    } } or nil
+    change("arena", { pvp = { timerMS = 5000, honor = { lifetime = { honorableKills = 5 } }, readyCheck = ready,
+        arena = { { specID = 71, visible = true, crowdControl = { spellID = 42292, itemID = 18854, startTime = 1000, duration = 2000 } } } } })
     action("arena-cc", C_PvP.RequestCrowdControlSpell, "arena1")
     change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })
     action("spectate", ctx.state, { commentator = { spectating = true, teams = { { players = {

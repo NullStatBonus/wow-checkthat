@@ -555,6 +555,8 @@ return function() return nil, nil, nil, nil, {
                  "UNIT_SPELLCAST_FAILED": [1], "ADDON_ACTION_FORBIDDEN": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"GET_ITEM_INFO_RECEIVED": ["item-info"], "ITEM_DATA_LOAD_RESULT": ["item-load"],
+                   "BARBER_SHOP_OPEN": ["barber-visit"], "BARBER_SHOP_CLOSE": ["barber-cancel"],
+                   "AURA_DATA_PROVIDER_SWITCH": ["aura-edit", "aura-reset"],
                    "PLAYER_UPDATE_RESTING": ["leave-inn"], "UPDATE_EXHAUSTION": ["leave-inn"],
                    "TAXIMAP_OPENED": ["flight-master"], "TAXIMAP_CLOSED": ["flight"],
                    "PLAYER_CONTROL_LOST": ["flight"], "PLAYER_CONTROL_GAINED": ["landing"],
@@ -651,6 +653,7 @@ return function() return nil, nil, nil, nil, {
             START_PLAYER_COUNTDOWN=["countdown"], CANCEL_PLAYER_COUNTDOWN=["engage"],
             PLAYER_ENTERING_BATTLEGROUND=["bg-entry"], START_TIMER=["bg-entry"], STOP_TIMER_OF_TYPE=["bg-start"],
             ARENA_OPPONENT_UPDATE=["arena", "battleground"],
+            ARENA_COOLDOWNS_UPDATE=["arena", "battleground"],
             DUEL_REQUESTED=["duel"],
             DUEL_FINISHED=["duel-end", "hardcore-end"],
             DUEL_TO_THE_DEATH_REQUESTED=["hardcore-duel"], DISPLAY_EVENT_TOASTS=["toast"],
@@ -837,6 +840,9 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(ADVENTURE_MAP_OPEN=["adventure-map"], ADVENTURE_MAP_CLOSE=["adventure-close"],
+                                PVP_ROLE_POPUP_SHOW=["arena"], PVP_ROLE_POPUP_HIDE=["battleground"],
+                                LORE_TEXT_UPDATED_CAMPAIGN=["campaign-lore"])
                 expected.update(NAVIGATION_FRAME_CREATED=["navigation-start"], NAVIGATION_DESTINATION_REACHED=["arrival"],
                                 NAVIGATION_FRAME_DESTROYED=["vignette"], NEW_PET_ADDED=["pet-collection"],
                                 SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],

@@ -18,6 +18,18 @@ return function(env)
         def("C_FrameManager.GetFrameVisibilityState", function(kind) return st.frameVisibility[kind] == true end)
     end
     local function copy(t) if type(t) ~= "table" then return t end; local c = {}; for k, v in pairs(t) do c[k] = copy(v) end; return c end
+    local function nonnegativeInteger(n) return type(n) == "number" and n >= 0 and n % 1 == 0 end
+    local function checkedList(rows, check, message)
+        if type(rows) ~= "table" then error(message, 0) end
+        local count = 0
+        for i, row in pairs(rows) do
+            if not nonnegativeInteger(i) or i < 1 or i > #rows or not check(row) then
+                error(message, 0)
+            end
+            count = count + 1
+        end
+        if count ~= #rows then error(message, 0) end
+    end
     local function sameValue(a, b)
         if a == b then return true end
         if type(a) ~= "table" or type(b) ~= "table" then return false end
@@ -2161,7 +2173,17 @@ return function(env)
 
     -- BarberShopDocumentation, Blizzard_CustomizationUI and Classic BarberShopUI.
     -- Choice IDs are API inputs. The category arrays expose one-based indices.
-    area("barber", nil, {})
+    S.barber = {}
+    capi.areas.barber = function(v)
+        if v ~= false and (type(v) ~= "table" or v.open ~= nil and type(v.open) ~= "boolean") then
+            error("barber needs a table with optional boolean open or false", 0)
+        end
+        local wasOpen = S.barber.open == true
+        S.barber = copy(v or {})
+        if wasOpen ~= (S.barber.open == true) then
+            return { { wasOpen and "BARBER_SHOP_CLOSE" or "BARBER_SHOP_OPEN", n = 1 } }
+        end
+    end
     do
         local function api(name, fn) def("C_BarberShop." .. name, fn) end
         local function each(fn)
@@ -2252,7 +2274,7 @@ return function(env)
             fire("BARBER_SHOP_COST_UPDATE")
         end
         api("ResetCustomizationChoices", reset)
-        api("Cancel", function() reset(); fire("BARBER_SHOP_CLOSE") end)
+        api("Cancel", function() S.barber.open = false; reset(); fire("BARBER_SHOP_CLOSE") end)
         api("ApplyCustomizationChoices", function()
             local b, c, price = S.barber, C(), cost()
             if b.canApply == false or price < 0 or price > (c.money or 0) then fire("BARBER_SHOP_RESULT", false); return false end
@@ -2365,9 +2387,19 @@ return function(env)
         -- CharacterSelect and AccountSaveUI read the account flags after each status update.
         local function saveState() return S.account.save or {} end
         local setAccount = capi.areas.account
+        local function racialAbility(row)
+            return type(row) == "table" and type(row.name) == "string" and type(row.description) == "string" and nonnegativeInteger(row.icon)
+        end
         capi.areas.account = function(v)
             if v ~= false and (type(v) ~= "table" or (v.save ~= nil and type(v.save) ~= "table")) then
                 error("st.capi.set: account must be a table with an optional save table, or false", 0)
+            end
+            if client == "forever" and v ~= false and v.alliedRaceAbilities ~= nil then
+                if type(v.alliedRaceAbilities) ~= "table" then error("account.alliedRaceAbilities needs a race ID map", 0) end
+                for id, entries in pairs(v.alliedRaceAbilities) do
+                    if not nonnegativeInteger(id) or id == 0 then error("account.alliedRaceAbilities needs a race ID map", 0) end
+                    checkedList(entries, racialAbility, "allied race abilities need a list of name, description and icon records")
+                end
             end
             local before = saveState()
             local events = setAccount(v)
@@ -2463,6 +2495,11 @@ return function(env)
             local row = copy((S.account.alliedRaces or {})[id])
             if row then row.raceID = id; return row end
         end)
+        if client == "forever" then
+            def("C_AlliedRaces.GetAllRacialAbilitiesFromID", function(id)
+                return copy((S.account.alliedRaceAbilities or {})[id])
+            end)
+        end
         def("C_Heirloom.PlayerHasHeirloom", function(id) return (S.account.heirlooms or {})[id] == true end)
         if client == "forever" then
             -- WarbandSceneInfoDocumentation. Ownership is separate from the returned entry.
@@ -7849,6 +7886,47 @@ return function(env)
             event("LOOT_HISTORY_ROLL_COMPLETE")
         end)
     elseif client == "forever" then
+        -- LootJournalDocumentation. Query fixtures name the exact filter pair;
+        -- 0 is the stock journal's unspecified class or specialization.
+        area("lootJournal", nil, {})
+        local setJournal = capi.areas.lootJournal
+        local function itemSet(row)
+            return type(row) == "table" and nonnegativeInteger(row.setID) and row.setID > 0 and nonnegativeInteger(row.itemLevel)
+                and type(row.name) == "string"
+        end
+        local function setItem(row)
+            return type(row) == "table" and nonnegativeInteger(row.itemID) and row.itemID > 0 and nonnegativeInteger(row.icon)
+                and nonnegativeInteger(row.invType) and row.invType > 0
+        end
+        capi.areas.lootJournal = function(v)
+            if v == false then return setJournal(v) end
+            if type(v) ~= "table" or (v.setsByClassAndSpec ~= nil and type(v.setsByClassAndSpec) ~= "table")
+                or (v.itemsBySet ~= nil and type(v.itemsBySet) ~= "table") then
+                error("lootJournal needs optional setsByClassAndSpec and itemsBySet maps", 0)
+            end
+            for classID, specs in pairs(v.setsByClassAndSpec or {}) do
+                if not nonnegativeInteger(classID) or type(specs) ~= "table" then
+                    error("lootJournal sets need a class ID and specialization map", 0)
+                end
+                for specID, rows in pairs(specs) do
+                    if not nonnegativeInteger(specID) then error("lootJournal sets need a specialization ID", 0) end
+                    checkedList(rows, itemSet, "lootJournal sets need setID, itemLevel and name records")
+                end
+            end
+            for setID, rows in pairs(v.itemsBySet or {}) do
+                if not nonnegativeInteger(setID) or setID == 0 then error("lootJournal items need a set ID", 0) end
+                checkedList(rows, setItem, "lootJournal items need itemID, icon and invType records")
+            end
+            return setJournal(v)
+        end
+        def("C_LootJournal.GetItemSets", function(classID, specID)
+            if (classID ~= nil and not nonnegativeInteger(classID)) or (specID ~= nil and not nonnegativeInteger(specID)) then return end
+            local specs = (S.lootJournal.setsByClassAndSpec or {})[classID or 0]
+            return copy(specs and specs[specID or 0])
+        end)
+        def("C_LootJournal.GetItemSetItems", function(setID)
+            return copy((S.lootJournal.itemsBySet or {})[setID])
+        end)
         -- The public cancellation argument is the loot slot, not the roll ID.
         def("CancelMasterLootRoll", function(slot)
             if type(slot) ~= "number" then return end
@@ -11311,6 +11389,20 @@ return function(env)
         -- PerksActivitiesDocumentation; MonthlyActivities and its ObjectiveTracker read these same rows.
         local empty = { activePerksMonth = 0, displayMonthName = "", secondsRemaining = 0, activities = {}, thresholds = {} }
         area("perksActivities", "PERKS_ACTIVITIES_UPDATED", empty)
+        local setActivities = capi.areas.perksActivities
+        capi.areas.perksActivities = function(v)
+            if v == false then return setActivities(v) end
+            assert(type(v) == "table", "perksActivities needs a table or false")
+            if v.tags ~= nil then
+                checkedList(v.tags, function(tag) return type(tag) == "string" end, "perksActivities.tags needs a string list")
+            end
+            if v.pendingIDs ~= nil then
+                checkedList(v.pendingIDs, function(id) return nonnegativeInteger(id) and id > 0 end,
+                    "perksActivities.pendingIDs needs a list of positive IDs")
+            end
+            assert(v.themePrefix == nil or type(v.themePrefix) == "string", "perksActivities.themePrefix needs a string")
+            return setActivities(v)
+        end
         local function activity(id)
             for _, row in ipairs(S.perksActivities.activities or {}) do
                 if row.ID == id then return row end
@@ -11330,6 +11422,16 @@ return function(env)
             return info
         end)
         def("C_PerksActivities.GetPerksActivityInfo", function(id) return copy((activity(id))) end)
+        def("C_PerksActivities.GetAllPerksActivityTags", function()
+            return { tagName = copy(S.perksActivities.tags or {}) }
+        end)
+        def("C_PerksActivities.GetPerksUIThemePrefix", function() return S.perksActivities.themePrefix or "" end)
+        def("C_PerksActivities.GetPerksActivitiesPendingCompletion", function()
+            return { pendingIDs = copy(S.perksActivities.pendingIDs or {}) }
+        end)
+        def("C_PerksActivities.ClearPerksActivitiesPendingCompletion", function()
+            S.perksActivities.pendingIDs = nil
+        end)
         def("C_PerksActivities.GetPerksActivityChatLink", function(id)
             local row = activity(id)
             return row and row.chatLink

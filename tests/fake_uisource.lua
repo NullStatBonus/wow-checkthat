@@ -244,7 +244,7 @@ local bootstrap = {
     "Blizzard_WeeklyRewards", "Blizzard_Collections", "Blizzard_SubscriptionInterstitialUI",
     "Blizzard_AchievementUI", "Blizzard_Professions", "Blizzard_ProfessionsCustomerOrders", "Blizzard_NewPlayerExperience",
     "Blizzard_CooldownBroadcaster", "Blizzard_Transmog", "Blizzard_ChromieTimeUI",
-    "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI", "Blizzard_IslandsQueueUI",
+    "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI", "Blizzard_IslandsQueueUI", "Blizzard_PartyPoseUI",
     "Blizzard_AdventureMap", "Blizzard_AlliedRacesUI", "Blizzard_LegacySystem",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
@@ -970,6 +970,7 @@ function M.sandbox(index, st, late, registrants)
                 or id == "Blizzard_Professions/Blizzard_Professions_Bootstrap.lua"
                 or id == "Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrders_Bootstrap.lua"
                 or id == "Blizzard_AlliedRacesUI/Blizzard_AlliedRacesUI_Bootstrap.lua"
+                or id == "Blizzard_PartyPoseUI/Blizzard_PartyPoseUI_Bootstrap.lua"
                 or id == "Blizzard_ArchaeologyUI/Blizzard_ArchaeologyUI.lua" then
                 -- The loaded panels and their visibility hooks belong to the active client.
                 scope = setmetatable({
