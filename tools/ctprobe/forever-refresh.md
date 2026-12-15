@@ -21,7 +21,7 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 | Vendors | Visit a vendor without repairs. Visit a repair vendor with damaged gear and a positive repair quote. No purchase is needed. |
 | Bank | Open your character bank at a banker. No tab purchase is needed. |
 | Loot | Open a nonempty loot window without auto-looting. Close it without taking an item. |
-| Conversations | Open a conversation with options, one offering a quest without options, and one with neither quests nor options. |
+| Conversations | Open a conversation with options, one listing only quests, and one with neither. A vendor choice counts as an option. A separate quest window does not count. The updated probe confirms a quest-only menu in chat. Skip it if unavailable. |
 | Breath | Swim below the surface until the breath bar appears. Surface immediately. |
 | Reputation | Open Reputation at the top of the list. Leave it open for a second. Keep the existing faction layout. |
 
@@ -66,7 +66,7 @@ Run one command at a time outside combat. Save with `/reload` after each result.
 - `/ctp gaps items` checks 20,294 full item IDs. Wait for completion. If it stops for a missing answer, save and resume once. Keep the partial file if it stops again.
 - `/ctp gaps nodes` reads only the class tree IDs and node lists. Do not use the deep S4 reader.
 - `/ctp gaps read S13` reads tree hashes. Use the same character as the node check after saving its result.
-- `/ctp tablekeys` is the separate optional [table-key check](../../docs/maintaining.md#compare-table-key-access) for #864. It does not contribute to the 75 calibration groups.
+- `/ctp tablekeys` is the separate optional [table-key check](../../docs/maintaining.md#compare-table-key-access) for #864. It does not contribute to the 89 calibration groups.
 
 ## Level 1 character
 

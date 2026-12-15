@@ -371,6 +371,10 @@ function G.onScene(e, ...)
         elseif variant ~= nil then
             G.refresh()
             G.put(r.id, v, variant)
+            if G.watching and r.id == "I13" and variant == "quests" and not G.watching.questMenu then
+                G.watching.questMenu = true
+                say("I13: quest-only menu saved. /reload to write it to disk.")
+            end
         end
     end
 end

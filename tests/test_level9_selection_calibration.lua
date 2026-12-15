@@ -35,7 +35,16 @@ for _, client in ipairs(W.BOTH) do
         W.final(function(_, st)
             local actual = readers()("U7")
             local jsonShape = { n = actual.n, ["1"] = actual[1], ["2"] = actual[2] }
-            T.same(jsonShape, sample(st, "U7"))
+            local observed = sample(st, "U7")
+            local expected = { n = observed.n, ["1"] = observed["1"], ["2"] = observed["2"] }
+            -- Name lengths describe the profile. Compare the measured types and arity
+            -- and check each returned length against the synthetic identity.
+            for key, value in pairs({ ["1"] = character.name, ["2"] = character.realm }) do
+                local field = expected[key]
+                T.ok(field.type == "string" and type(field.len) == "number" and field.len > 0 and field.len % 1 == 0)
+                expected[key] = { type = field.type, len = #value }
+            end
+            T.same(jsonShape, expected)
         end, toc, { character = character })
     end)
 end

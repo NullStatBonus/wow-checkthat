@@ -31,7 +31,12 @@ for _, client in ipairs(W.BOTH) do
     test(name .. " U3 experience and rest", function()
         W.final(function(ctx, st)
             local row = sample(st, "U3")
-            ctx.character({ player = { level = row.level, xp = row.xp.v[1] }, rest = { exhaustion = row.exhaustion.v[1] } })
+            local xp, xpMax = row.xp.v[1], row.xpMax.v[1]
+            T.ok(type(xp) == "number" and type(xpMax) == "number" and xp >= 0 and xp <= xpMax)
+            local player = { level = row.level, xp = xp }
+            -- Forever 71427 measured 900 at level 2. Leave the level 10 provider and other levels under test.
+            if name == "forever" and row.level == 2 then player.xpMax = 900 end
+            ctx.character({ player = player, rest = { exhaustion = row.exhaustion.v[1] } })
             T.same(readers()("U3"), row)
         end, toc)
     end)
@@ -81,6 +86,8 @@ for _, client in ipairs(W.BOTH) do
             T.same({ UnitStat("player", 1) }, { 25, 30, 6, -1 })
             T.eq(UnitStat("player", 2), 31)
             T.eq(UnitXPMax("player"), 12000)
+            ctx.character({ player = { level = 10 } })
+            T.eq(UnitXPMax("player"), 7600)
             T.same(chosen, { "UnitStat", "UnitXPMax" })
             if name == "era" then
                 ctx.character({ stats = { defense = 57 } })

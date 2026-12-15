@@ -536,19 +536,30 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
         if name == "M5" and client == "era" and rows:
             rows = {k: r for k, r in rows.items() if not (
                 r.get("v") is None and r.get("err") == "integer overflow attempting to store 2147483648")}
-        if name in ct.REQUIRED_SCENES and name != "I13" and rows:
+        if name in ct.REQUIRED_SCENES and rows:
             if any(not isinstance(row.get("v"), dict) or not row["v"] for row in rows.values()):
                 return "missing"
+            if name == "I13":
+                # Every menu replays separately. Check its label against the observed counts.
+                for row in rows.values():
+                    for variant, menu in row["v"].items():
+                        if not isinstance(menu, dict):
+                            return "missing"
+                        counts = [menu[k].get("count") for k in ("options", "available", "active")
+                                  if isinstance(menu.get(k), dict)]
+                        if len(counts) != 3 or any(type(n) is not int or n < 0 for n in counts):
+                            return "missing"
+                        options, available, active = counts
+                        if variant != ("options" if options else "quests" if available or active else "empty"):
+                            return "missing"
             return "missing" if ct.missing_scenes(client, name, rows.values()) else None
-        if name in ("I13", "I17") and rows:
-            if client == "forever" and name == "I13":
-                fields += ct.FOREVER_SCENES[name]
+        if name == "I17" and rows:
             scenes = {}
             for row in rows.values():
                 data = row.get("v")
                 if not isinstance(data, dict) or not data:
                     return "missing"
-                if name == "I17" and "add" in data:
+                if "add" in data:
                     data = {"closed": data}
                 if scenes.keys() & data.keys():
                     return "ambiguous"

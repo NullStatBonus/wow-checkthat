@@ -13,19 +13,22 @@ for _, client in ipairs(W.BOTH) do
             local actual
             frame:SetScript("OnEvent", function()
                 T.eq(actual, nil, "one GOSSIP_SHOW per fixture")
-                local variant, value = read("I13")
+                local variant, value = read("I13", "GOSSIP_SHOW")
                 actual = { variant = variant, value = value }
             end)
             local seen = {}
             sample(st, "I13", function(session)
                 for variant, observation in pairs(session) do
-                    local gossip = { text = string.rep("x", observation.textLength), options = {}, availableQuests = {} }
+                    local gossip = { text = string.rep("x", observation.textLength), options = {}, availableQuests = {}, activeQuests = {} }
                     for i = 1, observation.options.count do
                         local row = observation.options.rows[i]
-                        gossip.options[i] = { gossipOptionID = i, orderIndex = row and row.orderIndex, name = "Option " .. i }
+                        gossip.options[i] = { gossipOptionID = i, orderIndex = row and row.orderIndex, icon = row and row.icon, name = "Option " .. i }
                     end
                     for i = 1, observation.available.count do
                         gossip.availableQuests[i] = { questID = i, title = "Quest " .. i }
+                    end
+                    for i = 1, observation.active.count do
+                        gossip.activeQuests[i] = { questID = observation.available.count + i, title = "Active " .. i }
                     end
                     actual = nil
                     ctx.character({ gossip = gossip })

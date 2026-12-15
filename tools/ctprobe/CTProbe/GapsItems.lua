@@ -573,7 +573,15 @@ end)
 
 -- I13 (scene, GOSSIP_SHOW): C_GossipInfo.GetOptions (the option records, text as game text), GetAvailableQuests and GetActiveQuests
 -- (counts and field names), the old gossip counts. Variant "options", "quests" or "empty".
-G.scene("I13", { events = { "GOSSIP_SHOW" }, read = function()
+G.scene("I13", { events = { "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL" }, read = function(event)
+    local watch = G.watching
+    if event == "QUEST_GREETING" or event == "QUEST_DETAIL" then
+        if watch and not watch.questWindow and not G.has("I13", "quests") then
+            watch.questWindow = true
+            ns.say("I13: quest window opened. Still waiting for a conversation menu with quests only.")
+        end
+        return nil
+    end
     local out = {}
     local okO, options = raw("C_GossipInfo.GetOptions")
     out.options = okO and dump(options, 6) or { missing = true }
@@ -585,8 +593,17 @@ G.scene("I13", { events = { "GOSSIP_SHOW" }, read = function()
     out.legacy = { options = cnt("GetNumGossipOptions"), available = cnt("GetNumGossipAvailableQuests"), active = cnt("GetNumGossipActiveQuests") }
     local text = select(2, raw("C_GossipInfo.GetText"))
     out.textLength = type(text) == "string" and #text or nil
-    if okO and type(options) == "table" and #options > 0 then return "options", out end
-    if (okA and type(avail) == "table" and #avail > 0) or (okV and type(active) == "table" and #active > 0) then return "quests", out end
+    if watch and (not okO or type(options) ~= "table" or not okA or type(avail) ~= "table"
+        or not okV or type(active) ~= "table") then return nil end
+    local quests = (okA and type(avail) == "table" and #avail > 0) or (okV and type(active) == "table" and #active > 0)
+    if okO and type(options) == "table" and #options > 0 then
+        if quests and watch and not watch.mixedMenu and not G.has("I13", "quests") then
+            watch.mixedMenu = true
+            ns.say("I13: quests with dialogue choices count as an options menu.")
+        end
+        return "options", out
+    end
+    if quests then return "quests", out end
     return "empty", out
 end })
 

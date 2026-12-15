@@ -1495,6 +1495,8 @@ return function(env)
         return bag and (bag.bagType or 0) ~= 0 or false
     end
     d.GetRepairAllCost = function()
+        -- Forever 71427 I3: damaged gear, open merchant without repairs, one zero.
+        if client == "forever" and S.merchant and not S.merchant.canRepair then return 0 end
         local quote = S.merchant and S.merchant.repairAllCost
         if quote ~= nil then return quote, quote > 0 end
         local cost, estimated = 0, false
@@ -4341,7 +4343,10 @@ return function(env)
         local x = lootAt(slot)
         if x and x.currencyID then return tipSource.SetCurrencyTokenByID(x.currencyID) or tipSource.title(x) end
     end
-    d.GetNumLootItems = function() return #lootSlots() end
+    d.GetNumLootItems = function()
+        if not S.loot and S.closingClearedSlot then return 1 end
+        return #lootSlots()
+    end
     d.LootSlotHasItem = function(slot) local x = lootAt(slot); return x ~= nil and not x.money and true or false end
     d.GetLootSlotInfo = function(slot)
         local x = lootAt(slot)
@@ -10750,7 +10755,16 @@ return function(env)
             end
         end
     end
-    d.CloseLoot = function() if S.loot ~= nil then S.loot = nil; fire("LOOT_CLOSED") end end
+    d.CloseLoot = function()
+        local window = S.loot
+        if not window then return end
+        -- Forever 71427 I9 still counted the single cleared slot inside LOOT_CLOSED.
+        local previous = S.closingClearedSlot
+        S.closingClearedSlot = client == "forever" and #window == 1 and window[1].looted
+        S.loot = nil
+        fire("LOOT_CLOSED")
+        S.closingClearedSlot = previous
+    end
     d.GetLootSlotType = function(slot)
         local x = lootAt(slot)
         if not x then return 0 end

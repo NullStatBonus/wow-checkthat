@@ -184,6 +184,29 @@ test("play keeps the first two item moves while waiting for other scenes", funct
     T.eq(item.pickup3, nil)
 end)
 
+test("watch distinguishes a quest window, a vendor with quests and a quest-only menu", function()
+    local _, G = session()
+    SlashCmdList.CTPROBE("gaps watch")
+    G.onScene("QUEST_GREETING")
+    G.onScene("QUEST_DETAIL")
+    T.eq(G.db().I13, nil)
+    T.ok(CP.has("I13: quest window"))
+    local options = { { gossipOptionID = 12, icon = 132060 } }
+    H.stub(C_GossipInfo, "GetOptions", function() return options end)
+    H.stub(C_GossipInfo, "GetAvailableQuests", function() return { { questID = 1 } } end)
+    H.stub(C_GossipInfo, "GetActiveQuests", function() return {} end)
+    G.onScene("GOSSIP_SHOW")
+    T.ok(CP.has("I13: quests with dialogue choices"))
+    T.eq(G.db().I13.v.quests, nil)
+    options = nil
+    G.onScene("GOSSIP_SHOW")
+    T.eq(G.db().I13.v.quests, nil)
+    options = {}
+    G.onScene("GOSSIP_SHOW")
+    T.ok(CP.has("I13: quest-only menu saved"))
+    T.eq(G.db().I13.v.quests.available.count, 1)
+end)
+
 test("watch listens for selected scenes only and leaves unrelated hooks inactive", function()
     local _, G = session()
     local extra = 0

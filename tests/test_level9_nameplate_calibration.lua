@@ -8,14 +8,19 @@ for _, client in ipairs(W.BOTH) do
     test(name .. " I15 nameplate sizes and CVars", function()
         W.final(function(_, st)
             local read = readers()
-            if name == "forever" then
-                -- Recreate the observed profile's settings that differ numerically from defaults.
-                SetCVar("nameplateMinScale", "1")
-                SetCVar("nameplateSelectedScale", "1")
-                SetCVar("nameplateShowEnemies", "1")
-            end
             sample(st, "I15", function(expected)
+                local baseline, restore = read("I15"), {}
+                for cvar, row in pairs(expected.cvars) do
+                    T.same(baseline.cvars[cvar].default, row.default, cvar)
+                    local value, default = row.value.v[1], tonumber(row.default.v[1])
+                    -- Only apply numeric overrides to registered nameplate settings.
+                    if default and tonumber(value) and tonumber(value) ~= default then
+                        restore[cvar] = baseline.cvars[cvar].value.v[1]
+                        T.eq(SetCVar(cvar, value), true, cvar)
+                    end
+                end
                 local actual = read("I15")
+                for cvar, value in pairs(restore) do T.eq(SetCVar(cvar, value), true, cvar) end
                 for cvar, row in pairs(expected.cvars) do
                     local result = actual.cvars[cvar]
                     T.eq(select("#", C_CVar.GetCVarDefault(cvar)), row.default.n, cvar)

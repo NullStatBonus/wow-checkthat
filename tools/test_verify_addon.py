@@ -59,6 +59,22 @@ class Verification(unittest.TestCase):
                   for gid in row.split("|")[2].split() if gid != "---"]
         self.assertCountEqual(groups, v.calibration_groups("forever"))
 
+    def test_gossip_replays_each_profile_without_counting_a_vendor_as_quest_only(self):
+        bundle = aligned_gaps()["forever"]
+        rows = bundle["gaps"]["I13"]
+        options = next(r["v"]["options"] for r in rows.values() if "options" in r["v"])
+        quests = next(r["v"]["quests"] for r in rows.values() if "quests" in r["v"])
+        vendor = dict(options, available=quests["available"])
+        rows["other"] = {"v": {"options": vendor}}
+        with patch.dict(v.CALIBRATION_FIELDS, {"I13": ("options",)}, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
+            for row in list(rows):
+                if "quests" in rows[row]["v"]:
+                    del rows[row]
+            self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+            rows["other"]["v"]["quests"] = vendor
+            self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+
     def test_current_sessions_must_independently_supply_all_scenes(self):
         for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
             with self.subTest(build=current):

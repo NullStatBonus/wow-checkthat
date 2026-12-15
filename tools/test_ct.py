@@ -7549,9 +7549,14 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(out)), ["era-widgets.json"])
 
     def test_maps_keep_the_area_group_and_group_index(self):
-        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["maps"] = { [1415] = { ["name"] = "E", ["areaID"] = 12, ["group"] = 7, ["groupIndex"] = 2, ["x"] = 1 } } } }\n'
+        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["maps"] = { [1415] = { ["name"] = "E", ["areaID"] = 12, ["flags"] = 2, ["group"] = 7, ["groupIndex"] = 2, ["x"] = 1 } } } }\n'
         m = self.read(self.run_recordings(text), "era-maps.json")
-        self.assertEqual(m["maps"]["1415"], {"name": "E", "areaID": 12, "group": 7, "groupIndex": 2})
+        self.assertEqual(m["maps"]["1415"], {"name": "E", "areaID": 12, "flags": 2, "group": 7, "groupIndex": 2})
+
+    def test_map_flags_require_nonnegative_integers(self):
+        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.60.1", "71427", "x", 16001 }, ["maps"] = { [1] = { ["flags"] = "private" }, [2] = { ["flags"] = true }, [3] = { ["flags"] = -1 }, [4] = { ["flags"] = 0 } } } }'
+        maps = self.read(self.run_recordings(text), "forever-maps.json")["maps"]
+        self.assertEqual([maps[str(i)].get("flags") for i in range(1, 5)], [None, None, None, 0])
 
     def test_a_v16_harvest_still_reads_the_same(self):
         text = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },

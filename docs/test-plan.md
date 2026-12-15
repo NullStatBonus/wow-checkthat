@@ -582,3 +582,6 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) during an existing 
 2. Swim below the surface until the breath bar appears, then surface immediately.
    Check: the breath bar starts to refill.
    Log: I18 contains BREATH. A fatigue timer alone leaves this check open.
+3. During a watch, open a vendor conversation that also lists a quest.
+   Check: if the quest-only menu is still missing, chat explains that the vendor choice counts as an option.
+   Log: I13.options contains a nonzero option count and a quest count. I13.quests remains unchanged.

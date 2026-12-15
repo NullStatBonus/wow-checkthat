@@ -3880,7 +3880,7 @@ def probe_harvest(sv_path):
     instant = {}
     for k, row in (_shape(h.get("itemsInstant"), ("map", {"n": "n", "v": ("map", "sn")})) or {}).items():
         instant[k] = row
-    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect", "areaID", "group", "groupIndex")),
+    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect", "areaID", "flags", "group", "groupIndex")),
             "spells": entries(h.get("spells"), ("name", "icon")),
             "items": _shape(h.get("items"), ("map", ITEM_SPEC)) or {},
             "atlases": atlases,
@@ -3888,6 +3888,9 @@ def probe_harvest(sv_path):
             "traits": _shape(h.get("traits"), TRAITS_SPEC) or {},
             "itemclasses": _shape(h.get("itemclasses"), ITEMCLASS_SPEC) or {},
             "widgets": {k: v for k, v in (_widget_clean(widgets) or {}).items() if k not in ("build",)} if isinstance(widgets, dict) else {}}
+    for row in data["maps"].values():
+        if type(row.get("flags")) is not int or row["flags"] < 0:
+            row.pop("flags", None)
     # the stats table of an item: upper-case names with numbers
     for k, e in (h.get("items") or {}).items() if isinstance(h.get("items"), dict) else ():
         stats = e.get("stats") if isinstance(e, dict) else None

@@ -1703,9 +1703,10 @@ end)
 
 test("v17: /ctp harvest maps records the map group and the group index when the client has them", function()
     local st = probe({ client = "forever", widgets = true })
-    _G.C_Map = { GetMapInfo = function(id) if id == 946 then return { name = "Cosmic", mapType = 0, mapID = 946, areaID = 55 } end end, GetMapChildrenInfo = function() return {} end,
+    _G.C_Map = { GetMapInfo = function(id) if id == 946 then return { name = "Cosmic", mapType = 0, mapID = 946, areaID = 55, flags = 2 } end end, GetMapChildrenInfo = function() return {} end,
         GetMapGroupID = function(id) return 7 end, GetMapGroupMembersInfo = function() return { { mapID = 946, relativeHeightIndex = 2 }, { mapID = 1, relativeHeightIndex = 9 } } end }
     SlashCmdList.CTPROBE("harvest maps")
+    T.eq(CTProbeDB.harvest.maps[946].flags, 2)
     T.same({ CTProbeDB.harvest.maps[946].group, CTProbeDB.harvest.maps[946].groupIndex, CTProbeDB.harvest.maps[946].areaID }, { 7, 2, 55 })
 end)
 

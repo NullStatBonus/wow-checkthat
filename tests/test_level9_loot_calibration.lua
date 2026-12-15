@@ -73,7 +73,7 @@ for _, client in ipairs(W.BOTH) do
                         gear[tonumber(slot)] = { id = 90000 + tonumber(slot), durability = pair[1], maxDurability = pair[2] }
                     end
                     local merchant = { canRepair = key == "repair" }
-                    if row.damaged > 0 then merchant.repairAllCost = row.cost.v[1] end
+                    if merchant.canRepair and row.damaged > 0 then merchant.repairAllCost = row.cost.v[1] end
                     ctx.character({ equipment = gear, merchant = merchant })
                     ctx.character({ merchant = false })
                 end
@@ -104,6 +104,35 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
     end)
 end
+
+test("Forever one cleared slot remains counted during LOOT_CLOSED only", function()
+    W.final(function(ctx)
+        local frame, counts = CreateFrame("Frame"), {}
+        frame:RegisterEvent("LOOT_CLOSED")
+        frame:SetScript("OnEvent", function()
+            counts[#counts + 1] = GetNumLootItems()
+            CloseLoot()
+        end)
+        ctx.character({ loot = { { id = 90001, count = 1 } } })
+        LootSlot(1)
+        CloseLoot()
+        T.eq(GetNumLootItems(), 0)
+        ctx.character({ loot = { { id = 90002, count = 1 } } })
+        CloseLoot()
+        T.same(counts, { 1, 0 })
+    end, W.FOREVER)
+end)
+
+test("Forever damaged equipment at a vendor without repairs returns only zero", function()
+    W.final(function(ctx, st)
+        local chosen = {}
+        st.onChosen = function(api) chosen[api] = true end
+        ctx.character({ equipment = { [1] = { id = 12640, durability = 15, maxDurability = 18 } },
+            merchant = { canRepair = false } })
+        T.same({ GetRepairAllCost() }, { 0 })
+        T.eq(chosen.GetRepairAllCost, nil)
+    end, W.FOREVER)
+end)
 
 test("repair quotes reject invalid copper amounts", function()
     W.charError({ merchant = { canRepair = false, repairAllCost = 7 } }, "repairAllCost")

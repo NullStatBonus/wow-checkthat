@@ -1210,6 +1210,7 @@ local function harvestMaps()
         local info = C_Map.GetMapInfo(id)
         if not info then return end
         local m = { name = info.name, mapType = info.mapType, parent = info.parentMapID }
+        if type(info.flags) == "number" then m.flags = info.flags end
         if type(info.areaID) == "number" then m.areaID = info.areaID end -- only when this client's map info carries one
         local okg, group = pcall(C_Map.GetMapGroupID, id)
         if okg and type(group) == "number" then

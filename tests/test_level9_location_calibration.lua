@@ -15,12 +15,21 @@ local function corner(actual, expected, label)
     yards(actual.pos[2], expected.pos[2], label .. " y")
 end
 
+test("Forever map flags distinguish Dun Morogh from Ironforge", function()
+    W.withRealData()
+    W.final(function()
+        T.eq(C_Map.GetMapInfo(1426).flags, 2)
+        T.eq(C_Map.GetMapInfo(1455).flags, 0)
+    end, W.FOREVER)
+end)
+
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     test(name .. " M13 player GUID length and current map", function()
+        W.withRealData() -- Resolve the sampled map from the independently harvested map tree.
         W.final(function(ctx, st)
             local expected = sample(st, "M13")
-            ctx.character({ location = { mapID = 1455 } })
+            ctx.character({ location = { mapID = expected.bestMap } })
             local actual = readers()("M13")
             T.eq(actual.guidLength, expected.guidLength)
             T.eq(actual.bestMap, expected.bestMap)
