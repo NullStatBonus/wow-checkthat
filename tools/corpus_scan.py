@@ -567,7 +567,9 @@ SEEDS = {
     "settings": ("not SeedDB.enabled", "SeedDB.enabled", "saved click: expected true, got false"),
     "keyboard": ('key == "ESCAPE"', 'key == "ENTER"', "escape hides button: expected false, got true"),
     "scroll": ("ns.row - delta", "ns.row + delta", "next row: expected 2, got 0"),
-    "background": ("if owner then", "if owner and button:IsShown() then", "hidden report: expected [SeedTests] ready=1, got nil"),
+    "background": ("if owner and queued", "if owner and button:IsShown() and queued", "hidden report: expected [SeedTests] ready=1, got nil"),
+    "report-burst": ("and queued ~= owner", "", "single burst report: expected 1, got 2"),
+    "row-delay": ("self.binding == binding", "true", "late row icon: expected 134401, got 134400"),
     "replacement": ("owner == active", "active and owner.runId == active.runId", "stale reports: expected 0, got 1"),
     "resume": ("if CheckThat.ActiveRun(addon) then", "if false then", "restored fact: expected [SeedTests] restored=17, got nil"),
     "item-switch": ("and name == ns.pendingItem then", "and ns.pendingItem then",
@@ -637,7 +639,8 @@ def _seeded_report(jobs, sources, local):
     sequences = {"item-cache": [item], "item-switch": [item, item], "combat-switch": [regen, regen],
                  "migration": [load, load], "viewport": [load, load], "events": [bag],
                  "combat": [bag, regen],
-                 "server": [money, money], "background": [bag], "replacement": [bag, bag], "resume": [load, load]}
+                 "server": [money, money], "background": [bag], "report-burst": [bag, bag, bag],
+                 "replacement": [bag, bag], "resume": [load, load]}
     cases = {}
     for key, (_, _, diagnostic) in SEEDS.items():
         checks = [diagnostic.split(":")[0]]
@@ -651,6 +654,8 @@ def _seeded_report(jobs, sources, local):
     cases["menu-close"].extend(["menu opened", "close callback", "one close per opening"])
     cases["viewport"]["checks"].extend(["initial list offset", "last row selected", "persisted selection", "list range"])
     cases["pointer"].extend(["hint outside button", "hint over exposed button", "hint restored over button"])
+    cases["report-burst"]["checks"].extend(["burst deferred", "burst fact", "next burst delivered"])
+    cases["row-delay"].extend(["new row icon", "current row text"])
     cases["background"]["checks"].extend(["no early report", "single hidden report"])
     cases["replacement"]["checks"].extend(["new run report", "single new run report"])
     cases["resume"]["checks"].extend(["no initial report", "single restored fact"])

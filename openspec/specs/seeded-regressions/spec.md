@@ -111,3 +111,14 @@ The paired suite SHALL isolate each defect by exact case name and detect superse
 - **WHEN** the addon selects a pet and then a target before combat ends
 - **THEN** the protected button retains its original unit until combat ends and applies only the target
 - **AND** retaining the first request fails the unit assertion
+
+### Requirement: Delayed row updates and report bursts
+The seeded suite SHALL detect stale delayed writes to recycled rows and duplicate reports for a single pending update on both clients.
+
+#### Scenario: Rebound icon
+- **WHEN** an earlier icon callback replaces the icon of a newly bound row
+- **THEN** the detector requires the late row icon check to fail with the old file ID
+
+#### Scenario: Hidden event burst
+- **WHEN** two bag updates schedule two reports for one pending update
+- **THEN** the detector requires the single burst report check to observe two reports instead of one

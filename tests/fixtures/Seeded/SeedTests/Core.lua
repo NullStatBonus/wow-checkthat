@@ -2,7 +2,7 @@ local addon, ns = ...
 ns.revision = SeedLib.revision
 local button = CreateFrame("Button", nil, UIParent)
 ns.button = button
-local active
+local active, queued
 CheckThat.OnRun(addon, function(event, info)
     active = event == "start" and info or nil
 end)
@@ -81,8 +81,10 @@ button:SetScript("OnEvent", function(_, event, name, success)
         if CheckThat.ActiveRun(addon) then CheckThat.Report(addon, "restored", SeedDB.count or 0) end
     elseif event == "BAG_UPDATE" then
         local owner = active
-        if owner then
+        if owner and queued ~= owner then
+            queued = owner
             C_Timer.After(0.1, function()
+                if queued == owner then queued = nil end
                 if owner == active then CheckThat.Report(addon, "ready", 1) end
             end)
         end
@@ -102,7 +104,15 @@ function ns.makeRow(id)
     local row = CreateFrame("Frame", nil, panel)
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.choose = CreateFrame("Button", "$parentChoose", row, "UIPanelButtonTemplate")
+    row.icon = row:CreateTexture()
+    function row:LoadIcon(file, delay)
+        local binding = self.binding
+        C_Timer.After(delay, function()
+            if self.binding == binding then self.icon:SetTexture(file) end
+        end)
+    end
     function row:Bind(item)
+        self.binding = (self.binding or 0) + 1
         self.item = item
         self.name:SetText(tostring(item))
     end
