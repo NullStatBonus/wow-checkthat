@@ -583,7 +583,7 @@ SEEDS = {
 def complete_seeds(stats):
     return bool(SEEDS and stats.get("confidence", {}).get("level") == "HIGH"
                 and stats.get("cases") == dict.fromkeys(SEEDS, "detected") and stats.get("missed") == []
-                and all(stats.get(k) == len(SEEDS) for k in ("expected", "executed", "detected")))
+                and all(type(stats.get(k)) is int and stats[k] == len(SEEDS) for k in ("expected", "executed", "detected")))
 
 
 def verdict(control, rows, case, diagnostic):

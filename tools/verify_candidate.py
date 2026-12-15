@@ -16,7 +16,7 @@ def summary(report, tree):
     plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
     digest = ct.encode(plan).split("!")[2]
     if (report.get("offlinePassed") is not True or report.get("planDigest") != digest
-            or report.get("conflictingRevisions") != 0 or report.get("unreadableRevisions") != 0
+            or not verify_toolkit.counts_match(report, conflictingRevisions=0, unreadableRevisions=0)
             or set(report.get("clients", {})) != set(ct.CLIENT_ALIAS)):
         sys.exit("Incomplete or conflicting candidate evidence")
     verify_toolkit.check_pilot(report, plan, live=True)
@@ -27,7 +27,7 @@ def summary(report, tree):
     clients = {}
     for client, result in report["clients"].items():
         writers = result.get("completeRunWriters")
-        if not isinstance(writers, list) or not writers or any(verify_addon.writer_version(v) != v for v in writers):
+        if not isinstance(writers, list) or not writers or any(verify_addon.writer_version(v) == "unknown" for v in writers):
             sys.exit(f"No valid complete RowCheck run provenance for {client}")
         calls = result["measuredCalls"]
         totals = {key: sum(c.get(key, 0) for c in calls.values()) for key in ("exact", "derived")}

@@ -78,6 +78,11 @@ class Candidate(unittest.TestCase):
                             ("clients.forever.probe.build", "old"), ("clients.era.probe.differences", ["dragAnchor"]),
                             ("clients.era.pendingSteps", ["row.saved"]), ("clients.forever.seeds.detected", 0),
                             ("clients.era.completeRunWriters", []), ("clients.forever.completeRunWriters", ["sensitive"]),
+                            ("clients.era.completeRunWriters", ["unknown"]),
+                            ("clients.forever.completeRunWriters", ["1.4.0", "unknown"]),
+                            ("clients.era.required", True), ("clients.forever.exercised", 1.0),
+                            ("clients.era.strictFailures", False), ("clients.forever.confidence.passed", True),
+                            ("clients.forever.seeds.detected", float(len(corpus_scan.SEEDS))),
                             ("clients.era.strictFailures", 1), ("clients.era.builds.census", "old")):
             with self.subTest(path=path), self.assertRaises(SystemExit):
                 data = copy.deepcopy(self.data)

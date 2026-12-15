@@ -38,11 +38,14 @@ def check_widgets(outputs, builds):
             print(f"{client}: historical widget match across builds, no live credit", file=sys.stderr)
 
 
+def counts_match(row, **expected):
+    return all(type(row.get(key)) is int and row[key] == count for key, count in expected.items())
+
+
 def clean_controls(summary, cases):
     """Recheck the pilot's reported HIGH rating against its underlying counts."""
-    return (summary.get("level") == "HIGH" and summary.get("passed") == len(cases)
-            and summary.get("failed") == summary.get("handledErrors") == 0
-            and summary.get("scenarios") == sorted(cases) and summary.get("interactions", 0) > 0
+    return (summary.get("level") == "HIGH" and counts_match(summary, passed=len(cases), failed=0, handledErrors=0)
+            and summary.get("scenarios") == sorted(cases) and ct._pos(summary.get("interactions"))
             and all(summary.get(k) == [] for k in ("unmodeledStubs", "typedDefaults", "guessedKeys"))
             and not summary.get("chosenDefaults") and not summary.get("uiSourceErrors")
             and not summary.get("mockAnswers")
@@ -56,7 +59,7 @@ def check_pilot(data, plan, *, live=False):
     expected = ct.merge_sections(ct.load_yaml(str(pilot / "plans" / "row.yaml")))
     if (plan != expected or data.get("addon") != "RowCheck" or data.get("version") != "0.1.0"
             or data.get("verified") is not live or data.get("replayPassed") is not True
-            or data.get("seededControlsPassed") is not True or data.get("strictFailures") != 0):
+            or data.get("seededControlsPassed") is not True or not counts_match(data, strictFailures=0)):
         sys.exit("Invalid RowCheck claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
     builds = verify_addon.provenance()
@@ -78,7 +81,7 @@ def check_pilot(data, plan, *, live=False):
         if live:
             probe = result.get("probe", {})
             evidence = result.get("evidence", {})
-            if (result.get("offlinePassed") is not True or result.get("strictFailures") != 0
+            if (result.get("offlinePassed") is not True or not counts_match(result, strictFailures=0)
                     or probe.get("status") != "matched" or probe.get("build") != expected_build
                     or probe.get("differences") != [] or probe.get("provenanceDifferences") != []
                     or any(result.get(k) != [] for k in ("openConflicts", "pendingSteps", "pendingEnd",
@@ -89,7 +92,7 @@ def check_pilot(data, plan, *, live=False):
         rows = result.get("scenarios", [])
         cases = required[client]
         if (not clean_controls(result.get("confidence", {}), cases)
-                or result.get("required") != len(cases) or result.get("exercised") != len(cases)
+                or not counts_match(result, required=len(cases), exercised=len(cases))
                 or len(rows) != len(cases) or {r.get("scenario") for r in rows} != set(cases)):
             sys.exit(f"Incomplete RowCheck {client} scenario coverage")
         for row in rows:
