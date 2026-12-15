@@ -343,6 +343,8 @@ On Forever, seed offers with `ctx.character({questgiver={available={{id=7, title
 
 For legacy catalog reads on either client, supply `lfg.scenarioChoiceOrder`, `lfg.randomScenarios` or `lfg.flexRaids` as lists of IDs in `lfg.dungeons`. Optional `bestScenarioChoice` and `bestFlexRaidChoice` must belong to their respective random and flex lists. Missing lists keep the calls unresolved. No queue or panel activation follows.
 
+On Era, supply `lfg.selected` as a map of category IDs to ordered lists of distinct known dungeon IDs for pending selections. An empty map opts in. The disabled finder queues stay disabled.
+
 For Era dungeon catalog tests, opt in with `lfg.catalogDetails=true` in `ctx.character`. Supply dungeon IDs in `lfg.dungeons`, ordered pools, encounters, reward items and optional reward caps as needed. Absent opt-in keeps these reads unresolved. The fixture leaves queue access disabled.
 
 Use `ctx.character({lfg={dungeons={[11]={groupID=-7}}, choices={}, collapsed={}}})` for local finder preference tests. Era requires the explicit choice or collapse map for its matching calls. Queue access stays disabled.

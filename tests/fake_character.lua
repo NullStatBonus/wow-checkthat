@@ -15538,15 +15538,25 @@ return function(env)
                     if row.groupID == header then s.collapsed[id] = collapsed == true end
                 end
             end
-            if client == "forever" then
-                -- The UI keeps checkbox preferences, pending selections and live queues separate.
+            -- Shared LFGFrame keeps pending selections separate from preferences
+            -- and live queues. Era needs an explicit selection map.
+            do
+                local function canSelect(name, category, ...)
+                    if client == "forever" or lfg().selected and isID(category) then return true end
+                    if st.onDefault then st.onDefault(name, category, ...) end
+                    return false
+                end
                 d.ClearAllLFGDungeons = function(category)
+                    if not canSelect("ClearAllLFGDungeons", category) then return end
                     local s = state()
                     s.selected = s.selected or {}
                     s.selected[category] = {}
                 end
                 d.SetLFGDungeon = function(category, id)
-                    if not dungeon(id) then return end
+                    if not canSelect("SetLFGDungeon", category, id) then return end
+                    local row = dungeon(id)
+                    if type(row) ~= "table" then return end
+                    if client == "era" and (not isID(id) or row.category and row.category ~= category) then return end
                     local s = state()
                     if not (s.selected and s.selected[category]) then d.ClearAllLFGDungeons(category) end
                     local ids = s.selected[category]
@@ -19297,6 +19307,20 @@ return function(env)
                 "lfg.proposalResult needs failed or succeeded without a current proposal")
         end
         if client == "era" then
+            if out.selected ~= nil then
+                need(type(out.selected) == "table", "lfg.selected needs a category map")
+                for category, ids in pairs(out.selected) do
+                    need(isID(category), "lfg.selected needs positive category IDs")
+                    validateIDs("lfg.selected", ids)
+                    references(ids, "lfg.selected")
+                    local seen = {}
+                    for _, id in ipairs(ids) do
+                        local kind = out.dungeons[id].category
+                        need(not seen[id] and (not kind or kind == category), "lfg.selected needs distinct dungeons in the category")
+                        seen[id] = true
+                    end
+                end
+            end
             for _, key in ipairs({ "choices", "collapsed" }) do
                 if out[key] ~= nil then
                     need(type(out[key]) == "table", "lfg." .. key .. " needs a preference map")
