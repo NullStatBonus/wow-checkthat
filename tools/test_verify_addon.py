@@ -218,6 +218,30 @@ class Verification(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(set(log.read_text().splitlines()), {"forever " + gid for gid in groups})
 
+    def test_idle_profile_replays_without_binding_credit_and_checks_level_cost(self):
+        bundle = aligned_gaps()["forever"]
+        row = next(iter(bundle["gaps"]["M15"].values()))
+        values = row["v"]
+        for key, inputs in {"UnitXPMax(player)": [900], "GetXPExhaustion": [320],
+                            "IsResting": [False], "IsOutdoors": [True], "IsIndoors": [False],
+                            "GetNumBindings": [286], "GetNumMacros": [11, 2],
+                            "BNGetNumFriends": [17, 3, 4, 1]}.items():
+            values[key]["v"] = inputs
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "replay.log")
+            env = dict(os.environ, CT_CALIBRATION_DIR=tmp, CT_CALIBRATION_LOG=str(log))
+            def replay():
+                Path(tmp, "M15.json").write_text(json.dumps({"forever": dict(
+                    build=bundle["build"], gaps={"M15": {"MAGE-Gnome-2": row}})}))
+                return ct.run_luajit(["tests/test_level9_idle_calls_calibration.lua", "forever M15"], ct.ROOT, env=env)
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(log.read_text().splitlines(), ["forever M15"])
+            values["UnitXPMax(player)"]["v"] = [901]
+            result = replay()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("UnitXPMax", result.stdout + result.stderr)
+
     def test_inventory_distinguishes_partial_coverage_and_usable_templates(self):
         fresh = dict(n=0, v={}, build="2")
         older = dict(n=1, v=[False], build="1")

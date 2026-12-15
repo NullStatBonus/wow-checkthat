@@ -14,14 +14,31 @@ for _, client in ipairs(W.BOTH) do
     test(name .. " M15 idle flags, counts and character statistics", function()
         W.withRealData()
         W.final(function(ctx, st)
-            local expected = sample(st, "M15")
+            local expected, _, profile = sample(st, "M15")
             local function first(key) return expected[key].v[1] end
-            local friends = {}
-            for i = 1, 21 do friends[i] = { bnetAccountID = i, online = i <= 6 } end
+            local level = assert(tonumber(profile:match("%-(%d+)$")), "M15 profile needs a level")
+            local function count(n)
+                assert(type(n) == "number" and n >= 0 and n <= 10000 and n % 1 == 0, "invalid M15 count")
+                return n
+            end
+            local social, friends = expected.BNGetNumFriends.v, {}
+            local total, online = count(social[1]), count(social[2])
+            local favorite, onlineFavorite = count(social[3]), count(social[4])
+            for i = 1, total do
+                local starred = i <= onlineFavorite or (i > online and i - online <= favorite - onlineFavorite)
+                friends[i] = { bnetAccountID = i, online = i <= online, isFavorite = starred }
+            end
+            local account, character = unpack(expected.GetNumMacros.v)
+            local macros = rows(count(account) + count(character))
+            for i = account + 1, #macros do macros[i].character = true end
+            -- Only the count is observed here. C5 independently checks actual binding commands and keys.
+            local bindings = {}
+            for i = 1, count(first("GetNumBindings")) do bindings[i] = { command = "FIXTURE" .. i } end
             local setup = {
-                player = { level = 10 }, rest = { resting = true, exhaustion = 11400 },
-                location = { indoors = true, facing = first("GetPlayerFacing") },
-                social = { bnet = friends }, macros = rows(name == "era" and 1 or 9),
+                player = { level = level },
+                rest = { resting = first("IsResting"), exhaustion = first("GetXPExhaustion") },
+                location = { indoors = first("IsIndoors"), facing = first("GetPlayerFacing") },
+                social = { bnet = friends }, macros = macros, bindings = { list = bindings },
                 stats = {
                     crit = first("GetCritChance"), dodge = first("GetDodgeChance"), parry = first("GetParryChance"),
                     spellCrit = { [2] = first("GetSpellCritChance(2)") }, rangedCrit = first("GetRangedCritChance"),
@@ -37,12 +54,6 @@ for _, client in ipairs(W.BOTH) do
             else
                 setup.titles = { [111] = { name = "Title" } }
             end
-            sample(st, "C5", function(profile)
-                if setup.bindings or #profile.rows ~= first("GetNumBindings") then return end
-                local list = {}
-                for i, binding in ipairs(profile.rows) do list[i] = { command = binding[1] } end
-                setup.bindings = { list = list }
-            end)
             ctx.character(setup)
             local actual = readers()("M15")
             -- M15 redacts the instance kind but keeps its byte length.

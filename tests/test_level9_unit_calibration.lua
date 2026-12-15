@@ -28,14 +28,25 @@ for _, client in ipairs(W.BOTH) do
             end)
         end, toc)
     end)
+    test(name .. " level two XP threshold is shared with quest payout", function()
+        W.final(function(ctx)
+            ctx.character({ player = { level = 2, xp = 890 },
+                questgiver = { active = { { id = 41, title = "Level", rewardXP = 25 } } } })
+            T.eq(UnitXPMax("player"), name == "forever" and 900 or 2000)
+            SelectActiveQuest(1)
+            GetQuestReward()
+            T.eq(UnitLevel("player"), name == "forever" and 3 or 2)
+            T.eq(UnitXP("player"), name == "forever" and 15 or 915)
+            ctx.character({ player = { level = 2, xpMax = 1200 } })
+            T.eq(UnitXPMax("player"), 1200)
+        end, toc)
+    end)
     test(name .. " U3 experience and rest", function()
         W.final(function(ctx, st)
             local row = sample(st, "U3")
             local xp, xpMax = row.xp.v[1], row.xpMax.v[1]
             T.ok(type(xp) == "number" and type(xpMax) == "number" and xp >= 0 and xp <= xpMax)
             local player = { level = row.level, xp = xp }
-            -- Forever 71427 measured 900 at level 2. Leave the level 10 provider and other levels under test.
-            if name == "forever" and row.level == 2 then player.xpMax = 900 end
             ctx.character({ player = player, rest = { exhaustion = row.exhaustion.v[1] } })
             T.same(readers()("U3"), row)
         end, toc)

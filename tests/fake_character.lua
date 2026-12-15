@@ -5063,9 +5063,8 @@ return function(env)
         if before then return before(u) end
     end)
 
-    -- Experience (wiki: API UnitXP, UnitXPMax): the player's xp and xpMax; the level costs level * 1000 points without xpMax, except level 10,
-    -- which costs 7600 (measured, Era 1.15.9 and Forever 1.60.1, CTProbe v19; gap U3: the other levels are chosen).
-    local XP_MEASURED = { [10] = 7600 }
+    -- CTProbe U3: level 10 on both clients. Forever 71427 U3 and M15 also agree at level 2.
+    local XP_MEASURED = { [10] = 7600, [2] = client == "forever" and 900 or nil }
     def("UnitXP", function(before, u) if lower(u) == "player" and S.player.xp then return S.player.xp end; if before then return before(u) end end)
     def("UnitXPMax", function(before, u)
         if lower(u) == "player" then
