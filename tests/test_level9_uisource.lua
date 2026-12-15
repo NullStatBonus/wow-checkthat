@@ -2155,6 +2155,18 @@ for _,client in ipairs({"era","forever"}) do
                 T.same(calls,{2})
             else
                 T.eq(st.installedFrom["SlashCmdList.VOICECHAT"],nil)
+                T.eq(st.installedFrom["SlashCmdList.TRANSMOG_OUTFIT"],"blizzard-ui")
+                T.eq(SLASH_TRANSMOG_OUTFIT1,nil)
+                T.eq(hash_SlashCmdList["/OUTFIT"],nil)
+                st.capi.set({transmog={equippedOutfitID=1,outfits={
+                    [4]={name="Test",playerFacingOutfitIndex=2,outfitID=4},
+                }}})
+                SlashCmdList.TRANSMOG_OUTFIT("!2")
+                T.eq(st.capi.get().transmog.activeOutfitID,4)
+                SlashCmdList.TRANSMOG_OUTFIT("2")
+                T.eq(st.capi.get().transmog.activeOutfitID,1)
+                SlashCmdList.TRANSMOG_OUTFIT("unknown")
+                T.eq(st.capi.get().transmog.activeOutfitID,1)
             end
         end)
         test("slash source: "..client.." war game handlers parse requests without starting matches",function()

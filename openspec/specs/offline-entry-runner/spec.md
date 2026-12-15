@@ -6748,3 +6748,11 @@ With pinned source level 9 SHALL use the stock script and table inspection guard
 #### Scenario: Reject expressions
 - **WHEN** the inspector receives a function call or a key available only through a metatable
 - **THEN** the request stays unresolved and the function and metamethod never run
+
+### Requirement: Load the direct Era outfit callback
+With pinned Era UI source level 9 SHALL expose the registered stock outfit callback without synthesizing a slash alias.
+
+#### Scenario: Toggle an outfit by player index
+- **WHEN** an addon invokes the callback with a forced outfit index and then repeats the index without the prefix
+- **THEN** the matching fixture outfit is selected and the equipped outfit is restored
+- **AND** the slash command hash has no synthetic outfit entry

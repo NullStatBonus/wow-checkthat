@@ -543,6 +543,8 @@ in `ctx.character().bindings.mouselookOverrideRequest`. It contains the
 normalized key and optional command. The request leaves normal bindings
 and mouse state unchanged. No input runs.
 
+With pinned Era source, call `SlashCmdList.TRANSMOG_OUTFIT("!2")` directly to select a fixture outfit with `playerFacingOutfitIndex=2`. A second call with `"2"` toggles back to the equipped outfit. Era supplies no `/outfit` alias. This fixture cannot establish live feature availability.
+
 Both pinned clients use the stock `SlashCmdList.DUMP` handler with the
 offline data formatter. The warning preference still applies. A function
 call in the input produces an unsupported-expression message. Plans

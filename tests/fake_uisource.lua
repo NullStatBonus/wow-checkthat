@@ -1601,7 +1601,10 @@ function M.load(st, folder, client, env, late)
                 for _, id in ipairs(report.loaded) do
                     for key in (publicCommands[id] or ""):gmatch("%S+") do
                         local path, fn = "SlashCmdList." .. key, commands[key]
-                        if st.generated[path] and type(_G["SLASH_" .. key .. "1"]) == "string"
+                        -- ImportListToHash retains the censused Era outfit callback
+                        -- even without a slash alias. Voice lacks its command strings.
+                        local direct = client == "era" and key == "TRANSMOG_OUTFIT"
+                        if st.generated[path] and (direct or type(_G["SLASH_" .. key .. "1"]) == "string")
                             and _G.SlashCmdList[key] == st.generated[path]
                             and not st.installedFrom[path] and type(fn) == "function"
                             and debug.getinfo(fn,"S").source == "@" .. index.text[id].path
