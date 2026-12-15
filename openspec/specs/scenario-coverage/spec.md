@@ -528,3 +528,10 @@ The observer SHALL exercise equipment, achievement and talent signals on both cl
 #### Scenario: Changed minimap visibility
 - **WHEN** a known vignette changes its minimap visibility
 - **THEN** the event supplies its GUID and new visibility
+
+### Requirement: Observe client readiness and world changes
+The event observer SHALL exercise login, rendering, trainer and companion updates on both clients and Forever navigation, scenario, survey and journal changes.
+
+#### Scenario: Navigation arrival
+- **WHEN** a Forever fixture reports arrival at a waypoint
+- **THEN** the observer records the destination signal and its argument count

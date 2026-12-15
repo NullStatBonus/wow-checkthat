@@ -17,6 +17,9 @@ local function exercise(ctx)
     end
     local function change(trigger, patch) action(trigger, ctx.character, patch) end
     collect("load", ctx.ns)
+    action("render", ctx.advance, 1/32)
+    action("timer-start", ctx.state, { worldTimers = { [9] = { name = "Timer", elapsed = 0, type = 1 } } })
+    action("timer-stop", ctx.state, { worldTimers = false })
     action("played", RequestTimePlayed)
     action("screenshot", Screenshot)
     action("duel", ctx.state, { duel = { name = "Rival" } })
@@ -547,7 +550,8 @@ local function exercise(ctx)
     action("trade-money", C_TradeInfo.SetTradeMoney, 1)
     action("accept-trade", AcceptTrade)
     action("close-trade", CloseTrade)
-    change("trainer", { trainer = { open = true, services = { { name = "Skill", category = "available" } } } })
+    change("trainer", { trainer = { open = true, services = { { spellID = 17, category = "available" } } } })
+    change("trainer-name", { trainer = { open = true, services = { { spellID = 17, name = "Skill", category = "available" } } } })
     action("learn-skill", BuyTrainerService, 1)
     action("close-trainer", CloseTrainer)
     action("auction-open", ctx.state, { auctions = { open = true } })
@@ -604,7 +608,11 @@ local function exercise(ctx)
     action("stop-attack", StopAttack)
     change("move", { player = { moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
         incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
-    change("halt", { player = {} })
+    change("halt", { player = { companions = {} } })
+    change("learn-companion", { player = { companions = { CRITTER = {
+        { creatureID = 7, spellID = 8, name = "Companion", icon = "icon", active = false },
+    } } } })
+    change("forget-companion", { player = { companions = {} } })
     change("submerge", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100 } } })
     change("pause-breath", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100, paused = 1 } } })
     change("surface", { mirror = false })
@@ -614,6 +622,7 @@ local function exercise(ctx)
     action("open-stable", ctx.state, { stable = { atMaster = true, [2] = { name = "Howl" } } })
     action("swap-stable-pet", C_StableInfo.SetPetSlot or SetPetSlot, 2, 1)
     action("close-stable", C_StableInfo.ClosePetStables or ClosePetStables)
+    action("pet-catalog", ctx.state, { petJournal = { pets = { { speciesID = 7 } } } })
     action("pet-collection", ctx.state, { petJournal = { pets = { { petID = "Pet-A", speciesID = 7 } } } })
     action("summon-companion", C_PetJournal.SummonPetByGUID, "Pet-A")
     change("place-totem", { player = { totems = { { name = "Ward" } } } })
@@ -695,14 +704,21 @@ local function exercise(ctx)
         action("track-activity", C_PerksActivities.AddTrackedPerksActivity, 17)
         change("news", { splashScreen = { canView = true, info = { header = "News" } } })
         action("show-news", C_SplashScreen.RequestLatestSplashScreen, true)
+        CreateFrame("Frame", "CTNavigationRegion")
+        local nav = { frameName = "CTNavigationRegion" }
+        change("navigation-start", { location = { navigation = nav } })
+        nav.reachedWaypoint = true
+        change("arrival", { location = { navigation = nav } })
         local vignette = { vignetteGUID = "A", vignetteID = 7, isUnique = true, onMinimap = false }
         change("vignette", { location = { vignettes = { vignette } } })
         vignette.onMinimap = true
         change("minimap", { location = { vignettes = { vignette } } })
         local bonus = { criteriaID = 9, completed = false }
         local scenario = { scenarioID = 12, currentStage = 1, criteria = { { criteriaID = 8, quantity = 0 } },
-            steps = { [3] = { isBonusStep = true, criteria = { bonus } } } }
+            iconsByMap = { [2444] = { { x = .2, y = .4, atlas = "Scenario", description = "Objective" } } },
+            steps = { [1] = { spells = {} }, [3] = { isBonusStep = true, criteria = { bonus } } } }
         action("scenario", ctx.state, { scenario = scenario })
+        scenario.steps[1].spells = { { spellID = 101 } }
         scenario.criteria[1].quantity, bonus.completed = 1, true
         action("criterion", ctx.state, { scenario = scenario })
         scenario.currentStage = 2
@@ -712,6 +728,8 @@ local function exercise(ctx)
     end
     if GetNumArchaeologyRaces then
         action("research", ctx.state, { archaeology = { races = { { id = 12, current = { name = "Fossil", cost = 30 } } } } })
+        action("survey", ctx.state, { archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6,
+            researchBranchID = 12, successfulFind = 1 } })
         action("select-artifact", SetSelectedArtifact, 1)
         action("close-research", CloseResearch)
     end
@@ -721,6 +739,9 @@ local function exercise(ctx)
             pvpTalentInfo = { [71] = { spellID = 101 } } } })
         action("learn-pvp", LearnPvpTalent, 71, 1)
     end
+    change("pet-dismissal", { pet = { name = "Pet", guid = "Pet-1", dismissDelay = .1 } })
+    action("dismiss-pet", PetDismiss)
+    action("dismiss-complete", ctx.advance, .1)
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

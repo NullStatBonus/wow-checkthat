@@ -1,0 +1,3 @@
+- [x] 1.1 Connect lifecycle and fixture notifications and stock handlers.
+- [x] 1.2 Verify focused cases, observed payloads and provider ownership with both pins.
+- [x] 1.3 Update the author contract and document timing limits.

@@ -380,7 +380,7 @@ local publicCommands = {
         DISMISSBATTLEPET RANDOMFAVORITEPET RANDOMPET SUMMON_BATTLE_PET]],
     ["Blizzard_ChatFrameBase/Classic/SlashCommandsOverrides.lua"] = "FRAMESTACK LOOT_MASTER PERFREPORT",
     ["Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua"] = [[
-        COMMUNITY FRAMESTACK SET_TITLE TRANSMOG_CUSTOM_SET
+        CALENDAR COMMUNITY FRAMESTACK GUILDFINDER RAF SET_TITLE TRANSMOG_CUSTOM_SET
         SOLORBG_WARGAME SPECTATOR_SOLORBG_WARGAME]],
     ["Blizzard_ChatFrame/Shared/ClassTalentHelper.lua"] = [[
         TALENT_LOADOUT_BY_INDEX TALENT_LOADOUT_BY_NAME TALENT_SPEC_BY_INDEX TALENT_SPEC_BY_NAME]],
@@ -919,6 +919,13 @@ function M.sandbox(index, st, late, registrants)
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
             local ok, scope = nil, E
+            if id == "Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua" then
+                -- Panel commands use the active social UI and its frame state.
+                scope = setmetatable({}, { __newindex = E, __index = function(_, key)
+                    if key == "ToggleGuildFinder" or key == "ToggleRAFPanel" then return _G[key] end
+                    return E[key]
+                end })
+            end
             if id == "Blizzard_RestrictedAddOnEnvironment/RestrictedInfrastructure.lua" then
                 -- Keep the module's prototypes and string extension private until initialization succeeds.
                 scope = setmetatable({ string = { gsub = string.gsub }, newproxy = st.infrastructureProxy,

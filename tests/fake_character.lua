@@ -43,6 +43,16 @@ local function validatePerformanceMessage(msg)
     end
 end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+local function hasNewCompanions(current, prior)
+    for _, kind in ipairs({ "MOUNT", "CRITTER" }) do
+        local known = {}
+        for _, row in ipairs(prior[kind] or {}) do known[row.spellID] = true end
+        for _, row in ipairs(current[kind] or {}) do
+            if not known[row.spellID] then return true end
+        end
+    end
+    return false
+end
 -- Preserve the typed default report when a fixture omits a numeric query.
 local function numberOrDefault(st, name, value, ...)
     if type(value) == "number" then return value end
@@ -3686,6 +3696,10 @@ return function(env)
     d.IsWindowsClient = function() return (S.player.platform or "windows") == "windows" end
     d.IsMacClient = function() return S.player.platform == "mac" end
     d.IsLinuxClient = function() return S.player.platform == "linux" end
+    if client == "forever" then
+        -- ClientDocumentation exposes the hardware check separately from the OS.
+        d.PlatformIsHandheld = function() return S.player.handheld == true end
+    end
     for path, key in pairs({ Is64BitClient = "is64Bit", SupportsClipCursor = "supportsClipCursor",
             IsUsingFixedTimeStep = "fixedTimeStep", IsOnTournamentRealm = "tournamentRealm" }) do
         def(path, function(before)
@@ -7223,6 +7237,10 @@ return function(env)
         if cost and cost.currencyName then return tipSource.title({ name = cost.currencyName }) end
         return tipSource.item(cost)
     end
+    d.GetMerchantItemLink = function(index)
+        local row = merchantRow(index)
+        return row and row.link
+    end
     d.GetMerchantItemID = function(index)
         local row = merchantRow(index)
         return row and (row.id or row.itemID)
@@ -7802,11 +7820,31 @@ return function(env)
     end
     d.PetHasSpellbook = function() return S.pet ~= nil and (S.pet.spells or 0) > 0 end
     d.UnitBattlePetType = function(unit) local r = unitRec(unit); return r and r.battlePetType end
-    d.PetDismiss = function()
-        if not S.pet then return end
-        if S.casting then S.casting.pet = nil end
-        S.pet = nil
-        fire("UNIT_PET", "player")
+    do
+        local dismissing
+        local function dismissPet(pet)
+            if S.pet ~= pet then return end
+            dismissing = nil
+            if S.casting then S.casting.pet = nil end
+            S.pet = nil
+            fire("UNIT_PET", "player")
+        end
+        d.PetDismiss = function()
+            local pet = S.pet
+            if not pet or dismissing == pet then return end
+            local delay = pet.dismissDelay
+            if delay == nil then dismissPet(pet); return end
+            dismissing = pet
+            fire("PET_DISMISS_START", delay)
+            if delay == 0 then
+                dismissPet(pet)
+            else
+                _G.C_Timer.After(delay, function()
+                    if dismissing == pet then dismissing = nil end
+                    dismissPet(pet)
+                end)
+            end
+        end
     end
     -- PetInfoDocumentation and Classic PetStable.lua: the modern diet is
     -- an array, the legacy diet is a sequence of individual return values.
@@ -9764,6 +9802,10 @@ return function(env)
         d.GetTradeSkillRecipeLink = function(i) local r = recipes()[i]; return r and r.recipeLink end
         d.GetTradeSkillListLink = function() return S.tradeskill.listLink end
         d.GetTradeskillRepeatCount = function() return S.tradeskill.repeatCount or 1 end
+        local function stopRecipeRepeat()
+            if (S.tradeskill.remainingRecasts or 0) > 0 then S.tradeskill.remainingRecasts = 0 end
+        end
+        if client == "era" then d.StopTradeSkillRepeat = stopRecipeRepeat end
         d.IsTradeSkillLinked = function() return S.tradeskill.linked == true end
 
         local function profession(id)
@@ -10135,7 +10177,7 @@ return function(env)
                 if t().canRespec and t().pendingRespec then t().specialization, t().pendingRespec = t().pendingRespec, nil; fire("TRADE_SKILL_LIST_UPDATE") end
             end)
             api("IsRecipeRepeating", function() return (t().remainingRecasts or 0) > 0 end)
-            api("StopRecipeRepeat", function() t().remainingRecasts = 0 end)
+            api("StopRecipeRepeat", stopRecipeRepeat)
             api("GetRemainingRecasts", function() return t().remainingRecasts or 0 end)
 
             -- Resolve targets through the same slot GUIDs as C_Item. Record specialty requests without inventing a result.
@@ -16263,6 +16305,7 @@ return function(env)
         for _, key in ipairs({ "alliedRace", "heritageArmorUnlocked", "mouseoverHighlight" }) do
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
         end
+        need(v.handheld == nil or type(v.handheld) == "boolean", "player.handheld needs a boolean")
         for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion", "seasonDisplayID" }) do
             local value = v[key]
             need(value == nil or value == 0 or isID(value), "player." .. key .. " needs a nonnegative integer")
@@ -16845,6 +16888,11 @@ return function(env)
     end
     function build.location(v)
         need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
+        if client == "forever" and v.navigation ~= nil then
+            local nav = v.navigation
+            need(type(nav) == "table" and (nav.reachedWaypoint == nil or type(nav.reachedWaypoint) == "boolean"),
+                "location.navigation.reachedWaypoint needs a boolean")
+        end
         if v.corpse then
             need(type(v.corpse) == "table" and (v.corpse.inRange == nil or type(v.corpse.inRange) == "boolean"),
                 "location.corpse.inRange needs a boolean")
@@ -17695,6 +17743,8 @@ return function(env)
         local pet = buildUnit(v)
         need(pet.expiresAt == nil or (type(pet.expiresAt) == "number" and pet.expiresAt >= 0 and pet.expiresAt < math.huge),
             "pet.expiresAt needs a nonnegative GetTime timestamp")
+        need(pet.dismissDelay == nil or (type(pet.dismissDelay) == "number" and pet.dismissDelay >= 0 and pet.dismissDelay < math.huge),
+            "pet.dismissDelay needs nonnegative seconds")
         for _, a in pairs(pet.actions or {}) do
             need(type(a) == "table", "pet.actions needs action records")
             need(a.castTime == nil or (type(a.castTime) == "number" and a.castTime >= 0 and a.castTime < math.huge),
@@ -17811,6 +17861,10 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if v.companions and old.companions then
+            if hasNewCompanions(v.companions, old.companions) then ev("COMPANION_LEARNED") end
+            if hasNewCompanions(old.companions, v.companions) then ev("COMPANION_UNLEARNED") end
+        end
         if v.gmQuickTicketEnabled ~= nil and v.gmQuickTicketEnabled ~= old.gmQuickTicketEnabled then
             ev("QUICK_TICKET_SYSTEM_STATUS")
         end
@@ -18093,6 +18147,20 @@ return function(env)
             ev("ZONE_CHANGED_INDOORS")
         end
         if client == "forever" then
+            -- SuperTrackedFrame registers the native region lifecycle and arrival events.
+            local nav, prior = v.navigation or {}, old.navigation or {}
+            if nav.frameName ~= prior.frameName then
+                local function region(name)
+                    local frame = type(name) == "string" and rawget(_G, name)
+                    return type(frame) == "table" and type(frame.GetObjectType) == "function" and frame
+                end
+                if region(prior.frameName) then ev("NAVIGATION_FRAME_DESTROYED") end
+                local frame = region(nav.frameName)
+                if frame then ev("NAVIGATION_FRAME_CREATED", frame) end
+            end
+            if nav.reachedWaypoint ~= nil and nav.reachedWaypoint ~= prior.reachedWaypoint then
+                ev("NAVIGATION_DESTINATION_REACHED", nav.reachedWaypoint)
+            end
             if not deepEq(v.vignettes or {}, old.vignettes or {})
                 or not deepEq(v.bestUniqueVignettes or {}, old.bestUniqueVignettes or {}) then
                 ev("VIGNETTES_UPDATED")
@@ -18398,7 +18466,21 @@ return function(env)
         ev("TRADE_SKILL_UPDATE")
     end
     function fires.trainer(v, old)
-        if (v.open == true) ~= (old.open == true) then ev(v.open == true and "TRAINER_SHOW" or "TRAINER_CLOSED") end
+        if (v.open == true) ~= (old.open == true) then
+            ev(v.open == true and "TRAINER_SHOW" or "TRAINER_CLOSED")
+        elseif v.open == true then
+            -- TrainerDocumentation marks this payload-free event unique. Match pending names by spell ID across row changes.
+            local pendingNames = {}
+            for _, row in ipairs(old.services or {}) do
+                if row.category ~= "header" and isID(row.spellID) and row.name == nil then pendingNames[row.spellID] = true end
+            end
+            for _, row in ipairs(v.services or {}) do
+                if row.category ~= "header" and pendingNames[row.spellID] and type(row.name) == "string" and row.name ~= "" then
+                    ev("TRAINER_SERVICE_INFO_NAME_UPDATE")
+                    break
+                end
+            end
+        end
     end
     function fires.craft(v, old)
         if (v.open == true) ~= (old.open == true) then ev(v.open == true and "CRAFT_SHOW" or "CRAFT_CLOSE") end

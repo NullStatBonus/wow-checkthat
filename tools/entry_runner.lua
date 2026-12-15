@@ -833,6 +833,7 @@ function Runner.run(spec, opts)
     local function dispatch(source, ev, ...)
         if not l9 then return deliverEvent(source, ev, ...) end
         local st = cur.st
+        if ev == "FIRST_FRAME_RENDERED" then st.pendingFirstFrame = nil end
         local previous = st.currentEvent
         st.currentEvent = ev
         local count, err = deliverEvent(source, ev, ...)
@@ -845,6 +846,11 @@ function Runner.run(spec, opts)
         -- and SPELLS_CHANGED after PLAYER_ENTERING_WORLD. Five UPDATE_BINDINGS fire as well; they are not played.
         local events = { { "ADDON_LOADED", name, hasBindings and true or false, n = 3 }, { "VARIABLES_LOADED" }, { "PLAYER_LOGIN" },
             { "PLAYER_ENTERING_WORLD", not reloading, reloading and true or false, n = 3 }, { "SPELLS_CHANGED" } }
+        -- Order relative to PLAYER_LOGIN is simulated. Both signals are per UI load.
+        if l9 then
+            table.insert(events, 3, { "BINDINGS_LOADED" })
+            cur.st.pendingFirstFrame = true
+        end
         for _, e in ipairs(events) do
             if e[1] == "PLAYER_LOGIN" then cur.st.loggedIn = true end
             if e[1] == "ADDON_LOADED" then cur.addonDone = true end -- level 7's IsAddOnLoaded: finished as its ADDON_LOADED fires

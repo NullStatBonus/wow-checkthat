@@ -521,6 +521,23 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Login and world updates
+
+At level 9 each login and reload sends `BINDINGS_LOADED` after `VARIABLES_LOADED`. The first positive clock advance sends `FIRST_FRAME_RENDERED` after the first frame’s updates. A zero-second timer drain leaves it pending. If you fire the event yourself first, the runner skips its automatic delivery. The exact order is simulated.
+
+Use these fields with `ctx.character` on both clients.
+
+- Change the spell IDs in consecutive `player.companions.MOUNT` or `CRITTER` catalogs for learned and unlearned notifications. With `pet.dismissDelay` in seconds, `PetDismiss()` reports the delay. Replacing the pet cancels its removal.
+- Supply a missing name for a service with the same `spellID` in an open trainer’s `services` list. The notification runs after the name becomes readable. Merchant item links use the filtered vendor list. On Era, `StopTradeSkillRepeat()` clears pending recasts.
+
+With `ctx.state`, add or remove IDs in `worldTimers` for timer start and stop events. On Forever, initialize `petJournal.pets` before adding a collected `petID` to trigger a new pet alert.
+
+Forever also accepts these fixtures.
+
+- Use `ctx.character` with `player.handheld` for device type. Supply `location.navigation.frameName` for an existing named frame. Set `reachedWaypoint` to a boolean to report arrival.
+- Use `ctx.state` with `scenario.iconsByMap` for map changes and `scenario.steps[id].spells` for the active step’s spell changes.
+- Set `archaeology.canScan` for survey availability. Each `ctx.state({ archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6, researchBranchID = 12, successfulFind = 1 } })` reports that outcome. Update digsite progress separately.
+
 ### Camera and character fixtures
 
 Both level 9 clients read camera data from the selected model. This example supplies the pose for camera 2 and an affine transform for the current model pose.

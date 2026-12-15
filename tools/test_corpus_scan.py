@@ -588,7 +588,7 @@ return function() return nil, nil, nil, nil, {
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["cancel-delete", "clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-bank", "pickup-for-delete", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
                    "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "form-locked", "halt", "move", "place-totem", "possess", "questgiver", "units"],
+                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "forget-companion", "form-locked", "halt", "learn-companion", "move", "place-totem", "possess", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
@@ -656,6 +656,10 @@ return function() return nil, nil, nil, nil, {
             UPDATE_WEB_TICKET=["web-ticket"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
+            BINDINGS_LOADED=["load", "reload"], FIRST_FRAME_RENDERED=["render"],
+            WORLD_STATE_TIMER_START=["timer-start"], WORLD_STATE_TIMER_STOP=["timer-stop"],
+            COMPANION_LEARNED=["learn-companion"], COMPANION_UNLEARNED=["forget-companion"],
+            PET_DISMISS_START=["dismiss-pet"], TRAINER_SERVICE_INFO_NAME_UPDATE=["trainer-name"],
             WEAPON_SLOT_CHANGED=["inventory", "repair-funds"], RECEIVED_ACHIEVEMENT_LIST=["achievements"],
             SPEC_INVOLUNTARILY_CHANGED=["talents"], PLAYER_LEARN_TALENT_FAILED=["talents"],
             TALENTS_INVOLUNTARILY_RESET=["talents"], GUILDTABARD_UPDATE=["guild-leader", "leave-guild"],
@@ -822,6 +826,10 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(NAVIGATION_FRAME_CREATED=["navigation-start"], NAVIGATION_DESTINATION_REACHED=["arrival"],
+                                NAVIGATION_FRAME_DESTROYED=["vignette"], NEW_PET_ADDED=["pet-collection"],
+                                SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
+                                ARCHAEOLOGY_SURVEY_CAST=["survey"])
                 expected["TRADE_POTENTIAL_REMOVE_TRANSMOG"] = ["change-trade-offer"]
                 expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
                                 TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],

@@ -4228,6 +4228,10 @@ function H.clock(st, clock)
                 st.now = stop
                 onUpdate(stop - before)
                 if st.finishPointerFrame then st.finishPointerFrame() end
+                if st.pendingFirstFrame then
+                    local _, err = st.fireEvent("FIRST_FRAME_RENDERED")
+                    if err and not firstErr then firstErr = tostring(err) end
+                end
             end
         end
         st.now = target

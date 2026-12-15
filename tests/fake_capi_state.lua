@@ -10685,14 +10685,28 @@ return function(env)
             end
             return rows, bonus
         end
-        local function sameCriterion(a, b)
-            if not a then return false end
-            for k, value in pairs(a) do if b[k] ~= value then return false end end
-            for k, value in pairs(b) do if a[k] ~= value then return false end end
+        local function sameValue(a, b)
+            if a == b then return true end
+            if type(a) ~= "table" or type(b) ~= "table" then return false end
+            for k, value in pairs(a) do if not sameValue(value, b[k]) then return false end end
+            for k in pairs(b) do if a[k] == nil then return false end end
             return true
         end
+        local function pois(s) return type(s) == "table" and s.iconsByMap or {} end
+        local function activeSpells(s)
+            local step = type(s.steps) == "table" and s.steps[s.stepID or s.currentStage or 1]
+            return type(step) == "table" and step.spells or {}
+        end
+        local function applyScenario(v, old)
+            local events = setScenario(v)
+            if client == "forever" and not sameValue(pois(old), pois(v)) then
+                events[#events + 1] = { "SCENARIO_POI_UPDATE", n = 1 }
+            end
+            return events
+        end
         capi.areas.scenario = function(v)
-            if type(v) ~= "table" then return setScenario(v) end
+            local old = S.scenario
+            if type(v) ~= "table" then return applyScenario(v, old) end
             local info = v.displayInfo
             if info ~= nil then
                 assert(type(info) == "table", "scenario.displayInfo needs a table")
@@ -10730,17 +10744,18 @@ return function(env)
                     assert(count == #spells, "scenario.tieredEntranceSpells needs a list of spell IDs")
                 end
             end
-            local old = S.scenario
-            local events = setScenario(v)
+            local events = applyScenario(v, old)
             if client == "forever" and type(old) == "table" and old.scenarioID == v.scenarioID
                 and (v.scenarioID ~= nil or old.name == v.name) then
                 if (v.stepID or v.currentStage or 1) ~= (old.stepID or old.currentStage or 1) then
                     events[1] = { "SCENARIO_UPDATE", true, n = 2 }
+                elseif not sameValue(activeSpells(old), activeSpells(v)) then
+                    events[#events + 1] = { "SCENARIO_SPELL_UPDATE", n = 1 }
                 end
                 local previous, changed = criteriaByID(old), {}
                 local current, bonus = criteriaByID(v)
                 for id, row in pairs(current) do
-                    if not sameCriterion(previous[id], row) then changed[#changed + 1] = id end
+                    if not sameValue(previous[id], row) then changed[#changed + 1] = id end
                 end
                 table.sort(changed)
                 for _, id in ipairs(changed) do
@@ -13467,9 +13482,28 @@ return function(env)
 
     -- Blizzard_PetCollection.lua filters the indexed list, not direct lookups.
     -- Each row describes a species, with petID only on collected copies.
-    area("petJournal", nil, nil)
     do
         local function rows() return S.petJournal and S.petJournal.pets or {} end
+        capi.areas.petJournal = function(v)
+            local events, known, seen = {}, {}, {}
+            for _, pet in ipairs(rows()) do
+                if pet.petID then known[pet.petID] = true end
+            end
+            for _, pet in ipairs(v and v.pets or {}) do
+                local id = pet.petID
+                if id ~= nil then
+                    if type(id) ~= "string" or id == "" or seen[id] then
+                        error("petJournal.pets needs a unique petID for each collected pet", 0)
+                    end
+                    seen[id] = true
+                    if client == "forever" and S.petJournal and not known[id] then
+                        events[#events + 1] = { "NEW_PET_ADDED", id, n = 2 }
+                    end
+                end
+            end
+            S.petJournal = v and copy(v) or nil
+            return events
+        end
         local function lookup(key, id)
             if not id then return end
             for _, p in ipairs(rows()) do if p[key] == id then return p end end
@@ -14584,8 +14618,17 @@ return function(env)
                 end
                 t.started = now()
             end
+            local events = {}
+            local function changes(before, after, event)
+                local ids = {}
+                for id in pairs(before) do if not after[id] then ids[#ids + 1] = id end end
+                table.sort(ids)
+                for _, id in ipairs(ids) do events[#events + 1] = { event, id, n = 2 } end
+            end
+            changes(S.worldTimers, timers, "WORLD_STATE_TIMER_STOP")
+            changes(timers, S.worldTimers, "WORLD_STATE_TIMER_START")
             S.worldTimers = timers
-            return {}
+            return events
         end
         def("GetWorldElapsedTimers", function()
             local ids = {}
@@ -15252,11 +15295,24 @@ return function(env)
         local function info(a)
             return a.name, a.description, a.rarity or 0, a.icon, a.spellDescription, a.sockets or 0, a.bgTexture, a.spellID
         end
+        -- ResearchInfoDocumentation specifies a four-number survey message.
+        capi.areas.archaeologySurvey = function(v)
+            local function integer(n, minimum)
+                return type(n) == "number" and n >= minimum and n % 1 == 0
+            end
+            if type(v) ~= "table" or not integer(v.numFindsCompleted, 0) or not integer(v.totalFinds, 1)
+                or v.numFindsCompleted > v.totalFinds or not integer(v.researchBranchID, 1)
+                or not integer(v.successfulFind, 0) then
+                error("archaeologySurvey needs valid numFindsCompleted, totalFinds, researchBranchID and successfulFind", 0)
+            end
+            return { { "ARCHAEOLOGY_SURVEY_CAST", v.numFindsCompleted, v.totalFinds, v.researchBranchID, v.successfulFind, n = 5 } }
+        end
         capi.areas.archaeology = function(value)
             if value == false then value = { races = {} } end
             if type(value) ~= "table" or type(value.races) ~= "table" then
                 error("archaeology needs a races list or false", 0)
             end
+            if value.canScan ~= nil and type(value.canScan) ~= "boolean" then error("archaeology.canScan needs a boolean", 0) end
             local function checkArtifact(a)
                 if type(a) ~= "table" or type(a.name) ~= "string"
                     or (a.cost ~= nil and type(a.cost) ~= "number") or (a.bonus ~= nil and type(a.bonus) ~= "number")
@@ -15287,6 +15343,7 @@ return function(env)
             return p and p.name or _G.ARCHAEOLOGY
         end)
         def("GetNumArchaeologyRaces", function() return #research.races end)
+        def("CanScanResearchSite", function() return research.canScan == true end)
         def("GetArchaeologyRaceInfo", function(index)
             local r = race(index)
             if r then return r.name, r.texture, r.itemID or 0, r.currencyAmount or 0, r.current and r.current.cost or 0 end
