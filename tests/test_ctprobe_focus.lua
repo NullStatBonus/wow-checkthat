@@ -3,18 +3,20 @@ local CP = dofile("tests/ctprobe_helpers.lua")
 
 local function session()
     local st, fire, ns = CP.probe(H, T, { client = "forever", widgets = true, gameData = true,
-        level8 = true, level9 = true, clock = { frameStep = 1/32 } })
+        level8 = true, level9 = true, loggedIn = false, clock = { frameStep = 1/32 } })
     H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71346", "", 16001 end)
+    st.loggedIn = true
     fire("PLAYER_LOGIN")
     return st, ns.gaps
 end
 
 local function instrument(G)
     local calls = {}
+    local startup = G.readers.H12.fn()
     for id, reader in pairs(G.readers) do
         reader.fn = function()
             calls[#calls+1] = id
-            return { ok = true }
+            return id == "H12" and startup or { ok = true }
         end
     end
     return calls
@@ -41,6 +43,42 @@ test("baseline reads only approved groups once a second and skips saved answers"
     SlashCmdList.CTPROBE("gaps baseline")
     st.advance(30)
     T.eq(#calls, 23)
+end)
+
+test("baseline rejects post-login H12 snapshots and recovers an invalid saved reading", function()
+    local st, G = session()
+    local startup = G.readers.H12.fn
+    instrument(G)
+    local attempts, snapshot = 0, startup()
+    snapshot.loggedIn = true
+    G.readers.H12.fn = function()
+        attempts = attempts + 1
+        return snapshot
+    end
+
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(26)
+    T.eq(G.db().H12, nil)
+    T.ok(CP.has("baseline: missing H12"))
+
+    G.put("H12", snapshot)
+    snapshot = startup()
+    snapshot.meta = {}
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(2)
+    T.eq(attempts, 2)
+    T.eq(G.db().H12.v.loggedIn, true)
+
+    snapshot = startup()
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(2)
+    T.eq(attempts, 3)
+    T.same(G.db().H12.v, snapshot)
+
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(2)
+    T.eq(attempts, 3)
+    T.same(G.db().H12.v, snapshot)
 end)
 
 test("starter rejects other builds and levels and stops before a changed character key", function()
@@ -144,7 +182,21 @@ test("watch saves one complete loot window and ignores later closing events", fu
     SlashCmdList.CTPROBE("gaps watch")
     G.onScene("LOOT_CLOSED")
     T.eq(G.db().I9, nil, "a new watch cannot close an old window")
-    G.put("I9", { ready = {}, opened = {}, order = { { event = "LOOT_CLOSED" } } })
+    local ready = { args = {false}, num = { n = 1, v = {1} } }
+    local opened = { args = {false, false}, num = ready.num }
+    G.put("I9", { ready = ready, opened = opened, order = {
+        { event = "LOOT_READY", args = ready.args, numLoot = ready.num },
+        { event = "LOOT_OPENED", args = {true, false}, numLoot = opened.num },
+        { event = "LOOT_CLOSED" },
+    } })
+    local previous = G.db().I9.v
+    G.onScene("LOOT_READY", false)
+    G.onScene("LOOT_SLOT_CHANGED", 1)
+    G.onScene("LOOT_OPENED", false, false)
+    G.onScene("LOOT_CLOSED")
+    T.eq(G.db().I9.v, previous)
+    T.eq(previous.order[2].args[1], true, "malformed fresh sequence must not replace a prior row")
+
     G.onScene("LOOT_READY", false)
     G.onScene("LOOT_OPENED", false, false)
     count = 0
@@ -154,8 +206,16 @@ test("watch saves one complete loot window and ignores later closing events", fu
     T.ok(row.ready and row.opened)
     T.eq(#row.order, 3)
     T.eq(row.order[1].event, "LOOT_READY")
+    T.same(row.order[2].args, opened.args)
     T.eq(row.order[3].event, "LOOT_CLOSED")
     T.ok(CTProbeDB.gapsStatus.I9_order)
+
+    count = 2
+    G.onScene("LOOT_READY", true)
+    G.onScene("LOOT_OPENED", true, false)
+    G.onScene("LOOT_CLOSED")
+    T.same(row.ready.num, ready.num, "a later valid window must preserve the saved sample")
+    T.same(row.ready.args, ready.args)
 end)
 
 test("slots check only the first backpack slot for a Hearthstone and require an empty action", function()

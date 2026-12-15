@@ -487,7 +487,10 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1.71346. En
 4. Close the window without taking an item.
    Check: the loot window disappears.
    Log: I9 has ready, opened and order from the same window. Further closes leave it intact.
-5. On a level 1 character, type `/ctp gaps starter`.
+5. On the main character with the watch active, open Reputation at the top of the list.
+   Check: the list keeps its current layout.
+   Log: W6 records the template sequence in rowKinds without faction names.
+6. On a level 1 character, type `/ctp gaps starter`.
    Check: the probe reports saved readings or names missing groups.
    Log: the level 1 character holds up to five starter records.
 

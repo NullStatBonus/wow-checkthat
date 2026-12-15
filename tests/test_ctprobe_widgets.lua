@@ -229,4 +229,20 @@ test("template refresh attempts only previously rejected types, once each and on
         T.ok(entry.err:find("forbidden frame", 1, true))
     end
 end)
+
+test("reputation snapshots keep only ordered row types from the current provider", function()
+    local _, G = session()
+    local root = CreateFrame("Frame")
+    local box = CreateFrame("Frame", nil, root)
+    local rows = { { isHeader = true, isChild = false, name = "private" },
+        { isHeader = true, isChild = true }, { isHeader = false, isChild = true } }
+    local provider = { GetCollection = function() return rows end, GetSize = function() return #rows end }
+    box.GetDataProvider = function() return provider end
+    box.GetExtent = function() return 409 end
+    H.stub(_G, "ReputationFrame", root)
+    root.ScrollBox = box
+    T.eq(G.scrollReading(root).boxes[1].rowKinds, "HSE")
+    rows[1].isHeader = "unknown"
+    T.eq(G.scrollReading(root).boxes[1].rowKinds, nil)
+end)
 finish()

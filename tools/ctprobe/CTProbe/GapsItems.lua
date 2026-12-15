@@ -440,13 +440,43 @@ local function lootSlots()
     out.method = G.ret("GetLootMethod")
     return out, n
 end
+local function sameLootValue(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for key, value in pairs(a) do
+        if not sameLootValue(value, b[key]) then return false end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then return false end
+    end
+    return true
+end
+-- Keep this shape in step with complete_loot_window in verify_addon.py.
+local function completeLootWindow(window)
+    local order = type(window) == "table" and window.order
+    if type(order) ~= "table" or #order < 3 then return false end
+    local function matches(index, event, snapshot)
+        local row = order[index]
+        return type(row) == "table" and row.event == event
+            and type(snapshot) == "table" and snapshot.args ~= nil and snapshot.num ~= nil
+            and sameLootValue(row.args, snapshot.args) and sameLootValue(row.numLoot, snapshot.num)
+    end
+    if not matches(1, "LOOT_READY", window.ready) or not matches(2, "LOOT_OPENED", window.opened) then return false end
+    local last = order[#order]
+    if type(last) ~= "table" or last.event ~= "LOOT_CLOSED" then return false end
+    for i = 3, #order - 1 do
+        local row = order[i]
+        if type(row) ~= "table" or (row.event ~= "LOOT_SLOT_CLEARED" and row.event ~= "LOOT_SLOT_CHANGED") then return false end
+    end
+    return true
+end
 G.scene("I9", { events = { "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED", "LOOT_CLOSED" }, read = function(e, ...)
     -- A watch keeps ready, opened and close from the same nonempty window.
     local watch = G.watching
     if watch then
         local saved = G.db().I9
         local v = saved and saved.v
-        if v and v.ready and v.opened and v.order and #v.order >= 3 then return end
+        if completeLootWindow(v) then return end
         if e == "LOOT_READY" then watch.loot = { order = {} } end
         if not watch.loot then return end
     end
@@ -460,7 +490,7 @@ G.scene("I9", { events = { "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LO
         if watch then
             local captured = watch.loot
             watch.loot = nil
-            if not captured.ready or not captured.opened or seq[#seq].event ~= e then return end
+            if not completeLootWindow(captured) then return end
             G.put("I9", captured.ready, "ready")
             G.put("I9", captured.opened, "opened")
         else lootSeq = {} end

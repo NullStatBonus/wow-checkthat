@@ -132,6 +132,22 @@ class Verification(unittest.TestCase):
             old = dict(build=older, gaps={"S4": {"a": {"v": nodes}}, "S13": {"b": {"v": hashes}}})
             self.assertEqual(v.gap_build(old, "forever"), older)
 
+    def test_reputation_geometry_uses_captured_row_kinds_and_rejects_drift(self):
+        bundle = aligned_gaps()["forever"]
+        panel = next(iter(bundle["gaps"]["W6"].values()))["v"]["ReputationFrame"]
+        box = panel["boxes"][0]
+        box.update(rowKinds="HS" + "E" * 14, dataProviderSize=16, GetFrameCount=13,
+                   frames=dict(total=13, shown=13), GetDerivedExtent=535, GetDerivedScrollRange=126,
+                   GetVisibleExtentPercentage=409 / 535, HasScrollableExtent=True)
+        self.assertIsNone(v.scroll_gap(panel, "forever"))
+        for change, expected in ((dict(rowKinds="?"), "missing"),
+                                 (dict(rowKinds="H" + "E" * 15), "mismatch"),
+                                 (dict(GetFrameCount=16), "mismatch"),
+                                 (dict(GetScrollPercentage=0.5), "mismatch"),
+                                 (dict(GetDerivedScrollRange=0), "mismatch")):
+            with patch.dict(box, change):
+                self.assertEqual(v.scroll_gap(panel, "forever"), expected)
+
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_current_forever_tree_profile_passes_verifier_and_replay(self):
         # Simulate one recollection of S4, S6 and S13 on the current build.

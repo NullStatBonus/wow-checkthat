@@ -968,6 +968,19 @@ G.scene("W22", { events = { "PLAYER_ENTERING_WORLD", "ADDON_LOADED" }, read = fu
 -- shown), each ScrollFrame (scroll range, height), and the number of shown buttons. Counts only: no row text is read.
 local SCROLLBOX = { "GetExtent", "GetVisibleExtent", "GetPanExtent", "GetDerivedExtent", "GetDerivedScrollRange", "GetScrollPercentage",
     "GetVisibleExtentPercentage", "HasScrollableExtent", "GetUpperPadding", "GetLowerPadding", "GetFrameCount", "GetHeight", "GetWidth" }
+-- Camelot ReputationFrame uses these flags to choose the row template.
+-- Do not copy provider rows, which include faction names and standing.
+local function reputationKinds(provider, size)
+    if type(size) ~= "number" or size < 1 or size > 500 then return end
+    local rows = provider:GetCollection()
+    if #rows ~= size then return end
+    local kinds = {}
+    for i, row in ipairs(rows) do
+        if type(row.isHeader) ~= "boolean" or type(row.isChild) ~= "boolean" then return end
+        kinds[i] = row.isHeader and (row.isChild and "S" or "H") or "E"
+    end
+    return table.concat(kinds)
+end
 local function scrollReading(root)
     G.refresh()
     local out = { boxes = {}, scrollFrames = {}, buttons = { total = 0, shown = 0 } }
@@ -983,6 +996,10 @@ local function scrollReading(root)
             for _, m in ipairs(SCROLLBOX) do b[m] = compact(callm(fr, m)) end
             local okd, dp = pcall(fr.GetDataProvider, fr)
             if okd and type(dp) == "table" then b.dataProviderSize = compact(callm(dp, "GetSize")) else b.dataProvider = okd and type(dp) or "err" end
+            if root == _G.ReputationFrame and fr == root.ScrollBox and G.client() == "forever" then
+                local ok, kinds = pcall(reputationKinds, dp, b.dataProviderSize)
+                if ok then b.rowKinds = kinds end
+            end
             local okf, frames = pcall(fr.GetFrames, fr)
             if okf and type(frames) == "table" then
                 local shown, total = 0, 0

@@ -11,7 +11,7 @@ This is the collection guide for [#900](https://github.com/NullStatBonus/wow-che
 1. Stand outside an instance, solo, out of combat, with no target. Type `/ctp gaps off` to stop any previous scene collection.
 2. Type `/ctp gaps baseline`. Stay still until chat reports completion or lists missing groups. This takes about 24 seconds. Combat pauses it. To pause manually, type `/ctp gaps stop`. Repeat the baseline command to resume.
 3. Type `/reload` to save.
-4. Type `/ctp gaps watch` before playing. Keep this session open while doing the following in any order. A reload ends the watch.
+4. Type `/ctp gaps watch` before playing. Keep this session open while doing the following in any order. A reload ends the watch. Keep the same character and level throughout the watch.
 
 | Check | Player action |
 | --- | --- |
@@ -23,7 +23,7 @@ This is the collection guide for [#900](https://github.com/NullStatBonus/wow-che
 | Breath | Swim below the surface until the breath bar appears. Surface immediately. |
 | Reputation | Open Reputation at the top of the list. Leave it open for a second. Keep the existing faction layout. |
 
-**Finish the watch.** Type `/ctp gaps off` and then `/reload` to save. If the character levels up or a scene is unavailable, save what you have. Do not repeat the whole session.
+**Finish the watch.** Type `/ctp gaps off` and then `/reload` to save. If the character levels up or a scene is unavailable, save what you have. Do not repeat the baseline or watch on another character or level. Duplicate observations can make the result ambiguous.
 
 ## Isolated checks
 
@@ -63,7 +63,7 @@ These are the 75 groups open at the start of the refresh. The table records what
 | --- | --- | --- |
 | Baseline | U3 U7 U11 U13 U14 S6 S8 I15 I16 I19 C4 C6 H6 H9 H12 M1 M5 M6 M8 M11 M12 M13 M15 W1 | One synchronous reader per second. H12 needs the pre-login snapshot. |
 | Starter | U2 U4 U12 S2 I12 | Level 1 only. Verify restricted values and first spellbook slot. |
-| Watch | U6 I3 I7 I9 I13 I18 W6 | Event observations. Keep one loot window together. W6 has a five-row reference viewport. Preserve a different result for comparison. |
+| Watch | U6 I3 I7 I9 I13 I18 W6 | Event observations. Keep one loot window together. W6 stores header, subheader and entry order without names. Preserve the current layout. Older captures use a five-row reference. |
 | Isolated | I6 S4 S13 | Pinned item list, shallow class node lists and matching hashes. |
 | Catalogs | M4 C3 M3 M17 | One reader at a time. Chunked lists read up to 20 entries per frame. |
 | Bindings | C5 | Default binding profile on a level 1 character. |

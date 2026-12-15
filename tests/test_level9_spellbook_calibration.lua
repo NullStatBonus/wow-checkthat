@@ -24,8 +24,9 @@ for _, client in ipairs(W.BOTH) do
                     tabs[i] = tab
                 end
                 tabs[1].spells[1] = { id = first, name = "Attack", icon = icon }
+                local _, token = GetClassInfo(expected.classID)
                 ctx.character({
-                    player = { class = ({ [1] = "WARRIOR", [3] = "HUNTER", [5] = "PRIEST", [8] = "MAGE" })[expected.classID] },
+                    player = { class = assert(token) },
                     spellbook = { tabs = tabs },
                 })
 

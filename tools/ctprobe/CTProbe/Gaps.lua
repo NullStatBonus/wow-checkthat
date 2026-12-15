@@ -247,6 +247,12 @@ function G.startBatch(name)
     local index = 0
     local function valid(id, v)
         if type(v) ~= "table" or v == G.WAIT or not next(v) or v.err or v.missing == true then return false end
+        if id == "H12" then
+            if v.loggedIn ~= false then return false end
+            for _, field in ipairs({ "meta", "secrets", "gamePad", "createSecureDelegate", "issecretvalue" }) do
+                if type(v[field]) ~= "table" or not next(v[field]) then return false end
+            end
+        end
         if id == "I20" then return v.missing == 0 and type(v.samples) == "table" and #v.samples == 18 end
         if id == "U9" then return v.itemIDByGUID and v.itemIDByGUID.v and v.itemIDByGUID.v[1] == 6948 end
         if id == "M7" then return type(v.secureCallFunctionError) == "table" end

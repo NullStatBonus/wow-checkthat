@@ -371,10 +371,27 @@ def scroll_gap(panel, client):
     # Only the W6 viewport reproduced in test_level9_scroll_calibration.lua.
     if client == "era":
         return calibration_difference(panel, dict(fauxOffsetFn=True, scrollFrames=[dict(height=354, range=0, offset=0)]))
-    box = dict(depth=1, viewKind="extent", dataProviderSize=5, GetFrameCount=5, frames=dict(total=5, shown=5),
-               GetUpperPadding=10, GetLowerPadding=10, GetScrollPercentage=0, GetHeight=409, GetVisibleExtent=409,
-               GetWidth=363.0, GetDerivedExtent=180.0, GetVisibleExtentPercentage=409 / 180, GetPanExtent=31,
-               GetDerivedScrollRange=0, HasScrollableExtent=False)
+    boxes = panel.get("boxes") if isinstance(panel, dict) else None
+    if not isinstance(boxes, list) or len(boxes) != 1 or not isinstance(boxes[0], dict):
+        return "missing"
+    # Camelot ReputationFrame.xml template heights and ReputationFrame.lua
+    # padding and spacing. Legacy captures only support one known layout.
+    kinds = boxes[0].get("rowKinds", "HEEEE")
+    heights = {"H": 28, "S": 22, "E": 30}
+    if not isinstance(kinds, str) or not 1 <= len(kinds) <= 500 or set(kinds) - heights.keys():
+        return "missing"
+    edge, visible = 10, 0
+    for kind in kinds:
+        if edge < 409:
+            visible += 1
+        edge += heights[kind] + 3
+    extent = edge - 3 + 10
+    box = dict(depth=1, viewKind="extent", dataProviderSize=len(kinds), GetFrameCount=visible,
+               frames=dict(total=visible, shown=visible), GetUpperPadding=10, GetLowerPadding=10,
+               GetScrollPercentage=0, GetHeight=409, GetVisibleExtent=409, GetWidth=363.0,
+               GetDerivedExtent=float(extent), GetVisibleExtentPercentage=409 / extent,
+               GetPanExtent=heights[kinds[0]] + 3, GetDerivedScrollRange=max(0, extent - 409),
+               HasScrollableExtent=extent > 409)
     return calibration_difference(panel, dict(boxes=[box]))
 
 

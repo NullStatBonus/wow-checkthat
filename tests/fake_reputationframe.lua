@@ -508,7 +508,29 @@ function F:SelectFirstFactionIfNoneSelected()
         if selectable(R.GetFactionDataByIndex(n)) then selectFaction(n); return end
     end
 end
+local function configure(view)
+    local function indent(row)
+        if row.isHeader and not row.isChild then return 0 end
+        if not row.isHeader and row.isChild then return 46 end
+        return 2
+    end
+    if view.SetElementIndentCalculator then view:SetElementIndentCalculator(indent)
+    else view.elementIndentCalculator=indent end
+    local function init(button,row) button:Initialize(row) end
+    view:SetElementFactory(function(factory,row)
+        factory(not row.isHeader and "ReputationEntryTemplate" or row.isChild and "ReputationSubHeaderTemplate" or "ReputationHeaderTemplate",init)
+    end)
+    view:SetPadding(10,10,10,10,3)
+end
 function F:Update()
+    -- The captured view predates the installed list mixins. Bind the
+    -- virtualized view once they are ready, before assigning the first rows.
+    local view=self.ScrollBox:GetView()
+    if view and view.LayoutFrames and st.installedFrom["ScrollBoxListMixin.SetView"]~="blizzard-ui" then
+        view=g.CreateAndInitFromMixin(g.ScrollBoxListLinearViewMixin,0,0,0,0,0)
+        configure(view)
+        self.ScrollBox:SetView(view)
+    end
     if self.needsInitialSelection then self.needsInitialSelection=nil; self:SelectFirstFactionIfNoneSelected() end
     local rows={}
     for i=1,R.GetNumFactions() do
@@ -546,20 +568,6 @@ end
 function F:OnHide() g.FrameUtil.UnregisterFrameForEvents(self,events) end
 function F:OnEvent(event)
     for _,name in ipairs(events) do if name==event then self:Update(); return end end
-end
-local function configure(view)
-    local function indent(row)
-        if row.isHeader and not row.isChild then return 0 end
-        if not row.isHeader and row.isChild then return 46 end
-        return 2
-    end
-    if view.SetElementIndentCalculator then view:SetElementIndentCalculator(indent)
-    else view.elementIndentCalculator=indent end
-    local function init(button,row) button:Initialize(row) end
-    view:SetElementFactory(function(factory,row)
-        factory(not row.isHeader and "ReputationEntryTemplate" or row.isChild and "ReputationSubHeaderTemplate" or "ReputationHeaderTemplate",init)
-    end)
-    view:SetPadding(10,10,10,10,3)
 end
 function F:OnLoad()
     local current=self.ScrollBox:GetView()
