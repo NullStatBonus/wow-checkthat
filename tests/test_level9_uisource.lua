@@ -10294,6 +10294,18 @@ for _, client in ipairs({"era", "forever"}) do
     end)
 end
 
+test("pet ability tooltip source: Forever exports the stock parser closures", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    st.onUIFailure = function(path) error("source call failed: " .. path, 0) end
+    T.eq(st.installedFrom.SharedPetAbilityTooltip_ParseText, "blizzard-ui")
+    T.eq(st.installedFrom.SharedPetAbilityTooltip_ParseExpression, "blizzard-ui")
+    local ability = { GetAttackStat = function() return 25 end }
+    T.eq(SharedPetAbilityTooltip_ParseText(ability, "Power: [unitPower() + 2.5]."), "Power: 27.")
+    T.eq(SharedPetAbilityTooltip_ParseExpression("[1+]"), "PARSING ERROR")
+end)
+
 test("empty stock tutorial hooks: Forever retains nested class callbacks", function()
     local source = H.uiSourceDir("forever")
     if not source then return end

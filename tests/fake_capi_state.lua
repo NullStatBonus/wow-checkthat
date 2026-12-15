@@ -8990,6 +8990,8 @@ return function(env)
         capi.areas.progression = function(v)
             if v == false then return setProgression(v) end
             assert(type(v) == "table", "progression needs a table or false")
+            assert(v.showIslandsWeeklyPOI == nil or type(v.showIslandsWeeklyPOI) == "boolean",
+                "progression.showIslandsWeeklyPOI needs a boolean")
             assert(v.activeTimerunningSeasonID == nil or nonnegativeInteger(v.activeTimerunningSeasonID),
                 "progression.activeTimerunningSeasonID needs a nonnegative season ID")
             local squish = v.levelSquish
@@ -9086,6 +9088,7 @@ return function(env)
         def("PlayerGetTimerunningSeasonID", function() return S.progression.timerunningSeasonID end)
         def("PlayerIsTimerunning", function() return (S.progression.timerunningSeasonID or 0) > 0 end)
         def("C_IslandsQueue.GetIslandsWeeklyQuestID", function() return S.progression.islandsWeeklyQuestID end)
+        def("ShouldShowIslandsWeeklyPOI", function() return S.progression.showIslandsWeeklyPOI == true end)
         local function artifact()
             local c = C()
             local item = c and c.equipment[16]
@@ -11619,6 +11622,32 @@ return function(env)
             local p = s and s.unitProgress and s.unitProgress[unit]
             if p then return p.actualValue, p.percentValue, p.percentValueString end
         end)
+    end
+
+    -- Opt-in trace of calls only. There is no telemetry transport or delivery result.
+    capi.areas.telemetryRequests = function(value)
+        assert(value == false or (type(value) == "table" and next(value) == nil),
+            "telemetryRequests needs an empty table or false")
+        S.telemetryRequests = value ~= false and {} or nil
+    end
+    local function traceTelemetry(path, hasAchievementID)
+        def(path, function(id)
+            local requests = S.telemetryRequests
+            if not requests then return end
+            if hasAchievementID then
+                if (_G.issecretvalue and _G.issecretvalue(id)) or type(id) ~= "number" then return end
+                requests[#requests + 1] = { api = path, achievementID = id }
+            else
+                requests[#requests + 1] = { api = path }
+            end
+        end)
+    end
+    traceTelemetry("C_AchievementTelemetry.LinkAchievementInClub", true)
+    traceTelemetry("C_AchievementTelemetry.LinkAchievementInWhisper", true)
+    traceTelemetry("C_AchievementTelemetry.ShowAchievements")
+    if client == "forever" then
+        traceTelemetry("C_SplashScreen.SendSplashScreenActionLaunchedTelem")
+        traceTelemetry("C_SplashScreen.SendSplashScreenCloseTelem")
     end
 
     def("GetAchievementNumRewards", function(id)

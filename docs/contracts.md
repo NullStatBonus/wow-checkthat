@@ -663,6 +663,12 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Forever FrameScriptDocumentation defines four script budget fields. CTProbe supplied no values. PlayerScriptDocumentation defines the weekly island visibility boolean. SharedMapPoiTemplates tests `info.type` while QuestPOIMapInfo documents `questTagType`. The test supplies the caller field explicitly. The loader publishes the two stock pet tooltip parsers from the private block in SharedPetBattleTemplates.
+
+Forever Camelot FriendsFrame uses zero-based party invite indices in its login branch. UnitPopupShared checks party state and identity there. These calls support explicit snapshots only. GuildControlUI and Social supply the Discord request paths. Classic GameDialogDefs passes an index to UnlearnSpecialization. Neither client supplies a measured service outcome.
+
+Both inventories expose achievement telemetry. Forever SplashFrame also calls splash telemetry. The harness records attempts only. Forever exposes GetRewardPackArtifactPower. The pinned PVPHonorSystem leaves the reward pack ID unset. The 7.3.5 PVPHonorSystem caller reads a numeric amount, so the fixture distinguishes zero from an absent reward.
+
 Both LFGListInfo catalogs specify separate empty payloads for listing timeout and excess players. Supply the cause explicitly. The harness clears the entry before notifying listeners.
 
 Both client inventories expose `IsSpellClassOrSpec`. The legacy spellbook caller supplies the return order. The pinned quest map records and LootDocumentation supply quest flags and the distinct item availability and won roll payloads. These fixtures do not establish native timing or item delivery.

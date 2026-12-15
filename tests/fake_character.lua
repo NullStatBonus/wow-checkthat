@@ -3201,6 +3201,12 @@ return function(env)
             local index = rows()[i]
             if index then abandon(index, S.skills[index].id) end
         end
+        if client == "era" then
+            -- Classic GameDialogDefs passes the confirmed specialization index to the native call.
+            d.UnlearnSpecialization = function(index)
+                if isID(index) then S.unlearnSpecializationRequest = index end
+            end
+        end
         d["C_SkillInfo.AbandonSkill"] = function(id)
             if type(id) ~= "number" or id <= 0 then return end
             for index, skill in ipairs(S.skills) do
@@ -3411,9 +3417,20 @@ return function(env)
         -- DiscordDocumentation and GuildControlUI_Discord_Update.
         local function discord() return S.discord or {} end
         local function server(index) return (discord().servers or {})[index] end
-        local function canManageDiscord()
-            return discord().enabled == true and discord().authorized == true and d.IsInGuild()
+        local function canAccessDiscordLobby()
+            return discord().enabled == true and d.IsInGuild()
                 and (d.IsGuildLeader() or d["C_GuildInfo.IsGuildOfficer"]())
+        end
+        local function canManageDiscord()
+            return discord().authorized == true and canAccessDiscordLobby()
+        end
+        d["C_Discord.Authorize"] = function()
+            if discord().enabled == true and discord().authorized ~= true then
+                S.discord.authorizationRequested = true
+            end
+        end
+        d["C_Discord.UpdateGuildLobby"] = function()
+            if canAccessDiscordLobby() then S.discord.guildLobbyUpdateRequested = true end
         end
         d["C_Discord.IsEnabled"] = function() return discord().enabled == true end
         d["C_Discord.IsVoiceEnabled"] = function() return discord().voiceEnabled == true end
@@ -7549,6 +7566,12 @@ return function(env)
             return frameCPU(frame, includeChildren)
         end
         d.GetScriptCPUUsage = function() return S.player.scriptCPU or 0 end
+        if client == "forever" then
+            d.GetScriptBucketThrottleLimits = function()
+                if S.player.scriptBucketThrottleLimits then return copy(S.player.scriptBucketThrottleLimits) end
+                if st.onDefault then st.onDefault("GetScriptBucketThrottleLimits") end
+            end
+        end
         d.ResetCPUUsage = function()
             S.player.functionCPU, S.player.addonCPU, S.player.scriptCPU, S.player.eventCPU = nil, nil, nil, nil
         end
@@ -11178,7 +11201,9 @@ return function(env)
         d["C_PvP.GetHonorRewardInfo"] = function(level) return copy((honor().rewards or {})[level]) end
         if client == "forever" then
             -- Pinned PVPHonorSystem.lua supplies the return shapes. Reward packs are explicit fixture data.
-            for name, field in pairs({ Items = "items", Currencies = "currencies", Money = "money", Title = "title" }) do
+            -- The 7.3.5 honor UI reads artifact power as a number. The current honor panel never selects a pack.
+            for name, field in pairs({ Items = "items", Currencies = "currencies", Money = "money",
+                ArtifactPower = "artifactPower", Title = "title" }) do
                 d["GetRewardPack" .. name] = function(id)
                     local row = ((S.pvp or {}).rewardPacks or {})[id]
                     return row and copy(row[field])
@@ -17426,6 +17451,15 @@ return function(env)
     end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        local limits = v.scriptBucketThrottleLimits
+        if limits ~= nil then
+            need(client == "forever" and type(limits) == "table", "player.scriptBucketThrottleLimits needs a Forever record")
+            for _, key in ipairs({ "PerSecondNormal", "PerSecondRestricted", "BurstNormal", "BurstRestricted" }) do
+                local ms = limits["luaScriptBucketThrottleMaxMs" .. key]
+                need(type(ms) == "number" and ms >= 0 and ms < math.huge,
+                    "player.scriptBucketThrottleLimits needs nonnegative milliseconds for " .. key)
+            end
+        end
         need(v.specialSplashScreen == nil or (client == "forever" and type(v.specialSplashScreen) == "boolean"),
             "player.specialSplashScreen needs a Forever boolean")
         need(v.impulseID == nil or isID(v.impulseID), "player.impulseID needs a positive integer")
@@ -19214,6 +19248,8 @@ return function(env)
                     end
                 end
                 need(row.money == nil or row.money == 0 or isID(row.money), "reward pack money needs nonnegative integer copper")
+                need(row.artifactPower == nil or row.artifactPower == 0 or isID(row.artifactPower),
+                    "reward pack artifactPower needs a nonnegative integer")
                 need(row.title == nil or isID(row.title), "reward pack title needs a title ID")
             end
         end
@@ -21095,6 +21131,7 @@ return function(env)
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
+            S.unlearnSpecializationRequest = nil
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end

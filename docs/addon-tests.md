@@ -523,6 +523,17 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Enable local call recording with `ctx.state({telemetryRequests={}})`. Inspect `ctx.state().telemetryRequests` for achievement calls on both clients and splash calls on Forever. Rows contain `api` and, when applicable, a nonsecret `achievementID`. Pass `false` to disable recording. Nothing leaves the harness.
+
+In `ctx.character()`, Era records the specialization index in `unlearnSpecializationRequest`. Forever records `discord.authorizationRequested` and `discord.guildLobbyUpdateRequested`. These requests do not remove talents, authorize accounts or contact a service.
+
+Forever supports these optional inputs.
+
+- Set `ctx.state({progression={showIslandsWeeklyPOI=true}})` independently of the weekly quest ID.
+- Use `ctx.state({wowLabsParty={invites={{playerName="Scout",inviterGUID="Player-1-101"}},playerGUID="Player-1-100",isPartyFull=false,isPartyLeader=true,isAlone=false}})` to test party reads. Invite indices start at zero. Clear with `wowLabsParty=false`. Login and queue access stay unchanged.
+- Set `pvp.rewardPacks[id].artifactPower` in a character fixture for an explicit amount.
+- Supply `player.scriptBucketThrottleLimits` in a character fixture with all four nonnegative millisecond values. Prefix `PerSecondNormal`, `PerSecondRestricted`, `BurstNormal` and `BurstRestricted` with `luaScriptBucketThrottleMaxMs`. The query returns a copy. Without data it reports a default and returns no values. The harness does not enforce client execution limits.
+
 After creating an active premade listing, replace it with `ctx.character({lfg={entryExpiration="timeout"}})` or use `"tooManyPlayers"`. Only an existing listing can expire. Removing it without a reason skips the expiry notice.
 
 Both clients accept `exclusiveSpecialization` and `exclusiveClass` on spellbook spells and pet actions for `IsSpellClassOrSpec`. Quest map rows accept `poiChildDepth`, `poiIsQuestStart`, `poiInProgress`, `isCombatAllyQuest` and `isMeta`.

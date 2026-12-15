@@ -42,13 +42,13 @@ bind("MaximizeMinimizeButtonFrameMixin",size)
 if era then return end
 
 -- QueueStatusFrame reads the native LobbyMatchmakerQueueInfo snapshot.
-local lobby = st.capi.get()
+local capiState = st.capi.get()
 local function enumValue(value, limits)
     return type(value) == "number" and value % 1 == 0 and value >= limits.MinValue and value <= limits.MaxValue
 end
 st.capi.areas.lobbyQueue = function(value)
     if value == false then
-        lobby.lobbyQueue = nil
+        capiState.lobbyQueue = nil
     else
         assert(type(value) == "table" and type(value.isQueueActive) == "boolean"
             and enumValue(value.playlistEntryID, Enum.PartyPlaylistEntryMeta)
@@ -56,16 +56,66 @@ st.capi.areas.lobbyQueue = function(value)
             and value.isQueueActive == (value.queueState ~= Enum.PlunderstormQueueState.None)
             and type(value.queueStartTime) == "number" and value.queueStartTime >= 0 and value.queueStartTime < math.huge,
             "lobbyQueue needs a consistent LobbyMatchmakerQueueInfo record or false")
-        lobby.lobbyQueue = { isQueueActive = value.isQueueActive, playlistEntryID = value.playlistEntryID,
+        capiState.lobbyQueue = { isQueueActive = value.isQueueActive, playlistEntryID = value.playlistEntryID,
             queueState = value.queueState, queueStartTime = value.queueStartTime }
     end
     return {}
 end
 bind("C_LobbyMatchmakerInfo", {
-    GetCurrQueuePlaylistEntry = function() return lobby.lobbyQueue and lobby.lobbyQueue.playlistEntryID end,
-    GetCurrQueueState = function() return lobby.lobbyQueue and lobby.lobbyQueue.queueState end,
-    GetQueueStartTime = function() return lobby.lobbyQueue and lobby.lobbyQueue.queueStartTime or 0 end,
-    IsInQueue = function() return lobby.lobbyQueue ~= nil and lobby.lobbyQueue.isQueueActive end,
+    GetCurrQueuePlaylistEntry = function() return capiState.lobbyQueue and capiState.lobbyQueue.playlistEntryID end,
+    GetCurrQueueState = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueState end,
+    GetQueueStartTime = function() return capiState.lobbyQueue and capiState.lobbyQueue.queueStartTime or 0 end,
+    IsInQueue = function() return capiState.lobbyQueue ~= nil and capiState.lobbyQueue.isQueueActive end,
+})
+
+-- Camelot FriendsFrame converts row IDs to zero-based invite indices.
+-- UnitPopupShared compares context GUIDs with the local player for party menus.
+st.capi.areas.wowLabsParty = function(value)
+    if value == false then
+        capiState.wowLabsParty = nil
+        return {}
+    end
+    assert(type(value) == "table" and (value.playerGUID == nil or type(value.playerGUID) == "string"),
+        "wowLabsParty needs a party record or false")
+    local party = { playerGUID = value.playerGUID, invites = {} }
+    for _, key in ipairs({ "isPartyFull", "isPartyLeader", "isAlone" }) do
+        assert(value[key] == nil or type(value[key]) == "boolean", "wowLabsParty." .. key .. " needs a boolean")
+        party[key] = value[key]
+    end
+    if value.invites ~= nil then
+        local invites = value.invites
+        assert(type(invites) == "table", "wowLabsParty.invites needs a list")
+        for index, row in pairs(invites) do
+            assert(type(index) == "number" and index % 1 == 0 and index >= 1 and index <= #invites
+                and type(row) == "table" and type(row.playerName) == "string" and type(row.inviterGUID) == "string",
+                "wowLabsParty.invites needs a list of names and GUIDs")
+            party.invites[index] = { playerName = row.playerName, inviterGUID = row.inviterGUID }
+        end
+        for index = 1, #invites do assert(party.invites[index], "wowLabsParty.invites needs a list of names and GUIDs") end
+    end
+    capiState.wowLabsParty = party
+    return {}
+end
+local function wowLabsParty()
+    return capiState.wowLabsParty
+end
+bind("C_WoWLabsMatchmaking", {
+    GetNumPartyInvites = function()
+        local party = wowLabsParty()
+        if party then return #party.invites end
+    end,
+    GetPartyInviteByIndex = function(index)
+        local party = wowLabsParty()
+        local row = party and type(index) == "number" and party.invites[index + 1]
+        if row then return row.playerName, row.inviterGUID end
+    end,
+    IsPartyFull = function() local party = wowLabsParty(); return party and party.isPartyFull end,
+    IsPartyLeader = function() local party = wowLabsParty(); return party and party.isPartyLeader end,
+    IsAloneInWoWLabsParty = function() local party = wowLabsParty(); return party and party.isAlone end,
+    IsPlayer = function(guid)
+        local party = wowLabsParty()
+        if party and party.playerGUID ~= nil then return guid == party.playerGUID end
+    end,
 })
 
 bind("UIPanelCloseButtonDefaultAnchorsMixin",{OnLoad=function(self)
