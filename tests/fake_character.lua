@@ -164,7 +164,7 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
     targettarget = "UNIT_TARGET", softenemy = "PLAYER_SOFT_ENEMY_CHANGED", softfriend = "PLAYER_SOFT_FRIEND_CHANGED",
     softinteract = "PLAYER_SOFT_INTERACT_CHANGED" }
 -- Apply restrictions before any unit builds event payloads for this snapshot.
-local AREAS = { "secrets", "player", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
+local AREAS = { "secrets", "player", "buildOptions", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
@@ -351,6 +351,9 @@ return function(env)
     local BASE_NAME, BASE_CLASS = rawget(_G, "UnitName"), rawget(_G, "UnitClass") -- the harness's answers for the player
     env.characterForce = force
     local S -- the state
+    d.GetBuildOption = function(name)
+        if S.buildOptions then return S.buildOptions[name] end
+    end
     local pending -- the events a set() collects
     local function ev(name, ...) pending[#pending + 1] = { name, n = select("#", ...) + 1, ... } end
     local function prior(path) -- what an earlier fake file installed under this name (the idle answer)
@@ -3621,12 +3624,13 @@ return function(env)
         return d.GetDefaultScale()
     end
     -- SettingsPanel:FinalizeCommit treats RestartGx and UpdateWindow as separate operations.
-    -- Capture the configuration at restart, without firing a window change or reloading the UI.
+    -- Graphics.lua refreshes its API setting on the synchronous GX_RESTARTED event.
     d.RestartGx = function()
         S.screen = S.screen or {}
         local w, h = physical()
         S.screen.gxRestarts = (S.screen.gxRestarts or 0) + 1
         S.screen.gx = { width = w, height = h, uiScale = uiScale() }
+        fire("GX_RESTARTED")
     end
     d.SetupFullscreenScale = function()
         local root = rawget(_G, "UIParent")
@@ -4674,6 +4678,10 @@ return function(env)
         -- GamepadReticle uses visibility to show its aiming icons when the cursor is hidden.
         d.IsCursorVisible = function()
             return not d.IsMouselooking() and (not d.IsUsingGamepad() or d.IsGamePadCursorControlEnabled())
+        end
+        -- The action bar publishes the nameplate refresh after it changes this target.
+        d.SetPreferredGamepadInteractTarget = function(unit)
+            S.preferredGamepadInteractTarget = lower(unit)
         end
     end
     -- Blizzard_NamePlates and GamepadActionBars query the result before displaying the icon.
@@ -10645,6 +10653,22 @@ return function(env)
         return true
     end
     d.GetNumBindings = function() return #binds() end
+    -- The jump and screenshot binding bodies in Bindings_Vanilla/Camelot.xml
+    -- share the fake movement and screenshot state used by direct API calls.
+    def("RunBinding", function(before, command, keystate)
+        if keystate ~= nil and keystate ~= "down" and keystate ~= "up" then return end
+        if command == "JUMP" then
+            if keystate == "up" then d.AscendStop() else d.JumpOrAscendStart() end
+        elseif command == "SCREENSHOT" then
+            if keystate ~= "up" then d.Screenshot() end
+        elseif client == "forever" and (command == "OPENRADIAL" or command == "TOGGLEUIFOCUS") then
+            if keystate == "up" then return end
+            local mode = _G.GamepadMode
+            if command == "OPENRADIAL" then mode.OpenRadial() else mode.ToggleUIFocus() end
+        elseif before then
+            return before(command, keystate)
+        end
+    end)
     d.GetBinding = function(i)
         local e = binds()[tonumber(i) or 0]
         if e then local k = keysOf(e.command, e.context); return e.command, e.category or "", k[1], k[2] end
@@ -15555,6 +15579,14 @@ return function(env)
     end
     S = idle()
     local build = {}
+    function build.buildOptions(v)
+        need(type(v) == "table", "buildOptions maps option names to booleans")
+        for name, flag in pairs(v) do
+            need(type(name) == "string" and name ~= "" and type(flag) == "boolean",
+                "buildOptions maps nonempty option names to booleans")
+        end
+        return copy(v)
+    end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
         validateMobThreat(v.threatByMob)
@@ -17879,6 +17911,7 @@ return function(env)
             local fresh = idle()
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following, S.sharedQuest = nil, nil, nil, nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
+            S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too

@@ -3641,10 +3641,31 @@ for _,client in ipairs({"era","forever"}) do
         m.layoutInfo={layouts={{layoutName="Shared",layoutType=t.Account,systems={}},
             {layoutName="Solo",layoutType=t.Character,systems={}}},activeLayout=1}
         m:UpdateLayoutCounts(m.layoutInfo.layouts)
-        -- Native name approval and import codec are separate client boundaries.
-        H.stub(C_EditMode,"IsValidLayoutName",function(name) return name~="Rejected" end)
-        return m,t
+        st.capi.set({editMode={rejectedNames={Rejected=true},layoutStrings={sample=m.layoutInfo.layouts[1]}}})
+        return m,t,st
     end
+    test(label.."layout replay validates pairs before replacing valid data",function()
+        local m,t,st=start()
+        T.raises(function() st.capi.set({editMode={layoutStrings={sample="bad"}}}) end,"layoutStrings")
+        T.raises(function() st.capi.set({editMode={rejectedNames={Rejected=1}}}) end,"rejectedNames")
+        m:ShowImportLayoutDialog()
+        local d=EditModeImportLayoutDialog
+        d:GetImportEditBox():SetText("sample")
+        T.eq(d:GetLayoutInfo().layoutName,"Shared")
+        d:GetEditBox():SetText("Rejected")
+        T.eq(d:CanAccept(),false)
+        d:GetEditBox():SetText("Copy")
+        T.eq(d:CanAccept(),true)
+        T.eq(C_EditMode.ConvertLayoutInfoToString(d:GetLayoutInfo()),"sample")
+    end)
+    test(label.."unknown layout encodings report missing evidence",function()
+        local m,_,st=start()
+        local chosen={}
+        st.onChosen=function(name) chosen[#chosen+1]=name end
+        T.eq(C_EditMode.ConvertLayoutInfoToString(m.layoutInfo.layouts[2]),"")
+        T.eq(select("#",C_EditMode.ConvertStringToLayoutInfo("unknown")),0)
+        T.same(chosen,{"C_EditMode.ConvertLayoutInfoToString","C_EditMode.ConvertStringToLayoutInfo"})
+    end)
     test(label.."unsaved changes has no name, accept or scope controls",function()
         start()
         local d=EditModeUnsavedChangesDialog

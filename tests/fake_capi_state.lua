@@ -254,7 +254,14 @@ return function(env)
             for i, row in ipairs(monitor(id)[fullscreen and "fullscreen" or "windowed"] or {}) do sizes[i] = size(row) end
             return sizes
         end)
+        local function selectedMonitor() return tonumber(_G.GetCVar("gxMonitor")) or 0 end
+        local function fullscreen() return _G.GetCVarBool("gxMaximize") end
         api("SetGameWindowSize", function(x, y)
+            -- Graphics.lua passes the selected monitor's default mode as 0x0.
+            if x == 0 and y == 0 then
+                local default = d["C_VideoOptions.GetDefaultGameWindowSize"](selectedMonitor())
+                x, y = default.x, default.y
+            end
             if type(x) ~= "number" or type(y) ~= "number" or x <= 0 or y <= 0 or x % 1 ~= 0 or y % 1 ~= 0 then return end
             local before = size(S.video.current)
             if before.x == x and before.y == y then return end
@@ -274,8 +281,13 @@ return function(env)
 
         -- The shared Graphics settings use gxMonitor for the CVar monitor ID and
         -- gxMaximize for borderless fullscreen. Reuse the C_VideoOptions size model.
-        local function selectedMonitor() return tonumber(_G.GetCVar("gxMonitor")) or 0 end
-        local function fullscreen() return _G.GetCVarBool("gxMaximize") end
+        -- SettingsPanel applies these selections after it commits the individual settings.
+        def("UpdateWindow", function()
+            local current = size(S.video.current)
+            S.video.window = { width = current.x, height = current.y, monitor = selectedMonitor(),
+                fullscreen = fullscreen(), vsync = _G.GetCVarBool("vsync"),
+                notchMode = tonumber(_G.GetCVar("NotchedDisplayMode")) }
+        end)
         def("GetMonitorAspectRatio", function()
             local dimensions = d["C_VideoOptions.GetDefaultGameWindowSize"](selectedMonitor())
             if dimensions.y > 0 then return dimensions.x / dimensions.y end
@@ -2324,6 +2336,34 @@ return function(env)
             return p.canChangeLocale == true, p.canChangeDatacenterLocality == true
         end)
         if client == "forever" then
+            def("C_AccountServices.RequestPreferredPlaySettings", function()
+                local p = S.account.preferredPlay
+                if not p then return false end
+                p.loaded = true
+                fire("PREFERRED_PLAY_SETTINGS_UPDATED")
+                return true
+            end)
+            def("C_AccountServices.SetPreferredPlaySettings", function(locale, region)
+                local p = S.account.preferredPlay
+                if not p or not p.loaded then return end
+                local timestamp = _G.GetServerTime()
+                local cooldown = (p.changeCooldownDays or 0) * 86400
+                local function canApply(id, current, enabled, last, ids)
+                    if id == current or not enabled then return false end
+                    if last and last > 0 and timestamp < last + cooldown then return false end
+                    for _, valid in ipairs(ids or {}) do
+                        if valid == id then return true end
+                    end
+                    return false
+                end
+                local l = locale ~= 0 and canApply(locale, p.preferredLocaleID, p.canChangeLocale,
+                    p.lastPreferredLocaleChangeDate, p.localeIDs)
+                local r = region ~= 0 and canApply(region, p.preferredDatacenterLocalityID, p.canChangeDatacenterLocality,
+                    p.lastPreferredDatacenterLocalityChangeDate, p.datacenterLocalityIDs)
+                if l then p.preferredLocaleID, p.lastPreferredLocaleChangeDate = locale, timestamp end
+                if r then p.preferredDatacenterLocalityID, p.lastPreferredDatacenterLocalityChangeDate = region, timestamp end
+                if l or r then fire("PREFERRED_PLAY_SETTINGS_UPDATED") end
+            end)
             def("C_AccountServices.GetPreferredLocales", function()
                 local p = S.account.preferredPlay or {}
                 return copy(p.localeIDs), copy(p.localeNames)
@@ -2331,6 +2371,35 @@ return function(env)
             def("C_AccountServices.GetPreferredDatacenterLocalities", function()
                 local p = S.account.preferredPlay or {}
                 return copy(p.datacenterLocalityIDs), copy(p.datacenterLocalityNames)
+            end)
+        elseif client == "era" then
+            -- Classic ProductChoice.lua reads ordered choices with ordered product rows.
+            local function choices() return S.account.productChoices or {} end
+            def("C_ProductChoice.GetChoices", function()
+                local ids = {}
+                for i, choice in ipairs(choices()) do ids[i] = choice.id end
+                return ids
+            end)
+            def("C_ProductChoice.GetProducts", function(id)
+                for _, choice in ipairs(choices()) do
+                    if choice.id == id then return copy(choice.products or {}) end
+                end
+                return {}
+            end)
+            def("C_ProductChoice.MakeSelection", function(choiceID, productID)
+                for index, choice in ipairs(choices()) do
+                    if choice.id == choiceID then
+                        for _, product in ipairs(choice.products or {}) do
+                            if product.id == productID and not product.disabled then
+                                table.remove(choices(), index)
+                                fire("PRODUCT_CHOICE_UPDATE")
+                                return true
+                            end
+                        end
+                        break
+                    end
+                end
+                return false
             end)
         end
         def("C_AlliedRaces.GetRaceInfoByID", function(id)
@@ -2881,7 +2950,25 @@ return function(env)
     area("contentTracking", "CONTENT_TRACKING_LIST_UPDATE", {})
     area("tracking", "MINIMAP_UPDATE_TRACKING", {}); area("toyBox", "TOYS_UPDATED", {}); S.restrictions = {}
     area("flags", nil, {}); S.overlays, S.summons = {}, {}; area("petSpells", nil, nil)
-    area("zonePvP", "ZONE_CHANGED", nil); area("editMode", nil, {})
+    area("zonePvP", "ZONE_CHANGED", nil)
+    S.editMode = {}
+    capi.areas.editMode = function(v)
+        if v == false then S.editMode = {}; return end
+        if type(v) ~= "table" then error("editMode needs a table", 0) end
+        for _, key in ipairs({ "layoutStrings", "rejectedNames" }) do
+            if v[key] ~= nil then
+                if type(v[key]) ~= "table" then error("editMode." .. key .. " needs a table", 0) end
+                for text, value in pairs(v[key]) do
+                    if type(text) ~= "string" or text == "" then error("editMode." .. key .. " needs nonempty string keys", 0) end
+                    if key == "layoutStrings" then
+                        if type(value) ~= "table" or type(value.systems) ~= "table" or type(value.layoutName) ~= "string"
+                            or type(value.layoutType) ~= "number" then error("editMode.layoutStrings needs EditModeLayoutInfo records", 0) end
+                    elseif type(value) ~= "boolean" then error("editMode.rejectedNames needs boolean values", 0) end
+                end
+            end
+        end
+        S.editMode = copy(v)
+    end
     -- Blizzard_GarrisonLandingPage uses site types for buildings and research. Followers can
     -- be referenced by their database ID (QuestInfo) or their recruited ID (mission UI).
     area("garrison", nil, {})
@@ -10649,6 +10736,31 @@ return function(env)
         event("SETTINGS_PANEL_OPEN", category, element)
     end)
     def("C_UI.Reload", function() S.reloadRequested = true end)
+    if client == "forever" then def("UIReload", d["C_UI.Reload"]) end
+    -- Replay opaque client strings. Never interpret an import or invent a game encoding.
+    def("C_EditMode.ConvertStringToLayoutInfo", function(text)
+        local layouts = S.editMode.layoutStrings
+        if layouts and layouts[text] then return copy(layouts[text]) end
+        if st.onChosen then st.onChosen("C_EditMode.ConvertStringToLayoutInfo") end
+    end)
+    def("C_EditMode.ConvertLayoutInfoToString", function(info)
+        local found
+        for text, layout in pairs(S.editMode.layoutStrings or {}) do
+            -- Compare down to the setting values inside each system.
+            if tCompare(layout, info, 5) then
+                if found then found = nil; break end
+                found = text
+            end
+        end
+        if not found and st.onChosen then st.onChosen("C_EditMode.ConvertLayoutInfoToString") end
+        return found or ""
+    end)
+    def("C_EditMode.IsValidLayoutName", function(name)
+        -- Both layout dialogs cap names at 30 letters. Additional client filters are fixture supplied.
+        return type(name) == "string" and name:find("%S") ~= nil and not name:find("%z")
+            and #(name:gsub("[\128-\191]", "")) <= 30 and not (S.editMode.rejectedNames or {})[name]
+    end)
+    def("C_EditMode.OnEditModeExit", function() S.editMode.exits = (S.editMode.exits or 0) + 1 end)
     local before = global("C_EditMode.GetLayouts")
     def("C_EditMode.GetLayouts", function()
         local r = before and before() or { layouts = {}, activeLayout = 1 }
@@ -12347,6 +12459,10 @@ return function(env)
         end
         S.storeVisibility = S.storeVisibility or {}
         table.insert(S.storeVisibility, { shown = shown, contextKey = key })
+    end)
+    def("C_StorePublic.DoesGroupHavePurchaseableProducts", function(groupID)
+        if type(groupID) ~= "number" then error("Usage: C_StorePublic.DoesGroupHavePurchaseableProducts(groupID)", 2) end
+        return S.flags.store == true and (S.flags.storeProductGroups or {})[groupID] == true
     end)
     def("C_StorePublic.HasPurchaseableProducts", function()
         return S.flags.store == true and #(S.flags.storeProducts or {}) > 0

@@ -521,6 +521,44 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Layout replay and client settings
+
+At level 9, supply exact import and export pairs through `ctx.state`.
+
+```lua
+ctx.state({ editMode = {
+    layoutStrings = {
+        ["sample"] = { layoutName = "Party", layoutType = Enum.EditModeLayoutType.Account, systems = {} },
+    },
+    rejectedNames = { Reserved = true },
+} })
+```
+
+Use a captured string and its matching layout to test real data. The example
+uses a synthetic string. Each import returns a fresh copy. Unknown imports
+return no values. Unknown or ambiguous exports return an empty string.
+Both report missing evidence. This replay cannot generate a new game string.
+Name checks use the dialog limit of 30 letters, reject blank names and
+honor explicit rejections. Check `ctx.state().editMode.exits` for exit calls.
+
+Use `ctx.character({ buildOptions = { Example = false } })` to distinguish
+a disabled build option from an unknown one. The offline binding model handles
+jump and screenshot on both clients and radial menu and UI focus on Forever.
+The preferred gamepad target records the selection before the refresh callback.
+It cannot verify which icon the game renders.
+
+After a window commit, inspect `ctx.state().video.window` for the selected
+monitor, dimensions, fullscreen mode, vertical sync and notch mode.
+A graphics restart signals `GX_RESTARTED`. Forever records a UI reload request.
+
+For store tests, set `flags.store` and `flags.storeProductGroups[groupID]`
+in `ctx.state`. Era reads ordered `account.productChoices` records with an
+`id` and a `products` array. Each product has an `id` and an optional
+`disabled` flag. Selecting an available product removes the pending choice
+in the fixture. Forever reads `account.preferredPlay` with `localeIDs`,
+`datacenterLocalityIDs`, change permissions and `changeCooldownDays`.
+Advance the clock by zero to deliver queued updates.
+
 ### Connections, loot and group rewards
 
 At level 9, set `player.net.protocolHome` and `protocolWorld` to 1 for TCP or

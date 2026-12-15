@@ -552,6 +552,7 @@ function M.index(folder, client, late)
                   include = rel == (client == "era" and "Classic/Blizzard_StoreUIInsecure.lua" or "Blizzard_Shared_StoreUIInsecure.lua")
                       or rel == (client == "era" and "Classic/Blizzard_StoreUIInbound.lua" or "Blizzard_Shared_StoreUIInbound.lua")
                       or rel == (client == "era" and "Vanilla/Blizzard_StoreUISecure.lua" or "Blizzard_Shared_StoreUISecure.lua")
+                      or (client == "forever" and rel == "Blizzard_Shared_StoreUIToggle.lua")
               elseif addon == "Blizzard_BNet" then
                   include = filename:lower() == "bnetshared.lua"
               elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
@@ -953,6 +954,9 @@ function M.sandbox(index, st, late, registrants)
                 -- These private formats are absent from the global string census.
                 scope = setmetatable({ CATALOG_SHOP_TOPUPFLOW_PURCHASE = "%d",
                     CATALOG_SHOP_TOPUPFLOW_CURRENT_BALANCE = "%d" }, { __index = E, __newindex = E })
+            elseif id == "Blizzard_StoreUI/Blizzard_Shared_StoreUIToggle.lua" then
+                -- The imported glue already shares the sandbox's global scope.
+                scope = setmetatable({ SwapToGlobalEnvironment = function() end }, { __index = E, __newindex = E })
             end
             local pollPerformance
             if chunk and id == "Blizzard_AddOnPerformance/AddOnPerformance.lua" then
@@ -1238,7 +1242,8 @@ function M.load(st, folder, client, env, late)
                     end
                     for name,file in pairs({NamePlatesTutorialMixin="Frame/Nameplates",
                             RaidFramePreviewMixin="Frame/Interface", ArachnophobiaMixin="Frame/Accessibility",
-                            SettingsTabNarrationMixin="Shared/Graphics"}) do
+                            SettingsTabNarrationMixin="Shared/Graphics",
+                            SettingsAdvancedQualityControlsMixin="Shared/Graphics"}) do
                         local source, target = rawget(definitions,name), rawget(_G,name)
                         if source and target then
                             for method,fn in pairs(source) do

@@ -1036,6 +1036,41 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(p().jumping,false)
         T.eq(IsPlayerMoving(),false)
     end)
+    playerTest("input build options preserve false and unknown",function(_,_,st)
+        T.eq(GetBuildOption("CanChangeAutoRangedCombatSpell"),nil)
+        st.character.set({buildOptions={CanChangeAutoRangedCombatSpell=true,RestrictedAuraAPI=false}})
+        T.eq(GetBuildOption("CanChangeAutoRangedCombatSpell"),true)
+        T.eq(GetBuildOption("RestrictedAuraAPI"),false)
+        T.eq(GetBuildOption("Unknown"),nil)
+        st.character.set({buildOptions={}})
+        T.eq(GetBuildOption("CanChangeAutoRangedCombatSpell"),nil)
+    end)
+    playerTest("binding motion: RunBinding dispatches jump edges and screenshot",function(_,_,st)
+        local events={}
+        H.stub(st,"fireEvent",function(event) events[#events+1]=event end)
+        st.character.set({player={swimming=true}})
+        wipe(events)
+        RunBinding("JUMP","down")
+        T.ok(IsPlayerMoving())
+        RunBinding("JUMP","up")
+        T.eq(IsPlayerMoving(),false)
+        RunBinding("SCREENSHOT","up")
+        RunBinding("SCREENSHOT")
+        T.same(events,{"PLAYER_STARTED_MOVING","PLAYER_STOPPED_MOVING","SCREENSHOT_STARTED","SCREENSHOT_SUCCEEDED"})
+        local unsupported={}
+        H.stub(st,"onEmpty",function(...) unsupported={...} end)
+        RunBinding("UNKNOWN","down")
+        T.same(unsupported,{"RunBinding","UNKNOWN","down"})
+        if not era then
+            local gamepad={}
+            H.stub(GamepadMode,"OpenRadial",function() gamepad[#gamepad+1]="radial" end)
+            H.stub(GamepadMode,"ToggleUIFocus",function() gamepad[#gamepad+1]="focus" end)
+            RunBinding("OPENRADIAL","up")
+            RunBinding("OPENRADIAL")
+            RunBinding("TOGGLEUIFOCUS","down")
+            T.same(gamepad,{"radial","focus"})
+        end
+    end)
     playerTest("binding motion: walk, sheath and five camera presets",function(_,_,st)
         st.character.set({player={sheathState=3,runSpeed=9,walkSpeed=3},input={zoom=6}})
         T.eq(GetSheathState(),3)
@@ -7585,6 +7620,38 @@ test("progression batch: hidden currency links and backpack watches use stable I
     end
 end)
 
+test("UI records: edit mode replays exact layout pairs without aliasing or stale exports", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local e = C_EditMode
+            local layout = { layoutName = "Party", layoutType = Enum.EditModeLayoutType.Account,
+                systems = { { system = 1, anchorInfo = { offsetX = 2 }, settings = { { setting = 3, value = 5 } } } } }
+            ctx.state({ editMode = { layoutStrings = { ["sample one"] = layout } } })
+            local imported = assert(e.ConvertStringToLayoutInfo("sample one"))
+            local exported = e.ConvertLayoutInfoToString(imported)
+            imported.systems[1].settings[1].value = 7
+            assert(e.ConvertLayoutInfoToString(imported) ~= exported)
+            local fresh = e.ConvertStringToLayoutInfo(exported)
+            e.OnEditModeExit()
+            e.OnEditModeExit()
+            local exits = ctx.state().editMode.exits
+            ctx.state({ editMode = false })
+            return J(exported, fresh.systems[1].settings[1].value, exits,
+                select("#", e.ConvertStringToLayoutInfo("sample one")))
+        end, toc), "returned [sample one|5|2|0]")
+    end
+end)
+
+test("UI records: layout name validation counts letters and supports client rejections", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.state({ editMode = { rejectedNames = { Reserved = true } } })
+            local valid = C_EditMode.IsValidLayoutName
+            return J(valid("  "), valid("Party"), valid("Reserved"), valid(("é"):rep(30)), valid(("é"):rep(31)))
+        end, toc), "returned [false|true|false|true|false]")
+    end
+end)
+
 test("UI records: layout deletion notification follows save without removing another layout", function()
     for _, toc in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
@@ -10694,12 +10761,17 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             local got = watch("DISPLAY_SIZE_CHANGED")
             v.SetGameWindowSize(0, 2)
             local before = v.GetCurrentGameWindowSize()
+            SetCVar("gxMonitor", 2)
+            SetCVar("gxMaximize", 1)
             v.SetGameWindowSize(1280, 720)
             v.SetGameWindowSize(1280, 720)
+            local explicit = v.GetCurrentGameWindowSize()
+            v.SetGameWindowSize(0, 0)
+            v.SetGameWindowSize(0, 0)
             ctx.advance(0)
-            return J(before.x, v.GetCurrentGameWindowSize().y, v.GetDefaultGameWindowSize(2).x, v.GetGameWindowSizes(2, true)[1].x,
+            return J(before.x, explicit.y, v.GetCurrentGameWindowSize().y, v.GetDefaultGameWindowSize(2).x, v.GetGameWindowSizes(2, true)[1].x,
                 v.GetGameWindowSizes(2, false)[1].x, v.GetGxAdapterInfo()[1].name, v.IsSpellVisualDensitySystemSupported(), #got)
-        end, toc), "returned [900|720|1600|1280|800|GPU|true|1]")
+        end, toc), "returned [900|720|900|1600|1280|800|GPU|true|2]")
     end)
     test("graphics settings model: " .. toc .. " display selection and rendering use independent state", function()
         T.eq(ok(9, function(ctx)
@@ -17471,6 +17543,25 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             SetupFullscreenScale()
             return J(before, UIParent:GetScale(), ctx.character().screen.gx)
         end, toc), "returned [0.75|2|2048|1024|0.9|nil]")
+    end)
+    test("display commit: " .. client .. " applies window state and reports graphics restart", function()
+        T.eq(ok(9, function(ctx)
+            local calls={}
+            local frame=CreateFrame("Frame")
+            frame:RegisterEvent("GX_RESTARTED")
+            frame:SetScript("OnEvent",function(_,event,...)
+                calls[#calls+1]=J(event,select("#",...),ctx.character().screen.gxRestarts,ctx.state().video.window==nil)
+            end)
+            ctx.state({video={current={x=1024,y=768}}})
+            SetCVar("gxMonitor",2)
+            SetCVar("gxMaximize",1)
+            SetCVar("vsync",0)
+            SetCVar("NotchedDisplayMode",2)
+            SettingsPanel:FinalizeCommit(false,true,true,true)
+            local window=ctx.state().video.window or {}
+            return J(table.concat(calls,","),window.width,window.height,window.monitor,window.fullscreen,window.vsync,
+                window.notchMode,ctx.state().reloadRequested==true)
+        end,toc),"returned [GX_RESTARTED|0|1|true|1024|768|2|true|false|2|"..(toc==FOREVER and "true" or "false").."]")
     end)
     test("display queries: " .. client .. " client error identifiers and optional sounds", function()
         T.eq(ok(9, function(ctx)
@@ -24646,6 +24737,32 @@ do
         T.eq(b:GetAttribute("spell"),nil)
         T.eq(b.SetChecked,bar.prevSetChecked)
     end)
+    if H.uiSourceDir("forever") then
+        test("target bars: source updates the preferred interact target before notifying",function()
+            T.finally(H.snapshot())
+            local scope
+            local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,
+                gameData=true,level8=true,level9=true,uiSource=H.uiSourceDir("forever"),
+                inspectUISource=function(_,env) scope=env end})
+            st.onUIFailure=function(path) error(path) end
+            T.eq(st.installedFrom["GamepadMainActionBarFrameMixin.UpdateInteractIcons"],"blizzard-ui")
+            local core=true
+            H.stub(scope,"GamepadSharedUtility",{InputBindingManager={IsOnlyCoreBindingSetActive=function() return core end}})
+            local icon=CreateFrame("Frame"):CreateTexture()
+            local bar=Mixin({PageUnit={actionBars={topBar={Right={ActionButton1={SpecialActionIcon=icon}}}}}},
+                GamepadMainActionBarFrameMixin)
+            local notified={}
+            EventRegistry:RegisterCallback("Gamepad.PreferredGamepadInteractTargetChanged",function()
+                notified[#notified+1]=st.character.state().preferredGamepadInteractTarget or false
+            end,bar)
+            st.character.set({softinteract={name="Vendor",inInteractRange=true,cursorTexture=111}})
+            bar:UpdateInteractIcons()
+            T.eq(icon:GetTexture(),111)
+            core=false
+            bar:UpdateInteractIcons()
+            T.same(notified,{"softinteract",false})
+        end)
+    end
     targetBarTest("shortcuts and stacked overrides","GamepadShortcutsActionBarMixin",function(bar,main,units,source)
         local base=bar:GetParent().Bar
         local other=CreateFrame("Frame",nil,bar:GetParent())

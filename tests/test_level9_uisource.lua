@@ -15,7 +15,69 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("commerce gap: Era product choices are isolated fixture snapshots", function()
+    local st = uisClient("era")
+    T.same(C_ProductChoice.GetChoices(), {})
+    st.capi.set({ account = { productChoices = {{ id = 7, products = {{ id = 9, name = "Reward" }, { id = 10, disabled = true }} }} } })
+    C_ProductChoice.GetChoices()[1] = 0
+    C_ProductChoice.GetProducts(7)[1].name = "Renamed"
+    T.same(C_ProductChoice.GetChoices(), {7})
+    T.eq(C_ProductChoice.GetProducts(7)[1].name, "Reward")
+    T.same(C_ProductChoice.GetProducts(99), {})
+    local events = {}
+    st.fireEvent = function(event)
+        events[#events + 1] = event
+        return 1
+    end
+    T.eq(C_ProductChoice.MakeSelection(7, 10), false)
+    T.eq(C_ProductChoice.MakeSelection(7, 9), true)
+    T.same(C_ProductChoice.GetChoices(), {})
+    T.eq(C_ProductChoice.MakeSelection(7, 9), false)
+    T.same(events, {})
+    T.eq(st.beforeAdvance(), nil)
+    T.same(events, {"PRODUCT_CHOICE_UPDATE"})
+end)
+
+test("commerce gap: Forever account preference requests and partial updates deliver events", function()
+    local st = uisClient("forever")
+    H.clock(st)
+    T.eq(C_AccountServices.RequestPreferredPlaySettings(), false)
+    st.capi.set({ account = { preferredPlay = {
+        localeIDs = {2, 4}, datacenterLocalityIDs = {8, 9},
+        preferredLocaleID = 2, preferredDatacenterLocalityID = 8, canChangeLocale = true, changeCooldownDays = 1,
+    } } })
+    local frame = CreateFrame("Frame")
+    local updates = {}
+    st.fireEvent = function(event, ...)
+        if frame:IsEventRegistered(event) then frame:GetScript("OnEvent")(frame, event, ...) end
+        return 1
+    end
+    frame:RegisterEvent("PREFERRED_PLAY_SETTINGS_UPDATED")
+    frame:SetScript("OnEvent", function()
+        updates[#updates + 1] = {C_AccountServices.GetPreferredPlaySettings()}
+    end)
+    T.eq(C_AccountServices.RequestPreferredPlaySettings(), true)
+    T.same(updates, {})
+    st.beforeAdvance()
+    T.same(updates, {{true, 2, 8, 0, 0, 1}})
+    C_AccountServices.SetPreferredPlaySettings(4, 0)
+    C_AccountServices.SetPreferredPlaySettings(0, 9)
+    C_AccountServices.SetPreferredPlaySettings(2, 0)
+    T.eq(st.beforeAdvance(), nil)
+    T.same(updates[2], {true, 4, 8, GetServerTime(), 0, 1})
+    T.eq(#updates, 2)
+end)
+
 for _,client in ipairs({"era","forever"}) do
+    test("commerce gap: "..client.." store availability is scoped to the requested group", function()
+        local st = uisClient(client)
+        T.eq(C_StorePublic.DoesGroupHavePurchaseableProducts(3), false)
+        st.capi.set({ flags = { store = true, storeProductGroups = { [3] = true, [5] = false } } })
+        T.eq(C_StorePublic.DoesGroupHavePurchaseableProducts(3), true)
+        T.eq(C_StorePublic.DoesGroupHavePurchaseableProducts(5), false)
+        T.eq(C_StorePublic.DoesGroupHavePurchaseableProducts(8), false)
+        T.raises(function() C_StorePublic.DoesGroupHavePurchaseableProducts("3") end, "groupID")
+    end)
     test("token inbound: "..client.." partial source cannot publish unbound requests", function()
         local dir = "Interface/AddOns/Blizzard_WowTokenUI/"
         local root = W.tmpTree({
@@ -50,6 +112,30 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(st.capi.get().storeVisibility, nil)
     end)
     if H.uiSourceDir(client) then
+        if client == "forever" then
+            test("commerce gap: Forever stock store toggle switches between active stores", function()
+                local env
+                local st = uisClient(client, H.uiSourceDir(client), nil, function(_, e) env = e end)
+                T.eq(st.installedFrom.ToggleStoreUI, "blizzard-ui")
+                st.capi.set({ flags = { store = true } })
+                CheckActiveStoreForFree("PLAYER_LOGIN")
+                T.eq(rawget(env, "StoreFrame"):GetAttribute("checkforfree"), "PLAYER_LOGIN")
+                ToggleStoreUI("legacy")
+                T.eq(StoreFrame_IsShown(), true)
+                T.eq(StoreEscapePressed(), true)
+                T.eq(StoreFrame_IsShown(), false)
+                st.capi.set({ catalogShop = { enabled = true } })
+                ToggleStoreUI("catalog")
+                T.eq(CatalogShopInboundInterface.IsShown(), true)
+                T.eq(StoreFrame_IsShown(), false)
+                ToggleStoreUI()
+                T.eq(CatalogShopInboundInterface.IsShown(), false)
+                SetStoreUIShown(true)
+                T.eq(StoreFrame_IsShown(), true)
+                SetStoreUIShown(false)
+                T.eq(StoreFrame_IsShown(), false)
+            end)
+        end
         test("panel sources: "..client.." class dropdown uses client classes and selection callbacks", function()
             local st = uisClient(client, H.uiSourceDir(client))
             st.onUIFailure = function(path) error(path) end
@@ -1580,6 +1666,36 @@ for _,client in ipairs({"era","forever"}) do
             SettingsRegistrar:AddRegistrant(function() count=count+1 end)
             T.eq(count,1)
             T.eq(#slots,client=="era" and 15 or 20)
+        end)
+        test("graphics controls source: "..client.." initializes stock quality rows",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            local layout
+            local register=Settings.RegisterVerticalLayoutCategory
+            H.stub(Settings,"RegisterVerticalLayoutCategory",function(name)
+                local category, result=register(name)
+                if name==GRAPHICS_LABEL then layout=result end
+                return category,result
+            end)
+            SettingsRegistrar.registrants[1]()
+            local initializer
+            for _,row in ipairs(layout:GetInitializers()) do
+                if row.data and row.data.raidSettings then initializer=row end
+            end
+            T.ok(initializer)
+            T.eq(st.installedFrom["SettingsAdvancedQualityControlsMixin.Init"],"blizzard-ui")
+            local section=CreateFrame("Frame",nil,UIParent,"SettingsAdvancedQualitySectionTemplate")
+            section:Init(initializer)
+            local base=section.BaseQualityControls
+            T.eq(base.cbrHandles,section.cbrHandles)
+            T.ok(base:IsShown())
+            T.eq(section.RaidQualityControls:IsShown(),false)
+            T.eq(base.GraphicsQuality.SliderWithSteppers.Slider:GetValue(),Settings.GetSetting("PROXY_GRAPHICS_QUALITY"):GetValue())
+            if client=="era" then
+                T.ok(base.DepthEffects:IsShown())
+                T.eq(base.DepthEffects.Text:GetText(),SUNSHAFTS)
+            end
+            section:Release()
         end)
         test("slash source: "..client.." public callbacks keep providers and exclude evaluation",function()
             local st=uisClient(client,H.uiSourceDir(client))
