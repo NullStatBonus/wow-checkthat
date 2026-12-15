@@ -6879,6 +6879,7 @@ return function(env)
             scrap[index] = row
             release(row)
             fire("SCRAPPING_MACHINE_ITEM_ADDED", index)
+            event("SCRAPPING_MACHINE_PENDING_ITEM_CHANGED")
         end)
         def("C_ScrappingMachineUI.GetCurrentPendingScrapItemLocationByIndex", function(index)
             local row = scrap[index]
@@ -6889,18 +6890,25 @@ return function(env)
             return false
         end)
         local function remove(index)
-            if scrap[index] then scrap[index] = nil; fire("SCRAPPING_MACHINE_ITEM_REMOVED", index) end
+            if not scrap[index] then return false end
+            scrap[index] = nil
+            fire("SCRAPPING_MACHINE_ITEM_REMOVED", index)
+            return true
         end
-        def("C_ScrappingMachineUI.RemoveItemToScrap", remove)
-        local function removeAll() for index = 0, 8 do remove(index) end end
-        def("C_ScrappingMachineUI.RemoveAllScrapItems", removeAll)
-        def("C_ScrappingMachineUI.ValidateScrappingList", function()
-            for index = 0, 8 do
-                if scrap[index] and not live(scrap[index]) then remove(index) end
-            end
+        def("C_ScrappingMachineUI.RemoveItemToScrap", function(index)
+            if remove(index) then event("SCRAPPING_MACHINE_PENDING_ITEM_CHANGED") end
         end)
+        local function removeItems(onlyStale)
+            local changed = false
+            for index = 0, 8 do
+                if not onlyStale or not live(scrap[index]) then changed = remove(index) or changed end
+            end
+            if changed then event("SCRAPPING_MACHINE_PENDING_ITEM_CHANGED") end
+        end
+        def("C_ScrappingMachineUI.RemoveAllScrapItems", function() removeItems(false) end)
+        def("C_ScrappingMachineUI.ValidateScrappingList", function() removeItems(true) end)
         def("C_ScrappingMachineUI.CloseScrappingMachine", function()
-            removeAll()
+            removeItems(false)
             _G.C_PlayerInteractionManager.ClearInteraction(_G.Enum.PlayerInteractionType.ScrappingMachine)
         end)
     end
@@ -8970,6 +8978,8 @@ return function(env)
         capi.areas.progression = function(v)
             if v == false then return setProgression(v) end
             assert(type(v) == "table", "progression needs a table or false")
+            assert(v.activeTimerunningSeasonID == nil or nonnegativeInteger(v.activeTimerunningSeasonID),
+                "progression.activeTimerunningSeasonID needs a nonnegative season ID")
             local squish = v.levelSquish
             if squish ~= nil then
                 assert(type(squish) == "table" and (squish.followersByCap == nil or type(squish.followersByCap) == "table"),
@@ -8999,6 +9009,10 @@ return function(env)
             if choice and previous ~= choice then events[#events+1] = { "COVENANT_CHOSEN", choice, n = 2 } end
             return events
         end
+        -- TimerunningUtil reads the client feature season independently of the player's season.
+        def("C_TimerunningUI.GetActiveTimerunningSeasonID", function()
+            return S.progression.activeTimerunningSeasonID or 0
+        end)
         def("C_LevelSquish.ConvertPlayerLevel", function(level)
             return ((S.progression.levelSquish or {}).player or {})[level]
         end)

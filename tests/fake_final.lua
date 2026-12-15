@@ -1791,6 +1791,22 @@ return function(env)
         return type(main) == "table" and main.artifactDisabled == true
     end)
     ---------------------------------------------------------------- macro icons, console commands, trait export, scrapping, bind rules, achievements (feat/bar-forever-last)
+    -- SecureTemplates dispatches saved macros or text. SlashCommands can request a stop.
+    -- Record the dispatch only. The harness never executes macro content.
+    def("RunMacro", function(macro, button)
+        if (type(macro) == "number" or type(macro) == "string") and (button == nil or type(button) == "string") then
+            S().macroRequest = { kind = "run", macro = macro, button = button }
+        end
+    end)
+    def("C_Macro.RunMacroText", function(text, button)
+        if type(text) == "string" and type(button) == "string" then
+            S().macroRequest = { kind = "text", text = text, button = button }
+        end
+    end)
+    def("StopMacro", function()
+        S().macroRequest = { kind = "stop" }
+    end)
+
     -- Measured (CTProbe v21, gap C2; tools/clients/macro-icons.json): GetMacroIcons and GetMacroItemIcons append the game's full picker icon list in
     -- real picker order to the given table and return it (Era: 1,106 / 4,532; Forever: 2,688 / 25,038).
     local measuredIcons

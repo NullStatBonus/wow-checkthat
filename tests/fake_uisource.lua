@@ -244,7 +244,7 @@ local bootstrap = {
     "Blizzard_GMChatUI", "Blizzard_BehavioralMessaging", "Blizzard_WowSurveyUI",
     "Blizzard_MacroUI", "Blizzard_RaidUI", "Blizzard_CombatText", "Blizzard_EventTrace",
     "Blizzard_BattlefieldMap", "Blizzard_HybridMinimap", "Blizzard_MovePad", "Blizzard_Commentator", "Blizzard_BoostTutorial",
-    "Blizzard_WeeklyRewards", "Blizzard_Collections", "Blizzard_SubscriptionInterstitialUI",
+    "Blizzard_WeeklyRewards", "Blizzard_Collections", "Blizzard_SubscriptionInterstitialUI", "Blizzard_Kiosk",
     "Blizzard_AchievementUI", "Blizzard_Professions", "Blizzard_ProfessionsCustomerOrders", "Blizzard_NewPlayerExperience",
     "Blizzard_CooldownBroadcaster", "Blizzard_Transmog", "Blizzard_ChromieTimeUI",
     "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI", "Blizzard_IslandsQueueUI", "Blizzard_PartyPoseUI",
@@ -449,16 +449,26 @@ local emptyOverrides = {
     ["AudioOverrides.CreateGameplaySoundEffectsSettings"] = "no option in classic",
     ["AudioOverrides.CreatePingSoundSettings"] = "no option in classic",
     ["ConsolidatedBuffsTooltipAurasMixin.UpdateAuraContainerAnchor"] = "we can use default anchors since this is always within the tooltip,",
-    ["ControlsOverrides.SetupCombinedBagsSetting"] = "combined bags are not enabled in classic.",
+    ["ControlsOverrides.SetupCombinedBagsSetting"] = {
+        ["combined bags are not enabled in classic."] = true,
+        ["we don't have this in controls anymore; it's in preset"] = true,
+    },
     ["MainMenuMicroButtonMixin.UpdateNotificationIcon"] = "classic doesnt have this notification icon",
     ["MoneyInputFrameMixin.SetIsUserScaled"] = "classic does not support user scaled money frames, see wow12-16834",
     ["SmallMoneyFrameMixin.SetIsUserScaled"] = "classic does not support user scaled money frames, see wow12-16834",
+    ["ColorPickerFrameMixin.OnLeftStick"] = "capture left stick input so that we are not moving player in tandem with softcursor",
+    ["LFGVanillaTabButtonMixin.OnEnterTemp"] = "override tooltip creation",
+    ["QueueStatusFrameMixin.SetOwner"] = "this function only exists so this frame can be treated more or less as a tooltip",
+    ["SocialOverrides.SetupToastWindowSetting"] = "we have this setting in preset for forever",
+    ["StaticOverrideActionBarMixin.PageChangeHandler"] = "these bars always override the top bar on all pages, so we don't need to do anything on page change",
+    ["UnitPopupDeleteDiscordMessageButtonMixin.OnClick"] = "discord currently does not support deletion of messages through the socialsdk",
 }
 local function indexHooks(hooks, path, text)
     if not (text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")
             or text:find("Implement this", 1, true) or path:find("Blizzard_UIWidgets/",1,true)
             or path:match("/Blizzard_WorldMapTemplates%.lua$") or path:match("/MinimapInstanceDifficulty%.lua$")
             or path:match("/BuffFrame%.lua$") or path:match("/ContainerFrame%.lua$")
+            or path:match("/ColorPickerFrame%.lua$")
             or text:find("Classic does not support user scaled money frames", 1, true)
             or text:find("Classic doesnt have this notification icon", 1, true)) then return end
     local source = "@" .. path
@@ -489,7 +499,8 @@ local function indexHooks(hooks, path, text)
         single = note == "override in custom system." or note == "to be overriden"
             or note == "override in inherited mixins" or note == "to be overriden in inherited class"
         if method then
-            if emptyOverrides[methodOwner.."."..method] == note
+            local expected = emptyOverrides[methodOwner.."."..method]
+            if expected == note or (type(expected) == "table" and expected[note])
                 or note == "implement in your derived mixin." or note == "implement in derived mixins"
                 or note == "implement in a derived system frame mixin to process setting changes."
                 or note == "implement in a base mixin specific to what kind of unit ui is displaying the bar"
@@ -700,6 +711,7 @@ function M.index(folder, client, late)
                     index.text[id] = { text = text, path = path }
                     indexHooks(index.hooks, path, text)
                     local dialogs = addon == "Blizzard_StaticPopup_Game" and filename ~= "StaticPopupSpecial.lua"
+                        and rel ~= "Camelot/GameDialogDefs.lua" -- This override exports only GetBindWarning.
                     if not compatibility[addon] and not dialogs and files == index.files then M.scan(text, id, index.byName) end
                 end
               end

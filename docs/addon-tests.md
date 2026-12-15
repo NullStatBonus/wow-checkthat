@@ -521,6 +521,27 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Request traces and client services
+
+Read `ctx.character().macroRequest` after `RunMacro`, `C_Macro.RunMacroText`
+or `StopMacro`. The last request has kind `run`, `text` or `stop` and retains
+the supplied macro or text and button. `ctx.character().urlRequest` holds
+`{url=...}` for `LaunchURL` or `{index=...,param=...}` for `LoadURLIndex`.
+Reset and reload clear both traces. No macro runs and no browser opens.
+
+Both clients accept `location.closestUnits[id]` and `location.closestObjects[id]`
+with `x`, `y` and `distance`. On Era, configure `pvp.arenaSeasonUsesTeams`
+and `pvp.arenaTeams`. Inspect `pvp.arenaTeamRequest` after roster open, sort
+or close. Supply `pvp.arenaTeamRosterUpdate={allowQuery=false}` for the reply
+or an empty record to omit the flag. Sorting leaves fixture order unchanged.
+
+On Forever, set `traits.ardenwealdGarden={accessible=true,data={active=2,ready=1,remainingSeconds=45}}`.
+For a LegendaryCrafting interaction, supply `interaction.runeforgeIsUpgrade`
+as a boolean. Close with `C_LegendaryCrafting.CloseRuneforgeInteraction()`.
+In `ctx.state`, set `progression.activeTimerunningSeasonID` independently of
+the player's `progression.timerunningSeasonID`. Scrapping queue edits signal
+`SCRAPPING_MACHINE_PENDING_ITEM_CHANGED` after the change and preserve items.
+
 ### Achievement, cursor and service fixtures
 
 On either client, give `ctx.character` an `achievements.latestUpdatedStats` list

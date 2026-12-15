@@ -456,6 +456,7 @@ local function exercise(ctx)
     local bank = { open = true, slotCosts = { 1 } }
     if C_Bank and C_Bank.PurchaseBankTab then
         bank[0] = { canPurchase = true, offers = { { tabCost = 1, tab = { ID = 6, name = "Supplies" }, size = 8 } } }
+        bank[Enum.BankType.Account] = { money = 5 }
     end
     action("open-personal-bank", ctx.state, { bank = bank })
     if PurchaseSlot then action("bank-slot", PurchaseSlot) end
@@ -465,6 +466,7 @@ local function exercise(ctx)
     if C_Bank and C_Bank.PurchaseBankTab then
         action("buy-tab", C_Bank.PurchaseBankTab, 0)
         action("rename-tab", C_Bank.UpdateBankTabSettings, 0, 6, "Food", "57", 3)
+        action("account-withdrawal", C_Bank.WithdrawMoney, Enum.BankType.Account, 1)
     end
     action("close-personal-bank", ctx.state, { bank = { open = false } })
     change("bank", { interaction = { type = Enum.PlayerInteractionType.GuildBanker } })
@@ -478,6 +480,7 @@ local function exercise(ctx)
     }, connected = true, self = { bnetAccountID = 10 },
         bnet = { { bnetAccountID = 42, accountName = "Scout" } }, invites = {} }
     change("account-friends", { social = account })
+    action("ignore", C_FriendList.AddIgnore, "Stranger")
     account.bnet[1].online = true
     change("account-online", { social = account })
     account.bnet[1].online = false

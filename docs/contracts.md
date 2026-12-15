@@ -661,6 +661,25 @@ More facts of this group, one per line:
 - **Offline taint, `ADDON_ACTION_BLOCKED`, and state-driver conditionals (#477):** `H.taint` tracks table-field taint on `C_*` namespaces (`issecurevariable(tbl, k)` returns `false, "Addon"` after replacement even if restored; `hooksecurefunc` leaves the field secure and runs its post-hook with `issecure() == false`). Calling a protected frame method in combat records `st.blockedActions` and fires `ADDON_ACTION_BLOCKED("Addon", method)` before raising the combat error. `SecureCmdOptionParse` / `RegisterStateDriver` evaluate `[exists]`, `[harm]`, `[help]`, `[dead]`, `[group]` (`:party`, `:raid`), `[mounted]`, `[stealth]`, `[form:N]`/`[stance:N]` (plus `no*` negations and `@unit`/`target=unit`), and `ctx.character(...)` re-resolves registered state drivers.
 - **Interactive dropdown, slider, chat edit box, and Blizzard LoD (#403, #404):** At level 9, `DropDownList<level>Button<n>:Click()` runs `info.func` and closes menus unless `keepShownOnClick`; `UIDropDownMenu_Refresh` and `UIDropDownMenu_SetSelectedName`/`GetSelectedName`/`GetSelectedID` are modeled; `DropdownButton` adds `OpenMenu`/`CloseMenu`/`Pick`/`Rotate`/`UpdateSelections`; `MinimalSliderWithSteppersMixin` adds `OnLoad` (creating `Slider`/`Back`/`Forward` steppers) and `UpdateStepperStates`; `ChatEdit_ActivateChat` activates the chat edit box for `ChatEdit_InsertLink`. `C_AddOns.LoadAddOn` answers `true` and fires `ADDON_LOADED` for known `Blizzard_*` load-on-demand UI addons, and seeds sibling LoD saved variables from `savedVariables` when provided.
 
+### Request boundaries and stock dispatch
+
+Both pins use SecureTemplates for macro dispatch, SlashCommands for stop
+requests and GameDialogDefs for indexed URLs. URL and UIMacros documentation
+describe restricted calls. Offline traces establish only the supplied arguments.
+They cannot prove permission, execution or success. Era position queries reuse
+the Forever Unit result shape. Era names are censused, with no direct sample.
+Historical Classic PVPFrame supplies roster sort keys. PvpInfo documents the
+optional query flag on the roster update.
+
+On Forever, TimerunningUtil distinguishes active and player seasons.
+ArdenwealdGardening, LegendaryCrafting and ScrappingMachineUI documentation
+provide result and event shapes. One refresh per bulk removal is a simulator
+choice. Native timing remains unmeasured. The pinned Kiosk bootstrap delegates
+only on a successful load. Camelot GameDialogDefs supplies the single nil
+return from GetBindWarning. Empty callbacks for input capture, tab tooltips,
+queue ownership, moved settings, action bar paging and unsupported message
+deletion retain their stock implementations.
+
 ### Client services and empty overrides
 
 The 11509 and 16001 censuses establish API presence. GameCursor documentation

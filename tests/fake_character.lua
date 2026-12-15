@@ -384,6 +384,11 @@ local function interactionEvent(dispatch, row, open, defs, nextTraits)
             end
             if type(info) == "table" then dispatch("COVENANT_PREVIEW_OPEN", info) end
         end
+    elseif kind == _G.Enum.PlayerInteractionType.LegendaryCrafting and defs["C_LegendaryCrafting.CloseRuneforgeInteraction"] then
+        if not open then dispatch("RUNEFORGE_LEGENDARY_CRAFTING_CLOSED")
+        elseif type(row.runeforgeIsUpgrade) == "boolean" then
+            dispatch("RUNEFORGE_LEGENDARY_CRAFTING_OPENED", row.runeforgeIsUpgrade)
+        end
     elseif open and kind == _G.Enum.PlayerInteractionType.SpiritHealer and defs.UnitIsGhost("player")
         and defs["C_PlayerInteractionManager.IsValidNPCInteraction"](kind) then
         dispatch("CONFIRM_XP_LOSS")
@@ -4161,13 +4166,20 @@ return function(env)
     -- texts follow it unless the state gives them. x and y are the position on that map (0 to 1, y down); the world position comes
     -- from the map's rectangle (C_Map.GetWorldPosFromMapPos) and goes back to any other map of the same instance.
     local function loc() return S.location or {} end
-    if client == "forever" then
-        -- UnitDocumentation allows no return when a creature or game object cannot be located.
-        for path, key in pairs({ ClosestUnitPosition = "closestUnits", ClosestGameObjectPosition = "closestObjects" }) do
-            d[path] = function(id)
-                local row = (loc()[key] or {})[id]
-                if row then return row.x, row.y, row.distance end
-            end
+    -- UnitDocumentation allows no return when a creature or game object cannot be located.
+    for path, key in pairs({ ClosestUnitPosition = "closestUnits", ClosestGameObjectPosition = "closestObjects" }) do
+        d[path] = function(id)
+            local row = (loc()[key] or {})[id]
+            if row then return row.x, row.y, row.distance end
+        end
+    end
+    -- URLDocumentation and GameDialogDefs. Keep the request offline.
+    d.LaunchURL = function(url)
+        if type(url) == "string" then S.urlRequest = { url = url } end
+    end
+    d.LoadURLIndex = function(index, param)
+        if type(index) == "number" and (param == nil or type(param) == "number") then
+            S.urlRequest = { index = index, param = param }
         end
     end
     local function externalEvent(location)
@@ -11249,6 +11261,29 @@ return function(env)
                     team.rosterSelection = memberIndex
                 end
             end
+            local rosterSortTypes = {
+                name = true, class = true, played = true, won = true,
+                seasonplayed = true, seasonwon = true, rating = true,
+            }
+            d.ArenaTeamRoster = function(index)
+                if arenaTeam(index) then
+                    S.pvp.arenaTeamRosterIndex = index
+                    S.pvp.arenaTeamRequest = { action = "roster", teamIndex = index }
+                end
+            end
+            d.CloseArenaTeamRoster = function()
+                local index = S.pvp and S.pvp.arenaTeamRosterIndex
+                if arenaTeam(index) then
+                    S.pvp.arenaTeamRosterIndex = nil
+                    S.pvp.arenaTeamRequest = { action = "closeRoster", teamIndex = index }
+                end
+            end
+            d.SortArenaTeamRoster = function(sortType)
+                local index = S.pvp and S.pvp.arenaTeamRosterIndex
+                if arenaTeam(index) and rosterSortTypes[sortType] then
+                    S.pvp.arenaTeamRequest = { action = "sortRoster", teamIndex = index, sortType = sortType }
+                end
+            end
             -- Native roster commands submit requests. Keep membership in the supplied snapshot.
             for name, action in pairs({ ArenaTeamInviteByName = "invite", ArenaTeamUninviteByName = "uninvite",
                 ArenaTeamSetLeaderByName = "setLeader" }) do
@@ -13053,6 +13088,7 @@ return function(env)
             end
             d["C_ChromieTime.CloseUI"] = function() close(kinds.ChromieTime) end
             d["C_ContributionCollector.Close"] = function() close(kinds.ContributionCollector) end
+            d["C_LegendaryCrafting.CloseRuneforgeInteraction"] = function() close(kinds.LegendaryCrafting) end
             d["C_ItemInteraction.CloseUI"] = function() close(kinds.ItemInteraction) end
             d["C_IslandsQueue.CloseIslandsQueueScreen"] = function() close(kinds.IslandQueue) end
             d["C_IslandsQueue.GetIslandDifficultyInfo"] = function()
@@ -15630,6 +15666,18 @@ return function(env)
     local function traits() return S.traits or {} end
     local function byId(key) return function(_, a, b) local id = b ~= nil and b or a; return copy(list(traits()[key])[id]) end end
     if client == "forever" then
+        -- ArdenwealdGardeningDocumentation: access is independent from the tooltip counts.
+        d["C_ArdenwealdGardening.IsGardenAccessible"] = function()
+            local accessible = list(traits().ardenwealdGarden).accessible
+            if accessible ~= nil then return accessible end
+            if st.onDefault then st.onDefault("C_ArdenwealdGardening.IsGardenAccessible") end
+            return false
+        end
+        d["C_ArdenwealdGardening.GetGardenData"] = function()
+            local data = list(traits().ardenwealdGarden).data
+            if data then return copy(data) end
+            if st.onDefault then st.onDefault("C_ArdenwealdGardening.GetGardenData") end
+        end
         -- CovenantSanctumDocumentation and CovenantPreviewDocumentation return current snapshots.
         d["C_CovenantSanctumUI.RequestCatchUpState"] = function()
             local snapshot = traits().covenantSanctum
@@ -17961,17 +18009,15 @@ return function(env)
         for _, key in ipairs({ "wmoChunk", "farsightFocus" }) do
             need(v[key] == nil or (type(v[key]) == "string" and v[key] ~= ""), "location." .. key .. " needs a nonempty string")
         end
-        if client == "forever" then
-            for _, field in ipairs({ "closestUnits", "closestObjects" }) do
-                if v[field] ~= nil then
-                    need(type(v[field]) == "table", "location." .. field .. " needs an ID map")
-                    for id, row in pairs(v[field]) do
-                        need(isID(id) and type(row) == "table", "location." .. field .. " needs positive IDs and rows")
-                        for _, key in ipairs({ "x", "y", "distance" }) do
-                            local n = row[key]
-                            need(type(n) == "number" and math.abs(n) < math.huge and (key ~= "distance" or n >= 0),
-                                "location." .. field .. " needs finite x, y and nonnegative distance")
-                        end
+        for _, field in ipairs({ "closestUnits", "closestObjects" }) do
+            if v[field] ~= nil then
+                need(type(v[field]) == "table", "location." .. field .. " needs an ID map")
+                for id, row in pairs(v[field]) do
+                    need(isID(id) and type(row) == "table", "location." .. field .. " needs positive IDs and rows")
+                    for _, key in ipairs({ "x", "y", "distance" }) do
+                        local n = row[key]
+                        need(type(n) == "number" and math.abs(n) < math.huge and (key ~= "distance" or n >= 0),
+                            "location." .. field .. " needs finite x, y and nonnegative distance")
                     end
                 end
             end
@@ -18149,6 +18195,10 @@ return function(env)
     end
     function build.interaction(v)
         need(type(v) == "table" and type(v.type) == "number", "interaction.type is an Enum.PlayerInteractionType")
+        if v.runeforgeIsUpgrade ~= nil then
+            need(client == "forever" and v.type == _G.Enum.PlayerInteractionType.LegendaryCrafting
+                and type(v.runeforgeIsUpgrade) == "boolean", "interaction.runeforgeIsUpgrade needs a Runeforge mode flag")
+        end
         if v.animaFrame ~= nil then
             local info = v.animaFrame
             need(client == "forever" and v.type == _G.Enum.PlayerInteractionType.AnimaDiversion
@@ -18455,7 +18505,21 @@ return function(env)
         if out.queue and not out.queue.queuedTime then out.queue.queuedTime = now() end
         return out
     end
-    build.traits = tableArea("traits is { activeConfigID, configs, nodes, entries, definitions, trees, bySpec, lastSelected, currencies, pvpTalents, talents }")
+    function build.traits(v)
+        need(type(v) == "table", "traits is { activeConfigID, configs, nodes, entries, definitions, trees, bySpec, lastSelected, currencies, pvpTalents, talents }")
+        local garden = v.ardenwealdGarden
+        if garden ~= nil then
+            need(client == "forever" and type(garden) == "table", "traits.ardenwealdGarden needs a Forever garden record")
+            need(garden.accessible == nil or type(garden.accessible) == "boolean", "garden.accessible needs a boolean")
+            if garden.data ~= nil then
+                local data = garden.data
+                need(type(data) == "table" and (data.active == 0 or isID(data.active)) and (data.ready == 0 or isID(data.ready))
+                    and (data.remainingSeconds == 0 or isID(data.remainingSeconds)),
+                    "garden.data needs nonnegative active, ready and remainingSeconds")
+            end
+        end
+        return copy(v)
+    end
     function build.secrets(v)
         need(type(v) == "table", "secrets is { all = true } or a flag per predicate: auras, cooldowns, identity (or unitIdentity), health, power, casts, stats, threat, totems")
         local out = copy(v)
@@ -18876,6 +18940,17 @@ return function(env)
         end
         validateArenaTeams(v.arenaTeams, "pvp.arenaTeams")
         validateArenaTeams(v.inspectArenaTeams, "pvp.inspectArenaTeams")
+        if v.arenaTeamRosterIndex ~= nil then
+            local index = v.arenaTeamRosterIndex
+            need(client == "era" and isID(index) and v.arenaTeams and v.arenaTeams[index],
+                "pvp.arenaTeamRosterIndex needs an existing Era team index")
+        end
+        if v.arenaTeamRosterUpdate ~= nil then
+            local update = v.arenaTeamRosterUpdate
+            need(client == "era" and type(update) == "table"
+                and (update.allowQuery == nil or type(update.allowQuery) == "boolean"),
+                "pvp.arenaTeamRosterUpdate needs an Era record with optional boolean allowQuery")
+        end
         if v.arenaTeamInvite ~= nil then
             local invite = v.arenaTeamInvite
             need(client == "era" and type(invite) == "table" and type(invite.inviter) == "string"
@@ -20090,6 +20165,14 @@ return function(env)
         local season = type(v.season) == "number" and v.season or 0
         local priorSeason = type(old.season) == "number" and old.season or 0
         if season ~= priorSeason then ev("ARENA_SEASON_WORLD_STATE") end
+        local rosterUpdate = v.arenaSeasonUsesTeams and v.arenaTeamRosterUpdate
+        if rosterUpdate then
+            if rosterUpdate.allowQuery == nil then
+                ev("ARENA_TEAM_ROSTER_UPDATE")
+            else
+                ev("ARENA_TEAM_ROSTER_UPDATE", rosterUpdate.allowQuery)
+            end
+        end
         local invite = v.arenaSeasonUsesTeams and v.arenaTeamInvite
         local priorInvite = old.arenaSeasonUsesTeams and old.arenaTeamInvite
         if invite and not deepEq(invite, priorInvite) then
@@ -20694,6 +20777,7 @@ return function(env)
             S.lastPointerX, S.lastPointerY = nil, nil
             local fresh = idle()
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following, S.sharedQuest = nil, nil, nil, nil, nil
+            S.urlRequest, S.macroRequest = nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
@@ -20740,6 +20824,7 @@ return function(env)
     function api.forReload()
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
+        snapshot.urlRequest, snapshot.macroRequest = nil, nil
         for item, guid in pairs(st.itemGUIDs) do
             if seen[item] then ids[seen[item]] = guid end
         end

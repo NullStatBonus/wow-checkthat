@@ -837,6 +837,7 @@ return function() return nil, nil, nil, nil, {
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
+            expected["IGNORELIST_UPDATE"] = ["ignore"]
             if client == "era":
                 expected["TRACKED_ACHIEVEMENT_LIST_CHANGED"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_FULL_UPDATE=["history", "resolve-roll"],
@@ -919,6 +920,7 @@ return function() return nil, nil, nil, nil, {
                                 TRANSMOG_COLLECTION_SOURCE_REMOVED=["remove-appearance"],
                                 TRACKED_RECIPE_UPDATE=["track-recipe"])
                 expected.update(BANK_TABS_CHANGED=["buy-tab"], BANK_TAB_SETTINGS_UPDATED=["rename-tab"],
+                                ACCOUNT_MONEY=["account-withdrawal"],
                                 GUILDBANKBAGSLOTS_CHANGED=["bank", "query-bank"], GUILDBANKFRAME_OPENED=["bank"],
                                 GUILDBANKFRAME_CLOSED=["close-bank"])
                 expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"],

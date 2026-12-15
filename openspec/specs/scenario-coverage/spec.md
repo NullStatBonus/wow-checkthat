@@ -621,3 +621,10 @@ The inventory SHALL separate verified empty stock overrides from models and reco
 #### Scenario: Artifact callback labels
 - **WHEN** the probe advances loaded artifact history
 - **THEN** the listener observes completion and update under the action that advanced history
+
+### Requirement: Stock entry points and observed social and bank replies
+The harness SHALL preserve Forever kiosk bootstrap and Camelot bind warning ownership and exercise actual ignore and account bank callbacks.
+
+#### Scenario: Social and money delivery
+- **WHEN** the probe adds an ignore on either client and withdraws from the Forever account bank
+- **THEN** it records the ignore update on each client and the account money event on Forever

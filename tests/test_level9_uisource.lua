@@ -828,6 +828,27 @@ test("bootstrap scope: Forever Azerite opens require the matching loaded panel",
     T.same(calls, {{"essence"}, {"location", loc}, {"link", "item:123", 1, powers}, {"essence"}})
 end)
 
+test("bootstrap scope: Forever kiosk forwards entry only after a successful load", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    T.eq(st.installedFrom.Kiosk_LoadUI, "blizzard-ui")
+    T.eq(st.installedFrom.Kiosk_HandlePlayerEnteringWorld, "blizzard-ui")
+    local loaded, entry = false, nil
+    H.stub(_G, "LoadAddOnWithErrorHandling", function(name)
+        T.eq(name, "Blizzard_Kiosk")
+        return loaded
+    end)
+    H.stub(_G, "KioskFrame", { HandlePlayerEnteringWorld = function(_, initial, reload)
+        entry = { initial, reload }
+    end })
+    Kiosk_HandlePlayerEnteringWorld(true, false)
+    T.eq(entry, nil)
+    loaded = true
+    Kiosk_HandlePlayerEnteringWorld(false, true)
+    T.same(entry, { false, true })
+end)
+
 test("bootstrap scope: Forever tutorial initialization uses the loaded NPE addon", function()
     local source = H.uiSourceDir("forever")
     if not source then return end
@@ -10096,6 +10117,41 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(not chat:ContainsChannel("Guild"))
     end)
 end
+
+test("popup source: Forever uses the Camelot bind-warning result", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    st.onUIFailure = function(path) error("source call failed: " .. path, 0) end
+    T.eq(st.installedFrom.GetBindWarning, "blizzard-ui")
+    local item = ItemLocation:CreateFromEquipmentSlot(5)
+    T.eq(select("#", GetBindWarning(item)), 1)
+    T.eq(GetBindWarning(item), nil)
+end)
+
+test("empty stock overrides: Forever reports documented no-op callbacks", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    local hooks = {
+        ColorPickerFrameMixin = "OnLeftStick",
+        ControlsOverrides = "SetupCombinedBagsSetting",
+        GamepadFriendlyTargetingActionBarMixin = "PageChangeHandler",
+        GamepadHostileTargetingActionBarMixin = "PageChangeHandler",
+        GamepadShortcutsActionBarMixin = "PageChangeHandler",
+        LFGVanillaTabButtonMixin = "OnEnterTemp",
+        QueueStatusFrameMixin = "SetOwner",
+        SocialOverrides = "SetupToastWindowSetting",
+        UnitPopupDeleteDiscordMessageButtonMixin = "OnClick",
+    }
+    for owner, method in pairs(hooks) do
+        local path = owner .. "." .. method
+        T.eq(st.clientHooks[path], true, path)
+        T.eq(st.installedFrom[path], "blizzard-ui", path)
+        T.eq(select("#", _G[owner][method]({})), 0, path)
+    end
+    T.eq(st.clientHooks["ColorPickerFrameMixin.AdjustBrightness"], nil)
+end)
 
 test("empty stock overrides: Era reports explicitly omitted features as client hooks", function()
     local source = H.uiSourceDir("era")
