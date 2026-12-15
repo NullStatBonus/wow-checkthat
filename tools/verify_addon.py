@@ -110,7 +110,8 @@ CALIBRATION_FIELDS = {
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
-    "I3": ("repair",), "I9": ("ready", "opened", "order"),
+    "I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I9": ("ready", "opened", "order"),
+    "I10": ("pickup1", "pickup2", "putdownEmpty"),
     "I19": ("bow", "gun", "mace", "potion", "sword", "wand"),
     "I20": ("samples",),
     "U9": ("itemIDByGUID", "itemIDByBadGUID"),
@@ -139,10 +140,17 @@ def gap_build(bundle, client):
     for name, fields in CALIBRATION_FIELDS.items():
         if name == "I3" and client == "forever":
             fields += ("norepair",)
+        if name == "I7" and client == "era":
+            fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
         rows = gaps.get(name)
+        if name == "I10" and rows:
+            # Older sessions captured default-cursor noise or a partial pickup only.
+            rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "putdownEmpty" in r["v"]}
+            if client == "forever" and not any(r["v"].get("putdownSame") for r in rows.values()):
+                return "missing"
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("H3", "H5", "H10", "W17", "W18"):
+        if len(rows) > 1 and name not in ("H3", "H5", "H10", "I10", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")

@@ -63,7 +63,14 @@ class Verification(unittest.TestCase):
                 check("gaps", "missing")
             with patch.dict(next(iter(readings["H10"].values()))["v"], restore={}):
                 check("gaps", "missing")
-            for group in ("I3", "I9", "I19", "I20", "U9", "M6", "M7", "M8"):
+            with patch.dict(readings, I10={"one": {"v": {"burst1": [{"event": "CURSOR_CHANGED"}]}}}):
+                check("gaps", "missing")
+            forever = gaps["forever"]
+            with patch.dict(forever["gaps"], I10=readings["I10"]):
+                self.assertEqual(v.gap_build(forever, "forever"), "missing")
+            with patch.dict(next(iter(readings["I7"].values()))["v"], PLAYER_INTERACTION_MANAGER_FRAME_SHOW={}):
+                check("gaps", "missing")
+            for group in ("I3", "I7", "I9", "I10", "I19", "I20", "U9", "M6", "M7", "M8"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):
                     check("gaps", "missing")
             with patch.dict(readings["W6"], duplicate=next(iter(readings["W6"].values()))):

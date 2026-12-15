@@ -1,0 +1,3 @@
+- [x] Replay bank and transfer captures on both clients.
+- [x] Reproduce early cursor clearing and correct callback reads.
+- [x] Check partial evidence, bundled data and adjacent storage tests.

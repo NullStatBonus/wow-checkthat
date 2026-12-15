@@ -46,7 +46,12 @@ return function(env)
     end
     -- Events a call fires: delivered before the next frame, after the item events.
     S.queue = S.queue or {}
-    local function fire(name, ...) local e = { name, ... }; e.n = select("#", ...) + 1; S.queue[#S.queue + 1] = e end
+    local function fire(name, ...)
+        local e = { name, ... }
+        e.n = select("#", ...) + 1
+        S.queue[#S.queue + 1] = e
+        return e
+    end
     -- Events marked synchronous in the client documentation run before the call returns.
     local function event(name, ...)
         if not st.fireEvent then return end
@@ -60,7 +65,10 @@ return function(env)
         local f = st.fireEvent
         if not f then return end
         for _, e in ipairs(q) do
+            local previous = st.cursorAtEvent
+            st.cursorAtEvent = e.cursor
             local n, err = f(e[1], unpack(e, 2, e.n))
+            st.cursorAtEvent = previous
             if not n then return err end
         end
     end
@@ -7212,7 +7220,7 @@ return function(env)
     local function takeItem(c, id)
         local old = c.cursor and c.cursor.type == "item" and 1 or 0
         c.cursor = { type = "item", id = id }
-        fire("CURSOR_CHANGED", false, 1, old, 0)
+        return fire("CURSOR_CHANGED", false, 1, old, 0)
     end
     def("C_Cursor.GetCursorItem", function()
         local cur = C() and C().cursor
@@ -7882,10 +7890,12 @@ return function(env)
         elseif from then S.locked[key("bag", from.bag, from.slot)] = nil end
         S.locked[key("bag", bag, slot)] = nil
         c.cursor = nil
-        if not sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0) end
-        fire("ITEM_LOCK_CHANGED", bag, slot)
-        fire("ITEM_UNLOCKED", bag, slot)
-        if sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0)
+        -- I10: queue the cursor seen by each callback. False means the default cursor.
+        if not sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0).cursor = false end
+        local held = sameSlot and client == "forever" and cur or false
+        fire("ITEM_LOCK_CHANGED", bag, slot).cursor = held
+        fire("ITEM_UNLOCKED", bag, slot).cursor = held
+        if sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0).cursor = false
         else
             if from and from.bag == _G.BANK_CONTAINER then fire("PLAYERBANKSLOTS_CHANGED", from.slot) end
             if bag == _G.BANK_CONTAINER then fire("PLAYERBANKSLOTS_CHANGED", slot) end
@@ -7904,8 +7914,12 @@ return function(env)
             if not it then return end
         end
         if it then
-            S.locked[key("bag", bag, slot)] = true; takeItem(c, it.id); c.cursor.from = { bag = bag, slot = slot }; c.cursor.link = it.link
-            fire("ITEM_LOCK_CHANGED", bag, slot); fire("ITEM_LOCKED", bag, slot)
+            S.locked[key("bag", bag, slot)] = true
+            local changed = takeItem(c, it.id)
+            c.cursor.from, c.cursor.link = { bag = bag, slot = slot }, it.link
+            changed.cursor = c.cursor
+            fire("ITEM_LOCK_CHANGED", bag, slot).cursor = c.cursor
+            fire("ITEM_LOCKED", bag, slot).cursor = c.cursor
         end
     end)
     def("C_Container.SplitContainerItem", function(bag, slot, amount)

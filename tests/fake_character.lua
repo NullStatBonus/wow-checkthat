@@ -4257,7 +4257,8 @@ return function(env)
         d.SetCurrentGuildBankTab = function(tab) if bankTabs()[tab] then bank().currentTab = tab end end
     end
     d.GetCursorInfo = function()
-        local c = S.cursor
+        local c = st.cursorAtEvent
+        if c == nil then c = S.cursor end
         if not c or c.virtualCursorType then return nil end
         if c.type == "item" then local it = itemOf(c.id); return "item", it.id, c.link or it.link end
         if c.type == "spell" then return "spell", c.index or 1, c.bookType or "spell", c.id end

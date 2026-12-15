@@ -346,6 +346,8 @@ Use a group leader or raid assistant for `PlaceRaidMarker` and `ClearRaidMarker`
 
 ### Bank slots and minimap zoom
 
+To test bag transfers, register for `CURSOR_CHANGED`, `ITEM_LOCK_CHANGED`, `ITEM_LOCKED` and `ITEM_UNLOCKED`. Call `C_Container.PickupContainerItem` on the source and destination, then `ctx.advance(0)`. Read `GetCursorInfo()` inside each callback. The queued callbacks retain their cursor values even when both calls run before the frame advances.
+
 On Era, `ctx.state({ bank = { open = true, purchasedSlots = 1, maxSlots = 6, slotCosts = { [2] = 40 } } })` prices the next bag slot at 40 copper. Set the purse with `ctx.character({ money = 100 })`. A successful `PurchaseSlot()` updates the purse and purchased count before callbacks. Missing prices display a typed default of zero and block purchase. Close with `CloseBankFrame()`.
 
 On both clients, changing the main minimap zoom with `Minimap:SetZoom(n)` delivers `MINIMAP_UPDATE_ZOOM`. Repeating the same zoom stays quiet.
