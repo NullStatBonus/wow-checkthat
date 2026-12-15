@@ -36,6 +36,24 @@ local function levelOf(f, depth)
     local p = parentOf(f)
     return (p and levelOf(p, (depth or 0) + 1) or 0) + 1
 end
+-- Both pins document that the search includes the receiver and its direct children by default.
+local function highestFrameLevel(frame, iterateAllChildren)
+    local highest = levelOf(frame)
+    local children = { frame:GetChildren() }
+    local seen = { [frame] = true }
+    for _, child in ipairs(children) do
+        if not seen[child] then
+            seen[child] = true
+            highest = math.max(highest, levelOf(child))
+            if iterateAllChildren == true then
+                for _, descendant in ipairs({ child:GetChildren() }) do
+                    children[#children + 1] = descendant
+                end
+            end
+        end
+    end
+    return highest
+end
 local function strataOf(f, depth)
     local v = type(f) == "table" and slots(f).FrameStrata
     if v then return v[1] end
@@ -83,7 +101,7 @@ DEFAULT9.GetJustifyH = byKind({ editbox = { "LEFT" } }, { "CENTER" })
 DEFAULT9.GetValueStep = byKind({ slider = { 0.0010000000474975 } }, { 0 })
 DEFAULT9.CanChangeProtectedState = D(true)
 DEFAULT9.IsObjectLoaded = D(true)
-DEFAULT9.GetHighestFrameLevel = function(self) return levelOf(self) end
+DEFAULT9.GetHighestFrameLevel = highestFrameLevel
 DEFAULT9.GetDrawBling, DEFAULT9.GetDrawEdge, DEFAULT9.GetDrawSwipe = D(true), D(true), D(true)
 DEFAULT9.GetEdgeScale, DEFAULT9.GetCountdownAbbrevThreshold, DEFAULT9.GetMinimumCountdownDuration = D(1.4142135381699), D(120), D(2000)
 DEFAULT9.GetFadeDuration, DEFAULT9.GetFadePower, DEFAULT9.GetFading, DEFAULT9.GetInsertMode, DEFAULT9.GetTimeVisible = D(3), D(1), D(true), D("BOTTOM"), D(10)
@@ -1730,14 +1748,13 @@ end
 function X.GetItemModifiedAppearanceID(self, id) return ((slots(self).outfit or {})[id] or {}).appearanceID or 0 end
 function X.GetSpellItemEnchantmentID(self, id) return ((slots(self).outfit or {})[id] or {}).illusionID or 0 end
 
--- Measured (gap W23): a new widget answers true to CanChangeProtectedState (false only for a protected frame in combat) and IsObjectLoaded,
--- and its highest frame level is its own level.
+-- Measured (gap W23): a new widget answers true to CanChangeProtectedState (false only for a protected frame in combat) and IsObjectLoaded.
 X.CanChangeProtectedState = function(self)
     local inCombat = type(rawget(_G, "InCombatLockdown")) == "function" and _G.InCombatLockdown()
     return not (inCombat and type(self.IsProtected) == "function" and self:IsProtected())
 end
 X.IsObjectLoaded = function() return true end
-X.GetHighestFrameLevel = function(self) return levelOf(self) end
+X.GetHighestFrameLevel = highestFrameLevel
 X.GetOnUpdateMode = function() return 1 end
 X.GetFontObjectForAlphabet = function(self) local v = slots(self).FontObject; return v and v[1] or nil end
 local function scrollRange(self, h)

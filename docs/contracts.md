@@ -464,6 +464,12 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
 
 ## Fake client at offline level 9 (2026-12-05)
 
+### Character events and frame queries (2026-12-15)
+
+Both pins document direct children by default and recursive traversal with true in SimpleFrameAPIDocumentation. CTProbe W23 covers fresh widgets. Era Vanilla SpellBookFrame uses the pet book separately. Forever SpellBookDocumentation defines the numeric Pet bank. S2 covers the player book. Neither trace establishes populated pet slots or nested frame results.
+
+ChallengeModeInfoDocumentation requires a map ID for `CHALLENGE_MODE_START`. The simulator infers a start from a new active map. PaperDollInfoDocumentation names the equipment boolean `hasCurrent`. The simulator follows the [equipment event reference](https://warcraft.wiki.gg/wiki/Event:PLAYER_EQUIPMENT_CHANGED) for polarity, true when empty. No matching live trace confirms polarity or timing on either pin (#854).
+
 What `tests/harness.lua`, `tests/fake_typed.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, `tests/fake_character.lua`, `tests/fake_capi.lua`, `tests/fake_capi_state.lua`, `tests/fake_widgetstate.lua`, `tests/fake_secure.lua`, `tests/fake_uisource.lua`, `tests/fake_recorded.lua`, `tests/fake_measured.lua`, `tests/fake_final.lua` and `tools/entry_runner.lua` add at level 9 (#385 to #393, #396, #399, #406, #408 to #410, #415). "Source" is Blizzard's UI source (wow-ui-source, classic_era 1.15.9 and forever 1.60.1). "Chosen" is neither measured nor documented; a census or CTProbe reading can replace it. A mock always wins. Level 8 and below keep their old answers unless a row states "All levels". Each such row names its gap in `tools/ctprobe/gaps.json` (for example gap U1).
 
 ### Typed defaults, undocumented globals and core fixes

@@ -2356,29 +2356,60 @@ return function(env)
     d.GetNumSpellTabs = function() local _, t = book(); return #t end
     -- Eight returns: name, texture, offset, numSpells, isGuild false, offSpecID 0, shouldHide false and a nil (measured, Era 1.15.9, CTProbe v19, gap S2).
     d.GetSpellTabInfo = function(i) local _, t = book(); t = t[i]; if t then return t.name, t.texture, t.offset, t.n, false, 0, false, nil end end
-    d.GetSpellBookItemName = function(i)
-        local s = (book())[i]
-        if s then return s.name, s.rank or "", s.id end
-        return nil
-    end
-    d.GetSpellBookItemTexture = function(i) local f = book(); local s = f[i]; return s and s.icon end
-    d.GetSpellBookItemInfo = function(i) local f = book(); local s = f[i]; if s then return "SPELL", s.id end; return nil end
-    d["C_SpellBook.GetSpellBookItemName"] = function(i, bank)
-        if bank ~= nil and type(bank) ~= "number" then
-            error("bad argument #2 to 'GetSpellBookItemName' (not a numerical value)", 2)
+    do
+        -- Pet spellbook slots are independent of the pet action bar.
+        local function petBookItem(i)
+            local entries = S.pet and S.pet.spellbook
+            return entries and entries[i]
         end
-        local s = (book())[i]
-        if s then return s.name, s.rank or "" end
-        return nil
-    end
-    d["C_SpellBook.GetSpellBookItemTexture"] = d.GetSpellBookItemTexture
-    d["C_SpellBook.GetSpellBookItemInfo"] = function(i)
-        local f, t = book(); local s = f[i]
-        if not s then return nil end
-        local line = 1
-        for ti, tab in ipairs(t) do if i > tab.offset and i <= tab.offset + tab.n then line = ti end end
-        return { actionID = s.id, spellID = s.id, itemType = 1, name = s.name, subName = s.rank or "", iconID = s.icon, isPassive = s.passive and true or false,
-            isOffSpec = s.offSpec == true or S.spellbook.tabs[line].offSpecID ~= nil, skillLineIndex = line }
+        local function legacyBookItem(i, kind)
+            if kind == "pet" then return petBookItem(i) end
+            return (book())[i]
+        end
+        local function spellBookItem(i, bank)
+            if bank == Enum.SpellBookSpellBank.Pet then return petBookItem(i) end
+            return (book())[i]
+        end
+        d.GetSpellBookItemName = function(i, kind)
+            local s = legacyBookItem(i, kind)
+            if s then return s.name, s.rank or "", kind == "pet" and s.spellID or s.id end
+            return nil
+        end
+        d.GetSpellBookItemTexture = function(i, kind)
+            local s = legacyBookItem(i, kind)
+            return s and (kind == "pet" and s.texture or s.icon)
+        end
+        d.GetSpellBookItemInfo = function(i, kind)
+            local s = legacyBookItem(i, kind)
+            if s then return "SPELL", kind == "pet" and s.spellID or s.id end
+            return nil
+        end
+        d["C_SpellBook.GetSpellBookItemName"] = function(i, bank)
+            if bank ~= nil and type(bank) ~= "number" then
+                error("bad argument #2 to 'GetSpellBookItemName' (not a numerical value)", 2)
+            end
+            local s = spellBookItem(i, bank)
+            if s then return s.name, s.rank or "" end
+            return nil
+        end
+        d["C_SpellBook.GetSpellBookItemTexture"] = function(i, bank)
+            local s = spellBookItem(i, bank)
+            return s and (bank == Enum.SpellBookSpellBank.Pet and s.texture or s.icon)
+        end
+        d["C_SpellBook.GetSpellBookItemInfo"] = function(i, bank)
+            if bank == Enum.SpellBookSpellBank.Pet then
+                local s = petBookItem(i)
+                if not s then return nil end
+                return { actionID = s.spellID, spellID = s.spellID, itemType = Enum.SpellBookItemType.Spell,
+                    name = s.name, subName = s.rank or "", iconID = s.texture, isPassive = s.passive == true, isOffSpec = false }
+            end
+            local f, t = book(); local s = f[i]
+            if not s then return nil end
+            local line = 1
+            for ti, tab in ipairs(t) do if i > tab.offset and i <= tab.offset + tab.n then line = ti end end
+            return { actionID = s.id, spellID = s.id, itemType = 1, name = s.name, subName = s.rank or "", iconID = s.icon, isPassive = s.passive and true or false,
+                isOffSpec = s.offSpec == true or S.spellbook.tabs[line].offSpecID ~= nil, skillLineIndex = line }
+        end
     end
     d["C_SpellBook.GetNumSpellBookSkillLines"] = function() local _, t = book(); return #t end
     d["C_SpellBook.GetSpellBookSkillLineInfo"] = function(i)
@@ -7304,7 +7335,7 @@ return function(env)
             local item = cursorSource(cur, false)
             if not item or item.locked or not cursorSource(cur, true) then return false end
             if from.equip then
-                fire("PLAYER_EQUIPMENT_CHANGED", from.equip, false)
+                fire("PLAYER_EQUIPMENT_CHANGED", from.equip, true)
                 fire("UNIT_INVENTORY_CHANGED", "player")
             else
                 fire("BAG_UPDATE", tonumber(from.bag))
@@ -7480,7 +7511,7 @@ return function(env)
                 S.cursor = nil
                 if from and from.guildTab then fire("GUILDBANKBAGSLOTS_CHANGED")
                 elseif from and from.equip then
-                    fire("PLAYER_EQUIPMENT_CHANGED", from.equip, false)
+                    fire("PLAYER_EQUIPMENT_CHANGED", from.equip, true)
                     fire("UNIT_INVENTORY_CHANGED", "player")
                 elseif from and tonumber(from.bag) ~= bag then fire("BAG_UPDATE", tonumber(from.bag)) end
                 fire("BAG_UPDATE", bag)
@@ -20792,6 +20823,15 @@ return function(env)
     end
     function build.pet(v)
         local pet = buildUnit(v)
+        if pet.spellbook ~= nil then
+            need(type(pet.spellbook) == "table", "pet.spellbook needs slot records")
+            for i, s in pairs(pet.spellbook) do
+                need(isID(i) and type(s) == "table" and isID(s.spellID) and type(s.name) == "string" and isID(s.texture),
+                    "pet.spellbook slots need a spellID, name, and texture")
+                need(s.rank == nil or type(s.rank) == "string", "pet.spellbook rank needs a string")
+                need(s.passive == nil or type(s.passive) == "boolean", "pet.spellbook passive needs a boolean")
+            end
+        end
         need(pet.traceSpellbookActions == nil or type(pet.traceSpellbookActions) == "boolean",
             "pet.traceSpellbookActions needs a boolean")
         validateIDs("pet.talentLevels", pet.talentLevels)
@@ -21188,7 +21228,9 @@ return function(env)
         for slot in pairs(v) do seen[slot] = true end
         for slot in pairs(old) do seen[slot] = true end
         local order = {}
-        for slot in pairs(seen) do order[#order + 1] = slot end
+        for slot in pairs(seen) do
+            if not deepEq(v[slot], old[slot]) then order[#order + 1] = slot end
+        end
         table.sort(order)
         for _, slot in ipairs(order) do ev("PLAYER_EQUIPMENT_CHANGED", slot, v[slot] == nil) end
         -- Main hand and off hand share one weapon slot notification.

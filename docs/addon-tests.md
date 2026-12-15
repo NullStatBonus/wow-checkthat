@@ -409,6 +409,10 @@ At level 9, use `ctx.state` with these fields. Keep other rows you need when rep
 
 ## Character and activity changes
 
+Set `pet.spellbook[slot]={spellID=201,name="Claw",texture=132140}` independently of `pet.actions` and the player book. Optional fields are `rank` and `passive`. Use `BOOKTYPE_PET` on Era and `Enum.SpellBookSpellBank.Pet` on Forever.
+
+Use `ctx.state({challenge={active={mapID=375}}})` for a start event. The legacy `challengeMode` flag only sets activity. Equipment snapshots report changed slots only. The simulator passes true for an emptied slot and false for an occupied slot.
+
 Compare successive `ctx.character` snapshots. Change `player.trialXP` on a trial account. For a trial or veteran account, increase `money` from below `player.restrictedAccount.maxMoney` to the cap. To simulate a completed interaction, increase `softinteract.interactions` on the same interactable GUID. Forever also reports changes between known `areaID` values on the same unit.
 
 On Forever, an active pet battle accepts `ctx.state` chat distributions `PET_BATTLE_INFO` and `PET_BATTLE_COMBAT_LOG`. For an enabled linked guild, supply `incomingChat.distribution="GUILD_DISCORD"` with `discordInfo={userID="123",globalName="Scout",fromDiscord=true}` and message text. The simulator uses `guild.discordStreamSeparate` to choose the separate or shared guild stream.

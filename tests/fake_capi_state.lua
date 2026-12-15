@@ -4912,8 +4912,13 @@ return function(env)
         if type(x.active) == "number" then x.active = { mapID = x.active } end
         if x.active and x.active.leaverWarningSeconds then x.active.warningEndsAt = now() + x.active.leaverWarningSeconds end
         local events = {}
+        local prior, active = S.challenge.active, x.active
+        -- Both client contracts require a map ID. The legacy boolean carries no map.
+        local mapID = active and active.mapID
+        if type(mapID) == "number" and mapID > 0 and mapID % 1 == 0 and (not prior or prior.mapID ~= mapID) then
+            events[#events+1] = { "CHALLENGE_MODE_START", mapID, n = 2 }
+        end
         if client == "forever" then
-            local prior, active = S.challenge.active, x.active
             if x.frameOpen == true and S.challenge.frameOpen ~= true then
                 events[#events+1] = { "CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN", n = 1 }
             end
@@ -6930,7 +6935,7 @@ return function(env)
             end
             if #replacements < #costs then return end
             local changed = {}
-            if equipped then c.equipment[slot] = nil; fire("PLAYER_EQUIPMENT_CHANGED", slot, false)
+            if equipped then c.equipment[slot] = nil; fire("PLAYER_EQUIPMENT_CHANGED", slot, true)
             else c.bags[bag].slots[slot] = nil; changed[bag] = true end
             for _, r in ipairs(replacements) do c.bags[r.bag].slots[r.slot] = r.item; changed[r.bag] = true end
             for row, amount in pairs(credits) do
@@ -7734,7 +7739,7 @@ return function(env)
                 equip(c, from.bag, from.slot, target)
             elseif from.equip ~= target then
                 c.equipment[from.equip], c.equipment[target] = c.equipment[target], c.equipment[from.equip]
-                fire("PLAYER_EQUIPMENT_CHANGED", from.equip, false)
+                fire("PLAYER_EQUIPMENT_CHANGED", from.equip, c.equipment[from.equip] == nil)
                 fire("PLAYER_EQUIPMENT_CHANGED", target, false)
                 fire("UNIT_INVENTORY_CHANGED", "player")
             end
@@ -7883,7 +7888,7 @@ return function(env)
         end
         if from and from.guildTab then fire("GUILDBANKBAGSLOTS_CHANGED")
         elseif from and from.equip then
-            fire("PLAYER_EQUIPMENT_CHANGED", from.equip, false)
+            fire("PLAYER_EQUIPMENT_CHANGED", from.equip, true)
             fire("UNIT_INVENTORY_CHANGED", "player")
             fire("BAG_UPDATE", bag)
             fire("BAG_UPDATE_DELAYED")
@@ -8563,7 +8568,7 @@ return function(env)
         for slot = 1, 19 do
             if planned[slot] ~= c.equipment[slot] then
                 c.equipment[slot] = planned[slot]
-                fire("PLAYER_EQUIPMENT_CHANGED", slot, false)
+                fire("PLAYER_EQUIPMENT_CHANGED", slot, planned[slot] == nil)
             end
         end
         fire("UNIT_INVENTORY_CHANGED", "player")

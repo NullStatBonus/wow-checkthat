@@ -9657,7 +9657,7 @@ test("bar-capi: gossip, friends and the flags answer from the state the test set
         return idle .. "#" .. J(C_GossipInfo.GetNumActiveQuests(), C_GossipInfo.GetNumAvailableQuests(), C_GossipInfo.GetOptions()[1].name, C_FriendList.GetNumFriends(),
             C_FriendList.IsFriend("Player-1"), C_FriendList.IsFriend("Player-2"), C_PvP.IsWarModeDesired(), C_PetBattles.IsInBattle(), C_ChallengeMode.IsChallengeModeActive(),
             ctx.character().gossip.selected.id, ctx.character().gossip.selected.available, #ev)
-    end, FOREVER), "returned [0|0|0|false|false|false|false#1|2|Train|1|true|false|true|true|true|7|3|5]")
+    end, FOREVER), "returned [0|0|0|false|false|false|false#1|2|Train|1|true|false|true|true|true|7|3|4]")
 end)
 
 test("bar-capi: st.capi.set rejects an unknown area and changes nothing", function()

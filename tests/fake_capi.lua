@@ -89,7 +89,6 @@ return function(env)
                     end
                     out[#out + 1] = { "GAME_RULES_CHANGED", n = 1 }
                 end
-                if a == "challengeMode" then out[#out + 1] = { "CHALLENGE_MODE_START", n = 1 } end
             end
         end
         for _, a in ipairs(extra) do
