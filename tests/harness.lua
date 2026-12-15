@@ -3242,7 +3242,7 @@ end
         -- Level 9 (feat/bar-capi): the client's event list answers C_EventUtils.IsEventValid when the run gave none (tools/events/<client>.json).
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and surface.build or nil),
-            recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs) or nil,
+            recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, surface.build) or nil,
             generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
@@ -5197,27 +5197,68 @@ function H.dataHas(data, key)
     local v = data[key]
     return type(v) == "table" and next(v) ~= nil
 end
--- Keep just the packed I6 observations from the larger probe bundle.
-local function itemFields(jns, client, build)
+-- Keep only the observations used by static providers from the larger probe bundle.
+local function recordedGaps(jns, client, build)
     if not build then return end
-    if not harvestCache.itemFields then
+    if not harvestCache.recordedGaps then
         local f = hostIo.open(here .. "/../tools/clients/measured-gaps.json", "rb")
         if not f then return end
         local text = f:read("*a")
         f:close()
         local captures = {}
         for name, data in pairs(assert(jns.Json.Decode(text)).clients) do
+            local capture = { build = data.build, specs = {}, trees = {}, availability = {} }
             local rows = data.gaps.I6 or {}
             local key, row = next(rows)
             if key and not next(rows, key) and type(row.v) == "table" and row.v.complete == true and
                 (row.sourceBuild or data.build) == data.build then
-                captures[name] = { build = data.build, items = row.v.items }
+                capture.items = row.v.items
             end
+            for key, row in pairs(data.gaps.S3 or {}) do
+                local reading = row.v
+                if type(reading) == "table" and type(reading.specs) == "table" and (row.sourceBuild or data.build) == data.build then
+                    capture.specs = reading.specs
+                    if type(reading.classID) == "number" and type(reading.tabs) == "table" and #reading.tabs > 0 then
+                        capture.trees[reading.classID] = reading.tabs
+                    end
+                    local s5 = data.gaps.S5 and data.gaps.S5[key]
+                    if type(reading.classID) == "number" and s5 and type(s5.v) == "table"
+                        and (s5.sourceBuild or data.build) == data.build then
+                        capture.availability[reading.classID] = s5.v
+                    end
+                end
+            end
+            if name == "forever" then
+                -- S4 records ordered node IDs. S13 records tree hashes independently of any loadout.
+                local trait = { nodes = {}, hashes = {} }
+                for _, row in pairs(data.gaps.S4 or {}) do
+                    if type(row.v) == "table" and (row.sourceBuild or data.build) == data.build then
+                        for _, tree in ipairs(row.v.trees or {}) do
+                            local result = tree.nodeList
+                            local nodes = result and result.n == 1 and result.v and result.v[1]
+                            if type(tree.treeID) == "number" and type(nodes) == "table" and #nodes == tree.nodeCount then
+                                trait.nodes[tree.treeID] = nodes
+                            end
+                        end
+                    end
+                end
+                for _, row in pairs(data.gaps.S13 or {}) do
+                    if type(row.v) == "table" and (row.sourceBuild or data.build) == data.build then
+                        for _, hash in ipairs(row.v.hashes or {}) do
+                            if hash.ok and type(hash.treeID) == "number" and type(hash.v) == "table" and #hash.v == 16 then
+                                trait.hashes[hash.treeID] = hash.v
+                            end
+                        end
+                    end
+                end
+                if next(trait.nodes) or next(trait.hashes) then capture.trait = trait end
+            end
+            captures[name] = capture
         end
-        harvestCache.itemFields = captures
+        harvestCache.recordedGaps = captures
     end
-    local capture = harvestCache.itemFields[client]
-    if capture and capture.build == build then return capture.items end
+    local capture = harvestCache.recordedGaps[client]
+    if capture and capture.build == build then return capture end
 end
 function H.harvestData(client, dirs, build)
     if package.loaded["checkthat.recordedBundled"] == false then build = nil end
@@ -5281,7 +5322,8 @@ function H.harvestData(client, dirs, build)
                 if failed then partial = true
                 elseif data then
                     entries = {}
-                    local fields = itemFields(jns, client, pin)
+                    local capture = recordedGaps(jns, client, pin)
+                    local fields = capture and capture.items
                     for k, v in pairs(type(data.items) == "table" and data.items or {}) do
                         local id = tonumber(k)
                         local rec = id and type(v) == "table" and itemRecord(v)
@@ -5368,7 +5410,7 @@ end
 -- "schoolStrings"). The bundled files in tools/recordings, then each folder in dirs, a later entry replacing an earlier one. Returns
 -- { atlases = { [name] = {...} }, spellflags = { [id] = {...} }, schoolStrings = { [school] = text }, traits = { tabs, specs, entries, definitions },
 -- itemclasses = { [id] = { name, sub } }, instant = { [id] = { n, v } }, widgets = { section = ... } }, or nil when no file exists. Read once per process.
-function H.recordedData(client, dirs)
+function H.recordedData(client, dirs, build)
     local jns = {}
     local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
     if not chunk then return nil end
@@ -5376,9 +5418,18 @@ function H.recordedData(client, dirs)
     -- A test sets package.loaded["checkthat.recordedBundled"] = false to leave the committed recordings out and read its fixtures only.
     local folders = package.loaded["checkthat.recordedBundled"] == false and {} or { normPath(here .. "/../tools/recordings") }
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = normPath(d) end
-    local mergedKey = "recorded\0" .. client .. "\0" .. table.concat(folders, "\0")
+    if package.loaded["checkthat.recordedBundled"] == false then build = nil end
+    local mergedKey = "recorded\0" .. client .. "\0" .. (build or "") .. "\0" .. table.concat(folders, "\0")
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
     local out, any = { atlases = {}, traits = {}, itemclasses = {}, widgets = {} }, false
+    local capture = recordedGaps(jns, client, build)
+    if capture and next(capture.specs) then out.talentCalibration = capture; any = true end
+    if capture and capture.trait then
+        local nodes = {}
+        for id, list in pairs(capture.trait.nodes) do nodes[id] = list end
+        out.traitCalibration = { nodes = nodes, hashes = capture.trait.hashes }
+        any = true
+    end
     local function read(path) return decodedFile(jns, path) end
     local function merge(into, from, numeric)
         for k, v in pairs(type(from) == "table" and from or {}) do
@@ -5386,11 +5437,22 @@ function H.recordedData(client, dirs)
             if key ~= nil then into[key] = v; any = true end
         end
     end
-    for _, d in ipairs(folders) do
+    for i, d in ipairs(folders) do
         local pre = d .. "/" .. client .. "-"
         local a = read(pre .. "atlases.json"); if a then merge(out.atlases, a.atlases) end
         local t = read(pre .. "traits.json")
         if t and type(t.traits) == "table" then
+            if i > 1 and ((type(t.traits.tabs) == "table" and next(t.traits.tabs))
+                or (type(t.traits.specs) == "table" and next(t.traits.specs))) then
+                out.talentCalibration = nil
+            end
+            if i > 1 and out.traitCalibration and type(t.traits.specs) == "table" then
+                for _, spec in pairs(t.traits.specs) do
+                    if type(spec) == "table" and spec.treeID and type(spec.nodes) == "table" then
+                        out.traitCalibration.nodes[spec.treeID] = nil
+                    end
+                end
+            end
             for _, part in ipairs({ "tabs", "specs", "entries", "definitions" }) do
                 out.traits[part] = out.traits[part] or {}
                 merge(out.traits[part], t.traits[part], true)

@@ -207,6 +207,8 @@ local function materializeChunks(H, items)
     end
     return chunks
 end
+-- TOC text already passed the scanner. Keep the host compiler for late loads.
+local compileChunk = loadstring
 local function compileToc(Lua51, H, path, tocOpts)
     local cacheKey
     if tocOpts and tocOpts.cache then
@@ -257,7 +259,7 @@ local function compileToc(Lua51, H, path, tocOpts)
                 if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
                 return false, ferr
             end
-            chunk, lerr = loadstring(Lua51.fixText(file.script), "@" .. file.file)
+            chunk, lerr = compileChunk(Lua51.fixText(file.script), "@" .. file.file)
             if not chunk then
                 if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
                 return false, lerr
@@ -265,7 +267,7 @@ local function compileToc(Lua51, H, path, tocOpts)
             items[#items + 1] = { chunk = chunk }
         elseif fix[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
-            chunk, lerr = loadstring(Lua51.fixText(text), "@" .. file)
+            chunk, lerr = compileChunk(Lua51.fixText(text), "@" .. file)
             if not chunk then
                 if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
                 return false, lerr
@@ -1133,6 +1135,7 @@ local function run(spec, opts)
         local testSkip = {}
         for i = 3, #skip do testSkip[#testSkip + 1] = skip[i] end
         cur.testSkip = testSkip
+        if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
         cur.unhide = hideGlobals(hidden)
         local ns = {}
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load

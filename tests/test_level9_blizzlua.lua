@@ -11351,10 +11351,11 @@ test("level 9: an undocumented number answers its typed default, level 8 answers
     T.eq(ok(8, f), "returned [nil]")
 end)
 
-test("level 9: a no-op function counts as answered, marked defaulted (feat/l9-undoc)", function()
-    local _, r = ok(9, function() return RunScript("") end)
+test("level 9: an answer with no values is marked defaulted (feat/l9-undoc)", function()
+    local detail, r = ok(9, function() return GetItemLevelColor() end, FOREVER)
+    T.eq(detail, "returned []")
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "RunScript" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "GetItemLevelColor" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 

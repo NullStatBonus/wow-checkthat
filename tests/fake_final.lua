@@ -2309,12 +2309,14 @@ return function(env)
         end
         return table.concat(out)
     end)
-    -- wiki: API C_Item.CanScrapItem(itemLoc): true when the item is in a bag and the scrapping state marks its item id scrappable (the character state's
-    -- scrapping area, { items = { [itemID] = true } }). A worn item, an empty place and an item no state names are not (false).
+    -- Match the scrapping machine slot check. Keep the legacy ID fixture as a fallback.
     def("C_Item.CanScrapItem", function(loc)
         if type(loc) ~= "table" or loc.equipmentSlotIndex then return false end
         local id = call("C_Item.GetItemID", loc)
-        local s = S() and S().scrapping
+        local state = S()
+        local item = state and loc.bagID and itemAt(state, loc.bagID, loc.slotIndex)
+        if item and item.scrappable ~= nil then return item.scrappable == true end
+        local s = state and state.scrapping
         return id ~= nil and type(s) == "table" and type(s.items) == "table" and s.items[id] == true
     end)
     -- wiki: API C_Item.IsBoundToAccountUntilEquip(itemLoc): true for an item in a bag that binds to the account until equipped (the bind type of its

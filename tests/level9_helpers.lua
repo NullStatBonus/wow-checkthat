@@ -41,8 +41,11 @@ local function calibration(path)
                 observed = true
                 if replay then replay(reading.v) end
             else
-                assert(id == "U4" and surface.client == "forever" and type(reading.err) == "string"
-                    and reading.err:find("secret number value", 1, true), label .. " missing observation")
+                local secret = id == "U4" and surface.client == "forever" and type(reading.err) == "string"
+                    and reading.err:find("secret number value", 1, true)
+                local overflow = id == "M5" and surface.client == "era"
+                    and reading.err == "integer overflow attempting to store 2147483648"
+                assert(secret or overflow, label .. " missing observation")
             end
         end
         assert(observed, label .. " missing observation")
@@ -64,7 +67,7 @@ local function probeReaders(...)
         files[#files + 1] = assert(loadfile("tools/ctprobe/CTProbe/" .. module .. ".lua"))
     end
     return function()
-        local ns = { pack = function(...) return { n = select("#", ...), ... } end,
+        local ns = { say = function() end, pack = function(...) return { n = select("#", ...), ... } end,
             valueEncode = function(v) return v end }
         for _, file in ipairs(files) do file("CTProbe", ns) end
         return function(id, ...)

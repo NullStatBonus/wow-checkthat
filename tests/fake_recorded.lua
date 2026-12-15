@@ -242,8 +242,9 @@ return function(st, rec, ctx)
         end, true)
     end
     local specs, entries, defs = traits.specs or {}, traits.entries or {}, traits.definitions or {}
+    local byClass = {}
     if next(specs) then -- Forever: the talent trees of every specialization
-        local byTree, byClass = {}, {}
+        local byTree = {}
         for specID, s in pairs(specs) do
             if s.treeID then byTree[s.treeID] = s end
             if s.classID then byClass[s.classID] = byClass[s.classID] or {}; byClass[s.classID][s.index or 0] = specID end
@@ -254,6 +255,9 @@ return function(st, rec, ctx)
         end)
         install("C_Traits.GetTreeNodes", function(before)
             return function(treeID, ...)
+                local state = st.character and st.character.state()
+                local trees = state and state.traits and state.traits.trees
+                if trees and trees[treeID] and trees[treeID].nodes then return before(treeID, ...) end
                 local s = byTree[treeID]
                 if not s then return before(treeID, ...) end
                 local out = {}
@@ -293,14 +297,83 @@ return function(st, rec, ctx)
                 return before(classID, ...)
             end
         end)
+    end
+    -- S3 measures class catalogs on both clients, and Warrior and Hunter trees on Era.
+    local calibration = rec.talentCalibration
+    if calibration or next(byClass) then
         each({ "GetSpecializationInfoForClassID", "C_SpecializationInfo.GetSpecializationInfoForClassID" }, function(before)
-            return function(classID, index, ...)
+            return function(classID, index, gender)
                 local specID = byClass[classID] and byClass[classID][index]
                 local s = specID and specs[specID]
-                if not s then return before(classID, index, ...) end
-                return specID, s.name or ("Spec " .. tostring(specID)), "", s.icon or 134400, s.role or "DAMAGER"
+                local catalog = gender == nil and calibration and calibration.specs[classID]
+                if catalog and type(index) == "number" and index % 1 == 0 and index >= 1 and index <= 3 then
+                    local spec = catalog[index]
+                    if not spec then return end
+                    return spec.id, spec.name, "", spec.icon, (s and s.role) or "", false, false, nil, nil
+                end
+                if s then return specID, s.name or ("Spec " .. tostring(specID)), "", s.icon or 134400, s.role or "DAMAGER" end
+                return before(classID, index, gender)
             end
-        end)
+        end, calibration ~= nil)
+    end
+    if calibration and next(calibration.trees) and not next(tabs) then
+        local function measuredTab(index, inspect, pet, group)
+            if inspect or pet or group then return end
+            local state = st.character.state()
+            if state.talents and state.talents.tabs then return end
+            local _, _, classID = UnitClass("player")
+            local tree = calibration.trees[classID]
+            return tree and tree[index], classID
+        end
+        install("C_SpecializationInfo.GetSpecializationInfo", function(before)
+            return function(index, inspect, pet, target, sex, group, class)
+                local tab, classID = measuredTab(index, inspect, pet, group)
+                local spec = tab and calibration.specs[classID] and calibration.specs[classID][index]
+                if spec and target == nil and sex == nil and class == nil then
+                    return spec.id, tab.name, "", tab.icon, nil, nil, 0, tab.background, 0, true
+                end
+                return before(index, inspect, pet, target, sex, group, class)
+            end
+        end, true)
+        install("GetNumTalents", function(before)
+            return function(index, ...)
+                local tab = measuredTab(index, ...)
+                if tab then return #tab.talents end
+                return before(index, ...)
+            end
+        end, true)
+        install("C_SpecializationInfo.GetTalentInfo", function(before)
+            return function(query)
+                if type(query) == "table" and query.specializationIndex and query.talentIndex and not query.target then
+                    local tab, classID = measuredTab(query.specializationIndex, query.isInspect, query.isPet, query.groupIndex)
+                    local talent = tab and tab.talents[query.talentIndex]
+                    local availability = calibration.availability[classID]
+                    local flags
+                    if availability and availability.level == UnitLevel("player") and availability.tabs then
+                        local row = availability.tabs[query.specializationIndex]
+                        flags = row and row[query.talentIndex]
+                    end
+                    if talent then
+                        return { name = talent.name, icon = talent.icon, tier = talent.tier, column = talent.column, rank = 0,
+                            maxRank = talent.maxRank, meetsPrereq = flags and flags.available, previewRank = 0,
+                            isExceptional = flags and flags.exceptional }
+                    end
+                end
+                return before(query)
+            end
+        end, true)
+        install("GetTalentPrereqs", function(before)
+            return function(index, talentIndex, ...)
+                local tab = measuredTab(index, ...)
+                local talent = tab and tab.talents[talentIndex]
+                if not talent then return before(index, talentIndex, ...) end
+                local out = {}
+                for _, req in ipairs(talent.prereqs) do
+                    out[#out + 1], out[#out + 2], out[#out + 3] = req.tier, req.column, false
+                end
+                return unpack(out)
+            end
+        end, true)
     end
 
     ---------------------------------------------------------------- item classes

@@ -111,12 +111,18 @@ function M.checkText(text, name)
             end
             local suffix = text:match("^[%w_]*", pos + #num)
             local low = suffix:lower()
-            if hexfloat then add("Lua 5.1 rejects a hex number with a fraction or p exponent (" .. num .. suffix .. "). Write a decimal number.")
+            -- Both M5 captures accept an integer hex mantissa with an unsigned p exponent.
+            if hexfloat and not (suffix == "" and num:match("^0[xX]%x+[pP]%d+$")) then add("Unsupported hex number with a fraction or signed p exponent (" .. num .. suffix .. "). Write a decimal number.")
             elseif low == "ll" or low == "ull" then add("Lua 5.1 rejects the number suffix " .. suffix .. ". Use a plain number.")
             elseif low == "i" then add("Lua 5.1 rejects the number suffix " .. suffix .. ". Imaginary numbers do not exist there.")
             elseif num == "0" and low:match("^b[01]+$") then add("Lua 5.1 rejects a binary number (" .. num .. suffix .. "). Write a decimal or hex number.")
             elseif suffix:find("_", 1, true) then add("Lua 5.1 rejects _ inside a number (" .. num .. suffix .. "). Remove the underscore.") end
             pos = pos + #num + #suffix; prev = "number"
+        elseif c == "&" or c == "|" or (c == "~" and text:sub(pos + 1, pos + 1) ~= "=")
+            or ((c == "<" or c == ">") and text:sub(pos + 1, pos + 1) == c) then
+            add("Lua 5.1 rejects this bit operator. Use the bit library instead.")
+            pos = pos + ((c == "<" or c == ">") and 2 or 1)
+            prev = c
         elseif text:sub(pos, pos + 1) == "::" then
             add("Lua 5.1 rejects :: (a goto label). Remove the label.")
             local label = text:match("^::%s*[%a_][%w_]*%s*::", pos)
@@ -129,13 +135,27 @@ function M.checkText(text, name)
 end
 
 -- The text as Lua 5.1 reads it: each escape Lua 5.1 reads as a plain letter loses its backslash. Lines stay where they were.
-function M.fixText(text)
-    local _, drops, norm = M.checkText(text, "?")
+local function fixed(_, drops, norm)
     if #drops == 0 then return norm end
     local parts, from = {}, 1
     for _, p in ipairs(drops) do parts[#parts + 1] = norm:sub(from, p - 1); from = p + 1 end
     parts[#parts + 1] = norm:sub(from)
     return table.concat(parts)
+end
+
+function M.fixText(text)
+    return fixed(M.checkText(text, "?"))
+end
+
+-- M5: dynamic text chunks follow the same syntax and escape rules as TOC files.
+local compile = loadstring
+function M.loadstring(text, name, mode)
+    if type(text) ~= "string" or text:byte() == 27 then return compile(text, name, mode) end
+    local findings, drops, norm = M.checkText(text, name or "loadstring")
+    for _, msg in ipairs(findings) do
+        if not M.isWarning(msg) then return nil, msg end
+    end
+    return compile(fixed(findings, drops, norm), name, mode)
 end
 
 local function readFile(path)

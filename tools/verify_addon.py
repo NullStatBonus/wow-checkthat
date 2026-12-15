@@ -106,6 +106,13 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
 # Inputs consumed by the level 9 calibration replays on both clients. Only
 # multi-session replays can choose between multiple character observations.
 CALIBRATION_FIELDS = {
+    "S2": ("item1", "item1Old", "name1", "numTabs", "tabs"),
+    "S3": ("numTabs", "specs"), "S5": ("numTabs", "tabs"),
+    "U12": ("channelList", "channels", "currencies", "lines", "skillLines"),
+    "M5": ("bit", "snippets", "types", "hugeInt"),
+    "I14": (), "I17": ("open", "closed"),
+    "W22": ("open",), "P9": ("events",),
+    "S4": ("specs", "trees", "treeIDs"), "S6": (), "S13": ("hashes",),
     "C1": ("rows", "types", "categories"),
     "C2": ("GetMacroIcons", "GetMacroItemIcons", "GetLooseMacroIcons", "GetLooseMacroItemIcons", "numIcons"),
     "C3": ("rows", "flags", "returns"), "C4": ("closedInfoFrames", "notBitfield", "unknown"),
@@ -169,7 +176,8 @@ CALIBRATION_FIELDS = {
 
 def calibration_groups(client):
     return {name: fields for name, fields in CALIBRATION_FIELDS.items()
-            if client == "forever" or name not in ("M3", "M4")}
+            if (client == "forever" and name != "S5")
+            or (client == "era" and name not in ("M3", "M4", "I14", "I17", "S4", "S6", "S13"))}
 
 
 def gap_build(bundle, client):
@@ -183,15 +191,22 @@ def gap_build(bundle, client):
         if name == "I7" and client == "era":
             fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
         rows = gaps.get(name)
-        if name in ("C7", "I13") and rows:
-            if client == "forever":
+        if name == "S3" and client == "era":
+            fields += ("tabs",)
+        if name == "M5" and client == "era" and rows:
+            rows = {k: r for k, r in rows.items() if not (
+                r.get("v") is None and r.get("err") == "integer overflow attempting to store 2147483648")}
+        if name in ("C7", "I13", "I17") and rows:
+            if client == "forever" and name != "I17":
                 fields += ("quests", "empty") if name == "I13" else ("CHANNEL", "SYSTEM", "YELL")
             scenes = {}
             for row in rows.values():
                 data = row.get("v")
                 if not isinstance(data, dict) or not data:
                     return "missing"
-                if name == "I13" and scenes.keys() & data.keys():
+                if name == "I17" and "add" in data:
+                    data = {"closed": data}
+                if name != "C7" and scenes.keys() & data.keys():
                     return "ambiguous"
                 scenes.update(data)
             rows = {"combined": {"v": scenes}}
@@ -221,10 +236,17 @@ def gap_build(bundle, client):
                 r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("C1", "C2", "C5", "H3", "H5", "H10", "I10", "I12", "U1", "U2", "U4", "U8", "U10", "W17", "W18"):
+        if len(rows) > 1 and name not in ("W22", "S2", "S3", "S4", "S5", "U12", "I14", "C1", "C2", "C5", "H3", "H5", "H10", "I10", "I12", "U1", "U2", "U4", "U8", "U10", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")
+            if name == "S6":
+                if not isinstance(data, list) or len(data) != 13 or any(
+                        not isinstance(item, dict) or item.get("n") != 1 or not isinstance(item.get("v"), list)
+                        or len(item["v"]) != 1 or type(item["v"][0]) is not int or item["v"][0] < 0
+                        for item in data):
+                    return "missing"
+                continue
             if not isinstance(data, dict) or any(
                     not isinstance(data.get(field), (dict, list)) or not data[field] for field in fields):
                 return "missing"
@@ -236,6 +258,15 @@ def gap_build(bundle, client):
                 return "missing"
             if name == "I6" and (data.get("complete") is not True or not isinstance(data["items"], dict)):
                 return "missing"
+            if name == "I14":
+                if any(type(data.get(key)) is not int or data[key] < 0 for key in (
+                        "slots", "items", "scrappable", "notScrappable", "scrapNil", "errors",
+                        "accountUntilEquip", "accountNil")):
+                    return "missing"
+                if (not 0 < data["items"] <= data["slots"] or data["errors"]
+                        or data["scrappable"] + data["notScrappable"] + data["scrapNil"] != data["items"]
+                        or data["accountUntilEquip"] + data["accountNil"] > data["items"]):
+                    return "missing"
             if name == "M1" and any(type(data.get(key)) is not int for key in (
                     "gameMinusLocalMinutes", "serverLocalMinusTimeSeconds", "serverMinusTimeSeconds",
                     "calendarMinusGameMinutes", "calendarWeekdayRange")):

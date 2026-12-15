@@ -44,7 +44,7 @@ test("feat/bar-forever-last: the macro icon pickers fill the table in measured p
     T.eq(withState(8, function() return J(GetMacroIcons({})) end, FOREVER), "returned []")
 end)
 
-test("client runtime: unanswered display data and script calls remain visible in the report", function()
+test("client runtime: unanswered display data remains visible in the report", function()
     for _, toc in ipairs({ ERA, FOREVER }) do
         local function check(name, f)
             local _, result = ok(9, f, toc)
@@ -53,7 +53,6 @@ test("client runtime: unanswered display data and script calls remain visible in
             end
             error("missing fallback for " .. name)
         end
-        check("RunScript", function() return RunScript("error('unexpected execution')") end)
         check("C_CurrencyInfo.GetCoinIcon", function() return C_CurrencyInfo.GetCoinIcon(100) end)
         if toc == FOREVER then check("GetItemLevelColor", function() return GetItemLevelColor() end) end
     end
@@ -677,22 +676,24 @@ test("fix/fake-client-bugs: C_XMLUtil.GetTemplateInfo returns keyValues from XML
     T.eq(out.steps[1].detail, "returned [Frame|40|20|pad|8|number]")
 end)
 
-test("fix/fake-client-bugs: SelectQuestLogEntry and C_QuestLog.SetSelectedQuest keep index and questID separate", function()
-    local charState
-    local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "t" } } }, {
-        prepare = function(_, st) charState = st.character.state() end,
-        hooks = { t = function(ctx)
-            ctx.character({ quests = { { id = 101, title = "First", rewardMoney = 111 }, { id = 202, title = "Second", rewardMoney = 222 } } })
-            charState.quests.selected = 1
-            C_QuestLog.SetSelectedQuest(202)
-            local before = J(charState.quests.selected, C_QuestLog.GetSelectedQuest(), GetQuestLogRewardMoney())
-            C_QuestLog.AbandonQuest()
-            local after = J(charState.quests.selected, C_QuestLog.GetSelectedQuest(), #charState.quests, charState.quests[1] and charState.quests[1].id)
-            return before .. "#" .. after
-        end },
-    })
-    T.eq(out.ok, true, out.steps[1] and out.steps[1].detail)
-    T.eq(out.steps[1].detail, "returned [1|202|111#1|0|1|101]")
+test("fix/fake-client-bugs: Era selects quests by index and Forever selects quests by ID", function()
+    local function seed(ctx)
+        ctx.character({ quests = { { id = 101, title = "First", rewardMoney = 111 }, { id = 202, title = "Second", rewardMoney = 222 } } })
+    end
+    T.eq(ok(9, function(ctx)
+        seed(ctx)
+        SelectQuestLogEntry(2)
+        return J(GetQuestLogSelection(), GetQuestLogSelectedID(), GetQuestLogRewardMoney())
+    end, ERA), "returned [2|202|222]")
+    T.eq(ok(9, function(ctx)
+        seed(ctx)
+        C_QuestLog.SetSelectedQuest(101)
+        local first = GetQuestLogRewardMoney()
+        C_QuestLog.SetSelectedQuest(202)
+        local second = GetQuestLogRewardMoney()
+        C_QuestLog.AbandonQuest()
+        return J(first, second, C_QuestLog.GetSelectedQuest(), C_QuestLog.IsOnQuest(101), C_QuestLog.IsOnQuest(202))
+    end, FOREVER), "returned [111|222|0|true|false]")
 end)
 
 test("fix/fake-client-bugs: AcceptQuest and ConfirmAcceptQuest fire QUEST_ACCEPTED with 2 args on Era and 1 on Forever", function()

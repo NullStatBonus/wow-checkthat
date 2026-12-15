@@ -2356,10 +2356,21 @@ return function(env)
     d.GetNumSpellTabs = function() local _, t = book(); return #t end
     -- Eight returns: name, texture, offset, numSpells, isGuild false, offSpecID 0, shouldHide false and a nil (measured, Era 1.15.9, CTProbe v19, gap S2).
     d.GetSpellTabInfo = function(i) local _, t = book(); t = t[i]; if t then return t.name, t.texture, t.offset, t.n, false, 0, false, nil end end
-    d.GetSpellBookItemName = function(i) local f = book(); local s = f[i]; if s then return s.name, s.rank end; return nil end
+    d.GetSpellBookItemName = function(i)
+        local s = (book())[i]
+        if s then return s.name, s.rank or "", s.id end
+        return nil
+    end
     d.GetSpellBookItemTexture = function(i) local f = book(); local s = f[i]; return s and s.icon end
     d.GetSpellBookItemInfo = function(i) local f = book(); local s = f[i]; if s then return "SPELL", s.id end; return nil end
-    d["C_SpellBook.GetSpellBookItemName"] = d.GetSpellBookItemName
+    d["C_SpellBook.GetSpellBookItemName"] = function(i, bank)
+        if bank ~= nil and type(bank) ~= "number" then
+            error("bad argument #2 to 'GetSpellBookItemName' (not a numerical value)", 2)
+        end
+        local s = (book())[i]
+        if s then return s.name, s.rank or "" end
+        return nil
+    end
     d["C_SpellBook.GetSpellBookItemTexture"] = d.GetSpellBookItemTexture
     d["C_SpellBook.GetSpellBookItemInfo"] = function(i)
         local f, t = book(); local s = f[i]
@@ -16851,7 +16862,8 @@ return function(env)
         d["C_Traits.GetLoadoutSerializationVersion"] = function() return traits().serializationVersion or 2 end
         d["C_Traits.GetTreeHash"] = function(id)
             local tree = list(traits().trees)[id]
-            return copy(tree and tree.hash)
+            local recordedTraits = env.recorded and env.recorded.traitCalibration
+            return copy((tree and tree.hash) or (recordedTraits and recordedTraits.hashes[id]))
         end
         d["C_Traits.GetTreeCurrencyInfo"] = function(id, tree, committed)
             local c = config(id, committed)
@@ -17482,7 +17494,11 @@ return function(env)
     end
     def("C_Traits.GetEntryInfo", byId("entries"))
     def("C_Traits.GetDefinitionInfo", function(_, id) return copy(list(traits().definitions)[id]) end)
-    def("C_Traits.GetTreeNodes", function(_, id) local t = list(traits().trees)[id]; return copy(t and t.nodes or {}) end)
+    def("C_Traits.GetTreeNodes", function(_, id)
+        local tree = list(traits().trees)[id]
+        local recordedTraits = env.recorded and env.recorded.traitCalibration
+        return copy((tree and tree.nodes) or (recordedTraits and recordedTraits.nodes[id]) or {})
+    end)
     def("C_Traits.GetTreeInfo", function(_, _, id) local t = list(traits().trees)[id]; return copy(t and t.info) end)
     def("C_Traits.GetGroupDisplayInfoByTreeID", function(_, id) local t = list(traits().trees)[id]; return t and t.display end)
     def("C_Traits.GetGroupCurrencyInfo", function(_, id) return list(traits().currencies)[id] or {} end)

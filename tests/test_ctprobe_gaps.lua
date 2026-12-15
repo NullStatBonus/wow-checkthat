@@ -272,6 +272,38 @@ test("M10 reads a forced budget run that stopped before \"budget: done\" (Classi
     T.eq(out.stages[2].ms, 11229)
 end)
 
+test("M10 keeps the failed stage and both rates from a completed budget log", function()
+    local _, _, G = session("forever")
+    CTProbeDB.log = { "budget: start, cap 30000 ms per stage",
+        "budget: calls n=400 ok=false 40 ms script ran too long",
+        "budget: done. loop 110400 iterations per ms, calls 16134 per ms" }
+    local out = G.readers.M10.fn()
+    T.ok(out.done)
+    T.eq(out.callsPerMs, 16134)
+    T.eq(out.loopPerMs, 110400)
+    T.eq(out.stages[1].ok, false)
+    T.eq(out.stages[1].err, "script ran too long")
+end)
+
+test("M14 V1 V2 separate names, template outcomes and shape errors", function()
+    local _, _, G = session("forever")
+    local version, build = GetBuildInfo()
+    local key = version .. "." .. build
+    CTProbeDB.values, CTProbeDB.shapes = {}, {}
+    T.eq(G.readers.M14.fn().saved, false)
+    T.eq(G.readers.V2.fn().saved, false)
+    CTProbeDB.values[key] = { Read = { { n = 1 }, { n = 0 }, { err = "unknown" } } }
+    CTProbeDB.shapes[key] = { Other = { { n = 1 }, { err = "unknown" } } }
+    CTProbeDB.collect = { stage = 14, lists = { values = { queue = {} } } }
+    local values = G.readers.M14.fn()
+    T.same(values, { saved = true, names = 1, templates = 3, errors = 1, empty = 1, withValues = 1 })
+    local summary = G.readers.V1.fn()
+    for field, count in pairs(values) do T.eq(summary[field], count) end
+    T.eq(summary.collectStage, 14)
+    T.eq(summary.valuesQueueLeft, 0)
+    T.same(G.readers.V2.fn(), { saved = true, names = 1, templates = 2, errors = 1 })
+end)
+
 test("U4 keeps a secret number as a marker (Forever returns secret unit health)", function()
     local _, _, G = session("forever")
     H.stub(_G, "issecretvalue", function(x) return x == 4242 end)

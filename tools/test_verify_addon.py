@@ -51,12 +51,22 @@ class Verification(unittest.TestCase):
             readings = gaps["era"]["gaps"]
             with patch.dict(next(iter(gaps["forever"]["gaps"]["I3"].values()))["v"], norepair={}):
                 self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
-            for group in ("M3", "M4", "C7", "U10", "I15"):
+            for group in ("M3", "M4", "C7", "U10", "I15", "I14", "I17", "S4", "S6", "S13", "P9", "W22"):
                 with self.subTest(group=group), patch.dict(gaps["forever"]["gaps"], {group: {}}):
                     self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
-            for group in ("H4", "H12", "M13", "M15", "M17", "I12", "I13", "T3"):
+            for group in ("H4", "H12", "M13", "M15", "M17", "I12", "I13", "T3", "S2", "S3", "S5", "U12", "M5", "W22", "P9"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):
                     self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
+            forever = gaps["forever"]
+            with patch.dict(forever["gaps"], S6={"one": {"v": [{}]}}):
+                self.assertEqual(v.gap_build(forever, "forever"), "missing")
+            with patch.dict(next(iter(forever["gaps"]["I14"].values()))["v"], items=0):
+                self.assertEqual(v.gap_build(forever, "forever"), "missing")
+            for row in forever["gaps"]["I17"].values():
+                with patch.dict(forever["gaps"], I17={"only": row}):
+                    self.assertEqual(v.gap_build(forever, "forever"), "missing")
+            with patch.dict(readings, M5={k: r for k, r in readings["M5"].items() if "err" in r}):
+                check("gaps", "missing")
             sessions = gaps["forever"]["gaps"]["I13"]
             with patch.dict(sessions, {k: r for k, r in sessions.items() if "quests" not in r["v"]}, clear=True):
                 self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
