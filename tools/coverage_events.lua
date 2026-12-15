@@ -806,6 +806,12 @@ local function exercise(ctx)
     action("summon-companion", C_PetJournal.SummonPetByGUID, "Pet-A")
     change("place-totem", { player = { totems = { { name = "Ward" } } } })
     if C_LFGList.IsPremadeGroupFinderEnabled() then
+        change("search-error", { lfg = { searchFailure = "timeout" } })
+        action("search-failed", C_LFGList.Search, 2)
+        change("search-catalog", { lfg = { activities = { [7] = { categoryID = 2 } },
+            results = { { searchResultID = 4, activityIDs = { 7 } } } } })
+        action("search-groups", C_LFGList.Search, 2)
+        action("report-listing", C_LFGList.ReportGroupAsAdvertisement, 4)
         change("premade", { lfg = { activities = { [7] = { fullName = "Hall", categoryID = 2 } } } })
         action("list-group", C_LFGList.CreateListing, { activityIDs = { 7 } })
         change("applicant", { lfg = { activeEntry = C_LFGList.GetActiveEntryInfo(),

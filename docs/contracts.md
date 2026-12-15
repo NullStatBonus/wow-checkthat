@@ -663,6 +663,15 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both LFGListInfo catalogs specify separate empty payloads for listing timeout and excess players. Supply the cause explicitly. The harness clears the entry before notifying listeners.
+
+Both client inventories expose `IsSpellClassOrSpec`. The legacy spellbook caller supplies the return order. The pinned quest map records and LootDocumentation supply quest flags and the distinct item availability and won roll payloads. These fixtures do not establish native timing or item delivery.
+Era LootDocumentation and Vanilla LootHistory agree on the roll ID and master loot flag for `LOOT_HISTORY_AUTO_SHOW`.
+
+Both pinned experimental settings dialogs call the test CVar reset through CvarUtil. The fixture names test settings because CTProbe does not identify their native flags. Forever QueueStatusFrame reads the documented LobbyMatchmakerQueueInfo fields. Queue availability and native reset timing remain unmeasured. The Forever tutorial loader checks class callbacks against reviewed source lines and empty bytecode in RPE, Professions and PerksProgram.
+
+Both LFGListInfo catalogs document failed searches, returned results and changed listings. The event probe exercises the existing premade search and advertisement report handlers independently of dungeon finder availability.
+
 Both pins read kiosk state before enabling menu actions. GuildNews reads
 the guild subset of the calendar even when the calendar button is disabled.
 The harness compares guild rows across snapshots. It does not infer live

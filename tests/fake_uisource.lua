@@ -449,6 +449,19 @@ local sliderHoverHooks = {
     ["SliderControlFrameMixin.OnLeave"] = true,
 }
 local emptyTableMethods = {
+    ["Blizzard_Tutorials/Blizzard_Tutorials_PerksProgram.lua"] = {
+        ["Class_PerksProgramActivitiesTrackingWatcher.OnEncounterJournalTabOpened"] = true,
+        ["Class_PerksProgramActivitiesTrackingWatcher.OnInitialize"] = true,
+    },
+    ["Blizzard_Tutorials/Blizzard_Tutorials_Professions.lua"] = {
+        ["Class_EquipProfessionGear.OnInitialize"] = true,
+        ["Class_ProfessionGearCheckingService.OnComplete"] = true,
+        ["Class_ProfessionGearCheckingService.OnInitialize"] = true,
+    },
+    ["Blizzard_Tutorials/Blizzard_Tutorials_RPE.lua"] = {
+        ["Class_Dragonriding_RPE_Watcher.StartWatching"] = true,
+        ["Class_Interrupt_RPE_Watcher.StartWatching"] = true,
+    },
     ["Blizzard_CatalogShopSharedTemplates/Blizzard_CatalogShop_SharedProductCards.lua"] = {
         ["CatalogShopDefaultProductCardMixin.Init"] = true,
         ["CatalogShopDefaultProductCardMixin.OnClick"] = true,
@@ -1513,6 +1526,16 @@ function M.load(st, folder, client, env, late)
             end
         end
     end
+    local function markReviewedHook(path, member, fn)
+        local candidates = index.hooks[member]
+        if not (candidates and env and env.emptyBody and env.emptyBody(fn)) then return end
+        local info = debug.getinfo(fn, "S")
+        local lines = candidates[info.source]
+        if lines and lines[info.linedefined] then
+            st.clientHooks = st.clientHooks or {}
+            st.clientHooks[path] = true
+        end
+    end
     if late and #index.tutorials > 0 then
         -- Wait for the class factory and existing profession providers. Never start the tutorial manager.
         st.loadTutorials = function(all)
@@ -1527,6 +1550,7 @@ function M.load(st, folder, client, env, late)
                     if st.generated[prefix .. "initialize"] then
                         for key, fn in pairs(value.__instanceDict) do
                             if type(fn) == "function" and key ~= "initialize" and not key:match("^__") and st.generated[prefix .. key] then
+                                markReviewedHook(prefix .. key, key, fn)
                                 value.__instanceDict[key] = take(prefix .. key, fn)
                             end
                         end
@@ -1653,15 +1677,7 @@ function M.load(st, folder, client, env, late)
                     and type(fn) == "function" and not env.emptyBody(fn)
                 if type(fn) == "function" and not isStub[fn] and type(target[member]) == "function"
                     and (st.generated[path] == target[member] or mixinDefault) then
-                    local candidates = index.hooks[member]
-                    if candidates and env and env.emptyBody and env.emptyBody(fn) then
-                        local info = debug.getinfo(fn, "S")
-                        local lines = candidates[info.source]
-                        if lines and lines[info.linedefined] then
-                            st.clientHooks = st.clientHooks or {}
-                            st.clientHooks[path] = true
-                        end
-                    end
+                    markReviewedHook(path, member, fn)
                     rawset(target, member, take(path, fn))
                 end
                 ::continue::

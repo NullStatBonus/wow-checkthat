@@ -40,6 +40,34 @@ function size:Minimize(automatic,skip)
 end
 bind("MaximizeMinimizeButtonFrameMixin",size)
 if era then return end
+
+-- QueueStatusFrame reads the native LobbyMatchmakerQueueInfo snapshot.
+local lobby = st.capi.get()
+local function enumValue(value, limits)
+    return type(value) == "number" and value % 1 == 0 and value >= limits.MinValue and value <= limits.MaxValue
+end
+st.capi.areas.lobbyQueue = function(value)
+    if value == false then
+        lobby.lobbyQueue = nil
+    else
+        assert(type(value) == "table" and type(value.isQueueActive) == "boolean"
+            and enumValue(value.playlistEntryID, Enum.PartyPlaylistEntryMeta)
+            and enumValue(value.queueState, Enum.PlunderstormQueueStateMeta)
+            and value.isQueueActive == (value.queueState ~= Enum.PlunderstormQueueState.None)
+            and type(value.queueStartTime) == "number" and value.queueStartTime >= 0 and value.queueStartTime < math.huge,
+            "lobbyQueue needs a consistent LobbyMatchmakerQueueInfo record or false")
+        lobby.lobbyQueue = { isQueueActive = value.isQueueActive, playlistEntryID = value.playlistEntryID,
+            queueState = value.queueState, queueStartTime = value.queueStartTime }
+    end
+    return {}
+end
+bind("C_LobbyMatchmakerInfo", {
+    GetCurrQueuePlaylistEntry = function() return lobby.lobbyQueue and lobby.lobbyQueue.playlistEntryID end,
+    GetCurrQueueState = function() return lobby.lobbyQueue and lobby.lobbyQueue.queueState end,
+    GetQueueStartTime = function() return lobby.lobbyQueue and lobby.lobbyQueue.queueStartTime or 0 end,
+    IsInQueue = function() return lobby.lobbyQueue ~= nil and lobby.lobbyQueue.isQueueActive end,
+})
+
 bind("UIPanelCloseButtonDefaultAnchorsMixin",{OnLoad=function(self)
     self:SetSize(28,28)
     self:ClearAllPoints()

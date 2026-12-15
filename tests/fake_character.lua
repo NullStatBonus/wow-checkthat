@@ -101,6 +101,13 @@ local function validateIDs(key,list)
     for i=1,n do need(list[i] ~= nil,key.." needs a dense list") end
 end
 
+local function validateSpellExclusivity(spell)
+    for _, key in ipairs({ "exclusiveSpecialization", "exclusiveClass" }) do
+        local name = spell[key]
+        need(name == nil or (type(name) == "string" and name ~= ""), "spell." .. key .. " needs a name")
+    end
+end
+
 local function validateNames(key, names)
     if names == nil then return end
     need(type(names) == "table", key .. " needs a list of names")
@@ -529,6 +536,7 @@ return function(env)
         local r = type(spec) == "table" and copy(spec) or { id = spec }
         if type(r.id) ~= "number" then error("a spell is an id or { id = n, name =, rank =, icon = }", 0) end
         validateNames("spell.specializationNames", r.specializationNames)
+        validateSpellExclusivity(r)
         local target = r.garrisonTarget
         if target ~= nil then
             need(type(target) == "table", "spell.garrisonTarget needs a record")
@@ -1907,7 +1915,9 @@ return function(env)
             for _, q in ipairs(S.quests) do
                 if not q.header and task(q) == tasks and q.mapID == map and q.x and q.y and timeLeft(q) ~= 0 then
                     out[#out + 1] = { questID = q.id, mapID = map, x = q.x, y = q.y, numObjectives = #(q.objectives or {}),
-                        childDepth = 0, questTagType = q.questTagType, isQuestStart = false, isDaily = q.daily == true, inProgress = true, isMapIndicatorQuest = q.isMapIndicatorQuest == true }
+                        childDepth = q.poiChildDepth or 0, questTagType = q.questTagType, isQuestStart = q.poiIsQuestStart == true,
+                        isDaily = q.daily == true, isCombatAllyQuest = q.isCombatAllyQuest == true, isMeta = q.isMeta == true,
+                        inProgress = q.poiInProgress ~= false, isMapIndicatorQuest = q.isMapIndicatorQuest == true }
                 end
             end
             return out
@@ -16849,21 +16859,28 @@ return function(env)
                 if not kind or kind == 0 then return (book())[i] end
                 if kind == 1 and S.pet and S.pet.actions then return S.pet.actions[i] end
             end
-            -- The legacy SpellBookFrame concatenates these separate, ordered names.
-            d.GetSpecsForSpell = function(spellOrSlot, kind)
+            local function legacyBookEntry(spellOrSlot, kind)
                 local entries
                 if kind == "spell" then entries = book()
                 elseif kind == "pet" then entries = S.pet and S.pet.actions end
                 if not entries then return end
-                local row
                 if type(spellOrSlot) == "string" then
                     for _, candidate in ipairs(entries) do
-                        if candidate.name == spellOrSlot then row = candidate; break end
+                        if candidate.name == spellOrSlot then return candidate end
                     end
                 else
-                    row = entries[spellOrSlot]
+                    return entries[spellOrSlot]
                 end
+            end
+            -- The legacy SpellBookFrame concatenates these separate, ordered names.
+            d.GetSpecsForSpell = function(spellOrSlot, kind)
+                local row = legacyBookEntry(spellOrSlot, kind)
                 return unpack(row and row.specializationNames or {})
+            end
+            d.IsSpellClassOrSpec = function(spellOrSlot, kind)
+                if type(spellOrSlot) == "string" then kind = "spell" end
+                local row = legacyBookEntry(spellOrSlot, kind)
+                if row then return row.exclusiveSpecialization, row.exclusiveClass end
             end
             spell.SetSpellAutoCastEnabled = function(x, enabled) autocast(bookSpell(x), enabled) end
             spell.ToggleSpellAutoCast = function(x) autocast(bookSpell(x)) end
@@ -17773,6 +17790,11 @@ return function(env)
             need(q.sortRank == nil or type(q.sortRank) == "number" and math.abs(q.sortRank) < math.huge,
                 "quest.sortRank needs a finite number")
             need(q.isReplayQuest == nil or type(q.isReplayQuest) == "boolean", "quest.isReplayQuest needs a boolean")
+            need(q.poiChildDepth == nil or q.poiChildDepth == 0 or isID(q.poiChildDepth),
+                "quest.poiChildDepth needs a nonnegative integer")
+            for _, key in ipairs({ "poiIsQuestStart", "poiInProgress", "isCombatAllyQuest", "isMeta" }) do
+                need(q[key] == nil or type(q[key]) == "boolean", "quest." .. key .. " needs a boolean")
+            end
             out[i] = copy(q)
             questRewards(out[i])
             local update = q.criteriaUpdate
@@ -18507,6 +18529,10 @@ return function(env)
     function build.lfg(v)
         need(type(v) == "table", "lfg is { activities, results, dungeons, random, raids, queue, proposal, completion }")
         local out = copy(v)
+        if out.entryExpiration ~= nil then
+            need(out.activeEntry == nil and (out.entryExpiration == "timeout" or out.entryExpiration == "tooManyPlayers"),
+                "lfg.entryExpiration needs timeout or tooManyPlayers without an active entry")
+        end
         local failureType = type(out.searchFailure)
         need(failureType == "nil" or failureType == "boolean" or failureType == "string",
             "lfg.searchFailure needs a boolean or a reason string")
@@ -19060,10 +19086,20 @@ return function(env)
         return out
     end
     function build.lootNotifications(v)
-        need(client == "forever", "lootNotifications needs Forever")
         need(type(v) == "table", "lootNotifications needs a record")
+        if client == "era" then
+            for key in pairs(v) do
+                need(key == "itemAvailable" or key == "rollWon" or key == "historyAutoShow",
+                    "lootNotifications needs Forever for " .. tostring(key))
+            end
+        else
+            need(v.historyAutoShow == nil, "lootNotifications.historyAutoShow needs Era")
+        end
         need(v.cancelAll == nil or type(v.cancelAll) == "boolean", "lootNotifications.cancelAll needs a boolean")
         for name, fields in pairs({
+            historyAutoShow = { rollID = "positive integer", isMasterLoot = "boolean" },
+            itemAvailable = { itemTooltip = "string", lootHandle = "positive integer" },
+            rollWon = { itemLink = "string", rollQuantity = "positive integer", rollType = "number", roll = "number", upgraded = "boolean" },
             questLoot = { questID = "positive integer", itemLink = "string", quantity = "positive integer" },
             questCurrencyLoot = { questID = "positive integer", currencyID = "positive integer", quantity = "positive integer" },
             encounterLoot = { encounterID = "positive integer", itemID = "positive integer", itemLink = "string",
@@ -19356,6 +19392,7 @@ return function(env)
         for _, a in pairs(pet.actions or {}) do
             need(type(a) == "table", "pet.actions needs action records")
             validateNames("spell.specializationNames", a.specializationNames)
+            validateSpellExclusivity(a)
             need(a.castTime == nil or (type(a.castTime) == "number" and a.castTime >= 0 and a.castTime < math.huge),
                 "pet action castTime needs nonnegative milliseconds")
         end
@@ -20397,6 +20434,11 @@ return function(env)
             end
             ev("CANCEL_ALL_LOOT_ROLLS")
         end
+        local history = v.historyAutoShow
+        if history then ev("LOOT_HISTORY_AUTO_SHOW", history.rollID, history.isMasterLoot) end
+        local available, won = v.itemAvailable, v.rollWon
+        if available then ev("LOOT_ITEM_AVAILABLE", available.itemTooltip, available.lootHandle) end
+        if won then ev("LOOT_ITEM_ROLL_WON", won.itemLink, won.rollQuantity, won.rollType, won.roll, won.upgraded) end
         local item, currency = v.questLoot, v.questCurrencyLoot
         if item then ev("QUEST_LOOT_RECEIVED", item.questID, item.itemLink, item.quantity) end
         if currency then ev("QUEST_CURRENCY_LOOT_RECEIVED", currency.questID, currency.currencyID, currency.quantity) end
@@ -20782,6 +20824,10 @@ return function(env)
         end
     end
     function fires.lfg(v, old)
+        -- The Vanilla listing UI handles these two server expiry reasons separately.
+        if old.activeEntry and v.entryExpiration then
+            ev(v.entryExpiration == "timeout" and "LFG_LIST_ENTRY_EXPIRED_TIMEOUT" or "LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS")
+        end
         local finder = client == "forever" and _G.C_LFGInfo.IsLFDEnabled()
         local offer = v.backfill
         if offer and _G.CanPartyLFGBackfill() and not deepEq(offer, old.backfill) then

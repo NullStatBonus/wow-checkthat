@@ -14974,6 +14974,25 @@ return function(env)
     end
     -- Forever 1.60.1.71346 reports true in game. EventUtil checks this before PLAYER_LOGIN.
     def("C_CVar.AreCVarsLoaded", function() return st.cvarsLoaded end)
+    -- The experimental settings popup resets only test CVars. The fixture
+    -- explicitly names those variables because the census does not mark them.
+    area("testCVars", nil, {})
+    local setTestCVars = capi.areas.testCVars
+    capi.areas.testCVars = function(v)
+        if v ~= false then
+            checkedList(v, function(name) return type(name) == "string" and name ~= "" end,
+                "testCVars needs a list of CVar names or false")
+        end
+        return setTestCVars(v)
+    end
+    def("C_CVar.ResetTestCVars", function()
+        for _, name in ipairs(S.testCVars) do
+            local default = _G.C_CVar.GetCVarDefault(name)
+            -- Temporary input-mode overrides need not match the saved value.
+            local saved = st.cvars[name:lower()]
+            if default ~= nil and saved ~= nil and saved ~= default then _G.C_CVar.SetCVar(name, default) end
+        end
+    end)
     -- Wiki: a bit field CVar holds one flag per bit, index 1 is the lowest. Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap C4): the
     -- bit field CVar closedInfoFrames answers false for the indexes 0, 1, 2, 3, 32 and 33 while its value is empty (Era) or no number; gxVSync, which is no bit
     -- field, and a name that is no CVar answer nothing.

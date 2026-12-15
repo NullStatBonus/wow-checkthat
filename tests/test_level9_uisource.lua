@@ -10294,6 +10294,28 @@ for _, client in ipairs({"era", "forever"}) do
     end)
 end
 
+test("empty stock tutorial hooks: Forever retains nested class callbacks", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    local hooks = {
+        Class_Dragonriding_RPE_Watcher = "StartWatching",
+        Class_EquipProfessionGear = "OnInitialize",
+        Class_Interrupt_RPE_Watcher = "StartWatching",
+        Class_PerksProgramActivitiesTrackingWatcher = "OnEncounterJournalTabOpened OnInitialize",
+        Class_ProfessionGearCheckingService = "OnComplete OnInitialize",
+    }
+    for owner, methods in pairs(hooks) do
+        for method in methods:gmatch("%S+") do
+            local path = owner .. ".__instanceDict." .. method
+            T.eq(st.installedFrom[path], "blizzard-ui", path)
+            T.eq(st.clientHooks[path], true, path)
+            T.eq(select("#", _G[owner].__instanceDict[method]({})), 0, path)
+        end
+    end
+    T.eq(st.clientHooks["Class_EquipProfessionGear.__instanceDict.OnComplete"], nil)
+end)
+
 test("popup source: Forever uses the Camelot bind-warning result", function()
     local source = H.uiSourceDir("forever")
     if not source then return end

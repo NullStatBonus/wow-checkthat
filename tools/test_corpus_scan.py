@@ -856,6 +856,8 @@ return function() return nil, nil, nil, nil, {
         actions.update(
             LFG_LIST_ACTIVE_ENTRY_UPDATE=["list-group", "unlist-group"],
             LFG_LIST_APPLICANT_UPDATED=["invite-applicant"],
+            LFG_LIST_SEARCH_FAILED=["search-failed"], LFG_LIST_SEARCH_RESULTS_RECEIVED=["search-groups"],
+            LFG_LIST_SEARCH_RESULT_UPDATED=["report-listing"],
             EDIT_MODE_LAYOUTS_UPDATED=["activate-layout", "save-layout"],
             PLAYER_IN_COMBAT_CHANGED=["combat"], ROLE_CHANGED_INFORM=["role"],
             UNIT_IN_RANGE_UPDATE=["disconnect", "reconnect"], UNIT_OTHER_PARTY_CHANGED=["disconnect", "reconnect"],
