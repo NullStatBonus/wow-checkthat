@@ -109,4 +109,31 @@ test("Forever scenario notifications tolerate opaque legacy records and ignore r
     end, W.FOREVER), "returned [SCENARIO_CRITERIA_UPDATE|8|1]")
 end)
 
+test("weapon slots report one change per equipment snapshot on both clients", function()
+    for _, toc in ipairs({W.ERA, W.FOREVER}) do
+        T.eq(ok(9, function(ctx)
+            local events = watch("WEAPON_SLOT_CHANGED")
+            ctx.character({ equipment = { [1] = 1 } })
+            ctx.character({ equipment = { [16] = 2, [17] = 3 } })
+            ctx.character({ equipment = { [16] = {id=2, durability=4}, [17] = 3 } })
+            ctx.character({ equipment = { [16] = 4, [17] = 3 } })
+            ctx.character({ equipment = {} })
+            return table.concat(events, ",")
+        end, toc), "returned [WEAPON_SLOT_CHANGED,WEAPON_SLOT_CHANGED,WEAPON_SLOT_CHANGED]")
+    end
+end)
+
+test("Forever tracks minimap visibility by vignette GUID across reordering", function()
+    T.eq(ok(9, function(ctx)
+        local a, b = {vignetteGUID="A", onMinimap=false}, {vignetteGUID="B", onMinimap=true}
+        ctx.character({ location = { vignettes = {a,b} } })
+        local events = watch("VIGNETTE_MINIMAP_UPDATED")
+        ctx.character({ location = { vignettes = {b,a} } })
+        a.onMinimap, b.onMinimap = true, false
+        ctx.character({ location = { vignettes = {b,a} } })
+        ctx.character({ location = { vignettes = {a} } })
+        return table.concat(events, ",")
+    end, W.FOREVER), "returned [VIGNETTE_MINIMAP_UPDATED|B|false,VIGNETTE_MINIMAP_UPDATED|A|true]")
+end)
+
 W.finish()

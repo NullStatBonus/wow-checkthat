@@ -1419,6 +1419,43 @@ function X.SetCamera(self, index)
     local s = slots(self)
     s.camera, s.customCamera = index, nil
 end
+-- Camera poses and transforms are asset data. Missing geometry stays a reported default.
+local function cameraFallback(self)
+    local frames = rawget(self, "_frames8")
+    return frames and frames.st and frames.st.onDefault
+end
+local function numbers(row, n)
+    if type(row) ~= "table" then return false end
+    for i = 1, n do
+        if type(row[i]) ~= "number" or not (math.abs(row[i]) < math.huge) then return false end
+    end
+    return true
+end
+function X.RefreshCamera(self)
+    record(self, "RefreshCamera")
+    local s, cameras = slots(self), modelInfo(self).cameras
+    local index = type(s.customCamera) == "number" and s.customCamera or s.camera or 0
+    local pose = type(cameras) == "table" and cameras[index]
+    if type(pose) ~= "table" or not numbers(pose.position, 3) or not numbers(pose.target, 3) then
+        local fallback = cameraFallback(self)
+        if fallback then fallback("widgetMethods.RefreshCamera") end
+        return
+    end
+    s.CameraPosition, s.CameraTarget = pack(unpack(pose.position, 1, 3)), pack(unpack(pose.target, 1, 3))
+end
+function X.TransformCameraSpaceToModelSpace(self, v)
+    record(self, "TransformCameraSpaceToModelSpace", v)
+    local matrix = modelInfo(self).cameraToModel
+    if type(matrix) ~= "table" or not numbers(matrix[1], 4) or not numbers(matrix[2], 4) or not numbers(matrix[3], 4) then
+        local fallback = cameraFallback(self)
+        if fallback then fallback("widgetMethods.TransformCameraSpaceToModelSpace") end
+        return _G.CreateVector3D(0, 0, 0)
+    end
+    local function component(row)
+        return row[1]*v.x + row[2]*v.y + row[3]*v.z + row[4]
+    end
+    return _G.CreateVector3D(component(matrix[1]), component(matrix[2]), component(matrix[3]))
+end
 function X.MakeCurrentCameraCustom(self)
     record(self, "MakeCurrentCameraCustom")
     local s = slots(self)

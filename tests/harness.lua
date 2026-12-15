@@ -1704,7 +1704,7 @@ for client, list in pairs({
     ]],
 }) do
     local set = {}
-    for name in list:gmatch("%S+") do set[name] = true end
+    for name in list:gmatch("%S+") do set[name] = true; set[name:lower()] = true end
     H.FORBIDDEN_TEMPLATES[client] = set
 end
 
@@ -1722,13 +1722,17 @@ function H.expandParent(name, parent)
     end
     return (name:gsub("%$parent", function() return pname or "" end))
 end
-function stubFrame(frames, template, name, kind, parent, census, register)
+function stubFrame(frames, template, name, kind, parent, census, register, initial)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local eventType = frames.eventTypes and frames.eventTypes[kind]
     if eventType then kind = eventType.type end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.real and parent then ws(f).parent = parent end
-    f.protected = (template and template:find("Secure", 1, true)) and true or false
+    if initial then
+        f.shown = not initial.hidden
+        ws(f).id = initial.id
+    end
+    f.protected = template and (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
     frames[#frames + 1] = f
     if type(kind) == "string" and kind:lower() == "gametooltip" then f.lines = {}; f.shown = false; rawset(f, "_frames", frames) end
     local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
@@ -2875,18 +2879,18 @@ function H.stubClient(opts)
         end
         _G.GetSourceLocation = function() return (st.sourceLocation(3)) end
     end
-    _G.CreateFrame = function(kind, name, parent, template)
+    local function createFrame(kind, name, parent, template, initial)
         if type(parent) == "string" then parent = rawget(_G, parent) end
         if st.frames.l9 then
             name = H.expandParent(name, parent)
             local forbidden = H.FORBIDDEN_TEMPLATES[surface and surface.client or ""]
             if forbidden and type(template) == "string" then
                 for t in template:gmatch("[^,%s]+") do
-                    if forbidden[t] then error("CreateFrame(): Cannot create a forbidden frame from a tainted context.", 0) end
+                    if forbidden[t:lower()] then error("CreateFrame(): Cannot create a forbidden frame from a tainted context.", 0) end
                 end
             end
         end
-        local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.registerCreated)
+        local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.registerCreated, initial)
         if st.frames.l9 then ws(f).sourceLocation = st.sourceLocation(3) end
         if name then _G[name] = f end
         if st.setupCompactRaidGroup and template=="CompactRaidGroupTemplate" then st.setupCompactRaidGroup(f) end
@@ -2894,6 +2898,54 @@ function H.stubClient(opts)
             st.setupGuildControlTemplate(f,template)
         end
         return f
+    end
+    _G.CreateFrame = function(kind, name, parent, template)
+        return createFrame(kind, name, parent, template)
+    end
+    if st.frames.l9 and surface.functions.CreateFrameWithOptions then
+        local function read(options, key, expected)
+            local value = rawget(options, key)
+            if value ~= nil and (type(value) ~= expected or (_G.issecretvalue and _G.issecretvalue(value))) then
+                error("CreateFrameWithOptions(): invalid " .. key, 0)
+            end
+            return value
+        end
+        _G.CreateFrameWithOptions = function(options)
+            if type(options) ~= "table" or (_G.issecretvalue and _G.issecretvalue(options)) then
+                error("CreateFrameWithOptions(): options must be a table", 0)
+            end
+            local kind = read(options, "frameType", "string")
+            local eventType = st.frames.eventTypes and st.frames.eventTypes[kind]
+            local methods = kind and surface.widgetsByLower[(eventType and eventType.type or kind):lower()]
+            if not methods or not methods.SetFrameLevel then error("CreateFrameWithOptions(): invalid frameType", 0) end
+            local name = read(options, "name", "string")
+            local parent = read(options, "parent", "table")
+            if parent and (rawget(parent, "_frames8") ~= st.frames or not W[parent] or not REAL8.IsObjectType(parent, "Frame")) then
+                error("CreateFrameWithOptions(): invalid parent", 0)
+            end
+            local id = read(options, "id", "number")
+            if id and not (id > -math.huge and id < math.huge) then error("CreateFrameWithOptions(): invalid id", 0) end
+            local hidden = read(options, "hidden", "boolean")
+            if read(options, "forbidden", "boolean") then
+                error("CreateFrameWithOptions(): Cannot create a forbidden frame from a tainted context.", 0)
+            end
+            local inherits, templates = read(options, "inherits", "table"), {}
+            if inherits then
+                local count = 0
+                for i, template in next, inherits do
+                    if type(i) ~= "number" or i < 1 or i > #inherits or i % 1 ~= 0
+                        or type(template) ~= "string" or (_G.issecretvalue and _G.issecretvalue(template))
+                        or template == "" or template:find("[,%s]") then
+                        error("CreateFrameWithOptions(): invalid inherits", 0)
+                    end
+                    templates[i] = template
+                    count = count + 1
+                end
+                if count ~= #inherits then error("CreateFrameWithOptions(): invalid inherits", 0) end
+            end
+            return createFrame(kind, name, parent, #templates > 0 and table.concat(templates, ",") or nil,
+                { hidden = hidden, id = id })
+        end
     end
     _G.UIParent = stubFrame(st.frames, nil, "UIParent", "Frame")
     if st.frames.l9 then

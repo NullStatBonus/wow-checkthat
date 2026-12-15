@@ -495,7 +495,8 @@ return function() return nil, nil, nil, nil, {
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_widget_actions_need_observable_behavior(self):
-        keys = [("widgetMethods", name) for name in ("RefreshCamera", "Project3DPointTo2D", "Raise", "MakeCurrentCameraCustom")]
+        keys = [("widgetMethods", name) for name in ("AdvanceTime", "GetRaisedFrameLevel", "RefreshCamera",
+            "TransformCameraSpaceToModelSpace", "Project3DPointTo2D", "Raise", "MakeCurrentCameraCustom")]
         for client in ("era", "forever"):
             phases = [("widgetMethods", name) for name in ("MouseDown", "MouseUp", "FocusEnter", "FocusExit")]
             shared = [("widgetMethods", name) for name in ("Intersects", "CollapsesLayout", "AbortDrag", "InterceptStartDrag")]
@@ -505,8 +506,8 @@ return function() return nil, nil, nil, nil, {
             for phase in phases:
                 self.assertEqual(got[phase][0] == "modeled", client == "forever", (client, phase, got[phase]))
             self.assertEqual([tuple(got[key]) for key in keys], [
-                ("defaulted", "widget action (nothing)"), ("defaulted", "widget action (typed)"),
-                ("modeled", "widget"), ("modeled", "widget")])
+                ("defaulted", "widget action (nothing)"), ("defaulted", "widget"),
+            ] + [("modeled", "widget")] * 5)
 
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
@@ -655,6 +656,8 @@ return function() return nil, nil, nil, nil, {
             UPDATE_WEB_TICKET=["web-ticket"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
+            WEAPON_SLOT_CHANGED=["inventory", "repair-funds"], RECEIVED_ACHIEVEMENT_LIST=["achievements"],
+            SPEC_INVOLUNTARILY_CHANGED=["talents"], PLAYER_LEARN_TALENT_FAILED=["talents"],
             TALENTS_INVOLUNTARILY_RESET=["talents"], GUILDTABARD_UPDATE=["guild-leader", "leave-guild"],
             TRADE_POTENTIAL_BIND_ENCHANT=["change-trade-offer"],
             TRADE_MONEY_CHANGED=["change-trade-offer"], TRADE_UPDATE=["change-trade-offer"],
@@ -863,7 +866,9 @@ return function() return nil, nil, nil, nil, {
                                 ACTIVE_COMBAT_CONFIG_CHANGED=["commit-failure-setup", "specialization", "traits"],
                                 HONOR_XP_UPDATE=["questgiver", "units"], HONOR_LEVEL_UPDATE=["questgiver", "units"],
                                 PERKS_ACTIVITIES_UPDATED=["activities"], PERKS_ACTIVITIES_TRACKED_LIST_CHANGED=["track-activity"],
-                                OPEN_SPLASH_SCREEN=["show-news"], VIGNETTES_UPDATED=["vignette"],
+                                OPEN_SPLASH_SCREEN=["show-news"], VIGNETTES_UPDATED=["minimap", "vignette"],
+                                VIGNETTE_MINIMAP_UPDATED=["minimap"], CRITERIA_COMPLETE=["criterion"],
+                                ACHIEVEMENT_SEARCH_UPDATED=["achievement-search"],
                                 SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
                                 SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"],
                                 CHAT_MSG_COLLECTED_APPEARANCE=["incoming-chat"])

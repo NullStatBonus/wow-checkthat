@@ -1072,6 +1072,23 @@ return function(env)
         local i = worn(u, slot)
         return i and i.usable == false or false
     end
+    if client == "era" then
+        -- API GetInventoryItemGems returns the equipped item's socketed gem IDs as separate values.
+        def("GetInventoryItemGems", function(before, slot)
+            local item = worn("player", slot)
+            if item then
+                local gems = {}
+                for index = 1, 4 do
+                    local entry = (item.gems or {})[index]
+                    local id = type(entry) == "table" and entry.id or entry
+                    id = id or _G.C_Item.GetItemGemID(item.link, index)
+                    if isID(id) then gems[#gems + 1] = id end
+                end
+                if #gems > 0 then return unpack(gems) end
+            end
+            if before then return before(slot) end
+        end)
+    end
     d.GetInventoryItemDurability = function(slot)
         local i = S.equipment[tonumber(slot)]
         if i and i.maxDurability then return i.durability or i.maxDurability, i.maxDurability end
@@ -4474,6 +4491,14 @@ return function(env)
         if it then return it.texture end
         if before then return before(id) end
     end)
+    if client == "forever" then
+        -- ItemDocumentation and Blizzard_Journeys use this predicate for Warband items.
+        d["C_Item.IsItemBindToAccount"] = function(item)
+            local it = knownItem(_G.C_Item.GetItemIDForItemInfo(item))
+            local bind = it and it.bindType or select(14, _G.C_Item.GetItemInfo(item))
+            return bind == _G.Enum.ItemBind.ToBnetAccount
+        end
+    end
     def("C_Item.GetItemMaxStackSizeByID", function(_, item)
         local id = _G.C_Item.GetItemIDForItemInfo(item)
         if not id or not _G.C_Item.IsItemDataCachedByID(id) then return nil end
@@ -7757,6 +7782,16 @@ return function(env)
             return before(kind, index)
         end
     end)
+    if client == "era" then
+        -- API GetCompanionCooldown, also consumed by Wrath/PetPaperDollFrame.lua.
+        def("GetCompanionCooldown", function(before, kind, index)
+            local rows = (S.player.companions or {})[kind]
+            local row = rows and rows[index]
+            local cooldown = row and row.cooldown
+            if cooldown then return cooldown.start, cooldown.duration, 1 end
+            if before then return before(kind, index) end
+        end)
+    end
     -- ===== the pet (wiki: API GetPetActionInfo, GetPetActionCooldown, PetHasActionBar, HasPetSpells, GetPetExperience) =====
     -- pet = { name =, actions = { { name =, texture =, isToken =, active =, autoCastAllowed =, autoCastEnabled =, spellID = } }, spells = n, xp =, xpMax = }
     d.IsPetActive = function() return S.pet ~= nil end
@@ -8290,6 +8325,56 @@ return function(env)
             end
             -- ContributionCollectorDocumentation and Blizzard_Contribution's reward resource tooltip.
             local function contribution(id) return (S.quests.contributions or {})[id] end
+            -- The map pin and collection panel read the same contribution records.
+            local function contributionQuery(name, query, default)
+                local path = "C_ContributionCollector." .. name
+                d[path] = function(...)
+                    local answer = query(...)
+                    if answer ~= nil then
+                        if default == "stride" then return unpack(answer) end
+                        if default == "state" then
+                            return answer.contributionState, answer.contributionPercentageComplete,
+                                answer.timeOfNextStateChange, answer.startTime
+                        end
+                        return answer
+                    end
+                    if st.onDefault then st.onDefault(path, ...) end
+                    if default == "table" then return {} end
+                    if default == "stride" then return end
+                    if default == "state" then return _G.Enum.ContributionState.None, 0, nil, 0 end
+                    return default
+                end
+            end
+            contributionQuery("GetContributionCollectorsForMap", function(mapID)
+                local rows = (S.quests.contributionCollectorsByMap or {})[mapID]
+                if rows == nil then return end
+                local out = copy(rows)
+                for _, row in ipairs(out) do row.position = vec(row.position.x, row.position.y) end
+                return out
+            end, "table")
+            contributionQuery("GetManagedContributionsForCreatureID", function(creatureID)
+                return (S.quests.contributionsByCreature or {})[creatureID]
+            end, "stride")
+            contributionQuery("GetActive", function() return S.quests.activeContributions end, "stride")
+            contributionQuery("GetContributionAppearance", function(id, state)
+                local row = contribution(id)
+                local data = row and row.appearanceByState and row.appearanceByState[state]
+                if not data then return end
+                local out = copy(data)
+                local color = data.stateColor
+                out.stateColor = _G.CreateColor(color.r, color.g, color.b)
+                return out
+            end)
+            for name, spec in pairs({
+                GetState = { "state", "state" }, GetBuffs = { "buffs", "stride" },
+                GetName = { "name", "" }, GetDescription = { "description", "" }, GetOrderIndex = { "orderIndex", 0 },
+                GetAtlases = { "atlases", "table" }, GetContributionResult = { "result" }, HasPendingContribution = { "hasPending", false },
+            }) do
+                contributionQuery(name, function(id)
+                    local row = contribution(id)
+                    if row then return copy(row[spec[1]]) end
+                end, spec[2])
+            end
             d["C_ContributionCollector.GetRewardQuestID"] = function(id)
                 local row = contribution(id)
                 return numberOrDefault(st, "C_ContributionCollector.GetRewardQuestID", row and row.rewardQuestID, id)
@@ -14608,7 +14693,6 @@ return function(env)
             return copy(list(c and c.subTrees)[subtree])
         end
         d["C_SpecializationInfo.GetCombatConfigIDForSpecGroup"] = function(group) return list(traits().combatConfigs)[group] end
-        d["C_SpecializationInfo.GetPvpTalentInfo"] = function(id) return copy(list(traits().pvpTalentInfo)[id]) end
         d.GetPvpTalentLink = function(id) local t = list(traits().pvpTalentInfo)[id]; return t and t.link end
         d["C_ClassTalents.GetActiveHeroTalentSpec"] = function()
             local c = config(traits().activeConfigID, true)
@@ -15290,11 +15374,45 @@ return function(env)
             if allowed == nil then allowed = d["C_PvP.ArePvpTalentsUnlocked"]() end
             return ready() and allowed, p.talentFailureReason or ""
         end)
-        spec("GetAllSelectedPvpTalentIDs", function() return copy(list(traits().pvpTalents)) end)
+        local function selectedPvpTalent(index)
+            local tr = traits()
+            local slot = list(tr.pvpTalentSlots)[index]
+            return list(tr.pvpTalents)[index] or slot and slot.selectedTalentID
+        end
+        -- PlayerSpells and SpellSearch consume a list of IDs, independent of occupied slot indices.
+        local function allSelectedPvpTalents()
+            local tr, slots, ids = traits(), {}, {}
+            for index in pairs(list(tr.pvpTalents)) do
+                if type(index) == "number" then slots[#slots + 1] = index end
+            end
+            for index in pairs(list(tr.pvpTalentSlots)) do
+                if type(index) == "number" and not list(tr.pvpTalents)[index] then slots[#slots + 1] = index end
+            end
+            table.sort(slots)
+            for _, index in ipairs(slots) do
+                local id = selectedPvpTalent(index)
+                if type(id) == "number" then ids[#ids + 1] = id end
+            end
+            return ids
+        end
+        spec("GetAllSelectedPvpTalentIDs", allSelectedPvpTalents)
         spec("GetInspectSelectedPvpTalent", function(unit, index)
             local u, token = unitRec(unit)
-            if token == "player" then return list(traits().pvpTalents)[index] end
+            if token == "player" then return selectedPvpTalent(index) end
             return list(u and u.pvpTalents)[index]
+        end)
+        spec("GetPvpTalentInfo", function(id)
+            local tr = traits()
+            local row = copy(list(tr.pvpTalentInfo)[id])
+            if not row then return nil end
+            row.talentID = id
+            if row.selected == nil and (tr.pvpTalents or tr.pvpTalentSlots) then
+                row.selected = false
+                for _, selected in ipairs(allSelectedPvpTalents()) do
+                    if selected == id then row.selected = true; break end
+                end
+            end
+            return row
         end)
         if client == "forever" then
             local function glyphs() return list(traits().glyphs) end
@@ -15339,12 +15457,15 @@ return function(env)
                 local slot = copy(list(tr.pvpTalentSlots)[index])
                 if not slot then return nil end
                 if slot.enabled == nil and slot.level then slot.enabled = (S.player.level or level) >= slot.level end
-                slot.selectedTalentID = list(tr.pvpTalents)[index] or slot.selectedTalentID
+                slot.selectedTalentID = selectedPvpTalent(index)
                 return slot
             end)
             d.GetPvpTalentInfoByID = function(id)
-                local row = list(traits().pvpTalentInfo)[id]
-                if row then return id, row.name, row.icon end
+                local row = d["C_SpecializationInfo.GetPvpTalentInfo"](id)
+                if row then
+                    return id, row.name, row.icon, row.selected, row.available, row.spellID, row.unlocked,
+                        row.row, row.column, row.known, row.grantedByAura
+                end
             end
             -- TalentFrameBase uses the return value to accept or reject a predicted selection.
             d.LearnPvpTalent = function(id, index)
@@ -15365,6 +15486,9 @@ return function(env)
                 end
                 tr.pvpTalents = tr.pvpTalents or {}
                 tr.pvpTalents[index] = id
+                local replaced = list(tr.pvpTalentInfo)[slot.selectedTalentID]
+                if replaced then replaced.selected = false end
+                row.selected = true
                 fire("PLAYER_PVP_TALENT_UPDATE")
                 return true
             end
@@ -15403,7 +15527,7 @@ return function(env)
             for i, slot in pairs(list(tr.pvpTalentSlots)) do
                 local enabled = slot.enabled
                 if enabled == nil then enabled = slot.level and slot.level <= (S.player.level or level) end
-                if enabled and not list(tr.pvpTalents)[i] then empty = true end
+                if enabled and not selectedPvpTalent(i) then empty = true end
             end
             for id, row in pairs(list(tr.pvpTalentInfo)) do
                 if row.unlocked and list(tr.pvpTalentLocks)[id] then fresh = true end
@@ -16126,6 +16250,11 @@ return function(env)
                     need(row.mountID == nil or kind == "MOUNT" and isID(row.mountID), "invalid companion mountID")
                     need(row.petID == nil or kind == "CRITTER" and type(row.petID) == "string" and row.petID ~= "",
                         "invalid companion petID")
+                    local cooldown = row.cooldown
+                    need(cooldown == nil or type(cooldown) == "table" and type(cooldown.start) == "number"
+                        and cooldown.start >= 0 and cooldown.start < math.huge
+                        and type(cooldown.duration) == "number" and cooldown.duration > 0 and cooldown.duration < math.huge,
+                        "companion cooldown needs a nonnegative start and positive duration")
                     count = count + 1
                 end
                 for index = 1, count do need(rows[index] ~= nil, "player.companions needs dense lists") end
@@ -16493,6 +16622,34 @@ return function(env)
                 out[key] = copy(v[key])
             end
         end
+        local function isWhole(n, max)
+            return type(n) == "number" and n >= 0 and n % 1 == 0 and (max == nil or n <= max)
+        end
+        local function isFraction(n) return type(n) == "number" and n >= 0 and n <= 1 end
+        validateIDs("quests.activeContributions", v.activeContributions)
+        out.activeContributions = copy(v.activeContributions)
+        if v.contributionsByCreature ~= nil then
+            need(type(v.contributionsByCreature) == "table", "quests.contributionsByCreature needs a table keyed by creature ID")
+            for id, ids in pairs(v.contributionsByCreature) do
+                need(isID(id), "quests.contributionsByCreature needs creature IDs")
+                validateIDs("quests.contributionsByCreature", ids)
+            end
+            out.contributionsByCreature = copy(v.contributionsByCreature)
+        end
+        if v.contributionCollectorsByMap ~= nil then
+            need(type(v.contributionCollectorsByMap) == "table", "quests.contributionCollectorsByMap needs a table keyed by map ID")
+            for id, rows in pairs(v.contributionCollectorsByMap) do
+                need(isID(id), "quests.contributionCollectorsByMap needs map IDs")
+                recordList(rows, "quests.contributionCollectorsByMap")
+                for _, row in ipairs(rows) do
+                    local pos = row.position
+                    need(isID(row.areaPoiID) and isID(row.collectorCreatureID) and type(row.name) == "string"
+                        and type(row.atlasName) == "string" and type(pos) == "table" and isFraction(pos.x) and isFraction(pos.y),
+                        "quests.contributionCollectorsByMap needs areaPoiID, collectorCreatureID, name, atlasName and normalized position")
+                end
+            end
+            out.contributionCollectorsByMap = copy(v.contributionCollectorsByMap)
+        end
         if v.contributions ~= nil then
             need(type(v.contributions) == "table", "quests.contributions needs a table keyed by contribution ID")
             for id, row in pairs(v.contributions) do
@@ -16500,6 +16657,38 @@ return function(env)
                 need(row.rewardQuestID == nil or isID(row.rewardQuestID), "quests.contributions.rewardQuestID needs a quest ID")
                 need(row.awaitingRewardQuestData == nil or type(row.awaitingRewardQuestData) == "boolean",
                     "quests.contributions.awaitingRewardQuestData needs a boolean")
+                validateIDs("quests.contributions.buffs", row.buffs)
+                for _, field in ipairs({ "name", "description" }) do
+                    need(row[field] == nil or type(row[field]) == "string", "quests.contributions." .. field .. " needs text")
+                end
+                need(row.orderIndex == nil or isWhole(row.orderIndex), "quests.contributions.orderIndex needs a nonnegative integer")
+                need(row.result == nil or isWhole(row.result, 7), "quests.contributions.result needs a ContributionResult")
+                need(row.hasPending == nil or type(row.hasPending) == "boolean", "quests.contributions.hasPending needs a boolean")
+                if row.state ~= nil then
+                    local state = row.state
+                    need(type(state) == "table" and isWhole(state.contributionState, 4)
+                        and isFraction(state.contributionPercentageComplete) and isWhole(state.startTime)
+                        and (state.timeOfNextStateChange == nil or isWhole(state.timeOfNextStateChange)),
+                        "quests.contributions.state needs contributionState, contributionPercentageComplete and startTime")
+                end
+                if row.atlases ~= nil then
+                    need(type(row.atlases) == "table", "quests.contributions.atlases needs a table keyed by ContributionState")
+                    for state, atlas in pairs(row.atlases) do
+                        need(isWhole(state, 4) and type(atlas) == "string", "quests.contributions.atlases needs an atlas per ContributionState")
+                    end
+                end
+                if row.appearanceByState ~= nil then
+                    need(type(row.appearanceByState) == "table", "quests.contributions.appearanceByState needs a table keyed by ContributionState")
+                    for state, appearance in pairs(row.appearanceByState) do
+                        need(isWhole(state, 4) and type(appearance) == "table", "quests.contributions.appearanceByState needs ContributionAppearance records")
+                        local color = appearance.stateColor
+                        need(type(color) == "table" and isFraction(color.r) and isFraction(color.g) and isFraction(color.b)
+                            and type(appearance.tooltipUseTimeRemaining) == "boolean", "quests.contributions.appearanceByState needs stateColor and tooltipUseTimeRemaining")
+                        for _, field in ipairs({ "stateName", "tooltipLine", "statusBarAtlas", "borderAtlas", "bannerAtlas" }) do
+                            need(type(appearance[field]) == "string", "quests.contributions.appearanceByState." .. field .. " needs text")
+                        end
+                    end
+                end
                 for field, count in pairs({ currencyID = "currencyAmount", itemID = "itemCount" }) do
                     need((row[field] == nil and row[count] == nil) or (isID(row[field]) and isID(row[count])),
                         "quests.contributions needs positive integers for " .. field .. " and " .. count)
@@ -16540,6 +16729,10 @@ return function(env)
         need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }")
         need(v.involuntaryReset == nil or v.involuntaryReset == "player" or v.involuntaryReset == "pet",
             "talents.involuntaryReset needs player or pet")
+        need(v.failedLearn == nil or v.failedLearn == "talent" or v.failedLearn == "pvp",
+            "talents.failedLearn needs talent or pvp")
+        need(v.involuntarySpecChange == nil or v.involuntarySpecChange == "player" or v.involuntarySpecChange == "pet",
+            "talents.involuntarySpecChange needs player or pet")
         return copy(v)
     end
     function build.actionbars(v)
@@ -17735,6 +17928,11 @@ return function(env)
         for slot in pairs(seen) do order[#order + 1] = slot end
         table.sort(order)
         for _, slot in ipairs(order) do ev("PLAYER_EQUIPMENT_CHANGED", slot, v[slot] == nil) end
+        -- Main hand and off hand share one weapon slot notification.
+        for slot = 16, 17 do
+            local a, b = old[slot] or {}, v[slot] or {}
+            if a.id ~= b.id or a.guid ~= b.guid then ev("WEAPON_SLOT_CHANGED"); break end
+        end
         ev("UNIT_INVENTORY_CHANGED", "player")
     end
     function fires.bags(v, old)
@@ -17898,6 +18096,16 @@ return function(env)
             if not deepEq(v.vignettes or {}, old.vignettes or {})
                 or not deepEq(v.bestUniqueVignettes or {}, old.bestUniqueVignettes or {}) then
                 ev("VIGNETTES_UPDATED")
+                local before = {}
+                for _, row in ipairs(old.vignettes or {}) do
+                    if row.vignetteGUID then before[row.vignetteGUID] = row.onMinimap end
+                end
+                for _, row in ipairs(v.vignettes or {}) do
+                    local was = before[row.vignetteGUID]
+                    if type(was) == "boolean" and type(row.onMinimap) == "boolean" and was ~= row.onMinimap then
+                        ev("VIGNETTE_MINIMAP_UPDATED", row.vignetteGUID, row.onMinimap)
+                    end
+                end
             end
             local a, b = externalEvent(v) or {}, externalEvent(old) or {}
             for _, key in ipairs({ "canShow", "hasURL", "isNew" }) do
@@ -17909,6 +18117,7 @@ return function(env)
         end
     end
     function fires.achievements(v, old)
+        if v.available == true and old.available ~= true then ev("RECEIVED_ACHIEVEMENT_LIST") end
         if v.available ~= true or old.available ~= true then return end
         local ids, tracked, refreshed = {}, {}
         if client == "forever" then
@@ -18036,6 +18245,9 @@ return function(env)
         ev("CHARACTER_POINTS_CHANGED", 0)
         -- SpecializationInfoDocumentation supplies the pet flag for a reported reset.
         if v.involuntaryReset then ev("TALENTS_INVOLUNTARILY_RESET", v.involuntaryReset == "pet") end
+        if v.failedLearn == "talent" then ev("PLAYER_LEARN_TALENT_FAILED") end
+        if v.failedLearn == "pvp" then ev("PLAYER_LEARN_PVP_TALENT_FAILED") end
+        if v.involuntarySpecChange then ev("SPEC_INVOLUNTARILY_CHANGED", v.involuntarySpecChange == "pet") end
     end
     function fires.traits(v, old)
         if client == "forever" and not deepEq(v.bySpec or {}, old.bySpec or {}) then ev("TRAIT_CONFIG_LIST_UPDATED") end

@@ -521,6 +521,32 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Camera and character fixtures
+
+Both level 9 clients read camera data from the selected model. This example supplies the pose for camera 2 and an affine transform for the current model pose.
+
+```lua
+ctx.character({ screen = { models = { displays = { [77] = {
+    cameras = { [2] = { position = {3,4,5}, target = {0,0,1} } },
+    cameraToModel = { {0,-1,0,1}, {1,0,0,2}, {0,0,2,3} },
+} } } } })
+local model = CreateFrame("PlayerModel")
+model:SetDisplayInfo(77)
+model:SetCamera(2)
+model:RefreshCamera()
+```
+
+Refresh reads the selected pose. Each matrix row multiplies x, y and z and adds its fourth value. Supply the final transform for the pose under test. Missing geometry still records a typed default. Forever also accepts `CreateFrameWithOptions` with a frame type, name, parent, ID, hidden flag and list of inherited templates. Addons cannot request forbidden frames.
+
+Use `ctx.character` to exercise these state changes.
+
+- On both clients change an item ID or GUID in equipment slots 16 or 17 for one weapon update. Set `achievements.available` to true for list arrival. Use `talents.failedLearn` with `"talent"` or `"pvp"` and `talents.involuntarySpecChange` with `"player"` or `"pet"` for the corresponding notifications.
+- Era reads `equipment[slot].gems` or the item link and `player.companions[kind][index].cooldown = { start = 1, duration = 30 }`.
+- Forever reads item `bindType`, sparse `traits.pvpTalentSlots` and `traits.pvpTalentInfo`. Change a vignette’s boolean `onMinimap` while retaining its `vignetteGUID` in `location.vignettes`.
+- Forever contribution fixtures use `quests.contributionCollectorsByMap[mapID]` for pins, `contributionsByCreature[creatureID]` and `activeContributions` for ID lists. Rows in `quests.contributions[id]` accept `name`, `description`, `orderIndex`, `state`, `appearanceByState`, `atlases`, `buffs`, `result` and `hasPending`. See [fixture shapes](../tests/test_level9_contribution_data.lua).
+
+Forever delivers the latest achievement search update on `ctx.advance(0)`. Clearing the search cancels the update. In `ctx.state`, complete an existing criterion in a scenario step with `isBonusStep = true` to receive `CRITERIA_COMPLETE`.
+
 ### Trade warnings and character data
 
 At level 9, set these fields with `ctx.character`. Both clients support them unless marked Forever.

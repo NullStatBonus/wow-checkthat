@@ -2257,7 +2257,14 @@ return function(env)
         end)
         def("GetAchievementLink", function(id) local r = records()[id]; if r then return r.link end end)
         def("SetAchievementSearchString", function(text)
-            records().results = text and text ~= "" and ids(nil, text:lower()) or {}
+            local results = text and text ~= "" and ids(nil, text:lower()) or {}
+            records().results = results
+            -- LegacyChallenges retries selection when the latest search announces its results.
+            if client == "forever" then
+                later(function()
+                    if records().results == results then fire("ACHIEVEMENT_SEARCH_UPDATED") end
+                end)
+            end
         end)
         def("ClearAchievementSearchString", function() records().results = nil end)
         def("GetNumFilteredAchievements", function() return #(records().results or {}) end)

@@ -112,6 +112,12 @@ function M.scan(text, file, byName)
             fname = line:match("^%s+function%s+(Blizzard_CombatLog_%w+)%s*%(")
         elseif not fname and file:match("^Blizzard_QueueStatusFrame/") then
             fname = line:match("^%s+function%s+(QueueStatusFrame_%w+)%s*%(")
+        elseif not fname and file == "Blizzard_SharedXMLBase/Pools.lua" then
+            -- Pool collection constructors close over the private proxy mixin.
+            fname = line:match("^%s+function%s+(CreateSecure%w+PoolCollection)%s*%(")
+        elseif not fname and file == "Blizzard_WorldMap/Vanilla/Blizzard_WorldMap.lua" then
+            -- Each dropdown keeps its selection callbacks in a private block.
+            fname = line:match("^%s+function%s+(WorldMap%w+Dropdown_OnShow)%s*%(")
         end
         if fname then add(fname)
         else

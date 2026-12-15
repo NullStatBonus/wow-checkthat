@@ -10668,20 +10668,22 @@ return function(env)
         local setScenario = capi.areas.scenario
         local function finite(n) return type(n) == "number" and math.abs(n) < math.huge end
         local function criteriaByID(s)
-            local rows = {}
-            local function add(list)
+            local rows, bonus = {}, {}
+            local function add(list, isBonus)
                 if type(list) ~= "table" then return end
                 for _, row in ipairs(list) do
-                    if type(row) == "table" and finite(row.criteriaID) then rows[row.criteriaID] = row end
+                    if type(row) == "table" and finite(row.criteriaID) then
+                        rows[row.criteriaID], bonus[row.criteriaID] = row, isBonus
+                    end
                 end
             end
             add(s.criteria)
             if type(s.steps) == "table" then
                 for _, step in pairs(s.steps) do
-                    if type(step) == "table" then add(step.criteria) end
+                    if type(step) == "table" then add(step.criteria, step.isBonusStep == true) end
                 end
             end
-            return rows
+            return rows, bonus
         end
         local function sameCriterion(a, b)
             if not a then return false end
@@ -10736,11 +10738,18 @@ return function(env)
                     events[1] = { "SCENARIO_UPDATE", true, n = 2 }
                 end
                 local previous, changed = criteriaByID(old), {}
-                for id, row in pairs(criteriaByID(v)) do
+                local current, bonus = criteriaByID(v)
+                for id, row in pairs(current) do
                     if not sameCriterion(previous[id], row) then changed[#changed + 1] = id end
                 end
                 table.sort(changed)
-                for _, id in ipairs(changed) do events[#events + 1] = { "SCENARIO_CRITERIA_UPDATE", id, n = 2 } end
+                for _, id in ipairs(changed) do
+                    events[#events + 1] = { "SCENARIO_CRITERIA_UPDATE", id, n = 2 }
+                    -- BonusObjectiveTracker resolves the criteria ID against its bonus steps.
+                    if bonus[id] and previous[id] and previous[id].completed ~= true and current[id].completed == true then
+                        events[#events + 1] = { "CRITERIA_COMPLETE", id, n = 2 }
+                    end
+                end
                 if (v.isComplete == true or v.completed == true) and old.isComplete ~= true and old.completed ~= true then
                     events[#events + 1] = { "SCENARIO_COMPLETED", v.rewardQuestID, v.xp, v.money, n = 4 }
                 end

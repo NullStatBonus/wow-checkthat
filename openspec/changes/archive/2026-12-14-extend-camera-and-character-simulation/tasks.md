@@ -1,0 +1,3 @@
+- [x] 1.1 Check source evidence, connect stock exports and extend fixture behavior.
+- [x] 1.2 Verify event triggers, camera fallback attribution and focused tests on both clients.
+- [x] 1.3 Check provider overlap and update the author contract.

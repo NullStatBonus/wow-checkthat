@@ -59,7 +59,7 @@ local function exercise(ctx)
     ctx.advance(0)
     collect("settings", ctx.ns)
     change("inventory", { bags = { [0] = { slots = { { id = 2589, isNew = true } } }, [1] = {} },
-        money = 100, equipment = { [1] = { id = 12640, itemLevel = 48, durability = 20, maxDurability = 30 } } })
+        money = 100, equipment = { [16] = 25, [1] = { id = 12640, itemLevel = 48, durability = 20, maxDurability = 30 } } })
     action("clear-new", C_NewItems.RemoveNewItem, 0, 1)
     action("pickup", C_Container.PickupContainerItem, 0, 1)
     action("return-item", C_Container.PickupContainerItem, 0, 1)
@@ -199,15 +199,16 @@ local function exercise(ctx)
         change(outcome, { castResult = { unit = "player", outcome = outcome,
             interruptedBy = outcome == "interrupted" and "Creature-1" or nil } })
     end
-    change("talents", { talents = { involuntaryReset = "player", tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } } } } })
+    change("talents", { talents = { involuntaryReset = "player", involuntarySpecChange = "pet", failedLearn = "talent", tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } } } } })
     action("talent-groups", ctx.state, { numSpecGroups = 2 })
     action("talent-group", C_SpecializationInfo.SetActiveSpecGroup, 2)
     change("skills", { skills = { { name = "Cooking", rank = 10, max = 75 } } })
     change("reputation", { reputation = { factions = { { name = "City", standingID = 4, value = 50 } } } })
     do
         local criterion = { criteriaID = 3, criteriaString = "Explore", quantity = 0 }
-        local a = { available = true, [7] = { criteria = { criterion } } }
+        local a = { available = true, [7] = { name = "Explore", criteria = { criterion } } }
         change("achievements", { achievements = a })
+        if SetAchievementSearchString then action("achievement-search", SetAchievementSearchString, "explore") end
         if AddTrackedAchievement then
             action("track-achievement", AddTrackedAchievement, 7)
             a.tracked = { 7 }
@@ -694,10 +695,15 @@ local function exercise(ctx)
         action("track-activity", C_PerksActivities.AddTrackedPerksActivity, 17)
         change("news", { splashScreen = { canView = true, info = { header = "News" } } })
         action("show-news", C_SplashScreen.RequestLatestSplashScreen, true)
-        change("vignette", { location = { vignettes = { { vignetteGUID = "A", vignetteID = 7, isUnique = true } } } })
-        local scenario = { scenarioID = 12, currentStage = 1, criteria = { { criteriaID = 8, quantity = 0 } } }
+        local vignette = { vignetteGUID = "A", vignetteID = 7, isUnique = true, onMinimap = false }
+        change("vignette", { location = { vignettes = { vignette } } })
+        vignette.onMinimap = true
+        change("minimap", { location = { vignettes = { vignette } } })
+        local bonus = { criteriaID = 9, completed = false }
+        local scenario = { scenarioID = 12, currentStage = 1, criteria = { { criteriaID = 8, quantity = 0 } },
+            steps = { [3] = { isBonusStep = true, criteria = { bonus } } } }
         action("scenario", ctx.state, { scenario = scenario })
-        scenario.criteria[1].quantity = 1
+        scenario.criteria[1].quantity, bonus.completed = 1, true
         action("criterion", ctx.state, { scenario = scenario })
         scenario.currentStage = 2
         action("next-stage", ctx.state, { scenario = scenario })
