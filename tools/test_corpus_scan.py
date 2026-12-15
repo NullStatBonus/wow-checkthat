@@ -604,7 +604,7 @@ return function() return nil, nil, nil, nil, {
             "TransformCameraSpaceToModelSpace", "Project3DPointTo2D", "Raise", "MakeCurrentCameraCustom")]
         for client in ("era", "forever"):
             phases = [("widgetMethods", name) for name in ("MouseDown", "MouseUp", "FocusEnter", "FocusExit")]
-            shared = [("widgetMethods", name) for name in ("Intersects", "CollapsesLayout", "AbortDrag", "InterceptStartDrag")]
+            shared = [("widgetMethods", name) for name in ("Intersects", "CollapsesLayout", "AbortDrag", "InterceptStartDrag", "ReplaceIconTexture")]
             got = cov.probe(client, keys + phases + shared)
             for method in shared:
                 self.assertEqual(got[method][0], "modeled", (client, method, got[method]))

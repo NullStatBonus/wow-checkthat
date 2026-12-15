@@ -6438,3 +6438,10 @@ Level 9 SHALL deliver changed random dungeon lists on both clients and explicit 
 #### Scenario: Known direction changes
 - **WHEN** Era changes between distinct sun, moon or none values
 - **THEN** ECLIPSE_DIRECTION_CHANGE carries the new direction exactly once
+
+### Requirement: Model preview icon requests
+Level 9 SHALL retain the latest ReplaceIconTexture file ID or path per preview on both clients.
+
+#### Scenario: Preview reuse
+- **WHEN** two models share a source and one replaces its icon
+- **THEN** only that preview carries the requested asset and selecting or clearing its source resets the request

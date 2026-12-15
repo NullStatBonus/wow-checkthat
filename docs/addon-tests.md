@@ -1036,6 +1036,8 @@ Forever also accepts these fixtures.
 
 ### Camera and character fixtures
 
+On both clients, `ReplaceIconTexture(asset)` stores the requested file ID or path on one model preview. In harness tests, read it with `H.state9.modelIconTexture(model)`. Selecting or clearing the model resets the request. Check the rendered icon in game.
+
 Both level 9 clients read camera data from the selected model. This example supplies the pose for camera 2 and an affine transform for the current model pose.
 
 ```lua

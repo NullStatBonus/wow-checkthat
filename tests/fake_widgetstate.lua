@@ -1466,7 +1466,15 @@ local function showModel(self, slot, ...)
     local t = slots(self)
     for _, s in ipairs(MODEL) do t[s] = nil end
     t[slot] = pack(...)
-    t.source, t.outfit = (...) ~= nil and slot or nil, nil
+    t.source, t.outfit, t.iconTexture = (...) ~= nil and slot or nil, nil, nil
+end
+-- SimpleModelAPI takes a FileAsset. Keep the requested override local to this preview.
+function X.ReplaceIconTexture(self, asset)
+    if type(asset) ~= "string" and type(asset) ~= "number" then
+        error("Usage: ReplaceIconTexture(asset: FileAsset)", 2)
+    end
+    record(self, "ReplaceIconTexture", asset)
+    slots(self).iconTexture = asset
 end
 -- SimpleModelAPIDocumentation: selecting an ordinary camera replaces the custom camera.
 function X.SetCustomCamera(self, index) record(self, "SetCustomCamera", index); slots(self).customCamera = index end
@@ -1594,6 +1602,7 @@ function X.StopAnimKit(self)
     record(self, "StopAnimKit")
     slots(self).animationKit = nil
 end
+function M.modelIconTexture(self) return slots(self).iconTexture end
 function M.modelAnimationState(self)
     local s = slots(self)
     return s["Animation!"], s.animationKit
