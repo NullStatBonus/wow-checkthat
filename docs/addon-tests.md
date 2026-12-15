@@ -521,6 +521,25 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Client service fixtures
+
+On both clients, set `ctx.state({ account = { save = { enabled = true } } })` before calling `C_AccountServices.SaveAccountData()`. A second request while busy fails. Supply the next save snapshot with `result = Enum.AccountExportResult.Success` and string fields `outputFolderPath` and `outputFilePath`, or an error result. Only an active request produces a completion. These are fixture strings. No files are written. Reincarnation calls retain the four character fields until stopped, without logging out or changing the character.
+
+Both clients read `ctx.character` fields `quests.maxRewardCurrencies` and `specializationNames` on spellbook entries or pet actions. Era also reads `rewardTalentPoints` and `rewardCurrencies` on the current quest, and `x`, `y` and `poiObjective` on logged quests. Set `talents.clearInfo` with a cost and optional resourceName, count, texture and spellID. Era petition state accepts `itemPrices` by ID and `filled`.
+
+Forever character snapshots support these fields.
+
+- Supply `rewardSkill.points` and `rewardSkill.skillLineID` on the current quest. Set `trade.playerCurrencyChanged` or `trade.targetCurrencyChanged` to signal a currency change without inferring amounts.
+- On a spellbook entry, set `garrisonTarget` with equipmentName, followerTypeID and followerAbilities keyed by follower ID, or set `mission = true`. Queries follow the pending spell until targeting stops.
+- Supply `discord` with independent enabled, voiceEnabled and authorized flags, userID, userNames by numeric ID, displayNameType, linkedServerName and linkedChannelName. Each servers row has a name and optional channels list. An omitted list means unavailable. An empty list means ready. The separate stream setting comes from `guild.discordStreamSeparate`. Use fictional identities. No network requests run.
+
+Forever state snapshots support these fields.
+
+- Set `weather = { type = Enum.WeatherType.Rain, intensity = 0.5 }`. A boolean `dielCycle` overrides the clock's day flag. Changing the visible `scenario.tieredEntranceSpells` list refreshes the tracker.
+- Under `garrison`, set `landingPageShown`, `atMissionNPC` and `missionNPCFollowerTypeID`. Increase `shipmentsReceived` between snapshots for one receipt callback. Add an available mission with a new missionID, followerTypeID and `isRandom = true` to an existing missions list to announce it.
+- Supply `progression.partyPoses` with partyPoseID, mapID, presentation fields and optional hasExtraAction. Ambiguous lookups return nil.
+- Set `locale.sortKeys[localeID][strength][text]` to collation bytes without a zero terminator. A locale context uses its own keys. Comparisons use supplied keys when both texts have one.
+
 ### Campaign, collection and arena fixtures
 
 On both clients, `ctx.state({ barber = { open = true } })` starts a visit. Keep `open` true when replacing options during the visit. Use `barber = false` to close or call `C_BarberShop.Cancel()` and advance a frame.

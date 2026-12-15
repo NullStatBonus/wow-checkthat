@@ -840,6 +840,13 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(DIEL_CYCLE_CHANGED=["day-night"], WEATHER_CHANGED=["rain"],
+                                GARRISON_SHOW_LANDING_PAGE=["mission-board"], GARRISON_HIDE_LANDING_PAGE=["leave-garrison"],
+                                GARRISON_MISSION_NPC_OPENED=["mission-board"], GARRISON_MISSION_NPC_CLOSED=["leave-board"],
+                                GARRISON_SHIPMENT_RECEIVED=["mission-offer"], GARRISON_RANDOM_MISSION_ADDED=["mission-offer"],
+                                GARRISON_FOLLOWER_CATEGORIES_UPDATED=["follower-categories"],
+                                GARRISON_FOLLOWER_REMOVED=["dismiss-follower"], GARRISON_MISSION_LIST_UPDATE=["send-mission"],
+                                GARRISON_LANDINGPAGE_SHIPMENTS=["shipments"], SHIPMENT_UPDATE=["place-order"])
                 expected.update(ADVENTURE_MAP_OPEN=["adventure-map"], ADVENTURE_MAP_CLOSE=["adventure-close"],
                                 PVP_ROLE_POPUP_SHOW=["arena"], PVP_ROLE_POPUP_HIDE=["battleground"],
                                 LORE_TEXT_UPDATED_CAMPAIGN=["campaign-lore"])

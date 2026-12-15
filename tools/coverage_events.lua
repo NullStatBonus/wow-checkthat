@@ -163,6 +163,29 @@ local function exercise(ctx)
         difficultyID = 1, instanceID = 5, groupSize = 4 } })
     change("flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = false } } } } })
     change("learn-flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = true } } } } })
+    if C_Weather then
+        action("rain", ctx.state, { weather = { type = Enum.WeatherType.Rain, intensity = 0.5 } })
+        action("day-night", ctx.state, { dielCycle = not C_DateAndTime.IsDayTime() })
+    end
+    if C_Garrison and C_Garrison.IsAtGarrisonMissionNPC then
+        local g = C_Garrison
+        local board = { landingPageShown = true, atMissionNPC = true, missionNPCFollowerTypeID = 1,
+            followers = { { followerID = "a", followerTypeID = 1 }, { followerID = "b", followerTypeID = 1 } },
+            missions = {}, shipmentsReceived = 0, shipmentContainerID = 2,
+            shipments = { { containerID = 2, shipmentCapacity = 3, duration = 3600 } } }
+        action("mission-board", ctx.state, { garrison = board })
+        board.missions[1] = { missionID = 7, followerTypeID = 1, isRandom = true, durationSeconds = 3600 }
+        board.shipmentsReceived = 1
+        action("mission-offer", ctx.state, { garrison = board })
+        action("follower-categories", g.RequestClassSpecCategoryInfo)
+        action("dismiss-follower", g.RemoveFollower, "b")
+        action("assign-mission", g.AddFollowerToMission, 7, "a")
+        action("send-mission", g.StartMission, 7)
+        action("leave-board", g.CloseMissionNPC)
+        action("shipments", g.RequestLandingPageShipmentInfo)
+        action("place-order", g.RequestShipmentCreation, 1)
+        action("leave-garrison", ctx.state, { garrison = false })
+    end
     if C_TalkingHead and C_TalkingHead.GetCurrentLineInfo then
         change("dialogue", { talkingHead = { displayInfo = 9, text = "Halt", duration = 5, lineNumber = 1, numLines = 1 } })
         change("end-dialogue", { talkingHead = false })

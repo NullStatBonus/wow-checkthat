@@ -663,6 +663,14 @@ More facts of this group, one per line:
 
 ### Character and `C_*` state models
 
+Both pins use GameDialogDefs and HardcoreFrames to pass GUID, name, class and level between screens. AccountSaveUI checks the start flag, error code and result with two paths. The harness models these transitions in memory. It does not establish server eligibility, write data or switch screens.
+
+Forever's DiscordDocumentation, GuildControlUI, Audio and ItemRefHandlers establish guild chat reads and numeric link IDs. Explicit fixtures exercise these shapes without granting restricted access in game. NameUtil uses the captured surname and link separators. Intl and LuaLocaleContextAPI specify sort key bytes without the final zero. The harness does not generate native collation tables.
+
+Forever WeatherScript, DateAndTime and Camelot Diel specify the weather record and day flag. GarrisonInfo, Minimap, AlertFrames and the landing page supply mission, shipment and page event shapes. The counter and mission list changes are simulated triggers. PartyPoseUI separates action availability from the display text. ScenarioObjectiveTracker reads active entrance spells. Talking Head queries mirror the existing defer and ignore state.
+
+The spell, quest, talent and petition fixtures combine per-client census names with historical client callers and signatures. Forever's garrison spell queries follow the pending target. CTProbe observed an idle false mission NPC query. No live timing or restricted service results were inferred.
+
 The 11509 and 16001 pins document barber visits and arena cooldown notifications. Unit cooldown events apply to spectators and commentators. The map icon scale comes from a fixture. Era's daily limit query uses the census name and historical quest callers. No default cap is assumed.
 
 Forever's LoreText, AlliedRacesFrame, LootJournal, PerksActivities and PvP documentation define campaign replies, racial abilities, set rows, pending activity IDs and ready checks. The journal TOC allows standard and classic, outside the Forever loader's mainline and camelot set. Its monthly activity and loot callers inform native query shapes only. The Islands party pose dependency supplies the stock PartyPose bootstrap. A failed panel load leaves the completion handler inert.

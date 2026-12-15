@@ -466,6 +466,12 @@ return function(env)
         def("C_Tutorial.AbandonTutorialArea", function()
             if S.tutorialArea == "leaving" then S.tutorialArea = "abandoned" end
         end)
+        -- Read the same conversation flags maintained by the Talking Head actions.
+        def("C_TalkingHead.GetConversationsDeferred", function() return (C() or {}).conversationsDeferred == true end)
+        def("C_TalkingHead.IsCurrentTalkingHeadIgnored", function()
+            local line = (C() or {}).talkingHead
+            return line ~= nil and line.ignored == true
+        end)
     end
     -- GlueXML CharacterSelect and CharacterServicesShared. Transfer service
     -- IDs come from the fixture because the glue enums are absent in game.
@@ -1372,6 +1378,10 @@ return function(env)
             S.locale.europeanNumbers = enabled
         end)
         if client == "forever" then
+            def("C_NameUtil.ReplaceSurnameSeparatorWithLinkSeparator", function(name)
+                local s = Constants.CharacterNameSeparatorConsts
+                return (name:gsub(s.CHARACTERNAME_SURNAME_SEPARATOR, s.CHARACTERNAME_LINK_SEPARATOR))
+            end)
             -- The ICU locale can be supplied explicitly when it differs from the WoW locale.
             def("C_Intl.GetCurrentLocale", function()
                 return S.locale.intl or (st.activeLocale():gsub("^(%l%l)(%u%u)$", "%1_%2"))
@@ -1383,6 +1393,18 @@ return function(env)
         capi.areas.locale = function(v)
             if v ~= false then
                 assert(type(v) == "table", "locale must be a table or false")
+                if v.sortKeys ~= nil then
+                    assert(type(v.sortKeys) == "table", "locale.sortKeys needs a locale map")
+                    for locale, levels in pairs(v.sortKeys) do
+                        assert(type(locale) == "string" and locale ~= "" and type(levels) == "table", "invalid sortKeys locale")
+                        for strength, keys in pairs(levels) do
+                            assert(nonnegativeInteger(strength) and strength <= 4 and type(keys) == "table", "invalid sortKeys strength")
+                            for text, key in pairs(keys) do
+                                assert(type(text) == "string" and type(key) == "string" and not key:find("%z"), "invalid sortKeys bytes")
+                            end
+                        end
+                    end
+                end
                 for _, key in ipairs({ "active", "os", "intl" }) do
                     assert(v[key] == nil or (type(v[key]) == "string" and v[key] ~= ""),
                         "locale." .. key .. " must be a nonempty string")
@@ -1579,8 +1601,22 @@ return function(env)
             local caseKey = bases:gsub("[A-Za-z]", function(c) return c == c:lower() and "0" or "1" end)
             return { bases:lower(), accentsKey, caseKey, nfd, nfd }
         end
-        def("C_Intl.CompareStrings", function(left, right, strength)
+        local function sortKeys(locale, strength)
+            return ((S.locale.sortKeys or {})[locale] or {})[strength] or {}
+        end
+        textMethod("C_Intl.GetSortKey", function(locale, text, strength)
+            local key = sortKeys(locale, strength)[text]
+            if key then return key end
+            fallback("C_Intl.GetSortKey", text, strength)
+        end)
+        textMethod("C_Intl.CompareStrings", function(locale, left, right, strength)
             if left == right then return 0 end
+            local keys = sortKeys(locale, strength)
+            if keys[left] and keys[right] then
+                if keys[left] == keys[right] then return 0 end
+                return keys[left] < keys[right] and -1 or 1
+            end
+            if locale ~= d["C_Intl.GetCurrentLocale"]() then return fallback("C_Intl.CompareStrings", left, right, strength) end
             local rows = (S.locale.comparisons or {})[strength] or {}
             local direct, reverse = (rows[left] or {})[right], (rows[right] or {})[left]
             if direct then return direct end
@@ -1839,10 +1875,6 @@ return function(env)
                 end
                 for key, fn in pairs(scoped) do
                     methods[key] = function(_, ...) return fn(locale, ...) end
-                end
-                function methods:CompareStrings(...)
-                    if locale == d["C_Intl.GetCurrentLocale"]() then return d["C_Intl.CompareStrings"](...) end
-                    fallback("C_Intl.CompareStrings", ...)
                 end
                 return context
             end)
@@ -2384,6 +2416,16 @@ return function(env)
     -- PreferredPlaySettings.lua, AlliedRacesFrameDocumentation and Deprecated_AutoComplete.lua.
     area("account", nil, {})
     do
+        -- GameDialogDefs sets this before Logout. HardcoreFrames reads it on the next screen.
+        local pending
+        def("C_Reincarnation.StartReincarnation", function(guid, name, class, level)
+            pending = { guid, name, class, level }
+        end)
+        def("C_Reincarnation.IsReincarnating", function() return pending ~= nil end)
+        def("C_Reincarnation.GetReincarnatingCharacter", function()
+            if pending then return unpack(pending, 1, 4) end
+        end)
+        def("C_Reincarnation.StopReincarnation", function() pending = nil end)
         -- CharacterSelect and AccountSaveUI read the account flags after each status update.
         local function saveState() return S.account.save or {} end
         local setAccount = capi.areas.account
@@ -2402,8 +2444,21 @@ return function(env)
                 end
             end
             local before = saveState()
+            local save = v and v.save
+            if save and save.result ~= nil then
+                local limits = Enum.AccountExportResultMeta
+                assert(nonnegativeInteger(save.result) and save.result <= limits.MaxValue and not save.inProgress,
+                    "account.save needs a completed AccountExportResult")
+                if save.result == Enum.AccountExportResult.Success then
+                    assert(type(save.outputFolderPath) == "string" and type(save.outputFilePath) == "string",
+                        "account.save success needs output paths")
+                end
+            end
             local events = setAccount(v)
             local after = saveState()
+            if before.inProgress and after.result ~= nil then
+                events[#events + 1] = { "ACCOUNT_SAVE_RESULT", after.result, after.outputFolderPath, after.outputFilePath, n = 4 }
+            end
             if (before.enabled == true) ~= (after.enabled == true) then
                 events[#events + 1] = { "ACCOUNT_SAVE_ENABLED_UPDATE", n = 1 }
             end
@@ -2415,6 +2470,13 @@ return function(env)
         def("C_AccountServices.IsAccountSaveEnabled", function() return saveState().enabled == true end)
         def("C_AccountServices.IsAccountLockedPostSave", function() return saveState().locked == true end)
         def("C_AccountServices.IsAccountSaveInProgress", function() return saveState().inProgress == true end)
+        def("C_AccountServices.SaveAccountData", function()
+            local save = saveState()
+            if save.inProgress then return false, Enum.AccountExportResult.AlreadyInProgress end
+            if save.enabled ~= true then return false, Enum.AccountExportResult.Unavailable end
+            save.inProgress, save.result, save.outputFolderPath, save.outputFilePath = true, nil, nil, nil
+            return true
+        end)
         def("C_AccountServices.GetPreferredPlaySettings", function()
             local p = S.account.preferredPlay or {}
             return p.loaded == true, p.preferredLocaleID or 0, p.preferredDatacenterLocalityID or 0,
@@ -3540,6 +3602,46 @@ return function(env)
         -- reuses the same output table on each update, and the adventure map requests a new list.
         local function available(m)
             return not (m.inProgress or m.canBeCompleted or m.completed or m.isCombatAlly) and m.available ~= false
+        end
+        if client == "forever" then
+            local setGarrison = capi.areas.garrison
+            capi.areas.garrison = function(value)
+                local before, nextState = S.garrison, value or {}
+                assert(type(nextState) == "table", "garrison needs a table or false")
+                local kind, received = nextState.missionNPCFollowerTypeID, nextState.shipmentsReceived
+                assert(kind == nil or nonnegativeInteger(kind), "garrison needs a numeric missionNPCFollowerTypeID")
+                assert(received == nil or nonnegativeInteger(received), "garrison needs a nonnegative shipmentsReceived count")
+                local shown = nextState.landingPageShown
+                assert(shown == nil or type(shown) == "boolean", "garrison needs a boolean landingPageShown")
+                local events = {}
+                if (shown == true) ~= (before.landingPageShown == true) then
+                    events[#events+1] = { shown and "GARRISON_SHOW_LANDING_PAGE" or "GARRISON_HIDE_LANDING_PAGE", n = 1 }
+                end
+                if nextState.atMissionNPC and kind and (not before.atMissionNPC or kind ~= before.missionNPCFollowerTypeID) then
+                    events[#events+1] = { "GARRISON_MISSION_NPC_OPENED", kind, n = 2 }
+                elseif before.atMissionNPC and not nextState.atMissionNPC then
+                    events[#events+1] = { "GARRISON_MISSION_NPC_CLOSED", n = 1 }
+                end
+                if received and before.shipmentsReceived and received > before.shipmentsReceived then
+                    events[#events+1] = { "GARRISON_SHIPMENT_RECEIVED", n = 1 }
+                end
+                local seen = {}
+                for _, m in ipairs(before.missions or {}) do
+                    if m.missionID then seen[m.missionID] = true end
+                end
+                for _, m in ipairs(nextState.missions or {}) do
+                    if m.isRandom then
+                        assert(nonnegativeInteger(m.missionID) and nonnegativeInteger(m.followerTypeID),
+                            "garrison random missions need missionID and followerTypeID")
+                        if before.missions and not seen[m.missionID] and available(m) then
+                            events[#events+1] = { "GARRISON_RANDOM_MISSION_ADDED", m.followerTypeID, m.missionID, n = 3 }
+                            seen[m.missionID] = true
+                        end
+                    end
+                end
+                setGarrison(value)
+                return events
+            end
         end
         local function missions(kind, flag, out)
             out = out or {}
@@ -8619,6 +8721,36 @@ return function(env)
 
     -- Expansion-specific character data. Catalogs are ordered, while learned ranks are keyed by ID.
     area("progression", nil, {})
+    if client == "forever" then
+        -- PartyPoseUIDocumentation returns a record by pose ID or by map ID.
+        -- The panels query extra action availability separately from the button label.
+        local function findPartyPose(field, id)
+            local rows = S.progression.partyPoses
+            if type(id) ~= "number" or type(rows) ~= "table" then return end
+            local found
+            for _, row in ipairs(rows) do
+                if type(row) == "table" and type(row.partyPoseID) == "number"
+                    and type(row.mapID) == "number" and row[field] == id then
+                    if found then return end
+                    found = row
+                end
+            end
+            return found
+        end
+        local function partyPoseInfo(field, id)
+            local row = copy(findPartyPose(field, id))
+            if row then
+                row.hasExtraAction = nil
+                return row
+            end
+        end
+        def("C_PartyPose.GetPartyPoseInfoByID", function(id) return partyPoseInfo("partyPoseID", id) end)
+        def("C_PartyPose.GetPartyPoseInfoByMapID", function(id) return partyPoseInfo("mapID", id) end)
+        def("C_PartyPose.HasExtraAction", function(id)
+            local row = findPartyPose("partyPoseID", id)
+            return row ~= nil and row.hasExtraAction == true
+        end)
+    end
     do
         def("PlayerGetTimerunningSeasonID", function() return S.progression.timerunningSeasonID end)
         def("PlayerIsTimerunning", function() return (S.progression.timerunningSeasonID or 0) > 0 end)
@@ -10873,6 +11005,9 @@ return function(env)
             local step = type(s.steps) == "table" and s.steps[s.stepID or s.currentStage or 1]
             return type(step) == "table" and step.spells or {}
         end
+        local function tieredSpells(s)
+            if s and s.tieredEntrance == true then return s.tieredEntranceSpells end
+        end
         local function applyScenario(v, old)
             local events = setScenario(v)
             if client == "forever" and not sameValue(pois(old), pois(v)) then
@@ -10925,7 +11060,8 @@ return function(env)
                 and (v.scenarioID ~= nil or old.name == v.name) then
                 if (v.stepID or v.currentStage or 1) ~= (old.stepID or old.currentStage or 1) then
                     events[1] = { "SCENARIO_UPDATE", true, n = 2 }
-                elseif not sameValue(activeSpells(old), activeSpells(v)) then
+                elseif not sameValue(activeSpells(old), activeSpells(v))
+                    or not sameValue(tieredSpells(old), tieredSpells(v)) then
                     events[#events + 1] = { "SCENARIO_SPELL_UPDATE", n = 1 }
                 end
                 local previous, changed = criteriaByID(old), {}
@@ -10959,10 +11095,7 @@ return function(env)
                 return (S.scenario or {}).tieredEntrance == true
             end)
             def("C_ScenarioInfo.GetTieredEntranceActiveSpells", function()
-                if d["C_ScenarioInfo.IsTieredEntranceScenario"]() then
-                    return copy(S.scenario.tieredEntranceSpells)
-                end
-                return nil
+                return copy((tieredSpells(S.scenario)))
             end)
             def("C_ScenarioInfo.GetScenarioIconInfo", function(mapID)
                 local icons = ((S.scenario or {}).iconsByMap or {})[mapID]
@@ -14829,6 +14962,38 @@ return function(env)
             local t = _G.GetServerTime()
             return weekStart(t) + 604800 - t
         end)
+        if client == "forever" then
+            -- Diel.lua uses the query on startup and the event's value on transition.
+            local gameClockIsDay = global("C_DateAndTime.IsDayTime")
+            local function isDay()
+                if S.dielCycle ~= nil then return S.dielCycle end
+                return gameClockIsDay()
+            end
+            capi.areas.dielCycle = function(value)
+                if type(value) ~= "boolean" then error("dielCycle needs a boolean", 0) end
+                local before = isDay()
+                S.dielCycle = value
+                if before ~= value then return { { "DIEL_CYCLE_CHANGED", value, n = 2 } } end
+                return {}
+            end
+            def("C_DateAndTime.IsDayTime", isDay)
+
+            -- WeatherScriptDocumentation leaves idle intensity unmeasured.
+            capi.areas.weather = function(value)
+                if value == false then S.weather = nil; return {} end
+                local kind = type(value) == "table" and value.type
+                local types = _G.Enum.WeatherType
+                if not nonnegativeInteger(kind) or kind < types.Clear or kind > types.Miscellaneous
+                    or type(value.intensity) ~= "number" or not (math.abs(value.intensity) < math.huge) then
+                    error("weather needs a WeatherType and finite intensity", 0)
+                end
+                local previous = S.weather
+                if previous and previous.type == kind and previous.intensity == value.intensity then return {} end
+                S.weather = { type = kind, intensity = value.intensity }
+                return { { "WEATHER_CHANGED", n = 1 } }
+            end
+            def("C_Weather.GetCurrentWeather", function() return copy(S.weather) end)
+        end
         -- ScenarioObjectiveTracker takes a variable number of timer IDs, then queries each one.
         S.worldTimers = {}
         capi.areas.worldTimers = function(v)

@@ -101,6 +101,17 @@ local function validateIDs(key,list)
     for i=1,n do need(list[i] ~= nil,key.." needs a dense list") end
 end
 
+local function validateNames(key, names)
+    if names == nil then return end
+    need(type(names) == "table", key .. " needs a list of names")
+    local count, last = 0, 0
+    for i, name in pairs(names) do
+        need(isID(i) and type(name) == "string" and name ~= "", key .. " needs a list of names")
+        count, last = count + 1, math.max(last, i)
+    end
+    need(count == last, key .. " needs a dense list")
+end
+
 local function questRewards(q)
     if q.widgetSets ~= nil then
         need(type(q.widgetSets) == "table", "quest.widgetSets needs a map of widget set types to IDs")
@@ -113,6 +124,16 @@ local function questRewards(q)
         need(q[key] == nil or type(q[key]) == "boolean", "quest." .. key .. " must be boolean")
     end
     need(q.poiBlobCount == nil or q.poiBlobCount == 0 or isID(q.poiBlobCount), "quest.poiBlobCount needs a nonnegative integer")
+    need(q.poiObjective == nil or (type(q.poiObjective) == "number" and math.abs(q.poiObjective) < math.huge
+        and q.poiObjective % 1 == 0), "quest.poiObjective needs an integer")
+    need(q.rewardTalentPoints == nil or q.rewardTalentPoints == 0 or isID(q.rewardTalentPoints),
+        "quest.rewardTalentPoints needs a nonnegative integer")
+    if q.rewardSkill then
+        need(type(q.rewardSkill) == "table", "quest.rewardSkill needs a record")
+        local points = q.rewardSkill.points
+        need(points == nil or points == 0 or isID(points), "quest.rewardSkill.points needs a nonnegative integer")
+        need(q.rewardSkill.skillLineID == nil or isID(q.rewardSkill.skillLineID), "quest.rewardSkill.skillLineID needs an ID")
+    end
     for _, key in ipairs({ "rewardFavor", "rewardFavorRemaining" }) do
         local value = q[key]
         need(value == nil or (type(value) == "number" and value >= 0 and value < math.huge),
@@ -181,7 +202,7 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
     softinteract = "PLAYER_SOFT_INTERACT_CHANGED" }
 -- Apply restrictions before any unit builds event payloads for this snapshot.
 local AREAS = { "secrets", "player", "buildOptions", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
-    "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
+    "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "discord", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "lootNotifications", "itemNotifications", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
     "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "softenemy", "softfriend", "softinteract", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
@@ -452,6 +473,26 @@ return function(env)
     local function spellOf(spec)
         local r = type(spec) == "table" and copy(spec) or { id = spec }
         if type(r.id) ~= "number" then error("a spell is an id or { id = n, name =, rank =, icon = }", 0) end
+        validateNames("spell.specializationNames", r.specializationNames)
+        local target = r.garrisonTarget
+        if target ~= nil then
+            need(type(target) == "table", "spell.garrisonTarget needs a record")
+            need(target.mission == nil or type(target.mission) == "boolean", "spell.garrisonTarget.mission needs a boolean")
+            need(target.equipmentName == nil or type(target.equipmentName) == "string" and target.equipmentName ~= "",
+                "spell.garrisonTarget.equipmentName needs a name")
+            local abilities = target.followerAbilities
+            if abilities ~= nil or target.followerTypeID ~= nil then
+                need(isID(target.followerTypeID), "spell.garrisonTarget.followerTypeID needs a positive ID")
+            end
+            if abilities ~= nil then
+                need(type(abilities) == "table", "spell.garrisonTarget.followerAbilities needs follower IDs mapped to ability lists")
+                for id, ids in pairs(abilities) do
+                    need(type(id) == "string" and id ~= "", "spell.garrisonTarget.followerAbilities needs follower ID strings")
+                    validateIDs("spell.garrisonTarget.followerAbilities", ids)
+                    need(#ids > 0, "spell.garrisonTarget.followerAbilities needs at least one ability per follower")
+                end
+            end
+        end
         local h = spells[r.id]
         r.name = r.name or (h and h.name) or ("Spell " .. r.id)
         r.icon = r.icon or (h and h.icon) or QM
@@ -2012,6 +2053,11 @@ return function(env)
     d.GetTalentLink = function(i, j) local t = tab(i); local x = t and t.talents and t.talents[j]; if x and x.id then return ("|cff4e96f7|Htalent:%d:%d|h[%s]|h|r"):format(x.id, x.rank or 0, talentName(x)) end end
     d.GetUnspentTalentPoints = function() return S.talents and S.talents.unspent or 0 end
     d.GetNumUnspentTalents = d.GetUnspentTalentPoints
+    -- The historical Mists TalentUI reads the five fields from this Era native global.
+    d.GetTalentClearInfo = function()
+        local info = S.talents and S.talents.clearInfo
+        if info then return info.resourceName, info.count, info.texture, info.spellID, info.cost end
+    end
     d.GetTalentPrereqs = function(i, j)
         local t, out = tab(i), {}
         local x = t and t.talents and t.talents[j]
@@ -3093,6 +3139,38 @@ return function(env)
         S.guild, S.guildInvitation = invite.guild, nil
         fire("PLAYER_GUILD_UPDATE", "player")
         fire("GUILD_ROSTER_UPDATE", false)
+    end
+    if client == "forever" then
+        -- DiscordDocumentation and GuildControlUI_Discord_Update.
+        local function discord() return S.discord or {} end
+        local function server(index) return (discord().servers or {})[index] end
+        d["C_Discord.IsEnabled"] = function() return discord().enabled == true end
+        d["C_Discord.IsVoiceEnabled"] = function() return discord().voiceEnabled == true end
+        d["C_Discord.GetDiscordUserID"] = function() return discord().userID end
+        d["C_Discord.GetDiscordUserName"] = function(id) return (discord().userNames or {})[id] end
+        d["C_Discord.GetDisplayNameType"] = function() return discord().displayNameType end
+        d["C_Discord.IsUserOAuthed"] = function() return discord().authorized == true end
+        d["C_Discord.IsGuildChannelLinked"] = function() return discord().linkedChannelName ~= nil end
+        d["C_Discord.GetGuildLinkStatus"] = function()
+            return d["C_Discord.IsGuildChannelLinked"](), discord().linkedChannelName or "", discord().linkedServerName or ""
+        end
+        d["C_Discord.IsGuildSettingSet"] = function(setting)
+            return setting == _G.Enum.DiscordGuildSettings.SeparateStream and d["C_GuildInfo.IsDiscordStreamSeparate"]()
+        end
+        d["C_Discord.GetNumDiscordServers"] = function() return #(discord().servers or {}) end
+        d["C_Discord.GetServerName"] = function(index)
+            local row = server(index)
+            return row and row.name or ""
+        end
+        d["C_Discord.GetNumDiscordChannels"] = function(index)
+            local row = server(index)
+            local channels = row and row.channels
+            return #(channels or {}), channels ~= nil
+        end
+        d["C_Discord.GetDiscordChannelName"] = function(index, channel)
+            local row = server(index)
+            return row and row.channels and row.channels[channel] or ""
+        end
     end
     -- GuildInfoDocumentation, Classic FriendsFrame and Communities/GuildRoster.
     -- Rank orders are one-based. Roster rank indices are zero-based.
@@ -8110,7 +8188,7 @@ return function(env)
     do
         local function needsNonUnitTarget(s)
             return s.tradeEnchant or type(s.targetItemID) == "number"
-                or (client == "forever" and type(s.targetQuestIDs) == "table")
+                or (client == "forever" and (type(s.targetQuestIDs) == "table" or s.garrisonTarget ~= nil))
         end
         local function acceptsTarget(s, unit)
             local r = unitRec(unit)
@@ -8214,6 +8292,32 @@ return function(env)
             end
         end
         if client == "forever" then
+            -- EventImplementation.lua probes (0, 0) before opening the garrison UI.
+            local function garrisonTarget()
+                return S.pendingSpell and S.pendingSpell.garrisonTarget
+            end
+            d.GetFollowerTypeIDFromSpell = function()
+                local target = garrisonTarget()
+                return target and target.followerTypeID
+            end
+            d.GetEquipmentNameFromSpell = function()
+                local target = garrisonTarget()
+                return target and target.equipmentName
+            end
+            d.SpellCanTargetGarrisonFollowerAbility = function(followerID, abilityID)
+                local target = garrisonTarget()
+                local abilities = target and target.followerAbilities
+                if not abilities then return false end
+                if followerID == 0 and abilityID == 0 then return next(abilities) ~= nil end
+                for _, id in ipairs(abilities[followerID] or {}) do
+                    if id == abilityID then return true end
+                end
+                return false
+            end
+            d.SpellCanTargetGarrisonMission = function()
+                local target = garrisonTarget()
+                return target ~= nil and target.mission == true
+            end
             d.GetWorldMapActionButtonSpellInfo = function()
                 local spell = S.quests.mapActionSpell
                 if spell then return spell.spellID, spell.spellVisualKitID end
@@ -8355,7 +8459,7 @@ return function(env)
             for _, key in ipairs({ "rewards", "choices", "rewardXP", "rewardMoney", "required", "requiredMoney", "requiredCurrencies",
                 "description", "objectiveText", "rewardText", "rewardHonor", "rewardTitle", "frequency", "weekly", "daily",
                 "rewardSpells", "showRewards", "rewardData", "trivial", "suggestedGroup", "criteriaSpell",
-                "rewardArtifactXP", "artifactCategory", "rewardSkill", "hideRequiredItems", "reputationRewards", "choiceCurrencies",
+                "rewardArtifactXP", "artifactCategory", "rewardSkill", "rewardTalentPoints", "hideRequiredItems", "reputationRewards", "choiceCurrencies",
                 "rewardSpellInfo", "rewardCurrencies", "rewardFavor", "rewardFavorRemaining", "hasShortExpirationWarning", "shouldToastCompletion" }) do
                 if q[key] == nil then q[key] = logged[key] end
             end
@@ -8493,6 +8597,17 @@ return function(env)
                 for _, entry in ipairs(listOf(key)) do if entry.id == id then return entry end end
             end
         end
+        if client == "era" then
+            d.QuestPOIGetIconInfo = function(id)
+                if id == nil then return nil end
+                local _, q = byId(id)
+                if q and q.x ~= nil and q.y ~= nil then return complete(q) == true, q.x, q.y, q.poiObjective end
+                return nil
+            end
+            d.GetRewardTalentPoints = function() return (current() or {}).rewardTalentPoints or 0 end
+            d.GetNumRewardCurrencies = function() return #((current() or {}).rewardCurrencies or {}) end
+        end
+        d.GetMaxRewardCurrencies = function() return S.quests.maxRewardCurrencies end
         if client == "forever" then
             d.IsStoryQuest = function(id) return id ~= nil and (knownQuest(id) or {}).isStory == true end
             d.IsBreadcrumbQuest = function(id) return id ~= nil and (knownQuest(id) or {}).isBreadcrumb == true end
@@ -8949,6 +9064,8 @@ return function(env)
         if client == "forever" then
             d.GetRewardArtifactXP = function() return artifactXP(current()) end
             d.GetRewardSkillPoints = function() return skillPoints(current()) end
+            d.GetRewardNumSkillUps = function() return (select(3, skillPoints(current()))) end
+            d.GetRewardSkillLineID = function() return ((current() or {}).rewardSkill or {}).skillLineID end
             d.GetSuggestedGroupSize = function() return (current() or {}).suggestedGroup or 0 end
             d["C_QuestOffer.GetHideRequiredItems"] = function() return (current() or {}).hideRequiredItems == true end
             d["C_QuestOffer.GetQuestOfferMajorFactionReputationRewards"] = function()
@@ -12309,6 +12426,20 @@ return function(env)
         d.CloseGuildBankFrame = function() close(_G.Enum.PlayerInteractionType.GuildBanker) end
         local closeRegistrar = client == "era" and "ClosePetitionRegistrar" or "CloseGuildRegistrar"
         d[closeRegistrar] = function() close(_G.Enum.PlayerInteractionType.Registrar) end
+        if client == "era" then
+            -- ArenaRegistrarFrame is gated to other Classic game types. Only
+            -- explicit values from the existing petition snapshot are exposed.
+            d.GetPetitionItemPrice = function(index)
+                local petition = st.capi.get().petition
+                local prices = type(petition) == "table" and petition.itemPrices
+                local price = isID(index) and type(prices) == "table" and prices[index]
+                if copper(price) then return price end
+            end
+            d.HasFilledPetition = function()
+                local petition = st.capi.get().petition
+                if type(petition) == "table" and type(petition.filled) == "boolean" then return petition.filled end
+            end
+        end
         function d.CloseTabardCreation()
             if tabardInteraction(S.interaction) then close(S.interaction.type) end
         end
@@ -15824,6 +15955,22 @@ return function(env)
                 if not kind or kind == 0 then return (book())[i] end
                 if kind == 1 and S.pet and S.pet.actions then return S.pet.actions[i] end
             end
+            -- The legacy SpellBookFrame concatenates these separate, ordered names.
+            d.GetSpecsForSpell = function(spellOrSlot, kind)
+                local entries
+                if kind == "spell" then entries = book()
+                elseif kind == "pet" then entries = S.pet and S.pet.actions end
+                if not entries then return end
+                local row
+                if type(spellOrSlot) == "string" then
+                    for _, candidate in ipairs(entries) do
+                        if candidate.name == spellOrSlot then row = candidate; break end
+                    end
+                else
+                    row = entries[spellOrSlot]
+                end
+                return unpack(row and row.specializationNames or {})
+            end
             spell.SetSpellAutoCastEnabled = function(x, enabled) autocast(bookSpell(x), enabled) end
             spell.ToggleSpellAutoCast = function(x) autocast(bookSpell(x)) end
             bank.GetSpellBookItemAutoCast = function(i, kind)
@@ -16730,6 +16877,10 @@ return function(env)
             need(v.maxDailyQuests == 0 or isID(v.maxDailyQuests), "quests.maxDailyQuests needs a nonnegative integer")
             out.maxDailyQuests = v.maxDailyQuests
         end
+        if v.maxRewardCurrencies ~= nil then
+            need(v.maxRewardCurrencies == 0 or isID(v.maxRewardCurrencies), "quests.maxRewardCurrencies needs a nonnegative integer")
+            out.maxRewardCurrencies = v.maxRewardCurrencies
+        end
         if v.questLines ~= nil then
             need(type(v.questLines) == "table","quests.questLines must be a list")
             local count = 0
@@ -16889,6 +17040,17 @@ return function(env)
     function build.talents(v)
         need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }")
         validateIDs("talents.activationSpells", v.activationSpells)
+        local clear = v.clearInfo
+        if clear ~= nil then
+            need(type(clear) == "table", "talents.clearInfo needs a resource record")
+            need(clear.resourceName == nil or type(clear.resourceName) == "string" and clear.resourceName ~= "",
+                "talents.clearInfo.resourceName needs a name")
+            need(clear.cost == 0 or isID(clear.cost), "talents.clearInfo.cost needs a nonnegative integer")
+            need(clear.count == nil or clear.count == 0 or isID(clear.count), "talents.clearInfo.count needs a nonnegative integer")
+            need(clear.texture == nil or isID(clear.texture) or type(clear.texture) == "string" and clear.texture ~= "",
+                "talents.clearInfo.texture needs a file ID or path")
+            need(clear.spellID == nil or isID(clear.spellID), "talents.clearInfo.spellID needs a positive ID")
+        end
         need(v.involuntaryReset == nil or v.involuntaryReset == "player" or v.involuntaryReset == "pet",
             "talents.involuntaryReset needs player or pet")
         need(v.failedLearn == nil or v.failedLearn == "talent" or v.failedLearn == "pvp",
@@ -17661,6 +17823,34 @@ return function(env)
         end
         return copy(v)
     end
+    function build.discord(v)
+        need(type(v) == "table", "discord needs a table")
+        for _, field in ipairs({ "enabled", "authorized", "voiceEnabled" }) do
+            need(v[field] == nil or type(v[field]) == "boolean", "discord." .. field .. " needs a boolean")
+        end
+        need(v.userID == nil or isID(v.userID), "discord.userID needs a positive integer")
+        if v.userNames ~= nil then
+            need(type(v.userNames) == "table", "discord.userNames needs a map")
+            for id, name in pairs(v.userNames) do
+                need(isID(id) and type(name) == "string", "discord.userNames needs names keyed by user ID")
+            end
+        end
+        if v.displayNameType ~= nil then
+            local types = _G.Enum.DiscordDisplayNameType
+            need(types and (v.displayNameType == types.Default or v.displayNameType == types.GlobalName
+                or v.displayNameType == types.LastOnline), "discord.displayNameType needs a DiscordDisplayNameType")
+        end
+        need((v.linkedChannelName == nil and v.linkedServerName == nil)
+            or (type(v.linkedChannelName) == "string" and v.linkedChannelName ~= ""
+                and type(v.linkedServerName) == "string" and v.linkedServerName ~= ""),
+            "discord.linkedChannelName and linkedServerName need nonempty names together")
+        if v.servers ~= nil then recordList(v.servers, "discord.servers") end
+        for _, server in ipairs(v.servers or {}) do
+            need(type(server.name) == "string" and server.name ~= "", "discord.servers needs a server name at each index")
+            validateNames("discord server channels", server.channels)
+        end
+        return copy(v)
+    end
     function build.guildInvitation(v)
         need(type(v) == "table" and type(v.inviter) == "string" and v.inviter ~= "", "guildInvitation needs an inviter name")
         need(type(v.guild) == "table" and type(v.guild.name) == "string" and v.guild.name ~= "", "guildInvitation.guild needs a guild name")
@@ -17964,6 +18154,9 @@ return function(env)
         need(type(v) == "table" and copper(v.playerMoney or 0) and copper(v.targetMoney or 0), "trade holds playerMoney and targetMoney in copper")
         need(v.canBecomeBoundForTrade == nil or type(v.canBecomeBoundForTrade) == "boolean",
             "trade.canBecomeBoundForTrade needs a boolean")
+        for _, field in ipairs({ "playerCurrencyChanged", "targetCurrencyChanged" }) do
+            need(v[field] == nil or type(v[field]) == "boolean", "trade." .. field .. " needs a boolean")
+        end
         local trade = copy(v)
         if trade.request then need(type(trade.request) == "string", "trade.request is the name of the sender") end
         for slot, item in pairs(trade.playerItems or {}) do
@@ -17981,6 +18174,7 @@ return function(env)
             "pet.dismissDelay needs nonnegative seconds")
         for _, a in pairs(pet.actions or {}) do
             need(type(a) == "table", "pet.actions needs action records")
+            validateNames("spell.specializationNames", a.specializationNames)
             need(a.castTime == nil or (type(a.castTime) == "number" and a.castTime >= 0 and a.castTime < math.huge),
                 "pet action castTime needs nonnegative milliseconds")
         end
@@ -17992,6 +18186,10 @@ return function(env)
     function fires.trade(v, old)
         if v.request then ev("TRADE_REQUEST", v.request); return end
         if not S.trade then return end
+        if client == "forever" then
+            if v.playerCurrencyChanged then ev("PLAYER_TRADE_CURRENCY") end
+            if v.targetCurrencyChanged then ev("TRADE_CURRENCY_CHANGED") end
+        end
         if v.offerChanged ~= old.offerChanged then ev("TRADE_UPDATE_WARNINGS") end
         local changed = (v.targetMoney or 0) ~= (old.targetMoney or 0)
         if changed then ev("TRADE_MONEY_CHANGED") end
@@ -18788,6 +18986,16 @@ return function(env)
         elseif old.open and not v.open then ev("MAIL_CLOSED") end
         ev("UPDATE_PENDING_MAIL")
         ev("MAIL_INBOX_UPDATE")
+    end
+    function fires.discord(v, old)
+        if client ~= "forever" then return end
+        v, old = v or {}, old or {}
+        if (v.enabled == true) ~= (old.enabled == true) or (v.voiceEnabled == true) ~= (old.voiceEnabled == true)
+            or (v.authorized == true) ~= (old.authorized == true) then ev("DISCORD_STATUS_UPDATE") end
+        if not deepEq(v.servers or {}, old.servers or {}) then ev("DISCORD_SERVER_LIST_UPDATE") end
+        if v.linkedChannelName ~= old.linkedChannelName or v.linkedServerName ~= old.linkedServerName then
+            ev("DISCORD_LINK_UPDATE")
+        end
     end
     function fires.guild(v, old)
         ev("PLAYER_GUILD_UPDATE", "player")

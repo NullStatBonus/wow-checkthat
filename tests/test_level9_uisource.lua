@@ -1595,6 +1595,12 @@ if H.uiSourceDir("forever") then
 end
 
 test("legacy source: isolated namespaces, disabled aliases and failed scripts",function()
+    local surface = H.clientSurface
+    H.stub(H, "clientSurface", function(...)
+        local client = assert(surface(...))
+        client.namespaces.C_Spell.UnmodeledSpellQuery = true
+        return client
+    end)
     local dir="Interface/AddOns/Blizzard_DeprecatedSpellScript/"
     local function load(source)
         local root=W.tmpTree({
@@ -1607,7 +1613,7 @@ test("legacy source: isolated namespaces, disabled aliases and failed scripts",f
     local body=[[
 do
     GetSpellQueueWindow=C_Spell.GetSpellQueueWindow
-    GetMaxSpellStartRecoveryOffset=C_AccountServices.SaveAccountData
+    GetMaxSpellStartRecoveryOffset=C_Spell.UnmodeledSpellQuery
     function C_Spell.GetSpellQueueWindow() return -1 end
 end
 ]]
@@ -1621,6 +1627,8 @@ end
     st=load(body..'error("broken compatibility file")')
     T.eq(GetSpellQueueWindow,st.generated.GetSpellQueueWindow)
     T.ok(C_Spell.GetSpellQueueWindow()~=-1)
+    T.eq(C_Spell.UnmodeledSpellQuery,st.generated["C_Spell.UnmodeledSpellQuery"])
+    T.ok(C_Spell.UnmodeledSpellQuery)
 end)
 
 test("legacy source: Era talent mastery uses the active specialization shim", function()
