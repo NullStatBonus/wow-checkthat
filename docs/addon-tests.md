@@ -1300,6 +1300,8 @@ Forever supports additional state in `ctx.character`.
 
 ### Tooltip and collection updates
 
+Level 9 uses the recorded stack limit and unit sell price when available. For example, three units of item 2589 sell for 39 copper in the merchant fixture on both clients. Set `sellPrice = 0` on a bag row to make that item unsellable. An explicit `maxStack` on a bag row overrides the recorded limit for that stack. The recorded reagent flag for 2589 is false on Era and true on Forever.
+
 To exercise a failed Level 9 item load, look up `C_Item.GetItemInfo(999999999)`, call `C_Item.RequestLoadItemDataByID(999999999)`, then use `ctx.advance(0)`. Expect `ITEM_DATA_LOAD_RESULT` followed by `GET_ITEM_INFO_RECEIVED`, both with success false. The simulator treats unrecorded IDs above 9999999 as missing. This cutoff is a test convention.
 
 At level 9 a tooltip request for an item in `uncachedItems` schedules `TOOLTIP_DATA_UPDATE` with a nil data instance ID when the item becomes readable. Requests for the same item before `ctx.advance(0)` share one notification. On Forever, `ctx.state({ tooltipData = { worldCursor = { id = 3, name = "Chest", anchorType = Enum.WorldCursorAnchorType.Cursor } } })` reports a hover. Clear the area to report departure.

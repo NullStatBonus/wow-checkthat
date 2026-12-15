@@ -3226,7 +3226,7 @@ end
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         -- Level 9 (feat/bar-capi): the client's event list answers C_EventUtils.IsEventValid when the run gave none (tools/events/<client>.json).
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
-            cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
+            cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and surface.build or nil),
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs) or nil,
             generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
@@ -5182,14 +5182,37 @@ function H.dataHas(data, key)
     local v = data[key]
     return type(v) == "table" and next(v) ~= nil
 end
-function H.harvestData(client, dirs)
+-- Keep just the packed I6 observations from the larger probe bundle.
+local function itemFields(jns, client, build)
+    if not build then return end
+    if not harvestCache.itemFields then
+        local f = hostIo.open(here .. "/../tools/clients/measured-gaps.json", "rb")
+        if not f then return end
+        local text = f:read("*a")
+        f:close()
+        local captures = {}
+        for name, data in pairs(assert(jns.Json.Decode(text)).clients) do
+            local rows = data.gaps.I6 or {}
+            local key, row = next(rows)
+            if key and not next(rows, key) and type(row.v) == "table" and row.v.complete == true and
+                (row.sourceBuild or data.build) == data.build then
+                captures[name] = { build = data.build, items = row.v.items }
+            end
+        end
+        harvestCache.itemFields = captures
+    end
+    local capture = harvestCache.itemFields[client]
+    if capture and capture.build == build then return capture.items end
+end
+function H.harvestData(client, dirs, build)
+    if package.loaded["checkthat.recordedBundled"] == false then build = nil end
     local jns = {}
     local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
     if not chunk then return nil end
     chunk("CheckThat", jns)
     local folders = { normPath(here .. "/../tools/recordings") }
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = normPath(d) end
-    local mergedKey = client .. "\0" .. table.concat(folders, "\0")
+    local mergedKey = client .. "\0" .. (build or "") .. "\0" .. table.concat(folders, "\0")
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
     local out, any = { maps = {}, spells = {} }, false
     -- Level 9 (feat/bar-capi): item records. The calls the bundled recordings hold (C_Item.GetItemInfo, GetItemInfo, ...Instant) first, then
@@ -5234,20 +5257,29 @@ function H.harvestData(client, dirs)
         for id, v in pairs(bundled) do items[id] = v end
         for _, d in ipairs(folders) do
             local path = d .. "/" .. client .. "-items.json"
-            local entries = harvestCache[path]
+            local pin = d == folders[1] and build
+            local key = pin and (path .. "\0" .. pin) or path
+            local entries = harvestCache[key]
             if entries == nil then
                 entries = false
                 local data, failed = decodedFile(jns, path)
                 if failed then partial = true
                 elseif data then
                     entries = {}
+                    local fields = itemFields(jns, client, pin)
                     for k, v in pairs(type(data.items) == "table" and data.items or {}) do
                         local id = tonumber(k)
                         local rec = id and type(v) == "table" and itemRecord(v)
+                        if rec and fields and fields[k] then
+                            local x = assert(jns.Json.Decode(fields[k]))
+                            rec.minLevel, rec.maxStack, rec.sellPrice = x.l, x.s, x.p
+                            rec.bindType, rec.expansionID, rec.setID = x.b, x.x, x.t
+                            if x.r == 0 or x.r == 1 then rec.isCraftingReagent = x.r == 1 end
+                        end
                         if rec then entries[id] = rec end
                     end
                 end
-                if not failed then harvestCache[path] = entries end
+                if not failed then harvestCache[key] = entries end
             end
             -- A later row replaces an earlier one field by field: a named-field row (v15, v17) keeps the full return list (info) a recorded call gave.
             for id, v in pairs(entries or {}) do

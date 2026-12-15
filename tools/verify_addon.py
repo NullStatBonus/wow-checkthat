@@ -116,6 +116,7 @@ CALIBRATION_FIELDS = {
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
+    "I6": ("items",),
     "I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I9": ("ready", "opened", "order"),
     "I10": ("pickup1", "pickup2", "putdownEmpty"),
     "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"), "I18": ("BREATH",),
@@ -197,6 +198,8 @@ def gap_build(bundle, client):
             if name in ("H1", "H2", "H7") and data.get("loaded") is not True:
                 return "missing"
             if name == "H2" and not (isinstance(data.get("locale"), str) and data["locale"]):
+                return "missing"
+            if name == "I6" and (data.get("complete") is not True or not isinstance(data["items"], dict)):
                 return "missing"
             if name == "M1" and any(type(data.get(key)) is not int for key in (
                     "gameMinusLocalMinutes", "serverLocalMinusTimeSeconds", "serverMinusTimeSeconds",

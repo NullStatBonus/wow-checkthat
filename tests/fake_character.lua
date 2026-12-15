@@ -560,7 +560,10 @@ return function(env)
         r.name = r.name or (type(h) == "table" and h.name) or (type(h) == "string" and h) or ("Item " .. r.id)
         r.quality = r.quality or (type(h) == "table" and h.quality) or 1
         r.count = r.count or 1
-        if type(h) == "table" then r.maxStack = r.maxStack or h.maxStack or (h.info and h.info[8]) end
+        if type(h) == "table" then
+            r.maxStack = r.maxStack or h.maxStack or (h.info and h.info[8])
+            if r.sellPrice == nil then r.sellPrice = h.sellPrice end
+        end
         if r.tooltip ~= nil and type(r.tooltip) ~= "table" then error("an item's tooltip is a list of lines: text or { left =, right =, color = }", 0) end
         r.texture = r.texture or (type(h) == "table" and h.icon) or QM
         if not r.link then
@@ -8326,7 +8329,7 @@ return function(env)
                         local old = b.slots[slot]
                         if not old or debits[old] == old.count then
                             local it = itemOf({ id = row.id or row.itemID or 0, name = row.name, quality = row.quality, texture = row.texture, count = qty })
-                            it.sellPrice = row.sellPrice ~= nil and row.sellPrice or math.floor((tonumber(row.price) or 0) / 4)
+                            it.sellPrice = row.sellPrice ~= nil and row.sellPrice or it.sellPrice or math.floor((tonumber(row.price) or 0) / 4)
                             if next(debits) then purchase.charge(debits, bag) end
                             b.slots[slot] = it
                             S.money = S.money - cost

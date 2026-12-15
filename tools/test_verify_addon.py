@@ -85,7 +85,9 @@ class Verification(unittest.TestCase):
                                ("M1", "calendarMinusGameMinutes"), ("W1", "effective")):
                 with patch.dict(next(iter(readings[group].values()))["v"], {key: False}):
                     self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
-            for group in ("H1", "H2", "H7", "M1", "I16", "I18", "W1",
+            with patch.dict(next(iter(readings["I6"].values()))["v"], complete=False):
+                self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
+            for group in ("I6", "H1", "H2", "H7", "M1", "I16", "I18", "W1",
                           "C5", "M11", "M12", "S8", "S11", "U6", "U7", "U8",
                           "C1", "C2", "C3", "C4", "P7", "I3", "I7", "I9", "I10", "I19", "I20", "U1", "U2", "U3", "U4", "U9",
                           "U11", "U13", "U14", "M6", "M7", "M8"):
