@@ -10,11 +10,14 @@ import zipfile
 
 import corpus_scan
 import ct
+import verify_addon
 
 
 def packaged_env():
-    # ct.load_env fills absent keys from settings files. Empty strings disable both trees.
-    return {**os.environ, **{name: "" for name, _ in ct.UI_SOURCE_VARS}}
+    # ct.load_env fills absent keys. Empty values disable local inputs.
+    env = dict(os.environ, CT_ENV="", CT_TEST_MANIFESTS="", LUA_INIT="", LUA_PATH=";;", LUA_CPATH=";;")
+    env.update(dict.fromkeys((name for name, _ in ct.UI_SOURCE_VARS), ""))
+    return env
 
 
 def check_widgets(outputs, builds):
@@ -35,6 +38,18 @@ def check_widgets(outputs, builds):
             print(f"{client}: historical widget match across builds, no live credit", file=sys.stderr)
 
 
+def clean_controls(summary, cases):
+    """Recheck the pilot's reported HIGH rating against its underlying counts."""
+    return (summary.get("level") == "HIGH" and summary.get("passed") == len(cases)
+            and summary.get("failed") == summary.get("handledErrors") == 0
+            and summary.get("scenarios") == sorted(cases) and summary.get("interactions", 0) > 0
+            and all(summary.get(k) == [] for k in ("unmodeledStubs", "typedDefaults", "guessedKeys"))
+            and not summary.get("chosenDefaults") and not summary.get("uiSourceErrors")
+            and not summary.get("mockAnswers")
+            and isinstance(summary.get("nilReads"), list) and isinstance(summary.get("freshSavedReads"), list)
+            and set(summary["nilReads"]) <= set(summary["freshSavedReads"]))
+
+
 def check_pilot(data, plan):
     """Compare the offline claim to the pilot and fault inventory in the checkout."""
     pilot = Path(ct.ROOT) / "examples" / "RowCheck"
@@ -44,15 +59,28 @@ def check_pilot(data, plan):
             or data.get("seededControlsPassed") is not True or data.get("strictFailures") != 0):
         sys.exit("Invalid RowCheck offline claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
+    builds = verify_addon.provenance()
     for client, flavor in ct.CLIENT_ALIAS.items():
         result = data["clients"][client]
+        expected_build = builds[client]["census"]
+        if (not expected_build or result.get("builds") != builds[client]
+                or not all(b == expected_build for b in builds[client].values())
+                or result.get("seeds", {}).get("build") != expected_build
+                or result.get("alignedBuilds") is not True or result.get("attributedCalls") is not True):
+            sys.exit(f"Invalid RowCheck {client} build provenance")
+        calls = result.get("measuredCalls")
+        if not isinstance(calls, dict) or any(
+                counts.get("nearest") or counts.get("unknown") or counts.get("stale")
+                or counts.get("current", 0) != counts.get("exact", 0) + counts.get("derived", 0)
+                for counts in calls.values()):
+            sys.exit(f"Invalid RowCheck {client} measured calls")
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]]
         if result.get("verified") is not False or result.get("unresolved") != steps:
             sys.exit(f"RowCheck {client} must leave all live checks unresolved")
         rows = result.get("scenarios", [])
         cases = required[client]
-        if (result.get("confidence", {}).get("level") != "HIGH"
+        if (not clean_controls(result.get("confidence", {}), cases)
                 or result.get("required") != len(cases) or result.get("exercised") != len(cases)
                 or len(rows) != len(cases) or {r.get("scenario") for r in rows} != set(cases)):
             sys.exit(f"Incomplete RowCheck {client} scenario coverage")
@@ -63,8 +91,37 @@ def check_pilot(data, plan):
                     or row.get("missingEvents") or row.get("matchedEvents", []) != sequence):
                 sys.exit(f"Invalid RowCheck {client} scenario evidence")
         seeds = result.get("seeds", {})
-        if not corpus_scan.complete_seeds(seeds):
+        if not corpus_scan.complete_seeds(seeds) or not clean_controls(seeds["confidence"], corpus_scan.SEEDS):
             sys.exit(f"Incomplete RowCheck {client} seeded controls")
+
+
+def check_guide(guide, data, plan):
+    """Validate the player handoff against the independently checked pilot."""
+    lines = [line.strip() for line in guide.splitlines() if line.strip()]
+    header = [plan["addon"], data["version"], data["planDigest"]]
+    flavors = set(ct.CLIENT_ALIAS.values())
+    headings = [i for i, line in enumerate(lines) if line in flavors]
+    if (not lines or lines[0].split() != header or len(headings) != len(flavors)
+            or headings[0] != 1 or {lines[i] for i in headings} != flavors):
+        sys.exit("Invalid RowCheck guide header or client sections")
+
+    for start, end in zip(headings, headings[1:] + [len(lines)]):
+        flavor = lines[start]
+        client = ct.FLAVOR[flavor]
+        section = lines[start + 1:end]
+        steps = [(s.get("category", sec["id"]), s) for sec in plan["sections"] for s in sec["steps"]
+                 if not s.get("clients") or flavor in s["clients"]]
+        categories = list(dict.fromkeys(category for category, _ in steps))
+        command = " ".join(["/ct focus", plan["addon"], client, data["version"], *categories, data["planDigest"]])
+        if [line for line in section if "/ct focus" in line] != [command]:
+            sys.exit(f"Invalid RowCheck {client} guide focus command")
+        expected = []
+        for _, step in steps:
+            mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
+            expected.append(["Needed", mode, step["id"], " ".join(step["title"].split()), "row.restore"])
+        cards = [line.split(" · ") for line in section if " · " in line]
+        if cards != expected:
+            sys.exit(f"Invalid RowCheck {client} guide steps")
 
 
 def main(archives):
@@ -85,11 +142,11 @@ def main(archives):
             sys.exit("Packaged guidance differs from checkout: " + ", ".join(changed))
         root = Path(tmp) / "ct-test-plan" / "ct"
         addon = root / "examples" / "RowCheck"
-        # Ignore PYTHONPATH so a missing module cannot come from the checkout.
+        # Ignore Python environment overrides and user site packages.
         report = Path(tmp) / "report.json"
         guide = Path(tmp) / "guide.txt"
         env = packaged_env()
-        code = subprocess.call([sys.executable, "-E", root / "tools" / "ct.py", "verify-addon",
+        code = subprocess.call([sys.executable, "-Es", root / "tools" / "ct.py", "verify-addon",
                                 addon, addon / "plans" / "row.yaml", "--expect-version", "0.1.0",
                                 "--offline-only", "--out", report, "--handoff", tmp], cwd=tmp, env=env)
         if report.is_file():
@@ -108,10 +165,11 @@ def main(archives):
         encoded = plan.read_text(encoding="ascii").strip()
         decoded = ct.decode(encoded)  # Independently verify the import checksum.
         digest = encoded.split("!")[2]
-        if digest != data.get("planDigest") or guide.read_text(encoding="utf-8").splitlines()[0].split()[-1:] != [digest]:
-            sys.exit("Guide or import digest differs from the report")
+        if digest != data.get("planDigest"):
+            sys.exit("Import digest differs from the report")
         check_pilot(data, decoded)
-        behavior = subprocess.check_output([sys.executable, "-E", "tools/ct.py", "test", "tools/ctprobe/CTProbe",
+        check_guide(guide.read_text(encoding="utf-8"), data, decoded)
+        behavior = subprocess.check_output([sys.executable, "-Es", "tools/ct.py", "test", "tools/ctprobe/CTProbe",
                                             "--tests", "tools/ctprobe/behavior", "--format", "json"], cwd=root, env=env)
         check_widgets(json.loads(behavior)["outputs"], {cl: r["builds"]["census"] for cl, r in clients.items()})
         shutil.copyfile(plan, out / plan.name)

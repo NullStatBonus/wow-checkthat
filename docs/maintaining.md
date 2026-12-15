@@ -139,6 +139,15 @@ After `/reload`, run `ct.py values --src <CTProbe.lua>` to update `tools/clients
 
 CI runs [the two-client offline check](addon-tests.md#verify-both-clients) on RowCheck. Plugin validation repeats it from the staged toolkit. Its outcome gates toolkit publication under the existing release workflow. The full check needs private evidence and runs locally. A public CI pass makes no claim about live client results.
 
+The installed skill, plugin and toolkit ZIP share the same bundle list. Include `tools/model-scopes.json` with the harness so request-only APIs keep their reviewed attribution. Check a fresh ZIP in a separate directory to avoid mixing versioned archives.
+
+```sh
+make build-toolkit TOOLKIT_DIR=build/review/toolkit
+.venv/bin/python tools/verify_toolkit.py build/review/CheckThat-toolkit-*.zip
+```
+
+The gate compares the packaged census, calibration bundles and seeded controls with the checkout for each client. It checks the underlying confidence counts, the two focus commands and the order, mode and scenario link of each card. Local UI source paths, test census overrides and Lua startup settings cannot supply these results. The offline pilot must leave all four live checks unresolved per client. A historical widget comparison cannot grant live credit.
+
 ### Check known addon defects
 
 Run `.venv/bin/python tools/corpus_scan.py seeded`. The command runs fourteen clean cases on each client. It then changes one expression per temporary copy of `tests/fixtures/Seeded`. The runner executes the 28 client and defect pairs in separate LuaJIT processes and reports them in a fixed order. The default uses up to eight available CPUs. Set `--jobs N` to limit concurrent processes or `--jobs 1` to run serially. It checks dependency loading, migration across reload, events, combat recovery, delayed purchase results, click and setting persistence, keyboard input, scrolling, anchors, pointer focus under an overlay and failed item requests. Three cases require exactly one background report each. A hidden button must still report a delayed bag update. A replacement run with the same ID must receive only its own updates. An open run must receive the restored saved value after reload. The clean controls distinguish injected bag events from simulated reload, combat recovery and balance changes at setup and settlement. Each defect must fail its own named assertion with the expected values. A crash fails the run even if its message matches the expected failure. Both clients must report HIGH confidence for clean controls and detect every named fault.

@@ -3840,7 +3840,7 @@ class ClientSlice(unittest.TestCase):
 
 class InstallSkill(unittest.TestCase):
     SRC = os.path.join(ROOT, "skills", "ct-test-plan")
-    BUNDLE = ("tools/ct.py", "tools/ui_source.py", "tools/coverage.py", "tools/coverage_probe.lua", "tools/corpus_scan.py", "tests/fake_uisource.lua", "schema/test-plan.schema.json", "CONTRIBUTING.md",
+    BUNDLE = ("tools/ct.py", "tools/ui_source.py", "tools/coverage.py", "tools/model-scopes.json", "tools/coverage_probe.lua", "tools/corpus_scan.py", "tests/fake_uisource.lua", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
               "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
               "tests/fake_xml.lua", "tests/fake_alerts.lua", "tests/fake_alert_collection.lua", "tests/fake_alert_garrison.lua", "tests/fake_alert_loot.lua", "tests/fake_alert_scenario.lua", "tests/fake_chat.lua", "tests/fake_unit_popup.lua", "tests/fake_grid.lua", "tests/fake_status.lua", "tests/fake_powerbar.lua", "tests/fake_questframe.lua", "tests/fake_questinfo.lua", "tests/fake_questlog.lua", "tests/fake_maptracking.lua", "tests/fake_areapins.lua", "tests/fake_mapfilters.lua", "tests/fake_dropdownbutton.lua", "tests/fake_worldquest.lua", "tests/fake_scrollcontroller.lua", "tests/fake_scrollbar.lua", "tests/fake_scrollselection.lua", "tests/fake_eventframe.lua", "tests/fake_eventbutton.lua", "tests/fake_eventedit.lua", "tests/fake_scrollview.lua", "tests/fake_mapscroll.lua", "tests/fake_paperdoll.lua", "tests/fake_mail.lua", "tests/fake_lootframe.lua", "tests/fake_textspan.lua", "tests/fake_inherited.lua", "tests/fake_inherited_era.lua", "tests/fake_inherited_forever.lua", "tests/fake_shared_utils.lua", "tests/fake_controls.lua", "tests/fake_tracker.lua", "tests/fake_nameplate.lua", "tests/fake_castbar.lua", "tests/fake_plateauras.lua", "tests/fake_platehealth.lua", "tests/fake_buffframe.lua", "tests/fake_platedriver.lua", "tests/fake_orbit.lua", "tests/fake_modelscene.lua", "tests/fake_scenecontrols.lua", "tests/fake_stablemodel.lua", "tests/fake_talentbutton.lua", "tests/fake_talentframe.lua", "tests/fake_talentedges.lua", "tests/fake_actionbuttons.lua", "tests/fake_animatedbars.lua", "tests/fake_widgetbars.lua", "tests/fake_vieweritem.lua", "tests/fake_tradeframe.lua", "tests/fake_bankbuttons.lua", "tests/fake_equipmentmanager.lua", "tests/fake_moneydisplay.lua", "tests/fake_reputationframe.lua", "tests/fake_friendbuttons.lua", "tests/fake_multicast.lua", "tests/fake_chatdelivery.lua", "tests/fake_voicecontrols.lua", "tests/fake_voiceactivity.lua", "tests/fake_lfglisting.lua", "tests/fake_partyframes.lua", "tests/fake_compositor.lua", "tests/fake_helptip.lua", "tests/fake_glowemitter.lua", "tests/fake_tooltipdata.lua", "tests/fake_communityrows.lua", "tests/fake_bagmanager.lua", "tests/fake_worldpins.lua", "tests/fake_colorquality.lua", "tests/fake_iconselection.lua", "tests/fake_pagedcontent.lua", "tests/fake_resizelayout.lua", "tests/fake_pingframes.lua", "tests/fake_prompted.lua", "tests/fake_unitactions.lua", "tests/fake_trackingrows.lua", "tests/fake_collectiongaps.lua", "tests/fake_companionchoices.lua", "tests/fake_clientpanels.lua", "tests/fake_classpower.lua", "tests/fake_diminishtray.lua", "tests/fake_supertracked.lua", "tests/fake_messagehistory.lua", "tests/fake_canvascontrols.lua", "tests/fake_accountsettings.lua", "tests/fake_trackermodules.lua", "tests/fake_channelcontrols.lua", "tests/fake_gamedialog.lua", "tests/fake_textsize.lua", "tests/fake_devconsole.lua", "tests/fake_reportframe.lua", "tests/fake_lootcontrols.lua", "tests/fake_socialtoast.lua", "tests/fake_voicetest.lua", "tests/fake_meterwindows.lua", "tests/fake_metermenus.lua", "tests/fake_quickkeys.lua", "tests/fake_panelspells.lua", "tests/fake_paneltransform.lua", "tests/fake_rosterbuttons.lua", "tests/fake_micromenu.lua", "tests/fake_bagbar.lua", "tests/fake_overridemenu.lua", "tests/fake_uierrors.lua", "tests/fake_quickjoin.lua", "tests/fake_recentallies.lua", "tests/fake_recruitfriend.lua", "tests/fake_socialframe.lua", "tests/fake_socialbnet.lua", "tests/fake_socialignore.lua", "tests/fake_socialraid.lua", "tests/fake_communitylist.lua", "tests/fake_communitiesframe.lua", "tests/fake_communitymembers.lua", "tests/fake_communitychat.lua", "tests/fake_clubtickets.lua", "tests/fake_clubsettings.lua", "tests/fake_clublanguage.lua", "tests/fake_guildutil.lua", "tests/fake_guildnews.lua", "tests/fake_guilddetails.lua", "tests/fake_guildpreferences.lua", "tests/fake_guildcontrol.lua", "tests/fake_guildstatus.lua", "tests/fake_guildrename.lua", "tests/fake_guildachievements.lua", "tests/fake_interactionmanager.lua", "tests/fake_guildbank.lua", "tests/fake_tutorials.lua", "tests/fake_queuecontrols.lua", "tests/fake_rewardrows.lua", "tests/fake_statrows.lua", "tests/fake_reprows.lua", "tests/fake_icons.lua", "tests/fake_platepreview.lua", "tests/fake_editsystem.lua", "tests/fake_editdialogs.lua", "tests/fake_loadsystem.lua", "tests/fake_timecontrols.lua", "tests/fake_speechcommands.lua", "tests/fake_combataudio.lua", "tests/fake_privateaurasettings.lua", "tests/fake_groupmap.lua", "tests/fake_raidmanager.lua", "tests/fake_dropdowncontrols.lua", "tests/fake_modelpreview.lua", "tests/fake_audioalerts.lua", "tests/fake_playercontrols.lua", "tests/fake_coolcontrols.lua", "tests/fake_bagcontrols.lua", "tests/fake_statcontrols.lua", "tests/fake_viewercontrols.lua", "tests/fake_capstonecontrols.lua", "tests/fake_smartcontrols.lua", "tests/fake_editsystems.lua", "tests/fake_viewerlayout.lua", "tests/fake_bookcontrols.lua", "tests/fake_tipcontrols.lua", "tests/fake_tutorialbase.lua", "tests/fake_tutorialtalents.lua", "tests/fake_tutorialprofessions.lua", "tests/fake_consolecontrols.lua", "tests/fake_tutorialbags.lua", "tests/fake_padtarget.lua", "tests/fake_gamepadmode.lua", "tests/fake_headercontrols.lua", "tests/fake_barcontrols.lua", "tests/fake_gossipcontrols.lua", "tests/fake_friendcontrols.lua", "tests/fake_navigationcontrols.lua", "tests/fake_keycontrols.lua", "tests/fake_trackingbars.lua", "tests/fake_chatcontrols.lua", "tests/fake_speechcontrols.lua", "tests/fake_itemcontrols.lua", "tests/fake_addoncontrols.lua", "tests/fake_petbar.lua", "tests/fake_settingsnavigation.lua", "tests/fake_spinnercontrols.lua", "tests/fake_chatdock.lua", "tests/fake_compactcontrols.lua", "tests/fake_merchantcontrols.lua", "tests/fake_panelhelpers.lua", "tests/fake_interfacecontrols.lua", "tests/fake_settingsinputs.lua", "tests/fake_editframecontrols.lua", "tests/fake_targetcontrols.lua", "tests/fake_padbars.lua", "tests/fake_padbuttons.lua", "tests/fake_padflyouts.lua", "tests/fake_vignettepins.lua", "tests/fake_mapregions.lua", "tests/fake_mapunits.lua", "tests/fake_mapquests.lua", "tests/fake_worldmapcontrols.lua", "tests/fake_visualalerts.lua", "tests/fake_panelcontrols.lua", "tests/fake_containerframes.lua", "tests/fake_unitpopupshared.lua", "tests/fake_settingsmodel.lua", "tests/fake_settingsregistrar.lua", "tests/fake_combatlogutil.lua", "tests/fake_dialogactions.lua", "tests/fake_targetbars.lua", "tests/fake_actionedit.lua", "tests/fake_itemdialogs.lua", "tests/fake_socialdialogs.lua", "tests/fake_talentdisplay.lua", "tests/fake_lfgbrowse.lua", "tests/fake_menucallbacks.lua", "tests/fake_unitindicators.lua", "tests/fake_listviewextent.lua", "tests/fake_canvasdetail.lua", "tests/fake_widgetactions.lua", "tests/fake_slicebuttons.lua", "tests/fake_popupdifficulty.lua", "tests/fake_widgetrows.lua", "tests/fake_popupsocial.lua", "tests/fake_popuploot.lua", "tests/fake_bnetfriends.lua", "tests/fake_channelactions.lua", "tests/fake_questdetails.lua", "tests/fake_accessibility.lua", "tests/fake_stockindicators.lua", "tests/fake_socialcommands.lua", "tests/fake_poibutton.lua", "tests/fake_windows.lua", "tests/fake_scrolllist.lua", "tests/fake_scrolldrag.lua", "tests/fake_spellsearch.lua", "tests/fake_chatconfig.lua", "tests/fake_flowcontainer.lua", "tests/fake_unitposition.lua", "tests/fake_channelframe.lua", "tests/fake_searchboxlist.lua", "tests/fake_portraitframe.lua", "tests/fake_widgetcontainer.lua", "tests/fake_gameevent.lua", "tests/fake_gameevent_start.lua", "tests/fake_gameevent_group.lua", "tests/fake_gameevent_player.lua", "tests/fake_compact.lua", "tests/fake_aura_container.lua", "tests/fake_popup.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json", "tools/clients/frame-fields.json",
@@ -5812,16 +5812,20 @@ class ReleaseWorkflow(unittest.TestCase):
         import verify_toolkit
         with tempfile.TemporaryDirectory() as d:
             settings = Path(d) / "settings"
-            settings.write_text("CT_UI_SOURCE_FOREVER=file-tree\n", encoding="utf-8")
-            shell = dict(os.environ, CT_ENV=str(settings), CT_UI_SOURCE_ERA="shell-tree")
+            settings.write_text("CT_UI_SOURCE_FOREVER=file-tree\nCT_TEST_MANIFESTS=file-manifests\n", encoding="utf-8")
+            shell = dict(os.environ, CT_ENV=str(settings), CT_UI_SOURCE_ERA="shell-tree",
+                         LUA_INIT="error('local startup')", LUA_PATH="local/?.lua", LUA_CPATH="local/?.so")
             shell.pop("CT_UI_SOURCE_FOREVER", None)
+            shell.pop("CT_TEST_MANIFESTS", None)
             with unittest.mock.patch.dict(os.environ, shell, clear=True):
                 code = ("import sys; sys.path.insert(0,'tools'); import ct,os,json; ct.load_env(); "
-                        "print(json.dumps([os.getenv(k) for k,_ in ct.UI_SOURCE_VARS]))")
+                        "keys = [k for k,_ in ct.UI_SOURCE_VARS] + ['CT_TEST_MANIFESTS', 'LUA_INIT', 'LUA_PATH', 'LUA_CPATH']; "
+                        "print(json.dumps([os.getenv(k) for k in keys]))")
                 def read(env):
-                    return json.loads(subprocess.check_output([sys.executable, "-E", "-c", code], cwd=ROOT, env=env))
-                self.assertEqual(read(os.environ), ["shell-tree", "file-tree"])
-                self.assertEqual(read(verify_toolkit.packaged_env()), ["", ""])
+                    return json.loads(subprocess.check_output([sys.executable, "-Es", "-c", code], cwd=ROOT, env=env))
+                self.assertEqual(read(os.environ), ["shell-tree", "file-tree", "file-manifests",
+                                                    "error('local startup')", "local/?.lua", "local/?.so"])
+                self.assertEqual(read(verify_toolkit.packaged_env()), ["", "", "", "", ";;", ";;"])
                 self.assertEqual(dict(os.environ), shell)
 
     def test_packaged_widget_holdouts_reject_missing_and_divergent_observations(self):
@@ -5847,17 +5851,26 @@ class ReleaseWorkflow(unittest.TestCase):
                     verify_toolkit.check_widgets({**outputs, key: json.dumps(stale)}, builds)
 
     def test_toolkit_gate_checks_the_actual_pilot_and_defects(self):
-        import copy, corpus_scan, verify_toolkit
+        import copy, corpus_scan, verify_addon, verify_toolkit
+        builds = verify_addon.provenance()
+        provenance = unittest.mock.patch.object(verify_addon, "provenance", return_value=builds)
+        provenance.start()
+        self.addCleanup(provenance.stop)
         plan = ct.merge_sections(ct.load_yaml(os.path.join(ROOT, "examples/RowCheck/plans/row.yaml")))
         cases = {name: "detected" for name in corpus_scan.SEEDS}
-        seeds = dict(expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence={"level": "HIGH"})
+        def clean(names):
+            return dict(level="HIGH", passed=len(names), failed=0, scenarios=sorted(names), interactions=2,
+                        unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
+        seeds = dict(expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence=clean(cases))
         data = dict(addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
                     seededControlsPassed=True, strictFailures=0, clients={})
         for client in ct.CLIENT_ALIAS:
             scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],
                             matchedEvents=[dict(event="ADDON_LOADED", source="simulator")] * 2)
-            data["clients"][client] = dict(offlinePassed=True, verified=False, confidence={"level": "HIGH"},
-                                           required=1, exercised=1, scenarios=[scenario], seeds=copy.deepcopy(seeds),
+            data["clients"][client] = dict(offlinePassed=True, verified=False, confidence=clean(["row.restore"]),
+                                           builds=builds[client], alignedBuilds=True, attributedCalls=True, measuredCalls={},
+                                           required=1, exercised=1, scenarios=[scenario],
+                                           seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
                                            unresolved=["row.select", "row.reload", "row.saved", "row.restore"])
         verify_toolkit.check_pilot(data, plan)
         for path, value in (("verified", True), ("replayPassed", False), ("seededControlsPassed", False),
@@ -5865,7 +5878,14 @@ class ReleaseWorkflow(unittest.TestCase):
                             ("clients.era.scenarios", []), ("clients.forever.confidence.level", "PARTIAL"),
                             ("clients.era.seeds.cases.background", "survived"), ("clients.forever.seeds.executed", 0),
                             ("clients.forever.unresolved", []), ("clients.era.seeds.cases", {}),
-                            ("clients.era.seeds.confidence.level", "PARTIAL")):
+                            ("clients.era.seeds.confidence.level", "PARTIAL"),
+                            ("clients.era.seeds.build", "older"), ("clients.era.builds.values", "missing"),
+                            ("clients.forever.builds.gaps", "mixed"), ("clients.forever.alignedBuilds", False),
+                            ("clients.era.attributedCalls", False), ("clients.era.measuredCalls", {"Read": {"nearest": 1}}),
+                            ("clients.era.confidence.passed", 0), ("clients.era.confidence.guessedKeys", ["Frame.Unknown"]),
+                            ("clients.era.confidence.unmodeledStubs", ["Missing"]), ("clients.era.confidence.typedDefaults", ["Stub"]),
+                            ("clients.forever.seeds.confidence.failed", 1), ("clients.forever.seeds.confidence.handledErrors", 1),
+                            ("clients.forever.seeds.confidence.scenarios", [])):
             with self.subTest(path=path), self.assertRaisesRegex(SystemExit, "RowCheck"):
                 broken = copy.deepcopy(data)
                 obj = broken
@@ -5874,6 +5894,12 @@ class ReleaseWorkflow(unittest.TestCase):
                     obj = obj[part]
                 obj[key] = value
                 verify_toolkit.check_pilot(broken, plan)
+        stale = copy.deepcopy(data)
+        result = stale["clients"]["forever"]
+        result["builds"] = dict.fromkeys(result["builds"], "1.60.1.71309")
+        result["seeds"]["build"] = "1.60.1.71309"
+        with self.assertRaisesRegex(SystemExit, "build provenance"):
+            verify_toolkit.check_pilot(stale, plan)
         with self.assertRaisesRegex(SystemExit, "RowCheck"):
             verify_toolkit.check_pilot(data, good())
 
