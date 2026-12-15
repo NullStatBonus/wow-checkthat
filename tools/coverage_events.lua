@@ -40,8 +40,8 @@ local function exercise(ctx)
     action("barber-cancel", C_BarberShop.Cancel)
     action("aura-edit", C_UnitAuras.SwitchAuraDataProvider)
     action("aura-reset", C_UnitAuras.ResetAuraDataProvider)
+    action("adventure-map", ctx.state, { adventureMap = { followerTypeID = 2, mapID = 1 } })
     if C_AdventureMap then
-        action("adventure-map", ctx.state, { adventureMap = { followerTypeID = 2, mapID = 1 } })
         action("adventure-close", C_AdventureMap.Close)
     end
     if C_LoreText then
@@ -1019,15 +1019,18 @@ local function exercise(ctx)
         scenario.isComplete, scenario.rewardQuestID, scenario.xp, scenario.money = true, 120, 10, 20
         action("scenario-end", ctx.state, { scenario = scenario })
     end
+    action("survey", ctx.state, { archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6,
+        researchBranchID = 12, successfulFind = 1 } })
     if GetNumArchaeologyRaces then
         local research = { historyAvailable = true, races = { { id = 12, current = { name = "Fossil", cost = 30 } } } }
         action("research", ctx.state, { archaeology = research })
-        action("survey", ctx.state, { archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6,
-            researchBranchID = 12, successfulFind = 1 } })
         action("select-artifact", SetSelectedArtifact, 1)
         research.races[1].artifacts = { { name = "Fossil", completionCount = 1 } }
         action("complete-artifact", ctx.state, { archaeology = research })
         action("close-research", CloseResearch)
+    else
+        action("open-research", ctx.state, { archaeologyOpen = true })
+        action("close-research", ctx.state, { archaeologyOpen = false })
     end
     if LearnPvpTalent then
         change("pvp-slot", { pvp = { canUseTalentUI = true }, traits = {

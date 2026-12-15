@@ -814,3 +814,10 @@ The event probe SHALL distinguish glyph use from slot changes and class runes fr
 #### Scenario: Explicit snapshots
 - **WHEN** the probe changes glyph slots on Era and rune types on both clients
 - **THEN** listeners observe the separate glyph use and slot transitions on Era and a rune type update on each client
+
+### Requirement: Observe both research paths
+The event probe SHALL observe map opening, survey outcomes and research closure on each build.
+
+#### Scenario: Client-specific research closure
+- **WHEN** the probe closes research
+- **THEN** it changes the explicit open state on Era and calls CloseResearch on Forever

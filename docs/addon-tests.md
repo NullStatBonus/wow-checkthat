@@ -1034,11 +1034,15 @@ Use these fields with `ctx.character` on both clients.
 
 With `ctx.state`, add or remove IDs in `worldTimers` for timer start and stop events. On either client, initialize `petJournal.pets` before adding a collected `petID` to trigger `NEW_PET_ADDED`. Initial and repeated snapshots stay silent.
 
+On either client, `ctx.state({ adventureMap = { followerTypeID = 2 } })` sends `ADVENTURE_MAP_OPEN`. Each `ctx.state({ archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6, researchBranchID = 12, successfulFind = 1 } })` reports one survey outcome. Update digsite progress separately.
+
+On Era, set `ctx.state({ archaeologyOpen = true })` then `ctx.state({ archaeologyOpen = false })` to send `ARCHAEOLOGY_CLOSED` once. These Era fixtures exercise listeners only. They do not open panels or install map and research APIs.
+
 Forever also accepts these fixtures.
 
 - Use `ctx.character` with `player.handheld` for device type. Supply `location.navigation.frameName` for an existing named frame. Set `reachedWaypoint` to a boolean to report arrival.
 - Use `ctx.state` with `scenario.iconsByMap` for map changes and `scenario.steps[id].spells` for the active step’s spell changes.
-- Set `archaeology.canScan` for survey availability. Each `ctx.state({ archaeologySurvey = { numFindsCompleted = 2, totalFinds = 6, researchBranchID = 12, successfulFind = 1 } })` reports that outcome. Update digsite progress separately.
+- Set `archaeology.canScan` for survey availability. Use `CloseResearch()` after selecting a project to exercise closure.
 
 ### Camera and character fixtures
 

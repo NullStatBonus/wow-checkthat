@@ -77,6 +77,17 @@ return function(env)
             return ev and { { ev, n = 1 } } or {}
         end
     end
+    -- Both pins document the open notification. Only Forever exposes the map API.
+    capi.areas.adventureMap = function(v)
+        if client == "era" then
+            if v ~= false and (type(v) ~= "table" or not nonnegativeInteger(v.followerTypeID)) then
+                error("adventureMap needs a numeric followerTypeID or false", 0)
+            end
+        else
+            S.adventureMap = v and copy(v) or nil
+        end
+        if v and v.followerTypeID then return { { "ADVENTURE_MAP_OPEN", v.followerTypeID, n = 2 } } end
+    end
     if client == "forever" then
         capi.areas.clientScene = function(kind)
             local types = _G.Enum.ClientSceneType
@@ -129,10 +140,6 @@ return function(env)
             end
         end)
         -- Blizzard_AdventureMap and Blizzard_AdventureMapInset enumerate insets and tiles from 1.
-        capi.areas.adventureMap = function(v)
-            S.adventureMap = v and copy(v) or nil
-            if v and v.followerTypeID then return { { "ADVENTURE_MAP_OPEN", v.followerTypeID, n = 2 } } end
-        end
         local function insets() return S.adventureMap and S.adventureMap.insets or {} end
         def("C_AdventureMap.GetMapID", function() return (S.adventureMap or {}).mapID end)
         def("C_AdventureMap.GetAdventureMapTextureKit", function() return (S.adventureMap or {}).textureKit end)
@@ -16683,7 +16690,27 @@ return function(env)
         api.ToggleCheats = function() api.SetCheatsEnabled(not state().cheatsEnabled) end
         for name, fn in pairs(api) do def("C_Commentator." .. name, fn) end
     end
-    if client == "forever" then
+    -- ResearchInfoDocumentation specifies a four-number survey message.
+    capi.areas.archaeologySurvey = function(v)
+        local function integer(n, minimum)
+            return type(n) == "number" and n >= minimum and n % 1 == 0
+        end
+        if type(v) ~= "table" or not integer(v.numFindsCompleted, 0) or not integer(v.totalFinds, 1)
+            or v.numFindsCompleted > v.totalFinds or not integer(v.researchBranchID, 1)
+            or not integer(v.successfulFind, 0) then
+            error("archaeologySurvey needs valid numFindsCompleted, totalFinds, researchBranchID and successfulFind", 0)
+        end
+        return { { "ARCHAEOLOGY_SURVEY_CAST", v.numFindsCompleted, v.totalFinds, v.researchBranchID, v.successfulFind, n = 5 } }
+    end
+    if client == "era" then
+        -- The shared action button refreshes on close. Era lacks CloseResearch.
+        capi.areas.archaeologyOpen = function(open)
+            if type(open) ~= "boolean" then error("archaeologyOpen needs a boolean", 0) end
+            local closed = S.archaeologyOpen and not open
+            S.archaeologyOpen = open
+            if closed then return { { "ARCHAEOLOGY_CLOSED", n = 1 } } end
+        end
+    else
         -- Native inputs for Blizzard_ArchaeologyUI. Artifact rows use the race's display index.
         local research = { races = {} }
         local raceIndex, artifactIndex
@@ -16704,18 +16731,6 @@ return function(env)
                 if same and nonnegativeInteger(row.completionCount) then return row.completionCount end
             end
             return 0
-        end
-        -- ResearchInfoDocumentation specifies a four-number survey message.
-        capi.areas.archaeologySurvey = function(v)
-            local function integer(n, minimum)
-                return type(n) == "number" and n >= minimum and n % 1 == 0
-            end
-            if type(v) ~= "table" or not integer(v.numFindsCompleted, 0) or not integer(v.totalFinds, 1)
-                or v.numFindsCompleted > v.totalFinds or not integer(v.researchBranchID, 1)
-                or not integer(v.successfulFind, 0) then
-                error("archaeologySurvey needs valid numFindsCompleted, totalFinds, researchBranchID and successfulFind", 0)
-            end
-            return { { "ARCHAEOLOGY_SURVEY_CAST", v.numFindsCompleted, v.totalFinds, v.researchBranchID, v.successfulFind, n = 5 } }
         end
         capi.areas.archaeology = function(value)
             if value == false then value = { races = {} } end

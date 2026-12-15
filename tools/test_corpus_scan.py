@@ -981,6 +981,8 @@ return function() return nil, nil, nil, nil, {
             if client == "era":
                 expected["COMPACT_UNIT_FRAME_PROFILES_LOADED"] = ["profiles-loaded"]
             expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends"]
+            expected.update(ADVENTURE_MAP_OPEN=["adventure-map"], ARCHAEOLOGY_SURVEY_CAST=["survey"],
+                            ARCHAEOLOGY_CLOSED=["close-research"])
             expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
             if client == "forever":
                 expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])
@@ -1014,12 +1016,11 @@ return function() return nil, nil, nil, nil, {
                                 GARRISON_FOLLOWER_CATEGORIES_UPDATED=["follower-categories"],
                                 GARRISON_FOLLOWER_REMOVED=["dismiss-follower"], GARRISON_MISSION_LIST_UPDATE=["board-tick", "send-mission"],
                                 GARRISON_LANDINGPAGE_SHIPMENTS=["shipments"], SHIPMENT_UPDATE=["place-order"])
-                expected.update(ADVENTURE_MAP_OPEN=["adventure-map"], ADVENTURE_MAP_CLOSE=["adventure-close"],
+                expected.update(ADVENTURE_MAP_CLOSE=["adventure-close"],
                                 PVP_ROLE_POPUP_SHOW=["arena"], PVP_ROLE_POPUP_HIDE=["battleground"],
                                 LORE_TEXT_UPDATED_CAMPAIGN=["campaign-lore"])
                 expected.update(NAVIGATION_FRAME_CREATED=["navigation-start"], NAVIGATION_DESTINATION_REACHED=["arrival"],
-                                NAVIGATION_FRAME_DESTROYED=["vignette"],
-                                ARCHAEOLOGY_SURVEY_CAST=["survey"])
+                                NAVIGATION_FRAME_DESTROYED=["vignette"])
                 expected["BAG_CONTAINER_UPDATE"] = sorted(["bank-tabs"] + expected["BAG_CONTAINER_UPDATE"])
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"], ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
                                 WAYPOINT_UPDATE=["quest-progress"], PING_SYSTEM_ERROR=["ping-retry"],
@@ -1031,7 +1032,7 @@ return function() return nil, nil, nil, nil, {
                                 PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],
                                 PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-channel", "close-choice", "close-healer", "close-innkeeper"],
                                 HEARTHSTONE_BOUND=["bind"], RESEARCH_ARTIFACT_UPDATE=["complete-artifact", "research"],
-                                ARCHAEOLOGY_CLOSED=["close-research"], PLAYER_PVP_TALENT_UPDATE=["learn-pvp"])
+                                PLAYER_PVP_TALENT_UPDATE=["learn-pvp"])
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])

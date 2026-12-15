@@ -1,0 +1,42 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Era survey outcomes reach listeners without enabling research", function()
+    W.ok(9, function(ctx)
+        local events = W.watch("ARCHAEOLOGY_SURVEY_CAST")
+        local survey = { numFindsCompleted = 2, totalFinds = 6, researchBranchID = 12, successfulFind = 0 }
+        ctx.state({ archaeologySurvey = survey })
+        survey.successfulFind = 1
+        ctx.state({ archaeologySurvey = survey })
+        survey.numFindsCompleted = 7
+        T.raises(function() ctx.state({ archaeologySurvey = survey }) end, "archaeologySurvey")
+        T.same(events, { "ARCHAEOLOGY_SURVEY_CAST|2|6|12|0", "ARCHAEOLOGY_SURVEY_CAST|2|6|12|1" })
+        T.eq(GetNumArchaeologyRaces, nil)
+    end, W.ERA)
+end)
+
+test("Era research closure requires an open to closed transition", function()
+    W.ok(9, function(ctx)
+        local events = W.watch("ARCHAEOLOGY_CLOSED")
+        ctx.state({ archaeologyOpen = false })
+        ctx.state({ archaeologyOpen = true })
+        T.raises(function() ctx.state({ archaeologyOpen = 0 }) end, "archaeologyOpen")
+        ctx.state({ archaeologyOpen = false })
+        ctx.state({ archaeologyOpen = false })
+        T.same(events, { "ARCHAEOLOGY_CLOSED" })
+        T.eq(CloseResearch, nil)
+    end, W.ERA)
+end)
+
+test("Era adventure map reports a follower type without installing map functions", function()
+    W.ok(9, function(ctx)
+        local events = W.watch("ADVENTURE_MAP_OPEN")
+        ctx.state({ adventureMap = { followerTypeID = 2 } })
+        T.raises(function() ctx.state({ adventureMap = { followerTypeID = "2" } }) end, "followerTypeID")
+        ctx.state({ adventureMap = false })
+        T.same(events, { "ADVENTURE_MAP_OPEN|2" })
+        T.eq(C_AdventureMap, nil)
+    end, W.ERA)
+end)
+
+W.finish()
