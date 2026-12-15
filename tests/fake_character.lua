@@ -7731,7 +7731,7 @@ return function(env)
         fire("UNIT_EXITING_VEHICLE", "player")
         local indicator = p.vehicleIndicator
         p.vehicle, p.controllingVehicle, p.seats, p.vehicleIndicator, p.vehicleSkin = nil, nil, nil, nil, nil
-        p.vehicleEntry, p.vehicleSkinType = nil, nil
+        p.vehicleEntry, p.vehicleSkinType, p.vehiclePitch = nil, nil, nil
         fire("UNIT_EXITED_VEHICLE", "player")
         fire("UPDATE_VEHICLE_ACTIONBAR")
         fire("VEHICLE_UPDATE")
@@ -18538,6 +18538,13 @@ return function(env)
             need(type(v.vehicleAimNormPower) == "number" and math.abs(v.vehicleAimNormPower) < math.huge,
                 "player.vehicleAimNormPower needs a finite number")
         end
+        if v.vehiclePitch ~= nil then
+            local pitch = v.vehiclePitch
+            need(v.vehicle == true and type(pitch) == "table" and type(pitch.normalizedPitch) == "number"
+                and pitch.normalizedPitch >= 0 and pitch.normalizedPitch <= 1
+                and type(pitch.radians) == "number" and math.abs(pitch.radians) < math.huge,
+                "player.vehiclePitch needs a vehicle, normalizedPitch from 0 to 1 and finite radians")
+        end
         if v.vehicleEntry ~= nil then
             local entry = v.vehicleEntry
             need(v.vehicle == true and type(entry) == "table", "player.vehicleEntry needs a table and player.vehicle = true")
@@ -20212,16 +20219,28 @@ return function(env)
     end
     function build.lootNotifications(v)
         need(type(v) == "table", "lootNotifications needs a record")
+        local pvpToastFields = { typeIdentifier = "string", itemLink = "string", quantity = "number",
+            specID = "number", sex = "number", personalLootToast = "boolean", lessAwesome = "boolean" }
+        local lootToastFields = {
+            toast = { typeIdentifier = "string", itemLink = "string", quantity = "number", specID = "number",
+                sex = "number", personalLootToast = "boolean", toastMethod = "number", lessAwesome = "boolean",
+                upgraded = "boolean", corrupted = "boolean" },
+            upgradeToast = { itemLink = "string", quantity = "number", specID = "number", sex = "number",
+                baseQuality = "number", personalLootToast = "boolean", lessAwesome = "boolean" },
+            pvpFactionToast = pvpToastFields,
+            ratedPvpRewardToast = pvpToastFields,
+            legendaryToast = { itemLink = "string" },
+        }
         if client == "era" then
             for key in pairs(v) do
-                need(key == "itemAvailable" or key == "rollWon" or key == "historyAutoShow",
+                need(key == "itemAvailable" or key == "rollWon" or key == "historyAutoShow" or lootToastFields[key],
                     "lootNotifications needs Forever for " .. tostring(key))
             end
         else
             need(v.historyAutoShow == nil, "lootNotifications.historyAutoShow needs Era")
         end
         need(v.cancelAll == nil or type(v.cancelAll) == "boolean", "lootNotifications.cancelAll needs a boolean")
-        for name, fields in pairs({
+        local payloadFields = {
             historyAutoShow = { rollID = "positive integer", isMasterLoot = "boolean" },
             itemAvailable = { itemTooltip = "string", lootHandle = "positive integer" },
             rollWon = { itemLink = "string", rollQuantity = "positive integer", rollType = "number", roll = "number", upgraded = "boolean" },
@@ -20231,7 +20250,9 @@ return function(env)
                 quantity = "positive integer", itemName = "string", fileName = "string" },
             confirmDisenchant = { rollID = "positive integer", rollType = "number" },
             mainSpecNeed = { rollID = "positive integer", roll = "number", isWinning = "boolean" },
-        }) do
+        }
+        for name, fields in pairs(lootToastFields) do payloadFields[name] = fields end
+        for name, fields in pairs(payloadFields) do
             local row = v[name]
             if row ~= nil then
                 local label = "lootNotifications." .. name
@@ -20721,6 +20742,14 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if type(v.toys) == "table" and type(old.toys) == "table" then
+            local learned = {}
+            for id, owned in pairs(v.toys) do
+                if owned and isID(id) and not old.toys[id] then learned[#learned + 1] = id end
+            end
+            table.sort(learned)
+            for _, id in ipairs(learned) do ev("NEW_TOY_ADDED", id) end
+        end
         -- Era has listeners for these outcomes but no UnitHonor or faction selection UI.
         if client == "era" and v.guid == old.guid then
             if old.canSelectFaction == true and old.faction == "Neutral"
@@ -20879,6 +20908,9 @@ return function(env)
         end
         if old.vehicleIndicator then ev("PLAYER_LOSES_VEHICLE_DATA", "player") end
         if v.vehicleIndicator then ev("PLAYER_GAINS_VEHICLE_DATA", "player", v.vehicleIndicator.id) end
+        if v.vehiclePitch and not deepEq(v.vehiclePitch, old.vehiclePitch) then
+            ev("VEHICLE_ANGLE_UPDATE", v.vehiclePitch.normalizedPitch, v.vehiclePitch.radians)
+        end
         local _, powerToken = d.UnitPowerType("player")
         ev("UNIT_HEALTH", "player"); ev("UNIT_MAXHEALTH", "player")
         if (v.absorb or 0) ~= (old.absorb or 0) then ev("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
@@ -21067,6 +21099,14 @@ return function(env)
     function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
     function fires.markers() ev("RAID_TARGET_UPDATE") end
     function fires.location(v, old)
+        for id, layer in pairs(v.maps or {}) do
+            local before = (old.maps or {})[id]
+            if type(layer) == "table" and type(before) == "table" and layer.digSites and before.digSites
+                and not deepEq(layer.digSites, before.digSites) then
+                ev("RESEARCH_ARTIFACT_DIG_SITE_UPDATED")
+                break
+            end
+        end
         -- MinimapDocumentation specifies callback payload order: unit, y, x.
         local ping = v.minimapPing
         if ping then
@@ -21511,6 +21551,7 @@ return function(env)
             if not v.guid or v.guid ~= old.guid then return end
             fires.unitChanges(key, v, old)
             fires.mana(key, v, old)
+            if key == "target" and v.dead and not old.dead then ev("PLAYER_TARGET_DIED") end
             if key == "pet" then
                 -- PetInfo and SpecializationInfo expose separate legacy tree names and modern spec IDs.
                 local treeChanged = type(v.specialization) == "string" and v.specialization ~= ""
@@ -21789,6 +21830,25 @@ return function(env)
         end
         if confirm then ev("CONFIRM_DISENCHANT_ROLL", confirm.rollID, confirm.rollType) end
         if needRoll then ev("MAIN_SPEC_NEED_ROLL", needRoll.rollID, needRoll.roll, needRoll.isWinning) end
+        local toast, upgrade, legendary = v.toast, v.upgradeToast, v.legendaryToast
+        if toast then
+            ev("SHOW_LOOT_TOAST", toast.typeIdentifier, toast.itemLink, toast.quantity, toast.specID, toast.sex,
+                toast.personalLootToast, toast.toastMethod, toast.lessAwesome, toast.upgraded, toast.corrupted)
+        end
+        if upgrade then
+            ev("SHOW_LOOT_TOAST_UPGRADE", upgrade.itemLink, upgrade.quantity, upgrade.specID, upgrade.sex,
+                upgrade.baseQuality, upgrade.personalLootToast, upgrade.lessAwesome)
+        end
+        if legendary then ev("SHOW_LOOT_TOAST_LEGENDARY_LOOTED", legendary.itemLink) end
+        local faction, rated = v.pvpFactionToast, v.ratedPvpRewardToast
+        if faction then
+            ev("SHOW_PVP_FACTION_LOOT_TOAST", faction.typeIdentifier, faction.itemLink, faction.quantity, faction.specID,
+                faction.sex, faction.personalLootToast, faction.lessAwesome)
+        end
+        if rated then
+            ev("SHOW_RATED_PVP_REWARD_TOAST", rated.typeIdentifier, rated.itemLink, rated.quantity, rated.specID,
+                rated.sex, rated.personalLootToast, rated.lessAwesome)
+        end
     end
     -- Forever UnitDocumentation declares the notification without a direction getter.
     function fires.eclipseDirectionNotice(direction)

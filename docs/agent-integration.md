@@ -641,6 +641,8 @@ Use `ctx.character` with `traits.configs[id].nodes`, `currencies` and `stagedNod
 
 Level 9 currency fixtures use `ctx.character` with `currencies.list` rows keyed by `id`. Supply `count`, `max`, `maxWeeklyQuantity`, `quantityEarnedThisWeek` and `containers[minimumQuantity]`. For Forever transfers, set `isAccountTransferable` and `transferPercentage` on the row. Add `currencies.account` rows with `characterGUID`, `currencyID` and `quantity`. Set `currencies.pending` to keep the account data request pending.
 
+For [gameplay callbacks](addon-tests.md#gameplay-callbacks), compare explicit toy ownership and dig-site snapshots. Use `lootNotifications` for incoming loot displays. An item with both `bound` and `tradeable` set needs a matching `SellCursorItem()` confirmation at the merchant. Supply vehicle pitch only while in a vehicle. Update duel range only after acceptance.
+
 Set `ctx.character` ownership in `player.toys[itemID]` and toy metadata in `ctx.state` under `toyBox[itemID]`. Keep `account.heirlooms[itemID]` boolean. Put optional metadata in `account.heirloomCatalog[itemID]` and eligible upgrade targets in `account.pendingHeirloomUpgrade`.
 
 Use `ctx.character` quest rows with `timeLeft`, `totalTime` and `worldWatchType`. Set `quests.maxNumQuests`, `quests.bountySets[mapID]` and `quests.zoneStories[mapID]` as needed. Use `spellbook.tabs` with `skillLineID`, `isClass` and `offSpecID`. Spell records accept `levelLearned`, `flyout`, `autoCastAllowed`, `autoCastEnabled` and `visibility`. Spell cooldowns remain in `cooldowns.spells[spellID]`.

@@ -6104,6 +6104,17 @@ return function(env)
                     end
                 end
                 table.sort(events, function(a, b) return a[2] < b[2] end)
+                if #events > 0 then
+                    if client == "forever" then
+                        for i = 1, #events do
+                            local id = events[i][2]
+                            if collected(after[id]) and after[id].isCosmetic == true then
+                                events[#events + 1] = { "TRANSMOG_COSMETIC_COLLECTION_SOURCE_ADDED", id, n = 2 }
+                            end
+                        end
+                    end
+                    events[#events + 1] = { "TRANSMOG_COLLECTION_UPDATED", n = 1 }
+                end
                 return events
             end
         end
@@ -6409,11 +6420,26 @@ return function(env)
                 local id = math.max(S.transmog.lastCustomID or 0, keys[#keys] or 0) + 1
                 S.transmog.lastCustomID = id
                 map("customSets")[id] = { name = name, icon = icon, slots = copy(slots) }
+                fire("TRANSMOG_CUSTOM_SETS_CHANGED")
                 return id
             end)
-            api("RenameCustomSet", function(id, name) if custom(id) and validName(name) then custom(id).name = name end end)
-            api("ModifyCustomSet", function(id, slots) if custom(id) then custom(id).slots = copy(slots) end end)
-            api("DeleteCustomSet", function(id) map("customSets")[id] = nil end)
+            api("RenameCustomSet", function(id, name)
+                local row = custom(id)
+                if not row or not validName(name) or row.name == name then return end
+                row.name = name
+                fire("TRANSMOG_CUSTOM_SETS_CHANGED")
+            end)
+            api("ModifyCustomSet", function(id, slots)
+                local row = custom(id)
+                if not row or sameValue(row.slots, slots) then return end
+                row.slots = copy(slots)
+                fire("TRANSMOG_CUSTOM_SETS_CHANGED")
+            end)
+            api("DeleteCustomSet", function(id)
+                if not custom(id) then return end
+                map("customSets")[id] = nil
+                fire("TRANSMOG_CUSTOM_SETS_CHANGED")
+            end)
             api("GetCustomSetHyperlinkFromItemTransmogInfoList", function(slots)
                 local links = map("customSetLinks")
                 local link
@@ -7793,6 +7819,10 @@ return function(env)
 
     -- MerchantFrame.lua and ContainerFrame.lua: individual sales and Sell All use the same buyback history.
     do
+        local tradeTimerSale
+        local function hasTradeTimer(item)
+            return item.bound == true and item.tradeable == true
+        end
         local function sellable(c, bag, slot, item, cursor)
             local held = c.cursor and c.cursor.from
             return bag >= 0 and bag <= 4 and item and not item.locked and (tonumber(item.sellPrice) or 0) > 0
@@ -7807,7 +7837,7 @@ return function(env)
             if bag == 0 then return not S.backpackSellJunkDisabled end
             return not global("C_Container.GetBagSlotFlag")(bag, _G.Enum.BagSlotFlags.ExcludeJunkSell)
         end
-        local function sell(c, bag, slot, item, junk, cursor)
+        local function sell(c, bag, slot, item, junk, cursor, endTradeTimer)
             local merchant = c.merchant
             local function commit()
                 local b = c.bags[bag]
@@ -7817,6 +7847,7 @@ return function(env)
                 local sold = cursor and st.character.cursorSource(cursor, true) or nil
                 if cursor and not sold then return end
                 if not cursor then b.slots[slot] = nil; sold = item end
+                if endTradeTimer then sold.tradeable = false end
                 local gain = sold.sellPrice * sold.count
                 merchant.buyback = merchant.buyback or {}
                 local rows = merchant.buyback
@@ -7835,9 +7866,23 @@ return function(env)
             local c = C()
             local cursor = c and c.merchant and c.cursor
             local from = cursor and cursor.type == "item" and cursor.from
+            local pending = tradeTimerSale
             if not from or not from.bag or from.equip then return end
             local item = st.character.cursorSource(cursor, false)
-            if sellable(c, from.bag, from.slot, item, cursor) then sell(c, from.bag, from.slot, item, false, cursor) end
+            if not sellable(c, from.bag, from.slot, item, cursor) then return end
+            local endTradeTimer = hasTradeTimer(item)
+            if endTradeTimer then
+                if not (pending and pending.cursor == cursor and pending.item == item and pending.merchant == c.merchant) then
+                    tradeTimerSale = { cursor = cursor, item = item, merchant = c.merchant }
+                    fire("MERCHANT_CONFIRM_TRADE_TIMER_REMOVAL", global("C_Container.GetContainerItemLink")(from.bag, from.slot))
+                    return
+                end
+                if pending.accepted then return end
+                pending.accepted = true
+            else
+                tradeTimerSale = nil
+            end
+            sell(c, from.bag, from.slot, item, false, cursor, endTradeTimer)
         end)
         def("C_Container.UseContainerItem", function(bag, slot, unit)
             local c = C()
@@ -7852,7 +7897,14 @@ return function(env)
             end
             S.used[#S.used + 1] = use
             if c.merchant then
-                if sellable(c, bag, slot, it) then sell(c, bag, slot, it) end
+                if not sellable(c, bag, slot, it) then return end
+                if hasTradeTimer(it) then
+                    if c.cursor then return end
+                    d["C_Container.PickupContainerItem"](bag, slot)
+                    d.SellCursorItem()
+                else
+                    sell(c, bag, slot, it)
+                end
             elseif it.itemText and not it.locked then
                 for _, event in ipairs(capi.areas.itemText(it.itemText)) do fire(event[1]) end
             end
@@ -7864,7 +7916,7 @@ return function(env)
                 if b and included(bag) then
                     for slot = 1, b.size do
                         local it = b.slots[slot]
-                        if it and it.quality == 0 and sellable(c, bag, slot, it) then
+                        if it and it.quality == 0 and not hasTradeTimer(it) and sellable(c, bag, slot, it) then
                             n = n + 1
                             if selling then sell(c, bag, slot, it, true) end
                         end
@@ -15065,6 +15117,14 @@ return function(env)
                 if not S.duel then return end
                 S.duel = nil
                 return { { "DUEL_FINISHED", n = 1 } }
+            end
+            if type(request) == "table" and request.name == nil and request.outOfBounds ~= nil then
+                local outOfBounds = request.outOfBounds
+                if type(outOfBounds) ~= "boolean" then error("duel.outOfBounds must be boolean") end
+                local duel = S.duel
+                if not duel or not duel.accepted or outOfBounds == (duel.outOfBounds == true) then return end
+                duel.outOfBounds = outOfBounds
+                return { { outOfBounds and "DUEL_OUTOFBOUNDS" or "DUEL_INBOUNDS", n = 1 } }
             end
             if type(request) ~= "table" or type(request.name) ~= "string" or request.name == "" then
                 error("duel requires name")

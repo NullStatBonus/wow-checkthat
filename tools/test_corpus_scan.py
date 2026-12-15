@@ -1370,7 +1370,11 @@ return function() return nil, nil, nil, nil, {
                 also("AUCTION_HOUSE_SHOW", "incoming-multisell-deposit")
                 also("INSPECT_READY", "inspect-honor-target")
                 also("NEW_AUCTION_UPDATE", "post-auction-stacks", "select-auction-stack")
-            also("UNIT_POWER_UPDATE", "incoming-player-report-submitted")
+            also("MERCHANT_SHOW", "incoming-item-merchant-open")
+            also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
+            also("MERCHANT_CLOSED", "incoming-item-merchant-close")
+            also("CURSOR_CHANGED", "item-merchant-remove-trade-timer", "item-merchant-remove-trade-timer-confirm")
+            also("UNIT_POWER_UPDATE", "incoming-player-report-submitted", "incoming-toy-learned", "incoming-vehicle-pitch-change")
             also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-tabard-vendor")
             also("SOCIAL_QUEUE_UPDATE", "incoming-who-directory")
             also("LFG_LIST_ACTIVE_ENTRY_UPDATE", "list-premade")
@@ -1438,6 +1442,27 @@ return function() return nil, nil, nil, nil, {
                 "incoming-voice-channel-refresh": "VOICE_CHAT_CHANNEL_DISPLAY_NAME_CHANGED "
                                                   "VOICE_CHAT_CHANNEL_MEMBER_ACTIVE_STATE_CHANGED VOICE_CHAT_TTS_VOICES_UPDATE",
                 "incoming-voice-devices": "VOICE_CHAT_INPUT_DEVICES_UPDATED VOICE_CHAT_OUTPUT_DEVICES_UPDATED",
+                "incoming-item-bind-enchant": "BIND_ENCHANT",
+                "incoming-item-replace-enchant": "REPLACE_ENCHANT",
+                "incoming-item-end-bound-tradeable": "END_BOUND_TRADEABLE",
+                "item-use-no-refund": "USE_NO_REFUND_CONFIRM",
+                "item-use-bind": "USE_BIND_CONFIRM",
+                "item-confirm-before-use": "CONFIRM_BEFORE_USE",
+                "item-merchant-remove-trade-timer": "MERCHANT_CONFIRM_TRADE_TIMER_REMOVAL",
+                "incoming-duel-out-of-bounds": "DUEL_OUTOFBOUNDS",
+                "incoming-duel-in-bounds": "DUEL_INBOUNDS",
+                "incoming-target-died": "PLAYER_TARGET_DIED",
+                "incoming-vehicle-pitch-change": "VEHICLE_ANGLE_UPDATE",
+                "incoming-toy-learned": "NEW_TOY_ADDED",
+                "incoming-dig-sites": "RESEARCH_ARTIFACT_DIG_SITE_UPDATED",
+                "incoming-loot-toasts": "SHOW_LOOT_TOAST SHOW_LOOT_TOAST_UPGRADE SHOW_PVP_FACTION_LOOT_TOAST "
+                                        "SHOW_RATED_PVP_REWARD_TOAST SHOW_LOOT_TOAST_LEGENDARY_LOOTED",
+                "collect-appearance": "TRANSMOG_COLLECTION_UPDATED",
+                "remove-appearance": "TRANSMOG_COLLECTION_UPDATED",
+                "create-custom-set": "TRANSMOG_CUSTOM_SETS_CHANGED",
+                "rename-custom-set": "TRANSMOG_CUSTOM_SETS_CHANGED",
+                "modify-custom-set": "TRANSMOG_CUSTOM_SETS_CHANGED",
+                "delete-custom-set": "TRANSMOG_CUSTOM_SETS_CHANGED",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1541,6 +1566,7 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-loot"] += " LOOT_HISTORY_AUTO_SHOW"
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
+                paths["collect-appearance"] += " TRANSMOG_COSMETIC_COLLECTION_SOURCE_ADDED"
                 paths.update({
                     "confirm-censored-premade-listing": "LFG_LIST_CENSORED_ACTIVE_ENTRY_UPDATE",
                     "expire-instance-abandon-vote": "INSTANCE_ABANDON_VOTE_FINISHED",
@@ -1555,6 +1581,7 @@ return function() return nil, nil, nil, nil, {
                     "set-recent-ally-note": "RECENT_ALLY_DATA_UPDATED",
                     "start-instance-abandon-vote": "INSTANCE_ABANDON_VOTE_STARTED",
                     "submit-contribution": "CONTRIBUTION_COLLECTOR_PENDING",
+                    "incoming-item-replace-tradeskill-enchant": "REPLACE_TRADESKILL_ENCHANT",
                     "incoming-regional-offline": "CHAT_REGIONAL_STATUS_CHANGED",
                     "incoming-dungeon-party": "LFG_BOOT_PROPOSAL_UPDATE LFG_COOLDOWNS_UPDATED LFG_OFFER_CONTINUE",
                     "incoming-dungeon-reward": "LFG_COMPLETION_REWARD",

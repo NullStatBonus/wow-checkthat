@@ -362,7 +362,26 @@ Use `ctx.state` to set `itemText.fullPage = true` on an open book. For a widget 
 
 At level 9 the addon runs in game, including before login. The first load reports `C_Glue.IsFirstLoadThisSession()` as true. A UI reload reports false. Supply an existing NPC token in `interaction.unit` to reopen a closed valid interaction with `C_PlayerInteractionManager.InteractUnit`. The fixture resolves `anyinteract` to this token or the target. It does not search nearby units. Item and vocal error sounds track local playback without audio output.
 
-### Service refreshes
+### Gameplay callbacks
+
+Use these level 9 fixtures on Era and Forever.
+
+- Keep the target GUID and change `dead` to true for `PLAYER_TARGET_DIED`. During an accepted duel, supply `ctx.state({duel={outOfBounds=true}})` and then false for the field to cross back. Use `duel=false` to end the duel.
+- Supply `player.vehicle=true` and `player.vehiclePitch={normalizedPitch=0.25,radians=-0.5}` through `ctx.character`. The normalized value must be between zero and one. `VehicleExit()` clears the pitch.
+- Start with `player.toys={}` and then set `player.toys[itemID]=true` in another snapshot. Each new toy reports its item ID. For dig sites, replace an explicit `location.maps[mapID].digSites` list with another list. Changes across maps produce one refresh.
+- A change to collected sources between two `ctx.state` snapshots with `transmog.sources` refreshes the collection once. On Forever a newly collected source marked `isCosmetic=true` also gives a cosmetic alert. Creating, renaming, editing or deleting a custom set queues an update only when the set changes. Advance the clock with `ctx.advance(0)`.
+- At an open merchant, use a bag item with `bound=true`, `tradeable=true` and a sell price. The item stays on the cursor while confirmation is pending. `ClearCursor()` cancels. `SellCursorItem()` confirms the same item at the same merchant. The sale ends the trade timer. Bulk junk sales skip these items.
+
+For a loot display, use a named record under `ctx.character({lootNotifications=...})`. These records do not grant items or change rolls.
+
+| Record | Fields |
+|---|---|
+| `toast` | `typeIdentifier`, `itemLink`, `quantity`, `specID`, `sex`, `personalLootToast`, `toastMethod`, `lessAwesome`, `upgraded`, `corrupted` |
+| `upgradeToast` | `itemLink`, `quantity`, `specID`, `sex`, `baseQuality`, `personalLootToast`, `lessAwesome` |
+| `pvpFactionToast`, `ratedPvpRewardToast` | `typeIdentifier`, `itemLink`, `quantity`, `specID`, `sex`, `personalLootToast`, `lessAwesome` |
+| `legendaryToast` | `itemLink` |
+
+## Service refreshes
 
 Use consecutive snapshots and retain any rows you still need. The new state is available during callbacks. These scenarios do not connect to a service.
 

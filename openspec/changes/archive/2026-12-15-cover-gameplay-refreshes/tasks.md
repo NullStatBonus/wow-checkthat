@@ -1,0 +1,3 @@
+- [x] Review both UI pins and existing state providers.
+- [x] Exercise gameplay callbacks, cancellation, invalid input and repeated state.
+- [x] Check actual listener payloads and service attribution.

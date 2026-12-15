@@ -53,6 +53,9 @@ local function exercise(ctx)
     end
     action("screenshot", Screenshot)
     action("duel", ctx.state, { duel = { name = "Rival" } })
+    action("duel-accept", AcceptDuel)
+    action("incoming-duel-out-of-bounds", ctx.state, { duel = { outOfBounds = true } })
+    action("incoming-duel-in-bounds", ctx.state, { duel = { outOfBounds = false } })
     action("duel-end", ctx.state, { duel = false })
     action("hardcore-duel", ctx.state, { gameRules = { HardcoreRuleset = true }, duel = { name = "Scout", toTheDeath = true } })
     action("hardcore-end", ctx.state, { gameRules = { HardcoreRuleset = false }, duel = false })
@@ -1002,15 +1005,21 @@ local function exercise(ctx)
             { occupantName = "Guest", controlType = "None", ejectable = true, canSwitchSeats = true },
         }
         player.vehicle = true
+        player.vehiclePitch = { normalizedPitch = .25, radians = -.5 }
         player.vehicleIndicator = { id = 8, texture = 123, positions = { { seat = 2, x = .25, y = .5 } } }
         change("incoming-vehicle-indicator", { player = player })
+        player.vehiclePitch = { normalizedPitch = .75, radians = .5 }
+        change("incoming-vehicle-pitch-change", { player = player })
         action("eject-passenger", EjectPassengerFromSeat, 2)
         action("leave-indicated-vehicle", VehicleExit)
 
         player = ctx.character().player
+        player.toys = {}
         player.languages = { { name = "Orcish", id = 1 }, { name = "Taur-ahe", id = 3 } }
         player.defaultLanguageID, player.alternativeDefaultLanguageID = 1, 3
         change("incoming-alternative-language", { player = player })
+        player.toys[123] = true
+        change("incoming-toy-learned", { player = player })
         player.summon = { timeLeft = 5, reason = 1, areaName = "Hall", summoner = "Guide", skippingStartExperience = true }
         change("incoming-travel-summon", { player = player })
         action("cancel-travel-summon", C_SummonInfo.CancelSummon)
@@ -1118,7 +1127,9 @@ local function exercise(ctx)
         change("renown-level", { reputation = { factions = { faction } } })
     end
     action("appearance-catalog", ctx.state, { transmog = { sources = {} } })
-    action("collect-appearance", ctx.state, { transmog = { sources = { [9] = { visualID = 3, isCollected = true } } } })
+    action("collect-appearance", ctx.state, { transmog = { sources = {
+        [9] = { visualID = 3, isCollected = true, isCosmetic = interface == 16001 },
+    } } })
     action("favorite-appearance", C_TransmogCollection.SetIsAppearanceFavorite, 3, true)
     action("refresh-appearances", C_TransmogCollection.UpdateUsableAppearances)
     action("remove-appearance", ctx.state, { transmog = { sources = {} } })
@@ -1957,6 +1968,66 @@ local function exercise(ctx)
             action("incoming-regional-offline", ctx.state, { social = { regionalDisabled = true } })
             action("restore-regional-chat", ctx.state, { social = previous.social })
         end
+    end
+    do
+        local t = C_TransmogCollection
+        action("create-custom-set", t.NewCustomSet, "Travel", 1, {})
+        local id = t.GetCustomSets()[1]
+        action("rename-custom-set", t.RenameCustomSet, id, "Trail")
+        action("modify-custom-set", t.ModifyCustomSet, id, { [1] = { appearanceID = 3 } })
+        action("delete-custom-set", t.DeleteCustomSet, id)
+        local maps = { [1411] = { digSites = {} } }
+        change("incoming-collection-baseline", { location = { maps = maps } })
+        maps[1411].digSites[1] = { researchSiteID = 7 }
+        change("incoming-dig-sites", { location = { maps = maps } })
+    end
+    change("incoming-target-live", { target = { name = "Scout", guid = "Creature-0-0-0-0-1-0000000001" } })
+    change("incoming-target-died", { target = { name = "Scout", guid = "Creature-0-0-0-0-1-0000000001", dead = true, health = 0 } })
+    change("incoming-target-clear", { target = false })
+    change("incoming-loot-toasts", { lootNotifications = {
+        toast = { typeIdentifier = "item", itemLink = "item:2589", quantity = 2, specID = 71,
+            sex = 3, personalLootToast = false, toastMethod = 4, lessAwesome = true, upgraded = false, corrupted = true },
+        upgradeToast = { itemLink = "item:2592", quantity = 3, specID = 72,
+            sex = 2, baseQuality = 4, personalLootToast = true, lessAwesome = false },
+        pvpFactionToast = { typeIdentifier = "currency", itemLink = "currency:1", quantity = 5,
+            specID = 73, sex = 2, personalLootToast = true, lessAwesome = false },
+        ratedPvpRewardToast = { typeIdentifier = "item", itemLink = "item:4306", quantity = 6,
+            specID = 74, sex = 3, personalLootToast = false, lessAwesome = true },
+        legendaryToast = { itemLink = "item:19019" },
+    } })
+    do
+        local state = ctx.character()
+        state.equipment[5] = { id = 920, bound = false, tradeable = true }
+        state.bags[0] = { slots = {
+            { id = 921, confirmEvent = "USE_NO_REFUND_CONFIRM", purchase = { refundSeconds = 30, money = 4 } },
+            { id = 922, confirmEvent = "USE_BIND_CONFIRM" },
+            { id = 923, confirmEvent = "CONFIRM_BEFORE_USE" },
+            { id = 924, bound = true, tradeable = true, sellPrice = 6 },
+        } }
+        change("incoming-item-prompt-setup", { merchant = false, equipment = state.equipment, bags = state.bags })
+        local location = ItemLocation:CreateFromEquipmentSlot(5)
+        action("incoming-item-bind-enchant", ctx.state, { itemPrompt = { location = location, event = "BIND_ENCHANT", enchantID = 82 } })
+        action("item-bind-enchant-confirm", C_Item.BindEnchant)
+        action("incoming-item-replace-enchant", ctx.state, { itemPrompt = { location = location, event = "REPLACE_ENCHANT",
+            existing = "Old", replacement = "New", enchantID = 83 } })
+        action("item-replace-enchant-confirm", C_Item.ReplaceEnchant)
+        if C_Item.ReplaceTradeskillEnchant then
+            action("incoming-item-replace-tradeskill-enchant", ctx.state, { itemPrompt = { location = location, event = "REPLACE_TRADESKILL_ENCHANT",
+                existing = "Old", replacement = "New", enchantID = 84 } })
+            action("item-replace-tradeskill-enchant-confirm", C_Item.ReplaceTradeskillEnchant)
+        end
+        action("incoming-item-end-bound-tradeable", ctx.state, { itemPrompt = { location = location, event = "END_BOUND_TRADEABLE", reason = "gem" } })
+        action("item-end-bound-tradeable-confirm", C_Item.EndBoundTradeable, "gem")
+        action("item-use-no-refund", C_Container.UseContainerItem, 0, 1)
+        action("item-use-no-refund-confirm", C_Item.ConfirmNoRefundOnUse)
+        action("item-use-bind", C_Container.UseContainerItem, 0, 2)
+        action("item-use-bind-confirm", C_Item.ConfirmBindOnUse)
+        action("item-confirm-before-use", C_Container.UseContainerItem, 0, 3)
+        action("item-confirm-before-use-confirm", C_Item.ConfirmOnUse)
+        change("incoming-item-merchant-open", { merchant = {} })
+        action("item-merchant-remove-trade-timer", C_Container.UseContainerItem, 0, 4)
+        action("item-merchant-remove-trade-timer-confirm", SellCursorItem)
+        change("incoming-item-merchant-close", { merchant = false })
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
