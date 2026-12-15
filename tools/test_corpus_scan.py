@@ -908,10 +908,10 @@ return function() return nil, nil, nil, nil, {
                    "ACTIONBAR_PAGE_CHANGED": ["bar"], "PLAYER_ALIVE": ["release"],
                    "QUEST_DETAIL": ["offer"], "QUEST_ACCEPTED": ["accept"],
                    "UI_ERROR_MESSAGE": ["dead-error", "purchase"], "MERCHANT_CLOSED": ["close-merchant"],
-                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["cancel-delete", "clear-pet", "drag-action", "drag-pet", "drop-action", "pickup", "pickup-bank", "pickup-for-delete", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
-                   "UNIT_AURA": ["units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
-                   "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "expansion-before", "expansion-unlocked", "forget-companion", "form-locked", "halt", "learn-companion", "move", "place-totem", "possess", "questgiver", "units"],
+                   "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["cancel-delete", "clear-pet", "drag-action", "drag-pet", "drop-action", "mail-confirm", "mail-pickup", "pickup", "pickup-bank", "pickup-for-delete", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
+                   "UNIT_AURA": ["incoming-power-timer", "power-timer-expiry", "units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
+                   "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "incoming-guild-catalog", "incoming-guild-reset", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
+                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "expansion-before", "expansion-unlocked", "forget-companion", "form-locked", "halt", "incoming-self-resurrection", "incoming-spell-confirmation", "learn-companion", "move", "place-totem", "possess", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
@@ -922,7 +922,7 @@ return function() return nil, nil, nil, nil, {
                    "AUCTION_HOUSE_SHOW": ["auction-open"], "AUCTION_HOUSE_CLOSED": ["close-auction"],
                    "GUILD_MOTD": ["guild-motd"], "GUILD_PARTY_STATE_UPDATED": ["guild-party"],
                    "COMBAT_TEXT_UPDATE": ["stats"], "ACTIONBAR_UPDATE_STATE": ["start-attack", "stop-attack"],
-                   "SPELL_RANGE_CHECK_UPDATE": ["attack-target"], "PLAYER_TOTEM_UPDATE": ["place-totem"],
+                   "SPELL_RANGE_CHECK_UPDATE": ["attack-target", "comparison-target"], "PLAYER_TOTEM_UPDATE": ["place-totem"],
                    "UPDATE_MULTI_CAST_ACTIONBAR": ["place-totem"],
                    "PET_STABLE_UPDATE": ["swap-stable-pet"], "UPDATE_SUMMONPETS_ACTION": ["summon-companion"],
                    "UPDATE_POSSESS_BAR": ["cancel-possession"], "SPELL_DATA_LOAD_RESULT": ["spell-load"],
@@ -939,7 +939,7 @@ return function() return nil, nil, nil, nil, {
                    "GROUP_JOINED": ["accept-invite"], "READY_CHECK_CONFIRM": ["confirm-ready"],
                    "PARTY_INVITE_REQUEST": ["party-invite"], "PARTY_INVITE_CANCEL": ["cancel-invite"],
                    "EQUIPMENT_SETS_CHANGED": ["save-set"], "EQUIPMENT_SWAP_FINISHED": ["equip-set"],
-                   "QUEST_REMOVED": ["abandon"], "PLAYER_INTERACTION_MANAGER_FRAME_HIDE": ["close-bank", "close-healer"],
+                   "QUEST_REMOVED": ["abandon"], "PLAYER_INTERACTION_MANAGER_FRAME_HIDE": ["close-bank", "close-healer", "close-registrar"],
                    "ACTIVE_TALENT_GROUP_CHANGED": ["talent-group", "traits"],
                    "UNIT_FLAGS": ["pvp", "unit-status"], "PLAYER_SPECIALIZATION_CHANGED": ["specialization"],
                    "UNIT_CONNECTION": ["unit-status"], "UNIT_DIED": ["death"],
@@ -991,7 +991,7 @@ return function() return nil, nil, nil, nil, {
             DUEL_FINISHED=["duel-end", "hardcore-end"],
             DUEL_TO_THE_DEATH_REQUESTED=["hardcore-duel"], DISPLAY_EVENT_TOASTS=["toast"],
             CORPSE_IN_RANGE=["corpse-near"], CORPSE_OUT_OF_RANGE=["corpse-far"],
-            BN_CONNECTED=["account-friends"], BN_DISCONNECTED=["account-disconnect"],
+            BN_CONNECTED=["account-friends", "incoming-social-catalog"], BN_DISCONNECTED=["account-disconnect", "incoming-social-reset"],
             UPDATE_WEB_TICKET=["web-ticket"],
             ITEM_TEXT_TRANSLATION=["read"], GUILD_CHALLENGE_COMPLETED=["guild-completion"],
             GUILD_CHALLENGE_UPDATED=["guild-challenges", "guild-completion"],
@@ -1131,7 +1131,7 @@ return function() return nil, nil, nil, nil, {
                        VOICE_CHAT_CHANNEL_MEMBER_REMOVED=["voice-stop"],
                        VOICE_CHAT_COMMUNICATION_MODE_CHANGED=["voice-mode"],
                        VOICE_CHAT_CHANNEL_TRANSCRIBING_CHANGED=["leave-voice", "transcribe"],
-                       VOICE_CHAT_CHANNEL_DEACTIVATED=["leave-voice"], VOICE_CHAT_CHANNEL_REMOVED=["leave-voice"])
+                       VOICE_CHAT_CHANNEL_DEACTIVATED=["leave-voice"], VOICE_CHAT_CHANNEL_REMOVED=["leave-voice", "voice-logout"])
         actions.update(PLAYER_SOFT_ENEMY_CHANGED=["units"], PLAYER_SOFT_FRIEND_CHANGED=["units"],
                        PLAYER_SOFT_INTERACT_CHANGED=["units"], PLAYER_MAX_LEVEL_UPDATE=["questgiver", "units"],
                        UNIT_DISTANCE_CHECK_UPDATE=["unit-status"], SEND_MAIL_COD_CHANGED=["clear-cod", "draft-cod"],
@@ -1187,7 +1187,7 @@ return function() return nil, nil, nil, nil, {
                 expected["UNIT_POWER_UPDATE"] = sorted(expected["UNIT_POWER_UPDATE"] + ["choose-faction", "honor-change"])
             expected.update(NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"],
                             PLAYER_CAN_GLIDE_CHANGED=["glide", "land"], PLAYER_IS_GLIDING_CHANGED=["glide", "land"])
-            expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends"]
+            expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends", "incoming-social-catalog", "incoming-social-reset"]
             expected.update(ADVENTURE_MAP_OPEN=["adventure-map"], ARCHAEOLOGY_SURVEY_CAST=["survey"],
                             ARCHAEOLOGY_CLOSED=["close-research"])
             expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
@@ -1227,7 +1227,8 @@ return function() return nil, nil, nil, nil, {
                                 LORE_TEXT_UPDATED_CAMPAIGN=["campaign-lore"])
                 expected.update(NAVIGATION_FRAME_CREATED=["navigation-start"], NAVIGATION_DESTINATION_REACHED=["arrival"],
                                 NAVIGATION_FRAME_DESTROYED=["vignette"])
-                expected["BAG_CONTAINER_UPDATE"] = sorted(["bank-tabs"] + expected["BAG_CONTAINER_UPDATE"])
+                expected["BAG_CONTAINER_UPDATE"] = sorted(["auction-stock", "bank-tabs"] + expected["BAG_CONTAINER_UPDATE"])
+                expected["UNIT_POWER_UPDATE"] = sorted(expected["UNIT_POWER_UPDATE"] + ["tutorial-setup"])
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"], ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
                                 WAYPOINT_UPDATE=["quest-progress"], PING_SYSTEM_ERROR=["ping-retry"],
                                 PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED=["bank-tabs"],
@@ -1236,7 +1237,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
                                 TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],
                                 PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],
-                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-channel", "close-choice", "close-healer", "close-innkeeper"],
+                                PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-channel", "close-choice", "close-healer", "close-innkeeper", "close-registrar"],
                                 HEARTHSTONE_BOUND=["bind"], RESEARCH_ARTIFACT_UPDATE=["complete-artifact", "research"],
                                 PLAYER_PVP_TALENT_UPDATE=["learn-pvp"])
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
@@ -1254,7 +1255,7 @@ return function() return nil, nil, nil, nil, {
                                 GUILDBANKFRAME_CLOSED=["close-bank"])
                 expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"])
                 expected.update(UNIT_POWER_POINT_CHARGE=["questgiver", "units"], PLAYER_PVP_FLAG_CHANGED=["death", "pvp"])
-                expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
+                expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target", "comparison-target"],
                                 PVP_MATCH_STATE_CHANGED=["match-end", "match-leave", "match-start"],
                                 USER_WAYPOINT_UPDATED=["waypoint"], QUEST_DATA_LOAD_RESULT=["quest-data"],
                                 TRADE_SKILL_SHOW=["open-recipe", "profession"], REPLICATE_ITEM_LIST_UPDATE=["auction-replicate"])
@@ -1271,7 +1272,7 @@ return function() return nil, nil, nil, nil, {
                                 ACTIVE_COMBAT_CONFIG_CHANGED=["commit-failure-setup", "specialization", "traits"],
                                 HONOR_XP_UPDATE=["questgiver", "units"], HONOR_LEVEL_UPDATE=["questgiver", "units"],
                                 PERKS_ACTIVITIES_UPDATED=["activities"], PERKS_ACTIVITIES_TRACKED_LIST_CHANGED=["track-activity"],
-                                OPEN_SPLASH_SCREEN=["show-news"], VIGNETTES_UPDATED=["minimap", "vignette"],
+                                OPEN_SPLASH_SCREEN=["show-news"], VIGNETTES_UPDATED=["cemetery-map", "minimap", "vignette"],
                                 VIGNETTE_MINIMAP_UPDATED=["minimap"], CRITERIA_COMPLETE=["criterion"],
                                 ACHIEVEMENT_SEARCH_UPDATED=["achievement-search"],
                                 CHAT_MSG_COLLECTED_APPEARANCE=["incoming-chat"])
@@ -1324,7 +1325,76 @@ return function() return nil, nil, nil, nil, {
                     client_inbound.add(name)
             weights = usage.copy()
             weights.update({name: [1] for name in expected})
-            report = cov.event_delivery(client, weights)
+            report = cov.event_delivery(client, weights, inventory=True)
+            catalog = report["catalog"]
+            self.assertEqual(catalog["payloadMismatches"], [])
+            self.assertEqual(catalog["payloadTypeMismatches"], [])
+            self.assertEqual(catalog["payloadNilGUIDs"], report["payloadNilGUIDs"])
+            # Check unused callbacks against the full manifest without adding usage weights.
+            paths = {
+                "barber-zoom": "BARBER_SHOP_CAMERA_VALUES_UPDATED",
+                "barber-apply": "BARBER_SHOP_APPEARANCE_APPLIED BARBER_SHOP_RESULT",
+                "mail-attach": "MAIL_LOCK_SEND_ITEMS",
+                "mail-confirm": "MAIL_UNLOCK_SEND_ITEMS MAIL_SEND_INFO_UPDATE",
+                "mail-send": "MAIL_SEND_SUCCESS",
+                "bind-equipment": "EQUIP_BIND_CONFIRM",
+                "incoming-loot": "LOOT_ITEM_AVAILABLE LOOT_ITEM_ROLL_WON",
+                "move": "PLAYER_STARTED_LOOKING PLAYER_STARTED_TURNING",
+                "halt": "PLAYER_STOPPED_LOOKING PLAYER_STOPPED_TURNING",
+                "incoming-spell-confirmation": "SPELL_CONFIRMATION_PROMPT",
+                "incoming-self-resurrection": "SELF_RES_SPELL_CHANGED",
+                "spell-confirmation-timeout": "SPELL_CONFIRMATION_TIMEOUT",
+                "block-aura": "UNIT_AURA_BLOCKED",
+                "clear-aura-blocks": "UNIT_AURA_BLOCK_LIST_CLEARED",
+                "accept-pet-match": "PET_BATTLE_QUEUE_PROPOSAL_ACCEPTED",
+                "decline-pet-match": "PET_BATTLE_QUEUE_PROPOSAL_DECLINED",
+                "release-battle-pet": "PET_JOURNAL_PET_DELETED",
+                "request-bnet-invite": "BNET_REQUEST_INVITE_CONFIRMATION",
+                "request-chat-disable": "CHAT_DISABLED_CHANGE_FAILED",
+                "create-community": "CLUB_ADDED",
+                "request-community-ticket": "CLUB_TICKET_RECEIVED",
+                "request-community-history": "CLUB_MESSAGE_HISTORY_RECEIVED",
+                "send-community-message": "CLUB_MESSAGE_ADDED",
+                "edit-community-message": "CLUB_MESSAGE_UPDATED",
+                "leave-community": "CLUB_REMOVED",
+                "test-microphone": "VOICE_CHAT_AUDIO_CAPTURE_STARTED",
+                "stop-microphone-test": "VOICE_CHAT_AUDIO_CAPTURE_STOPPED",
+                "stop-remote-voice": "VOICE_CHAT_TTS_PLAYBACK_FINISHED",
+                "registrar": "GUILD_REGISTRAR_SHOW",
+                "request-guild-member-recipes": "GUILD_TRADESKILL_UPDATE",
+                "compare-achievements": "INSPECT_ACHIEVEMENT_READY",
+                "incoming-quest-criterion": "QUEST_LOG_CRITERIA_UPDATE",
+                "start-quest-session": "QUEST_SESSION_CREATED QUEST_SESSION_JOINED",
+                "stop-quest-session": "QUEST_SESSION_DESTROYED QUEST_SESSION_LEFT",
+                "incoming-pvp-offers": "WARGAME_REQUESTED WARGAME_INVITE_SENT WARGAME_REQUEST_RESPONSE",
+                "pvp-options": "PVP_TYPES_ENABLED",
+                "commentator-enter-match": "COMMENTATOR_ENTER_WORLD",
+                "commentator-reset": "COMMENTATOR_RESET_SETTINGS",
+            }
+            if client == "era":
+                paths["incoming-loot"] += " LOOT_HISTORY_AUTO_SHOW"
+                paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
+            else:
+                paths.update({
+                    "close-mail": "MAIL_OPEN_ALL_CANCELED",
+                    "change-trade-offer": "PLAYER_TRADE_CURRENCY TRADE_CURRENCY_CHANGED",
+                    "auction-more": "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
+                    "auction-bidder": "OWNED_AUCTION_BIDDER_INFO_RECEIVED",
+                    "auction-bid": "BID_ADDED",
+                    "auction-buy": "ITEM_PURCHASED AUCTION_HOUSE_PURCHASE_COMPLETED",
+                    "auction-cancel": "AUCTION_CANCELED",
+                    "auction-overstock": "AUCTION_HOUSE_POST_ERROR",
+                    "auction-post": "AUCTION_HOUSE_POST_WARNING",
+                    "auction-confirm": "AUCTION_HOUSE_AUCTION_CREATED",
+                    "journal-quest": "AJ_QUEST_LOG_OPEN",
+                    "map-quest-lines": "QUESTLINE_UPDATE",
+                    "incoming-tutorial-combat": "TUTORIAL_COMBAT_EVENT",
+                    "favorite-stable-pet": "PET_STABLE_FAVORITES_UPDATED",
+                })
+            for action, names in paths.items():
+                for event in names.split():
+                    self.assertIn(action, catalog["triggers"].get(event, []), (client, event))
+                    self.assertEqual(event in catalog["inboundOnly"], action.startswith("incoming-"), event)
             self.assertEqual(report["payloadMismatches"], [])
             self.assertEqual(report["payloadTypeMismatches"], [])
             self.assertEqual([(r["event"], r["index"]) for r in report["payloadNilGUIDs"]], [

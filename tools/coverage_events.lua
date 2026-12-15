@@ -36,7 +36,10 @@ local function exercise(ctx)
     action("timer-start", ctx.state, { worldTimers = { [9] = { name = "Timer", elapsed = 0, type = 1 } } })
     action("timer-stop", ctx.state, { worldTimers = false })
     action("played", RequestTimePlayed)
-    action("barber-visit", ctx.state, { barber = { open = true } })
+    action("barber-visit", ctx.state, { barber = { open = true, character = { sex = 2 } } })
+    action("barber-zoom", C_BarberShop.SetCameraZoomLevel, 1)
+    action("barber-preview", C_BarberShop.SetSelectedSex, 3)
+    action("barber-apply", C_BarberShop.ApplyCustomizationChoices)
     action("barber-cancel", C_BarberShop.Cancel)
     action("aura-edit", C_UnitAuras.SwitchAuraDataProvider)
     action("aura-reset", C_UnitAuras.ResetAuraDataProvider)
@@ -440,6 +443,11 @@ local function exercise(ctx)
     master[1].count, master[1].candidates[1].name = 2, "Pat"
     change("update-master-loot", { loot = master })
     action("close-loot", CloseLoot)
+    change("incoming-loot", { lootNotifications = {
+        itemAvailable = { itemTooltip = "Cloth", lootHandle = 42 },
+        rollWon = { itemLink = "item:2589", rollQuantity = 2, rollType = 1, roll = 84, upgraded = false },
+        historyAutoShow = ctx.client == "era" and { rollID = 61, isMasterLoot = true } or nil,
+    } })
     action("loot-threshold", SetLootThreshold, 3)
     change("roll", { lootRolls = { { item = 2589, timeLeft = 5000, confirmReason = "bind", lootHandle = 42 } } })
     action("roll-need", RollOnLoot, 1, 1)
@@ -492,7 +500,19 @@ local function exercise(ctx)
     action("draft-cod", SetSendMailCOD, 5)
     action("clear-cod", ClearSendMail)
     action("invalid-mail", SendMail, "", "Subject", "Body")
+    change("mail-parcel", { mail = { open = true, draft = { price = 30 } }, bags = { [0] = { size = 8, slots = {
+        { id = 2589, purchase = { refundSeconds = 100, money = 45 } },
+        { id = 991001, equipLoc = "INVTYPE_CHEST", bindType = Enum.ItemBind.OnEquip },
+    } } } })
+    action("mail-compose", SetSendMailShowing, true)
+    action("mail-pickup", C_Container.PickupContainerItem, 0, 1)
+    action("mail-attach", ClickSendMailItemButton, 1)
+    action("mail-confirm", RespondMailLockSendItem, 1, true)
+    action("mail-send", SendMail, "Recipient", "Subject", "Body")
+    if C_Mail and C_Mail.SetOpeningAll then action("mail-open-all", C_Mail.SetOpeningAll, true) end
     action("close-mail", CloseMail)
+    action("bind-equipment", C_Item.EquipItemByName, 991001, 5)
+    action("decline-bind", CancelPendingEquip, 5)
     local guild = { name = "Guild" }
     if C_GuildBank.IsGuildBankEnabled() then guild.bank = { tabs = { { name = "Supplies" } } } end
     change("guild", { guild = guild })
@@ -801,6 +821,7 @@ local function exercise(ctx)
     change("another-trade-request", { trade = { request = "Visitor" } })
     action("open-trade", BeginTrade)
     change("change-trade-offer", { trade = { canBecomeBoundForTrade = true,
+        playerCurrencyChanged = ctx.client == "forever", targetCurrencyChanged = ctx.client == "forever",
         playerItems = { { id = 2589, canLoseTransmog = true, link = "|Hitem:2589|h[Cloth]|h" } }, targetMoney = 3, targetItems = { { id = 2592, name = "Cloth" } }, offerChanged = true } })
     action("remove-trade-item", ClickTradeButton, 1)
     action("trade-money", C_TradeInfo.SetTradeMoney, 1)
@@ -824,11 +845,29 @@ local function exercise(ctx)
         action("auction-bidder-list", GetBidderAuctionItems, 0)
         action("close-auction", CloseAuctionHouse)
     elseif C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
-        local itemKey = C_AuctionHouse.MakeItemKey(2589)
+        local a = C_AuctionHouse
+        change("auction-stock", { money = 100, bags = { [0] = { size = 8, slots = {
+            { id = 2589, count = 3, isCommodity = true },
+        } } } })
+        action("auction-listings", ctx.state, { auctions = { open = true, pageSize = 1, rows = {
+            { itemID = 2589, auctionID = 11, minBid = 5, buyoutAmount = 30 },
+            { itemID = 2592, auctionID = 12, minBid = 10, buyoutAmount = 40 },
+        }, owned = { { auctionID = 13, itemID = 2592, bidder = "Bidder" } },
+            confirmPost = true, deposits = { [2589] = { [1] = 2 } } } })
+        local itemKey = a.MakeItemKey(2589)
         action("auction-replicate", C_AuctionHouse.ReplicateItems)
         action("auction-browse", C_AuctionHouse.SendBrowseQuery, { searchString = "" })
+        action("auction-more", a.RequestMoreBrowseResults)
         action("auction-search", C_AuctionHouse.SendSearchQuery, itemKey, {})
         action("auction-favorite", C_AuctionHouse.SetFavoriteItem, itemKey, true)
+        action("auction-bidder", a.RequestOwnedAuctionBidderInfo, 13)
+        action("auction-bid", a.PlaceBid, 11, 10)
+        action("auction-buy", a.PlaceBid, 11, 30)
+        action("auction-cancel", a.CancelAuction, 13)
+        local parcel = ItemLocation:CreateFromBagAndSlot(0, 1)
+        action("auction-overstock", a.PostCommodity, parcel, 1, 4, 10)
+        action("auction-post", a.PostCommodity, parcel, 1, 2, 10)
+        action("auction-confirm", a.ConfirmPostCommodity, parcel, 1, 2, 10)
         action("close-auction", C_AuctionHouse.CloseAuctionHouse)
     end
     change("guild-leader", { guild = { name = "Guild", rankIndex = 0,
@@ -868,7 +907,7 @@ local function exercise(ctx)
     action("pet-stop", PetStopAttack)
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
-    change("move", { player = { eclipseDirection = GetEclipseDirection and "sun" or nil, impulseID = 1, runes = { { type = 1, ready = false } }, portraitRevision = 0, guildInviteDeclineEnabled = false, moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
+    change("move", { player = { eclipseDirection = GetEclipseDirection and "sun" or nil, impulseID = 1, looking = true, turning = true, runes = { { type = 1, ready = false } }, portraitRevision = 0, guildInviteDeclineEnabled = false, moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
         incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
     change("halt", { player = { eclipseDirection = GetEclipseDirection and "moon" or nil, runes = { { type = 2, ready = true } }, portraitRevision = 1, guildInviteDeclineEnabled = true, companions = {} } })
     change("learn-companion", { player = { companions = { CRITTER = {
@@ -888,6 +927,27 @@ local function exercise(ctx)
     action("pet-catalog", ctx.state, { petJournal = { pets = { { speciesID = 7 } } } })
     action("pet-collection", ctx.state, { petJournal = { pets = { { petID = "Pet-A", speciesID = 7 } } } })
     action("summon-companion", C_PetJournal.SummonPetByGUID, "Pet-A")
+    do
+        local player = ctx.character().player
+        if ctx.client == "forever" then
+            player.npeRestricted = true
+            change("tutorial-setup", { player = player })
+            action("incoming-tutorial-combat", ctx.state, { tutorialCombat = { effect = "SPELL_AURA_APPLIED",
+                destGUID = "Creature-0-1-2-3-504-ABC", spellID = 22 } })
+        end
+        player.spellConfirmations = {
+            { spellID = 41, confirmType = Enum.ConfirmationPromptUIType.StaticText, text = "Enter?",
+              duration = 1, live = true, currencyID = 0, currencyCost = 0, difficultyID = 0,
+              displayItemID = 0, itemContext = 0, treasureContextLevel = 0 },
+        }
+        change("incoming-spell-confirmation", { player = player })
+        action("spell-confirmation-timeout", ctx.advance, 1)
+        player.spellConfirmations = nil
+        player.selfResurrectOptions = { { id = 4, optionType = 0, canUse = true } }
+        change("incoming-self-resurrection", { player = player })
+        player.selfResurrectOptions = nil
+        change("incoming-self-resurrection", { player = player })
+    end
     change("place-totem", { player = { totems = { { name = "Ward" } }, multiCastTotemSpells = { { 40, 41 } } } })
     if C_LFGList.IsPremadeGroupFinderEnabled() then
         change("search-error", { lfg = { searchFailure = "timeout" } })
@@ -1064,6 +1124,233 @@ local function exercise(ctx)
     change("pet-dismissal", { pet = { name = "Pet", guid = "Pet-1", dismissDelay = .1 } })
     action("dismiss-pet", PetDismiss)
     action("dismiss-complete", ctx.advance, .1)
+    do
+        -- Use ordinary community operations. Club Finder is disabled on both builds.
+        local previousSocial = ctx.character().social
+        local friend = { bnetAccountID = 80, games = { { gameAccountID = 81, isOnline = true } } }
+        local social = { connected = true, featuresEnabled = true, bnet = { friend }, clubsEnabled = true,
+            joinConfirmations = { [81] = { questSessionActive = true, tank = false, healer = true, dps = false } },
+            friendTagsEnabled = true, titleFriendCustomNamesEnabled = true }
+        change("incoming-social-catalog", { social = social })
+        action("request-bnet-invite", BNRequestInviteFriend, 81)
+        action("block-bnet-friend", BNSetBlocked, 80, true)
+        action("unblock-bnet-friend", BNSetBlocked, 80, false)
+        action("set-bnet-afk", C_BattleNet.SetAFK, true)
+        social.legacyFriends, social.friendsListEnabled = false, false
+        social.friendTagsEnabled, social.titleFriendCustomNamesEnabled = false, false
+        change("incoming-social-status", { social = social })
+
+        local club = C_Club
+        action("create-community", club.CreateClub, "Survey", "S", "Example", 1, 88, true)
+        local id = club.GetSubscribedClubs()[1].clubId
+        action("edit-community", club.EditClub, id, nil, nil, "Updated")
+        action("focus-community-members", club.FocusMembers, id)
+        action("edit-community-note", club.SetClubMemberNote, id, 1, "Ready")
+        action("create-community-stream", club.CreateStream, id, "General", "", false)
+        local stream = club.GetStreams(id)[1].streamId
+        action("edit-community-stream", club.EditStream, id, stream, nil, "Topic", false)
+        action("focus-community-stream", club.FocusStream, id, stream)
+        action("send-community-message", club.SendMessage, id, stream, "Ready")
+        local message = club.GetMessageRanges(id, stream)[1].newestMessageId
+        action("edit-community-message", club.EditMessage, id, stream, message, "Meeting soon")
+        action("unfocus-community-streams", club.UnfocusAllStreams, true)
+        action("flush-community-cache", club.Flush)
+        action("request-community-history", club.RequestMoreMessagesBefore, id, stream, message, 1)
+        action("invite-community-member", club.SendCharacterInvitation, id, "Guest")
+        action("create-community-ticket", club.CreateTicket, id, 2, 120, stream, false)
+        local ticket = club.GetTickets(id)[1].ticketId
+        action("request-community-ticket", club.RequestTicket, ticket)
+        action("request-community-tickets", club.RequestTickets, id)
+        action("destroy-community-stream", club.DestroyStream, id, stream)
+        action("leave-community", club.LeaveClub, id)
+        change("incoming-social-reset", { social = previousSocial or false })
+
+        action("disable-chat", C_SocialRestrictions.SetChatDisabled, true)
+        action("enable-chat", C_SocialRestrictions.SetChatDisabled, false)
+        action("incoming-chat-restriction", ctx.state, { social = { changeFailed = true } })
+        action("request-chat-disable", C_SocialRestrictions.SetChatDisabled, true)
+        action("incoming-chat-reset", ctx.state, { social = false })
+
+        local voice = C_VoiceChat
+        local channel = { channelType = 2, channelID = 71, name = "Team" }
+        action("incoming-voice-devices", ctx.state, { voice = { enabled = true, providerID = 0,
+            availableChannels = { channel },
+            inputDevices = { { deviceID = "mic" } }, outputDevices = { { deviceID = "speaker" } },
+            remoteVoices = { { voiceID = 4, name = "Remote" } }, speakForMeAllowed = true } })
+        action("voice-login", voice.Login)
+        action("join-team-voice", voice.RequestJoinChannelByChannelType, 2, true)
+        channel.members = { { memberID = 7 } }
+        action("incoming-voice-member", ctx.state, { voice = { enabled = true, loggedIn = true,
+            providerID = 0, channels = { channel }, inputDevices = { { deviceID = "mic" } },
+            outputDevices = { { deviceID = "speaker" } },
+            remoteVoices = { { voiceID = 4, name = "Remote" } }, speakForMeAllowed = true } })
+        action("select-input-device", voice.SetInputDevice, "mic")
+        action("select-output-device", voice.SetOutputDevice, "speaker")
+        action("adjust-voice-sensitivity", voice.SetVADSensitivity, 53)
+        action("mute-voice", voice.SetMuted, true)
+        action("deafen-voice", voice.SetDeafened, true)
+        action("test-microphone", voice.BeginLocalCapture, true)
+        action("stop-microphone-test", voice.EndLocalCapture)
+        action("preview-remote-voice", voice.SpeakRemoteTextSample, "Hello")
+        action("stop-remote-voice", voice.StopSpeakingText)
+        if voice.SetActiveVoiceProvider then
+            action("switch-voice-provider", voice.SetActiveVoiceProvider, 1)
+        end
+        action("voice-logout", voice.Logout)
+
+        change("registrar", { interaction = { type = Enum.PlayerInteractionType.Registrar, guildCharterCost = 1000 } })
+        action("close-registrar", interface == 16001 and CloseGuildRegistrar or ClosePetitionRegistrar)
+        if C_GuildInfo.QueryGuildMemberRecipes then
+            local guid = "Player-1-4"
+            change("incoming-guild-catalog", { guild = { name = "Guild", rankIndex = 0,
+                preferred = { preferredLocaleID = 4, preferredDatacenterLocalityID = 9,
+                    lastPreferredLocaleChangeDate = 100, lastPreferredDatacenterLocalityChangeDate = 100 },
+                members = { { name = "Scout", guid = guid, recipes = { [164] = { [71] = true } } } } } })
+            action("request-guild-member-recipes", C_GuildInfo.QueryGuildMemberRecipes, guid, 164)
+            action("request-guild-recipe-members", C_GuildInfo.QueryGuildMembersForRecipe, 164, 71)
+            if C_GuildInfo.RequestPreferredPlaySettings then
+                action("request-guild-preferences", C_GuildInfo.RequestPreferredPlaySettings)
+            end
+            change("incoming-guild-reset", { guild = false })
+        end
+    end
+    do
+        -- Compare a player without enabling guild achievements.
+        if SetAchievementComparisonUnit then
+            local guid = "Player-1-123"
+            change("comparison-target", { target = { name = "Friend", player = true, guid = guid },
+                achievements = { [7] = { points = 5 }, comparisons = { target = { [7] = { completed = true } } } } })
+            action("compare-achievements", SetAchievementComparisonUnit, "target")
+            action("clear-comparison", ClearAchievementComparisonUnit)
+        end
+
+        local quests = { { id = 77, title = "Gather herbs", criteriaUpdate = {
+            specificTreeID = 34, description = "Find herbs", numFulfilled = 3, numRequired = 5,
+        } } }
+        if C_QuestLine and C_QuestLine.RequestQuestLinesForMap then
+            quests.questLines = { { mapID = 1411, info = { questID = 81, questLineID = 55, questName = "Trail" } } }
+        end
+        change("incoming-quest-criterion", { quests = quests })
+        if quests.questLines then action("map-quest-lines", C_QuestLine.RequestQuestLinesForMap, 1411) end
+        if C_QuestSession and C_QuestSession.RequestSessionStart then
+            action("quest-session-eligible", ctx.state, { questSession = { canStart = true, maxLevel = 30 } })
+            action("start-quest-session", C_QuestSession.RequestSessionStart)
+            action("stop-quest-session", C_QuestSession.RequestSessionStop)
+            action("incoming-quest-session", ctx.state, { questSession = { pending = Enum.QuestSessionCommand.Start,
+                details = { guid = "Player-1-2", name = "Friend" },
+            } })
+            action("decline-quest-session", C_QuestSession.SendSessionBeginResponse, false)
+        end
+        if C_AdventureJournal and C_AdventureJournal.ActivateEntry then
+            action("journal-options", ctx.state, { adventureJournal = { canBeShown = true, pages = {
+                {
+                    { action = "AJ_QUEST_LOG_OPEN", questID = 77, uiMapID = 1411 },
+                    { action = "AJ_PVP_ACTION", battleMasterListID = 2 },
+                    { action = "AJ_PVP_LFG_ACTION" },
+                },
+                {
+                    { action = "AJ_PVP_RBG_ACTION" },
+                    { action = "AJ_PVP_SKIRMISH_ACTION" },
+                    { action = "AJ_PVP_SPECIAL_BG_ACTION" },
+                },
+                { { action = "AJ_PVP_TRAINING_GROUNDS_ACTION" } },
+            } } })
+            local journal = C_AdventureJournal
+            action("journal-quest", journal.ActivateEntry, 1)
+            action("journal-battlefield", journal.ActivateEntry, 2)
+            action("journal-group-pvp", journal.ActivateEntry, 3)
+            action("journal-page", journal.SetPrimaryOffset, 1)
+            action("journal-rated-battleground", journal.ActivateEntry, 1)
+            action("journal-skirmish", journal.ActivateEntry, 2)
+            action("journal-special-battleground", journal.ActivateEntry, 3)
+            action("journal-page", journal.SetPrimaryOffset, 2)
+            action("journal-training-grounds", journal.ActivateEntry, 1)
+        end
+        if SetCemeteryPreference then
+            change("cemetery-map", { location = { mapID = 1411, maps = { [1411] = { graveyards = {
+                { graveyardID = 40, position = { x = .1, y = .2 }, name = "North", isGraveyardSelectable = true },
+            } } } } })
+            action("cemetery-choice", SetCemeteryPreference, 40)
+        end
+        if ctx.client == "forever" then
+            change("incoming-quest-blob", { location = { minimap = { questBlobs = { [77] = true } } } })
+        end
+
+        local offers = {
+            season = 12, warGameInviteSent = 2,
+            warGameInvite = { challenger = "Rival", mapName = "Gulch", timeout = 20, tournamentRules = false },
+            warGameReply = { guid = "Player-1-123", name = "Friend", accepted = true },
+            rewardsAvailable = true,
+            options = { wargameBattlegrounds = false, ratedBattlegrounds = true, ratedArenas = true,
+                ratedSoloShuffle = false, ratedBGBlitz = true },
+        }
+        if ArenaTeamRoster then
+            offers.arenaSeasonUsesTeams = true
+            offers.arenaTeamRosterUpdate = { allowQuery = true }
+        end
+        if BattlefieldMgrQueueInviteResponse and ctx.client == "forever" then
+            offers.worldQueues = { { status = "none", mapName = "Vale", queueID = 54, queueInvite = true } }
+            offers.battlegrounds = { { id = 2, name = "Gulch" } }
+            offers.brawl = { name = "Brawl", canQueue = true }
+        end
+        change("incoming-pvp-offers", { pvp = offers })
+        if offers.worldQueues then action("accept-world-pvp-queue", BattlefieldMgrQueueInviteResponse, 54, 1) end
+        if RequestPVPRewards then action("pvp-rewards", RequestPVPRewards) end
+        if RequestPVPOptionsEnabled then action("pvp-options", RequestPVPOptionsEnabled) end
+        if SetPVPRoles then action("pvp-roles", SetPVPRoles, false, true, true) end
+        change("incoming-pvp-talent-failure", { talents = { failedLearn = "pvp" } })
+        if C_Commentator and C_Commentator.EnterInstance and C_Commentator.UpdateMapInfo then
+            action("commentator-maps", ctx.state, { commentator = { maps = { { instances = {
+                { mapID = 559, mapName = "Arena" },
+            } } } } })
+            action("commentator-update-map", C_Commentator.UpdateMapInfo, "Arena")
+            action("commentator-select-match", C_Commentator.SetMapAndInstanceIndex, 1, 1)
+            action("commentator-enter-match", C_Commentator.EnterInstance)
+            local commentator = C_Commentator
+            action("commentator-update-players", commentator.UpdatePlayerInfo)
+            action("commentator-team-name", commentator.AssignPlayerToTeam, "Scout", "Pair")
+            action("commentator-player-name", commentator.AddPlayerOverrideName, "Scout", "Guide")
+            action("commentator-swap-teams", commentator.SwapTeamSides)
+            action("commentator-camera", commentator.SetCamera, 0, 0, 0, 0, 0, 0, 90)
+            action("commentator-reset", commentator.ResetSettings)
+            action("commentator-clear-history", commentator.FlushCommentatorHistory)
+            action("commentator-leave-match", commentator.ExitInstance)
+        end
+    end
+    do
+        change("incoming-power-timer", { auras = { player = {
+            { name = "Power", instanceID = 12, duration = 1, expires = GetTime() + 1, powerBarID = 82 },
+        } } })
+        action("block-aura", C_UnitAuras.AddBlockedAura, "player", 12)
+        action("clear-aura-blocks", C_UnitAuras.ClearBlockedAuras, "player")
+        action("power-timer-expiry", ctx.advance, 1)
+        action("combat-log-limit", C_CombatLog.SetMessageLimit, 12)
+        action("clear-combat-log", CombatLogClearEntries)
+        if C_PetBattles and C_PetBattles.AcceptQueuedPVPMatch then
+            action("incoming-pet-duel", ctx.state, { petBattleDuel = { fullName = "Opponent" } })
+            action("incoming-pet-duel-cancel", ctx.state, { petBattleDuel = false })
+            action("pet-opening", ctx.state, { petBattle = { skip = true } })
+            action("skip-pet-turn", C_PetBattles.SkipTurn)
+            action("pet-close", ctx.state, { petBattle = false })
+            local proposal = { status = "proposal", estimatedTime = 25, queuedTime = 9 }
+            action("incoming-pet-queue", ctx.state, { petBattleQueue = proposal })
+            action("accept-pet-match", C_PetBattles.AcceptQueuedPVPMatch)
+            action("leave-pet-queue", C_PetBattles.StopPVPMatchmaking)
+            action("incoming-pet-queue", ctx.state, { petBattleQueue = proposal })
+            action("decline-pet-match", C_PetBattles.DeclineQueuedPVPMatch)
+        end
+        action("pet-collection", ctx.state, { petJournal = { pets = {
+            { petID = "BattlePet-0-000000000001", speciesID = 7, canRelease = true },
+        } } })
+        action("release-battle-pet", C_PetJournal.ReleasePetByID, "BattlePet-0-000000000001")
+        if ctx.client == "forever" then
+            change("pet-move-setup", { pet = { name = "Pet", guid = "Pet-1", order = "PET_ACTION_FOLLOW" } })
+            action("move-pet", PetMoveTo)
+            action("follow-with-pet", PetFollow)
+            action("stable-favorite-setup", ctx.state, { stable = { [3] = { name = "Howl" } } })
+            action("favorite-stable-pet", C_StableInfo.SetPetFavorite, 3, true)
+        end
+    end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns
