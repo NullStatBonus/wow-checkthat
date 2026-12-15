@@ -20,12 +20,16 @@ test("item refresh reads only pinned IDs, pauses for combat and publishes atomic
     CTProbeDB.harvest = { items = { [90] = "unrelated" } }
     SlashCmdList.CTPROBE("gaps items")
     T.eq(#calls, 8)
+    SlashCmdList.CTPROBE("gaps")
+    T.ok(CP.has("8 of 17 items checked"))
+    T.eq(#calls, 8)
     T.eq(G.db().I6, nil)
     SlashCmdList.CTPROBE("gaps items")
     SlashCmdList.CTPROBE("collect")
     T.eq(CTProbeDB.collect, nil)
     combat = true
     st.advance(1)
+    T.ok(CP.has("8 of 17 items checked. Paused for combat"))
     T.eq(#calls, 8)
     combat = false
     st.advance(3)
@@ -67,6 +71,8 @@ test("missing item answers stop the scan and resume only missing IDs", function(
     end)
     H.stub(C_Item, "RequestLoadItemDataByID", function() requests = requests + 1 end)
     SlashCmdList.CTPROBE("gaps items")
+    SlashCmdList.CTPROBE("gaps status")
+    T.ok(CP.has("7 of 17 items checked. Waiting for item 4"))
     st.advance(12)
     T.eq(requests, 1)
     T.eq(G.db().I6, nil)
@@ -115,6 +121,8 @@ test("resume uses only current scoped packed rows after a reload", function()
     CTProbeDB.itemRefresh = { build = G.build(), items = { [1] = '{"p":99}', [2] = false, [900] = '{"p":9}' } }
     H.stub(C_Item, "GetItemInfo", item)
     SlashCmdList.CTPROBE("gaps items")
+    SlashCmdList.CTPROBE("gaps status")
+    T.ok(CP.has("9 of 17 items checked"))
     st.advance(2)
     local rows = G.db().I6.v.items
     T.eq(ns.unpackRow(rows[1]).p, 99)
@@ -128,6 +136,7 @@ test("a paused scan keeps completed rows and cancels outstanding timers", functi
     H.stub(C_Item, "GetItemInfo", function(id) calls = calls + 1; return item(id) end)
     SlashCmdList.CTPROBE("gaps items")
     SlashCmdList.CTPROBE("gaps stop")
+    T.ok(CP.has("8 of 17 items checked. Paused."))
     st.advance(1)
     T.eq(calls, 8)
     T.eq(G.db().I6, nil)
@@ -147,7 +156,9 @@ test("the full pinned item list completes without reads outside its scope", func
         return item(id)
     end)
     SlashCmdList.CTPROBE("gaps items")
-    st.advance(200)
+    st.advance(16)
+    T.ok(CP.has("of 20294 items checked"), "progress without typing a command")
+    st.advance(184)
     T.eq(calls, 20294)
     T.eq(ns.gaps.db().I6.v.complete, true)
     for first, last in ns.itemScope.ranges:gmatch("(%d+)%-(%d+)") do

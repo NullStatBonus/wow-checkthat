@@ -2895,10 +2895,10 @@ SlashCmdList.CTPROBE = function(msg)
     end
     if ctNS.gaps and ctNS.gaps.itemScan then
         if msg == "gaps stop" then
+            ctNS.gaps.itemScan(true)
             ctNS.gaps.itemScan = nil
-            say("I6: paused. /reload to save, then /ctp gaps items to resume")
         else
-            say("I6: scan in progress. /ctp gaps stop to pause")
+            ctNS.gaps.itemScan()
         end
         return
     end

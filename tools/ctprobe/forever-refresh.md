@@ -63,7 +63,7 @@ Run one command at a time outside combat. Save with `/reload` after each result.
 - `/ctp gaps read W21` checks private Settings category tables. Leave Settings closed.
 - `/ctp gaps read W16` briefly shows and closes a test dialog. Use only with no other dialog open. Leave its buttons alone.
 - `/ctp gaps read P7` can play one tick on the Master channel. Run only with CheckThat installed and the volume comfortable.
-- `/ctp gaps items` checks 20,294 full item IDs. Wait for completion. If it stops for a missing answer, save and resume once. Keep the partial file if it stops again.
+- `/ctp gaps items` checks 20,294 full item IDs. Chat shows progress every 15 seconds while scanning. Type `/ctp gaps` during the scan to check progress or combat pauses. The count includes saved rows as the probe checks them again. Wait for completion. If it stops for a missing answer, save and resume once. Keep the partial file if it stops again.
 - `/ctp gaps nodes` reads only the class tree IDs and node lists. Do not use the deep S4 reader.
 - `/ctp gaps read S13` reads tree hashes. Use the same character as the node check after saving its result.
 - `/ctp tablekeys` is the separate optional [table-key check](../../docs/maintaining.md#compare-table-key-access) for #864. It does not contribute to the 89 calibration groups.

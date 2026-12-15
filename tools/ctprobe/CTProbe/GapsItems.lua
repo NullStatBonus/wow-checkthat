@@ -344,10 +344,21 @@ function G.refreshItems()
     end
     local items = {}
     local pos, pending, attempt = 1, {}, 0
+    local nextReport, paused = GetTime() + 15, false
+    local function progress(stopped)
+        local state = stopped and "Paused" or InCombatLockdown() and "Paused for combat"
+            or pending[1] and ("Waiting for item " .. pending[1]) or "Scanning"
+        local hint = stopped and "/reload to save, then /ctp gaps items to resume" or "/ctp gaps stop to pause"
+        ns.say(("I6: %d of %d items checked. %s. %s"):format(pos - 1 - #pending, #ids, state, hint))
+        nextReport = GetTime() + 15
+    end
     local function slice()
-        if G.itemScan ~= slice then return end
-        if G.refreshBuild() ~= build then G.itemScan = nil; return end
-        if InCombatLockdown() then C_Timer.After(1, slice) return end
+        if G.itemScan ~= progress then return end
+        if G.refreshBuild() ~= build then G.itemScan = nil; ns.say("I6: build changed. Scan stopped"); return end
+        local combat = InCombatLockdown() and true or false
+        if combat ~= paused or (not combat and GetTime() >= nextReport) then progress() end
+        paused = combat
+        if combat then C_Timer.After(1, slice) return end
         -- No more than eight IDs in flight. Never release another batch
         -- while the client still owes a reply to this one.
         if #pending == 0 then
@@ -387,7 +398,7 @@ function G.refreshItems()
             ns.say("I6: " .. #ids .. " items complete. /reload to save")
         end
     end
-    G.itemScan = slice
+    G.itemScan = progress
     ns.say("I6: checking " .. #ids .. " items. Combat pauses the scan. /ctp gaps stop to pause")
     slice()
 end

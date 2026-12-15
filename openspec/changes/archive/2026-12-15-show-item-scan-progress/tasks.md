@@ -1,0 +1,1 @@
+- [x] Verify progress, missing answers, combat, pause, resume and full-scope completion in the fake client.
