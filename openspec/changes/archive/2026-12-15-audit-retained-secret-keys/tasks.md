@@ -1,0 +1,4 @@
+- [x] Inspect both pinned signatures, loaded consumer and existing secret proxy handling.
+- [x] Reproduce and detect retained secret keys after normal and raw assignments.
+- [x] Cover ordinary keys, removed keys, unsupported options, client boundaries and default reporting.
+- [x] Document the evidence limits.

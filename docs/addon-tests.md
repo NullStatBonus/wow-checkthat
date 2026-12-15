@@ -595,6 +595,8 @@ item notification, use `ctx.state({housing={enabled=true, acquiredItem={itemType
 The icon is optional. The notification is consumed once per supplied snapshot
 and grants no item. Use `ctx.state({housing=false})` to reset the fixture.
 
+On Forever at level 9, call `ctx.assertClean()` after exercising code that uses `settablesecurity(t, Enum.TableSecurityOption.DisallowSecretKeys)`. A retained secret key fails the check even after `rawset`. A secret value under an ordinary key is allowed. The check cannot see reads, removed keys or writes to tables that have already been collected.
+
 At level 9, `table.freeze(t)` marks the original table for `table.isfrozen(t)`. Call `ctx.assertClean()` to detect changed keys, values or metatable identity. Checks are shallow and keep the first snapshot. Nested tables and writes delegated to another table through `__newindex` stay independent. The check skips weak table contents. It cannot catch a write restored before the check or reproduce immediate write errors and addon ownership restrictions.
 
 At level 9, call `ctx.assertClean()` to catch addon attempts to use `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` or `PortGraveyard`. The check includes attempts during addon loading and outside combat. It reports the count and first blocked action even with `allowTaint=true`. The harness performs no movement, death or transport. Calls from simulated secure stock code remain unresolved.

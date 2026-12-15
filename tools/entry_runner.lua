@@ -1569,6 +1569,9 @@ local function run(spec, opts)
                 if cur.st.frozenTableChanged and cur.st.frozenTableChanged() then
                     error("ctx.assertClean: frozen table contents or metatable changed", 2)
                 end
+                if cur.st.hasDisallowedSecretKey and cur.st.hasDisallowedSecretKey() then
+                    error("ctx.assertClean: table marked DisallowSecretKeys contains a secret key", 2)
+                end
                 if not aopts.allowTaint then
                     if cur.st.tainted and next(cur.st.tainted) ~= nil then
                         local k = next(cur.st.tainted)
