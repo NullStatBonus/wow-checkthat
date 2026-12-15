@@ -1274,7 +1274,6 @@ return function(env)
     end
     d.IsActiveBattlefieldArena = function() local i = S.instance; return i ~= nil and i.type == "arena" or false, nil end
     d.IsArenaSkirmish = function() local i = S.instance; return i ~= nil and i.skirmish and true or false end
-    d.GetGameTime = function() local t = S.time or {}; return t.hour or 12, t.minute or 0 end
     st.inWorld = st.loggedIn
     d.IsPlayerInWorld = function() return st.inWorld end
     if client == "forever" then
@@ -17726,7 +17725,7 @@ return function(env)
     -- Mirror timers: ONE list, the mirror area (mirrors is another name for it): { timer = "BREATH", value =, maxvalue = (or max), scale =,
     -- paused =, label = }. "UNKNOWN" is the answer for no timer (Blizzard_UIParent MirrorTimer: if ( timer == "UNKNOWN" )).
     -- wiki: API GetMirrorTimerInfo: timer, initial, maxvalue, scale, paused, label; GetMirrorTimerProgress
-    -- Measured (CTProbe gap I18, Era 1.15.9.71313 and Forever 1.60.1.71309, underwater): seven values, the last 0; the index is the timer's slot, not its place in a list:
+    -- Measured (CTProbe gap I18, Era 1.15.9.71313 and Forever 1.60.1.71346, underwater): seven values, the last 0; the index is the timer's slot, not its place in a list:
     -- while BREATH ran, 1 and 3 answered "UNKNOWN", 0, 0, 0, 0, "", 0 and 2 answered BREATH. The slots are EXHAUSTION 1, BREATH 2, FEIGNDEATH 3 (only BREATH is measured);
     -- another timer takes its place in the list.
     local MIRROR_SLOT = { EXHAUSTION = 1, BREATH = 2, FEIGNDEATH = 3 }
@@ -18429,6 +18428,11 @@ return function(env)
     end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        for _, key in ipairs({ "realmOffsetMinutes", "serverLocalOffsetSeconds" }) do
+            local n = v[key]
+            need(n == nil or (type(n) == "number" and n % 1 == 0 and math.abs(n) <=
+                (key == "realmOffsetMinutes" and 2880 or 172800)), "player." .. key .. " needs an integer within two days")
+        end
         need(v.areaID == nil or isID(v.areaID), "player.areaID needs a positive integer")
         need(v.trialXP == nil or v.trialXP == 0 or isID(v.trialXP), "player.trialXP needs a nonnegative integer")
         local limits = v.scriptBucketThrottleLimits
@@ -20709,7 +20713,17 @@ return function(env)
         end
         return copy(v)
     end
-    function build.mirror(v) need(type(v) == "table", "mirror is a list of { timer = \"BREATH\", value =, maxvalue =, scale =, paused =, label = }"); return copy(v) end
+    function build.mirror(v)
+        need(type(v) == "table", "mirror is a list of timer rows")
+        for _, row in ipairs(v) do
+            need(type(row) == "table", "mirror needs a timer row")
+            for _, key in ipairs({ "startValue", "startScale" }) do
+                local n = row[key]
+                need(n == nil or (type(n) == "number" and math.abs(n) < math.huge), "mirror." .. key .. " needs a finite number")
+            end
+        end
+        return copy(v)
+    end
     function build.macros(v)
         need(type(v) == "table", "macros is a list of { name =, icon =, body =, character = true }")
         for i, m in ipairs(v) do need(type(m) == "table" and m.name, "macro " .. i .. " needs a name") end
@@ -22413,7 +22427,8 @@ return function(env)
         for _, row in ipairs(v) do
             local prior = before[row.timer]
             if row.timer and not prior then
-                ev("MIRROR_TIMER_START", mirrorInfo(row))
+                local timer, initial, maximum, scale, paused, label = mirrorInfo(row)
+                ev("MIRROR_TIMER_START", timer, row.startValue or initial, maximum, row.startScale or scale, paused, label)
             elseif prior and (row.paused or 0) ~= (prior.paused or 0) then
                 ev("MIRROR_TIMER_PAUSE", row.timer, row.paused or 0)
             end

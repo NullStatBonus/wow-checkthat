@@ -1637,7 +1637,9 @@ Keep a group member’s GUID stable when changing `outOfRange` or `otherParty`. 
 
 Set `pvp.arena[i].specID`, `pvp.timerMS` and `pvp.honor.lifetime.honorableKills` to exercise arena preparation, timer and kill callbacks. Era reports changes to player health and `pvpRank`. Forever reports changes to `chargedPowerPoints` and the PvP flag.
 
-For a breath timer, set `mirror = { { timer = "BREATH", value = 30000, maxvalue = 60000 } }`. Set `paused = 1` on that row to pause it. Clear the list to stop it.
+At level 9, `ctx.character({player={realmOffsetMinutes=-60, serverLocalOffsetSeconds=-21600}})` shifts the game clock and current calendar back one hour and the server-local timestamp back six hours. Both offsets default to zero and accept whole units within two days of the virtual clock. Local time and the server epoch stay unchanged. Use these offsets to test midnight or a month change.
+
+For a breath timer, set `mirror = { { timer = "BREATH", value = 30000, maxvalue = 60000 } }`. Set `paused = 1` on that row to pause it. Clear the list to stop it. To reproduce a start callback that differs from the slot, supply `startValue` and `startScale`. These fields affect only `MIRROR_TIMER_START`. Slot information uses `initial` (or `value`) and `scale`. Progress reads `value`.
 
 On Era, entering the dead state records a synthetic `UNIT_DIED` combat log entry when unrestricted. Read it in the callback with `CombatLogGetCurrentEventInfo()`. Enable filtered events and set a matching filter for the filtered callback. Forever lacks this public reader. The fixture does not simulate a complete combat stream.
 

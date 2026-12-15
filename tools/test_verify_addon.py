@@ -81,7 +81,12 @@ class Verification(unittest.TestCase):
                 self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
             with patch.dict(next(iter(readings["S11"].values()))["v"], playerBank=False):
                 self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
-            for group in ("C5", "M11", "M12", "S8", "S11", "U6", "U7", "U8",
+            for group, key in (("H1", "loaded"), ("H2", "locale"), ("H7", "loaded"),
+                               ("M1", "calendarMinusGameMinutes"), ("W1", "effective")):
+                with patch.dict(next(iter(readings[group].values()))["v"], {key: False}):
+                    self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
+            for group in ("H1", "H2", "H7", "M1", "I16", "I18", "W1",
+                          "C5", "M11", "M12", "S8", "S11", "U6", "U7", "U8",
                           "C1", "C2", "C3", "C4", "P7", "I3", "I7", "I9", "I10", "I19", "I20", "U1", "U2", "U3", "U4", "U9",
                           "U11", "U13", "U14", "M6", "M7", "M8"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):

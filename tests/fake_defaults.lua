@@ -601,7 +601,16 @@ return function(env)
 
     -- The game clock is the virtual clock's time of day (wiki: API GetGameTime: hours, minutes), day from 06:00 to 18:00
     -- (unmeasured, chosen, gap M1).
-    local function hm() local t = _G.time and _G.time() or 0; return math.floor(t / 3600) % 24, math.floor(t / 60) % 60 end
+    local function offset(key)
+        return env.level9 and st.character and st.character.state().player[key] or 0
+    end
+    local function realmTime()
+        return (_G.time and _G.time() or 0) + offset("realmOffsetMinutes") * 60
+    end
+    local function hm()
+        local t = realmTime()
+        return math.floor(t / 3600) % 24, math.floor(t / 60) % 60
+    end
     d.GetGameTime = hm
     d["C_DateAndTime.IsDayTime"] = function() local h = hm(); return h >= 6 and h < 18 end
     -- The calendar time is the virtual clock's UTC date (wiki: API C_DateAndTime.GetCurrentCalendarTime, CalendarTime).
@@ -613,7 +622,7 @@ return function(env)
         if client == "era" and env.level9 then out.day = t.day end -- level 9 only (#424)
         return out
     end
-    d["C_DateAndTime.GetCurrentCalendarTime"] = function() return calendar() end
+    d["C_DateAndTime.GetCurrentCalendarTime"] = function() return calendar(realmTime()) end
     if env.level9 then -- level 9 only (#405)
         env.calendarAt = calendar
         -- CTProbe M1 records hour and minute on both clients. The simulated local date uses UTC.
@@ -623,7 +632,9 @@ return function(env)
         end
         d["C_PetJournal.GetNumPetSources"] = function() return 12 end -- measured (CTProbe gaps I16, Era 1.15.9.71313 and Forever 1.60.1.71309): 12 pet sources
     end
-    d["C_DateAndTime.GetServerTimeLocal"] = function() return _G.time and _G.time() or 0 end
+    d["C_DateAndTime.GetServerTimeLocal"] = function()
+        return (_G.time and _G.time() or 0) + offset("serverLocalOffsetSeconds")
+    end
     -- An atlas the client has answers its size; without a recording the fake client knows no texture, so every atlas is 16 by 16 (chosen, gap M17: the real
     -- ones are, e.g., 128 by 128, and the recording of CTProbe v17 holds them). Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M17): the
     -- table has no `filename`, a nil name raises the usage error, and a number or "" answers nothing.

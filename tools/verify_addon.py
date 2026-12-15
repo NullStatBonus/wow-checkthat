@@ -112,11 +112,13 @@ CALIBRATION_FIELDS = {
     "P7": ("tick", "missingFile", "lowerCaseChannel"),
     "C5": ("rows", "numBindings", "currentSet", "clicks", "modified"),
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
+    "H1": ("addonLoaded", "exists", "types"), "H2": ("fields",), "H7": ("addonLoaded", "fields"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
     "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
     "I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I9": ("ready", "opened", "order"),
     "I10": ("pickup1", "pickup2", "putdownEmpty"),
+    "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"), "I18": ("BREATH",),
     "I19": ("bow", "gun", "mace", "potion", "sword", "wand"),
     "I20": ("samples",),
     "U1": ("stats",), "U2": ("defense",), "U3": ("xp", "xpMax", "exhaustion"),
@@ -127,6 +129,7 @@ CALIBRATION_FIELDS = {
     "U6": ("dead", "friendly", "hostile", "neutralAttackable"),
     "U7": ("1", "2"), "U8": ("succeeded",),
     "U9": ("itemIDByGUID", "itemIDByBadGUID"),
+    "M1": ("calendarFields", "localGameTime"),
     "M6": ("positional", "positionalWidth", "nilArg", "badSpec"),
     "M7": ("clampStrings", "lerpNil", "roundString", "tIndexOfMissing", "wipeNil", "secureCallFunctionError"),
     "M8": ("abbreviate", "abbreviateLarge", "breakUp", "ambiguate", "globals"),
@@ -139,6 +142,7 @@ CALIBRATION_FIELDS = {
     "S11": ("unknown", "unknownHidden", "unknownBank", "autoAttack", "isKnown"),
     "T1": ("atOnce", "later"),
     "T2": ("uncachedItemId", "uncachedLink"), "T4": ("setHyperlink", "refresh"),
+    "W1": ("frame", "texture", "fontString"),
     "W6": ("ReputationFrame",), "W7": ("samples",), "W9": ("events",),
     "W10": ("layouts",),
     "W11": ("button", "buttonPanel", "editBox", "editBoxInput", "itemButton", "itemButtonTemplate"),
@@ -189,6 +193,16 @@ def gap_build(bundle, client):
             data = row.get("v")
             if not isinstance(data, dict) or any(
                     not isinstance(data.get(field), (dict, list)) or not data[field] for field in fields):
+                return "missing"
+            if name in ("H1", "H2", "H7") and data.get("loaded") is not True:
+                return "missing"
+            if name == "H2" and not (isinstance(data.get("locale"), str) and data["locale"]):
+                return "missing"
+            if name == "M1" and any(type(data.get(key)) is not int for key in (
+                    "gameMinusLocalMinutes", "serverLocalMinusTimeSeconds", "serverMinusTimeSeconds",
+                    "calendarMinusGameMinutes", "calendarWeekdayRange")):
+                return "missing"
+            if name == "W1" and type(data.get("effective")) not in (int, float):
                 return "missing"
             if name == "S11" and type(data.get("playerBank")) is not int:
                 return "missing"

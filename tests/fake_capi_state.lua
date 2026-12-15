@@ -16495,7 +16495,7 @@ return function(env)
         area("calendar", nil, {})
         local function displayed(offset)
             local t = S.calendar
-            if not t.year then t = date(_G.GetServerTime()) end
+            if not t.year then t = _G.C_DateAndTime.GetCurrentCalendarTime() end
             return month(t.year, t.month, offset)
         end
         def("C_Calendar.SetAbsMonth", function(m, y) S.calendar.year, S.calendar.month = y, m end)

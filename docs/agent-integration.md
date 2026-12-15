@@ -310,6 +310,8 @@ At level 9, register a panel with `RegisterUIPanel` and show it before testing `
 
 For a Forever test of Blizzard event routes at level 9, call `GameEvent.InitEvents()` inside the fixture before firing the event. The harness leaves these subscriptions off at startup. Check a handler effect separately from event delivery. A stub or typed default called directly inside the handler appears in the offline report without its event arguments. For a scrolling list, advance the clock through interpolation before checking its final offset.
 
+For level 9 date boundaries, set `player.realmOffsetMinutes` in `ctx.character`. Use `player.serverLocalOffsetSeconds` separately for server-local timestamps. For mirror timers, `startValue` and `startScale` override only the start event payload.
+
 At level 9, advance the fixture clock before inspecting fades or synchronized flashes. For chat completion, send Escape with suggestions open and check that the draft survives. Supply focus and typing events explicitly. For nameplates, reuse the frame with a second unit and check that its display flags change.
 
 At level 9, inspect anchors after a layout change and advance time before checking a smoothed bar. Test flyout closure by hiding the popup. For a cancellable scene, set both `cinematic.scene` and `cinematic.canBeCancelled` to true in the character fixture. Check the resulting state separately from native playback.

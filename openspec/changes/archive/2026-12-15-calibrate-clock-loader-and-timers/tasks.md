@@ -1,0 +1,3 @@
+- [x] Compare H1, H2, H7, M1, I16, I18 and W1 on both builds.
+- [x] Test realm date boundaries, offset validation and independent timer callbacks.
+- [x] Require recorded inputs and document numerical precision and fixture limits.
