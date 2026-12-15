@@ -1877,6 +1877,8 @@ For the full check, [collect the finished runs](harvesting.md) and supply the tw
 
 The probe saves widget checks across reloads and measures timers again on load. Verification checks both builds independently. It requires one counter tick between scheduling and running `C_Timer.After(0)` inside a timer or an `OnUpdate` handler. Look for `timers.build`, `timers.afterInAfter` and `timers.afterInOnUpdate` in the probe diagnostics. Older files without timers still support widget comparisons with `ct behavior`. They cannot verify a release.
 
+For a single-build bundle, `ct verify-addon` lists each failed calibration group on standard error. For example, `calibration era H3: mismatch` means a dependency reload reading disagrees with the replay contract. H3 and H5 check saved counters, callback order and return counts separately for each session. W6 checks the captured reputation viewport, including the initial scroll range. It does not establish how the screen looks or how far a wheel action moves.
+
 For failed item loads (I4), verification checks each lookup form, the request return count, and both failure callbacks. Incomplete readings give `missing`. A different callback order, success flag, or interval gives `mismatch`. Review the saved trace before collecting another sample.
 
 ### Prepare the remaining player checks

@@ -299,12 +299,77 @@ def item_cache_gap(data, client):
             return "mismatch"
 
 
-def gap_build(bundle, client, rules=None, functions=None):
+def calibration_difference(actual, expected):
+    """Check the fields used by a replay. Preserve Lua's distinction between false and zero."""
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            return "missing"
+        for key, value in expected.items():
+            issue = calibration_difference(actual.get(key), value)
+            if issue:
+                return issue
+    elif isinstance(expected, list):
+        if not isinstance(actual, list) or len(actual) < len(expected):
+            return "missing"
+        if len(actual) != len(expected):
+            return "mismatch"
+        for item, value in zip(actual, expected):
+            issue = calibration_difference(item, value)
+            if issue:
+                return issue
+    elif type(expected) in (int, float):
+        if type(actual) not in (int, float) or (type(actual) is float and not math.isfinite(actual)):
+            return "missing"
+        # Only the three fractional W6 comparisons allow rounding in the Lua replay.
+        if actual != expected and (type(expected) is int or not expected - 0.001 < actual < expected + 0.001):
+            return "mismatch"
+    elif type(actual) is not type(expected):
+        return "missing"
+    elif actual != expected:
+        return "mismatch"
+
+
+def reload_gap(group, data):
+    # Each character has an independent counter. The sessions need not be consecutive.
+    now = data.get("depACounterNow" if group == "H3" else "counterNow")
+    if type(now) is not int or now < 1:
+        return "missing"
+    order = ["file", "ADDON_LOADED"]
+    loaded = dict(n=2, v=[True, True])
+    counters = dict(db="table", counterBefore=now - 1, counterAfter=now)
+    if group == "H3":
+        dep = dict(depACounter=now, depADb="table", depAGlobal="table")
+        expected = dict(loaded=True, depADb="table", depBDbLast=dict(depACounter=now),
+                        depALoaded=loaded, depBLoaded=loaded,
+                        a=dict(fileScope=dict(db="nil"), order=order, addonLoaded=counters),
+                        b=dict(fileScope=dict(dep, depAAddonLoadedSeen=True), order=order,
+                               addonLoaded=dict(dep, ownDb="table", previousSession=dict(depACounter=now - 1))))
+    else:
+        expected = dict(loaded=True, globalBefore="nil", dbNow="table", loadedAfter=loaded,
+                        loadedBefore=dict(n=2, v=[False, False]), lod=dict(n=1, v=[True]), load=dict(n=2, v=[True]),
+                        record=dict(order=order, fileScope=dict(db="nil", loggedIn=True),
+                                    ADDON_LOADED=dict(counters, loggedIn=True)))
+    return calibration_difference(data, expected)
+
+
+def scroll_gap(panel, client):
+    # Only the W6 viewport reproduced in test_level9_scroll_calibration.lua.
+    if client == "era":
+        return calibration_difference(panel, dict(fauxOffsetFn=True, scrollFrames=[dict(height=354, range=0, offset=0)]))
+    box = dict(depth=1, viewKind="extent", dataProviderSize=5, GetFrameCount=5, frames=dict(total=5, shown=5),
+               GetUpperPadding=10, GetLowerPadding=10, GetScrollPercentage=0, GetHeight=409, GetVisibleExtent=409,
+               GetWidth=363.0, GetDerivedExtent=180.0, GetVisibleExtentPercentage=409 / 180, GetPanExtent=31,
+               GetDerivedScrollRange=0, HasScrollableExtent=False)
+    return calibration_difference(panel, dict(boxes=[box]))
+
+
+def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
     if any(row.get("sourceBuild", build) != build for rows in gaps.values() for row in rows.values()):
         return "mixed"
-    for name, fields in calibration_groups(client).items():
+
+    def check(name, fields):
         if name == "I3" and client == "forever":
             fields += ("norepair",)
         if name == "I7" and client == "era":
@@ -385,6 +450,14 @@ def gap_build(bundle, client, rules=None, functions=None):
                 return "missing"
             if name == "H12" and data.get("loggedIn") is not False:
                 return "missing"
+            if name in ("H3", "H5"):
+                issue = reload_gap(name, data)
+                if issue:
+                    return issue
+            if name == "W6":
+                issue = scroll_gap(data["ReputationFrame"], client)
+                if issue:
+                    return issue
             if name == "I4":
                 issue = item_cache_gap(data, client)
                 if issue:
@@ -419,7 +492,16 @@ def gap_build(bundle, client, rules=None, functions=None):
                 return "missing"
             if name == "S11" and type(data.get("playerBank")) is not int:
                 return "missing"
-    return build
+
+    first_issue = None
+    for name, fields in calibration_groups(client).items():
+        issue = check(name, fields)
+        if issue:
+            if not diagnose:
+                return issue
+            first_issue = first_issue or issue
+            print(f"calibration {client} {name}: {issue}", file=sys.stderr)
+    return first_issue or build
 
 
 def valid_value(row):
@@ -463,7 +545,7 @@ def value_build(bundle):
     return "missing"
 
 
-def calibration_sources():
+def calibration_sources(*, diagnose=False):
     def read(name):
         with open(os.path.join(ct.ROOT, "tools", "clients", name + ".json"), encoding="utf-8") as f:
             return json.load(f)
@@ -474,7 +556,7 @@ def calibration_sources():
         census = read(cl)
         rules = census.get("enums", {}).get("GameRule", {}) if census["build"] == gaps[cl]["build"] else None
         builds[cl] = dict(census=census["build"], values=value_build(values[cl]),
-                          gaps=gap_build(gaps[cl], cl, rules, values[cl].get("functions")))
+                          gaps=gap_build(gaps[cl], cl, rules, values[cl].get("functions"), diagnose=diagnose))
     return builds, {cl: value_inventory(values[cl], builds[cl]["census"]) for cl in ct.CLIENT_ALIAS}
 
 
@@ -701,7 +783,7 @@ def run(a, pins=None):
     seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
     failures = ct.strict_test_failures(got, ct.census_manifests())
     compiled = ct.merge_sections(plan)
-    builds, inventories = calibration_sources()
+    builds, inventories = calibration_sources(diagnose=True)
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
                     readings, runs, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
                     conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)

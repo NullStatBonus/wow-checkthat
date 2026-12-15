@@ -62,6 +62,49 @@ class Verification(unittest.TestCase):
                 with self.subTest(client=client, changes=changes), patch.dict(target, changes):
                     self.assertEqual(v.gap_build(bundle, client), expected)
 
+    def test_reload_and_scroll_calibration_rejects_incomplete_and_divergent_sessions(self):
+        bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        for client, bundle in bundles.items():
+            self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+            def last(group):
+                return list(bundle["gaps"][group].values())[-1]["v"]
+            dep, lod, panel = last("H3"), last("H5"), last("W6")["ReputationFrame"]
+            cases = [
+                (dep["a"], dict(order=["ADDON_LOADED", "file"]), "mismatch"),
+                (dep["b"]["fileScope"], dict(depAAddonLoadedSeen=1), "missing"),
+                (dep["b"]["addonLoaded"], dict(previousSession={}), "missing"),
+                (dep["b"]["addonLoaded"]["previousSession"], dict(depACounter=dep["depACounterNow"]), "mismatch"),
+                (lod["record"]["ADDON_LOADED"], dict(counterBefore=lod["counterNow"]), "mismatch"),
+                (lod["record"], dict(fileScope={"db": "table", "loggedIn": True}), "mismatch"),
+                (lod["load"], dict(n=1), "mismatch"),
+                (lod["loadedBefore"], dict(v=[False]), "missing"),
+            ]
+            if client == "era":
+                scroll = panel["scrollFrames"][0]
+                cases.extend([(panel, dict(scrollFrames=[]), "missing"), (scroll, dict(offset=False), "missing"),
+                              (scroll, dict(range=1), "mismatch"), (panel, dict(fauxOffsetFn=False), "mismatch")])
+            else:
+                box = panel["boxes"][0]
+                cases.extend([(box, dict(frames={"shown": 5}), "missing"), (box, dict(GetDerivedExtent=181), "mismatch"),
+                              (box, dict(GetFrameCount=4), "mismatch"), (box, dict(GetWidth=float("nan")), "missing"),
+                              (box, dict(HasScrollableExtent=True), "mismatch")])
+                with patch.dict(box, GetDerivedExtent=180, GetWidth=363, GetExtent=123):
+                    self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+            for target, changes, expected in cases:
+                with self.subTest(client=client, changes=changes), patch.dict(target, changes):
+                    self.assertEqual(v.gap_build(bundle, client), expected)
+
+    def test_calibration_diagnostics_identify_all_groups_without_session_data(self):
+        bundle = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]["era"]
+        del bundle["gaps"]["H3"]
+        bundle["gaps"]["W6"]["private session"] = {"v": {}}
+        with patch.object(v.sys, "stderr") as stream:
+            self.assertEqual(v.gap_build(bundle, "era", diagnose=True), "missing")
+        lines = "".join(call.args[0] for call in stream.write.call_args_list)
+        self.assertIn("era H3: missing", lines)
+        self.assertIn("era W6: ambiguous", lines)
+        self.assertNotIn("private", lines)
+
     def test_item_fields_cannot_certify_malformed_packed_data(self):
         gaps = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
         for client, bundle in gaps.items():
