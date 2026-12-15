@@ -2375,7 +2375,10 @@ return function(env)
             isGuild = tab.isGuild == true, shouldHide = tab.shouldHide == true, specID = tab.specID, offSpecID = tab.offSpecID } end
     end
     local function slotFor(id) for i, s in ipairs((book())) do if s.id == id then return i end end end
-    d["C_SpellBook.FindSpellBookSlotForSpell"] = function(id) return slotFor(id) end
+    d["C_SpellBook.FindSpellBookSlotForSpell"] = function(id)
+        local slot = slotFor(id)
+        if slot then return slot, Enum.SpellBookSpellBank.Player end
+    end
     d["C_SpellBook.FindSpellBookSlotBySpellID"] = function(id) return slotFor(id) end
     d.IsSpellKnown = function(id) return type(id) == "number" and knows(id) end
     d.IsPlayerSpell = d.IsSpellKnown
@@ -5702,10 +5705,8 @@ return function(env)
     d.GetModifiedClick = function(action)
         local key = type(action) == "string" and action:upper() or ""
         local set = S.bindings and S.bindings.modifiedClick
-        -- measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap C5): an action the client does not define (SHOWITEMFLASH, SOCKETITEM, a made-up name) answers nothing
-        local value = set and set[key] or MODIFIED[key]
-        if value == nil then return end
-        return value
+        -- C5 records one nil for unknown actions on both builds.
+        return set and set[key] or MODIFIED[key]
     end
     d.SetModifiedClick = function(action, key)
         if type(action) ~= "string" or type(key) ~= "string" then return end
@@ -6960,7 +6961,7 @@ return function(env)
     local function castTimes(c) return math.floor(c.startTime * 1000 + 0.5), math.floor((c.startTime + c.duration) * 1000 + 0.5) end
     d.UnitCastingInfo = function(u)
         local c = castOf(u, false)
-        if not c then return nil end
+        if not c then return end
         local a, b = castTimes(c)
         return c.name, c.text or c.name, c.texture or QM, a, b, (c.tradeskill or c.tradeSkill) and true or false,
             c.castID or ("Cast-3-0-0-0-%d-0000000000"):format(c.spellID or 0), c.notInterruptible and true or false, c.spellID or 0, c.castBarID, c.delay or 0
@@ -9083,7 +9084,11 @@ return function(env)
             id = id or nextCastID(s)
             if caster == "player" then fire("UNIT_SPELLCAST_SENT", caster, r and r.name or "", id, s.id) end
             if not s.castTime or s.castTime <= 0 then
-                fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id)
+                if caster == "player" then
+                    fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id, nil)
+                else
+                    fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id)
+                end
                 return
             end
             S.casting = S.casting or {}

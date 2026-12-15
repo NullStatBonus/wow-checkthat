@@ -1741,6 +1741,10 @@ ctx.character({ castResult = { unit = "player", castID = "Cast-1", outcome = "su
 
 Choose `succeeded`, `failed`, `failed_quiet` or `interrupted`. A quiet failure sends `UNIT_SPELLCAST_FAILED_QUIET`. For interruption, include the interrupter GUID in `interruptedBy`. The optional `castID` must match the stored cast. The simulator removes that unit's cast, delivers the specified outcome and then sends `UNIT_SPELLCAST_STOP`. This order is a simulator convention. Clearing `casting` without a result still sends only the stop. Elapsed time alone never implies success.
 
+Inside a player success callback, `select("#", UnitCastingInfo("player"))` returns zero. The callback receives four arguments after the event name, including the last position when the cast bar ID is nil. On Forever, a successful `C_SpellBook.FindSpellBookSlotForSpell` lookup in the player book returns both the slot and the bank.
+
+For binding tests, supply `ctx.character({bindings={list={{command="MOVEFORWARD", category="BINDING_HEADER_MOVEMENT", key1="W", key2="UP"}}}})`. Idle tests start with an empty list. Unknown modified click actions return one nil.
+
 ## What the fake client models
 
 With local client source, restart the test process after you change source files. The loader caches file contents for that process and creates a fresh environment for each run. Utility functions can still depend on simulated native calls. Check visual layout, variable row heights and input timing in game.

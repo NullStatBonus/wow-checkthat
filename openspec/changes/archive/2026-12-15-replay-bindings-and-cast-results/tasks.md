@@ -1,0 +1,3 @@
+- [x] Replay C5, M11, M12, S8, S11, U6, U7 and U8 on both clients.
+- [x] Correct measured result counts, bank identity and known file responses.
+- [x] Check scene completeness and document the bounds of each replay.

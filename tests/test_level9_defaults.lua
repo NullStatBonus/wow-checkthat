@@ -2584,7 +2584,7 @@ do
             local moved = J(IsModifiedClick("CHATLINK"), GetModifiedClick("CHATLINK"))
             SetModifiedClick("FOCUSCAST", "SHIFT")
             return up .. "#" .. shift .. "#" .. moved .. "#" .. J(IsModifiedClick("FOCUSCAST"), IsMetaKeyDown())
-        end, ERA), "returned [false|false|false|false|SHIFT-BUTTON1|0|0#true|false|true#false|CTRL#true|false]") -- gap C5, measured: an action the client does not define answers nothing
+        end, ERA), "returned [false|false|false|false|SHIFT-BUTTON1|1|1#true|false|true#false|CTRL#true|false]") -- C5 records one nil for each unknown action
     end)
 
     test("level 9 bar: a raid marker sits on one unit, SetRaidTarget moves it and fires RAID_TARGET_UPDATE", function()

@@ -110,6 +110,7 @@ CALIBRATION_FIELDS = {
     "C2": ("GetMacroIcons", "GetMacroItemIcons", "GetLooseMacroIcons", "GetLooseMacroItemIcons", "numIcons"),
     "C3": ("rows", "flags", "returns"), "C4": ("closedInfoFrames", "notBitfield", "unknown"),
     "P7": ("tick", "missingFile", "lowerCaseChannel"),
+    "C5": ("rows", "numBindings", "currentSet", "clicks", "modified"),
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
@@ -123,12 +124,19 @@ CALIBRATION_FIELDS = {
     "U11": ("raid", "dungeon", "legacyRaid", "instanceInfo"),
     "U13": ("max", "forExpansion", "levelTable"),
     "U14": ("lootMethod", "inGroup", "inRaid", "members"),
+    "U6": ("dead", "friendly", "hostile", "neutralAttackable"),
+    "U7": ("1", "2"), "U8": ("succeeded",),
     "U9": ("itemIDByGUID", "itemIDByBadGUID"),
     "M6": ("positional", "positionalWidth", "nilArg", "badSpec"),
     "M7": ("clampStrings", "lerpNil", "roundString", "tIndexOfMissing", "wipeNil", "secureCallFunctionError"),
     "M8": ("abbreviate", "abbreviateLarge", "breakUp", "ambiguate", "globals"),
+    "M11": ("compress", "functions", "levels", "methods", "serialize"),
+    "M12": ("functions", "known", "knownId", "knownNil", "knownZero"),
     "M16": ("calls", "events", "registered"),
     "S1": ("actionOld", "actionNew", "spellOld", "spellNew", "itemOld", "itemNew", "item6948"),
+    "S8": ("numSpecGroupsC", "numSpecGroups", "activeSpecGroupC", "activeSpecGroup",
+           "numTalentGroups", "activeTalentGroup"),
+    "S11": ("unknown", "unknownHidden", "unknownBank", "autoAttack", "isKnown"),
     "T1": ("atOnce", "later"),
     "T2": ("uncachedItemId", "uncachedLink"), "T4": ("setHyperlink", "refresh"),
     "W6": ("ReputationFrame",), "W7": ("samples",), "W9": ("events",),
@@ -152,6 +160,13 @@ def gap_build(bundle, client):
         if name == "I7" and client == "era":
             fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
         rows = gaps.get(name)
+        if name == "U6" and rows:
+            # Target variants accumulate across sessions on the same build.
+            if client == "forever":
+                fields += ("player", "tapped")
+            if any(not isinstance(r.get("v"), dict) or not r["v"] for r in rows.values()):
+                return "missing"
+            rows = {"scenes": {"v": {k: v for r in rows.values() for k, v in r["v"].items()}}}
         if name == "C1" and rows:
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "rows" in r["v"]}
         if name == "C2" and rows:
@@ -168,12 +183,14 @@ def gap_build(bundle, client):
                 r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("C1", "C2", "H3", "H5", "H10", "I10", "U1", "U2", "U4", "W17", "W18"):
+        if len(rows) > 1 and name not in ("C1", "C2", "C5", "H3", "H5", "H10", "I10", "U1", "U2", "U4", "U8", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")
             if not isinstance(data, dict) or any(
                     not isinstance(data.get(field), (dict, list)) or not data[field] for field in fields):
+                return "missing"
+            if name == "S11" and type(data.get("playerBank")) is not int:
                 return "missing"
     return build
 

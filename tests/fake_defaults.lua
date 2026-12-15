@@ -280,9 +280,9 @@ return function(env)
     -- A file the game knows (wiki: API C_UIFileAsset.IsKnownFile, GetFileIDFromPath): an addon file is known when it is on disk
     -- in the addons folder; any other game path is taken as known, since the fake client has none of the game's files
     -- (unmeasured, chosen, gap M12). A known file gets a stable number as its file ID.
-    -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M12): "" and a folder ("Interface\\Icons") are not known, a TOC file is not known
+    -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71346, gap M12): "" and a folder ("Interface\\Icons") are not known, a TOC file is not known
     -- (a Lua file and a sound in an addon folder are), an id above 0 is known and 0 is not, and no argument raises the usage text. The game's own file list
-    -- is not in the fake client: an icon path that does not exist (measured unknown) and a sound that Forever lacks (iUiInterfaceButtonA.ogg) read as known.
+    -- is not in the fake client: use the M12 negatives before the fallback for other paths.
     -- The measured answers are level 9 only; levels 8 and lower keep the chosen ones (#424, gap M12).
     local l9 = env.level9
     local function known(path)
@@ -293,6 +293,9 @@ return function(env)
                 if not l9 then return path ~= "" end
                 if path == "" then return false end
                 local flat = path:gsub("\\", "/")
+                local key = flat:lower()
+                if key == "interface/icons/nosuchicon_ctprobe" or
+                    (client == "forever" and key == "sound/interface/iuiinterfacebuttona.ogg") then return false end
                 local _, slashes = flat:gsub("/", "")
                 return flat:match("%.%w+$") ~= nil or slashes >= 2
             end
