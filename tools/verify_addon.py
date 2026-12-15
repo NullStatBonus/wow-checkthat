@@ -106,6 +106,10 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
 # Inputs consumed by the level 9 calibration replays on both clients. Only
 # multi-session replays can choose between multiple character observations.
 CALIBRATION_FIELDS = {
+    "C1": ("rows", "types", "categories"),
+    "C2": ("GetMacroIcons", "GetMacroItemIcons", "GetLooseMacroIcons", "GetLooseMacroItemIcons", "numIcons"),
+    "C3": ("rows", "flags", "returns"), "C4": ("closedInfoFrames", "notBitfield", "unknown"),
+    "P7": ("tick", "missingFile", "lowerCaseChannel"),
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
@@ -148,6 +152,12 @@ def gap_build(bundle, client):
         if name == "I7" and client == "era":
             fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
         rows = gaps.get(name)
+        if name == "C1" and rows:
+            rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "rows" in r["v"]}
+        if name == "C2" and rows:
+            rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and all(
+                isinstance(r["v"].get(api), dict) and isinstance(r["v"][api].get("chunks"), list)
+                and r["v"][api]["chunks"] for api in ("GetMacroIcons", "GetMacroItemIcons"))}
         if name == "I10" and rows:
             # Older sessions captured default-cursor noise or a partial pickup only.
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "putdownEmpty" in r["v"]}
@@ -158,7 +168,7 @@ def gap_build(bundle, client):
                 r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("H3", "H5", "H10", "I10", "U1", "U2", "U4", "W17", "W18"):
+        if len(rows) > 1 and name not in ("C1", "C2", "H3", "H5", "H10", "I10", "U1", "U2", "U4", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")

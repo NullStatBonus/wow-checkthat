@@ -12678,15 +12678,15 @@ test("bar-capi state: map areas, groups and waypoints read the harvested map tre
     end, FOREVER), "returned [nil|nil|nil#Durotar|5|2|1411|Durotar|1412|true|true|false|true|true|false|1411|nil|2|0]") -- gap M3, measured: 947 (the world map, type 1) can hold a waypoint
 end)
 
--- gap C4, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): closedInfoFrames answers false for every index while it is empty; a CVar that is no bit field and an unknown name answer nothing
+-- gap C4, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): closedInfoFrames answers false for every index while it is empty; gxVSync and an unknown name each return one nil
 test("bar-capi state: the bit field CVar closedInfoFrames answers false while it is empty", function()
     withRealData()
     local f = function()
         return J(C_CVar.GetCVarBitfield("closedInfoFrames", 0), C_CVar.GetCVarBitfield("closedInfoFrames", 1), C_CVar.GetCVarBitfield("closedInfoFrames", 33),
             tostring((C_CVar.GetCVarBitfield("ctprobeNoSuchCVar", 1))), select("#", C_CVar.GetCVarBitfield("ctprobeNoSuchCVar", 1)))
     end
-    T.eq(ok(9, f, FOREVER), "returned [false|false|false|nil|0]")
-    T.eq(ok(9, f, ERA), "returned [false|false|false|nil|0]")
+    T.eq(ok(9, f, FOREVER), "returned [false|false|false|nil|1]")
+    T.eq(ok(9, f, ERA), "returned [false|false|false|nil|1]")
 end)
 
 test("bar-capi state: CVar bit fields read and write the bits of a CVar, the daily reset counts down on the server clock", function()

@@ -926,6 +926,8 @@ Both clients accept `exclusiveSpecialization` and `exclusiveClass` on spellbook 
 Use `ctx.character({lootNotifications={itemAvailable={itemTooltip="Cloth",lootHandle=33},rollWon={itemLink="item:2589",rollQuantity=2,rollType=1,roll=84,upgraded=false}}})` for explicit loot notices on either client. They do not change the inventory.
 Era also accepts `lootNotifications.historyAutoShow={rollID=61,isMasterLoot=true}` to display an existing loot history entry.
 
+At level 9, `C_CVar.GetCVarInfo(name)` reads storage, lock, security and read-only flags from the recorded command list. Some listed names have no results. A test can check this with `select("#", C_CVar.GetCVarInfo(name))`. Current values come from the simulated client. A successful offline write cannot prove that the game accepts the same write.
+
 On either client, `ctx.state({testCVars={"Example"}})` marks registered settings for `C_CVar.ResetTestCVars()`. Only changed settings with known defaults reset. Use `testCVars=false` to clear the list.
 
 On Era, `ctx.state({lobbyQueue={isQueueActive=true}})` supplies only the membership query. On Forever, supply `ctx.state({lobbyQueue={isQueueActive=true, playlistEntryID=Enum.PartyPlaylistEntry.DuoGameMode, queueState=Enum.PlunderstormQueueState.Proposed, queueStartTime=12.5}})` to test queue status displays. Set `lobbyQueue.queueFromMainlineEnabled` and `wowLabsParty.canEnterMatchmaking` independently to exercise eligibility checks. Clear the snapshot with `lobbyQueue=false`. No mode or queue service starts.

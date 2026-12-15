@@ -72,7 +72,12 @@ class Verification(unittest.TestCase):
                 check("gaps", "missing")
             with patch.dict(forever["gaps"], U4={"one": {"err": "secret number value"}}):
                 self.assertEqual(v.gap_build(forever, "forever"), "missing")
-            for group in ("I3", "I7", "I9", "I10", "I19", "I20", "U1", "U2", "U3", "U4", "U9",
+            for key in ("C1", "C2"):
+                summary = next(r for r in readings[key].values() if "rows" not in r["v"]
+                               and "chunks" not in r["v"].get("GetMacroIcons", {}))
+                with patch.dict(readings, {key: {"one": summary}}):
+                    self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
+            for group in ("C1", "C2", "C3", "C4", "P7", "I3", "I7", "I9", "I10", "I19", "I20", "U1", "U2", "U3", "U4", "U9",
                           "U11", "U13", "U14", "M6", "M7", "M8"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):
                     check("gaps", "missing")

@@ -16409,7 +16409,7 @@ return function(env)
     end)
     -- Wiki: a bit field CVar holds one flag per bit, index 1 is the lowest. Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap C4): the
     -- bit field CVar closedInfoFrames answers false for the indexes 0, 1, 2, 3, 32 and 33 while its value is empty (Era) or no number; gxVSync, which is no bit
-    -- field, and a name that is no CVar answer nothing.
+    -- field, and a name that is no CVar each return one nil.
     local BITFIELD = { closedinfoframes = true, closedinfoframesaccountwide = true }
     -- Blizzard_SharedXMLBase/CvarUtil.lua: version byte, then six low bits
     -- per byte with 0x40 padding. Byte positions 2..255 hold the payload.
@@ -16422,12 +16422,13 @@ return function(env)
         local f = global("GetCVar")
         index = tonumber(index)
         if not index then return end
+        if type(name) == "string" and name:lower() == "gxvsync" then return nil end
         local raw = f and f(name)
         local pos, mask = packedPosition(raw, index)
         if pos ~= nil then return pos and math.floor((raw:byte(pos) or 0) / mask) % 2 == 1 end
         local v = tonumber(raw)
         if not v and type(name) == "string" and BITFIELD[name:lower()] then v = 0 end
-        if not v then return end
+        if not v then return nil end
         return math.floor(v / 2 ^ (index - 1)) % 2 == 1
     end)
     def("C_CVar.SetCVarBitfield", function(name, index, value)

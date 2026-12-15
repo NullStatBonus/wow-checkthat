@@ -1401,13 +1401,6 @@ return function(env)
     end, true)
     -- wiki: API C_CombatLog.GetCurrentEventInfo: the same answer CombatLogGetCurrentEventInfo gives.
     def("C_CombatLog.GetCurrentEventInfo", function(...) return call("CombatLogGetCurrentEventInfo", ...) end)
-    -- wiki: API C_CVar.GetCVarInfo(name): value, default, account-stored, character-stored, locked, secure, read-only; from the CVar state.
-    def("C_CVar.GetCVarInfo", function(name)
-        local value = call("C_CVar.GetCVar", name)
-        if value == nil then return nil end
-        return value, call("C_CVar.GetCVarDefault", name), false, false, false, false, false
-    end, true)
-
     ---------------------------------------------------------------- the raid frame manager and encounter timeline: settings the call keeps
     def("CompactRaidFrameManager_SetSetting", function(name, value)
         if type(name) ~= "string" then return end
@@ -2081,6 +2074,8 @@ return function(env)
     def("GetMacroIcons", fillMeasuredIcons("GetMacroIcons"))
     def("C_Macro.GetNumIcons", function() return #loadMacroIcons().GetMacroIcons end)
     def("GetMacroItemIcons", fillMeasuredIcons("GetMacroItemIcons"))
+    def("GetLooseMacroIcons", fillMeasuredIcons("GetLooseMacroIcons"))
+    def("GetLooseMacroItemIcons", fillMeasuredIcons("GetLooseMacroItemIcons"))
     -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }.
     -- Measured (CTProbe v21, gap C1; tools/clients/console-commands.json): every command row the game listed (1,644 Era, 1,876 Forever) with its
     -- measured category, commandType and help text. Any extra CVar a test or addon set joins with Default category and empty help. Sorted by name.
@@ -2162,6 +2157,26 @@ return function(env)
         end
         return true
     end)
+    -- C3 records metadata, never a player's current value. Some listed CVars return
+    -- nothing, while others return seven results even with a nil default.
+    do
+        local flags
+        def("C_CVar.GetCVarInfo", function(name)
+            if not flags then
+                flags = {}
+                for _, row in ipairs(measuredCommands()) do
+                    if row.flags then flags[row.command:lower()] = row.flags end
+                end
+            end
+            local bits = type(name) == "string" and flags[name:lower()]
+            if bits == "nnnnn" then return end
+            local value = call("C_CVar.GetCVar", name)
+            if not bits and value == nil then return nil end
+            bits = bits or "00000"
+            return value, call("C_CVar.GetCVarDefault", name), bits:sub(1, 1) == "1", bits:sub(2, 2) == "1",
+                bits:sub(3, 3) == "1", bits:sub(4, 4) == "1", bits:sub(5, 5) == "1"
+        end, true)
+    end
     def("ConsoleGetAllCommands", function()
         local names, seen = {}, {}
         for _, source in ipairs({ env.cvars or {}, st.cvars or {} }) do
