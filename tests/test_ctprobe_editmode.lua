@@ -14,6 +14,7 @@ end
 
 test("I17 reads the player-opened timeline without adding, canceling or changing events", function()
     local st, G, mode = session()
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
     CTProbeDB.gapsScenes = true
     G.scenesOn()
     local legacy = 0

@@ -7,7 +7,7 @@ local function session()
     H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71346", "", 16001 end)
     st.loggedIn = true
     fire("PLAYER_LOGIN")
-    return st, ns.gaps
+    return st, ns.gaps, fire
 end
 
 local function instrument(G)
@@ -242,6 +242,44 @@ test("slots check only the first backpack slot for a Hearthstone and require an 
     T.eq(G.db().U9.v.guid, nil)
     T.eq(G.db().U9.v.itemIDByGUID.v[1], 6948)
     T.ok(G.db().S1.v.actionNew)
+end)
+
+test("cache refresh retries an incomplete item event pair", function()
+    local st, G, fire = session()
+    local requests = 0
+    H.stub(C_Item, "RequestLoadItemDataByID", function(id)
+        requests = requests + 1
+        fire("ITEM_DATA_LOAD_RESULT", id, false)
+        if requests == 2 then fire("GET_ITEM_INFO_RECEIVED", id, false) end
+    end)
+    SlashCmdList.CTPROBE("gaps cache")
+    st.advance(5)
+    T.eq(requests, 1)
+    T.eq(G.db().I4, nil)
+    T.ok(CP.has("cache: missing I4"))
+    SlashCmdList.CTPROBE("gaps cache")
+    st.advance(6)
+    T.eq(requests, 2)
+    T.eq(#G.db().I4.v.events, 2)
+end)
+
+test("timing refresh records only the requested spell and quest responses", function()
+    local st, G, fire = session()
+    H.stub(C_Spell, "RequestLoadSpellData", function(id)
+        fire("SPELL_DATA_LOAD_RESULT", 1459, true)
+        fire("SPELL_DATA_LOAD_RESULT", id, true)
+    end)
+    H.stub(C_QuestLog, "RequestLoadQuestByID", function(id)
+        fire("QUEST_DATA_LOAD_RESULT", 2, true)
+        fire("QUEST_DATA_LOAD_RESULT", id, false)
+    end)
+    SlashCmdList.CTPROBE("gaps timing")
+    st.advance(3.5)
+    local events = G.db().M16.v.events
+    T.eq(#events.SPELL_DATA_LOAD_RESULT, 1)
+    T.same(events.SPELL_DATA_LOAD_RESULT[1].args, { 133, true })
+    T.eq(#events.QUEST_DATA_LOAD_RESULT, 1)
+    T.same(events.QUEST_DATA_LOAD_RESULT[1].args, { 1, false })
 end)
 
 test("link refresh requires level ten, paces requests and rejects partial answers", function()

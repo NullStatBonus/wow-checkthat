@@ -462,7 +462,7 @@ Use the development probe with a cached Hearthstone on either client.
 
 ## 17. Focused Forever readings (CTProbe)
 
-Use only the development probe on Forever 1.60.1.71346. Start out of combat with no other scan running. Run each missing check separately. Save with `/reload` before changing readers.
+Use only the development probe on Forever 1.60.1 build 71346 or 71427. Start out of combat with no other scan running. Run each missing check separately. Save with `/reload` before changing readers.
 
 1. Type `/ctp gaps items` on a build with no complete item capture.
    Check: the probe reports 20,294 items complete or names the item still waiting for a reply.
@@ -473,7 +473,7 @@ Use only the development probe on Forever 1.60.1.71346. Start out of combat with
 
 ## 18. Focused Forever groups (CTProbe)
 
-Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1.71346. Enable the development probe before login. Start each command out of combat with other scans stopped.
+Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1 build 71346 or 71427. Enable the development probe before login. Start each command out of combat with other scans stopped.
 
 1. On a solo character outdoors with no target, type `/ctp gaps baseline`.
    Check: the probe reports saved readings or names missing groups.
@@ -496,7 +496,7 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1.71346. En
 
 ## 19. Separate Forever readers (CTProbe)
 
-Use Forever 1.60.1.71346 outside combat. Follow the [collection guide](../tools/ctprobe/forever-refresh.md) for companion setup and save points. Run only missing groups.
+Use Forever 1.60.1 build 71346 or 71427 outside combat. Follow the [collection guide](../tools/ctprobe/forever-refresh.md) for companion setup and save points. Run only missing groups.
 
 1. Type `/ctp gaps companions`.
    Check: chat reports saved results or asks for a reload and repeat.
@@ -516,7 +516,7 @@ Use Forever 1.60.1.71346 outside combat. Follow the [collection guide](../tools/
 
 ## 20. Focused Forever slots and links (CTProbe)
 
-Use Forever 1.60.1.71346 outside combat with a level 10 character. Leave one action slot empty. Put a ready Hearthstone in the first backpack slot for the item check.
+Use Forever 1.60.1 build 71346 or 71427 outside combat with a level 10 character. Leave one action slot empty. Put a ready Hearthstone in the first backpack slot for the item check.
 
 1. Type `/ctp gaps slots`.
    Check: the probe reports saved readings or names the missing group.
@@ -527,7 +527,7 @@ Use Forever 1.60.1.71346 outside combat with a level 10 character. Leave one act
 
 ## 21. Focused Forever widget and tooltip readings (CTProbe)
 
-Use Forever 1.60.1.71346 outside combat. Close all panels and menus. Use the [collection guide](../tools/ctprobe/forever-refresh.md) for save points and prerequisites.
+Use Forever 1.60.1 build 71346 or 71427 outside combat. Close all panels and menus. Use the [collection guide](../tools/ctprobe/forever-refresh.md) for save points and prerequisites.
 
 1. Type `/ctp gaps contracts`.
    Check: the scan finishes without taking keyboard focus.
@@ -556,3 +556,12 @@ Use Forever 1.60.1.71346 outside combat. Close all panels and menus. Use the [co
 9. Type `/ctp gaps helpers`.
    Check: the scan finishes without an error window.
    Log: M7 records secureCallFunctionError and skips invalid function targets.
+
+
+## 22. Forever build change (CTProbe)
+
+Use a private copy of the previous save. Start outside combat on Forever build 71427.
+
+1. Type `/ctp gaps items` if the item reading is missing.
+   Check: the scan starts from the first item after a build change.
+   Log: CTProbeDB.itemRefresh.build is 1.60.1.71427 during the scan. Completed I6 readings stay under their original build.

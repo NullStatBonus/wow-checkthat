@@ -315,7 +315,8 @@ end
 -- a complete reading. No inventory, harvest, collect or automatic login path.
 function G.refreshItems()
     local scope = ns.itemScope
-    if not scope or G.client() ~= "forever" or G.build() ~= scope.build then
+    local build = G.refreshBuild()
+    if not build or not scope or scope.build ~= "1.60.1.71346" then
         ns.say("I6: different build from the bundled item list")
         return
     end
@@ -330,21 +331,22 @@ function G.refreshItems()
     end
     if #ids == 0 or #ids ~= scope.count then ns.say("I6: incomplete item list") return end
     G.db()
-    for _, rows in pairs(CTProbeDB.gaps[scope.build]) do
+    for _, rows in pairs(CTProbeDB.gaps[build]) do
         if rows.I6 and G.DONE.I6(rows.I6) then
             ns.say("I6: this build already has a completed reading")
             return
         end
     end
     local scan = CTProbeDB.itemRefresh
-    if type(scan) ~= "table" or scan.build ~= scope.build or type(scan.items) ~= "table" then
-        scan = { build = scope.build, items = {} }
+    if type(scan) ~= "table" or scan.build ~= build or type(scan.items) ~= "table" then
+        scan = { build = build, items = {} }
         CTProbeDB.itemRefresh = scan
     end
     local items = {}
     local pos, pending, attempt = 1, {}, 0
     local function slice()
         if G.itemScan ~= slice then return end
+        if G.refreshBuild() ~= build then G.itemScan = nil; return end
         if InCombatLockdown() then C_Timer.After(1, slice) return end
         -- No more than eight IDs in flight. Never release another batch
         -- while the client still owes a reply to this one.

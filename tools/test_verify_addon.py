@@ -66,7 +66,11 @@ class Verification(unittest.TestCase):
             self.assertEqual(v.gap_build(bundle, "forever"), "missing")
 
     def test_current_tree_calibration_requires_ordered_node_lists_and_exact_hash_bytes(self):
-        build = "1.60.1.71346"
+        for build in ("1.60.1.71346", "1.60.1.71427"):
+            with self.subTest(build=build):
+                self._test_current_tree_calibration(build)
+
+    def _test_current_tree_calibration(self, build):
         specs = [dict(specID=201, treeID=23), dict(specID=202, treeID=19), dict(specID=203, treeID=23)]
         trees = [dict(treeID=tree, nodeCount=2, nodeList=dict(n=1, v=[[90, 17]])) for tree in (23, 19)]
         nodes = dict(specs=specs, trees=trees, treeIDs=[23, 19])
@@ -285,6 +289,28 @@ class Verification(unittest.TestCase):
             ):
                 with self.subTest(client=client, changes=changes), patch.dict(target, changes):
                     self.assertEqual(v.gap_build(bundle, client), expected)
+
+    def test_demand_load_requires_every_addon_and_exact_return_shapes(self):
+        for client, bundle in aligned_gaps().items():
+            group = bundle["gaps"]["H4"]
+            data = next(iter(group.values()))["v"]
+            addon, row = next(iter(data["addons"].items()))
+            partial = {name: record for name, record in data["addons"].items() if name != addon}
+            with patch.dict(v.CALIBRATION_FIELDS, {"H4": v.CALIBRATION_FIELDS["H4"]}, clear=True):
+                self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+                for target, change, expected in (
+                    (data, dict(addons=partial), "missing"),
+                    (data, dict(addons=partial, absent=data["absent"] + [data["absent"][0]]), "missing"),
+                    (data, dict(skipped=[addon]), "missing"),
+                    (data, dict(invented=dict(n=2, v=[False, "OTHER"])), "mismatch"),
+                    (row, dict(load=dict(n=1, v=[True])), "missing"),
+                    (row, dict(load=dict(n=2, v=[False])), "missing"),
+                    (row, dict(lod=dict(n=1, v=[1])), "missing"),
+                    (row, dict(loadedBefore=dict(n=2, v=[False, 0])), "missing"),
+                    (row, dict(load=dict(n=2, v=[True]), loadedAfter=dict(n=2, v=[False, False])), "mismatch"),
+                ):
+                    with self.subTest(client=client, fields=list(change)), patch.dict(target, change):
+                        self.assertEqual(v.gap_build(bundle, client), expected)
 
     def test_focused_forever_samples_require_complete_probe_sets(self):
         bundle = aligned_gaps()["forever"]

@@ -20,6 +20,9 @@ for _, client in ipairs(W.BOTH) do
                 T.same(actual.invented, expected.invented, "invented addon")
                 T.same(actual.skipped, expected.skipped, "skipped addons")
                 T.same(actual.absent, expected.absent, "unavailable stock addons")
+                for addon in pairs(actual.addons) do
+                    T.ok(expected.addons[addon], addon .. " missing from capture")
+                end
                 for addon, observed in pairs(expected.addons) do
                     local replayed = assert(actual.addons[addon], addon .. " missing from replay")
                     local firstLoad = observed.load.v[1] and not observed.loadedBefore.v[1]

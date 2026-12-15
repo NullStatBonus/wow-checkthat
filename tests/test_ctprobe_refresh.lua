@@ -40,6 +40,24 @@ test("item refresh reads only pinned IDs, pauses for combat and publishes atomic
     T.eq(#calls, 17)
 end)
 
+test("71427 uses reference IDs but never resumes a 71346 reading", function()
+    local st, ns, G = session()
+    local build, calls = "71346", 0
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", build, "", 16001 end)
+    H.stub(C_Item, "GetItemInfo", function(id) calls = calls + 1; return item(id) end)
+    SlashCmdList.CTPROBE("gaps items")
+    SlashCmdList.CTPROBE("gaps stop")
+    T.eq(calls, 8)
+    build = "71427"
+    SlashCmdList.CTPROBE("gaps items")
+    st.advance(3)
+    T.eq(calls, 25)
+    T.ok(G.db().I6.v.complete)
+    T.eq(ns.itemScope.build, "1.60.1.71346")
+    build = "71346"
+    T.eq(G.db().I6, nil)
+end)
+
 test("missing item answers stop the scan and resume only missing IDs", function()
     local st, ns, G = session()
     local ready, calls, requests = false, {}, 0

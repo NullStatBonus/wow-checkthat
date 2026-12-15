@@ -1278,7 +1278,8 @@ function G.stopEditMode()
 end
 
 function G.readEditMode()
-    if G.batch or G.build() ~= "1.60.1.71346" or select(4, GetBuildInfo()) ~= 16001 then return end
+    local build = G.refreshBuild()
+    if G.batch or not build then return end
     local registry = EventRegistry
     local saved = G.db().I17
     if saved and saved.v and saved.v.readOnly and saved.v.closed and saved.v.open then
@@ -1299,7 +1300,7 @@ function G.readEditMode()
         C_Timer.After(0.5, function()
             if G.batch ~= capture then return end
             G.stopEditMode()
-            if G.build() ~= "1.60.1.71346" or G.charKey() ~= key then return end
+            if G.refreshBuild() ~= build or G.charKey() ~= key then return end
             local open = G.editModeSnapshot(true)
             if not open then
                 ns.say("I17: open timeline could not be read. Repeat the command with Edit Mode closed")

@@ -344,6 +344,42 @@ def complete_loot_window(data):
     return True
 
 
+def demand_load_gap(data, client):
+    # H4 partitions 38 stock names. Replay verifies the identities and each
+    # observed result against the pinned client, including skipped talent UI.
+    addons, absent, skipped = data["addons"], data["absent"], data.get("skipped")
+    if not isinstance(addons, dict) or not isinstance(absent, list) or not isinstance(skipped, list):
+        return "missing"
+    names = [*addons, *absent, *skipped]
+    if (len(names) != 38 or not all(isinstance(name, str) and name.startswith("Blizzard_") for name in names)
+            or len(set(names)) != len(names)
+            or skipped != (["Blizzard_ClassTalentUI", "Blizzard_TalentUI"] if client == "forever" else [])):
+        return "missing"
+    for row in addons.values():
+        if not isinstance(row, dict):
+            return "missing"
+        for field, arity in (("lod", 1), ("loadedBefore", 2), ("load", 2), ("loadedAfter", 2)):
+            result = row.get(field)
+            if (not isinstance(result, dict) or type(result.get("n")) is not int
+                    or result["n"] != arity or "err" in result or "missing" in result):
+                return "missing"
+            values = result.get("v")
+            if not isinstance(values, list) or not values or type(values[0]) is not bool:
+                return "missing"
+            if field == "load":
+                # A successful second return is nil, absent from the saved list.
+                if values[0]:
+                    if len(values) != 1:
+                        return "missing"
+                elif len(values) != 2 or not isinstance(values[1], str) or not values[1]:
+                    return "missing"
+            elif len(values) != arity or any(type(value) is not bool for value in values):
+                return "missing"
+        if row["load"]["v"][0] and row["loadedAfter"]["v"] != [True, True]:
+            return "mismatch"
+    return calibration_difference(data["invented"], dict(n=2, v=[False, "MISSING"]))
+
+
 def reload_gap(group, data):
     # Each character has an independent counter. The sessions need not be consecutive.
     now = data.get("depACounterNow" if group == "H3" else "counterNow")
@@ -480,7 +516,7 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
     current_trees, archived_trees = set(), set()
-    fresh_forever = client == "forever" and build == "1.60.1.71346"
+    fresh_forever = client == "forever" and build in ct.FOREVER_REFRESH_BUILDS
     verify_tree_pair = fresh_forever and "S4" in CALIBRATION_FIELDS and "S13" in CALIBRATION_FIELDS
     if verify_tree_pair:
         for row in gaps.get("S4", {}).values():
@@ -579,7 +615,7 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 return "missing"
             if name == "H12" and data.get("loggedIn") is not False:
                 return "missing"
-            if name == "I9" and row.get("sourceBuild", build) == "1.60.1.71346" and not complete_loot_window(data):
+            if name == "I9" and row.get("sourceBuild", build) in ct.FOREVER_REFRESH_BUILDS and not complete_loot_window(data):
                 return "missing"
             if fresh_forever and row.get("sourceBuild", build) == build:
                 if name == "W12":
@@ -602,6 +638,10 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                     return issue
             if name == "W23":
                 issue = widget_gap(data["types"], client)
+                if issue:
+                    return issue
+            if name == "H4":
+                issue = demand_load_gap(data, client)
                 if issue:
                     return issue
             if name in ("H3", "H5"):
@@ -720,21 +760,23 @@ def value_build(bundle):
     return "missing"
 
 
-def calibration_sources(*, diagnose=False):
+def calibration_sources(*, diagnose=False, gap_data=None, clients=None):
     def read(name):
         with open(os.path.join(ct.ROOT, "tools", "clients", name + ".json"), encoding="utf-8") as f:
             return json.load(f)
     values = read("measured-values")["clients"]
-    data = read("measured-gaps")
+    data = read("measured-gaps") if gap_data is None else gap_data
     ct.check_gap_origins(data)
     gaps = data["clients"]
     builds = {}
-    for cl in ct.CLIENT_ALIAS:
+    if clients is None:
+        clients = ct.CLIENT_ALIAS
+    for cl in clients:
         census = read(cl)
         rules = census.get("enums", {}).get("GameRule", {}) if census["build"] == gaps[cl]["build"] else None
         builds[cl] = dict(census=census["build"], values=value_build(values[cl]),
                           gaps=gap_build(gaps[cl], cl, rules, values[cl].get("functions"), diagnose=diagnose))
-    return builds, {cl: value_inventory(values[cl], builds[cl]["census"]) for cl in ct.CLIENT_ALIAS}
+    return builds, {cl: value_inventory(values[cl], builds[cl]["census"]) for cl in builds}
 
 
 def provenance():

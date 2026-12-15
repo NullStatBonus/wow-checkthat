@@ -1038,10 +1038,15 @@ G.async("M16", function(finish)
     local start = GetTime()
     local out = { calls = {}, events = {} }
     local registered = {}
+    local spellID, questID = 133, 1
+    local focused = G.pendingBatch == finish
+    local expected = { SPELL_DATA_LOAD_RESULT = spellID, QUEST_DATA_LOAD_RESULT = questID }
     for _, e in ipairs({ "SPELL_DATA_LOAD_RESULT", "QUEST_DATA_LOAD_RESULT" }) do registered[e] = pcall(f.RegisterEvent, f, e) end
     out.registered = registered
     f:SetScript("OnUpdate", function() frames = frames + 1 end)
     f:SetScript("OnEvent", function(_, e, ...)
+        local id = ...
+        if focused and (type(issecretvalue) == "function" and issecretvalue(id) or id ~= expected[e]) then return end
         local list = out.events[e] or {}
         out.events[e] = list
         local args = {}
@@ -1053,8 +1058,8 @@ G.async("M16", function(finish)
         at.result = try(fn, ...)
         out.calls[label] = at
     end
-    call("requestSpell", G.resolve("C_Spell.RequestLoadSpellData") or rawget(_G, "RequestLoadSpellData"), 133)
-    call("requestQuest", G.resolve("C_QuestLog.RequestLoadQuestByID"), 1)
+    call("requestSpell", G.resolve("C_Spell.RequestLoadSpellData") or rawget(_G, "RequestLoadSpellData"), spellID)
+    call("requestQuest", G.resolve("C_QuestLog.RequestLoadQuestByID"), questID)
     C_Timer.After(3, function()
         pcall(f.UnregisterAllEvents, f)
         f:SetScript("OnUpdate", nil)

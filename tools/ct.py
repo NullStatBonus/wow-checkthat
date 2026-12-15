@@ -4337,8 +4337,11 @@ def _unpack_gap_row(s, keep):
         return _gap_value(s, 0, keep)
     return _gap_value(obj, 0, keep)
 
+FOREVER_REFRESH_BUILDS = ("1.60.1.71346", "1.60.1.71427")
+
+
 def item_scope_matches(client, build, items):
-    if client != "forever" or build != "1.60.1.71346":
+    if client != "forever" or build not in FOREVER_REFRESH_BUILDS:
         return True
     try:
         with open(os.path.join(ROOT, "tools", "recordings", "forever-items.json"), encoding="utf-8") as source:
@@ -4405,7 +4408,18 @@ def _unpack_gap_reading(gid, rec, keep):
         out = {k: _gap_value(x, 1, keep) for k, x in v.items() if k != "frames" and (k not in GAP_PRIVATE_KEYS or k in keep)}
         out["frames"] = {fn: _unpack_gap_row(fv, keep) for fn, fv in v["frames"].items()}
         return {"v": out}
-    return _gap_value(rec, 0, keep)
+    clean = _gap_value(rec, 0, keep)
+    if gid == "W6" and isinstance(v.get("ReputationFrame"), dict):
+        # W6 has one code per provider row. Restore only this bounded layout
+        # after normal text redaction, never a label or a faction name.
+        boxes = v["ReputationFrame"].get("boxes")
+        if isinstance(boxes, list) and len(boxes) == 1 and isinstance(boxes[0], dict):
+            kinds = boxes[0].get("rowKinds")
+            size = boxes[0].get("dataProviderSize")
+            if (type(size) is int and isinstance(kinds, str) and GAP_TEXT_MAX < size <= 500
+                    and len(kinds) == size and re.fullmatch("[HSE]+", kinds)):
+                clean["v"]["ReputationFrame"]["boxes"][0]["rowKinds"] = kinds
+    return clean
 
 def _gap_value(v, depth=0, keep=frozenset()):
     """A saved reading checked again: private field names dropped (except the keys in keep), GUID-like and cast-id strings masked, long text
@@ -4437,6 +4451,12 @@ def _store_gap(rows, gid, key, reading):
             return
         if gid == "W13" and GAP_DONE[gid](old) and not GAP_DONE[gid](reading):
             return  # Partial scans can fill holes but cannot replace a complete frame map.
+        # Like the probe, keep independent scene observations for this profile and build.
+        if (gid in REQUIRED_SCENES and reading["sourceBuild"] == old["sourceBuild"]
+                and "err" not in old and "err" not in reading
+                and isinstance(old.get("v"), dict) and isinstance(reading.get("v"), dict)
+                and old["v"] and reading["v"]):
+            reading = dict(reading, v={**old["v"], **reading["v"]})
     rows[key] = reading
 
 
@@ -4660,12 +4680,29 @@ def cmd_gaps(a):
         print("error: %s" % e, file=sys.stderr); return 2
     if not found:
         print("error: %s holds no CTProbeDB.gaps: check the saved file and client" % a.src, file=sys.stderr); return 2
+    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-gaps.json")
+    if getattr(a, "preview", False):
+        import verify_addon
+        try:
+            merged = _merged_gaps(path, found)
+            builds, _ = verify_addon.calibration_sources(diagnose=True, gap_data=merged, clients=sorted(found))
+            incomplete = False
+            for client, sources in builds.items():
+                for line in gap_readiness(merged["clients"], client):
+                    print(line)
+                incoming = found[client]["build"]
+                current = incoming == sources["census"] == sources["gaps"]
+                incomplete |= not current
+                print(f"{client}: source {incoming}, census {sources['census']}, merged gaps {sources['gaps']}, replay pending")
+            return int(incomplete)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+            print("error: cannot preview gap readings: %s" % e, file=sys.stderr)
+            return 2
     for client in sorted(found):
         for line in gap_readiness(found, client):
             print(line)
     if a.check:
         return 0
-    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-gaps.json")
     try:
         _merge_gaps(path, found)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
@@ -4683,7 +4720,7 @@ def check_gap_origins(data):
                     _gap_build(reading.get("sourceBuild"))
 
 
-def _merge_gaps(path, found):
+def _merged_gaps(path, found):
     data = {"format": GAPS_FORMAT, "clients": {}}
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -4704,6 +4741,11 @@ def _merge_gaps(path, found):
             rows = have["gaps"].setdefault(gid, {})
             for key, reading in chars.items():
                 _store_gap(rows, gid, key, reading)
+    return data
+
+
+def _merge_gaps(path, found):
+    data = _merged_gaps(path, found)
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=folder, encoding="utf-8", newline="\n", delete=False) as tmp:
@@ -6570,6 +6612,7 @@ def main(argv=None):
     p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior or /ctp tablekeys")
     p.add_argument("--table-keys", action="store_true", help="compare the manual /ctp tablekeys reading instead")
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
+    p.add_argument("--preview", action="store_true", help="check calibration after merging with existing readings in memory; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")

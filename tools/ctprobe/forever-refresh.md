@@ -1,6 +1,8 @@
-# Forever calibration on build 1.60.1.71346
+# Forever calibration on 1.60.1 builds 71346 and 71427
 
 This is the collection guide for [#900](https://github.com/NullStatBonus/wow-checkthat/issues/900). The development probe passed offline tests. Native behavior remains unverified. Keep the saved file private. Skip any group already captured on this build. No RowCheck repeat is needed.
+
+Build 71427 uses the 71346 item ID list. Each build needs its own readings. Starting an item scan on a different build replaces unfinished progress. Completed readings stay separate.
 
 **Setup** Use the six development folders from this directory. The regular deployment script copies CTProbe alone. The companions supply startup, dependency and reload observations. Keep CheckThat installed for the tick sound. For full coverage use a level 10 character and a level 1 character with default bindings. Missing prerequisites leave individual gaps open.
 
@@ -83,4 +85,4 @@ These are the 75 groups open at the start of the refresh. The table records what
 | Panel | W24 | Left panel state before, during and after display. No chat links or item reference tooltip. |
 | Edit Mode | I17 | Closed and open timeline, at most six stock preview events. Replay checks event queries. It cannot prove event creation or cancellation. |
 
-Use `ct gaps --src /path/to/CTProbe.lua --check` before importing. A saved reading establishes capture only. Verify its build, compare the required scenes and replay current observations independently. Keep raw saves outside Git.
+Use `ct gaps --src /path/to/CTProbe.lua --preview` before importing. A saved reading establishes capture only. Verify its build, compare the required scenes and replay current observations independently. Keep raw saves outside Git.

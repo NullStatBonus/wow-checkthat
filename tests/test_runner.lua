@@ -36,6 +36,17 @@ test("run.lua keeps running one test of one file by name, and fails on a name no
     T.ok(out:find("no test matches", 1, true), out)
 end)
 
+test("run.lua ignores an inherited test name without a name argument", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local f = assert(io.open(dir .. "/test_filter.lua", "w"))
+    f:write('assert(arg[1] == nil)\nprint("1 passed")\n')
+    f:close()
+    local out, code = run("-j 1 test_filter", "CT_TEST_DIR='" .. dir .. "' CT_RUN_TESTNAME='zzz no such test' ")
+    T.eq(code, 0, out)
+    T.ok(out:find("ok    test_filter.lua", 1, true), out)
+end)
+
 test("run.lua refuses -j without a number of 1 or more", function()
     local out, code = run("-j 0 test_pattern")
     T.eq(code, 2, out)

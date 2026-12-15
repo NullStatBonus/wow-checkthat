@@ -72,7 +72,8 @@ def calibrate(root):
         log = Path(tmp) / "samples"
         log.touch()
         env = verify_toolkit.packaged_env()
-        env.pop("CT_TEST_DIR", None)
+        for key in ("CT_TEST_DIR", "CT_CALIBRATION_DIR", "CT_RUN_TESTNAME", "CT_UI_SOURCE_ALLOW_TESTS"):
+            env.pop(key, None)
         env["CT_CALIBRATION_LOG"] = str(log)
         result = subprocess.run(["luajit", "tests/run.lua", "_calibration.lua"], cwd=root,
                                 env=env, capture_output=True)

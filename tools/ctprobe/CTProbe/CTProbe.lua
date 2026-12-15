@@ -2908,8 +2908,8 @@ SlashCmdList.CTPROBE = function(msg)
             or ctNS.harvestingItems
             or (CTProbeDB.collect and CTProbeDB.collect.running) then
             say("gaps: wait for login and other scans to finish")
-        elseif focused and (select(4, GetBuildInfo()) ~= 16001 or gaps().build() ~= "1.60.1.71346") then
-            say("gaps: this refresh requires Forever 1.60.1.71346")
+        elseif focused and not gaps().refreshBuild() then
+            say("gaps: this refresh requires Forever 1.60.1 build 71346 or 71427")
         elseif msg == "gaps watch" then
             CTProbeDB.gapsScenes = nil
             gaps().scenesOn(true)

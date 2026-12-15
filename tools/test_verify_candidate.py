@@ -1,6 +1,7 @@
 """Candidate claims require a new two-client comparison, never a prior report."""
 import copy
 import json
+import os
 from pathlib import Path
 import sys
 import contextlib
@@ -211,6 +212,61 @@ f:close()
                     live.calibrate(root)
                 runner.write_text(runner.read_text().replace("forever W24", "forever W24\\nforever M3"))
                 live.calibrate(root)
+
+    def test_calibration_ignores_caller_runner_settings(self):
+        inherited = dict(CT_TEST_DIR="stale-tests", CT_CALIBRATION_DIR="stale-snapshot",
+                         CT_RUN_TESTNAME="stale-filter", CT_JOBS="1",
+                         CT_UI_SOURCE_ALLOW_TESTS="1", CT_CALIBRATION_LOG="stale-log")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, inherited), \
+                patch.dict(verify_addon.CALIBRATION_FIELDS, {"W24": ()}, clear=True):
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            (root / "tests/run.lua").write_text('''for _, key in ipairs({
+    "CT_TEST_DIR", "CT_CALIBRATION_DIR", "CT_RUN_TESTNAME", "CT_UI_SOURCE_ALLOW_TESTS",
+}) do
+    assert(os.getenv(key) == nil, key)
+end
+assert(os.getenv("CT_JOBS") == "1")
+local log = assert(os.getenv("CT_CALIBRATION_LOG"))
+assert(log ~= "stale-log")
+local f = assert(io.open(log, "a"))
+assert(f:write("era W24\\nforever W24\\n"))
+assert(f:close())
+''')
+            live.calibrate(root)
+
+    def test_calibration_credits_only_current_default_source(self):
+        build, previous = "1.60.1.71346", "1.60.1.71309"
+        historical = dict(v="historical", sourceBuild=previous)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for group, rows in {
+                "W24": {"old": historical, "new": {"v": "current"}},
+                "W25": {"old": historical},
+                "W26": {"new": {"v": "explicit"}},
+            }.items():
+                snapshot = {"forever": dict(build=build, gaps={group: rows})}
+                (root / f"{group}.json").write_text(json.dumps(snapshot))
+            log = root / "replay.log"
+            env = live.verify_toolkit.packaged_env()
+            env.update(CT_CALIBRATION_DIR=tmp, CT_CALIBRATION_LOG=str(log))
+            result = ct.run_luajit(["-e", '''
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+local st = { surface = { client = "forever", build = "1.60.1.71346" } }
+local calls = 0
+local sample = W.calibration()
+sample(st, "W24", function(value)
+    assert(value == "current")
+    calls = calls + 1
+end)
+assert(calls == 1)
+assert(sample(st, "W25") == "historical")
+local explicit = W.calibration("tools/clients/measured-gaps.json")
+assert(explicit(st, "W26") == "explicit")
+'''], cwd=ct.ROOT, env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(log.read_text().splitlines(), ["forever W24"])
 
     @patch.object(live, "calibrate")
     def test_changed_tree_and_substituted_reports_cannot_issue_claims(self, calibrate):

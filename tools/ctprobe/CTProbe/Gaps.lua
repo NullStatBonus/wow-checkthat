@@ -44,6 +44,12 @@ function G.onScenes(fn) sceneHooks[#sceneHooks + 1] = fn end
 
 function G.client() local _, _, _, toc = GetBuildInfo(); return (tonumber(toc) or 0) >= 16000 and "forever" or "era" end
 function G.build() local v, b = GetBuildInfo(); return tostring(v) .. "." .. tostring(b) end
+function G.refreshBuild()
+    local build = G.build()
+    if select(4, GetBuildInfo()) == 16001 and (build == "1.60.1.71346" or build == "1.60.1.71427") then
+        return build
+    end
+end
 function G.charKey() -- tokens only; UNKNOWN, Unknown and 0 where the client answers nothing
     local _, class = pcall(function() return select(2, UnitClass("player")) end)
     local _, race = pcall(function() return select(2, UnitRace("player")) end)
@@ -253,6 +259,7 @@ function G.startBatch(name)
                 if type(v[field]) ~= "table" or not next(v[field]) then return false end
             end
         end
+        if id == "I4" then return type(v.events) == "table" and #v.events >= 2 end
         if id == "I20" then return v.missing == 0 and type(v.samples) == "table" and #v.samples == 18 end
         if id == "U9" then return v.itemIDByGUID and v.itemIDByGUID.v and v.itemIDByGUID.v[1] == 6948 end
         if id == "M7" then return type(v.secureCallFunctionError) == "table" end

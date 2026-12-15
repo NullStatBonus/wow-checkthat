@@ -288,8 +288,12 @@ class Importer(unittest.TestCase):
         self.assertNotIn("name", fr, "private key dropped after unpacking W13 frame")
 
     def test_short_current_forever_item_scan_cannot_replace_complete_capture(self):
+        for build in ("1.60.1.71346", "1.60.1.71427"):
+            with self.subTest(build=build):
+                self._test_short_current_forever(build)
+
+    def _test_short_current_forever(self, build):
         from unittest.mock import patch
-        build = "1.60.1.71346"
         rec = {"complete": True, "items": {"2589": '{"p":13}'}}
         db = {"gapsInfo": {build: {"toc": 16001}},
               "gaps": {build: {"MAGE-Human-60": {"I6": {"v": rec}}}}}
@@ -378,6 +382,21 @@ class Importer(unittest.TestCase):
         found["era"]["gaps"]["W13"]["WARRIOR-Human-60"]["v"]["complete"] = True
         self.assertNotIn("W13", idle()[0].split(": ")[-1].split())
 
+    def test_reputation_layout_survives_the_text_limit_without_exempting_other_strings(self):
+        def read(kinds, size, gid="W6"):
+            box = {"rowKinds": kinds, "dataProviderSize": size, "label": kinds, "name": "private"}
+            rec = {"v": {"ReputationFrame": {"boxes": [box]}}}
+            return self.ct._unpack_gap_reading(gid, rec, set())["v"]["ReputationFrame"]["boxes"][0]
+
+        kinds = "HS" + "E" * 498
+        box = read(kinds, 500)
+        self.assertEqual(box["rowKinds"], kinds)
+        self.assertTrue(box["label"]["redacted"])
+        self.assertNotIn("name", box)
+        for invalid in (read(kinds + "H", 501), read(kinds, 499), read(kinds, 500, "W7"),
+                        read("private" + kinds[7:], 500)):
+            self.assertTrue(invalid["rowKinds"]["redacted"])
+
     def test_mixed_builds_keep_their_origin_and_only_current_readings_count(self):
         data = {"CTProbeDB": {"gaps": {}, "gapsInfo": {}}}
         db = data["CTProbeDB"]
@@ -393,6 +412,64 @@ class Importer(unittest.TestCase):
         self.assertEqual(found["era"]["gaps"]["U3"][key]["v"], 10)
         self.assertEqual(found["era"]["gaps"]["U6"][key]["sourceBuild"], "1.15.9.9")
         self.assertRegex(self.ct.gap_readiness(found, "era")[0], r"^era: 1 of ")
+
+    def test_split_scene_imports_keep_only_observations_from_the_same_build(self):
+        from unittest.mock import patch
+        client, key = "forever", "MAGE-Human-60"
+        historical, current = "1.60.1.71309", "1.60.1.71346"
+        out = os.path.join(self.dir.name, "scenes.json")
+
+        def collect(build, chat, units):
+            db = {"gapsInfo": {build: {"toc": 16001}},
+                  "gaps": {build: {key: {"C7": {"v": chat}, "U6": {"v": units}}}}}
+            with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
+                self.ct._merge_gaps(out, self.ct.probe_gaps(self.src))
+
+        collect(historical, {"CHANNEL": {"n": 17}}, {"dead": {"exists": True}})
+        collect(current, {"SAY": {"n": 17}}, {"friendly": {"exists": True}, "hostile": {"oldOnly": True}})
+        collect(current, {"YELL": {"n": 17}}, {"hostile": {"exists": True, "canAttack": True}})
+        with open(out, encoding="utf-8") as source:
+            found = json.load(source)["clients"]
+        gaps = found[client]["gaps"]
+        self.assertEqual(gaps["C7"][key], {"sourceBuild": current, "v": {"SAY": {"n": 17}, "YELL": {"n": 17}}})
+        self.assertEqual(gaps["U6"][key], {"sourceBuild": current, "v": {
+            "friendly": {"exists": True}, "hostile": {"exists": True, "canAttack": True}}})
+        readiness = self.ct.gap_readiness(found, client)
+        self.assertIn("forever: C7 missing current scenes: CHANNEL SYSTEM", readiness)
+        self.assertIn("forever: U6 missing current scenes: dead neutralAttackable player tapped", readiness)
+
+    def test_preview_checks_merged_scenes_without_writing_or_granting_replay_credit(self):
+        import contextlib, io
+        from unittest.mock import patch
+        import verify_addon
+        path = os.path.join(self.dir.name, "preview.json")
+        client, build = "era", "1.15.9.71313"
+        def preview():
+            stream = io.StringIO()
+            with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+                code = self.ct.main(["gaps", "--src", self.src, "--preview", "-o", path])
+            return code, stream.getvalue()
+
+        with patch.dict(verify_addon.CALIBRATION_FIELDS, {"U6": ()}, clear=True):
+            code, message = preview()
+            self.assertEqual(code, 1, message)
+            self.assertIn("U6: missing", message)
+            self.assertFalse(os.path.exists(path))
+            rows = {"WARRIOR-Human-60": dict(sourceBuild=build, v={key: [1] for key in
+                    ("friendly", "dead", "neutralAttackable")})}
+            previous = json.dumps(dict(format=2, clients={client: dict(build=build, gaps=dict(U6=rows))}))
+            with open(path, "w") as dest:
+                dest.write(previous)
+            code, message = preview()
+            self.assertEqual(code, 0, message)
+            self.assertNotIn("U6 missing current scenes", message)
+            self.assertIn("replay pending", message)
+            self.assertNotIn("WARRIOR-Human-60", message)
+            with open(path) as source:
+                self.assertEqual(source.read(), previous)
+            with open(path, "w") as dest:
+                dest.write(previous.replace(build, "1.15.9.1"))
+            self.assertEqual(preview()[0], 1)
 
     def test_unsupported_interface_is_not_forever(self):
         with open(self.src, "w", encoding="utf-8") as fh:

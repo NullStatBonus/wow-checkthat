@@ -62,7 +62,7 @@ for _, client in ipairs(W.BOTH) do
             observed.afterSet = postCalls
             observed.linesAfterSet = tip:NumLines()
             observed.refresh = method(tip, "RefreshData")
-            if sourceBuild == "1.60.1.71346" then
+            if sourceBuild == "1.60.1.71346" or sourceBuild == "1.60.1.71427" then
                 -- The timing batch finishes T1 before it starts T4.
                 ctx.advance(1.5)
             else
