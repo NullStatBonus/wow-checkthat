@@ -6151,6 +6151,37 @@ return function(env)
                 end
             end
         end
+        -- Legacy channel usage signatures identify the target and desired flag,
+        -- but do not establish moderation rights or a server response.
+        do
+            local function request(api, name, on, channel)
+                S.silenceRequests = S.silenceRequests or {}
+                S.silenceRequests[#S.silenceRequests + 1] = {
+                    api = api, memberName = name, silenceOn = on, channel = channel,
+                }
+            end
+            d.ChannelSetPartyMemberSilent = function(name, on, ...)
+                if select("#", ...) == 0 and type(name) == "string" and type(on) == "boolean"
+                    and S.group and S.group.type == "party" and member(name) then
+                    request("ChannelSetPartyMemberSilent", name, on)
+                elseif st.onEmpty then st.onEmpty("ChannelSetPartyMemberSilent", name, on, ...) end
+            end
+            d.ChannelSetAllSilent = function(which, name, on, ...)
+                if select("#", ...) == 0 and type(name) == "string" and type(on) == "boolean"
+                    and (isID(which) or type(which) == "string") then
+                    local row = findChatChannel(S.channels or {}, which)
+                    if type(row) == "table" and row.name and type(row.roster) == "table" then
+                        for _, entry in ipairs(row.roster) do
+                            if type(entry) == "table" and entry.name == name then
+                                request("ChannelSetAllSilent", name, on, row.name)
+                                return
+                            end
+                        end
+                    end
+                end
+                if st.onEmpty then st.onEmpty("ChannelSetAllSilent", which, name, on, ...) end
+            end
+        end
         d["C_PartyInfo.UninviteUnit"] = function(name)
             local m, i = member(name)
             if not m or m.leader or not (leader() or d.UnitIsGroupAssistant("player")) then return end
@@ -22053,6 +22084,7 @@ return function(env)
         snapshot.urlRequest, snapshot.macroRequest = nil, nil
         snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
         snapshot.tableInspectRequest = nil
+        snapshot.silenceRequests = nil
         snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
         snapshot.gmSurveyRequests, snapshot.supportRequests = nil, nil
         snapshot.atlasMemberRequest = nil

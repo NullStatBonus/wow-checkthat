@@ -69,4 +69,35 @@ W.both("Battle.net snapshots identify updated existing friends by their current 
     return table.concat(events, ",")
 end, "returned [BN_FRIEND_INFO_CHANGED|2]")
 
+for _, toc in ipairs({ W.ERA, W.FOREVER }) do
+    test(toc .. " silence requests distinguish local channel and party members", function()
+        W.withState(9, function(ctx, st)
+            local channels = { { name = "General" }, { name = "Custom", roster = { { name = "Scout" } } },
+                display = { "Custom", "General" } }
+            ctx.character({ channels = channels, group = { type = "party", members = { { name = "Guard", realm = "East" } } } })
+            local seen = W.watch("CHANNEL_ROSTER_UPDATE", "CHANNEL_FLAGS_UPDATED", "GROUP_ROSTER_UPDATE")
+            local unknown = {}
+            st.onEmpty = function(key) unknown[#unknown+1] = key end
+            ChannelSetAllSilent(1, "Scout", true)
+            ChannelSetAllSilent("Custom", "Scout", 1)
+            ChannelSetAllSilent("Custom", "Guard", true)
+            ChannelSetPartyMemberSilent("Scout", false)
+            ChannelSetPartyMemberSilent("Guard", false, nil)
+            T.eq(ctx.character().silenceRequests, nil)
+            T.eq(select("#", ChannelSetAllSilent(2, "Scout", true)), 0)
+            ChannelSetPartyMemberSilent("Guard-East", false)
+            ChannelSetAllSilent("custom", "Scout", false)
+            T.same(ctx.character().silenceRequests, {
+                { api = "ChannelSetAllSilent", channel = "Custom", memberName = "Scout", silenceOn = true },
+                { api = "ChannelSetPartyMemberSilent", memberName = "Guard-East", silenceOn = false },
+                { api = "ChannelSetAllSilent", channel = "Custom", memberName = "Scout", silenceOn = false },
+            })
+            T.eq(#unknown, 5)
+            T.same(ctx.character().channels, channels)
+            T.same(seen, {})
+            T.eq(st.character.forReload().silenceRequests, nil)
+        end, toc)
+    end)
+end
+
 W.finish()

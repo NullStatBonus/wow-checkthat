@@ -688,6 +688,8 @@ precedence or whether omitting a command removes an override.
 
 Era 1.15.9.71313 lists `SlashCmdList.TRANSMOG_OUTFIT` without a `SLASH_TRANSMOG_OUTFIT1` string. Shared/SlashCommands.lua:1660 registers the callback. ChatFrameUtil.lua:717–735 keeps callbacks even when the alias loop has no entries. The loader exposes the existing callback without adding chat commands. The Era voice callback also lacks an alias, but its required `VOICE_LEAVE_COMMAND` and `VOICE_COMMAND_SYNTAX` strings are missing, so it stays unresolved. Forever lists both aliases. No live outfit change was measured.
 
+Both censuses list `ChannelSetAllSilent` and `ChannelSetPartyMemberSilent` without direct CTProbe calls. A [recorded usage message](https://github.com/Ketho/vscode-wow-api/blob/master/luasrc/WikiParser/WikiText/FunctionArgument.lua#L44) identifies a channel number or name, member and silence flag. The [party annotation](https://github.com/Ketho/vscode-wow-api/blob/master/Annotations/Core/Data/Wiki.lua#L3417) lists the member and flag. The simulator requires known members and boolean flags for its request trace. Live permissions, flag coercion, moderation effects and callbacks remain unverified.
+
 The shared SlashCommands files check game rules, kiosk mode, beta restrictions
 and the script preference before calling the dump formatter. The offline
 loader binds this handler only when the data-only formatter is available.
