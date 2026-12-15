@@ -219,31 +219,82 @@ function G.idleStage(finish, ids)
     step()
 end
 
+-- Explicit Forever calibration only. These readers have no asynchronous work.
+-- Keep high-volume catalogs, panel interactions and asynchronous readers separate.
+local batches = {
+    baseline = { "U3", "U7", "U11", "U13", "U14", "S6", "S8", "I15", "I16", "I19", "C4", "C6",
+        "H6", "H9", "H12", "M1", "M5", "M6", "M8", "M11", "M12", "M13", "M15", "W1" },
+    starter = { "U2", "U4", "U12", "S2", "I12" },
+}
+function G.startBatch(name)
+    if name == "starter" and UnitLevel("player") ~= 1 then say("starter: requires level 1") return end
+    local key, db, missing = G.charKey(), G.db(), {}
+    local index = 0
+    local function valid(v)
+        return type(v) == "table" and v ~= G.WAIT and next(v) ~= nil and not v.err and not v.missing
+    end
+    G.refresh()
+    local function step()
+        if G.batch ~= step then return end
+        if key ~= G.charKey() then G.batch = nil; say(name .. ": character changed. Scan stopped") return end
+        if InCombatLockdown() then C_Timer.After(1, step) return end
+        local id
+        repeat
+            index = index + 1
+            id = batches[name][index]
+        until not id or not valid(db[id] and db[id].v)
+        if not id then
+            G.batch = nil
+            if #missing == 0 then say(name .. ": readings saved in memory. /reload to save")
+            else say(name .. ": missing " .. table.concat(missing, " ") .. ". /reload to save other readings") end
+            return
+        end
+        local r = readers[id]
+        local value
+        if r and r.kind == "idle" and forClient(id) and not G.SOLO[id] then
+            local ok, result = pcall(r.fn)
+            if ok and valid(result) then value = result end
+        end
+        if value then G.put(id, value) else missing[#missing+1] = id end
+        C_Timer.After(1, step)
+    end
+    G.batch = step
+    say(name .. ": reading one group per second. Combat pauses the scan. /ctp gaps stop to pause")
+    step()
+end
+
 -- Scenes: on from the first v19 /ctp collect (CTProbeDB.gapsScenes), off with /ctp gaps off.
-local sceneFrame
-function G.scenesOn()
-    if sceneFrame then return end
-    sceneFrame = CreateFrame("Frame")
+local watched = { U6 = true, I3 = true, I7 = true, I9 = true, I13 = true, I18 = true, W6 = true }
+local sceneFrame, narrow
+local installed = {}
+function G.scenesOn(focused)
+    G.watching = focused and {} or nil
+    if sceneFrame and narrow == focused then return end
+    narrow = focused
+    if sceneFrame then sceneFrame:UnregisterAllEvents() else sceneFrame = CreateFrame("Frame") end
     local by = {}
     for _, id in ipairs(order) do
         local r = readers[id]
-        if r.kind == "scene" and forClient(id) then
-            if r.spec.setup then pcall(r.spec.setup) end
+        if r.kind == "scene" and forClient(id) and (not focused or watched[id]) then
+            if r.spec.setup and not installed[id] then installed[id] = pcall(r.spec.setup) end
             for _, e in ipairs(r.spec.events or {}) do
                 if not by[e] then by[e] = {}; pcall(sceneFrame.RegisterEvent, sceneFrame, e) end
                 by[e][#by[e] + 1] = r
             end
         end
     end
-    for _, fn in ipairs(sceneHooks) do pcall(fn) end
+    if not focused then
+        for _, fn in ipairs(sceneHooks) do if not installed[fn] then installed[fn] = pcall(fn) end end
+    end
     G.sceneEvents = by
     sceneFrame:SetScript("OnEvent", function(_, e, ...) G.onScene(e, ...) end)
 end
 function G.onScene(e, ...)
-    if not (CTProbeDB and CTProbeDB.gapsScenes) then return end
+    if not (CTProbeDB and (G.watching or CTProbeDB.gapsScenes)) then return end
     for _, r in ipairs(G.sceneEvents and G.sceneEvents[e] or {}) do
         local ok, variant, v = pcall(r.spec.read, e, ...)
-        if not ok then G.fail(r.id, variant)
+        if not ok then
+            if not G.watching then G.fail(r.id, variant) end
         elseif variant ~= nil then
             G.refresh()
             G.put(r.id, v, variant)
@@ -251,7 +302,13 @@ function G.onScene(e, ...)
     end
 end
 -- A scene a reader drives itself (a hover check, a hooked function): it calls G.sceneRead(id, variant, value).
-function G.sceneRead(id, variant, v) if CTProbeDB and CTProbeDB.gapsScenes then G.put(id, v, variant) end end
+function G.sceneEnabled(id, variant)
+    if G.watching then return watched[id] and (id ~= "W6" or variant == "ReputationFrame") end
+    return CTProbeDB and CTProbeDB.gapsScenes
+end
+function G.sceneRead(id, variant, v)
+    if G.sceneEnabled(id, variant) then G.put(id, v, variant) end
+end
 
 -- A gap whose reading counts as collected only when it holds a case (v20: I17 needs the Edit Mode reading; v21: W13 needs complete = true).
 G.DONE = {
@@ -389,9 +446,10 @@ end
 function G.command(arg)
     if arg == "" or arg == "status" then G.report()
     elseif arg == "on" then CTProbeDB.gapsScenes = true; G.scenesOn(); say("gaps: scenes on")
-    elseif arg == "off" then CTProbeDB.gapsScenes = nil; say("gaps: scenes off")
+    elseif arg == "off" then G.watching = nil; CTProbeDB.gapsScenes = nil; say("gaps: scenes off")
     elseif arg == "idle" then G.idleStage(function() G.report() end)
     elseif arg == "fresh" then -- a new level 1 character: only the C gaps, in one go
+        G.watching = nil
         CTProbeDB.gapsScenes = nil
         G.idleStage(function() say("gaps: fresh character readings done; /reload to save") end, G.freshIds())
     elseif arg:match("^read %S+$") then -- one reader, by its gap id

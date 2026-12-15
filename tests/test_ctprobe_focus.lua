@@ -1,0 +1,160 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local CP = dofile("tests/ctprobe_helpers.lua")
+
+local function session()
+    local st, fire, ns = CP.probe(H, T, { client = "forever", widgets = true, gameData = true,
+        level8 = true, level9 = true, clock = { frameStep = 1/32 } })
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71346", "", 16001 end)
+    fire("PLAYER_LOGIN")
+    return st, ns.gaps
+end
+
+local function instrument(G)
+    local calls = {}
+    for id, reader in pairs(G.readers) do
+        reader.fn = function()
+            calls[#calls+1] = id
+            return { ok = true }
+        end
+    end
+    return calls
+end
+
+test("baseline reads only approved groups once a second and skips saved answers", function()
+    local st, G = session()
+    local calls = instrument(G)
+    G.put("U3", { saved = 1 })
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(0.9)
+    T.eq(#calls, 1)
+    SlashCmdList.CTPROBE("collect")
+    T.eq(CTProbeDB.collect, nil)
+    st.setCombat(true)
+    st.advance(3)
+    T.eq(#calls, 1)
+    st.setCombat(false)
+    st.advance(30)
+    T.same(calls, { "U7", "U11", "U13", "U14", "S6", "S8", "I15", "I16", "I19", "C4", "C6", "H6",
+        "H9", "H12", "M1", "M5", "M6", "M8", "M11", "M12", "M13", "M15", "W1" })
+    T.eq(G.db().U3.v.saved, 1)
+    T.ok(CP.has("baseline: readings saved"))
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(30)
+    T.eq(#calls, 23)
+end)
+
+test("starter rejects other builds and levels and stops before a changed character key", function()
+    local st, G = session()
+    local calls = instrument(G)
+    local level = 2
+    H.stub(_G, "UnitLevel", function() return level end)
+    SlashCmdList.CTPROBE("gaps starter")
+    T.eq(#calls, 0)
+    level = 1
+    SlashCmdList.CTPROBE("gaps starter")
+    T.eq(#calls, 1)
+    level = 2
+    st.advance(10)
+    T.eq(#calls, 1)
+    level = 1
+    SlashCmdList.CTPROBE("gaps starter")
+    st.advance(10)
+    T.same(calls, { "U2", "U4", "U12", "S2", "I12" })
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71309", "", 16001 end)
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(3)
+    T.eq(#calls, 5)
+end)
+
+test("errors, waits, asynchronous readers and manual stops never count as completed evidence", function()
+    local st, G = session()
+    local calls = instrument(G)
+    G.readers.U3.fn = function() error("private text") end
+    G.readers.U7.fn = function() return G.WAIT end
+    G.readers.U11.kind = "async"
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(30)
+    T.ok(CP.has("baseline: missing U3 U7 U11"))
+    T.ok(not CP.has("private text"))
+    T.eq(G.db().U3, nil)
+    T.eq(G.db().U7, nil)
+    T.eq(G.db().U11, nil)
+    local n = #calls
+    SlashCmdList.CTPROBE("gaps baseline")
+    SlashCmdList.CTPROBE("gaps stop")
+    st.advance(30)
+    T.eq(#calls, n)
+    T.ok(CP.has("paused"))
+end)
+
+test("watch listens for selected scenes only and leaves unrelated hooks inactive", function()
+    local _, G = session()
+    local extra = 0
+    G.onScenes(function() extra = extra + 1 end)
+    G.readers.U6.spec.read = function() return "player", { observed = true } end
+    SlashCmdList.CTPROBE("gaps watch")
+    T.eq(extra, 0)
+    T.eq(G.sceneEvents.CHAT_MSG_SAY, nil)
+    G.onScene("PLAYER_TARGET_CHANGED")
+    T.ok(CTProbeDB.gapsStatus.U6_player)
+    G.sceneRead("W17", "hover", { ok = true })
+    T.eq(G.db().W17, nil)
+    G.sceneRead("W6", "FriendsFrame", { ok = true })
+    T.eq(G.db().W6, nil)
+    G.sceneRead("W6", "ReputationFrame", { ok = true })
+    T.ok(CTProbeDB.gapsStatus.W6_ReputationFrame)
+    G.readers.U6.spec.read = function() error("failure") end
+    G.onScene("PLAYER_TARGET_CHANGED")
+    T.ok(G.db().U6.v.player)
+    SlashCmdList.CTPROBE("gaps off")
+    G.sceneRead("W6", "FriendsFrame", { ok = true })
+    T.eq(G.db().W6.v.FriendsFrame, nil)
+    SlashCmdList.CTPROBE("gaps on")
+    T.eq(extra, 1)
+    T.ok(G.sceneEvents.CHAT_MSG_SAY)
+    SlashCmdList.CTPROBE("gaps watch")
+    T.eq(G.sceneEvents.CHAT_MSG_SAY, nil)
+end)
+test("reviewed readers run on the real probe without a broad scan", function()
+    local st, G = session()
+    SlashCmdList.CTPROBE("gaps baseline")
+    st.advance(26)
+    local n = 0
+    for _, row in pairs(G.db()) do T.ok(row.v); n = n + 1 end
+    T.eq(n, 24, CTProbeDB.log[#CTProbeDB.log])
+    H.stub(_G, "UnitLevel", function() return 1 end)
+    SlashCmdList.CTPROBE("gaps starter")
+    st.advance(6)
+    T.ok(CP.has("starter: readings saved"), CTProbeDB.log[#CTProbeDB.log])
+    T.eq(CTProbeDB.collect, nil)
+    T.eq(CTProbeDB.inventory, nil)
+end)
+test("watch saves one complete loot window and ignores later closing events", function()
+    local _, G = session()
+    local count = 1
+    H.stub(_G, "GetNumLootItems", function() return count end)
+    SlashCmdList.CTPROBE("gaps watch")
+    G.onScene("LOOT_CLOSED")
+    G.onScene("LOOT_READY", false)
+    G.onScene("LOOT_CLOSED")
+    T.eq(G.db().I9, nil)
+    G.onScene("LOOT_READY", false)
+    G.onScene("LOOT_OPENED", false, false)
+    SlashCmdList.CTPROBE("gaps off")
+    SlashCmdList.CTPROBE("gaps watch")
+    G.onScene("LOOT_CLOSED")
+    T.eq(G.db().I9, nil, "a new watch cannot close an old window")
+    G.put("I9", { ready = {}, opened = {}, order = { { event = "LOOT_CLOSED" } } })
+    G.onScene("LOOT_READY", false)
+    G.onScene("LOOT_OPENED", false, false)
+    count = 0
+    G.onScene("LOOT_CLOSED")
+    G.onScene("LOOT_CLOSED")
+    local row = G.db().I9.v
+    T.ok(row.ready and row.opened)
+    T.eq(#row.order, 3)
+    T.eq(row.order[1].event, "LOOT_READY")
+    T.eq(row.order[3].event, "LOOT_CLOSED")
+    T.ok(CTProbeDB.gapsStatus.I9_order)
+end)
+finish()

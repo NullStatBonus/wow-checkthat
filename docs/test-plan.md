@@ -470,3 +470,23 @@ Use only the development probe on Forever 1.60.1.71346. Start out of combat with
 2. Type `/ctp gaps nodes` on a class with talent trees.
    Check: the probe reports that it read the node lists or identifies the failed read.
    Log: the new S4 row contains specialization IDs, tree IDs and ordered lists. A failed read preserves the prior row.
+
+## 18. Focused Forever groups (CTProbe)
+
+Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1.71346. Enable the development probe before login. Start each command out of combat with other scans stopped.
+
+1. On a solo character outdoors with no target, type `/ctp gaps baseline`.
+   Check: the probe reports saved readings or names missing groups.
+   Log: the current build and character hold up to 24 baseline records in `CTProbeDB.gaps`.
+2. Type `/ctp gaps watch`.
+   Check: chat says the probe watches selected scenes until reload.
+   Log: `CTProbeDB.gapsScenes` is off. Only the selected scene readers run.
+3. With the watch active, open a nonempty loot window without auto-looting.
+   Check: the items stay in the loot window.
+   Log: the watch holds the opening observations until the window closes.
+4. Close the window without taking an item.
+   Check: the loot window disappears.
+   Log: I9 has ready, opened and order from the same window. Further closes leave it intact.
+5. On a level 1 character, type `/ctp gaps starter`.
+   Check: the probe reports saved readings or names missing groups.
+   Log: the level 1 character holds up to five starter records.

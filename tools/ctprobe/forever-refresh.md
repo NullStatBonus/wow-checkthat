@@ -1,0 +1,54 @@
+# Forever calibration on build 1.60.1.71346
+
+This is the collection guide for [#900](https://github.com/NullStatBonus/wow-checkthat/issues/900). The development probe passed offline tests. Native behavior remains unverified. Keep the saved file private. Skip any group already captured on this build. No RowCheck repeat is needed.
+
+**Before play** install the current CTProbe folder and enable it before login. Leave unrelated addons off. Use the same character and level for the main session. Older captures used an English client and a level 10 Mage. Keep the level 1 checks separate. Do not start inventory, collect, idle, or a full harvest. Stop on an error or disconnect. Keep the last saved checkpoint.
+
+## Main character
+
+1. Stand outside an instance, solo, out of combat, with no target. Type `/ctp gaps off` to stop any previous scene collection.
+2. Type `/ctp gaps baseline`. Stay still until chat reports completion or lists missing groups. This takes about 24 seconds. Combat pauses it. To pause manually, type `/ctp gaps stop`. Repeat the baseline command to resume.
+3. Type `/reload` to save.
+4. Type `/ctp gaps watch` before playing. Keep this session open while doing the following in any order. A reload ends the watch.
+
+| Check | Player action |
+| --- | --- |
+| Targets | Target yourself, a dead creature, a red hostile creature, a yellow attackable creature and a living creature already claimed by another player. The existing friendly reading counts. |
+| Vendors | Visit a vendor without repairs. Visit a repair vendor with damaged gear and a positive repair quote. No purchase is needed. |
+| Bank | Open your character bank at a banker. No tab purchase is needed. |
+| Loot | Open a nonempty loot window without auto-looting. Close it without taking an item. |
+| Conversations | Open a conversation with options, one offering a quest without options, and one with neither quests nor options. |
+| Breath | Swim below the surface until the breath bar appears. Surface immediately. |
+| Reputation | Open Reputation at the top of the list. Leave it open for a second. Keep the existing faction layout. |
+
+**Finish the watch.** Type `/ctp gaps off` and then `/reload` to save. If the character levels up or a scene is unavailable, save what you have. Do not repeat the whole session.
+
+## Isolated checks
+
+Run one command at a time outside combat. Save with `/reload` after each result. Do not combine these with other scans.
+
+- `/ctp gaps items` checks 20,294 full item IDs. Wait for completion. If it stops for a missing answer, save and resume once. Keep the partial file if it stops again.
+- `/ctp gaps nodes` reads only the class tree IDs and node lists. Do not use the deep S4 reader.
+- `/ctp tablekeys` is the separate optional [table-key check](../../docs/maintaining.md#compare-table-key-access) for #864. It does not contribute to the 75 calibration groups.
+
+## Level 1 character
+
+Log in on a level 1 character with CTProbe enabled. Keep the starting spellbook and remain out of combat. Type `/ctp gaps starter` and wait for the result. Log out to save. The reviewer can use the one account file for both characters.
+
+## Reviewer checklist
+
+These are the 75 groups open at the start of the refresh. The table records what the focused commands can collect. **Rows marked review are excluded from the player run.** Do not invoke those readers as a bulk scan.
+
+| Route | Groups | Evidence boundary |
+| --- | --- | --- |
+| Baseline | U3 U7 U11 U13 U14 S6 S8 I15 I16 I19 C4 C6 H6 H9 H12 M1 M5 M6 M8 M11 M12 M13 M15 W1 | One synchronous reader per second. H12 needs the pre-login snapshot. |
+| Starter | U2 U4 U12 S2 I12 | Level 1 only. Verify restricted values and first spellbook slot. |
+| Watch | U6 I3 I7 I9 I13 I18 W6 | Event observations. Keep one loot window together. W6 has a five-row reference viewport. Preserve a different result for comparison. |
+| Isolated | I6 S4 | Pinned item list and shallow class node lists. |
+| Review companion loads | H1 H2 H3 H5 H7 | GameType and Quirks startup, DepA and DepB across reload, LoD loaded through its reader twice across reload. |
+| Review native loading | H4 | Bulk load-on-demand calls remain isolated because of native crash risk. |
+| Review state and catalog reads | U9 S1 S11 S13 C3 C5 M3 M4 M7 M17 | Item GUID, action and spell slots, Mage tree hash, CVars, default bindings, maps, game rules, invalid arguments and atlas lookups. |
+| Review timing and item requests | I4 I20 M16 P7 P9 T1 T2 T3 T4 | Separate cache state, sound, timing and tooltip callbacks. |
+| Review UI | I17 W7 W9 W10 W11 W12 W15 W16 W19 W21 W23 W24 | Edit Mode closed and open, fonts, animation, layouts, templates, controls and protected widget behavior. |
+
+Use `ct gaps --src /path/to/CTProbe.lua --check` before importing. A saved reading establishes capture only. Verify its build, compare the required scenes and replay current observations independently. Keep raw saves outside Git.

@@ -7,7 +7,19 @@ for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     test(name .. " I9 loot window events and visible slots", function()
         W.final(function(ctx, st)
-            local expected, read, actual = sample(st, "I9"), readers(), {}
+            local expected, build = sample(st, "I9")
+            local read, actual = readers(), {}
+            if #expected.order == 1 and (build == "1.60.1.71309" or build == "1.15.9.71313") then
+                -- The historical export kept only the close row. Use its separate opening
+                -- observations to check the same sequence as a fresh capture.
+                local ready, opened = expected.ready, expected.opened
+                T.same(expected.order, {{ event = "LOOT_CLOSED", args = {}, numLoot = { n = 1, v = { 0 } } }})
+                expected = { ready = ready, opened = opened, order = {
+                    { event = "LOOT_READY", args = ready.args, numLoot = ready.num },
+                    { event = "LOOT_OPENED", args = opened.args, numLoot = opened.num },
+                    expected.order[1],
+                } }
+            end
             local loot = {}
             for i, row in ipairs(expected.ready.slots) do
                 local v = row.info.v
@@ -15,12 +27,13 @@ for _, client in ipairs(W.BOTH) do
             end
             SetCVar("autoLootDefault", expected.ready.args[1] and "1" or "0")
             local frame = CreateFrame("Frame")
-            for _, event in ipairs({ "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED" }) do frame:RegisterEvent(event) end
+            for _, event in ipairs({ "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED", "LOOT_CLOSED" }) do
+                frame:RegisterEvent(event)
+            end
             frame:SetScript("OnEvent", function(_, event, ...)
                 local key, row = read("I9", event, ...)
                 if key == "order" then
-                    -- The exported sequence contains only the close observation.
-                    actual.order = { row[#row] }
+                    actual.order = row
                 elseif key then
                     for _, slot in ipairs(row.slots) do
                         local sparse = {}
@@ -31,6 +44,9 @@ for _, client in ipairs(W.BOTH) do
                 end
             end)
             ctx.character({ loot = loot })
+            for _, row in ipairs(expected.order) do
+                if row.event == "LOOT_SLOT_CLEARED" then LootSlot(row.args[1]) end
+            end
             CloseLoot()
             T.same(actual, expected, name .. " I9")
         end, toc)

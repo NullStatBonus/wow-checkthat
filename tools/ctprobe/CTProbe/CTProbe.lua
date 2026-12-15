@@ -2880,6 +2880,13 @@ function ctNS.tableKeys()
 end
 
 SlashCmdList.CTPROBE = function(msg)
+    if ctNS.gaps and ctNS.gaps.batch then
+        if msg == "gaps stop" then
+            ctNS.gaps.batch = nil
+            say("gaps: paused. Repeat the command to resume")
+        else say("gaps: scan in progress. /ctp gaps stop to pause") end
+        return
+    end
     if ctNS.gaps and ctNS.gaps.itemScan then
         if msg == "gaps stop" then
             ctNS.gaps.itemScan = nil
@@ -2889,11 +2896,20 @@ SlashCmdList.CTPROBE = function(msg)
         end
         return
     end
-    if msg == "gaps items" or msg == "gaps nodes" then
+    local focused = msg == "gaps baseline" or msg == "gaps starter" or msg == "gaps watch"
+    if focused or msg == "gaps items" or msg == "gaps nodes" then
         if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
             or ctNS.harvestingItems
             or (CTProbeDB.collect and CTProbeDB.collect.running) then
             say("gaps: wait for login and other scans to finish")
+        elseif focused and (not foreverClient() or gaps().build() ~= "1.60.1.71346") then
+            say("gaps: this refresh requires Forever 1.60.1.71346")
+        elseif msg == "gaps watch" then
+            CTProbeDB.gapsScenes = nil
+            gaps().scenesOn(true)
+            say("gaps: watching selected scenes until reload")
+        elseif focused then
+            gaps().startBatch(msg:sub(6))
         elseif msg == "gaps items" then
             gaps().refreshItems()
         else

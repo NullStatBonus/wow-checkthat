@@ -976,7 +976,7 @@ local function w6hook()
         if f and not w6hooked[name] and type(f.HookScript) == "function" then
             w6hooked[name] = pcall(f.HookScript, f, "OnShow", function()
                 C_Timer.After(0.3, function()
-                    if G.has("W6", name) then return end
+                    if not G.sceneEnabled("W6", name) or G.has("W6", name) then return end
                     local ok, v = pcall(scrollReading, f)
                     if ok then G.sceneRead("W6", name, v) else G.fail("W6", v) end
                 end)

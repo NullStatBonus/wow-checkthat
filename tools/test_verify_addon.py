@@ -30,6 +30,11 @@ def aligned_gaps():
         # Synthetic values for the 14 IDs omitted by the archived 71309 scan.
         for key in I6_SYNTHETIC_IDS:
             items.setdefault(key, items["100"])
+        # Legacy I9 retained only the close event. Build a complete synthetic window.
+        loot = next(iter(forever["gaps"]["I9"].values()))["v"]
+        if len(loot["order"]) == 1:
+            loot["order"][:0] = [dict(event="LOOT_" + phase.upper(), args=loot[phase]["args"],
+                                       numLoot=loot[phase]["num"]) for phase in ("ready", "opened")]
     return bundles
 
 
@@ -168,6 +173,21 @@ class Verification(unittest.TestCase):
             ):
                 with self.subTest(client=client, changes=changes), patch.dict(target, changes):
                     self.assertEqual(v.gap_build(bundle, client), expected)
+
+    def test_current_loot_requires_the_same_window_from_ready_to_close(self):
+        bundle = aligned_gaps()["forever"]
+        record = next(iter(bundle["gaps"]["I9"].values()))
+        data = record["v"]
+        start, opened, close = data["order"][:2] + data["order"][-1:]
+        with patch.dict(v.CALIBRATION_FIELDS, {"I9": ("ready", "opened", "order")}, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
+            for bad in ([close], [opened, start, close], [start, opened, opened, close],
+                        [start, opened, dict(close, event="LOOT_SLOT_CHANGED")],
+                        [start, dict(opened, args=[True, False]), close]):
+                with self.subTest(order=bad), patch.dict(data, order=bad):
+                    self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+            with patch.dict(record, sourceBuild="1.60.1.71309"), patch.dict(data, order=[close]):
+                self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
 
     def test_item_fields_cannot_certify_malformed_packed_data(self):
         gaps = aligned_gaps()

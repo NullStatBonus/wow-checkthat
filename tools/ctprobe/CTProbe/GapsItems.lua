@@ -431,20 +431,37 @@ local function lootSlots()
     return out, n
 end
 G.scene("I9", { events = { "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED", "LOOT_CLOSED" }, read = function(e, ...)
+    -- A watch keeps ready, opened and close from the same nonempty window.
+    local watch = G.watching
+    if watch then
+        local saved = G.db().I9
+        local v = saved and saved.v
+        if v and v.ready and v.opened and v.order and #v.order >= 3 then return end
+        if e == "LOOT_READY" then watch.loot = { order = {} } end
+        if not watch.loot then return end
+    end
     local a = pack(...)
     local row = { event = e, args = {} }
     for i = 1, a.n do row.args[i] = G.keep(a[i]) end
     row.numLoot = cnt("GetNumLootItems")
-    if #lootSeq < 40 then lootSeq[#lootSeq + 1] = row end
+    local seq = watch and watch.loot.order or lootSeq
+    if #seq < 40 then seq[#seq + 1] = row end
     if e == "LOOT_CLOSED" then
-        local seq = lootSeq
-        lootSeq = {}
+        if watch then
+            local captured = watch.loot
+            watch.loot = nil
+            if not captured.ready or not captured.opened or seq[#seq].event ~= e then return end
+            G.put("I9", captured.ready, "ready")
+            G.put("I9", captured.opened, "opened")
+        else lootSeq = {} end
         return "order", seq
     elseif e == "LOOT_READY" or e == "LOOT_OPENED" then
         local variant = e == "LOOT_READY" and "ready" or "opened"
         local out, n = lootSlots()
         out.args = row.args
-        if G.has("I9", variant) or not (type(n) == "number" and n > 0) then return nil end
+        if not (type(n) == "number" and n > 0) then return nil end
+        if watch then watch.loot[variant] = out; return end
+        if G.has("I9", variant) then return nil end
         return variant, out
     end
 end })

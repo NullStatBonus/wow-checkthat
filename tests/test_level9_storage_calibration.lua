@@ -74,12 +74,24 @@ for _, client in ipairs(W.BOTH) do
             ctx.character({ bags = bags })
             local bank = { open = true }
             if name == "forever" then
-                local tabs = {}
-                for id = 6, 8 do
-                    tabs[#tabs + 1] = { ID = id, icon = 1, depositFlags = 0, tabCleanupConfirmation = "Clean", tabNameEditBoxHeader = "Name" }
+                local firstTab = {
+                    Character = Enum.BagIndex.CharacterBankTab_1,
+                    Account = Enum.BagIndex.AccountBankTab_1,
+                    Guild = 1,
+                }
+                for bankName, kind in pairs(Enum.BankType) do
+                    local observed = expected.BANKFRAME_OPENED.types[bankName]
+                    local count = observed.tabData.count
+                    local tabs = {}
+                    -- The probe retains record types, but no tab IDs or settings.
+                    -- Seed from the metadata count so the separate count API is checked.
+                    for i = 1, count do
+                        tabs[i] = { ID = firstTab[bankName] + i - 1, icon = 1, depositFlags = 0,
+                            tabCleanupConfirmation = "Clean", tabNameEditBoxHeader = "Name" }
+                    end
+                    bank[kind] = { tabs = tabs, canView = observed.canView.v[1],
+                        maxTabs = count + (observed.maxTabs.v[1] and 0 or 1) }
                 end
-                bank[0] = { tabs = tabs, maxTabs = 4 }
-                bank[1] = { canView = false, maxTabs = 0 }
             end
             ctx.state({ bank = bank })
             if name == "era" then ctx.character({ interaction = { type = Enum.PlayerInteractionType.Banker } }) end

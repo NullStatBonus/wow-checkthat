@@ -328,6 +328,22 @@ def calibration_difference(actual, expected):
         return "mismatch"
 
 
+def complete_loot_window(data):
+    order = data["order"]
+    if not isinstance(order, list) or len(order) < 3 or not all(isinstance(row, dict) for row in order):
+        return False
+    if order[-1].get("event") != "LOOT_CLOSED" or any(
+            row.get("event") not in ("LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED") for row in order[2:-1]):
+        return False
+    for phase, row in zip(("ready", "opened"), order):
+        snapshot = data[phase]
+        if (not isinstance(snapshot, dict) or row.get("event") != "LOOT_" + phase.upper()
+                or "args" not in snapshot or row.get("args") != snapshot["args"]
+                or "num" not in snapshot or row.get("numLoot") != snapshot["num"]):
+            return False
+    return True
+
+
 def reload_gap(group, data):
     # Each character has an independent counter. The sessions need not be consecutive.
     now = data.get("depACounterNow" if group == "H3" else "counterNow")
@@ -469,6 +485,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
             if name == "H2" and not (isinstance(data.get("locale"), str) and data["locale"]):
                 return "missing"
             if name == "H12" and data.get("loggedIn") is not False:
+                return "missing"
+            if name == "I9" and row.get("sourceBuild", build) == "1.60.1.71346" and not complete_loot_window(data):
                 return "missing"
             if name == "W19":
                 issue = calibration_difference(data["protected"], dict(n=2, v=[True, True]))
