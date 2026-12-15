@@ -498,7 +498,7 @@ On Forever, set `lootInteraction=true` on a unit to offer a loot interaction. Th
 
 At level 9, use `ctx.character` to set `hasLoot` and `canLoot` on a unit, `player.allowLowLevelRaid` for the raid preference and `resettable=true` on individual `lockouts.instances` rows. Reset preserves raids, locked saves and extended saves.
 
-Both clients accept `talents.legacyActions={learnResult=true}` in `ctx.character` for ordered pickup, removal and batch learning requests. Inspect `legacyActions.requests` on the resulting talent state. Supply any changed ranks and cursor state separately.
+Both clients accept `talents.legacyActions={learnResult=true}` in `ctx.character` for ordered pickup, removal and batch learning requests. Inspect `legacyActions.requests` on the resulting talent state. Supply any changed ranks and cursor state separately. Forever also traces `RemovePvpTalent(id)` and records eligible `JoinArena()` calls in `pvp.ratedQueueRequest`. Both clients record atlas debug requests in `ctx.character().atlasMemberRequest`. Reload clears these traces.
 
 On both clients, set a quest's `specialItem={id=9,cooldown=30}` to start a 30-second item cooldown on use. Set `inRange=false` on the item to block use. On Forever, supply `ctx.state({lootHistory={encounterInfos={{encounterID=99,encounterName="Hall",startTime=0,duration=30}},encounters={[99]={{lootListKey=1}}}}})` for encounter queries. The fixture controls encounter order and the fake clock supplies loot history time.
 

@@ -634,7 +634,7 @@ On both clients, inspect `ctx.character().cinematic.mouseOverride` after a cance
 
 For local diagnostic tests, enable `ctx.state({frameText={capacity=256}})`. Calls to `addframetext` append to `ctx.state().frameText.text` across frames. Choose 1–65536 bytes. Overflow clears the old text, and an entry larger than the buffer is discarded. Use synthetic text only. Set `frameText=false` to clear and disable capture.
 
-Forever reads `player.insane` and `splashScreen.canShow` independently of power and menu access. With `pvp.ratedAllowed=true` and the corresponding `pvp.options.ratedSoloShuffle` or `ratedBattlegrounds` flag enabled, the rated join calls set `pvp.ratedQueueRequest` to `soloShuffle` or `battleground`. Queue state still comes from snapshots.
+Forever reads `player.insane` and `splashScreen.canShow` independently of power and menu access. With `pvp.ratedAllowed=true` and the corresponding `pvp.options.ratedSoloShuffle` or `ratedBattlegrounds` flag enabled, the rated join calls set `pvp.ratedQueueRequest` to `soloShuffle` or `battleground`. With the same permission and `pvp.options.ratedArenas=true`, `JoinArena()` records `arena`. Queue state still comes from snapshots. Reload clears the request.
 
 On either client, supply `player.expansion` in two consecutive player snapshots. A change to that level or to `player.accountExpansion` sends `UPDATE_EXPANSION_LEVEL` with the current pair followed by the previous pair. The account level defaults to the player level. Raising the account level while switching `expansionTrial` from true to false adds a fifth argument of true.
 
@@ -969,7 +969,7 @@ count) and `specialItem.showItemWhenComplete`.
 
 On both clients, set `specialItem={id=9,cooldown=30}` on a quest. `UseQuestLogSpecialItem(index)` uses the visible log index. Check `GetQuestLogSpecialItemCooldown(index)` and `BAG_UPDATE_COOLDOWN`. The simulator ignores out-of-range items and active cooldowns. This does not establish permission to use the item in game.
 
-For legacy talent intent, supply `ctx.character({talents={legacyActions={learnResult=true}}})`. Inspect `ctx.character().talents.legacyActions.requests` for ordered rows such as `{"PickupTalent",11}`, `{"RemoveTalent",11}` and `{"LearnTalents",33,22}`. Set `learnResult=false` to test rejection. Without a result the batch call stays unresolved. A new snapshot clears the trace. The simulator does not move the cursor, spend points or change ranks for these requests.
+For legacy talent intent, supply `ctx.character({talents={legacyActions={learnResult=true}}})`. Inspect `ctx.character().talents.legacyActions.requests` for ordered rows such as `{"PickupTalent",11}`, `{"RemoveTalent",11}` and `{"LearnTalents",33,22}`. Forever also records `{"RemovePvpTalent",42}`. Set `learnResult=false` to test rejection. Without a result the batch call stays unresolved. A new talent snapshot or reload clears the trace. The simulator does not move the cursor, spend points or change ranks for these requests.
 
 On both clients, pass `cooldownViewer` to `ctx.state` to load a catalog or
 change a spell override. Use `cooldownViewerHotfix` for a replacement catalog.
@@ -1440,7 +1440,7 @@ Set `input.device` to `"gamepad"` and back to `"keyboard"` or `"mouse"` to exerc
 
 ### Local client feedback
 
-At level 9, `HasKey()` checks occupied keyring slots. `SendSystemMessage(text)` delivers `CHAT_MSG_SYSTEM`. `CopyToClipboard(text, true)` strips markup and returns the byte count. Inspect `ctx.character().clipboardText` in the fake client. Native clipboard access and permission checks require the game.
+At level 9, `HasKey()` checks occupied keyring slots. `SendSystemMessage(text)` delivers `CHAT_MSG_SYSTEM`. `CopyToClipboard(text, true)` strips markup and returns the byte count. Inspect `ctx.character().clipboardText` in the fake client. On both clients, `HandleAtlasMemberCommand(name)` records `ctx.character().atlasMemberRequest` until reload. It leaves the simulated clipboard unchanged. Native clipboard access and permission checks require the game.
 
 Forever models the cursor center as the physical screen midpoint. Mouse look hides the cursor. Gamepad input shows it when cursor control is enabled.
 

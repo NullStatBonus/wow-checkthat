@@ -493,6 +493,12 @@ return function(env)
     end
     def("C_StringUtil.StripHyperlinks", function(text, ...) return strip(text, false, ...) end, true)
     def("C_StringUtil.StripTextureMarkupForLooseFiles", function(text) return strip(text, true) end)
+    -- TextureInfoGenerator sends an atlas name here. Only its file branch calls CopyToClipboard.
+    def("HandleAtlasMemberCommand", function(name, ...)
+        if type(name) == "string" and name ~= "" and select("#", ...) == 0 then
+            S().atlasMemberRequest = name
+        end
+    end)
     -- OsDocumentation.lua and ScrollingMessageFrame.lua use the copied text length.
     def("CopyToClipboard", function(text, removeMarkup)
         assert(type(text) == "string", "CopyToClipboard: expected text")

@@ -1,0 +1,3 @@
+- [x] 1.1 Check both inventories and stock callers.
+- [x] 1.2 Reproduce missing request state and stale reload traces.
+- [x] 1.3 Test valid and malformed requests with and without pinned source.

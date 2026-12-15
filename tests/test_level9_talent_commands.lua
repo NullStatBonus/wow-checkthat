@@ -47,4 +47,17 @@ for _, client in ipairs({ W.ERA, W.FOREVER }) do
     end)
 end
 
+test("Forever legacy PvP removal records one previously selected ID", function()
+    W.withState(9, function(ctx, st)
+        ctx.character({ talents = { legacyActions = {}, unspentPvp = 2 } })
+        RemovePvpTalent(0)
+        RemovePvpTalent(23, 24)
+        RemovePvpTalent(42)
+        T.same(ctx.character().talents.legacyActions.requests, { { "RemovePvpTalent", 42 } })
+        T.eq(ctx.character().talents.unspentPvp, 2)
+        T.eq(st.character.forReload().talents.legacyActions.requests, nil)
+    end, W.FOREVER)
+    W.withState(9, function() T.eq(RemovePvpTalent, nil) end, W.ERA)
+end)
+
 W.finish()

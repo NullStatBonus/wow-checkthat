@@ -27,6 +27,17 @@ test("Forever rated PvP choices record eligible requests", function()
     JoinRatedBattlefield()
     T.eq(request(), "battleground")
     T.eq(st.character.get().pvp.queues, nil)
+
+    JoinArena()
+    T.eq(request(), "battleground")
+    options.ratedArenas = true
+    st.character.set({ pvp = { options = options, ratedAllowed = true } })
+    JoinArena(1, 1, 1)
+    T.eq(request(), nil)
+    JoinArena()
+    T.eq(request(), "arena")
+    T.eq(st.character.forReload().pvp.ratedQueueRequest, nil)
+    T.eq(st.character.get().pvp.queues, nil)
     T.eq(st.character.get().pvp.match, nil)
 end)
 

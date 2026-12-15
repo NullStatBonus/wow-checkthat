@@ -4134,6 +4134,21 @@ test("client primitives: forbidden masks are idempotent and secret anchor state 
 end)
 
 for _, client in ipairs({ "era", "forever" }) do
+    test("atlas member command records only the requested atlas " .. client, function()
+        T.finally(H.snapshot())
+        local st = H.stubClient({ client = H.clientSurface(client, "."), widgets = true, level8 = true, level9 = true,
+            gameData = true, addonsRoot = ".", uiSource = H.uiSourceDir(client) })
+        CopyToClipboard("original")
+        T.eq(select("#", HandleAtlasMemberCommand("UI-HUD-ActionBar-IconFrame")), 0)
+        HandleAtlasMemberCommand("")
+        HandleAtlasMemberCommand(123)
+        HandleAtlasMemberCommand("unexpected", true)
+        T.eq(st.character.state().atlasMemberRequest, "UI-HUD-ActionBar-IconFrame")
+        T.eq(st.character.state().clipboardText, "original")
+        T.eq(st.character.forReload().atlasMemberRequest, nil)
+        st.character.reset()
+        T.eq(st.character.state().atlasMemberRequest, nil)
+    end)
     test("client clipboard: copies text and reports its length " .. client, function()
         T.finally(H.snapshot())
         local st = H.stubClient({ client = H.clientSurface(client, "."), widgets = true, level8 = true, level9 = true,

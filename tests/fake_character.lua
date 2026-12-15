@@ -4201,7 +4201,8 @@ return function(env)
     d.IsPlayerAtEffectiveMaxLevel = function() return (S.player.level or level) >= (S.player.maxLevel or 60) end
     -- TalentUI 6.2.4 passes one ID for drag/removal and unpacks tier
     -- selections into LearnTalents. Record intent without changing ranks.
-    for _, name in ipairs({ "PickupTalent", "RemoveTalent", "LearnTalents" }) do
+    for _, name in ipairs({ "PickupTalent", "RemoveTalent", "LearnTalents",
+        client == "forever" and "RemovePvpTalent" or nil }) do
         d[name] = function(...)
             local actions = S.talents and S.talents.legacyActions
             local count = select("#", ...)
@@ -12099,6 +12100,7 @@ return function(env)
                 end
                 d.JoinRatedSoloShuffle = function(...) requestRatedQueue("ratedSoloShuffle", "soloShuffle", ...) end
                 d.JoinRatedBattlefield = function(...) requestRatedQueue("ratedBattlegrounds", "battleground", ...) end
+                d.JoinArena = function(...) requestRatedQueue("ratedArenas", "arena", ...) end
                 -- HonorFrame_Queue passes the selected arena ID. Only snapshots supply queues.
                 d.JoinSkirmish = function(arenaID, ...)
                     if select("#", ...) ~= 0 or not isID(arenaID)
@@ -22021,6 +22023,10 @@ return function(env)
         snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
         snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
         snapshot.gmSurveyRequests, snapshot.supportRequests = nil, nil
+        snapshot.atlasMemberRequest = nil
+        if snapshot.pvp then snapshot.pvp.ratedQueueRequest = nil end
+        local actions = snapshot.talents and snapshot.talents.legacyActions
+        if actions then actions.requests = nil end
         for item, guid in pairs(st.itemGUIDs) do
             if seen[item] then ids[seen[item]] = guid end
         end
