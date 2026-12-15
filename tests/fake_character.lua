@@ -17940,6 +17940,10 @@ return function(env)
                     "vehicleIndicator positions need a seat and coordinates from 0 to 1")
             end
         end
+        if v.vehicleAimNormPower ~= nil then
+            need(type(v.vehicleAimNormPower) == "number" and math.abs(v.vehicleAimNormPower) < math.huge,
+                "player.vehicleAimNormPower needs a finite number")
+        end
         if v.vehicleEntry ~= nil then
             local entry = v.vehicleEntry
             need(v.vehicle == true and type(entry) == "table", "player.vehicleEntry needs a table and player.vehicle = true")

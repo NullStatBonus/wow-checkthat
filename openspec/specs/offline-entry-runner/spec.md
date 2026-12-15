@@ -6269,3 +6269,10 @@ Level 9 SHALL return independent scenario icon and tiered spell lists and read c
 #### Scenario: Scenario progress
 - **WHEN** a configured scenario progresses to another step and then completes
 - **THEN** the step callback marks the change and completion fires once with the configured rewards
+
+### Requirement: Controlling seat power snapshots
+Level 9 SHALL expose configured finite vehicle aim power in the controlling seat and record scalar aim requests separately.
+
+#### Scenario: Power request preserves the snapshot
+- **WHEN** the controlling seat requests a different power
+- **THEN** the recorded request contains the new value and the getter still reports the configured value

@@ -14744,7 +14744,7 @@ return function(env)
                         error("petJournal.pets needs a unique petID for each collected pet", 0)
                     end
                     seen[id] = true
-                    if client == "forever" and S.petJournal and not known[id] then
+                    if S.petJournal and not known[id] then
                         events[#events + 1] = { "NEW_PET_ADDED", id, n = 2 }
                     end
                 end

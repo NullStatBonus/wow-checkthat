@@ -199,7 +199,7 @@ What `tests/harness.lua` and `tools/entry_runner.lua` model, and where each answ
 | Collections and incoming notices (#545) | Forever SharedTraits, Transmog and ContentTracking documentation specifies update IDs. The stock talent and tracking UI reads revised data after a change. Both clients expose boss warnings and cautionary chat. Forever LootDocumentation specifies encounter, disenchant and main spec notice payloads. Inbound fixtures cannot establish native delivery or roll outcomes. |
 | Bank and island queue (#753) | The loaded Vanilla BankFrame.lua sets the banker title from the NPC name. The Forever IslandsQueueUI manifest explicitly allows Camelot. Only its stock bootstrap loads here. Neither result establishes live queue availability. |
 | Login and rendering (#545) | Both KeyBindingsDocumentation and SystemDocumentation specify zero arguments for BINDINGS_LOADED and FIRST_FRAME_RENDERED. Forever RPE_TurnStrafe waits for bindings and AlertFrames waits for rendering. CTProbe did not capture their order. Level 9 places bindings before PLAYER_LOGIN and rendering after the first positive frame. |
-| World and pet events (#545, #547) | Both pins specify timer IDs, trainer name readiness, companion list changes and pet dismissal. Forever also supplies navigation region and waypoint payloads, collected pet GUIDs, scenario updates and a four-number archaeology survey. State transitions and timing use fixtures. Merchant links follow the visible rows. Era exposes StopTradeSkillRepeat. |
+| World and pet events (#545, #547) | Both pins specify timer IDs, trainer name readiness, companion list changes, pet dismissal, collected pet GUIDs and scenario updates. Forever also supplies navigation region and waypoint payloads and a four-number archaeology survey. State transitions and timing use fixtures. Merchant links follow the visible rows. Era exposes StopTradeSkillRepeat. |
 | Forever platform and panels (#547, #753) | ClientDocumentation defines PlatformIsHandheld as a boolean. Mainline/SlashCommandsOverrides.lua exports CALENDAR, GUILDFINDER and RAF. The loader preserves the stock eligibility checks. No live panel result or handheld sample was captured. |
 | Camera and frame data (#547, #753) | Both ModelFrames.lua versions refresh cameras after display changes and transform two points for Model_ApplyUICamera. SimpleModelAPI specifies vector3. CTProbe did not measure the matrix or refresh pose. Forever FrameScriptDocumentation lists CreateFrameOptions. Frame initialization order is simulated. Pools.lua defines the secure font string pool constructor on both pins. Era WorldMap XML binds two dropdown handlers inside private Lua blocks. |
 | Character events and queries (#545, #547) | Both PaperDollInfo and AchievementInfo documents specify weapon and list signals. Forever VignetteInfo supplies GUID and minimap visibility. LegacyChallenges waits for achievement search results and BonusObjectiveTracker uses completed criteria IDs. ContributionCollector, Item and SpecializationInfo describe Forever queries. Era supports [companion cooldowns](https://warcraft.wiki.gg/wiki/API:GetCompanionCooldown) and [equipped gems](https://warcraft.wiki.gg/wiki/API:GetInventoryItemGems). Values and delivery timing use fixtures. |
@@ -761,7 +761,16 @@ handoff. CTProbe recorded Hardcore inactive on both builds. Only the five
 handoff dialog callbacks qualify for deferral. Shared death and guild
 operations remain active.
 
+Both PetJournalInfoDocumentation files specify one battle pet GUID for
+`NEW_PET_ADDED`. Classic AlertFrames passes it to the pet alert. Journal
+differences simulate acquisition after initialization. Live acquisition and
+visible alerts remain unverified.
+
 Both pinned OverrideActionBar XML files bind vehicle aim press and release.
+The [3.0.2 vehicle signatures](https://warcraft.wiki.gg/wiki/Patch_3.0.2/API_changes#Vehicles)
+and historical bindings support scalar request arguments. Both censuses
+contain the names. No sample establishes clamping, range or response.
+
 PetitionFrame and the guild, quest and PvP event documentation supply the
 registrar, offer and update paths. The Forever Escape handler checks
 spectating. QuestFrame requests auto-accept audio. SpellDisplay forwards

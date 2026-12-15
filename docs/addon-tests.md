@@ -644,7 +644,10 @@ in `ctx.character` for incoming notices. Neither notice grants rewards.
 
 With `player={vehicle=true,controllingVehicle=true}`, the vehicle aim start
 and stop calls record `ctx.character().vehicleAimRequest` with a direction
-and phase. On Forever, the stock spell display passes its attached world loot
+and phase. Supply a finite `player.vehicleAimNormPower` for the controlling
+seat to read with `VehicleAimGetNormPower()`. Increment, decrement, angle
+and power requests record `{kind="increment"|"decrement"|"angle"|"power", value=n}`.
+They leave the supplied power unchanged. On Forever, the stock spell display passes its attached world loot
 object and button to the client. Read `worldLootRequest.unitToken` and
 `worldLootRequest.isLeftClick` on the character snapshot. These traces leave
 pitch, movement and ownership unchanged. Reset and reload clear them.
@@ -927,7 +930,7 @@ Use these fields with `ctx.character` on both clients.
 - Change the spell IDs in consecutive `player.companions.MOUNT` or `CRITTER` catalogs for learned and unlearned notifications. With `pet.dismissDelay` in seconds, `PetDismiss()` reports the delay. Replacing the pet cancels its removal.
 - Supply a missing name for a service with the same `spellID` in an open trainer’s `services` list. The notification runs after the name becomes readable. Merchant item links use the filtered vendor list. On Era, `StopTradeSkillRepeat()` clears pending recasts.
 
-With `ctx.state`, add or remove IDs in `worldTimers` for timer start and stop events. On Forever, initialize `petJournal.pets` before adding a collected `petID` to trigger a new pet alert.
+With `ctx.state`, add or remove IDs in `worldTimers` for timer start and stop events. On either client, initialize `petJournal.pets` before adding a collected `petID` to trigger `NEW_PET_ADDED`. Initial and repeated snapshots stay silent.
 
 Forever also accepts these fixtures.
 

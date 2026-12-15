@@ -1013,7 +1013,7 @@ return function() return nil, nil, nil, nil, {
                                 PVP_ROLE_POPUP_SHOW=["arena"], PVP_ROLE_POPUP_HIDE=["battleground"],
                                 LORE_TEXT_UPDATED_CAMPAIGN=["campaign-lore"])
                 expected.update(NAVIGATION_FRAME_CREATED=["navigation-start"], NAVIGATION_DESTINATION_REACHED=["arrival"],
-                                NAVIGATION_FRAME_DESTROYED=["vignette"], NEW_PET_ADDED=["pet-collection"],
+                                NAVIGATION_FRAME_DESTROYED=["vignette"],
                                 ARCHAEOLOGY_SURVEY_CAST=["survey"])
                 expected["BAG_CONTAINER_UPDATE"] = sorted(["bank-tabs"] + expected["BAG_CONTAINER_UPDATE"])
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"], ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
@@ -1075,6 +1075,7 @@ return function() return nil, nil, nil, nil, {
                                 VIGNETTE_MINIMAP_UPDATED=["minimap"], CRITERIA_COMPLETE=["criterion"],
                                 ACHIEVEMENT_SEARCH_UPDATED=["achievement-search"],
                                 CHAT_MSG_COLLECTED_APPEARANCE=["incoming-chat"])
+            expected["NEW_PET_ADDED"] = ["pet-collection"]
             expected.update(SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
                             SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
                             SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"])

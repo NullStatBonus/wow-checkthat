@@ -1835,6 +1835,24 @@ return function(env)
     def("VehicleAimUpStop", function() requestVehicleAim("up", "stop") end)
     def("VehicleAimDownStart", function() requestVehicleAim("down", "start") end)
     def("VehicleAimDownStop", function() requestVehicleAim("down", "stop") end)
+    -- The 3.0.2 API changelog lists the scalar requests. Preserve the
+    -- supplied power snapshot and leave angle and power control to the client.
+    local function finiteAimValue(value)
+        return type(value) == "number" and math.abs(value) < math.huge
+    end
+    local function requestVehicleAimValue(kind, value)
+        if finiteAimValue(value) and call("IsUsingVehicleControls") then
+            S().vehicleAimRequest = { kind = kind, value = value }
+        end
+    end
+    def("VehicleAimIncrement", function(amount) requestVehicleAimValue("increment", amount) end)
+    def("VehicleAimDecrement", function(amount) requestVehicleAimValue("decrement", amount) end)
+    def("VehicleAimRequestAngle", function(angle) requestVehicleAimValue("angle", angle) end)
+    def("VehicleAimSetNormPower", function(power) requestVehicleAimValue("power", power) end)
+    def("VehicleAimGetNormPower", function()
+        if not call("IsUsingVehicleControls") then return end
+        return S().player.vehicleAimNormPower
+    end)
 
     ---------------------------------------------------------------- macro icons, console commands, trait export, scrapping, bind rules, achievements (feat/bar-forever-last)
     -- SecureTemplates dispatches saved macros or text. SlashCommands can request a stop.

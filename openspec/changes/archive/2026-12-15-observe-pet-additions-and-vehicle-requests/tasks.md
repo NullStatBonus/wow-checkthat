@@ -1,0 +1,3 @@
+- [x] 1.1 Check both manifests, event docs and existing providers.
+- [x] 1.2 Test journal callbacks, controlling seats and invalid requests.
+- [x] 1.3 Record event coverage and document limits.
