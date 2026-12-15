@@ -365,12 +365,20 @@ return function(env)
         end
         return lowered
     end
+    -- C3 captures metadata separately from current values. Replay can select an archived build.
+    function st.has71427CVarMetadata()
+        return env.level9 and client == "forever" and (st.cvarBuild or st.surface and st.surface.build) == "1.60.1.71427"
+    end
+    local function default(k)
+        if k == "praisethesun" and st.has71427CVarMetadata() then return nil end
+        return loweredMap()[k]
+    end
     local temporary = {}
     local function get(n)
         local k = key(n)
         if temporary[k] ~= nil then return temporary[k] end
         if st.cvars[k] ~= nil then return st.cvars[k] end
-        return loweredMap()[k]
+        return default(k)
     end
     local function set(n, v)
         if type(n) ~= "string" then return false end
@@ -393,11 +401,10 @@ return function(env)
         return true
     end
     local function bool(n) local v = get(n); return v ~= nil and v ~= "0" and v ~= "" end
-    local function default(n) return loweredMap()[key(n)] end
     d.GetCVar = get
     d.GetCVarBool = bool
     d.GetCVarDefault = function(n)
-        local value = default(n)
+        local value = default(key(n))
         -- CTProbe I15: CvarUtil forwards the native zero results for an unknown name.
         if not env.level9 or value ~= nil then return value end
     end
@@ -1672,7 +1679,7 @@ return function(env)
         -- and an addon file that is not on disk answer nothing, a file or kit that plays answers true and a handle, a name that is no number raises.
         -- The id limit is chosen (99999999 answered nothing; unmeasured below it, gap M12).
         d["C_CVar.RegisterCVar"] = function(name, value)
-            if type(name) == "string" and default(name) == nil then
+            if type(name) == "string" and loweredMap()[key(name)] == nil then
                 loweredMap()[key(name)] = value == nil and "" or tostring(value)
             end
         end

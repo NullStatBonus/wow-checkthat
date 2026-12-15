@@ -1,0 +1,3 @@
+- [x] Reproduce metadata, item link and tooltip count differences.
+- [x] Check recorded item fields and replay both historical and current profiles.
+- [x] Reject mismatched tooltip inputs and document evidence limits.

@@ -33,7 +33,8 @@ for _, client in ipairs(W.BOTH) do
     end)
     test(name .. " C3 CVar flags and defaults", function()
         W.final(function(ctx, st)
-            local expected = sample(st, "C3")
+            local expected, build = sample(st, "C3")
+            st.cvarBuild = build
             local actual
             readers()("C3", function(result) actual = result end)
             for _ = 1, math.ceil(expected.n / 100) do
@@ -53,4 +54,23 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
     end)
 end
+test("Forever C3 71427 metadata leaves current overrides and older profiles intact", function()
+    W.withState(9, function(_, st)
+        local api = C_CVar
+        api.SetCVar("PraiseTheSun", "1")
+        st.cvarBuild = "1.60.1.71309"
+        T.eq(select(6, api.GetCVarInfo("autoRangedCombat")), false)
+        T.eq(api.GetCVarDefault("PraiseTheSun"), "0")
+        st.cvarBuild = "1.60.1.71427"
+        T.eq(select(6, api.GetCVarInfo("AUTORANGEDCOMBAT")), true)
+        T.eq(select("#", api.GetCVarInfo("PraiseTheSun")), 7)
+        local current, default = api.GetCVarInfo("praisethesun")
+        T.eq(current, "1")
+        T.eq(default, nil)
+        T.eq((api.GetCVarDefault("PraiseTheSun")), nil)
+        st.cvarBuild = "1.60.1.71346"
+        T.eq(select(6, api.GetCVarInfo("autoRangedCombat")), false)
+        T.eq(api.GetCVarDefault("PraiseTheSun"), "0")
+    end, W.FOREVER, nil, H.uiSourceDir("forever"))
+end)
 W.finish()

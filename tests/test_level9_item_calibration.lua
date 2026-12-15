@@ -9,7 +9,9 @@ for _, client in ipairs(W.BOTH) do
     test("level 9: replay " .. name .. " CTProbe item queries", function()
         W.withRealData()
         W.final(function(ctx, st)
-            ctx.character({ player = { level = 10 }, bags = { [0] = { slots = { [1] = 6948, [2] = { id = 2589, link = "item:2589:123" } } } } })
+            local expectedLinks, _, profile = sample(st, "I20")
+            local class = assert(profile:match("^([A-Z]+)%-"))
+            ctx.character({ player = { level = 10, class = class }, bags = { [0] = { slots = { [1] = 6948, [2] = { id = 2589, link = "item:2589:123" } } } } })
             local replay = readers()
             local guid = replay("U9")
             guid.guid = nil
@@ -31,9 +33,9 @@ for _, client in ipairs(W.BOTH) do
                 for key, row in pairs(ranges) do row.legacy, expected[key].legacy = nil, nil end
             end
             T.same(ranges, expected, name .. " item range")
-            T.same(links, sample(st, "I20"), name .. " item links")
+            T.same(links, expectedLinks, name .. " item links")
             T.eq(C_Container.GetContainerItemLink(0, 1), (select(2, C_Item.GetItemInfo(6948))))
-            ctx.character({ player = { level = 21 } })
+            ctx.character({ player = { level = 21, class = class } })
             local _, changed = C_Item.GetItemInfo(6948)
             T.ok(changed:find("::::::::21:", 1, true))
             T.eq(C_Container.GetContainerItemLink(0, 1), changed)
@@ -43,4 +45,20 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
     end)
 end
+test("Forever I20 changes the generated link field with the player class", function()
+    W.final(function(ctx)
+        ctx.character({ player = { class = "MAGE", level = 10 }, bags = { [0] = { slots = {
+            6948, { id = 2589, link = "item:2589:123" },
+        } } } })
+        local function check(field)
+            T.ok(C_Container.GetContainerItemLink(0, 1):find("::::::::10:" .. field .. ":", 1, true))
+            T.eq(C_Container.GetContainerItemLink(0, 2), "item:2589:123")
+        end
+        check(1482)
+        ctx.character({ player = { class = "ROGUE", level = 10 } })
+        check(1488)
+        ctx.character({ player = { class = "MAGE", level = 10 } })
+        check(1482)
+    end, W.FOREVER)
+end)
 W.finish()

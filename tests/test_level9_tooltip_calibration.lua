@@ -1,6 +1,39 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local sample = W.calibration()
+-- Companion evidence only. Reading T3 here must never earn a T3 calibration pass.
+local companion = W.calibration("tools/clients/measured-gaps.json")
+
+local function hasSharedFooter(scene)
+    for _, group in ipairs({ "bags", "gear", "spells" }) do
+        local rows = scene[group]
+        if not rows or not next(rows) then return false end
+        for _, row in pairs(rows) do
+            local lines = row.lines or {}
+            for i = #lines - 1, #lines do
+                local line = lines[i]
+                if not (line and line.left and line.right) then return false end
+                for _, color in ipairs({ "leftColour", "rightColour" }) do
+                    local rgb = line[color]
+                    if not rgb or rgb[1] ~= 1 or rgb[2] ~= 1 or rgb[3] ~= 1 then return false end
+                end
+            end
+        end
+    end
+    return true
+end
+
+test("T4 requires consistent two-column footer evidence across all T3 groups", function()
+    local white = { 1, 1, 1 }
+    local line = { left = true, right = true, leftColour = white, rightColour = white }
+    local row = { lines = { {}, line, line } }
+    local scene = { bags = { row }, gear = { row }, spells = { row } }
+    T.eq(hasSharedFooter(scene), true)
+    scene.gear[2] = { lines = { {}, {}, line } }
+    T.eq(hasSharedFooter(scene), false)
+    scene.gear = {}
+    T.eq(hasSharedFooter(scene), false)
+end)
 
 local function capture(...)
     return { n = select("#", ...), v = { ... } }
@@ -53,7 +86,13 @@ for _, client in ipairs(W.BOTH) do
     test(client[1] .. " CTProbe T4 item tooltip refresh", function()
         W.withRealData()
         W.final(function(ctx, st)
-            local expected, sourceBuild = sample(st, "T4")
+            local expected, sourceBuild, profile = sample(st, "T4")
+            local footer = false
+            if sourceBuild == "1.60.1.71427" then
+                companion(st, "T3", function(scene, build, key)
+                    if build == sourceBuild and key == profile then footer = hasSharedFooter(scene) end
+                end)
+            end
             local tip = CreateFrame("GameTooltip", "CalibrationRefreshTip", UIParent, "GameTooltipTemplate")
             local processor = TooltipDataProcessor
             local observed = {
@@ -64,7 +103,12 @@ for _, client in ipairs(W.BOTH) do
             local postCalls = 0
             if observed.hasProcessor then
                 observed.addPostCall = not pcall(processor.AddTooltipPostCall, Enum.TooltipDataType.Item, function(tooltip)
-                    if tooltip == tip then postCalls = postCalls + 1 end
+                    if tooltip ~= tip then return end
+                    postCalls = postCalls + 1
+                    -- Model the observed environment without assuming who added the rows.
+                    if footer then
+                        for i = 1, 2 do tooltip:AddDoubleLine("Fixture " .. i, "Value", 1, 1, 1, 1, 1, 1) end
+                    end
                 end)
             end
             tip:SetOwner(UIParent, "ANCHOR_NONE")

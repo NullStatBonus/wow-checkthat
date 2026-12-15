@@ -563,6 +563,10 @@ For a map overlay, supply a virtual XML pin template with `mixin="MapCanvasPinMi
 
 Test two providers that share an event. Call `provider:UnregisterEvent(event)` before removing one provider to keep the other subscribed. Removing a provider with pending registrations can unregister the map frame itself. Check visible effects such as pin creation and release in addition to event delivery.
 
+### Item links
+
+On Forever at level 9, `ctx.character({ player = { class = "ROGUE", level = 10 } })` gives generated links the recorded fields `10:1488`. Mage uses `10:1482`. Other classes keep the fallback 1482. Class and level changes preserve explicit item links.
+
 ### Item tooltip callbacks
 
 At level 9, seed a bag or equipped item with a name and a `tooltip` list. On Forever, `SetBagItem` and `SetInventoryItem` send the name as `Enum.TooltipDataLineType.ItemName`. Extra lines default to `None`. Give a line an explicit type to test a specific handler, for example `{ left = "Soulbound", type = Enum.TooltipDataLineType.ItemBinding }`.

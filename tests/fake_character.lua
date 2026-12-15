@@ -513,11 +513,13 @@ return function(env)
     end
 
     -- ===== records =====
-    -- I20: eight fields to the level, then Forever has 1482. Share the format with recorded item queries.
+    -- I20: Forever Mage and Rogue link fields match their recorded first specialization IDs.
     function env.itemLink(id, name, quality)
         local colour = client == "forever" and ("nIQ%d:"):format(quality) or (QUAL[quality] or QUAL[1])
         local playerLevel = (S and S.player and S.player.level) or level
-        return ("|c%s|Hitem:%d::::::::%d%s|h[%s]|h|r"):format(colour, id, playerLevel, client == "forever" and ":1482:::::::::" or "::::::::::", name)
+        local spec = S and S.player and S.player.class == "ROGUE" and 1488 or 1482
+        return ("|c%s|Hitem:%d::::::::%d%s|h[%s]|h|r"):format(colour, id, playerLevel,
+            client == "forever" and (":" .. spec .. ":::::::::") or "::::::::::", name)
     end
     -- Track only generated links. A fixture can supply its own enchant or bonus fields.
     env.generatedLinks = setmetatable({}, { __mode = "k" })
@@ -21020,7 +21022,7 @@ return function(env)
         S.hasPlayerSnapshot = true
         local current, previous = playerRec(v), playerRec(old)
         local healthChanged = (current.dead and 0 or current.health) ~= (previous.dead and 0 or previous.health)
-        if v.level ~= old.level then env.refreshItemLinks() end
+        if v.level ~= old.level or v.class ~= old.class then env.refreshItemLinks() end
         if (d.IsTrialAccount() or d.IsVeteranTrialAccount() or d.IsExpansionTrial()) and (v.trialXP or 0) ~= (old.trialXP or 0) then
             ev("PLAYER_TRIAL_XP_UPDATE", "player")
         end

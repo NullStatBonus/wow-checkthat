@@ -2187,7 +2187,9 @@ return function(env)
                     if row.flags then flags[row.command:lower()] = row.flags end
                 end
             end
-            local bits = type(name) == "string" and flags[name:lower()]
+            local key = type(name) == "string" and name:lower()
+            local bits = flags[key]
+            if key == "autorangedcombat" and st.has71427CVarMetadata() then bits = "01010" end
             if bits == "nnnnn" then return end
             local value = call("C_CVar.GetCVar", name)
             if not bits and value == nil then return nil end

@@ -52,10 +52,10 @@ local function calibration(path)
         local key = next(rows)
         assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
         local observed = false
-        for _, reading in pairs(rows) do
+        for profile, reading in pairs(rows) do
             if reading.v ~= nil then
                 observed = true
-                if replay then replay(reading.v, reading.sourceBuild or client.build) end
+                if replay then replay(reading.v, reading.sourceBuild or client.build, profile) end
             else
                 local secret = id == "U4" and surface.client == "forever" and type(reading.err) == "string"
                     and reading.err:find("secret number value", 1, true)
