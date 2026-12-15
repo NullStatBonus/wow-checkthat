@@ -712,6 +712,8 @@ On both clients, `ctx.state({userFeedback={bugSuccess=true,suggestionSuccess=fal
 
 The opt-in `telemetryRequests` list records receipt times without notification IDs. Forever also records tutorial choices and expansion trial dialog calls. On Forever, inspect `ctx.state().lobbyQueueRequest` for entry, abandon or response attempts and `wowLabsPartyRequest` for invite, accept, decline, remove or leave attempts. Entry requires an idle lobby fixture with `queueFromMainlineEnabled=true` and a valid playlist. These calls leave the supplied snapshots unchanged.
 
+For a common survey scale on either client, use `ctx.character({player={gmSurveyQuestions={{text="Clear?"},{text="Helpful?"}},gmSurveyAnswers={"No","Partly","Yes"}}})`. The shared list must contain one or more nonempty labels without gaps. Omit individual `answers` lists. Here `GMSurveyNumAnswers()` returns 3 as a chosen value, `GMSurveyAnswer(2,3)` returns "Yes" and `GMSurveyAnswerSubmit(2,2,"")` records that choice. Without the shared list, the count stays unknown.
+
 Both clients read `player.gmSurveyQuestions={{text="Helpful?",answers={"Yes","No"}}}` and the optional `gmEuropaBugsEnabled`, `gmEuropaComplaintsEnabled`, `gmEuropaSuggestionsEnabled` and `gmEuropaTicketsEnabled` player flags. For War Game menus supply `pvp.warGameTypes` and `pvp.selectedWarGameType`. The [menu fixture](../tests/test_level9_war_game_reads.lua) shows a header and a selectable map. Missing lists stay unknown.
 
 Enable local call recording with `ctx.state({telemetryRequests={}})`. Inspect `ctx.state().telemetryRequests` for achievement calls on both clients and splash calls on Forever. Rows contain `api` and, when applicable, a nonsecret `achievementID`. Pass `false` to disable recording. Nothing leaves the harness.

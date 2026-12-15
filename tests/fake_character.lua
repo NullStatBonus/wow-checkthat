@@ -13149,7 +13149,16 @@ return function(env)
         end
         d.GMSurveyAnswer = function(index, answerIndex)
             local question = surveyQuestion(index)
-            return question and question.answers and question.answers[answerIndex]
+            local answers = question and (question.answers or S.player.gmSurveyAnswers)
+            return answers and answers[answerIndex]
+        end
+        d.GMSurveyNumAnswers = function(...)
+            local answers = S.player.gmSurveyAnswers
+            if answers and select("#", ...) == 0 then
+                if st.onChosen then st.onChosen("GMSurveyNumAnswers") end
+                return #answers
+            end
+            if st.onEmpty then st.onEmpty("GMSurveyNumAnswers", ...) end
         end
         -- Record calls for a fixture survey without contacting support or simulating a reply.
         local function recordSurveyRequest(request)
@@ -18167,11 +18176,18 @@ return function(env)
             "gmEuropaBugsEnabled", "gmEuropaComplaintsEnabled", "gmEuropaSuggestionsEnabled", "gmEuropaTicketsEnabled"}) do
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
         end
+        if v.gmSurveyAnswers ~= nil then
+            validateNames("player.gmSurveyAnswers", v.gmSurveyAnswers)
+            need(#v.gmSurveyAnswers > 0 and type(v.gmSurveyQuestions) == "table" and next(v.gmSurveyQuestions),
+                "player.gmSurveyAnswers needs shared answers and questions")
+        end
         if v.gmSurveyQuestions ~= nil then
             need(type(v.gmSurveyQuestions) == "table", "player.gmSurveyQuestions needs indexed questions")
             for index, question in pairs(v.gmSurveyQuestions) do
                 need(isID(index) and type(question) == "table" and type(question.text) == "string",
                     "player.gmSurveyQuestions needs positive question indexes and text")
+                need(not v.gmSurveyAnswers or question.answers == nil,
+                    "player.gmSurveyAnswers cannot mix with individual answers")
                 validateNames("player.gmSurveyQuestions answers", question.answers)
             end
         end

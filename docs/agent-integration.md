@@ -550,6 +550,8 @@ Vehicle next and previous seat calls cycle through empty eligible seats when the
 
 In `ctx.character`, set `player.fullControl=false` to disable trade in the unit menu. The flags `player.outOfBounds`, `player.newlyBoosted` and `player.threatWarnings` default to false. Use `player.playTime="partial"` or `"none"` with `player.billingRestMinutes` for the playtime warning. Omit the restriction for normal play. These values are snapshots. Attack start and stop update slots marked `attack=true`. Supply a live attackable target or another unit token. Name matching checks only the selected target.
 
+For a shared scale on both clients, give `player.gmSurveyQuestions` one or more questions without individual answers and set `player.gmSurveyAnswers` to a dense list of nonempty labels. `GMSurveyNumAnswers()` reports its length as a chosen value. Answer indices start at one and submitted ranks start at zero.
+
 For either client, `quests.tracePOIOverlap=true` records single nonnegative integer requests to both quest pin overlap setters in `ctx.character().poiOverlapRequests` as ordered `{api,index}` records. Use this to assert setup calls only. Client acceptance and pin geometry remain unverified.
 
 In `ctx.character().unlearnSpecializationRequest`, expect an index on Era and a record with `specIndex` and `isPet` on Forever for an explicit player or pet specialization. Character reset and reload clear transient specialization, silence, atlas and table inspection requests.
