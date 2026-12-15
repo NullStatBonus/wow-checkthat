@@ -131,7 +131,12 @@ local function exercise(ctx)
     change("restricted-plate", { nameplates = { { name = "Scout", guid = "Creature-0-0-0-0-2-0000000002", forbidden = true } } })
     change("restricted-plate", { nameplates = {} })
     change("pet-training", { pet = { name = "Pet", guid = "Pet-1", specializations = { { id = 11 }, { id = 12 } }, selectedSpec = 1, xp = 5, totalPoints = 5, usedPoints = 1, happiness = 2, canRename = true,
+        talents = { unspent = 1, tabs = { { name = "Ferocity", talents = { { id = 122, rank = 0 } } } } },
         actions = { { name = "Bite", spellID = 17 } } } })
+    if SetPreviewPrimaryTalentTree then
+        action("preview-pet", AddPreviewTalentPoints, 1, 1, 1, true, 1)
+        action("learn-pet", LearnPreviewTalents, true)
+    end
     action("drag-pet", PickupPetAction, 1)
     action("clear-pet", ClearCursor)
     if C_SpecializationInfo.SetPetSpecialization then action("pet-specialization", C_SpecializationInfo.SetPetSpecialization, 2) end
@@ -307,7 +312,13 @@ local function exercise(ctx)
         change(outcome, { castResult = { unit = "player", outcome = outcome,
             interruptedBy = outcome == "interrupted" and "Creature-1" or nil } })
     end
-    change("talents", { talents = { involuntaryReset = "player", involuntarySpecChange = "pet", failedLearn = "talent", tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } } } } })
+    change("talents", { talents = { involuntaryReset = "player", involuntarySpecChange = "pet", failedLearn = "talent",
+        unspent = 1, tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } },
+            { name = "Fury", talents = { { name = "Second", rank = 0 } } } } } })
+    if SetPreviewPrimaryTalentTree then
+        action("preview-tree", SetPreviewPrimaryTalentTree, 2, 1)
+        action("preview-player", AddPreviewTalentPoints, 2, 1, 1, false, 1)
+    end
     action("talent-groups", ctx.state, { numSpecGroups = 2 })
     action("talent-group", C_SpecializationInfo.SetActiveSpecGroup, 2)
     change("skills", { skills = { { name = "Cooking", rank = 10, max = 75 } } })
@@ -610,7 +621,12 @@ local function exercise(ctx)
     change("movie-stop", { cinematic = false })
     local _, handle = PlaySound(SOUNDKIT.IG_MAINMENU_OPTION, nil, nil, true)
     if handle then change("sound-finish", { sounds = { finishHandle = handle } }) end
-    change("bind-setup", { player = { pendingBindLocation = "Inn" }, interaction = false })
+    local traveler = { pendingBindLocation = "Inn" }
+    if ctx.client == "forever" then
+        traveler.race, traveler.faction, traveler.canSelectFaction = "Pandaren", "Neutral", true
+    end
+    change("bind-setup", { player = traveler, interaction = false })
+    if traveler.canSelectFaction then action("choose-faction", NeutralPlayerSelectFaction, 2) end
     if ConfirmBinder then
         action("bind", ConfirmBinder)
     else

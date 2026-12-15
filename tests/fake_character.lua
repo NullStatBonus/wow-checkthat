@@ -1024,6 +1024,16 @@ return function(env)
         if r.player and before then return before("player") end
     end, true)
     d.IsPlayerNeutral = function() return d.UnitFactionGroup("player") == "Neutral" end
+    if client == "forever" then
+        -- DestinyFrame accepts 1 for Horde and 2 for Alliance.
+        d.NeutralPlayerSelectFaction = function(id)
+            local p = S.player
+            if p.canSelectFaction ~= true or not d.IsPlayerNeutral() or (id ~= 1 and id ~= 2)
+                or select(2, d.UnitRace("player")) ~= "Pandaren" then return end
+            p.faction, p.canSelectFaction = id == 1 and "Horde" or "Alliance", false
+            st.fireEvent("NEUTRAL_FACTION_SELECT_RESULT", true)
+        end
+    end
 
     -- ===== group =====
     -- PartyInfoDocumentation: an omitted category selects the active party. The fixture holds one roster.
@@ -2077,8 +2087,16 @@ return function(env)
     d["C_SpellBook.IsSpellInSpellBook"] = d.IsSpellKnown
 
     -- ===== talents (the tab form; Era) =====
-    local function trees() return S.talents and S.talents.tabs end
-    local function tab(i) local t = trees(); return t and t[i] end
+    local function trees(pet, group)
+        if pet then
+            local t = client == "era" and S.pet and S.pet.talents
+            if t and (not group or group == (t.activeGroup or 1)) then return t.tabs, t end
+        elseif not group or group == st.capi.get().specGroup then
+            local t = S.talents
+            if t then return t.tabs, t end
+        end
+    end
+    local function tab(i, pet, group) local t = trees(pet, group); return t and t[i] end
     local function spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
     -- Classic TalentFrameBase.lua subtracts pending points from the budget.
     -- A prereq is the tier and column of another talent in the same tab.
@@ -2159,12 +2177,17 @@ return function(env)
     end
     d.GetNumTalents = function(i) local t = tab(i); return t and #(t.talents or {}) or 0 end
     local function talentName(x) return x.name or ("Talent " .. tostring(x.id or "")) end
-    d.GetTalentInfo = function(i, j)
-        local t = tab(i); local x = t and t.talents and t.talents[j]
+    d.GetTalentInfo = function(i, j, inspect, pet, group)
+        if inspect then return end
+        local t = tab(i, pet, group); local x = t and t.talents and t.talents[j]
         if x then return talentName(x), x.icon or QM, x.tier or 1, x.column or 1, x.rank or 0, x.maxRank or 1, false, eligible(t, x), (x.rank or 0) + (x.preview or 0), eligible(t, x, true) end
     end
     d.GetTalentLink = function(i, j) local t = tab(i); local x = t and t.talents and t.talents[j]; if x and x.id then return ("|cff4e96f7|Htalent:%d:%d|h[%s]|h|r"):format(x.id, x.rank or 0, talentName(x)) end end
-    d.GetUnspentTalentPoints = function() return S.talents and S.talents.unspent or 0 end
+    d.GetUnspentTalentPoints = function(inspect, pet, group)
+        if inspect then return 0 end
+        local _, t = trees(pet, group)
+        return t and t.unspent or 0
+    end
     d.GetNumUnspentTalents = d.GetUnspentTalentPoints
     -- The historical Mists TalentUI reads the five fields from this Era native global.
     d.GetTalentClearInfo = function()
@@ -2179,50 +2202,65 @@ return function(env)
         end
         return unpack(out)
     end
-    d.GetPreviewTalentPointsSpent = function(i) return preview(tab(i)) end
+    d.GetPreviewTalentPointsSpent = function(i, pet, group) return preview(tab(i, pet, group)) end
     d.GetGroupPreviewTalentPointsSpent = function(pet, group)
-        if pet or group and group ~= st.capi.get().specGroup then return 0 end
         local n = 0
-        for _, t in ipairs(trees() or {}) do n = n + preview(t) end
+        for _, t in ipairs(trees(pet, group) or {}) do n = n + preview(t) end
         return n
     end
     d.AddPreviewTalentPoints = function(i, j, delta, pet, group)
-        local t = tab(i)
+        local t = tab(i, pet, group)
         local x = t and t.talents and t.talents[j]
-        if not x or pet or group and group ~= st.capi.get().specGroup or type(delta) ~= "number" or delta % 1 ~= 0 then return end
+        if not x or type(delta) ~= "number" or delta % 1 ~= 0 then return end
+        local _, state = trees(pet, group)
         local old = x.preview or 0
         local cap = (x.maxRank or 5) - (x.rank or 0)
-        if S.talents.unspent then cap = math.min(cap, S.talents.unspent - d.GetGroupPreviewTalentPointsSpent() + old) end
+        if state.unspent then cap = math.min(cap, state.unspent - d.GetGroupPreviewTalentPointsSpent(pet, group) + old) end
         x.preview = math.max(0, math.min(cap, old + delta))
         for _, y in ipairs(t.talents) do
             if (y.preview or 0) > 0 and not eligible(t, y, true) then x.preview = old; return end
         end
-        S.talentPreview = S.talentPreview or {}
-        S.talentPreview[i .. ":" .. j] = x.preview
-        if st.fireEvent then st.fireEvent("PREVIEW_TALENT_POINTS_CHANGED", i, j, x.preview) end
+        if not pet then
+            S.talentPreview = S.talentPreview or {}
+            S.talentPreview[i .. ":" .. j] = x.preview
+        end
+        if st.fireEvent and client == "era" and old ~= x.preview then
+            local event = pet and "PREVIEW_PET_TALENT_POINTS_CHANGED" or "PREVIEW_TALENT_POINTS_CHANGED"
+            st.fireEvent(event, j, i, group or (pet and (state.activeGroup or 1) or st.capi.get().specGroup), x.preview)
+        end
     end
     d.ResetPreviewTalentPoints = function(i, pet, group)
-        local t = tab(i)
-        if not t or pet or group and group ~= st.capi.get().specGroup then return end
+        local t = tab(i, pet, group)
+        if not t then return end
         for j, x in ipairs(t.talents or {}) do
             x.preview = nil
-            if S.talentPreview then S.talentPreview[i .. ":" .. j] = nil end
+            if not pet and S.talentPreview then S.talentPreview[i .. ":" .. j] = nil end
         end
     end
     d.ResetGroupPreviewTalentPoints = function(pet, group)
-        for i in ipairs(trees() or {}) do d.ResetPreviewTalentPoints(i, pet, group) end
+        for i in ipairs(trees(pet, group) or {}) do d.ResetPreviewTalentPoints(i, pet, group) end
+        local _, state = trees(pet, group)
+        if state then state.previewPrimaryTree = nil end
     end
     d.LearnPreviewTalents = function(pet)
+        local tabs, state = trees(pet)
+        if not state then return end
         local n = d.GetGroupPreviewTalentPointsSpent(pet)
-        if n == 0 or n > d.GetUnspentTalentPoints() then return end
-        for _, t in ipairs(trees()) do
+        if n > d.GetUnspentTalentPoints(false, pet) or n == 0 and not state.previewPrimaryTree then return end
+        for _, t in ipairs(tabs or {}) do
             for _, x in ipairs(t.talents or {}) do
                 if x.preview then x.rank, x.preview = (x.rank or 0) + x.preview, nil end
             end
         end
-        S.talentPreview = nil
-        S.talents.unspent = S.talents.unspent - n
-        if st.fireEvent then st.fireEvent("CHARACTER_POINTS_CHANGED", -n) end
+        if not pet then S.talentPreview = nil end
+        if state.previewPrimaryTree then
+            state.primaryTree, state.previewPrimaryTree = state.previewPrimaryTree, nil
+        end
+        if n > 0 then state.unspent = state.unspent - n end
+        if st.fireEvent then
+            if pet then st.fireEvent("PET_TALENT_UPDATE")
+            elseif n > 0 then st.fireEvent("CHARACTER_POINTS_CHANGED", -n) end
+        end
     end
     -- SpecializationSharedDocumentation. A fixture can select the system independently of invested points.
     d.GetSpecializationSystem = function()
@@ -3969,12 +4007,17 @@ return function(env)
     d.SetAllowDangerousScripts = function(allowed) st.allowDangerousScripts = allowed == true end
     d.IsPlayerAtEffectiveMaxLevel = function() return (S.player.level or level) >= (S.player.maxLevel or 60) end
     -- LearnTalent(tab, index) spends a point when one is unspent and the talent has room (wiki: API LearnTalent).
-    d.LearnTalent = function(i, j)
-        local tb = tab(i); local x = tb and tb.talents and tb.talents[j]
-        if x and (S.talents.unspent or 0) > d.GetGroupPreviewTalentPointsSpent() and (x.rank or 0) + (x.preview or 0) < (x.maxRank or 1) and eligible(tb, x) then
+    d.LearnTalent = function(i, j, pet, group)
+        local tb = tab(i, pet, group); local x = tb and tb.talents and tb.talents[j]
+        local _, state = trees(pet, group)
+        if x and (state.unspent or 0) > d.GetGroupPreviewTalentPointsSpent(pet, group)
+            and (x.rank or 0) + (x.preview or 0) < (x.maxRank or 1) and eligible(tb, x) then
             x.rank = (x.rank or 0) + 1
-            S.talents.unspent = S.talents.unspent - 1
-            if st.fireEvent then st.fireEvent("CHARACTER_POINTS_CHANGED", -1) end
+            state.unspent = state.unspent - 1
+            if st.fireEvent then
+                if pet then st.fireEvent("PET_TALENT_UPDATE")
+                else st.fireEvent("CHARACTER_POINTS_CHANGED", -1) end
+            end
         end
     end
 
@@ -8603,10 +8646,32 @@ return function(env)
 
     -- ===== talent groups (wiki: API GetNumTalentGroups, GetActiveTalentGroup; one group unless the state says more) =====
     -- The talent groups (talents.groups, talents.activeGroup) are the spec groups of st.capi (tests/fake_capi.lua), one store: api.set passes them on.
-    d.GetPrimaryTalentTree = function()
-        local t, best, bestN = trees(), nil, 0
-        for i, x in ipairs(t or {}) do local n = spent(x); if n > bestN then best, bestN = i, n end end
+    d.GetPrimaryTalentTree = function(inspect, pet, group)
+        if inspect then return end
+        local tabs, state = trees(pet, group)
+        if not state then return end
+        if state.primaryTree then return state.primaryTree end
+        local best, bestN = nil, 0
+        for i, x in ipairs(tabs or {}) do local n = spent(x); if n > bestN then best, bestN = i, n end end
         return best
+    end
+    if client == "era" then
+        -- The pinned Cata TalentUI uses the preview tree before committing the active group.
+        d.GetPreviewPrimaryTalentTree = function(inspect, pet, group)
+            if inspect then return end
+            local _, state = trees(pet, group)
+            if state then return state.previewPrimaryTree or d.GetPrimaryTalentTree(false, pet, group) end
+        end
+        d.SetPreviewPrimaryTalentTree = function(i, group)
+            local _, state = trees(false, group)
+            if not state or not tab(i, false, group) or state.previewPrimaryTree == i then return end
+            state.previewPrimaryTree = i
+            if st.fireEvent then st.fireEvent("PREVIEW_TALENT_PRIMARY_TREE_CHANGED", i) end
+        end
+        d.SetPrimaryTalentTree = function(i)
+            local _, state = trees(false)
+            if state and tab(i) then state.primaryTree, state.previewPrimaryTree = i, nil end
+        end
     end
 
     -- ===== the quest giver (the questgiver area) and the quest log (wiki: API GetNumAvailableQuests, GetNumActiveQuests, GetAvailableTitle,
@@ -9315,6 +9380,12 @@ return function(env)
         d.QuestIsFromAdventureMap = function() local q = current(); return q ~= nil and q.adventure == true end
         d.QuestIsFromAreaTrigger = function() local q = current(); return q ~= nil and q.fromAreaTrigger == true end
         d.QuestGetAutoAccept = function() local q = current(); return q ~= nil and q.autoAccept == true end
+        if client == "forever" then
+            d.QuestGetAutoLaunched = function()
+                local q = current()
+                if q and type(q.autoLaunched) == "boolean" then return q.autoLaunched end
+            end
+        end
         d.QuestIsDaily = function() local q = current(); return q ~= nil and (q.daily == true or q.frequency == _G.Enum.QuestFrequency.Daily) end
         d.QuestIsWeekly = function() local q = current(); return q ~= nil and (q.weekly == true or q.frequency == _G.Enum.QuestFrequency.Weekly) end
         d.CloseQuest = function()
@@ -11259,6 +11330,16 @@ return function(env)
             d.GetWorldPVPQueueMapName = function(isEntry)
                 return rows("worldQueueNames")[isEntry and "entry" or "queue"]
             end
+            if client == "era" then
+                -- Both world PvP popups send the prompt kind and whether the leader chose group entry.
+                d.JoinWorldPVPQueue = function(isEntry, asGroup)
+                    if type(isEntry) ~= "boolean" or type(asGroup) ~= "boolean" then return end
+                    if asGroup and (not inGroup() or not d.UnitIsGroupLeader("player")) then return end
+                    local mapName = d.GetWorldPVPQueueMapName(isEntry)
+                    if type(mapName) ~= "string" or mapName == "" then return end
+                    p().worldQueueRequest = { isEntry = isEntry, asGroup = asGroup, mapName = mapName }
+                end
+            end
             d.GetPVPDesired = function()
                 if S.player.pvpDesired ~= nil then return S.player.pvpDesired end
                 return S.player.pvp == true
@@ -11290,6 +11371,50 @@ return function(env)
             local function config()
                 S.pvp = S.pvp or { snapshotTime = now() }
                 return S.pvp
+            end
+            -- The chat commands send a request. A confirmation or match arrives separately.
+            do
+                local function startByName(args, soloShuffle)
+                    if type(args) ~= "string" or args == "" then return end
+                    config().warGameRequest = { args = args, soloShuffle = soloShuffle }
+                end
+                local function validTarget(target)
+                    return isID(target) or type(target) == "string" and target ~= ""
+                end
+                local function spectate(a, b, bracket, map, rules, soloShuffle)
+                    if not validTarget(a) or not validTarget(b) or (map ~= nil and type(map) ~= "string")
+                        or type(rules) ~= "boolean" then return end
+                    config().warGameRequest = { target1 = a, target2 = b, bracket = bracket, map = map,
+                        tournamentRules = rules, soloShuffle = soloShuffle }
+                end
+                d.StartWarGameByName = function(args) startByName(args) end
+                d.StartSpectatorWarGame = function(a, b, bracket, map, rules)
+                    if type(bracket) == "string" and bracket ~= "" then spectate(a, b, bracket, map, rules) end
+                end
+                if client == "forever" then
+                    d.StartSoloShuffleWarGameByName = function(args) startByName(args, true) end
+                    d.StartSpectatorSoloShuffleWarGame = function(a, b, map, rules)
+                        spectate(a, b, nil, map, rules, true)
+                    end
+                end
+            end
+            if client == "forever" then
+                local function respond(key, callback)
+                    local snapshot = p()
+                    if not snapshot[key] then return end
+                    _G.C_Timer.After(0, function()
+                        if snapshot == S.pvp then callback(snapshot[key]) end
+                    end)
+                end
+                d.RequestPVPRewards = function()
+                    respond("rewardsAvailable", function() fire("PVP_REWARDS_UPDATE") end)
+                end
+                d.RequestPVPOptionsEnabled = function()
+                    respond("options", function(o)
+                        fire("PVP_TYPES_ENABLED", o.wargameBattlegrounds, o.ratedBattlegrounds, o.ratedArenas,
+                            o.ratedSoloShuffle, o.ratedBGBlitz)
+                    end)
+                end
             end
             api("SetSelectedBattlefieldByIndex", function(i) config().selectedIndex = i end)
             api("GetSelectedBattlefieldIndex", function() return p().selectedIndex or 0 end)
@@ -16164,8 +16289,8 @@ return function(env)
     end
     def("C_SpecializationInfo.GetTalentInfo", function(_, q)
         if type(q) == "table" and q.specializationIndex and q.talentIndex then -- the Era form (the query of the deprecated GetTalentInfo shim)
-            local tabs = S.talents and S.talents.tabs
-            local t = tabs and tabs[q.specializationIndex]
+            if q.isInspect then return end
+            local t = tab(q.specializationIndex, q.isPet, q.groupIndex)
             local x = t and t.talents and t.talents[q.talentIndex]
             if not x then return nil end
             return { name = x.name or ("Talent " .. tostring(x.id or "")), icon = x.icon or 134400, tier = x.tier or 1, column = x.column or 1, rank = x.rank or 0,
@@ -17076,7 +17201,7 @@ return function(env)
             need(seconds == nil or type(seconds) == "number" and seconds >= 0 and seconds < math.huge,
                 "player."..key.." needs nonnegative seconds")
         end
-        for _, key in ipairs({"noReleaseUntilCancelled", "cannotBeResurrected", "canPortGraveyard"}) do
+        for _, key in ipairs({"noReleaseUntilCancelled", "cannotBeResurrected", "canPortGraveyard", "canSelectFaction"}) do
             need(out[key] == nil or type(out[key]) == "boolean", "player."..key.." needs a boolean")
         end
         need(out.resSicknessDuration == nil or type(out.resSicknessDuration) == "string",
@@ -18512,6 +18637,15 @@ return function(env)
             "pvp.season must be a nonnegative integer or a Forever season reward record")
         need(out.previousArenaSeason == nil or out.previousArenaSeason == 0 or isID(out.previousArenaSeason),
             "pvp.previousArenaSeason must be a nonnegative integer")
+        need(out.rewardsAvailable == nil or client == "forever" and type(out.rewardsAvailable) == "boolean",
+            "pvp.rewardsAvailable needs a Forever boolean")
+        if out.options ~= nil then
+            need(client == "forever" and type(out.options) == "table", "pvp.options needs a Forever record")
+            for _, key in ipairs({ "wargameBattlegrounds", "ratedBattlegrounds", "ratedArenas", "ratedSoloShuffle",
+                "ratedBGBlitz" }) do
+                need(type(out.options[key]) == "boolean", "pvp.options." .. key .. " needs a boolean")
+            end
+        end
         need(out.seasonRewards == nil or type(out.seasonRewards) == "table", "pvp.seasonRewards needs a record")
         need(out.seasonSecondsLeft == nil or type(out.seasonSecondsLeft) == "number"
             and out.seasonSecondsLeft >= 0 and out.seasonSecondsLeft < math.huge, "pvp.seasonSecondsLeft must be nonnegative seconds")
@@ -18613,6 +18747,12 @@ return function(env)
     function build.pet(v)
         local pet = buildUnit(v)
         validateIDs("pet.talentLevels", pet.talentLevels)
+        if pet.talents ~= nil then
+            pet.talents = build.talents(pet.talents)
+            local t = pet.talents
+            need(t.unspent == nil or t.unspent == 0 or isID(t.unspent), "pet.talents.unspent needs a nonnegative integer")
+            need(t.activeGroup == nil or isID(t.activeGroup), "pet.talents.activeGroup needs a positive index")
+        end
         need(pet.expiresAt == nil or (type(pet.expiresAt) == "number" and pet.expiresAt >= 0 and pet.expiresAt < math.huge),
             "pet.expiresAt needs a nonnegative GetTime timestamp")
         need(pet.dismissDelay == nil or (type(pet.dismissDelay) == "number" and pet.dismissDelay >= 0 and pet.dismissDelay < math.huge),
@@ -18738,6 +18878,10 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if client == "forever" and v.canSelectFaction and v.faction == "Neutral" and (v.raceFile or v.race) == "Pandaren"
+            and not (old.canSelectFaction and old.faction == "Neutral" and (old.raceFile or old.race) == "Pandaren") then
+            ev("SHOW_FACTION_SELECT_UI")
+        end
         if v.reportSubmittedGUID then
             ev("PLAYER_REPORT_SUBMITTED", v.reportSubmittedGUID)
             v.reportSubmittedGUID = nil
@@ -19626,6 +19770,9 @@ return function(env)
         end
     end
     function fires.pvp(v, old)
+        local season = type(v.season) == "number" and v.season or 0
+        local priorSeason = type(old.season) == "number" and old.season or 0
+        if season ~= priorSeason then ev("ARENA_SEASON_WORLD_STATE") end
         if activeBattlefield(v) ~= activeBattlefield(old) then ev("UPDATE_ACTIVE_BATTLEFIELD") end
         if (v.timerMS or 0) ~= (old.timerMS or 0) then ev("PVP_TIMER_UPDATE", "player") end
         local lifetime = (v.honor or {}).lifetime

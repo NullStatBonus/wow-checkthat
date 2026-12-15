@@ -1188,6 +1188,25 @@ clearSlots("ClearRadialProgressBar", "RadialProgressBarStartOffset", "RadialProg
 clearSlots("ClearSVG", "SVG!")
 clearSlots("ClearVertexOffsets", "VertexOffsets")
 clearSlots("ClearFog", "FogNear", "FogFar", "FogColor")
+-- SimpleVectorGraphicsAPI tracks the SVG asset. Resolve known file paths through
+-- the existing offline asset provider and keep the last successful assignment.
+local vectorGraphics = { ClearSVG = X.ClearSVG }
+function vectorGraphics.SetSVG(self, path)
+    record(self, "SetSVG", path)
+    if type(path) ~= "string" or (_G.issecretvalue and _G.issecretvalue(path)) or not path:lower():match("%.svg$") then
+        return false
+    end
+    local id = _G.GetFileIDFromPath(path)
+    if not id then return false end
+    slots(self)["SVG!"] = { id }
+    return true
+end
+function vectorGraphics.HasSVG(self) return slots(self)["SVG!"] ~= nil end
+function vectorGraphics.GetSVGFileID(self)
+    local svg = slots(self)["SVG!"]
+    return svg and svg[1] or 0
+end
+M.vectorGraphics = vectorGraphics
 function X.SetVertexOffset(self, index, x, y)
     record(self, "SetVertexOffset", index, x, y)
     local t = slots(self)
@@ -1646,7 +1665,7 @@ end
 -- Methods the harness itself models (tests/harness.lua member and REAL8, the animation group, the Create* methods), counted for the coverage report.
 local OTHER = {}
 for name in ([[SetScript HookScript GetScript HasScript SetAttribute GetAttribute ClearAttribute ClearAttributes Show Hide IsShown IsVisible GetText SetText SetShown
-    CreateFontString CreateTexture CreateMaskTexture CreateLine CreateAnimationGroup GetProgress IsDelaying GetRegionParent Play Stop Pause Finish Resume Restart IsPlaying IsPaused
+    CreateFontString CreateTexture CreateMaskTexture CreateLine CreateVectorGraphics CreateAnimationGroup GetProgress IsDelaying GetRegionParent Play Stop Pause Finish Resume Restart IsPlaying IsPaused
     IsDone IsStopped IsPendingFinish GetLoopState SetLooping GetLooping SetScale GetScale GetEffectiveScale SetAlpha GetAlpha SetID GetID SetChecked GetChecked SetValue GetValue
     SetMinMaxValues GetMinMaxValues SetTexture GetTexture SetFont GetFont SetSize GetSize SetWidth GetWidth SetHeight GetHeight
     SetParent GetParent GetName GetObjectType IsObjectType SetTextColor GetTextColor SetScrollChild GetScrollChild]]):gmatch("%S+") do

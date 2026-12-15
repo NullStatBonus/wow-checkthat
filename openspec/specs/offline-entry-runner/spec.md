@@ -5913,3 +5913,10 @@ Level 9 SHALL read callback flags from the selected event manifest and accept ea
 #### Scenario: Original event manifest
 - **WHEN** an event exists but has no callback flag
 - **THEN** its validity remains true and its callback query returns false
+
+### Requirement: Load companion and toast providers from local source
+Level 9 SHALL use applicable Forever stock companion configuration and covenant choice toast methods when pinned sources are present.
+
+#### Scenario: A companion level changes
+- **WHEN** a test refreshes the companion level mixin with a configured label and level
+- **THEN** the stock method sets the label to that level

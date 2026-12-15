@@ -21,6 +21,7 @@ end
 -- re-entering the mixin. Only expose methods in this client's surface.
 bind("_G",{
     GetFontStringMetatable=st.frames.fontStringMetatable,
+    GetTextureMetatable=st.frames.textureMetatable,
     GameTooltip_ShowDisabledTooltip=function(t,owner,text,anchor,x,y)
         t:SetOwner(owner,anchor,x,y)
         g.GameTooltip_SetTitle(t,text,g.RED_FONT_COLOR,true)

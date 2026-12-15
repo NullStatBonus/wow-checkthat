@@ -4496,6 +4496,12 @@ return function(env)
                     checkedList(row.slots, function(name) return type(name) == "string" end, "runeforge slots need a list of names")
                 end
             end
+            assert(v.craftSpellID == nil or nonnegativeInteger(v.craftSpellID), "runeforge.craftSpellID needs a spell ID")
+            for _, key in ipairs({ "currencies", "modifiers" }) do
+                if v[key] ~= nil then
+                    checkedList(v[key], function(id) return nonnegativeInteger(id) and id > 0 end, "runeforge." .. key .. " needs a list of IDs")
+                end
+            end
             return setRuneforge(v)
         end
         local function itemData(loc)
@@ -4527,6 +4533,30 @@ return function(env)
         def("C_LegendaryCrafting.GetRuneforgeLegendaryCost", function(loc)
             local row = itemData(loc)
             return copy(row and row.cost or {})
+        end)
+        def("C_LegendaryCrafting.GetRuneforgeLegendaryCraftSpellID", function() return S.runeforge.craftSpellID or 0 end)
+        def("C_LegendaryCrafting.GetRuneforgeLegendaryCurrencies", function() return copy(S.runeforge.currencies or {}) end)
+        def("C_LegendaryCrafting.GetRuneforgeModifiers", function() return copy(S.runeforge.modifiers or {}) end)
+        def("C_LegendaryCrafting.GetRuneforgeLegendaryComponentInfo", function(loc)
+            local row = itemData(loc)
+            return row and copy(row.components)
+        end)
+        def("C_LegendaryCrafting.GetRuneforgeItemPreviewInfo", function(loc, powerID, modifiers)
+            if powerID ~= nil or (modifiers ~= nil and (type(modifiers) ~= "table" or next(modifiers))) then return end
+            local row = itemData(loc)
+            return row and copy(row.preview)
+        end)
+        local function upgradeCost(base, candidate)
+            local row, item = itemData(base), itemAt(candidate)
+            if not row or not row.legendary or row.maxLevel or not item or type(row.upgrades) ~= "table" then return end
+            local cost = row.upgrades[item.guid] or row.upgrades[item.id]
+            if type(cost) == "table" then return cost end
+        end
+        def("C_LegendaryCrafting.GetRuneforgeLegendaryUpgradeCost", function(base, candidate)
+            return copy(upgradeCost(base, candidate) or {})
+        end)
+        def("C_LegendaryCrafting.IsUpgradeItemValidForRuneforgeLegendary", function(base, candidate)
+            return upgradeCost(base, candidate) ~= nil
         end)
     end
     if client == "forever" then
@@ -4567,6 +4597,10 @@ return function(env)
             if previous then event("ITEM_INTERACTION_ITEM_SELECTION_UPDATED", previous) end
         end
         def("C_ItemInteraction.ClearPendingItem", clearPendingItem)
+        def("C_ItemInteraction.Reset", function()
+            clearPendingItem()
+            _G.C_ItemInteraction.CloseUI()
+        end)
         def("C_ItemInteraction.SetPendingItem", function(loc)
             if not loc then clearPendingItem(); return true end
             local item, kind, a, b = itemAt(loc)
@@ -6809,6 +6843,16 @@ return function(env)
             if reforge then reforge = nil; fire("FORGE_MASTER_CLOSED") end
         end)
         -- Blizzard_ScrappingMachineUI.lua creates a 3 by 3 grid numbered 0..8.
+        local machine = {}
+        capi.areas.scrappingMachine = function(v)
+            if v == false then v = {} end
+            assert(type(v) == "table" and (v.name == nil or type(v.name) == "string")
+                and (v.spellID == nil or nonnegativeInteger(v.spellID)), "scrappingMachine needs a name or spellID")
+            machine = copy(v)
+            return {}
+        end
+        def("C_ScrappingMachineUI.GetScrapSpellID", function() return machine.spellID or 0 end)
+        def("C_ScrappingMachineUI.GetScrappingMachineName", function() return machine.name end)
         def("C_ScrappingMachineUI.DropPendingScrapItemFromCursor", function(index)
             if type(index) ~= "number" or index % 1 ~= 0 or index < 0 or index > 8 or live(scrap[index]) then return end
             local row = cursorItem()
@@ -6830,7 +6874,17 @@ return function(env)
             if scrap[index] then scrap[index] = nil; fire("SCRAPPING_MACHINE_ITEM_REMOVED", index) end
         end
         def("C_ScrappingMachineUI.RemoveItemToScrap", remove)
-        def("C_ScrappingMachineUI.RemoveAllScrapItems", function() for index = 0, 8 do remove(index) end end)
+        local function removeAll() for index = 0, 8 do remove(index) end end
+        def("C_ScrappingMachineUI.RemoveAllScrapItems", removeAll)
+        def("C_ScrappingMachineUI.ValidateScrappingList", function()
+            for index = 0, 8 do
+                if scrap[index] and not live(scrap[index]) then remove(index) end
+            end
+        end)
+        def("C_ScrappingMachineUI.CloseScrappingMachine", function()
+            removeAll()
+            _G.C_PlayerInteractionManager.ClearInteraction(_G.Enum.PlayerInteractionType.ScrappingMachine)
+        end)
     end
     -- SlashCommands.lua: /equip accepts an item, /equipslot also sets
     -- the destination. Swap whole instances and leave the cursor alone.
@@ -9206,6 +9260,52 @@ return function(env)
             def("C_CovenantCallings.RequestCallings", function()
                 local rows = (covenant(S.progression.covenantID) or {}).callings
                 if rows then fire("COVENANT_CALLINGS_UPDATED", copy(rows)) end
+            end)
+            -- CovenantSanctumDocumentation and AnimaDiversionUIDocumentation.
+            -- Keep these reads beside the existing Sanctum trait snapshot.
+            local function record(v) return type(v) == "table" and v or {} end
+            local function sanctum() return record(record((C() or {}).traits).covenantSanctum) end
+            local function diversion() return record(sanctum().animaDiversion) end
+            for name, field in pairs({
+                CanAccessReservoir = "canAccessReservoir", CanDepositAnima = "canDepositAnima",
+                HasMaximumRenown = "hasMaximumRenown", IsPlayerInRenownCatchUpMode = "renownCatchUp",
+                IsWeeklyRenownCapped = "weeklyRenownCapped",
+            }) do
+                def("C_CovenantSanctumUI." .. name, function() return sanctum()[field] == true end)
+            end
+            def("C_CovenantSanctumUI.GetAnimaInfo", function()
+                local anima = record(sanctum().anima)
+                return anima.currencyID or 0, anima.maxDisplayableValue or 0
+            end)
+            def("C_CovenantSanctumUI.GetFeatures", function() return copy(record(sanctum().features)) end)
+            def("C_CovenantSanctumUI.GetSoulCurrencies", function() return copy(record(sanctum().soulCurrencies)) end)
+            def("C_CovenantSanctumUI.GetRenownLevel", function() return sanctum().renownLevel or 0 end)
+            def("C_CovenantSanctumUI.GetRenownLevels", function(id)
+                return copy(record(record(sanctum().renownLevels)[id]))
+            end)
+            def("C_CovenantSanctumUI.GetRenownRewardsForLevel", function(id, level)
+                local rewards = record(record(sanctum().renownRewards)[id])
+                return copy(record(rewards[level]))
+            end)
+            local function position(p)
+                if type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" then
+                    return _G.CreateVector2D(p.x, p.y)
+                end
+            end
+            def("C_AnimaDiversion.GetOriginPosition", function() return position(diversion().originPosition) end)
+            def("C_AnimaDiversion.GetTextureKit", function() return diversion().textureKit end)
+            def("C_AnimaDiversion.GetReinforceProgress", function() return diversion().reinforceProgress or 0 end)
+            def("C_AnimaDiversion.GetAnimaDiversionNodes", function()
+                local nodes = {}
+                for _, row in ipairs(record(diversion().nodes)) do
+                    local point = position(record(row).normalizedPosition)
+                    if point then
+                        local node = copy(row)
+                        node.normalizedPosition = point
+                        nodes[#nodes + 1] = node
+                    end
+                end
+                return nodes
             end)
         end
         def("C_Soulbinds.GetActiveSoulbindID", function()
@@ -16071,8 +16171,14 @@ return function(env)
                 return name, description, rarity, icon, spellDescription, sockets, bgTexture
             end
         end)
+        local visibleSites = {}
         def("ArchaeologyMapUpdateAll", function(mapID)
-            return #_G.C_ResearchInfo.GetDigSitesForMap(mapID)
+            visibleSites = _G.C_ResearchInfo.GetDigSitesForMap(mapID)
+            return #visibleSites
+        end)
+        def("ArcheologyGetVisibleBlobID", function(index)
+            local site = visibleSites[index]
+            if site then return site.poiBlobID end
         end)
         local function progress()
             local a = not artifactIndex and selected()

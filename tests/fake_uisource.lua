@@ -187,7 +187,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts",
     "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
     "Blizzard_Notification", "Blizzard_SharedWidgetFrames", "Blizzard_MirrorTimer", "Blizzard_StableUI",
-    "Blizzard_DelvesCompanionConfiguration", "Blizzard_GamepadSoftCursor",
+    "Blizzard_DelvesCompanionConfiguration", "Blizzard_CovenantToasts", "Blizzard_GamepadSoftCursor",
     "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
     "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_UIFrameManager", "Blizzard_TutorialManager", "Blizzard_Tutorials",
     "Blizzard_SplashFrame", "Blizzard_PerformanceBar", "Blizzard_FramerateFrame", "Blizzard_UIModes",
@@ -575,7 +575,9 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_CombatLog" then
                   include = rel == (client == "era" and "Classic/" or "Mainline/") .. "Blizzard_CombatLog.lua"
               elseif addon == "Blizzard_DelvesCompanionConfiguration" then
-                  include = client == "forever" and filename == "Blizzard_DelvesCompanionAbilityList.lua"
+                  include = client == "forever"
+              elseif addon == "Blizzard_CovenantToasts" then
+                  include = client == "forever" and filename == "Blizzard_CovenantChoiceToast.lua"
               elseif addon == "Blizzard_StableUI" then
                   include = client == "forever" and rel == "Camelot/Blizzard_StableUI.lua"
               elseif addon == "Blizzard_PrivateAurasUI" then
@@ -804,11 +806,14 @@ function M.sandbox(index, st, late, registrants)
         CreateSecureDelegate = function(fn) return function(...) return fn(...) end end,
         securecopy = _G.CopyTable, -- ordinary fixture data only, no secure execution
         issecretvalue = function(v) local f = rawget(_G, "issecretvalue"); return type(f) == "function" and f(v) or false end,
-        GetCurrentEnvironment = function() return proxy end, -- read named frames and keep writes in the sandbox
+        GetCurrentEnvironment = function() return proxy end,
+        GetGlobalEnvironment = function() return proxy end,
     }
     setmetatable(E, {
         __index = function(_, k)
             if k == "_G" then return proxy end
+            -- AuraContainerShared re-exports copied tables. Never write those back into addon globals.
+            if k == "GetGlobalEnvironment" or k == "GetCurrentEnvironment" then return engine[k] end
             if loading and currentAddon == "Blizzard_UnitFrame" and (k == "GetTextureMetatable" or k == "GetFontStringMetatable") then
                 return regionMetatable
             end

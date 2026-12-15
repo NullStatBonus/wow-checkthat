@@ -661,6 +661,23 @@ More facts of this group, one per line:
 - **Offline taint, `ADDON_ACTION_BLOCKED`, and state-driver conditionals (#477):** `H.taint` tracks table-field taint on `C_*` namespaces (`issecurevariable(tbl, k)` returns `false, "Addon"` after replacement even if restored; `hooksecurefunc` leaves the field secure and runs its post-hook with `issecure() == false`). Calling a protected frame method in combat records `st.blockedActions` and fires `ADDON_ACTION_BLOCKED("Addon", method)` before raising the combat error. `SecureCmdOptionParse` / `RegisterStateDriver` evaluate `[exists]`, `[harm]`, `[help]`, `[dead]`, `[group]` (`:party`, `:raid`), `[mounted]`, `[stealth]`, `[form:N]`/`[stance:N]` (plus `no*` negations and `@unit`/`target=unit`), and `ctx.character(...)` re-resolves registered state drivers.
 - **Interactive dropdown, slider, chat edit box, and Blizzard LoD (#403, #404):** At level 9, `DropDownList<level>Button<n>:Click()` runs `info.func` and closes menus unless `keepShownOnClick`; `UIDropDownMenu_Refresh` and `UIDropDownMenu_SetSelectedName`/`GetSelectedName`/`GetSelectedID` are modeled; `DropdownButton` adds `OpenMenu`/`CloseMenu`/`Pick`/`Rotate`/`UpdateSelections`; `MinimalSliderWithSteppersMixin` adds `OnLoad` (creating `Slider`/`Back`/`Forward` steppers) and `UpdateStepperStates`; `ChatEdit_ActivateChat` activates the chat edit box for `ChatEdit_InsertLink`. `C_AddOns.LoadAddOn` answers `true` and fires `ADDON_LOADED` for known `Blizzard_*` load-on-demand UI addons, and seeds sibling LoD saved variables from `savedVariables` when provided.
 
+### Stock panel and service coverage
+
+Forever 71346 admits both DelvesCompanionConfiguration and CovenantToasts on
+Camelot. The loader uses the configuration and choice toast scripts directly.
+AuraContainerShared exports to the loader's global table during initialization.
+Ordinary addons read the simulated globals. UnitFrameUtil uses native texture
+methods to bypass instance overrides. SimpleFrame and SimpleVectorGraphics
+describe SVG asset access. The fixture checks asset IDs, not pixels.
+
+Era 71313 Classic TalentUI and PaperDollInfo separate player and pet previews.
+SlashCommands and PvPInfo supply request shapes. Forever DestinyFrame accepts
+Horde (1) or Alliance (2) for eligible neutral Pandaren. The quest auto-launch
+query has only census evidence and needs an explicit fixture. Sanctum, Anima
+Diversion, Runeforge, item interaction, scrap and DigSiteMapInfo documentation
+supply fields. [Archaeology blob lookup](https://warcraft.wiki.gg/wiki/API_ArcheologyGetVisibleBlobID)
+uses the last map update. None establishes live service access or timing.
+
 ### Callback metadata and progress events
 
 The generated Era 71313 and Forever 71346 event tables mark 8 and 12 callback

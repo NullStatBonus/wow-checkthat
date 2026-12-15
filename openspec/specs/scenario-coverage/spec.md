@@ -596,3 +596,10 @@ Level 9 SHALL supply item locations and prior and current values for observed Az
 #### Scenario: Replace an equipped item
 - **WHEN** a fixture replaces an equipped item with another instance of the same item ID
 - **THEN** the first progress snapshot for the replacement establishes a baseline without a progress callback
+
+### Requirement: Distinguish pet and player talent previews
+Era talent previews SHALL dispatch the corresponding player or pet event with talent, tab, group and points.
+
+#### Scenario: Preview a pet talent
+- **WHEN** an Era addon allocates an available pet point
+- **THEN** the pet preview callback receives four values and the player preview is unchanged

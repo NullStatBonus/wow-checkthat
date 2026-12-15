@@ -35,6 +35,9 @@ return function(env)
         if type(t) == "table" and type(t.After) == "function" then t.After(0, fn) else fn() end
     end
 
+    -- Ordinary addon files run in the game globals. Stock files have a separate export table in fake_uisource.
+    def("GetGlobalEnvironment", function() return _G end)
+
     -- SlashCommands, GameDialogDefs and the client event handlers connect these
     -- requests to the stock dialogs. The fixture leaves the session running.
     local function requestExit(kind, event)

@@ -15,6 +15,27 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+for _,client in ipairs({"era","forever"}) do
+    test("environment access: "..client.." separates addon globals from stock exports",function()
+        local st=uisClient(client,UIS)
+        T.ok(GetGlobalEnvironment()==_G and GetCurrentEnvironment()==_G)
+        T.eq(st.uiSource.env.CheckThatScopeExample,true)
+        T.eq(rawget(_G,"CheckThatScopeExample"),nil)
+    end)
+end
+
+test("environment access: Forever texture methods bypass widget overrides",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local native=GetTextureMetatable().__index
+    T.eq(native.SetText,nil)
+    T.eq(GetTextureMetatable().__index,native)
+    local texture=UIParent:CreateTexture()
+    texture.SetTexture=function() error("unexpected override") end
+    native.SetTexture(texture,12345)
+    T.eq(texture:GetTexture(),12345)
+    T.ok(native.IsObjectType(texture,"Texture"))
+end)
+
 test("commerce gap: Era product choices are isolated fixture snapshots", function()
     local st = uisClient("era")
     T.same(C_ProductChoice.GetChoices(), {})
@@ -18053,6 +18074,45 @@ if H.uiSourceDir("forever") then
         T.eq(watcher.helpTipInfo.cvarBitfield,"closedInfoFrames")
         T.eq(watcher.helpTipInfo.acknowledgeOnHide,false)
         T.eq(type(watcher.helpTipInfo.onAcknowledgeCallback),"function")
+    end)
+
+    test("companion and toast source: Forever companion configuration refreshes level and description",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        for _,path in ipairs({"DelvesCompanionConfigurationFrameMixin.OnLoad","CompanionLevelFrameMixin.Refresh",
+            "CompanionInfoFrameMixin.Refresh","CompanionPortraitFrameMixin.OnLeave","CompanionExperienceRingFrameMixin.Refresh",
+            "CompanionConfigShowAbilitiesButtonMixin.OnClick"}) do
+            T.eq(st.installedFrom[path],"blizzard-ui",path)
+        end
+        local panel=DelvesCompanionConfigurationFrame
+        panel.companionLevel=7
+        panel.companionInfo={name="Scout",description="Guide"}
+        local level=Mixin(CreateFrame("Frame"),CompanionLevelFrameMixin)
+        level.CompanionLevel=level:CreateFontString()
+        level:Refresh()
+        T.eq(tostring(level.CompanionLevel:GetText()),"7")
+        local info=Mixin(CreateFrame("Frame"),CompanionInfoFrameMixin)
+        info.CompanionName=info:CreateFontString()
+        info.CompanionDescription=info:CreateFontString()
+        info:Refresh()
+        T.eq(info.CompanionName:GetText(),"Scout")
+        T.eq(info.CompanionDescription:GetText(),"Guide")
+    end)
+
+    test("companion and toast source: Forever covenant toast listens for a choice and stops on completion",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom["CovenantChoiceToastMixin.OnEvent"],"blizzard-ui")
+        local toast=Mixin(CreateFrame("Frame"),CovenantChoiceToastMixin)
+        toast.ShowAnim=toast:CreateAnimationGroup()
+        toast:OnLoad()
+        T.ok(toast:IsEventRegistered("COVENANT_CHOSEN"))
+        local chosen
+        toast.PlayCovenantChoiceToast=function(_,id) chosen=id end
+        toast:OnEvent("COVENANT_CHOSEN",3)
+        T.eq(chosen,3)
+        T.ok(not toast:IsShown())
+        toast:Show()
+        toast:OnAnimFinished()
+        T.ok(not toast:IsShown())
     end)
 
     test("companion source: abilities inherit talent names, spells and frame lookup",function()

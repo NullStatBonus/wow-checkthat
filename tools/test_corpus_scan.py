@@ -841,6 +841,8 @@ return function() return nil, nil, nil, nil, {
                 expected.update(LOOT_HISTORY_FULL_UPDATE=["history", "resolve-roll"],
                                 LOOT_HISTORY_ROLL_CHANGED=["resolve-roll"], LOOT_HISTORY_ROLL_COMPLETE=["resolve-roll"])
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
+                expected.update(PREVIEW_TALENT_PRIMARY_TREE_CHANGED=["preview-tree"], PREVIEW_TALENT_POINTS_CHANGED=["preview-player"],
+                                PREVIEW_PET_TALENT_POINTS_CHANGED=["preview-pet"], PET_TALENT_UPDATE=["learn-pet"])
                 expected["RUNE_TYPE_UPDATE"] = ["halt"]
                 expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
                 expected["NEW_AUCTION_UPDATE"] = ["auction-sell"]
@@ -852,6 +854,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])
                 expected["WEAPON_SLOT_CHANGED"] = ["inventory", "repair-funds", "socket-items"]
                 expected.update(DIEL_CYCLE_CHANGED=["day-night"], WEATHER_CHANGED=["rain"],
                                 COVENANT_CHOSEN=["calling-board"], SOULBIND_ACTIVATED=["soulbind"],

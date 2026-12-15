@@ -521,6 +521,32 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Talent previews, requests and item services
+
+On Era, supply `pet.talents.tabs` and `pet.talents.unspent` independently of
+player talents. Preview points report talent, tab, group and points on the
+player or pet event. Previewing a primary tree leaves the learned tree intact.
+
+Both clients record war game requests in `pvp.warGameRequest`. A numeric
+`pvp.season` change updates listeners. On Era, set `pvp.worldQueueNames.entry`
+or `.queue` for a world PvP request. On Forever, `pvp.rewardsAvailable` and
+`pvp.options` supply deferred replies. Requests do not create matches.
+An eligible neutral Pandaren fixture uses `player.canSelectFaction=true`.
+Set `questgiver.current.autoLaunched` separately from auto-accept.
+
+On Forever, `traits.covenantSanctum` supplies renown levels and rewards keyed
+by covenant ID, anima, currencies, features and reservoir access. Its
+`animaDiversion` table holds the origin, node positions, costs and progress.
+Use `ctx.state` with `scrappingMachine={name="Recycler",spellID=42}` or
+`runeforge` with `craftSpellID`, `currencies` and `modifiers`. Supply
+`item.runeforge` components, preview and upgrade costs keyed by candidate GUID
+or item ID. No server conversion occurs. A map's `digSites[i].poiBlobID`
+answers visible blob queries after `ArchaeologyMapUpdateAll`.
+
+With local Forever UI source, the harness loads the companion configuration
+and Covenant choice toast mixins. Supply the child frames they reference.
+Vector graphics regions track known SVG paths and file IDs without rendering.
+
 ### Progress and movement fixtures
 
 On both clients, equip an item and set `ctx.state({azerite={location={equipmentSlotIndex=2}, xp=30, level=9}})`

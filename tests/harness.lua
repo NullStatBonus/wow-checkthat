@@ -1182,10 +1182,10 @@ end
 -- A texture or font string of a frame. Level 9 (#405): a name is the region's global name with $parent filled in, as the game
 -- does for a named region (wiki: API Frame CreateFontString / CreateTexture, "name: Global name"; Blizzard's code names regions
 -- "$parentText" and reads them back through _G). Levels 1-8 keep the name only on the real client and set no global.
-function H.makeRegion(frames, parent, n, kind, layer, sublevel)
+function H.makeRegion(frames, parent, n, kind, layer, sublevel, template)
     if not frames.l9 then return stubFrame(frames, nil, frames.real and n or nil, kind, parent) end
     local name = type(n) == "string" and H.expandParent((n:gsub("%$Parent", "$parent")), parent) or nil
-    local r = stubFrame(frames, nil, name, kind, parent)
+    local r = stubFrame(frames, template, name, kind, parent)
     if layer or sublevel then r:SetDrawLayer(layer or "ARTWORK", sublevel or 0) end
     if name then rawset(_G, name, r) end
     return r
@@ -1254,11 +1254,12 @@ local function member(frames, k)
     if k == "SetShown" then return function(self, v) setShown(self, v) end end
     if k == "GetWidth" or k == "GetHeight" then return function() return 100 end end
     -- Level 7: a region has its name and its frame as parent
-    if k == "CreateFontString" or k == "CreateTexture" or frames.l9 and (k == "CreateMaskTexture" or k == "CreateLine") then
+    if k == "CreateFontString" or k == "CreateTexture"
+        or frames.l9 and (k == "CreateMaskTexture" or k == "CreateLine" or k == "CreateVectorGraphics") then
         local kind = k:sub(7)
         return function(self, n, layer, template, sublevel)
             if kind == "FontString" then sublevel = nil end
-            local region = H.makeRegion(frames, self, n, kind, layer, sublevel)
+            local region = H.makeRegion(frames, self, n, kind, layer, sublevel, kind == "VectorGraphics" and template or nil)
             if kind == "Line" and template == "MagnetismPreviewLineTemplate" then
                 _G.Mixin(region, _G.MagnetismPreviewLineMixin)
             end
@@ -1304,7 +1305,7 @@ end
 
 -- Level 8: the frames whose parent is this one, in the order they were made (GetChildren: frames; GetRegions: textures and
 -- font strings).
-local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true }
+local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true, vectorgraphics = true }
 -- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a (gap W13)
 -- walk that reads a few keys on every frame (ControlsIn: SearchBox, FilterButton) makes eight children per frame, to any depth.
 H.guessedKeys = setmetatable({}, { __mode = "k" })
@@ -1353,7 +1354,7 @@ local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "fra
     scrollingmessageframe = "frame", simplehtml = "frame", model = "frame", playermodel = "model", dressupmodel = "playermodel",
     tabardmodel = "playermodel", cinematicmodel = "playermodel", modelscene = "frame", eventframe = "frame", dropdownbutton = "button",
     itembutton = "button", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
-    masktexture = "texture", line = "texture", fontstring = "region", region = "scriptregion", scriptregion = "object",
+    masktexture = "texture", line = "texture", fontstring = "region", vectorgraphics = "region", region = "scriptregion", scriptregion = "object",
     animationgroup = "object", animation = "object", font = "object" }
 -- Methods every widget has, whatever its type's census lists.
 local UNIVERSAL8 = { GetObjectType = true, IsObjectType = true }
@@ -1482,6 +1483,7 @@ local function sharedMeta(frames, kind, census)
     local key = (census and "census9:" or "") .. tostring(kind):lower()
     local mt = frames.meta8[key]
     if mt then return mt end
+    local vector = frames.l9 and key == "vectorgraphics" and H.state9.vectorGraphics
     -- A key that is no method of the widget type reads nil, as in the game (level 7 answered any key with a stub method). A
     -- frame of no known type keeps answering any key. A level 8 model counts only where the census gives the type the method.
     local allowed = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower and frames.surface.widgetsByLower[kind:lower()]
@@ -1493,7 +1495,8 @@ local function sharedMeta(frames, kind, census)
         if w9 and w9[k] then return w9[k] end
         if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and (FONTABLE9[k] or SMF9[k])) then return nil end
         local fn = function(self, ...)
-            local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
+            local real = (vector and vector[k])
+                or (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
                     or tostring(rawget(self, "name")):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and combatRestricted(frames,k) then
@@ -1562,6 +1565,7 @@ local function sharedMeta(frames, kind, census)
     if frames.l9 and (not allowed or census) then
         local function guess(self, k)
             if allowed and (allowed[k] or UNIVERSAL8[k]) then return index[k] end
+            if vector and vector[k] then return index[k] end
             local w9 = frames.widgets9 and frames.widgets9[key]
             if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
             if type(k) == "string" and not k:match("^%u") then return nil end
@@ -5441,17 +5445,21 @@ function H.level8(st, env)
         if env.after9 then env.after9() end
         assert(loadfile(here .. "/fake_chat.lua"))(st, installed, env.client == "era")
         assert(loadfile(here .. "/fake_unit_popup.lua"))(st, installed, env.client == "era")
-        local fontMeta
-        st.frames.fontStringMetatable = function()
-            if not fontMeta then
-                local methods = {}
-                for key in pairs(st.surface.widgets.FontString or {}) do
-                    methods[key] = REAL8[key] or member(st.frames,key)
+        local function regionMetatable(kind)
+            local meta
+            return function()
+                if not meta then
+                    local methods = {}
+                    for key in pairs(st.surface.widgets[kind] or {}) do
+                        methods[key] = REAL8[key] or member(st.frames,key)
+                    end
+                    meta = {__index=methods}
                 end
-                fontMeta = {__index=methods}
+                return meta
             end
-            return fontMeta
         end
+        st.frames.fontStringMetatable = regionMetatable("FontString")
+        st.frames.textureMetatable = regionMetatable("Texture")
         st.applyTemplate = function(f, template) H.applyTemplates(st.frames, f, template) end
         for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "areapins", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "stablemodel", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "lfglisting", "partyframes", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "voiceactivity", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "editdialogs", "loadsystem", "timecontrols", "speechcommands", "combataudio", "privateaurasettings", "groupmap", "raidmanager", "dropdowncontrols", "modelpreview", "audioalerts", "playercontrols", "coolcontrols", "bagcontrols", "statcontrols", "viewercontrols", "capstonecontrols", "smartcontrols", "editsystems", "viewerlayout", "bookcontrols", "tipcontrols", "tutorialbase", "tutorialtalents", "tutorialprofessions", "consolecontrols", "tutorialbags", "padtarget", "gamepadmode", "headercontrols", "barcontrols", "gossipcontrols", "friendcontrols", "navigationcontrols", "keycontrols", "trackingbars", "chatcontrols", "speechcontrols", "itemcontrols", "addoncontrols", "petbar", "settingsnavigation", "spinnercontrols", "chatdock", "compactcontrols", "merchantcontrols", "panelhelpers", "interfacecontrols", "settingsinputs", "editframecontrols", "targetcontrols", "padbars", "padbuttons", "padflyouts", "vignettepins", "mapregions", "mapunits", "mapquests", "worldmapcontrols", "visualalerts", "panelcontrols", "containerframes", "popupdifficulty", "unitpopupshared", "settingsmodel", "settingsregistrar", "combatlogutil", "dialogactions", "targetbars", "actionedit", "itemdialogs", "socialdialogs", "talentdisplay", "lfgbrowse", "menucallbacks", "unitindicators", "listviewextent", "canvasdetail", "widgetactions", "slicebuttons", "widgetrows", "popupsocial", "popuploot", "bnetfriends", "channelactions", "questdetails", "accessibility", "stockindicators", "socialcommands", "poibutton", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "portraitframe", "widgetcontainer", "gameevent", "compact"}) do
             assert(loadfile(here .. "/fake_" .. name .. ".lua"))(st, installed, env.client == "era", env.events, here, loadfile)

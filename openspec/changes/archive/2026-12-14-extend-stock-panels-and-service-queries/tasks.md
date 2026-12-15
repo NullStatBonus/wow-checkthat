@@ -1,0 +1,3 @@
+- [x] 1.1 Load stock configuration and toast definitions and test global exports.
+- [x] 1.2 Add targeted region, item, trait, quest and PvP tests.
+- [x] 1.3 Check talent and faction event delivery and verify source overlap.
