@@ -1,0 +1,3 @@
+- [x] Verify both censuses and the Era XML and TOC.
+- [x] Reproduce missing intent and test response separation and diagnostics.
+- [x] Document the per-client evidence limits.

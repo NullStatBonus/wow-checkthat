@@ -1105,12 +1105,19 @@ return function(env)
         if r.player and before then return before("player") end
     end, true)
     d.IsPlayerNeutral = function() return d.UnitFactionGroup("player") == "Neutral" end
-    if client == "forever" then
-        -- DestinyFrame accepts 1 for Horde and 2 for Alliance.
-        d.NeutralPlayerSelectFaction = function(id)
-            local p = S.player
-            if p.canSelectFaction ~= true or not d.IsPlayerNeutral() or (id ~= 1 and id ~= 2)
-                or select(2, d.UnitRace("player")) ~= "Pandaren" then return end
+    -- DestinyFrame passes 1 for Horde and 2 for Alliance. Era's UI is
+    -- gated, so only a later player snapshot can supply the result there.
+    d.NeutralPlayerSelectFaction = function(...)
+        local p, id = S.player, ...
+        if p.canSelectFaction ~= true or not d.IsPlayerNeutral() or (id ~= 1 and id ~= 2)
+            or select("#", ...) ~= 1 or client == "forever" and select(2, d.UnitRace("player")) ~= "Pandaren" then
+            if st.onEmpty then st.onEmpty("NeutralPlayerSelectFaction", ...) end
+            return
+        end
+        if st.onChosen then st.onChosen("NeutralPlayerSelectFaction") end
+        if client == "era" then
+            p.factionRequest = id
+        else
             p.faction, p.canSelectFaction = id == 1 and "Horde" or "Alliance", false
             st.fireEvent("NEUTRAL_FACTION_SELECT_RESULT", true)
         end
@@ -18578,6 +18585,7 @@ return function(env)
             need(seconds == nil or type(seconds) == "number" and seconds >= 0 and seconds < math.huge,
                 "player."..key.." needs nonnegative seconds")
         end
+        out.factionRequest = nil
         for _, key in ipairs({"noReleaseUntilCancelled", "cannotBeResurrected", "canPortGraveyard", "canSelectFaction"}) do
             need(out[key] == nil or type(out[key]) == "boolean", "player."..key.." needs a boolean")
         end
@@ -22401,6 +22409,7 @@ return function(env)
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
         clearRequests(snapshot)
+        snapshot.player.factionRequest = nil
         if snapshot.discord then snapshot.discord.authRefreshRequested = nil end
         if snapshot.pvp then
             snapshot.pvp.ratedQueueRequest, snapshot.pvp.spectateRequest = nil, nil

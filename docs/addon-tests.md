@@ -474,6 +474,8 @@ Mail drafts notify listeners when their COD amount changes, including on clear.
 
 Use `ctx.character` with `instance = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } }` to enter a timed battleground. Remove the timer to stop it. Starting an encounter cancels an active party countdown. Set `visible` on a `pvp.arena` row to show or hide an opponent. Removing that row clears its token.
 
+For an eligible neutral Era player, call `NeutralPlayerSelectFaction(1)` for Horde or `NeutralPlayerSelectFaction(2)` for Alliance. Read the latest ID at `ctx.character().player.factionRequest`. The request leaves the player neutral. Supply a new player snapshot for the result. Replacing the player or reloading clears the request.
+
 On Era, set `pvp.honor.enabled` for honor availability. Change `player.honor` between two nonnegative integers for the same player while honor is enabled to send `HONOR_XP_UPDATE` with `"player"`. An eligible neutral player (`faction="Neutral", canSelectFaction=true`) who changes to Alliance or Horde sends `NEUTRAL_FACTION_SELECT_RESULT` with true. These snapshots leave the selection UI closed. Supply the challenger's `name`, `guid` and `level` in `ctx.state({ duel = ... })`. To test a pet reset, set `pet.unlearnPending`, `pet.unlearnCost`, `talents.masterInRange` and enough money. On Forever, use the `PET_DEFENSIVEASSIST` pet action token.
 
 Set `sounds.entryCounts[kitID]` in `ctx.character` to supply the number of entries in a sound kit. Unknown kits return nil.

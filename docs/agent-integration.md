@@ -359,6 +359,8 @@ For Era dungeon catalog tests, opt in with `lfg.catalogDetails=true` in `ctx.cha
 
 Use `ctx.character({lfg={dungeons={[11]={groupID=-7}}, choices={}, collapsed={}}})` for local finder preference tests. Era requires the explicit choice or collapse map for its matching calls. Queue access stays disabled.
 
+An Era fixture with `player.faction="Neutral"` and `player.canSelectFaction=true` records the requested faction ID in `player.factionRequest`. Test the response separately. Forever applies the chosen result immediately for an eligible neutral Pandaren.
+
 On Era, use consecutive `ctx.character` snapshots for changes in `player.honor`, an eligible neutral player's faction, or complete `location.canGlide` and `location.gliding` pairs. These listener fixtures add no access to the underlying features.
 
 For level 9 event tests, supply consecutive `ctx.character` snapshots. Era compares `traits.glyphSlots` maps of slot to spell ID and accepts a separate `traits.glyphUseSpellID`. Both clients compare `player.runes[i].type` and `.ready`. Only Era exposes `GetRuneType`.

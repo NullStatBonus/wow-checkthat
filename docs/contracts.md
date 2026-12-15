@@ -1088,6 +1088,8 @@ Ordinary addons read the simulated globals. UnitFrameUtil uses native texture
 methods to bypass instance overrides. SimpleFrame and SimpleVectorGraphics
 describe SVG asset access. The fixture checks asset IDs, not pixels.
 
+Both censuses include `NeutralPlayerSelectFaction`. Era 71313 `DestinyFrame.xml` lines 48 and 63 pass 2 for Alliance and 1 for Horde. Only the Mists TOC includes that file on the Era pin. An explicit neutral Era fixture records intent without opening the UI or firing a success event. Forever 71346 retains a chosen immediate response. No live confirmation timing was measured.
+
 Era 71313 Classic TalentUI and PaperDollInfo separate player and pet previews.
 SlashCommands and PvPInfo supply request shapes. Forever DestinyFrame accepts
 Horde (1) or Alliance (2) for eligible neutral Pandaren. The quest auto-launch
