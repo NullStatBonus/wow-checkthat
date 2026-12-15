@@ -1,0 +1,3 @@
+- [x] Reproduce the missing Era provider.
+- [x] Supply callback-local strings and preserve the unresolved fallback.
+- [x] Test help, leave, malformed input, reset, aliases and Forever isolation.

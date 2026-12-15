@@ -2181,7 +2181,31 @@ for _,client in ipairs({"era","forever"}) do
                 SlashCmdList.TALENT_LOADOUT_BY_INDEX("2")
                 T.same(calls,{2})
             else
-                T.eq(st.installedFrom["SlashCmdList.VOICECHAT"],nil)
+                T.eq(st.installedFrom["SlashCmdList.VOICECHAT"],"blizzard-ui")
+                T.eq(SLASH_VOICECHAT1,nil)
+                T.eq(hash_SlashCmdList["/VOICE"],nil)
+                local lines, missing, chosen = {}, 0, 0
+                H.stub(DEFAULT_CHAT_FRAME,"AddMessage",function(_,text) lines[#lines+1]=text end)
+                st.onEmpty=function(name) if name=="SlashCmdList.VOICECHAT" then missing=missing+1 end end
+                st.onChosen=function(name) if name=="SlashCmdList.VOICECHAT" then chosen=chosen+1 end end
+                SlashCmdList.VOICECHAT("")
+                T.eq(missing,1)
+                local strings = {leave="depart",syntax="Voice usage"}
+                st.capi.set({voice={commandStrings=strings,enabled=true,loggedIn=true,
+                    channels={{channelID=17,channelType=2,isActive=true}}}})
+                strings.leave="changed"
+                T.raises(function() st.capi.set({voice={commandStrings={leave="bad"}}}) end,"commandStrings")
+                SlashCmdList.VOICECHAT("")
+                T.same(lines,{"Voice usage"})
+                T.eq(C_VoiceChat.GetActiveChannelID(),17)
+                SlashCmdList.VOICECHAT("DEPART")
+                T.eq(C_VoiceChat.GetActiveChannelID(),nil)
+                T.eq(VOICE_COMMAND_SYNTAX,nil)
+                T.eq(VOICE_LEAVE_COMMAND,nil)
+                st.capi.set({voice=false})
+                SlashCmdList.VOICECHAT("depart")
+                T.eq(missing,2)
+                T.eq(chosen,2)
                 T.eq(st.installedFrom["SlashCmdList.TRANSMOG_OUTFIT"],"blizzard-ui")
                 T.eq(SLASH_TRANSMOG_OUTFIT1,nil)
                 T.eq(hash_SlashCmdList["/OUTFIT"],nil)

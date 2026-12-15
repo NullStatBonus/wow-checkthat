@@ -1608,9 +1608,9 @@ function M.load(st, folder, client, env, late)
                 for _, id in ipairs(report.loaded) do
                     for key in (publicCommands[id] or ""):gmatch("%S+") do
                         local path, fn = "SlashCmdList." .. key, commands[key]
-                        -- ImportListToHash retains the censused Era outfit callback
-                        -- even without a slash alias. Voice lacks its command strings.
-                        local direct = client == "era" and key == "TRANSMOG_OUTFIT"
+                        -- ImportListToHash retains these Era callbacks without registering chat aliases.
+                        local voice = client == "era" and key == "VOICECHAT"
+                        local direct = voice or (client == "era" and key == "TRANSMOG_OUTFIT")
                         if st.generated[path] and (direct or type(_G["SLASH_" .. key .. "1"]) == "string")
                             and _G.SlashCmdList[key] == st.generated[path]
                             and not st.installedFrom[path] and type(fn) == "function"
@@ -1626,7 +1626,22 @@ function M.load(st, folder, client, env, late)
                                 -- The stock command's guards still run, but the dump dependency reads data only.
                                 setfenv(fn, setmetatable({ DevTools_DumpCommand = safeDump }, { __index = getfenv(fn) }))
                             end
-                            _G.SlashCmdList[key] = take(path, fn)
+                            if voice then
+                                -- Only this callback sees the supplied strings missing from Era's census.
+                                local scope = setmetatable({}, { __index = getfenv(fn) })
+                                setfenv(fn, scope)
+                                local fallback = st.generated[path]
+                                local handler = take(path, fn)
+                                _G.SlashCmdList[key] = function(...)
+                                    local strings = st.capi.get().voice.commandStrings
+                                    if not strings then return fallback(...) end
+                                    scope.VOICE_LEAVE_COMMAND, scope.VOICE_COMMAND_SYNTAX = strings.leave, strings.syntax
+                                    if st.onChosen then st.onChosen(path) end
+                                    return handler(...)
+                                end
+                            else
+                                _G.SlashCmdList[key] = take(path, fn)
+                            end
                             all[#all+1] = path
                         end
                     end

@@ -13561,6 +13561,12 @@ return function(env)
         -- Compare joined channels by identity. A new channel supplies its initial roster.
         local setVoice = capi.areas.voice
         capi.areas.voice = function(v)
+            if client == "era" and v and v.commandStrings ~= nil then
+                local strings = v.commandStrings
+                assert(type(strings) == "table" and type(strings.leave) == "string" and strings.leave ~= ""
+                    and type(strings.syntax) == "string" and strings.syntax ~= "",
+                    "voice.commandStrings needs nonempty leave and syntax strings")
+            end
             local out = {}
             local function changed(event, ...)
                 out[#out + 1] = { "VOICE_CHAT_CHANNEL_" .. event, n = 1 + select("#", ...), ... }

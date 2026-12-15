@@ -390,6 +390,8 @@ For an incoming Battle.net addon whisper, set `distribution = "WHISPER"` and a p
 
 ### Voice activity and profiling
 
+With pinned Era UI source, add `commandStrings={leave="depart",syntax="Voice usage"}` to the `voice` snapshot in `ctx.state`. Call `SlashCmdList.VOICECHAT("")` to display the supplied help or `SlashCmdList.VOICECHAT("DEPART")` to deactivate an active channel. Both strings are synthetic and apply only to that callback. No slash alias is added. Without the strings, the call remains unresolved. Forever uses its own strings.
+
 On both clients, use `ctx.character({channels={{name="Workshop",roster={{name="Scout"}}}}})` for channel silence requests. After `ChannelSetAllSilent(1,"Scout",true)`, inspect `ctx.character().silenceRequests` for the API name, canonical channel name, `memberName` and `silenceOn`. Use the local channel index or name. Display indices can differ. For `ChannelSetPartyMemberSilent("Guard-East",false)`, supply a party member named Guard with realm East. Both calls append to the same ordered list. Unknown targets remain unresolved. Reload clears the list. The simulator leaves permissions, roster state and server responses unchanged.
 
 Supply successive `ctx.state` snapshots of `voice.channels`. Keep each `channelID` stable and identify members by `memberID` within each channel. Change `isTransmitting` on a channel or `isSpeaking` and `energy` on a member. Use false and zero to end activity. Adding or removing identified members updates the roster.
