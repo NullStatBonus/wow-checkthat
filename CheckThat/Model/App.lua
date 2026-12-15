@@ -867,10 +867,24 @@ function App.TimeLeft()
     return ns.Run.TimeLeft(run, ctx, step.id)
 end
 
--- The card's refresh calls this for the current step and any armed background steps (#444).
-function App.AutoSettle(note)
-    local run, ctx, step = App.Current()
-    if not run then return nil end
+-- Background watches belong to the character's open run, even while viewing an ended run.
+function App.PendingBackground()
+    local run = openRun()
+    if not (run and run.bg and App.db.planStore[run.planDigest]) then return end
+    for id in pairs(run.bg) do
+        local rec = run.steps[id]
+        if rec and rec.verdict == "pending" then return run end
+    end
+end
+
+function App.AutoSettle(note, backgroundOnly)
+    local run, ctx, step
+    if not backgroundOnly then run, ctx, step = App.Current() end
+    if not run or run.endedAt then
+        run = App.PendingBackground()
+        if not run then return nil end
+        ctx, step = App.Ctx(run), nil
+    end
     ctx.now = now(App)
     if ns.Errors then ns.Errors.Watch(); ns.Errors.Sample(); ns.Errors.Check() end
     local settled = ns.Run.SettleBackground(run, ctx)

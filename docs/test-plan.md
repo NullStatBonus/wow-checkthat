@@ -404,6 +404,12 @@ For a check that requires an addon loaded on demand, start with that addon unloa
    Check: The tracker marks the background check passed.
    Log: `step <id> pass auto evidence matched` appears in the debug report.
 
+With an ended run on the card and an active run on the same character, keep the game UI visible.
+
+Perform the action the active run watches.
+Check: The card stays on the past result.
+Log: The active run records the background pass. The ended run keeps its revision.
+
 ## 13. Selected row after reload
 
 Before starting with no run open, type `/reload`.

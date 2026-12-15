@@ -220,13 +220,57 @@ local function logged(text)
 end
 local function toggle(i) local r = win().rows[i]; r.toggle.scripts.OnClick(r.toggle) end
 
-test("background results update expanded tracker rows while the manual card stays hidden", function()
+local function watchingPlan()
     local p = plan(1)
     p.logs = { facts = { global = "CheckThatDB", path = "global.facts", format = "strings" } }
     local bg = p.sections[1].steps[2]
     bg.auto, bg.background, bg.verify = true, true, { "assertions" }
     bg.assertions = { { kind = "fact", source = "facts", addon = "KeepThat", key = "ready", op = "eq", value = 1 } }
-    local run = start(1, nil, p)
+    return p
+end
+
+for _, mode in ipairs({ "history", "start screen", "result hold" }) do
+    test("background polling continues during " .. mode .. " without judging the active card", function()
+        local past = start(1)
+        assert(ns.App.End())
+        local revision = past.revision
+        local p = watchingPlan()
+        local first = p.sections[1].steps[1]
+        first.auto, first.verify, first.assertions = true, { "assertions" }, p.sections[1].steps[2].assertions
+        if mode == "result hold" then table.insert(p.sections[1].steps, 1, stp("previous")) end
+        local run = start(1, nil, p)
+        local card = _G.CheckThatCard
+        T.finally(function()
+            ns.Card.EndHold()
+            card.ticking = false
+            st.timers = {}
+        end)
+        card.ticking = false; st.timers = {}
+        if mode == "history" then
+            assert(ns.App.OpenRun(past.runId))
+            card:Hide()
+        elseif mode == "start screen" then
+            assert(ns.App.ImportPlan(assert(ns.Codec.Encode(plan(2)))))
+        end
+        ns.Card.Refresh()
+        local ticks = st.timers
+        st.timers = {}
+        if mode == "result hold" then
+            assert(ns.App.Verdict("pass"))
+            T.ok(ns.Card.Hold("previous", "pass", "player"))
+        end
+        T.ok(CheckThat.Report("KeepThat", "ready", 1))
+        for _, fn in ipairs(ticks) do fn() end
+        T.eq(run.steps.s1b.verdict, "pass")
+        T.eq(run.steps.s1a.verdict, "pending")
+        T.eq(past.revision, revision)
+        T.eq(ns.App.ShownId(), mode == "history" and past.runId or run.runId)
+        T.eq(ns.App.OpenRecord(), run)
+    end)
+end
+
+test("background results update expanded tracker rows while the manual card stays hidden", function()
+    local run = start(1, nil, watchingPlan())
     ns.Tracker.Show(); toggle(1)
     local card = _G.CheckThatCard
     T.finally(function() card.ticking = false; st.timers = {}; ns.Tracker.Hide() end)
