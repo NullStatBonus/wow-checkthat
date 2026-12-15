@@ -1180,6 +1180,9 @@ end)
 local _, ns = ...
 function ns.refresh() C_Discord.RefreshAuth() end
 function ns.request()
+    TargetToggle()
+    OutageDetected()
+    ClearOutage()
     RequestRatedInfo()
     RequestBattlegroundInstanceInfo(1)
     RequestRandomBattlegroundInstanceInfo()
@@ -1219,7 +1222,7 @@ end
             "tests/test_requests.lua": """
 local ct = ...
 ct.test("outbound", function(ctx)
-    ctx.state({arrowCallouts={[42]=true}})
+    ctx.state({arrowCallouts={[42]=true}, restrictedRequests={}})
     ctx.character({
         player={faction="Neutral",canSelectFaction=true,gmEuropaBugsEnabled=true,gmEuropaSuggestionsEnabled=true,
             gmSurveyQuestions={{text="Helpful?",answers={"Yes"}}}},
@@ -1236,6 +1239,7 @@ ct.test("outbound", function(ctx)
     end
     ctx.ns.request()
     ctx.eq(ctx.state().arrowCallouts.requests[1],42,"acknowledgement")
+    ctx.eq(#ctx.state().restrictedRequests,3,"restricted attempts")
     if rawget(_G, "C_Discord") then
         ctx.character({discord={enabled=true, authorized=true}})
         ctx.ns.refresh()
@@ -1256,7 +1260,8 @@ end)
         self.assertEqual(report["failed"], 0, out)
         self.assertNotIn("private ", out)
         for client in ct.CLIENT_ALIAS:
-            expected = ["RequestRatedInfo", "RequestBattlegroundInstanceInfo", "RequestRandomBattlegroundInstanceInfo",
+            expected = ["TargetToggle", "OutageDetected", "ClearOutage",
+                        "RequestRatedInfo", "RequestBattlegroundInstanceInfo", "RequestRandomBattlegroundInstanceInfo",
                         "UpdateWarGamesList", "SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance", "ChannelSetAllSilent",
                         "ChannelSetPartyMemberSilent", "GMSurveyAnswerSubmit", "GMSurveyCommentSubmit",
                         "GMSurveySubmit", "GetGMTicket", "DeleteGMTicket", "GMResponseResolve", "GMReportLag",

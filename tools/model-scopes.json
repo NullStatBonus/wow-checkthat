@@ -1,5 +1,6 @@
 [
   ["both", "character-state", "api", "request-only", "SetPOIIconOverlapDistance SetPOIIconOverlapPushDistance ChannelSetAllSilent ChannelSetPartyMemberSilent GMSurveyAnswerSubmit GMSurveyCommentSubmit GMSurveySubmit GetGMTicket DeleteGMTicket GMResponseResolve GMReportLag ReportBug ReportSuggestion UnlearnSpecialization SetSpellbookPetAction TurnInGuildCharter OfferPetition JoinArena JoinSkirmish JoinRatedBattlefield StartWarGame StartWarGameByName StartSpectatorWarGame UpdateWarGamesList RequestBattlegroundInstanceInfo RequestRandomBattlegroundInstanceInfo RequestRatedInfo"],
+  ["both", "capi-state", "api", "request-only", "TargetToggle OutageDetected ClearOutage"],
   ["both", "capi-state", "cApi", "request-only", "C_ArrowCalloutManager.AcknowledgeCallout C_Debug.TeleportToMapLocation C_Debug.TeleportToMapDebugObject"],
   ["both", "capi-state", "tableMethods", "request-only", "Kiosk.StartSession"],
   ["era", "character-state", "api", "request-only", "JoinLFG JoinSingleLFG SearchLFGJoin SearchLFGLeave SearchLFGSort RefreshLFGList SetLFGComment NeutralPlayerSelectFaction GMSubmitBug GMSubmitSuggestion BuyArenaCharter TurnInArenaPetition JoinWorldPVPQueue ArenaTeamRoster CloseArenaTeamRoster SortArenaTeamRoster ArenaTeamInviteByName ArenaTeamUninviteByName ArenaTeamSetLeaderByName ArenaTeamDisband ArenaTeamLeave AcceptArenaTeam DeclineArenaTeam"],

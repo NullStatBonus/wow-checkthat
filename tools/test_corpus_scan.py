@@ -567,13 +567,14 @@ class CoverageTest(unittest.TestCase):
     def test_probe_counts_a_nothing_source_as_defaulted(self):
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels"),
                                     ("api", "GetResSicknessDuration"), ("api", "BuyGuildBankTab"), ("api", "RunScript"),
-                                    ("api", "ClearOutage"), ("api", "MouseOverrideCinematicDisable"), ("api", "GetCurrentEnvironment"),
+                                    ("api", "ClearOutage"), ("api", "SetLootPortrait"), ("api", "MouseOverrideCinematicDisable"), ("api", "GetCurrentEnvironment"),
                                     ("api", "GetStatisticsCategoryList")])
         self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetResSicknessDuration")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "BuyGuildBankTab")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "RunScript")], ("modeled", "fake_final.lua"))
-        self.assertEqual(got[("api", "ClearOutage")], ("defaulted", "fake_typed.lua (nothing)"))
+        self.assertEqual(got[("api", "ClearOutage")], ("modeled", "capi-state"))
+        self.assertEqual(got[("api", "SetLootPortrait")], ("defaulted", "fake_typed.lua (nothing)"))
         self.assertEqual(got[("api", "MouseOverrideCinematicDisable")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetCurrentEnvironment")], ("modeled", "fake_final.lua"))
         self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("modeled", "fake_guildachievements.lua"))
@@ -684,7 +685,7 @@ return function() return nil, nil, nil, nil, {
                          for hook in ("OnEnter", "OnLeave"))
             if client == "forever":
                 empty.append(("tableMethods", "GameEvent.HandleUpdateBattlefieldStatus"))
-            script = ("api", "ClearOutage")
+            script = ("api", "SetLootPortrait")
             broken = [("tableMethods", name + ".OnLoad") for name in
                       ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
             got = cov.probe(client, keys + [template, button_hook, script] + items + controls + maps + empty + broken)

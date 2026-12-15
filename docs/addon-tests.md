@@ -682,6 +682,8 @@ On Era, set `guild.bank.bonusDepositMoney` for a bank fixture. A selected item's
 
 On Forever, supply [credits display rows](../tests/test_level9_legacy_character_forms.lua) in `player.creditsDisplayInfo`. Set `quests.treasurePickerCacheFlush=true` in a quest snapshot to send one notification without reward data.
 
+To catch restricted calls during combat, set `ctx.state({restrictedRequests={}})`. On both clients, each zero-argument call to `TargetToggle()`, `OutageDetected()` or `ClearOutage()` appends an `{api, combat}` record to `ctx.state().restrictedRequests`. For example, after `ctx.combat(true)`, a target toggle records `{api="TargetToggle", combat=true}`. The trace ignores calls with arguments. Supply an empty table to start over or `false` to clear and disable it. No target or connection changes. No permission decision is simulated. An addon call limits confidence to PARTIAL.
+
 Enable the exception trace with `ctx.state({exceptionRequests={}})`. On both clients, `ProcessExceptionClient` records only `framesToSkip` for up to 50 reports. It does not call the error handler again. Pass `exceptionRequests=false` to clear the trace. Legacy ticket and feedback attempts appear as API names in `ctx.character().supportRequests` until reset or reload. The harness sends nothing and keeps no report text.
 
 With `player.gmClient=true`, [debug map fixtures](../tests/test_level9_map_debug_queries.lua) supply independent copies of `mapDebug[mapID].objects` and `portLocations`. Positions become vectors. The fixture grants no privileges.

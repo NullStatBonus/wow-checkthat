@@ -12735,6 +12735,23 @@ return function(env)
     -- line ID is distinct from a chat channel index or a community stream ID.
     area("chat", nil, {})
     capi.areas.incomingChat = st.character.incomingChat
+    -- TargetScript and BNetOutage document restricted, argument-free calls.
+    -- Record intent and combat context only. No target, network or permission outcome.
+    capi.areas.restrictedRequests = function(v)
+        assert(v == false or (type(v) == "table" and next(v) == nil),
+            "restrictedRequests needs an empty table or false")
+        S.restrictedRequests = v ~= false and {} or nil
+    end
+    for _, name in ipairs({ "TargetToggle", "OutageDetected", "ClearOutage" }) do
+        def(name, function(...)
+            local requests = S.restrictedRequests
+            if requests and select("#", ...) == 0 then
+                requests[#requests + 1] = { api = name, combat = st.combat == true }
+            elseif st.onDefault then
+                st.onDefault(name)
+            end
+        end)
+    end
     -- ErrorUtil and ScriptErrors report to the client after handling the error.
     -- Keep the same bound as st.handled without retaining the text or locals.
     capi.areas.exceptionRequests = function(v)
