@@ -2341,6 +2341,7 @@ return function(env)
             d.UnlearnSpecialization = function(...)
                 local index, pet = ...
                 if select("#", ...) == 2 and isID(index) and type(pet) == "boolean" and talentSpec(index, false, pet) then
+                    if st.onChosen then st.onChosen("UnlearnSpecialization") end
                     S.unlearnSpecializationRequest = { specIndex = index, isPet = pet }
                 elseif st.onEmpty then st.onEmpty("UnlearnSpecialization", ...) end
             end
@@ -3300,7 +3301,10 @@ return function(env)
         if client == "era" then
             -- Classic GameDialogDefs passes the confirmed specialization index to the native call.
             d.UnlearnSpecialization = function(index)
-                if isID(index) then S.unlearnSpecializationRequest = index end
+                if isID(index) then
+                    if st.onChosen then st.onChosen("UnlearnSpecialization") end
+                    S.unlearnSpecializationRequest = index
+                end
             end
         end
         d["C_SkillInfo.AbandonSkill"] = function(id)
@@ -3522,16 +3526,21 @@ return function(env)
         end
         d["C_Discord.Authorize"] = function()
             if discord().enabled == true and discord().authorized ~= true then
+                if st.onChosen then st.onChosen("C_Discord.Authorize") end
                 S.discord.authorizationRequested = true
             end
         end
         d["C_Discord.RefreshAuth"] = function(...)
             if select("#", ...) == 0 and discord().enabled == true and discord().authorized == true then
+                if st.onChosen then st.onChosen("C_Discord.RefreshAuth") end
                 S.discord.authRefreshRequested = true
             elseif st.onDefault then st.onDefault("C_Discord.RefreshAuth") end
         end
         d["C_Discord.UpdateGuildLobby"] = function()
-            if canAccessDiscordLobby() then S.discord.guildLobbyUpdateRequested = true end
+            if canAccessDiscordLobby() then
+                if st.onChosen then st.onChosen("C_Discord.UpdateGuildLobby") end
+                S.discord.guildLobbyUpdateRequested = true
+            end
         end
         d["C_Discord.IsEnabled"] = function() return discord().enabled == true end
         d["C_Discord.IsVoiceEnabled"] = function() return discord().voiceEnabled == true end
@@ -6165,6 +6174,7 @@ return function(env)
         -- but do not establish moderation rights or a server response.
         do
             local function request(api, name, on, channel)
+                if st.onChosen then st.onChosen(api) end
                 S.silenceRequests = S.silenceRequests or {}
                 S.silenceRequests[#S.silenceRequests + 1] = {
                     api = api, memberName = name, silenceOn = on, channel = channel,
@@ -6173,7 +6183,7 @@ return function(env)
             d.ChannelSetPartyMemberSilent = function(name, on, ...)
                 if select("#", ...) == 0 and type(name) == "string" and type(on) == "boolean"
                     and S.group and S.group.type == "party" and member(name) then
-                    request("ChannelSetPartyMemberSilent", name, on)
+                    return request("ChannelSetPartyMemberSilent", name, on)
                 elseif st.onEmpty then st.onEmpty("ChannelSetPartyMemberSilent", name, on, ...) end
             end
             d.ChannelSetAllSilent = function(which, name, on, ...)
@@ -6183,8 +6193,7 @@ return function(env)
                     if type(row) == "table" and row.name and type(row.roster) == "table" then
                         for _, entry in ipairs(row.roster) do
                             if type(entry) == "table" and entry.name == name then
-                                request("ChannelSetAllSilent", name, on, row.name)
-                                return
+                                return request("ChannelSetAllSilent", name, on, row.name)
                             end
                         end
                     end
@@ -9215,6 +9224,7 @@ return function(env)
             d[name] = function(...)
                 local index = ...
                 if S.quests.tracePOIOverlap and select("#", ...) == 1 and (index == 0 or isID(index)) then
+                    if st.onChosen then st.onChosen(name) end
                     S.poiOverlapRequests = S.poiOverlapRequests or {}
                     S.poiOverlapRequests[#S.poiOverlapRequests + 1] = { api = name, index = index }
                 elseif st.onEmpty then st.onEmpty(name, ...) end
@@ -13206,8 +13216,10 @@ return function(env)
             if st.onEmpty then st.onEmpty("GMSurveyNumAnswers", ...) end
         end
         -- Record calls for a fixture survey without contacting support or simulating a reply.
-        local function recordSurveyRequest(request)
+        -- Tail-call the recorders so caller attribution can distinguish addon code from test setup.
+        local function recordSurveyRequest(name, request)
             if not S.player.gmSurveyQuestions then return end
+            if st.onChosen then st.onChosen(name) end
             S.gmSurveyRequests = S.gmSurveyRequests or {}
             S.gmSurveyRequests[#S.gmSurveyRequests + 1] = request
         end
@@ -13215,44 +13227,45 @@ return function(env)
             -- The legacy survey submits the zero-based radio-button ID.
             if isID(index) and type(rank) == "number" and isID(rank + 1)
                 and d.GMSurveyAnswer(index, rank + 1) and type(comment) == "string" then
-                recordSurveyRequest({ question = index, rank = rank, comment = comment })
+                return recordSurveyRequest("GMSurveyAnswerSubmit", { question = index, rank = rank, comment = comment })
             end
         end
         d.GMSurveyCommentSubmit = function(comment)
-            if type(comment) == "string" then recordSurveyRequest({ comment = comment }) end
+            if type(comment) == "string" then return recordSurveyRequest("GMSurveyCommentSubmit", { comment = comment }) end
         end
-        d.GMSurveySubmit = function() recordSurveyRequest({ submit = true }) end
+        d.GMSurveySubmit = function() return recordSurveyRequest("GMSurveySubmit", { submit = true }) end
     end
     -- Legacy HelpFrame and StaticPopup send no-argument ticket requests.
     -- ClientDocumentation accepts feedback descriptions. Keep only API names in the offline trace.
     do
         local function recordSupportRequest(name)
+            if st.onChosen then st.onChosen(name) end
             S.supportRequests = S.supportRequests or {}
             S.supportRequests[#S.supportRequests + 1] = name
         end
-        d.GetGMTicket = function() recordSupportRequest("GetGMTicket") end
-        d.DeleteGMTicket = function() recordSupportRequest("DeleteGMTicket") end
-        d.GMResponseResolve = function() recordSupportRequest("GMResponseResolve") end
+        d.GetGMTicket = function() return recordSupportRequest("GetGMTicket") end
+        d.DeleteGMTicket = function() return recordSupportRequest("DeleteGMTicket") end
+        d.GMResponseResolve = function() return recordSupportRequest("GMResponseResolve") end
         -- Legacy HelpFrame passes a lag category from STATIC_CONSTANTS. Both client censuses give IDs 1-6.
         d.GMReportLag = function(category)
-            if isID(category) and category <= 6 then recordSupportRequest("GMReportLag") end
+            if isID(category) and category <= 6 then return recordSupportRequest("GMReportLag") end
         end
         d.ReportBug = function(description)
-            if type(description) == "string" then recordSupportRequest("ReportBug") end
+            if type(description) == "string" then return recordSupportRequest("ReportBug") end
         end
         d.ReportSuggestion = function(description)
-            if type(description) == "string" then recordSupportRequest("ReportSuggestion") end
+            if type(description) == "string" then return recordSupportRequest("ReportSuggestion") end
         end
         -- 7.3.5 HelpFrame.lua checks each feedback form and the shared ticket throttle.
         if client == "era" then
             d.GMSubmitBug = function(description)
                 if d.GMEuropaBugsEnabled() and not d.GMQuickTicketSystemThrottled() and type(description) == "string" then
-                    recordSupportRequest("GMSubmitBug")
+                    return recordSupportRequest("GMSubmitBug")
                 end
             end
             d.GMSubmitSuggestion = function(description)
                 if d.GMEuropaSuggestionsEnabled() and not d.GMQuickTicketSystemThrottled() and type(description) == "string" then
-                    recordSupportRequest("GMSubmitSuggestion")
+                    return recordSupportRequest("GMSubmitSuggestion")
                 end
             end
         end

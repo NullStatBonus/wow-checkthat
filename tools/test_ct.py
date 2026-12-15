@@ -1174,6 +1174,85 @@ end)
         self.assertEqual(code, 0, err + out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_request_traces_cannot_certify_service_outcomes(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.refresh() C_Discord.RefreshAuth() end
+function ns.request()
+    SetPOIIconOverlapDistance(1)
+    SetPOIIconOverlapPushDistance(2)
+    ChannelSetAllSilent("Custom", "Scout", true)
+    ChannelSetPartyMemberSilent("Guard", false)
+    GMSurveyAnswerSubmit(1, 0, "private reply")
+    GMSurveyCommentSubmit("private comment")
+    GMSurveySubmit()
+    GetGMTicket()
+    DeleteGMTicket()
+    GMResponseResolve()
+    GMReportLag(1)
+    ReportBug("private report")
+    ReportSuggestion("private suggestion")
+    if rawget(_G, "GMSubmitBug") then
+        GMSubmitBug("private report")
+        GMSubmitSuggestion("private suggestion")
+    end
+    if rawget(_G, "C_Discord") then
+        UnlearnSpecialization(1, false)
+        C_Discord.Authorize()
+        C_Discord.UpdateGuildLobby()
+    else
+        UnlearnSpecialization(1)
+    end
+end
+""",
+            "tests/test_requests.lua": """
+local ct = ...
+ct.test("outbound", function(ctx)
+    ctx.character({
+        player={gmEuropaBugsEnabled=true,gmEuropaSuggestionsEnabled=true,gmSurveyQuestions={{text="Helpful?",answers={"Yes"}}}},
+        channels={{name="Custom", roster={{name="Scout"}}}},
+        group={type="party",members={{name="Guard"}}},
+        quests={tracePOIOverlap=true},
+    })
+    if rawget(_G, "C_Discord") then
+        ctx.character({discord={enabled=true},guild={name="Guild",isOfficer=true},
+            talents={tabs={{id=62,name="Arcane"}}}})
+    end
+    ctx.ns.request()
+    if rawget(_G, "C_Discord") then
+        ctx.character({discord={enabled=true, authorized=true}})
+        ctx.ns.refresh()
+    end
+    ctx.eq(#ctx.character().poiOverlapRequests, 2, "setup calls")
+    ctx.eq(#ctx.character().gmSurveyRequests, 3, "survey calls")
+end)
+ct.test("fixture only", function(ctx)
+    ReportBug("test setup")
+    ctx.eq(ctx.character().supportRequests[1], "ReportBug", "setup request")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--name", "outbound", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertNotIn("private ", out)
+        for client in ct.CLIENT_ALIAS:
+            expected = ["SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance", "ChannelSetAllSilent",
+                        "ChannelSetPartyMemberSilent", "GMSurveyAnswerSubmit", "GMSurveyCommentSubmit",
+                        "GMSurveySubmit", "GetGMTicket", "DeleteGMTicket", "GMResponseResolve", "GMReportLag",
+                        "ReportBug", "ReportSuggestion", "UnlearnSpecialization"]
+            if client == "era":
+                expected.extend(["GMSubmitBug", "GMSubmitSuggestion"])
+            if client == "forever":
+                expected.extend(["C_Discord.Authorize", "C_Discord.UpdateGuildLobby", "C_Discord.RefreshAuth"])
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertEqual(confidence.get("chosenDefaults"), sorted(expected), confidence)
+        code, out, err = self.run_test(folder, "--name", "fixture only", "--confidence-min", "HIGH")
+        self.assertEqual(code, 0, err + out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_chat_membership_needs_explicit_state_for_high_confidence(self):
         folder = self.folder({
             "Core.lua": """
