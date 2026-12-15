@@ -502,11 +502,10 @@ return function(st, rec, ctx)
         local REGION = { texture = true, fontstring = true, line = true, masktexture = true, animationgroup = true, animation = true }
         local function kindOf(self) return tostring(rawget(self, "kind") or "Frame") end
         local function frameLike(self) return not REGION[kindOf(self):lower()] end
-        local function typeRow(section, self) -- the recorded row of this frame's widget type (Frame for a type the probe did not measure)
+        local function typeRow(section, self) -- A Frame sample cannot override a different widget type.
             local rows = type(section) == "table" and section or {}
             local k = kindOf(self):lower()
             for name, row in pairs(rows) do if name:lower() == k then return row end end
-            return rows.Frame
         end
         local levels = w.levels
         local lv = type(levels) == "table" and levels or nil
@@ -621,56 +620,16 @@ return function(st, rec, ctx)
         end
         -- Texture getters: nil until the button has a texture of that kind (set), or an object where the game makes one at once.
         if type(w.textures) == "table" then
-            local SET = { GetNormalTexture = "SetNormalTexture", GetHighlightTexture = "SetHighlightTexture", GetPushedTexture = "SetPushedTexture",
-                GetDisabledTexture = "SetDisabledTexture", GetCheckedTexture = "SetCheckedTexture", GetDisabledCheckedTexture = "SetDisabledCheckedTexture",
-                GetThumbTexture = "SetThumbTexture", GetStatusBarTexture = "SetStatusBarTexture" }
-            local function region(self, getter)
-                local s = state(self)
-                s.tex = s.tex or {}
-                if not s.tex[getter] then s.tex[getter] = self:CreateTexture() end
-                return s.tex[getter]
-            end
-            for getter, setter in pairs(SET) do
+            -- Only supply the initial presence. Setters, atlas changes, named XML parts and
+            -- clears share the widget model so a read cannot replace an addon-supplied region.
+            for _, part in ipairs({ "Normal", "Highlight", "Pushed", "Disabled", "Checked", "DisabledChecked", "Thumb", "StatusBar" }) do
+                local getter = "Get" .. part .. "Texture"
                 M[getter] = function(self)
                     local row = typeRow(w.textures, self)
                     local r = row and row[getter]
                     if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
-                    local s = state(self)
-                    -- A named XML child can outlive its use as a button texture.
-                    if s.tex and s.tex[getter] == false then return nil end
-                    -- The texture the frame's XML made under its tag (UICheckButtonTemplate's CheckedTexture) is the one the getter returns.
-                    local named = rawget(self, (getter:gsub("^Get", ""))) or (ctx.part and ctx.part(self, getter:match("^Get(.*)Texture$")))
-                    if type(named) == "table" and not (s.tex and s.tex[getter]) then return named end
-                    if r.isNil == false or (s.tex and s.tex[getter]) or (ctx.blizzard and ctx.blizzard[self] and (getter == "GetNormalTexture" or getter == "GetPushedTexture" or getter == "GetHighlightTexture")) then return region(self, getter) end
-                    return nil
-                end
-                M[setter] = function(self, tex, blend)
-                    local row = typeRow(w.textures, self)
-                    local r = row and row[getter]
-                    if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
-                    local t = region(self, getter)
-                    if type(tex) == "string" or type(tex) == "number" then t:SetTexture(tex) end
-                    if blend then t:SetBlendMode(blend) end -- Set<Part>Texture(texture, blendMode): the part keeps the blend mode
-                end
-                -- Clear<Part>Texture drops the part: its getter answers nil again, as the widget state model does
-                local clear = getter:gsub("^Get", "Clear")
-                M[clear] = function(self)
-                    local s = state(self)
-                    s.tex = s.tex or {}
-                    s.tex[getter] = false
-                    return NO
-                end
-                -- Button:SetNormalAtlas (and the Pushed, Highlight, Disabled and Checked ones) make the same texture region and set its
-                -- atlas (wiki: API Button SetNormalAtlas; Blizzard_GroupFinder LFDFrame.xml calls self:SetNormalAtlas then reads the texture).
-                local atlasSetter = setter:gsub("Texture$", "Atlas")
-                if atlasSetter ~= setter and not M[atlasSetter] then
-                    M[atlasSetter] = function(self, atlas, ...)
-                        local row = typeRow(w.textures, self)
-                        local r = row and row[getter]
-                        if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
-                        local t = region(self, getter)
-                        if type(t.SetAtlas) == "function" then t:SetAtlas(atlas, ...) end
-                    end
+                    local stock = ctx.blizzard and ctx.blizzard[self] and (part == "Normal" or part == "Pushed" or part == "Highlight")
+                    return ctx.part(self, part, r.isNil == false or stock)
                 end
             end
         end
@@ -703,7 +662,7 @@ return function(st, rec, ctx)
                 else return nil end
                 if text == "" then m.lines = 0 end
                 -- a width limit: wrapped text takes as many lines as the width needs; unwrapped text is cut (the recorded 60 point row for the long text)
-                local limit = tonumber(self:GetWidth()) or 0
+                local limit = ctx.width(self) -- the fresh 1 px readback is not a wrapping constraint
                 if limit > 0 and m.unbounded > limit then
                     local wrap = state(self).wordWrap
                     if wrap == nil then wrap = true end

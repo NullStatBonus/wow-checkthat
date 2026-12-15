@@ -30,15 +30,21 @@ local function compare(actual, expected, path)
     end
 end
 
-local focused = {}
-for name in ("GetLeft GetRight GetTop GetBottom GetName GetParentKey GetBoundsRect GetPointByName " ..
-        "GetScript HasScript IsObjectType GetAttribute IsEventRegistered GetInheritableForbiddenAspects " ..
-        "CanChangeProtectedState IsProtected"):gmatch("%S+") do
-    focused[name] = true
-end
+-- Locations, generated names and scale depend on the host. Font initialization,
+-- pushed offsets and measured HTML height still need matching context (#899).
+local contextual = { GetSourceLocation = true, GetDebugName = true, GetEffectiveScale = true }
+local button = { GetNormalFontObject = true, GetHighlightFontObject = true, GetDisabledFontObject = true,
+    GetFontString = true, GetPushedTextOffset = true }
+local unresolved = {
+    Button = button, CheckButton = button,
+    FontString = { GetFont = true, GetFontHeight = true, GetLineHeight = true },
+    EditBox = { GetFont = true }, MessageFrame = { GetFont = true },
+    SimpleHTML = { GetContentHeight = true },
+}
 
 for _, client in ipairs(W.BOTH) do
     test(client[1] .. " W23 widget getters and recorded setter transitions", function()
+        W.withRealData()
         W.final(function(ctx, st)
             local expected, observed = sample(st, "W23").types
             readers()("W23", function(result) observed = result.types end)
@@ -64,9 +70,8 @@ for _, client in ipairs(W.BOTH) do
                     end
                 end
                 for name, value in pairs(row.getters) do
-                    if focused[name] or name == "GetWindow" or type(value) == "boolean"
-                            or type(actual[name]) == "boolean" or raised(value) or raised(actual[name]) then
-                        T.same(outcome(actual[name]), outcome(value), kind .. "." .. name)
+                    if not contextual[name] and not (unresolved[kind] and unresolved[kind][name]) then
+                        compare(actual[name], value, kind .. "." .. name)
                         checks = checks + 1
                     end
                 end
@@ -75,7 +80,7 @@ for _, client in ipairs(W.BOTH) do
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
                 T.eq(verified, 264)
-                T.eq(checks, client[1] == "era" and 843 or 940)
+                T.eq(checks, client[1] == "era" and 1310 or 1480)
             else
                 T.eq(checks, client[1] == "era" and 201 or 215)
             end

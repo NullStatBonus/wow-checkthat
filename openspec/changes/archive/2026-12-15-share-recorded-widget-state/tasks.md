@@ -1,0 +1,3 @@
+- [x] Confirm texture identity, countdown duplication and wrapping failures.
+- [x] Reuse widget state in recorded reads and verify fresh getter outcomes.
+- [x] Verify isolated focused captures and negative controls.

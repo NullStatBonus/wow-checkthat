@@ -1866,7 +1866,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
             ws(made).editBoxLabel = H.makeRegion(frames, made, nil, "FontString", "ARTWORK")
             H.makeRegion(frames, made, nil, "Texture", "OVERLAY")
         elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
-            stubFrame(frames, nil, nil, "FontString", made)
+            ws(made).countdown = stubFrame(frames, nil, nil, "FontString", made)
         elseif frames.l9 and type(kind) == "string" and kind:lower() == "dropdownbutton" and rawget(f, "intrinsic") == nil then
             rawset(f, "intrinsic", "DropdownButton")
         end
@@ -6067,7 +6067,11 @@ function H.level8(st, env)
     -- widget readings) feeds the functions above (tests/fake_recorded.lua); a client with no recording keeps its answers.
     if st.level9 and env.recorded or (st.level9 and type(env.data) == "table" and next(env.data)) then
         local fn = loadfile(here .. "/fake_recorded.lua")
-        if fn then for _, path in ipairs(fn()(st, env.recorded or {}, { data = env.data, client = env.client, blizzard = H.blizzardFrames, part = H.state9.getPart, has = H.dataHas })) do installed[#installed + 1] = path end end
+        if fn then
+            local ctx = { data = env.data, client = env.client, blizzard = H.blizzardFrames,
+                part = H.state9.getPart, has = H.dataHas, width = function(f) return W[f] and W[f].w or 0 end }
+            for _, path in ipairs(fn()(st, env.recorded or {}, ctx)) do installed[#installed + 1] = path end
+        end
     end
     if st.installFallbacks then
         st.installFallbacks(installed)

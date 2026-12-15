@@ -1873,14 +1873,26 @@ All 14 report two false values for `IsProtected` and allow protected state chang
 at idle. The W19 secure handler reports two true values. These observations
 do not establish behavior during combat.
 
-Historical W23 replay compares 843 getter outcomes on Era and 940 on Forever.
-That includes all recorded boolean results and errors, plus the focused reads
-and `GetWindow`. The 11 fresh frame types return one nil for `GetWindow`.
+Historical W23 replay uses the bundled widget recordings. It compares 1,310 of
+1,368 fresh getter outcomes on Era and 1,480 of 1,538 on Forever. Each client
+excludes 42 readings for source paths, debug names and effective scale. The
+other 16 involve font setup, button text offsets and HTML content height.
+The 11 fresh frame types return one nil for `GetWindow`.
 Lines reject `GetPoint()` and `GetNumPoints()` with a wrong object type error.
 Calls without the vertex index, texture mask index, message ID or text for
 width measurement raise errors. SimpleHTML formatting queries require a text
 type. Agreement on a fresh widget does not verify later state changes.
 The focused capture checks only 201 Era or 215 Forever getter outcomes.
+
+Fresh buttons have no texture regions. Sliders have no thumb. Color pickers
+accept mouse input and their six texture getters return nil without creating
+regions. Cooldowns have one font string even after the countdown text lookup.
+Lines return no values for unset endpoints. Lines and textures return no
+values for unset slice margins and mode. A fresh status bar has fill style
+zero and a nil timer duration. Forever also reports render mode zero and
+radial progress one on lines and textures. Fresh font strings report field
+size 8191, alpha gradient (-1, 0), scale animation mode zero and black shadow
+with full alpha. Their initial width does not constrain text wrapping.
 
 Full historical W23 captures include 266 setter calls per client. Replay runs
 the probe sequence in order and compares 264 before/error/after triples on

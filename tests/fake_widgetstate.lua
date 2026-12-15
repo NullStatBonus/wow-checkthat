@@ -79,7 +79,7 @@ local DEFAULT9 = {
     GetFrameLevel = function(self) return levelOf(self) end,
     GetFrameStrata = function(self) return strataOf(self) end,
     GetBlendMode = D("BLEND"), GetDrawLayer = D("ARTWORK", 0), GetJustifyH = D("CENTER"), GetJustifyV = D("MIDDLE"),
-    GetOrientation = D("HORIZONTAL"), GetShadowColor = D(0, 0, 0, 0), GetShadowOffset = D(0, 0), GetTextScale = D(1),
+    GetOrientation = D("HORIZONTAL"), GetShadowOffset = D(0, 0), GetTextScale = D(1),
     GetStatusBarColor = D(1, 1, 1, 1), GetTextInsets = D(0, 0, 0, 0), GetHitRectInsets = D(0, 0, 0, 0),
     GetClampRectInsets = D(0, 0, 0, 0), GetValueStep = D(0), GetSpacing = D(0), GetMaxLetters = D(0), GetMaxBytes = D(0),
     GetCursorPosition = D(0), GetVerticalScroll = D(0), GetHorizontalScroll = D(0),
@@ -122,6 +122,11 @@ DEFAULT9.GetColorHSV = D(0, 0, 1)
 DEFAULT9.GetHyperlinksEnabled = byKind({ simplehtml = { true } }, { false })
 DEFAULT9.GetHyperlinkFormat = D("|H%s|h%s|h")
 DEFAULT9.GetThickness = D(4)
+DEFAULT9.GetFillStyle, DEFAULT9.GetRenderMode = D(0), D(0)
+DEFAULT9.GetRadialProgressBarPercent = D(1)
+DEFAULT9.GetScaleAnimationMode = D(0)
+DEFAULT9.GetAlphaGradient = byKind({ fontstring = { -1, 0 } })
+DEFAULT9.GetShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
 DEFAULT9.GetTexelSnappingBias, DEFAULT9.IsSnappingToPixelGrid = D(0.30000001192093), D(true)
 
 -- The values a typed default gives for the documented returns of a method.
@@ -194,10 +199,13 @@ local function setter(frames, k, role, slot, defaults)
         return unpack(out, 1, n)
     end
 end
+-- W23 distinguishes no values from a single nil or a tuple of zeros.
+local emptyBeforeSet = { GetStartPoint = true, GetEndPoint = true, GetTextureSliceMode = true, GetTextureSliceMargins = true }
 local function getter(frames, k, slot, defaults)
     local spec = frames.returns and frames.returns[k] or {}
     return function(self)
         local v = type(self) == "table" and slots(self)[slot] or nil
+        if not v and emptyBeforeSet[k] then return end
         if k == "GetFontObject" and FONT_REFERENCE_KINDS[kindOf(self)] then
             if not v then return defaultFontReference(self, slots(self)) end
             local font = v[1]
@@ -355,14 +363,15 @@ end
 
 -- A button or slider texture is a texture region of the frame, made when it is first set or read (wiki: API Button SetNormalTexture,
 -- GetNormalTexture; the game returns nil for a plain button with none: unmeasured, chosen (gap W20): a region, as a template makes one).
-local PARTS = { "Normal", "Pushed", "Highlight", "Disabled", "Checked", "DisabledChecked", "Thumb", "StatusBar", "ColorWheelThumb", "ColorAlphaThumb", "ColorValueThumb" }
+local PARTS = { "Normal", "Pushed", "Highlight", "Disabled", "Checked", "DisabledChecked", "Thumb", "StatusBar", "ColorWheel", "ColorAlpha", "ColorValue", "ColorWheelThumb", "ColorAlphaThumb", "ColorValueThumb" }
 local function part(self, p, make)
     local t = slots(self)
     t.parts = t.parts or {}
     local r = t.parts[p]
     -- The texture the frame's XML made under its tag (NormalTexture, CheckedTexture) is the part.
     if r == nil then local named = rawget(self, p .. "Texture"); if type(named) == "table" then r = named end end
-    if not r and make then
+    -- False means explicitly cleared. Only a setter can create a replacement.
+    if not r and make and (r == nil or make ~= "default") then
         local fr = rawget(self, "_frames8")
         if fr then r = H.makeRegion(fr, self, nil, "Texture"); t.parts[p] = r end
     end
@@ -420,7 +429,7 @@ function X.AddSpellByID(self, id)
 end
 -- The texture part a button's XML made (<NormalTexture file=.../>), and the part now, if any (nil: none made, nothing is made here).
 function M.setPart(self, p, r) local t = slots(self); t.parts = t.parts or {}; t.parts[p] = r end
-function M.getPart(self, p) return part(self, p, false) end
+function M.getPart(self, p, initial) return part(self, p, initial and "default") end
 function X.SetPoint(self, point, a, b, c, d)
     record(self, "SetPoint", point, a, b, c, d)
     local rel, relPoint, x, y
@@ -933,7 +942,7 @@ function X.IsCollapsed(self) local v = slots(self).Collapsed; return v and v[1] 
 
 -- Text
 -- FriendsFrame checks message byte counts against the field capacity before assigning text.
-function X.GetFieldSize(self) return (input(self).fieldSizes or {})[H.widgetName(self)] or 0 end
+function X.GetFieldSize(self) return (input(self).fieldSizes or {})[H.widgetName(self)] or (kindOf(self) == "fontstring" and 8191 or 0) end
 function X.HasText(self) return (rawget(self, "text") or "") ~= "" end
 function X.GetDisplayText(self)
     local text = tostring(rawget(self, "text") or "")
@@ -1412,7 +1421,8 @@ for _, p in ipairs(PARTS) do
         if r then r:SetTexture(tex); if blend then r:SetBlendMode(blend) end end
     end
     X["Get" .. p .. "Texture"] = function(self)
-        return part(self, p, p ~= "StatusBar" or kindOf(self) ~= "statusbar")
+        local initial = not p:match("^Color") and (p ~= "StatusBar" or kindOf(self) ~= "statusbar")
+        return M.getPart(self, p, initial)
     end
     X["Clear" .. p .. "Texture"] = function(self) record(self, "Clear" .. p .. "Texture"); M.setPart(self, p, false) end
     X["Set" .. p .. "Atlas"] = function(self, atlas, ...)
@@ -1421,11 +1431,7 @@ for _, p in ipairs(PARTS) do
         if r then r:SetAtlas(atlas, ...) end
     end
 end
-function X.GetCountdownFontString(self)
-    local t = slots(self)
-    if not t.countdown and rawget(self, "_frames8") then t.countdown = H.makeRegion(rawget(self, "_frames8"), self, nil, "FontString") end
-    return t.countdown
-end
+function X.GetCountdownFontString(self) return ws(self).countdown end
 -- CTProbe measured view radii at zoom levels 0 through 5 on both clients.
 function X.GetZoomLevels() return 6 end
 function X.SetButtonState(self, state, lock) record(self, "SetButtonState", state, lock); slots(self).buttonState = state end
@@ -1507,7 +1513,7 @@ function X.GetCooldownDuration(self)
     local c = slots(self).cooldown
     return c and c.duration * c.rate * 1000 or 0
 end
-X.GetTimerDuration = held("TimerDuration!")
+function X.GetTimerDuration(self) local v = slots(self)["TimerDuration!"]; return v and v[1] end
 -- SimpleHTML's content is its text, a line the font size high, wrapped to the frame's width (wiki: API SimpleHTML GetContentHeight).
 function X.GetContentHeight(self) return lineCount(self) * fontSize(self) end
 -- A model shows one thing at a time: a display id, a creature, a file or a unit; each setter replaces the last and ClearModel ends it
