@@ -570,6 +570,10 @@ SEEDS = {
     "background": ("if owner then", "if owner and button:IsShown() then", "hidden report: expected [SeedTests] ready=1, got nil"),
     "replacement": ("owner == active", "active and owner.runId == active.runId", "stale reports: expected 0, got 1"),
     "resume": ("if CheckThat.ActiveRun(addon) then", "if false then", "restored fact: expected [SeedTests] restored=17, got nil"),
+    "item-switch": ("and name == ns.pendingItem then", "and ns.pendingItem then",
+                    "latest item response: expected ready, got unavailable"),
+    "combat-switch": ("ns.pendingUnit = unit", "ns.pendingUnit = ns.pendingUnit or unit",
+                      "latest unit after combat: expected target, got pet"),
     "item-cache": ('name == ns.pendingItem then', 'name == ns.pendingItem and success then',
                    "failed item request: expected unavailable, got loading"),
     "pointer": ("self:IsMouseMotionFocus()", "self:IsMouseOver()", "hint beneath overlay: expected false, got true"),
@@ -628,14 +632,18 @@ def _seeded_report(jobs, sources, local):
     load = {"event": "ADDON_LOADED", "source": "simulator"}
     bag = {"event": "BAG_UPDATE", "source": "injected"}
     money = {"event": "PLAYER_MONEY", "source": "simulator"}
-    sequences = {"item-cache": [{"event": "ITEM_DATA_LOAD_RESULT", "source": "simulator"}],
+    item = {"event": "ITEM_DATA_LOAD_RESULT", "source": "simulator"}
+    regen = {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}
+    sequences = {"item-cache": [item], "item-switch": [item, item], "combat-switch": [regen, regen],
                  "migration": [load, load], "viewport": [load, load], "events": [bag],
-                 "combat": [bag, {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}],
+                 "combat": [bag, regen],
                  "server": [money, money], "background": [bag], "replacement": [bag, bag], "resume": [load, load]}
     cases = {}
     for key, (_, _, diagnostic) in SEEDS.items():
         checks = [diagnostic.split(":")[0]]
         cases[key] = {"checks": checks, "eventSequence": sequences[key]} if key in sequences else checks
+    cases["item-switch"]["checks"].extend(["new item selected", "new item pending", "new item settled"])
+    cases["combat-switch"]["checks"].extend(["protected unit button", "unit unchanged in combat", "deferred unit cleared", "no stale unit replay"])
     cases["item-cache"]["checks"].extend(["pending item request", "failed item no longer pending", "item event count",
                                           "first item event", "item load failure", "second item event", "item info failure"])
     cases["recycled-row"].extend(["button belongs to panel", "initial row click", "rebound row label"])
@@ -675,7 +683,7 @@ def _seeded_report(jobs, sources, local):
 
         def exercise(task):
             case, client, mutant, _ = task
-            run = ct.addon_tests(mutant, client=client, name=case, jobs=1, force_errors=True,
+            run = ct.addon_tests(mutant, client=client, name=case, exact_name=True, jobs=1, force_errors=True,
                                  check_scenarios={client: {case: []}}, static_snapshot=snapshots[client],
                                  require_ui_source=sources)
             return ([r for r in run["results"] if r["client"] == client],

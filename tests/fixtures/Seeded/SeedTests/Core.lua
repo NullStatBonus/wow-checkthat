@@ -114,3 +114,23 @@ end
 function ns.annotate(tip)
     tip:AddLine("Selected item")
 end
+
+function ns.makeUnitButton()
+    local unitButton = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    unitButton:SetAttribute("unit", "player")
+    function ns.selectUnit(unit)
+        if InCombatLockdown() then
+            ns.pendingUnit = unit
+        else
+            unitButton:SetAttribute("unit", unit)
+        end
+    end
+    unitButton:RegisterEvent("PLAYER_REGEN_ENABLED")
+    unitButton:SetScript("OnEvent", function()
+        if ns.pendingUnit then
+            ns.selectUnit(ns.pendingUnit)
+            ns.pendingUnit = nil
+        end
+    end)
+    return unitButton
+end

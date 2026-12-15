@@ -112,7 +112,7 @@ for _, t in ipairs(tests) do
         forClient = false
         for i = 1, #t.options.clients do if t.options.clients[i] == job.client then forClient = true end end
     end
-    local named = not job.name or t.name:find(job.name, 1, true)
+    local named = not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true))
     if named and not forClient then out.leftOut = out.leftOut + 1 end
     if job.checkScenarios and t.options.scenario and not (forClient and named) then
         out.skippedScenarios[#out.skippedScenarios + 1] = t.options.scenario
