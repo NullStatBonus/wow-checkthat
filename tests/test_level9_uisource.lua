@@ -10294,6 +10294,43 @@ for _, client in ipairs({"era", "forever"}) do
     end)
 end
 
+test("remaining stock panel wiring: Forever keeps inherited and XML callbacks", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    st.onUIFailure = function(path) error("source call failed: " .. path, 0) end
+    T.eq(st.installedFrom["VignettePinPOIButtonMixin.UpdateFogOfWar"], "blizzard-ui")
+    T.eq(st.clientHooks["VignettePinPOIButtonMixin.UpdateFogOfWar"], true)
+    T.eq(select("#", VignettePinPOIButtonMixin.UpdateFogOfWar({}, true)), 0)
+    T.eq(st.installedFrom["MicroButtonFrameMixin.OnShow"], "blizzard-ui")
+    local parent = {}
+    T.finally(H.stub(MicroMenu, "OverrideMicroMenuPosition", function(_, owner, point, relative, anchor, x, y, stacked)
+        parent.args = {owner == parent, point, relative == parent, anchor, x, y, stacked}
+    end))
+    MicroButtonFrameMixin.OnShow(parent)
+    T.same(parent.args, {true, "TOPLEFT", true, "TOPLEFT", -3, 4, true})
+    T.eq(st.installedFrom["AdventuresLevelPortraitMixin.SetupPortrait"], "blizzard-ui")
+    local portrait = CreateFrame("Frame")
+    portrait.PuckBorder = portrait:CreateTexture()
+    portrait.Portrait = portrait:CreateTexture()
+    portrait.LevelDisplayFrame = {LevelText = portrait:CreateFontString()}
+    local info = {portraitIconID = 134400, level = 8}
+    AdventuresLevelPortraitMixin.SetupPortrait(portrait, info)
+    T.eq(portrait.info, info)
+    T.eq(portrait.Portrait:GetTexture(), 134400)
+    T.eq(tonumber(portrait.LevelDisplayFrame.LevelText:GetText()), 8)
+end)
+
+test("empty stock Era UI callbacks: bag search, trade skill and score frame", function()
+    local source = H.uiSourceDir("era")
+    if not source then return end
+    local st = uisClient("era", source)
+    for _, name in ipairs({"ContainerFrame_UpdateSearchBox", "TradeSkillFrame_OnMouseWheel", "WorldStateScoreFrame_OnHide"}) do
+        T.eq(st.clientHooks[name], true, name)
+        T.eq(select("#", _G[name]({})), 0, name)
+    end
+end)
+
 test("empty stock quest template aliases: Era keeps group-size slots", function()
     local source = H.uiSourceDir("era")
     if not source then return end
@@ -10328,11 +10365,16 @@ test("empty stock tutorial hooks: Forever retains nested class callbacks", funct
     if not source then return end
     local st = uisClient("forever", source)
     local hooks = {
+        Class_ChangeSpec = "CleanUpCallbacks OnInitialize",
         Class_Dragonriding_RPE_Watcher = "StartWatching",
         Class_EquipProfessionGear = "OnInitialize",
+        Class_FirstProfessionTutorial = "OnInitialize",
+        Class_FirstProfessionWatcher = "OnBegin",
         Class_Interrupt_RPE_Watcher = "StartWatching",
         Class_PerksProgramActivitiesTrackingWatcher = "OnEncounterJournalTabOpened OnInitialize",
         Class_ProfessionGearCheckingService = "OnComplete OnInitialize",
+        Class_ProfessionInventoryWatcher = "OnBegin",
+        Class_TalentPoints = "OnInitialize",
     }
     for owner, methods in pairs(hooks) do
         for method in methods:gmatch("%S+") do
@@ -10343,6 +10385,7 @@ test("empty stock tutorial hooks: Forever retains nested class callbacks", funct
         end
     end
     T.eq(st.clientHooks["Class_EquipProfessionGear.__instanceDict.OnComplete"], nil)
+    T.eq(st.installedFrom["Class_ChangeSpec.__instanceDict.OnAdded"], "fake_tutorialtalents.lua")
 end)
 
 test("popup source: Forever uses the Camelot bind-warning result", function()

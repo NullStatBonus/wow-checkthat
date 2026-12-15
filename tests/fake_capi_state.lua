@@ -2470,6 +2470,28 @@ return function(env)
         def("C_WowSurvey.OpenSurvey", function() S.surveyOpenRequested = true end)
         -- Shared menu and chat gates read this before the kiosk panel loads.
         def("Kiosk.IsEnabled", function() return S.account.kioskEnabled == true end)
+        local function kioskSession()
+            return (S.account.kioskEnabled == true and S.account.kioskSession) or {}
+        end
+        def("Kiosk.IsExpired", function() return kioskSession().isExpired == true end)
+        def("Kiosk.IsCompetitiveModeEnabled", function() return kioskSession().isCompetitive == true end)
+        if client == "era" then
+            def("Kiosk.IsInLobby", function() return kioskSession().isInLobby == true end)
+        elseif client == "forever" then
+            def("Kiosk.IsSessionActive", function() return kioskSession().isActive == true end)
+            def("Kiosk.IsSessionTimed", function() return kioskSession().isTimed == true end)
+            def("Kiosk.GetSecondsRemaining", function() return kioskSession().secondsRemaining end)
+            def("Kiosk.GetSessionDuration", function(experience)
+                return (kioskSession().durations or {})[experience]
+            end)
+            def("C_BlizzCon2026.IsActive", function() return kioskSession().blizzCon ~= nil end)
+            def("C_BlizzCon2026.GetExperience", function()
+                return (kioskSession().blizzCon or {}).experience
+            end)
+            def("C_BlizzCon2026.IsColdSwapFeatureEnabled", function()
+                return (kioskSession().blizzCon or {}).coldSwapEnabled == true
+            end)
+        end
         -- CharacterSelect and AccountSaveUI read the account flags after each status update.
         local function saveState() return S.account.save or {} end
         local setAccount = capi.areas.account
@@ -2482,6 +2504,34 @@ return function(env)
             end
             assert(not v or v.kioskEnabled == nil or type(v.kioskEnabled) == "boolean",
                 "account.kioskEnabled needs a boolean")
+            local kiosk = v and v.kioskSession
+            if kiosk ~= nil and kiosk ~= false then
+                assert(type(kiosk) == "table", "account.kioskSession needs a table")
+                for _, key in ipairs({"isExpired", "isCompetitive", "isInLobby", "isActive", "isTimed"}) do
+                    assert(kiosk[key] == nil or type(kiosk[key]) == "boolean", "account.kioskSession." .. key .. " needs a boolean")
+                end
+                if client == "forever" then
+                    local seconds = kiosk.secondsRemaining
+                    assert(seconds == nil or (type(seconds) == "number" and seconds >= 0 and seconds < math.huge),
+                        "account.kioskSession.secondsRemaining needs nonnegative seconds")
+                    if kiosk.durations ~= nil then
+                        assert(type(kiosk.durations) == "table", "account.kioskSession.durations needs a map")
+                        local kinds = Enum.KioskExperience
+                        for experience, duration in pairs(kiosk.durations) do
+                            assert((experience == kinds.One or experience == kinds.Two)
+                                and type(duration) == "number" and duration >= 0 and duration < math.huge,
+                                "account.kioskSession.durations needs KioskExperience keys and nonnegative seconds")
+                        end
+                    end
+                    local bc = kiosk.blizzCon
+                    if bc ~= nil then
+                        local kinds = Enum.Bc26Experience
+                        assert(type(bc) == "table" and (bc.experience == kinds.Dungeon or bc.experience == kinds.Skyborne)
+                            and (bc.coldSwapEnabled == nil or type(bc.coldSwapEnabled) == "boolean"),
+                            "account.kioskSession.blizzCon needs a Bc26Experience and optional coldSwapEnabled boolean")
+                    end
+                end
+            end
             local interstitial = v and v.subscriptionInterstitial
             local previousInterstitial = S.account.subscriptionInterstitial
             local previousPreferredPlay = S.account.preferredPlay
@@ -4541,6 +4591,19 @@ return function(env)
         -- RuneforgeUtil, ItemUtil and ItemInteractionUI read power and item data.
         -- Only explicit item fixtures determine Runeforge eligibility and cost.
         area("runeforge", nil, {})
+        local function validID(id) return nonnegativeInteger(id) and id > 0 end
+        local function validPowerFilter(row)
+            return type(row) == "table" and (row.filter == nil or
+                (nonnegativeInteger(row.filter) and row.filter <= Enum.RuneforgePowerFilterMeta.MaxValue))
+        end
+        local function checkLists(rows)
+            checkedList(rows, function(row)
+                if not validPowerFilter(row) then return false end
+                checkedList(row.primary, validID, "runeforge needs primary power IDs")
+                checkedList(row.other, validID, "runeforge needs other power IDs")
+                return true
+            end, "runeforge needs power lists with optional filters")
+        end
         local setRuneforge = capi.areas.runeforge
         capi.areas.runeforge = function(v)
             if v == false then return setRuneforge(v) end
@@ -4553,6 +4616,17 @@ return function(env)
                 end
             end
             assert(v.craftSpellID == nil or nonnegativeInteger(v.craftSpellID), "runeforge.craftSpellID needs a spell ID")
+            if v.powerLists ~= nil then checkLists(v.powerLists) end
+            if v.journalLists ~= nil then
+                checkedList(v.journalLists, function(row)
+                    if not validPowerFilter(row) then return false end
+                    for _, key in ipairs({ "classID", "specID", "covenantID" }) do
+                        if row[key] ~= nil and not nonnegativeInteger(row[key]) then return false end
+                    end
+                    checkedList(row.ids, validID, "runeforge needs journal power IDs")
+                    return true
+                end, "runeforge needs journal lists with optional IDs and filters")
+            end
             for _, key in ipairs({ "currencies", "modifiers" }) do
                 if v[key] ~= nil then
                     checkedList(v[key], function(id) return nonnegativeInteger(id) and id > 0 end, "runeforge." .. key .. " needs a list of IDs")
@@ -4566,6 +4640,41 @@ return function(env)
             return type(runeforge) == "table" and runeforge or nil
         end
         local function power(id) return (S.runeforge.powers or {})[id] end
+        -- Preserve the supplied ordering. Blizzard's power ranking is not inferred.
+        def("C_LegendaryCrafting.GetRuneforgePowers", function(loc, filter)
+            local data = loc == nil and S.runeforge or itemData(loc)
+            local lists = data and data.powerLists or {}
+            if loc ~= nil then checkLists(lists) end
+            for _, row in ipairs(lists) do
+                if row.filter == filter then return copy(row.primary), copy(row.other) end
+            end
+            return {}, {}
+        end)
+        def("C_LegendaryCrafting.GetRuneforgePowersByClassSpecAndCovenant", function(class, spec, covenant, filter)
+            for _, row in ipairs(S.runeforge.journalLists or {}) do
+                if row.classID == class and row.specID == spec and row.covenantID == covenant and row.filter == filter then
+                    return copy(row.ids)
+                end
+            end
+            return {}
+        end)
+        def("C_LegendaryCrafting.GetRuneforgeModifierInfo", function(loc, id, index, modifiers)
+            local data = itemData(loc)
+            if not data or type(data.modifierInfo) ~= "table" or type(modifiers) ~= "table" then return end
+            for _, row in ipairs(data.modifierInfo) do
+                if type(row) == "table" and row.powerID == id and row.index == index and type(row.modifiers) == "table"
+                    and tCompare(row.modifiers, modifiers, 1) then
+                    assert(type(row.name) == "string", "runeforge modifier needs a name")
+                    checkedList(row.description, function(line) return type(line) == "string" end, "runeforge needs description lines")
+                    return row.name, copy(row.description)
+                end
+            end
+        end)
+        def("C_LegendaryCrafting.MakeRuneforgeCraftDescription", function(loc, id, modifiers)
+            if not locOf(loc) or not validID(id) then return end
+            checkedList(modifiers, validID, "runeforge needs modifier IDs")
+            return { baseItem = loc, runeforgePowerID = id, modifiers = copy(modifiers) }
+        end)
         def("C_LegendaryCrafting.GetRuneforgePowerInfo", function(id)
             local info = copy(power(id))
             if not info then return nil end
@@ -4643,6 +4752,12 @@ return function(env)
         def("C_ItemInteraction.GetItemInteractionInfo", function() return copy(interaction.info) end)
         def("C_ItemInteraction.GetChargeInfo", function() return copy(chargeInfo()) end)
         def("C_ItemInteraction.GetItemInteractionSpellId", function() return interaction.spellID or 0 end)
+        -- OnShow initializes the frame before the stock code clears any pending item.
+        def("C_ItemInteraction.InitializeFrame", function()
+            if interaction.info and _G.C_PlayerInteractionManager.IsValidNPCInteraction(_G.Enum.PlayerInteractionType.ItemInteraction) then
+                S.itemInteractionInitializeRequested = true
+            end
+        end)
         def("C_ItemInteraction.GetItemConversionCurrencyCost", function(loc)
             local item = itemAt(loc)
             return copy(item and item.conversion and item.conversion.currencyCost) or { currencyID = 0, amount = 0 }
@@ -6923,9 +7038,21 @@ return function(env)
             local row = scrap[index]
             if live(row) then return _G.ItemLocation:CreateFromBagAndSlot(row.location.bagID, row.location.slotIndex) end
         end)
-        def("C_ScrappingMachineUI.HasScrappableItems", function()
+        local function hasScrappableItems()
             for _, row in pairs(scrap) do if live(row) then return true end end
             return false
+        end
+        def("C_ScrappingMachineUI.HasScrappableItems", hasScrappableItems)
+        local function recordScrappingRequest(kind)
+            if hasScrappableItems()
+                and _G.C_PlayerInteractionManager.IsValidNPCInteraction(_G.Enum.PlayerInteractionType.ScrappingMachine) then
+                S.scrappingMachineRequest = kind
+            end
+        end
+        -- The button starts a request and the spell completion requests removal of the current item.
+        def("C_ScrappingMachineUI.ScrapItems", function() recordScrappingRequest("scrap") end)
+        def("C_ScrappingMachineUI.RemoveCurrentScrappingItem", function()
+            recordScrappingRequest("removeCurrent")
         end)
         local function remove(index)
             if not scrap[index] then return false end

@@ -663,6 +663,12 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+The Cata and Mists PvP panels use visible War Game indices. The model retains the selected map and returns zero while its header hides it. Era ArenaFrame checks activity independently of the season number. The 3.3.5 GMSurveyUI reads one-based labels and submits zero-based answer ranks. Traces record attempts only and clear on reload.
+
+Forever LegendaryCraftingDocumentation and LegendaryCraftingTypesDocumentation specify separate power lists, modifier lines and craft description fields. RuneforgeFrame and RuneforgeModifierSlot supply the argument order. Fixtures provide the lists and tooltip text. Native ranking and crafting outcomes remain unmeasured. ItemInteraction and ScrappingMachine handlers establish request boundaries only.
+
+Kiosk reads use the existing account opt-in. Era Housing and Forever BlizzCon2026, ReadinessCheck and GlueParent establish session reads. No live session or clock was measured. The Forever loader resolves POIButton before its map consumers and loads the original PetBattleUI and AdventuresFollowerTooltip callbacks. Tutorial replacements require both a reviewed empty source declaration and an empty harness method.
+
 Both inventories expose legacy survey and War Game queries. The 3.3.5 GMSurveyUI uses one-based question and answer indices. Historical HelpFrame checks the four Europa flags. The pinned Cata PVPFrame and 7.3.5 PVPUI define the War Game tuple. These callers establish fixture shapes only. The active clients supplied no default data or service availability evidence.
 
 Both UserFeedbackDocumentation files specify boolean results and default notification suppression to false. The harness takes results from fixtures. Forever BrowserDocumentation and FullscreenBrowserSpinner establish the close request. Receipt traces retain timing only. Camelot tutorial logic and ExpansionTrialDocumentation establish the additional Forever call shapes. No transport or server response was measured.

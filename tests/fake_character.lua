@@ -11313,6 +11313,9 @@ return function(env)
                 local teams = arenaTeams()
                 return teams and isID(index) and teams[index] or nil
             end
+            d.IsArenaSeasonActive = function()
+                return S.pvp and S.pvp.arenaSeasonActive
+            end
             d.GetCurrentArenaSeasonUsesTeams = function()
                 return S.pvp and S.pvp.arenaSeasonUsesTeams
             end
@@ -11636,18 +11639,51 @@ return function(env)
                     if q and (q.status == "queued" or q.status == "confirm") then removeWorldQueue(slot) end
                 end
             end
-            -- The pinned legacy PvP panels give the tuple order. Only an explicit snapshot supplies a list.
-            d.GetNumWarGameTypes = function()
-                local types = p().warGameTypes
-                if types then return #types end
-            end
-            d.GetSelectedWarGameType = function() return p().selectedWarGameType end
-            d.GetWarGameTypeInfo = function(index)
-                local row = isID(index) and rows("warGameTypes")[index]
-                if row then
-                    return row.name, row.gameType, row.collapsed, row.battlegroundID, row.minPlayers,
-                        row.maxPlayers, row.isRandom, row.iconTexture, row.shortDescription, row.longDescription
+            -- Legacy PvP panels take visible indices. Keep selection on the underlying map.
+            do
+                local function visibleWarGameRows()
+                    local visible, collapsed = {}, false
+                    for index, row in ipairs(rows("warGameTypes")) do
+                        if row.name == "header" then collapsed = row.collapsed end
+                        if row.name == "header" or not collapsed then
+                            visible[#visible + 1] = index
+                        end
+                    end
+                    return visible
                 end
+                d.GetNumWarGameTypes = function()
+                    if p().warGameTypes then return #visibleWarGameRows() end
+                end
+                d.GetSelectedWarGameType = function()
+                    local selected = p().selectedWarGameType
+                    if not selected or selected == 0 then return selected end
+                    for index, rowIndex in ipairs(visibleWarGameRows()) do
+                        if rowIndex == selected then return index end
+                    end
+                    return 0
+                end
+                local function warGameRow(index)
+                    if not isID(index) then return end
+                    local rowIndex = visibleWarGameRows()[index]
+                    return rows("warGameTypes")[rowIndex], rowIndex
+                end
+                d.GetWarGameTypeInfo = function(index)
+                    local row = warGameRow(index)
+                    if row then
+                        return row.name, row.gameType, row.collapsed, row.battlegroundID, row.minPlayers,
+                            row.maxPlayers, row.isRandom, row.iconTexture, row.shortDescription, row.longDescription
+                    end
+                end
+                d.SetSelectedWarGameType = function(index)
+                    local row, rowIndex = warGameRow(index)
+                    if row and row.name ~= "header" then p().selectedWarGameType = rowIndex end
+                end
+                local function foldWarGameHeader(index, collapsed)
+                    local row = warGameRow(index)
+                    if row and row.name == "header" then row.collapsed = collapsed end
+                end
+                d.CollapseWarGameHeader = function(index) foldWarGameHeader(index, true) end
+                d.ExpandWarGameHeader = function(index) foldWarGameHeader(index, false) end
             end
             -- PVPHelper on both clients sends an answer. Match creation remains a server snapshot.
             d.WarGameRespond = function(accept)
@@ -11700,6 +11736,8 @@ return function(env)
                 S.pvp = S.pvp or { snapshotTime = now() }
                 return S.pvp
             end
+            -- WarGamesFrame_OnShow requests a refresh. Only a new snapshot supplies list data.
+            d.UpdateWarGamesList = function() config().warGameListRequested = true end
             -- The chat commands send a request. A confirmation or match arrives separately.
             do
                 local function startByName(args, soloShuffle)
@@ -12756,6 +12794,23 @@ return function(env)
             local question = surveyQuestion(index)
             return question and question.answers and question.answers[answerIndex]
         end
+        -- Record calls for a fixture survey without contacting support or simulating a reply.
+        local function recordSurveyRequest(request)
+            if not S.player.gmSurveyQuestions then return end
+            S.gmSurveyRequests = S.gmSurveyRequests or {}
+            S.gmSurveyRequests[#S.gmSurveyRequests + 1] = request
+        end
+        d.GMSurveyAnswerSubmit = function(index, rank, comment)
+            -- The legacy survey submits the zero-based radio-button ID.
+            if isID(index) and type(rank) == "number" and isID(rank + 1)
+                and d.GMSurveyAnswer(index, rank + 1) and type(comment) == "string" then
+                recordSurveyRequest({ question = index, rank = rank, comment = comment })
+            end
+        end
+        d.GMSurveyCommentSubmit = function(comment)
+            if type(comment) == "string" then recordSurveyRequest({ comment = comment }) end
+        end
+        d.GMSurveySubmit = function() recordSurveyRequest({ submit = true }) end
     end
     d.GMRequestPlayerInfo = function(name)
         local info = S.player.gmPlayerInfo and S.player.gmPlayerInfo[name]
@@ -19218,6 +19273,8 @@ return function(env)
     end
     function build.pvp(v)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
+        need(v.arenaSeasonActive == nil or (client == "era" and type(v.arenaSeasonActive) == "boolean"),
+            "pvp.arenaSeasonActive needs an Era boolean")
         need(v.arenaSeasonUsesTeams == nil or (client == "era" and type(v.arenaSeasonUsesTeams) == "boolean"),
             "pvp.arenaSeasonUsesTeams needs an Era boolean")
         local function validateArenaTeams(teams, field)
@@ -21194,6 +21251,7 @@ return function(env)
             S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
             S.unlearnSpecializationRequest = nil
+            S.gmSurveyRequests = nil
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end
@@ -21240,6 +21298,7 @@ return function(env)
         snapshot.urlRequest, snapshot.macroRequest = nil, nil
         snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
         snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
+        snapshot.gmSurveyRequests = nil
         for item, guid in pairs(st.itemGUIDs) do
             if seen[item] then ids[seen[item]] = guid end
         end

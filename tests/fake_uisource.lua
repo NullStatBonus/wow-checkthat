@@ -185,7 +185,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_PrivateAurasUI", "Blizzard_AuraContainer",
     "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
     "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame", "Blizzard_UnitPopupShared", "Blizzard_UnitPopup",
-    "Blizzard_MapCanvas", "Blizzard_SharedMapDataProviders", "Blizzard_ChatFrame",
+    "Blizzard_MapCanvas", "Blizzard_POIButton", "Blizzard_SharedMapDataProviders", "Blizzard_ChatFrame",
     "Blizzard_ManagedFrameSystem", "Blizzard_Minimap", "Blizzard_UIWidgets", "Blizzard_PagedContent", "Blizzard_ObjectiveTracker",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts",
     "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
@@ -206,7 +206,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_QueueStatusFrame", "Blizzard_WorldMap", "Blizzard_NamePlates", "Blizzard_GamepadSmartNavigation",
     "Blizzard_MicroMenu", "Blizzard_Flyout", "Blizzard_Gamepad", "Blizzard_GamepadActionBars", "Blizzard_GamepadTargeting",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
-    "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
+    "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
     "Blizzard_ClassMenu", "Blizzard_SimpleCheckout", "Blizzard_ClientSceneVisManager", "Blizzard_LegacyChallengeTracker",
     "Blizzard_CatalogShop", "Blizzard_CatalogShopTopUpFlow", "Blizzard_CatalogShopRefundFlow",
@@ -378,7 +378,7 @@ end
 local tutorialFiles = {
     ["Blizzard_Tutorials_Dracthyr.lua"] = true, ["Blizzard_Tutorials_Dragonriding.lua"] = true,
     ["Blizzard_Tutorials_RPE.lua"] = true, ["Blizzard_Tutorials_Frame_Tutorials.lua"] = true,
-    ["Blizzard_Tutorials_Professions.lua"] = true,
+    ["Blizzard_Tutorials_Classes.lua"] = true, ["Blizzard_Tutorials_Professions.lua"] = true,
     ["Blizzard_Tutorials_PerksProgram.lua"] = true,
 }
 
@@ -435,6 +435,9 @@ end
 -- Match explicit instructions inside a named method. The cached index keeps
 -- locations after compilation drops the text. Inherited functions retain them.
 local emptyGlobals = {
+    ["Blizzard_FrameXML/Vanilla/WorldStateFrame.lua"] = {WorldStateScoreFrame_OnHide = true},
+    ["Blizzard_TradeSkillUI/Vanilla/Blizzard_TradeSkillUI.lua"] = {TradeSkillFrame_OnMouseWheel = true},
+    ["Blizzard_UIPanels_Game/Vanilla/ContainerFrame.lua"] = {ContainerFrame_UpdateSearchBox = true},
     ["Blizzard_SharedXMLBase/EnvironmentUtil.lua"] = {nop = true},
     ["Blizzard_UIParent/Shared/UIParent.lua"] = {nop = true},
     ["Blizzard_ActionBar/Shared/MultiActionBars.lua"] = {Multibar_EmptyFunc = true},
@@ -452,12 +455,21 @@ local sliderHoverHooks = {
     ["SliderControlFrameMixin.OnLeave"] = true,
 }
 local emptyTableMethods = {
+    ["Blizzard_POIButton/POIButton.lua"] = { ["POIButtonMixin.UpdateFogOfWar"] = true },
+    ["Blizzard_Tutorials/Blizzard_Tutorials_Classes.lua"] = {
+        ["Class_ChangeSpec.CleanUpCallbacks"] = true,
+        ["Class_ChangeSpec.OnInitialize"] = true,
+        ["Class_TalentPoints.OnInitialize"] = true,
+    },
     ["Blizzard_Tutorials/Blizzard_Tutorials_PerksProgram.lua"] = {
         ["Class_PerksProgramActivitiesTrackingWatcher.OnEncounterJournalTabOpened"] = true,
         ["Class_PerksProgramActivitiesTrackingWatcher.OnInitialize"] = true,
     },
     ["Blizzard_Tutorials/Blizzard_Tutorials_Professions.lua"] = {
         ["Class_EquipProfessionGear.OnInitialize"] = true,
+        ["Class_FirstProfessionTutorial.OnInitialize"] = true,
+        ["Class_FirstProfessionWatcher.OnBegin"] = true,
+        ["Class_ProfessionInventoryWatcher.OnBegin"] = true,
         ["Class_ProfessionGearCheckingService.OnComplete"] = true,
         ["Class_ProfessionGearCheckingService.OnInitialize"] = true,
     },
@@ -761,7 +773,7 @@ function M.index(folder, client, late)
                   or addon == "Blizzard_GameMenuEsc" then
                   include = client == "forever"
               elseif addon == "Blizzard_PetBattleUI" then
-                  include = client == "forever" and rel == "Shared/Blizzard_PetBattleUI.lua"
+                  include = client == "forever" and (rel == "Shared/Blizzard_PetBattleUI.lua" or rel == "Mainline/Blizzard_PetBattleUI.lua")
               elseif addon == "Blizzard_TransmogShared" or addon == "Blizzard_MajorFactions" then
                   include = client == "forever"
               elseif addon == "Blizzard_Tutorials" then
@@ -785,7 +797,7 @@ function M.index(folder, client, late)
                   include = client == "forever"
               elseif addon == "Blizzard_GarrisonBase" then
                   include = client == "forever" and (filename == "GarrisonBaseUtils.lua"
-                      or filename == "GarrisonFollowerTooltip.lua" or filename == "FloatingGarrisonFollowerTooltip.lua")
+                      or filename == "AdventuresFollowerTooltip.lua" or filename == "GarrisonFollowerTooltip.lua" or filename == "FloatingGarrisonFollowerTooltip.lua")
               elseif addon == "Blizzard_SettingsDefinitions_Shared" then
                   include = rel == "Mac.lua" or (client == "forever"
                       and (rel == "AccessibilitySettingsPreview.lua" or rel == "Mainline/QuestTextPreview.lua"))
@@ -1537,6 +1549,7 @@ function M.load(st, folder, client, env, late)
         if lines and lines[info.linedefined] then
             st.clientHooks = st.clientHooks or {}
             st.clientHooks[path] = true
+            return true
         end
     end
     if late and #index.tutorials > 0 then
@@ -1559,7 +1572,18 @@ function M.load(st, folder, client, env, late)
                         end
                         st.installTutorialClass(value, nil, name)
                     else
-                        rawset(defs, name, rawget(_G, name))
+                        local existing = rawget(_G, name)
+                        local methods = existing and existing.__instanceDict
+                        if methods and env and env.emptyBody then
+                            for key, fn in pairs(value.__instanceDict) do
+                                local path = prefix .. key
+                                if type(fn) == "function" and env.emptyBody(rawget(methods, key))
+                                    and markReviewedHook(path, key, fn) then
+                                    existing[key] = take(path, fn)
+                                end
+                            end
+                        end
+                        rawset(defs, name, existing)
                     end
                 elseif type(value) == "function" and st.generated[name] and st.generated[name] == rawget(_G, name) then
                     rawset(_G, name, take(name, value))

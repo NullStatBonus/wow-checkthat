@@ -523,6 +523,14 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients, War Game selections follow visible rows as headers collapse. Use `name="header"` for a section. `UpdateWarGamesList()` sets `pvp.warGameListRequested`. Era reads `pvp.arenaSeasonActive` separately from the season number. With survey questions supplied, inspect `ctx.character().gmSurveyRequests` for answers, comments and submit attempts. Use fictional comments. Reload clears this local trace.
+
+Use `ctx.state({account={kioskEnabled=true,kioskSession={isExpired=false,isCompetitive=true}}})` for kiosk reads. Era accepts `isInLobby`. Forever adds `isActive`, `isTimed`, `secondsRemaining`, `durations` by experience and `blizzCon={experience=Enum.Bc26Experience.Skyborne,coldSwapEnabled=true}`. Time values are snapshots.
+
+Forever [Runeforge fixtures](../tests/test_level9_runeforge_queries.lua) supply ordered `powerLists` per item or globally for a query without an item. Supply `journalLists` under `ctx.state().runeforge` for exact class, specialization, covenant and filter matches. An item's `runeforge.modifierInfo` matches the power, slot index and ordered modifiers. Building a craft description leaves the item unchanged.
+
+For active Forever item interactions, inspect `ctx.state().itemInteractionInitializeRequested` or `scrappingMachineRequest` (`"scrap"` or `"removeCurrent"`). A scrapping request requires a pending item. No items are consumed.
+
 On both clients, `ctx.state({userFeedback={bugSuccess=true,suggestionSuccess=false}})` supplies the two feedback results. Read `ctx.state().userFeedback.suppressNotification` after a bug report and `suggestionRequested` after a suggestion. No report text is kept or sent. Pass `userFeedback=false` to clear. On Forever, closing the fullscreen browser sets `fullscreenBrowserCloseRequested` without changing the survey.
 
 The opt-in `telemetryRequests` list records receipt times without notification IDs. Forever also records tutorial choices and expansion trial dialog calls. On Forever, inspect `ctx.state().lobbyQueueRequest` for abandon or response attempts and `wowLabsPartyRequest` for invite, accept, decline, remove or leave attempts. These calls leave the supplied snapshots unchanged.

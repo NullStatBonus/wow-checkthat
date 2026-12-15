@@ -686,3 +686,10 @@ Coverage SHALL recognize Era quest template slots that refer to the confirmed em
 #### Scenario: An adjacent callback has a different identity
 - **WHEN** a template includes the verified group size function beside another callback
 - **THEN** group size attribution applies only to the matching slot
+
+### Requirement: Source-backed tutorial and panel callbacks
+The pinned loader SHALL resolve map inheritance before loading consumers and preserve existing nonempty tutorial behavior.
+
+#### Scenario: An inherited map method is empty
+- **WHEN** the vignette mixin inherits the reviewed empty POI method
+- **THEN** coverage attributes the original stock callback
