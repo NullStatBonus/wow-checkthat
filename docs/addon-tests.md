@@ -720,6 +720,8 @@ On Forever, set `ctx.state({prototypeDialog={options={[31]={[2]=true},[8]={}}}})
 
 With `ctx.character({discord={enabled=true,authorized=true}})` on Forever, `C_Discord.RefreshAuth()` sets `discord.authRefreshRequested` until reload or fixture replacement. This models an attempt only. It preserves the supplied account state.
 
+On either client, enable `ctx.character({quests={tracePOIOverlap=true}})` before testing quest map setup. Calls to `SetPOIIconOverlapDistance(0)` and `SetPOIIconOverlapPushDistance(2)` append ordered records to `ctx.character().poiOverlapRequests`, each with the API name in `api` and the requested `index`. Only single nonnegative integer arguments qualify. Reset and reload clear the records. Check pin placement in game.
+
 In `ctx.character()`, Era records the specialization index in `unlearnSpecializationRequest`. On Forever, `UnlearnSpecialization(2,false)` records `{specIndex=2,isPet=false}` when `talents.tabs[2]` exists. Use `true` for an index in `pet.specializations`. Missing targets stay unresolved. Neither client changes the specialization. Both `ctx.character({reset=true})` and `ctx.reload()` clear specialization, channel silence, atlas and table inspection requests.
 
 Forever records `discord.authorizationRequested` and `discord.guildLobbyUpdateRequested`. These requests do not remove talents, authorize accounts or contact a service.

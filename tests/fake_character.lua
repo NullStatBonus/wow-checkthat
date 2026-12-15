@@ -9189,6 +9189,16 @@ return function(env)
             local q = index == nil and rewardQuest() or logEntry(index)
             if q and not q.header then return q end
         end
+        -- Legacy signatures give one index. Capture intent only, without moving map pins.
+        for _, name in ipairs({ "SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance" }) do
+            d[name] = function(...)
+                local index = ...
+                if S.quests.tracePOIOverlap and select("#", ...) == 1 and (index == 0 or isID(index)) then
+                    S.poiOverlapRequests = S.poiOverlapRequests or {}
+                    S.poiOverlapRequests[#S.poiOverlapRequests + 1] = { api = name, index = index }
+                elseif st.onEmpty then st.onEmpty(name, ...) end
+            end
+        end
         -- QuestMapFrame refreshes the map icons after changing the POI map.
         d.QuestPOIUpdateIcons = function()
             if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
@@ -18424,6 +18434,8 @@ return function(env)
     function build.quests(v)
         need(type(v) == "table", "quests is a list of { id =, title =, level =, objectives = {}, watched = true }")
         local out = {}
+        need(v.tracePOIOverlap == nil or type(v.tracePOIOverlap) == "boolean", "quests.tracePOIOverlap needs a boolean")
+        out.tracePOIOverlap = v.tracePOIOverlap
         if client == "forever" then
             need(v.treasurePickerCacheFlush == nil or type(v.treasurePickerCacheFlush) == "boolean",
                 "quests.treasurePickerCacheFlush must be boolean")
@@ -21962,6 +21974,7 @@ return function(env)
         state.worldLootRequest, state.vehicleAimRequest = nil, nil
         state.gmSurveyRequests, state.supportRequests = nil, nil
         state.atlasMemberRequest = nil
+        state.poiOverlapRequests = nil
         state.unlearnSpecializationRequest = nil
     end
     function api.set(spec)
