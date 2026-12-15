@@ -12180,22 +12180,27 @@ return function(env)
                     end
                 end
             end
-            if client == "forever" then
-                local function respond(key, callback)
+            do
+                local function respond(name, key, callback, ...)
                     local snapshot = p()
+                    if client == "era" and (not snapshot[key] or select("#", ...) ~= 0) then
+                        if st.onEmpty then st.onEmpty(name, ...) end
+                        return
+                    end
                     if not snapshot[key] then return end
+                    if st.onChosen then st.onChosen(name) end
                     _G.C_Timer.After(0, function()
                         if snapshot == S.pvp then callback(snapshot[key]) end
                     end)
                 end
-                d.RequestPVPRewards = function()
-                    respond("rewardsAvailable", function() fire("PVP_REWARDS_UPDATE") end)
+                d.RequestPVPRewards = function(...)
+                    return respond("RequestPVPRewards", "rewardsAvailable", function() fire("PVP_REWARDS_UPDATE") end, ...)
                 end
-                d.RequestPVPOptionsEnabled = function()
-                    respond("options", function(o)
+                d.RequestPVPOptionsEnabled = function(...)
+                    return respond("RequestPVPOptionsEnabled", "options", function(o)
                         fire("PVP_TYPES_ENABLED", o.wargameBattlegrounds, o.ratedBattlegrounds, o.ratedArenas,
                             o.ratedSoloShuffle, o.ratedBGBlitz)
-                    end)
+                    end, ...)
                 end
             end
             api("SetSelectedBattlefieldByIndex", function(i) config().selectedIndex = i end)
@@ -12256,22 +12261,46 @@ return function(env)
                 end)
             end
             api("GetSkirmishInfo", function(bracket) return copy(rows("skirmishes")[bracket]) end)
-            if client == "forever" then
-                -- The rated PvP join button sends a no-argument request. Queues come from snapshots.
-                local function requestRatedQueue(option, queueKind, ...)
+            do
+                -- Rated buttons request a queue. Only snapshots supply the resulting queues.
+                local function requestRatedQueue(name, option, queueKind, ...)
                     local snapshot = p()
-                    if select("#", ...) ~= 0 or snapshot.ratedAllowed ~= true
-                        or not snapshot.options or snapshot.options[option] ~= true then return end
-                    snapshot.ratedQueueRequest = queueKind
+                    if select("#", ...) == 0 and snapshot.ratedAllowed == true
+                        and snapshot.options and snapshot.options[option] == true then
+                        if st.onChosen then st.onChosen(name) end
+                        snapshot.ratedQueueRequest = queueKind
+                    elseif client == "era" and st.onEmpty then st.onEmpty(name, ...) end
                 end
-                d.JoinRatedSoloShuffle = function(...) requestRatedQueue("ratedSoloShuffle", "soloShuffle", ...) end
-                d.JoinRatedBattlefield = function(...) requestRatedQueue("ratedBattlegrounds", "battleground", ...) end
-                d.JoinArena = function(...) requestRatedQueue("ratedArenas", "arena", ...) end
-                -- HonorFrame_Queue passes the selected arena ID. Only snapshots supply queues.
-                d.JoinSkirmish = function(arenaID, ...)
-                    if select("#", ...) ~= 0 or not isID(arenaID)
-                        or type(rows("skirmishes")[arenaID]) ~= "table" then return end
-                    p().skirmishRequest = { arenaID = arenaID }
+                d.JoinRatedBattlefield = function(...)
+                    return requestRatedQueue("JoinRatedBattlefield", "ratedBattlegrounds", "battleground", ...)
+                end
+                if client == "forever" then
+                    d.JoinRatedSoloShuffle = function(...)
+                        return requestRatedQueue("JoinRatedSoloShuffle", "ratedSoloShuffle", "soloShuffle", ...)
+                    end
+                    d.JoinArena = function(...) return requestRatedQueue("JoinArena", "ratedArenas", "arena", ...) end
+                else
+                    -- Classic ArenaFrame passes the team selection and two literal flags.
+                    d.JoinArena = function(...)
+                        local team, group, rated = ...
+                        if select("#", ...) == 3 and isID(team) and team <= 3 and group == 1 and rated == 1
+                            and p().arenaSeasonUsesTeams and rows("arenaTeams")[team] then
+                            if st.onChosen then st.onChosen("JoinArena") end
+                            p().arenaJoinRequest = { teamIndex = team }
+                        elseif st.onEmpty then st.onEmpty("JoinArena", ...) end
+                    end
+                end
+                d.JoinSkirmish = function(...)
+                    local arenaID, group = ...
+                    local n = select("#", ...)
+                    local catalog = rows("skirmishes")
+                    if (n == 1 or client == "era" and n == 2 and group == 1)
+                        and isID(arenaID) and type(catalog) == "table" and type(catalog[arenaID]) == "table" then
+                        if st.onChosen then st.onChosen("JoinSkirmish") end
+                        local request = { arenaID = arenaID }
+                        if client == "era" then request.asGroup = group == 1 end
+                        p().skirmishRequest = request
+                    elseif client == "era" and st.onEmpty then st.onEmpty("JoinSkirmish", ...) end
                 end
             end
             api("GetAvailableBrawlInfo", function() return copy(p().brawl) end)
@@ -20162,10 +20191,10 @@ return function(env)
             "pvp.season must be a nonnegative integer or a Forever season reward record")
         need(out.previousArenaSeason == nil or out.previousArenaSeason == 0 or isID(out.previousArenaSeason),
             "pvp.previousArenaSeason must be a nonnegative integer")
-        need(out.rewardsAvailable == nil or client == "forever" and type(out.rewardsAvailable) == "boolean",
-            "pvp.rewardsAvailable needs a Forever boolean")
+        need(out.rewardsAvailable == nil or type(out.rewardsAvailable) == "boolean",
+            "pvp.rewardsAvailable needs a boolean")
         if out.options ~= nil then
-            need(client == "forever" and type(out.options) == "table", "pvp.options needs a Forever record")
+            need(type(out.options) == "table", "pvp.options needs a record")
             for _, key in ipairs({ "wargameBattlegrounds", "ratedBattlegrounds", "ratedArenas", "ratedSoloShuffle",
                 "ratedBGBlitz" }) do
                 need(type(out.options[key]) == "boolean", "pvp.options." .. key .. " needs a boolean")
@@ -22225,7 +22254,10 @@ return function(env)
         local snapshot = copy(S, seen)
         clearRequests(snapshot)
         if snapshot.discord then snapshot.discord.authRefreshRequested = nil end
-        if snapshot.pvp then snapshot.pvp.ratedQueueRequest, snapshot.pvp.spectateRequest = nil, nil end
+        if snapshot.pvp then
+            snapshot.pvp.ratedQueueRequest, snapshot.pvp.spectateRequest = nil, nil
+            snapshot.pvp.arenaJoinRequest, snapshot.pvp.skirmishRequest = nil, nil
+        end
         local actions = snapshot.talents and snapshot.talents.legacyActions
         if actions then actions.requests = nil end
         for item, guid in pairs(st.itemGUIDs) do

@@ -939,8 +939,13 @@ player or pet event. Previewing a primary tree leaves the learned tree intact.
 
 Both clients record war game requests in `pvp.warGameRequest`. A numeric
 `pvp.season` change updates listeners. On Era, set `pvp.worldQueueNames.entry`
-or `.queue` for a world PvP request. On Forever, `pvp.rewardsAvailable` and
-`pvp.options` supply deferred replies. Requests do not create matches.
+or `.queue` for a world PvP request.
+
+On either client, `pvp.rewardsAvailable=true` and a complete `pvp.options` record supply next-frame replies to `RequestPVPRewards()` and `RequestPVPOptionsEnabled()`. Set all five boolean fields in `options` (`wargameBattlegrounds`, `ratedBattlegrounds`, `ratedArenas`, `ratedSoloShuffle` and `ratedBGBlitz`). Replacing the PvP snapshot cancels pending replies. With `ratedAllowed=true` and `options.ratedBattlegrounds=true`, `JoinRatedBattlefield()` records `ratedQueueRequest="battleground"`.
+
+On Era, set `pvp.arenaSeasonUsesTeams=true` and supply `arenaTeams[1]`. Then `JoinArena(1,1,1)` records `pvp.arenaJoinRequest.teamIndex=1`. With `pvp.skirmishes[2]={}`, `JoinSkirmish(2,1)` records `pvp.skirmishRequest={arenaID=2,asGroup=true}`. Omit the second argument for a solo request. Reload clears join requests. These fixtures limit confidence to PARTIAL and do not enable panels, create queues or start matches.
+
+
 An eligible neutral Pandaren fixture uses `player.canSelectFaction=true`.
 Set `questgiver.current.autoLaunched` separately from auto-accept.
 

@@ -43,44 +43,44 @@ test("Era world PvP popup sends only eligible queue requests", function()
     T.eq(st.character.get().pvp.worldQueues, nil)
 end)
 
-test("PvP requests deliver only explicit current responses", function()
-    W.ok(9, function(ctx)
-        local rewards, options = 0, 0
-        local f = CreateFrame("Frame")
-        f:RegisterEvent("PVP_REWARDS_UPDATE")
-        f:RegisterEvent("PVP_TYPES_ENABLED")
-        f:SetScript("OnEvent", function(_, event, ...)
-            if event == "PVP_REWARDS_UPDATE" then
-                assert(select("#", ...) == 0)
-                rewards = rewards + 1
-            else
-                local war, rated, arenas, shuffle, blitz = ...
-                assert(select("#", ...) == 5 and war == false and rated == true and arenas == true
-                    and shuffle == false and blitz == true)
-                options = options + 1
-            end
-        end)
-        RequestPVPRewards()
-        RequestPVPOptionsEnabled()
-        ctx.advance(0)
-        assert(rewards == 0 and options == 0)
-        local response = { rewardsAvailable = true, options = { wargameBattlegrounds = false,
-            ratedBattlegrounds = true, ratedArenas = true, ratedSoloShuffle = false, ratedBGBlitz = true } }
-        ctx.character({ pvp = response })
-        RequestPVPRewards()
-        RequestPVPOptionsEnabled()
-        assert(rewards == 0 and options == 0)
-        ctx.advance(0)
-        assert(rewards == 1 and options == 1)
-        RequestPVPRewards()
-        RequestPVPOptionsEnabled()
-        ctx.character({ pvp = false })
-        ctx.advance(0)
-        assert(rewards == 1 and options == 1)
-    end, W.FOREVER)
-end)
-
 for _, client in ipairs({ W.ERA, W.FOREVER }) do
+    test("PvP requests deliver only explicit current responses " .. client, function()
+        W.ok(9, function(ctx)
+            local rewards, options = 0, 0
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("PVP_REWARDS_UPDATE")
+            f:RegisterEvent("PVP_TYPES_ENABLED")
+            f:SetScript("OnEvent", function(_, event, ...)
+                if event == "PVP_REWARDS_UPDATE" then
+                    assert(select("#", ...) == 0)
+                    rewards = rewards + 1
+                else
+                    local war, rated, arenas, shuffle, blitz = ...
+                    assert(select("#", ...) == 5 and war == false and rated == true and arenas == true
+                        and shuffle == false and blitz == true)
+                    options = options + 1
+                end
+            end)
+            RequestPVPRewards()
+            RequestPVPOptionsEnabled()
+            ctx.advance(0)
+            assert(rewards == 0 and options == 0)
+            local response = { rewardsAvailable = true, options = { wargameBattlegrounds = false,
+                ratedBattlegrounds = true, ratedArenas = true, ratedSoloShuffle = false, ratedBGBlitz = true } }
+            ctx.character({ pvp = response })
+            RequestPVPRewards()
+            RequestPVPOptionsEnabled()
+            assert(rewards == 0 and options == 0)
+            ctx.advance(0)
+            assert(rewards == 1 and options == 1)
+            RequestPVPRewards()
+            RequestPVPOptionsEnabled()
+            ctx.character({ pvp = false })
+            ctx.advance(0)
+            assert(rewards == 1 and options == 1)
+        end, client)
+    end)
+
     test("arena season event sees the updated season " .. client, function()
         W.ok(9, function(ctx)
             local changes, observed = 0, nil

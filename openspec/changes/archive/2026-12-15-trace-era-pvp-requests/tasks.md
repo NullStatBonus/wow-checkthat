@@ -1,0 +1,4 @@
+- [x] Check census, caller scope and event contracts.
+- [x] Exercise both response paths and stale snapshot suppression.
+- [x] Test request arguments, empty and chosen reporting, isolation and reload cleanup.
+- [x] Document client differences.
