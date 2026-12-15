@@ -440,10 +440,10 @@ function X.SetAllPoints(self, rel)
     slots(self).points = { { point = "TOPLEFT", rel = rel, relPoint = "TOPLEFT", x = 0, y = 0 },
         { point = "BOTTOMRIGHT", rel = rel, relPoint = "BOTTOMRIGHT", x = 0, y = 0 } }
 end
-function X.GetLeft(self) local r = rectOf(self); return r and r.l / effScale(self) or nil end
-function X.GetRight(self) local r = rectOf(self); return r and (r.l + r.w) / effScale(self) or nil end
-function X.GetBottom(self) local r = rectOf(self); return r and r.b / effScale(self) or nil end
-function X.GetTop(self) local r = rectOf(self); return r and (r.b + r.h) / effScale(self) or nil end
+function X.GetLeft(self) local r = rectOf(self); if r then return r.l / effScale(self) end end
+function X.GetRight(self) local r = rectOf(self); if r then return (r.l + r.w) / effScale(self) end end
+function X.GetBottom(self) local r = rectOf(self); if r then return r.b / effScale(self) end end
+function X.GetTop(self) local r = rectOf(self); if r then return (r.b + r.h) / effScale(self) end end
 function X.GetCenter(self) local r = rectOf(self); if r then local s = effScale(self); return (r.l + r.w / 2) / s, (r.b + r.h / 2) / s end end
 function X.IsRectValid(self) return rectOf(self) ~= nil end
 function X.Intersects(self, region)
@@ -471,7 +471,7 @@ end
 function X.GetBoundsRect(self)
     local memo = {}
     local r = rectOf(self, 0, memo)
-    if not r then return end
+    if not r then return 0, 0, 0, 0 end
     local l, b, right, top = includeBounds(memo, r.l, r.b, r.l + r.w, r.b + r.h, self:GetRegions())
     l, b, right, top = includeBounds(memo, l, b, right, top, self:GetChildren())
     local scale = effScale(self)
@@ -762,6 +762,7 @@ function X.GetParentKey(self)
     local p = parentOf(self)
     if k and p and rawget(p, k) == self then return k end
     if type(p) == "table" then for key, v in pairs(p) do if v == self and type(key) == "string" then return key end end end
+    return nil
 end
 function X.ClearParentKey(self)
     record(self, "ClearParentKey")
@@ -1217,7 +1218,10 @@ function X.RegisterEventCallback(self, ev, cb) return registerCallback(self, ev,
 function X.RegisterUnitEventCallback(self, ev, cb, ...) return registerCallback(self, ev, cb, true, ...) end
 function X.UnregisterEvent(self, ev) record(self, "UnregisterEvent", ev); eventsOf(self)[ev] = nil; return true end
 function X.UnregisterAllEvents(self) record(self, "UnregisterAllEvents"); rawset(self, "events", {}) end
-function X.IsEventRegistered(self, ev) return eventsOf(self)[ev] and true or false end
+function X.IsEventRegistered(self, ev)
+    if ev == nil then error("Usage: IsEventRegistered(event)", 2) end
+    return eventsOf(self)[ev] and true or false
+end
 
 -- Textures (wiki: API Texture SetTexCoord, GetTexCoord, SetAtlas, GetAtlas, AddMaskTexture)
 function X.SetTexCoord(self, a, b, c, d, e, f, g, h)

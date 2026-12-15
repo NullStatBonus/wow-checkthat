@@ -1863,6 +1863,16 @@ Forever LFGFrame consumes the eleven dungeon cap values. PVPHonorSystem describe
 | `C_SettingsUtil.OpenSettingsPanel`, `C_UI.Reload`, `C_PartyInfo.InviteUnit`, `C_EditMode.SetActiveLayout` and `SaveLayouts` record the call in `ctx.state()` (`settingsPanel`, `reloadRequested`, `invites`, `editMode`); `C_PartyInfo.DoCountdown` needs a group and queues `START_PLAYER_COUNTDOWN`; `C_GuildInfo.GuildRoster` queues `GUILD_ROSTER_UPDATE`; `C_ChatInfo.InChatMessagingLockdown`, `C_RestrictedActions.IsAddOnRestrictionActive`, `C_Secrets.ShouldUnitIdentityBeSecret`, `ShouldCooldownsBeSecret`, `CanCompareUnitTokens`, `C_CooldownViewer.IsCooldownViewerAvailable`, `C_HouseEditor.IsHouseEditorActive`, `C_InstanceEncounter.IsEncounterInProgress`, `IsEncounterSuppressingRelease`, `C_StorePublic.IsEnabled`, `C_SpellActivationOverlay.IsSpellOverlayed`, `C_IncomingSummon.HasIncomingSummon`, `C_SpellBook.HasPetSpells`, `C_PetInfo.GetPetHappiness`, `C_PvP.GetZonePVPInfo`, `C_Minimap.GetNumTrackingTypes` and `GetTrackingInfo` and `C_ToyBox.GetToyInfo` read the flags and lists of `ctx.state` and are off or empty by default | Doc and wiki for each name; the off defaults are unmeasured, chosen. Level 9 only (gap M15). |
 | One binding state answers the binding family at level 9 (`tests/fake_character.lua`, `S.bindings`): the commands the test defines (`list`, each with `key1` and `key2`) and the keys an addon binds. `GetBindingFromClick(button)` joins the held modifiers (`ctx.modifier`) and the mouse button into a key (`ALT-CTRL-SHIFT-BUTTON1`) and answers the command on it, override bindings first; `GetBindingKey`, `GetBindingAction`, `C_KeyBindings.GetBindingByKey`, `GetBinding`, `GetNumBindings`, `SetBinding`, `SetBindingClick`, `SetBindingSpell`, `SetBindingItem`, `SetBindingMacro`, `SetOverrideBinding*`, `ClearOverrideBindings`, `SaveBindings`, `LoadBindings` and `GetCurrentBindingSet` read and change the same state. The idle character has no binding, so `GetBindingFromClick("LeftButton")` answers the empty string, not the tester's `ACTIONBUTTON1`. | Level 9 only. |
 
+W23 on Era 71313 and Forever 71309 distinguishes empty results from single nil values.
+On 14 fresh widget types, unanchored edges give zero results. Anonymous names
+and unset parent keys give one nil. The 11 frame types give four zeros for
+`GetBoundsRect`. Calling the script, point-by-name, type, event registration,
+attribute and inherited forbidden aspect queries without required arguments
+raises an error where the method exists. The replay checks the error outcome only.
+All 14 report two false values for `IsProtected` and allow protected state changes
+at idle. The W19 secure handler reports two true values. These observations
+do not establish behavior during combat.
+
 W23 recorded `GetRaisedFrameLevel() == 0` on 11 fresh frame types and
 `IsPreventingSecretValues() == false` on those types plus Texture, Line and
 FontString. The original captures were Era 71313 and Forever 71309. The

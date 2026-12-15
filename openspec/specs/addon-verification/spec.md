@@ -553,3 +553,10 @@ The verifier SHALL require each H3 and H5 session to agree with the recorded rel
 #### Scenario: Multiple groups fail on one build
 - **WHEN** an incomplete reload sample and a divergent viewport occur together
 - **THEN** the verifier names both groups on standard error without printing session keys
+
+### Requirement: Fresh widget call contracts
+The level 9 runner SHALL distinguish zero returns from one nil and reproduce measured missing-argument errors. Verification SHALL require matching idle protection results and fresh geometry for the recorded types.
+
+#### Scenario: Anonymous widget before anchoring
+- **WHEN** an addon reads its name and left edge
+- **THEN** the name returns one nil and the edge returns zero values

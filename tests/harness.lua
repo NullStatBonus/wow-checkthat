@@ -1252,6 +1252,7 @@ local function member(frames, k)
         end
     end
     if frames.l9 and frames.real and k == "ClearAttributes" then return function(self) self.attrs={} end end
+    if frames.l9 and k == "GetName" then return function(self) return (H.widgetName(self)) end end
     if frames.real and REAL[k] then return REAL[k] end
     -- Level 9 (feat/l9-v17-consumers): a method the measured widget readings (tests/fake_recorded.lua, st.measuredWidgets) answer; a method
     -- a model above answers (REAL8, the tooltip tables) never gets here.
@@ -1514,6 +1515,9 @@ function H.keyedMixin(key, frame, deferView)
     -- XML-backed lists get their view in applyFields9 after ScrollTarget and Shadows exist.
     if key == "ScrollBox" and not deferView then H.defaultView9(frame) end
 end
+-- W23 measured these calls without arguments. Error wording is illustrative.
+local NEEDS_ARGUMENT9 = { GetPointByName = true, GetScript = true, HasScript = true,
+    IsObjectType = true, GetAttribute = true, GetInheritableForbiddenAspects = true }
 local NUMBER_SUFFIX9
 local function sharedMeta(frames, kind, census)
     frames.meta8 = frames.meta8 or {}
@@ -1532,7 +1536,11 @@ local function sharedMeta(frames, kind, census)
         local w9 = frames.l9 and frames.widgets9 and frames.widgets9[key] -- level 9 (feat/l9-helpers): DropdownButton:SetupMenu and its mixin
         if w9 and w9[k] then return w9[k] end
         if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and (FONTABLE9[k] or SMF9[k])) then return nil end
+        local requiresArg = frames.l9 and NEEDS_ARGUMENT9[k]
         local fn = function(self, ...)
+            if requiresArg and select("#", ...) == 0 then
+                error("Usage: " .. k .. " requires an argument", 2)
+            end
             local real = (vector and vector[k])
                 or (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"

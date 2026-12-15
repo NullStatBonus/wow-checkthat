@@ -1879,6 +1879,8 @@ The probe saves widget checks across reloads and measures timers again on load. 
 
 For a single-build bundle, `ct verify-addon` lists each failed calibration group on standard error. For example, `calibration era H3: mismatch` means a dependency reload reading disagrees with the replay contract. H3 and H5 check saved counters, callback order and return counts separately for each session. W6 checks the captured reputation viewport, including the initial scroll range. It does not establish how the screen looks or how far a wheel action moves.
 
+W19 and W23 check idle protection and fresh widget results across 14 types. At level 9, use `select("#", frame:GetLeft())` to check return count before anchoring. A call such as `tostring((frame:GetLeft()))` uses parentheses to pass a single value when the getter returns no values.
+
 For failed item loads (I4), verification checks each lookup form, the request return count, and both failure callbacks. Incomplete readings give `missing`. A different callback order, success flag, or interval gives `mismatch`. Review the saved trace before collecting another sample.
 
 ### Prepare the remaining player checks

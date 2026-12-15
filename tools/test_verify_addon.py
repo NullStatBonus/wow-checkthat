@@ -105,6 +105,25 @@ class Verification(unittest.TestCase):
         self.assertIn("era W6: ambiguous", lines)
         self.assertNotIn("private", lines)
 
+    def test_widget_calibration_requires_protection_and_getter_outcomes(self):
+        bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        for client, bundle in bundles.items():
+            secure = next(iter(bundle["gaps"]["W19"].values()))["v"]
+            types = next(iter(bundle["gaps"]["W23"].values()))["v"]["types"]
+            self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+            for target, changes, expected in (
+                (secure["protected"], dict(v=[True, False]), "mismatch"),
+                (types, dict(Button={}), "missing"),
+                (types["EditBox"]["getters"], dict(IsProtected=[0, 0]), "missing"),
+                (types["Texture"]["getters"], dict(CanChangeProtectedState=False), "mismatch"),
+                (types["Frame"]["getters"], dict(GetBoundsRect=[]), "missing"),
+                (types["Line"]["getters"], dict(GetLeft={"isNil": True}), "missing"),
+                (types["FontString"]["getters"], dict(GetName=[]), "missing"),
+                (types["Slider"]["getters"], dict(GetScript={"err": ""}), "missing"),
+            ):
+                with self.subTest(client=client, changes=changes), patch.dict(target, changes):
+                    self.assertEqual(v.gap_build(bundle, client), expected)
+
     def test_item_fields_cannot_certify_malformed_packed_data(self):
         gaps = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
         for client, bundle in gaps.items():

@@ -363,6 +363,34 @@ def scroll_gap(panel, client):
     return calibration_difference(panel, dict(boxes=[box]))
 
 
+def widget_gap(types, client):
+    if not isinstance(types, dict):
+        return "missing"
+    regions = ("Texture", "FontString", "Line")
+    frames = ("Frame", "Button", "CheckButton", "ColorSelect", "Cooldown", "EditBox",
+              "MessageFrame", "ScrollFrame", "SimpleHTML", "Slider", "StatusBar")
+    for kind in frames + regions:
+        widget = types.get(kind)
+        getters = widget.get("getters") if isinstance(widget, dict) else None
+        # CTProbe compact encodes zero results as [] and a single nil as {isNil=true}.
+        expected = dict(GetName=dict(isNil=True), GetParentKey=dict(isNil=True),
+                        GetLeft=[], GetRight=[], GetTop=[], GetBottom=[],
+                        CanChangeProtectedState=True, IsProtected=[False, False])
+        required = ["GetPointByName", "GetScript", "HasScript", "IsObjectType"]
+        if kind in frames:
+            expected["GetBoundsRect"] = [0, 0, 0, 0]
+            required.extend(("GetAttribute", "IsEventRegistered"))
+        if client == "forever":
+            required.append("GetInheritableForbiddenAspects")
+        issue = calibration_difference(getters, expected)
+        if issue:
+            return issue
+        for name in required:
+            row = getters.get(name)
+            if not isinstance(row, dict) or not isinstance(row.get("err"), str) or not row["err"]:
+                return "missing"
+
+
 def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
@@ -450,6 +478,14 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 return "missing"
             if name == "H12" and data.get("loggedIn") is not False:
                 return "missing"
+            if name == "W19":
+                issue = calibration_difference(data["protected"], dict(n=2, v=[True, True]))
+                if issue:
+                    return issue
+            if name == "W23":
+                issue = widget_gap(data["types"], client)
+                if issue:
+                    return issue
             if name in ("H3", "H5"):
                 issue = reload_gap(name, data)
                 if issue:

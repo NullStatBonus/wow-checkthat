@@ -7726,7 +7726,7 @@ test("level 9 widget state: anchors are kept, replaced by point name, cleared, a
         local all = CreateFrame("Frame", nil, p); all:SetAllPoints()
         local ap = all:GetPoint(2)
         return table.concat({ tostring(lonely[1]), lonely[2], lonely[3], table.concat(out, ","), x2, y2, n, w > 0 and "wide" or "flat", p:GetNumPoints(),
-            tostring(p:GetLeft()), tostring(ap), all:GetNumPoints(), all:GetLeft() == nil and "nil" or "set" }, ";")
+            tostring((p:GetLeft())), tostring(ap), all:GetNumPoints(), all:GetLeft() == nil and "nil" or "set" }, ";")
     end
     T.eq(ok(9, f, FOREVER), "returned [nil;0;0;10,20,110,70,60,45,BOTTOMLEFT,true,BOTTOMLEFT,10,20,1;5;6;2;wide;0;nil;BOTTOMRIGHT;2;nil]")
     -- level 8 keeps the measured constant GetPoint

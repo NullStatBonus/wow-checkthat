@@ -1045,6 +1045,7 @@ local function run(spec, opts)
                 -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
                 -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
                 rawset(f, "IsEventRegistered", function(self, ev)
+                    if l9 and ev == nil then error("Usage: IsEventRegistered(event)", 2) end
                     if type(ev) == "string" and not self.events[ev] and self.events[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
                     local registered = not not self.events[ev]
                     local order = registered and unitOrder[self] and unitOrder[self][ev]
