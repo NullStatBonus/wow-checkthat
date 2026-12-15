@@ -576,6 +576,9 @@ SEEDS = {
     "menu-close": ('DropDownList1:HookScript("OnHide"', 'DropDownList1:HookScript("OnShow"',
                    "no premature close: expected 0, got 1"),
     "viewport": ("SeedDB.selected * 24", "(SeedDB.selected - 1) * 24", "restored offset: expected 192, got 168"),
+    "recycled-row": ("ns.picked = row.item", "ns.picked = id", "rebound row click: expected 31, got 17"),
+    "tooltip-lines": ('tip:AddLine("Selected item")', 'tip:SetText("Selected item")',
+                      "appended tooltip line: expected true, got false"),
     "layout": ("8, -12", "8, 12", "top offset: expected -12, got 12"),
 }
 
@@ -649,6 +652,8 @@ def _seeded_report(jobs, sources, local):
         cases[key] = {"checks": checks, "eventSequence": sequences[key]} if key in sequences else checks
     cases["item-cache"]["checks"].extend(["pending item request", "failed item no longer pending", "item event count",
                                           "first item event", "item load failure", "second item event", "item info failure"])
+    cases["recycled-row"].extend(["button belongs to panel", "initial row click", "rebound row label"])
+    cases["tooltip-lines"].extend(["cached item title", "preserved item title", "tooltip annotation"])
     cases["menu-close"].extend(["menu opened", "close callback", "one close per opening"])
     cases["viewport"]["checks"].extend(["initial list offset", "last row selected", "persisted selection", "list range"])
     cases["pointer"].extend(["hint outside button", "hint over exposed button", "hint restored over button"])

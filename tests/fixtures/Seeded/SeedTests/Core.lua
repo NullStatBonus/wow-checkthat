@@ -96,3 +96,21 @@ button:SetScript("OnEvent", function(_, event, name, success)
         ns.balance = GetMoney()
     end
 end)
+
+function ns.makeRow(id)
+    local panel = CreateFrame("Frame", "SeedPanel", UIParent)
+    local row = CreateFrame("Frame", nil, panel)
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.choose = CreateFrame("Button", "$parentChoose", row, "UIPanelButtonTemplate")
+    function row:Bind(item)
+        self.item = item
+        self.name:SetText(tostring(item))
+    end
+    row:Bind(id)
+    row.choose:SetScript("OnClick", function() ns.picked = row.item end)
+    return row
+end
+
+function ns.annotate(tip)
+    tip:AddLine("Selected item")
+end
