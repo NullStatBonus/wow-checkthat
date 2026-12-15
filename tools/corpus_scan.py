@@ -105,10 +105,7 @@ def load_census(client):
         d = json.load(f)
     with open(os.path.join(HERE, "events", client + ".json"), encoding="utf-8") as f:
         ev = json.load(f)
-    events = set()
-    for v in ev.values():
-        if isinstance(v, (list, dict)):
-            events.update(k for k in v if isinstance(k, str))
+    events = set(ev["events"])
     templates = set(d.get("templateNames") or {})
     try:
         with open(os.path.join(HERE, "clients", "templates.json"), encoding="utf-8") as f:
@@ -126,6 +123,8 @@ def load_census(client):
         "namespaces": {k: set(v) for k, v in (d.get("namespaces") or {}).items()},
         "frames": set(d.get("frames") or {}),
         "tables": set(d.get("tables") or {}),
+        "table_methods": {name: {key for key, value in row.items() if value == "function"}
+                          for name, row in d.get("tables", {}).items() if isinstance(row, dict)},
         "values": set(d.get("values") or {}),
         "strings": set(d.get("strings") or {}),
         "enums": set(d.get("enums") or {}),
@@ -156,7 +155,8 @@ GDOT = re.compile(r"(?<![.:\w])_G\s*\.\s*([A-Za-z_]\w*)")
 METHOD = re.compile(r":\s*([A-Za-z_]\w*)\s*\(")
 CREATE = re.compile(r"(?<![.:\w])CreateFrame\s*\(")
 SCRIPT_CALL = re.compile(r":\s*(?:SetScript|HookScript)\s*\(")
-HOOK = re.compile(r"(?<![.:\w])hooksecurefunc\s*\(")
+HOOK = re.compile(r"(?<![.:\w])(?:_G\s*\.\s*)?hooksecurefunc\s*\(")
+HOOK_OWNER = re.compile(r"\s*((?:_G\s*\.\s*)?([A-Za-z_]\w*))\s*,")
 LUA_FEATURES = {
     "debugstack": re.compile(r"(?<![.:\w])debugstack\s*\("),
     "goto": re.compile(r"(?<![.:\w])goto\s+[A-Za-z_]"),
@@ -175,7 +175,7 @@ XML_SCRIPT = re.compile(r"<\s*(On[A-Z]\w*|PostClick|PreClick)\b")
 
 BLOCK_WORDS = re.compile(r"(?<![.:\w])(function|do|if|repeat|elseif|else|end|until)\b")
 
-def global_reads(code):
+def global_reads(code, positions=None):
     """The names the code reads that are not a local, parameter or loop name in scope at that point (an alias such as local max = max still reads the global).
     A name a function declares as its parameter hides the global only inside that function; the same name read elsewhere in the file still counts."""
     events = []   # (position, order, kind, data); order puts a block word before a declaration at the same position
@@ -205,7 +205,7 @@ def global_reads(code):
             events.append((m.start(1), 2, "read", m.group(1)))
     events.sort(key=lambda e: (e[0], e[1]))
     scopes, pending, out = [set()], set(), set()   # pending: loop names, owned by the next do block
-    for _, _, kind, data in events:
+    for pos, _, kind, data in events:
         if kind == "word":
             if data in ("function", "if", "repeat"):
                 scopes.append(set())
@@ -224,6 +224,8 @@ def global_reads(code):
             scopes[-1] |= set(data)
         elif not any(data in s for s in scopes):
             out.add(data)
+            if positions is not None:
+                positions.add(pos)
     return out
 
 def scan_lua(src, census, found):
@@ -237,7 +239,8 @@ def scan_lua(src, census, found):
         if m.group(1) in census["enums"]:
             cat("enums", set()).add(m.group(1))
     # A name the file declares local is the file's own, unless it is an alias of the global (local max = max).
-    names = global_reads(code) | set(GDOT.findall(code))
+    positions = set() if "hooksecurefunc" in code else None
+    names = global_reads(code, positions) | set(GDOT.findall(code))
     for name in names - LUA_STD:
         if name in census["functions"]:
             cat("api", set()).add(name)
@@ -269,10 +272,23 @@ def scan_lua(src, census, found):
         s = args and literal(args[0], strings)
         if s and s in census["scripts"]:
             cat("scripts", set()).add(s)
-    # hooksecurefunc("Name", fn) needs the global to exist, not to answer: a hook target is its own category.
+    # Hook registration does not call the target. Only resolve literal, global owners.
     for m in HOOK.finditer(code):
+        if m.start() not in positions:
+            continue
         args = call_args(code, m.end() - 1)
-        s = args and literal(args[0], strings)
+        owner = HOOK_OWNER.match(code, m.end())
+        if owner and len(args) >= 3:
+            if owner.start(1) not in positions:
+                continue
+            ns = owner.group(2)
+            s = literal(args[1], strings)
+            if ns != "_G":
+                if s in census["namespaces"].get(ns, ()) or s in census.get("table_methods", {}).get(ns, ()):
+                    cat("hooks", set()).add(ns + "." + s)
+                continue
+        else:
+            s = args and literal(args[0], strings)
         if s and s in census["functions"]:
             cat("hooks", set()).add(s)
     for feature, rx in LUA_FEATURES.items():

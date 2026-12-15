@@ -66,6 +66,27 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(f["hooks"], {"GetItemInfo"})
         self.assertNotIn("api", f)
 
+    def test_hook_owners_are_censused_and_scope_aware(self):
+        f = self.scan("""
+            hooksecurefunc(_G, "GetItemInfo", h)
+            _G.hooksecurefunc(_G.C_Timer, "After", h)
+            hooksecurefunc(C_Timer, "Unknown", h)
+            hooksecurefunc(other, "UnitName", h)
+            hooksecurefunc(C_Timer, dynamic, h)
+            function nested(hooksecurefunc) hooksecurefunc("UnitName", h) end
+        """)
+        self.assertEqual(f["hooks"], {"GetItemInfo", "C_Timer.After"})
+        self.assertNotIn("cApi", f)
+        self.assertNotIn("hooks", self.scan('local C_Timer = {} hooksecurefunc(C_Timer, "After", h)'))
+        self.assertEqual(self.scan('hooksecurefunc(C_Timer, "After", h)')["hooks"], {"C_Timer.After"})
+
+    def test_hook_mixin_is_separate_from_invocation_and_event_field_types(self):
+        census = cs.load_census("forever")
+        found = {}
+        cs.scan_lua('hooksecurefunc(AuraFrameMixin, "AuraFrame_OnLoad", h) local t = "BagIndex"', census, found)
+        self.assertEqual(found["hooks"], {"AuraFrameMixin.AuraFrame_OnLoad"})
+        self.assertNotIn("BagIndex", found.get("events", set()))
+
     def test_own_locals_params_and_loop_names_are_not_game_names(self):
         f = self.scan("local max = math.max\nlocal function g(UnitName) return UnitName end\nfor GetItemInfo in x do end")
         self.assertNotIn("api", f)
@@ -689,7 +710,11 @@ return function() return nil, nil, nil, nil, {
             broken = [("tableMethods", name + ".OnLoad") for name in
                       ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
             forbidden = ("hooks", "Mixin")
-            got = cov.probe(client, keys + [template, button_hook, script, forbidden] + items + controls + maps + empty + broken)
+            denied = ("hooks", "C_RestrictedActions.CheckAllowProtectedFunctions")
+            allowed = ("hooks", "C_Timer.After")
+            got = cov.probe(client, keys + [template, button_hook, script, forbidden, denied, allowed] + items + controls + maps + empty + broken)
+            self.assertEqual(tuple(got[denied]), ("missing", "SecureHooksAllowed=false"))
+            self.assertEqual(got[allowed][0], "modeled")
             self.assertEqual(tuple(got[forbidden]), ("missing", "SecureHooksAllowed=false"))
             for key in broken:
                 self.assertEqual(tuple(got[key]), ("defaulted", "missing dependency: ModelSceneControlButtonMixin.OnLoad"))

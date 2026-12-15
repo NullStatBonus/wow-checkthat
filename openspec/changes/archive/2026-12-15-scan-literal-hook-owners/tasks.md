@@ -1,0 +1,3 @@
+- [x] Test scope, table hooks, forbidden hooks and event metadata.
+- [x] Separate hook targets from calls and event names from field types.
+- [x] Document static scan limits.
