@@ -851,6 +851,14 @@ On both clients, `RunScript` leaves the supplied text in
 records `targetToken`, `button` and `modifiers` in `clickBindingRequest`.
 Neither request executes. Reset and reload clear the traces.
 
+On Era, use `ctx.state({ incomingAccountCurrency = true })` or
+`ctx.state({ incomingAuctionReplication = true })` to test a listener for
+`ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED` or `REPLICATE_ITEM_LIST_UPDATE`.
+Each call supplies a single notification with no arguments. Neither changes
+the data or enables a service. On Forever, call
+`C_CurrencyInfo.RequestCurrencyDataForAccountCharacters()` or
+`C_AuctionHouse.ReplicateItems()`. Use `ctx.advance(0)` for the auction result.
+
 To test an addon's response to a client diagnostic, use
 `ctx.state({incomingWarning="Example exceeded its execution limit"})` or
 `ctx.state({incomingForbidden={addon="Example",call="UseAction()"}})`.

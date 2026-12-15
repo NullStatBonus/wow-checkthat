@@ -480,6 +480,11 @@ local function exercise(ctx)
         action("housing-reset", ctx.state, { housing = false })
     end
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
+    if C_CurrencyInfo.RequestCurrencyDataForAccountCharacters then
+        action("account-currency", C_CurrencyInfo.RequestCurrencyDataForAccountCharacters)
+    elseif ctx.client == "era" then
+        action("incoming-account-currency", ctx.state, { incomingAccountCurrency = true })
+    end
     change("mail", { mail = { open = true, { sender = "Sender", subject = "Mail", money = 50 } } })
     action("take-money", TakeInboxMoney, 1)
     action("draft-money", SetSendMailMoney, 5)
@@ -810,6 +815,7 @@ local function exercise(ctx)
     action("close-trainer", CloseTrainer)
     action("auction-open", ctx.state, { auctions = { open = true } })
     if QueryAuctionItems then
+        action("incoming-auction-replication", ctx.state, { incomingAuctionReplication = true })
         change("auction-bag", { bags = { [0] = { size = 2, slots = { { id = 2589, name = "Cloth", count = 3 } } } } })
         action("auction-pickup", C_Container.PickupContainerItem, 0, 1)
         action("auction-sell", ClickAuctionSellItemButton, nil, "LeftButton")

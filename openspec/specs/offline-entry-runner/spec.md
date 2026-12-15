@@ -7150,3 +7150,10 @@ Level 9 SHALL deliver an explicit Forever Eclipse direction string once without 
 #### Scenario: Incoming direction
 - **WHEN** a Forever test supplies a direction notice and then clears it
 - **THEN** the listener receives the supplied string once and clearing sends nothing
+
+### Requirement: Era incoming snapshot notifications
+Level 9 SHALL support separate incoming account currency and auction replication notices on Era without adding the Forever service APIs.
+
+#### Scenario: Repeated notices
+- **WHEN** a test supplies the same Era notice twice
+- **THEN** registered listeners receive two callbacks without arguments and legacy list state stays unchanged

@@ -12803,6 +12803,18 @@ return function(env)
             requests[#requests + 1] = { framesToSkip = framesToSkip }
         end
     end)
+    -- Era documents both zero-argument notifications but exposes neither request.
+    if client == "era" then
+        for areaName, event in pairs({
+            incomingAccountCurrency = "ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED",
+            incomingAuctionReplication = "REPLICATE_ITEM_LIST_UPDATE",
+        }) do
+            capi.areas[areaName] = function(value)
+                assert(value == true, areaName .. " needs true")
+                return { { event, n = 1 } }
+            end
+        end
+    end
     -- ScriptWarnings and RestrictedActions report client diagnostics independently
     -- of the harness's own protected-call checks.
     capi.areas.incomingWarning = function(text)

@@ -974,3 +974,10 @@ The event report SHALL exclude events observed exclusively through incoming- tri
 #### Scenario: Mixed sources
 - **WHEN** an incoming notice and an independent action both deliver an event
 - **THEN** independent delivery credit remains for that event
+
+### Requirement: Snapshot event provenance
+The report SHALL distinguish Era incoming snapshot notices from Forever currency and auction requests.
+
+#### Scenario: Different request surfaces
+- **WHEN** both clients exercise the account currency and auction replication listeners
+- **THEN** only Era gives these callbacks inbound-only attribution

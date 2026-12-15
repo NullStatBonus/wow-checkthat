@@ -1282,7 +1282,12 @@ return function() return nil, nil, nil, nil, {
                                 TRAIT_TREE_CURRENCY_INFO_UPDATED=["stage-failed-commit", "stage-retry"],
                                 CONFIG_COMMIT_FAILED=["commit-failure"], TRAIT_CONFIG_UPDATED=["commit-retry"])
                 client_inbound.add("ARENA_TEAM_INVITE_REQUEST")
+                expected["ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED"] = ["incoming-account-currency"]
+                expected["REPLICATE_ITEM_LIST_UPDATE"] = ["incoming-auction-replication"]
+                client_inbound.update(("ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED", "REPLICATE_ITEM_LIST_UPDATE"))
             if client == "forever":
+                expected["ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED"] = ["account-currency"]
+                expected["CURRENCY_TRANSFER_LOG_UPDATE"] = ["account-currency"]
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
                 expected["ECLIPSE_DIRECTION_CHANGE"] = ["incoming-eclipse"]
                 client_inbound.add("ECLIPSE_DIRECTION_CHANGE")

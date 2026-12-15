@@ -805,6 +805,13 @@ Era LFGInfoDocumentation declares no arguments for `LFG_UPDATE_RANDOM_INFO`.
 Addons read the random dungeon catalog on both clients. A fixture change
 signals the new order independently of queue access.
 
+Era 1.15.9.71313 CurrencyInfoDocumentation and AuctionHouseDocumentation declare
+`ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED` and `REPLICATE_ITEM_LIST_UPDATE`
+as synchronous events without payloads. The Era function census lacks their
+request APIs. Explicit notifications test listener delivery only. Forever
+1.60.1.71346 exposes both requests. The simulator checks their separate
+currency and auction paths. Only events used by the scanned addons enter the weighted report. Live activation and timing remain unmeasured.
+
 Both pinned UnitDocumentation files specify one synchronous direction string for
 `ECLIPSE_DIRECTION_CHANGE`. The historical Cata EclipseBarFrame recognizes
 `sun`, `moon` and `none`. Only Era exposes `GetEclipseDirection` in the
