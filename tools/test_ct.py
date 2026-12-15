@@ -1180,6 +1180,7 @@ end)
 local _, ns = ...
 function ns.refresh() C_Discord.RefreshAuth() end
 function ns.request()
+    ns.kiosk = Kiosk.GetKioskLoginInfo()
     TargetToggle()
     OutageDetected()
     ClearOutage()
@@ -1222,7 +1223,8 @@ end
             "tests/test_requests.lua": """
 local ct = ...
 ct.test("outbound", function(ctx)
-    ctx.state({arrowCallouts={[42]=true}, restrictedRequests={}})
+    ctx.state({arrowCallouts={[42]=true}, restrictedRequests={},
+        account={kioskEnabled=true,kioskSession={loginAvailable=true}}})
     ctx.character({
         player={faction="Neutral",canSelectFaction=true,gmEuropaBugsEnabled=true,gmEuropaSuggestionsEnabled=true,
             gmSurveyQuestions={{text="Helpful?",answers={"Yes"}}}},
@@ -1240,6 +1242,7 @@ ct.test("outbound", function(ctx)
     ctx.ns.request()
     ctx.eq(ctx.state().arrowCallouts.requests[1],42,"acknowledgement")
     ctx.eq(#ctx.state().restrictedRequests,3,"restricted attempts")
+    ctx.eq(ctx.ns.kiosk,"fixture-account","synthetic kiosk")
     if rawget(_G, "C_Discord") then
         ctx.character({discord={enabled=true, authorized=true}})
         ctx.ns.refresh()
@@ -1260,7 +1263,7 @@ end)
         self.assertEqual(report["failed"], 0, out)
         self.assertNotIn("private ", out)
         for client in ct.CLIENT_ALIAS:
-            expected = ["TargetToggle", "OutageDetected", "ClearOutage",
+            expected = ["TargetToggle", "OutageDetected", "ClearOutage", "Kiosk.GetKioskLoginInfo",
                         "RequestRatedInfo", "RequestBattlegroundInstanceInfo", "RequestRandomBattlegroundInstanceInfo",
                         "UpdateWarGamesList", "SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance", "ChannelSetAllSilent",
                         "ChannelSetPartyMemberSilent", "GMSurveyAnswerSubmit", "GMSurveyCommentSubmit",

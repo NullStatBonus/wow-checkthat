@@ -2539,6 +2539,17 @@ return function(env)
         local function kioskSession()
             return (S.account.kioskEnabled == true and S.account.kioskSession) or {}
         end
+        -- Both AccountLogin files unpack three fields. Only a boolean enters
+        -- the fixture. Never read login details from the host or account.
+        def("Kiosk.GetKioskLoginInfo", function(...)
+            local available = kioskSession().loginAvailable
+            if available == nil or select("#", ...) ~= 0 then
+                if st.onEmpty then st.onEmpty("Kiosk.GetKioskLoginInfo") end
+                return
+            end
+            if st.onChosen then st.onChosen("Kiosk.GetKioskLoginInfo") end
+            if available then return "fixture-account", "fixture-placeholder", "realm.invalid" end
+        end)
         -- The kiosk UI requests an action. Only record intent in an opted-in snapshot.
         local function kioskRequest(path, key, value, ...)
             local session = S.account.kioskSession
@@ -2631,7 +2642,7 @@ return function(env)
             local kiosk = v and v.kioskSession
             if kiosk ~= nil and kiosk ~= false then
                 assert(type(kiosk) == "table", "account.kioskSession needs a table")
-                for _, key in ipairs({"isExpired", "isCompetitive", "isInLobby", "isActive", "isTimed"}) do
+                for _, key in ipairs({"isExpired", "isCompetitive", "isInLobby", "isActive", "isTimed", "loginAvailable"}) do
                     assert(kiosk[key] == nil or type(kiosk[key]) == "boolean", "account.kioskSession." .. key .. " needs a boolean")
                 end
                 if client == "era" then

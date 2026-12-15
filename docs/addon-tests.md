@@ -712,6 +712,8 @@ Forever's `wowLabsParty` supports `members`, `partySize`, `playlistEntryID`, `qu
 
 On both clients, War Game selections follow visible rows as headers collapse. Use `name="header"` for a section. `UpdateWarGamesList()` sets `pvp.warGameListRequested`. Era reads `pvp.arenaSeasonActive` separately from the season number. With survey questions supplied, inspect `ctx.character().gmSurveyRequests` for answers, comments and submit attempts. Use fictional comments. Reload clears this local trace.
 
+To exercise both branches of a kiosk availability check, use `ctx.state({account={kioskEnabled=true,kioskSession={loginAvailable=true}}})`. On either client, `Kiosk.GetKioskLoginInfo()` then returns three fixed dummy strings. Set `loginAvailable=false` for no values. Omit the flag to keep the call unsupported. The flag accepts only a boolean. Never supply real login details. This fixture cannot authenticate or establish that an addon can access login data in game.
+
 Use `ctx.state({account={kioskEnabled=true,kioskSession={isExpired=false,isCompetitive=true}}})` for kiosk reads. Era accepts `isInLobby`. Forever adds `isActive`, `isTimed`, `secondsRemaining`, `durations` by experience and `blizzCon={experience=Enum.Bc26Experience.Skyborne,coldSwapEnabled=true}`. Time values are snapshots.
 
 Forever [Runeforge fixtures](../tests/test_level9_runeforge_queries.lua) supply ordered `powerLists` per item or globally for a query without an item. Supply `journalLists` under `ctx.state().runeforge` for exact class, specialization, covenant and filter matches. An item's `runeforge.modifierInfo` matches the power, slot index and ordered modifiers. Building a craft description leaves the item unchanged.

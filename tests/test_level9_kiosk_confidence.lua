@@ -38,4 +38,36 @@ test("Era keeps only its censused kiosk start request", function()
     end, W.ERA), "returned [Kiosk.StartSession|true|true]")
 end)
 
+for _, toc in ipairs({ W.ERA, W.FOREVER }) do
+    test(toc.." kiosk login availability uses only synthetic fields", function()
+        W.final(function(ctx, st)
+            local missing, chosen = 0, 0
+            st.onEmpty = function(name) if name == "Kiosk.GetKioskLoginInfo" then missing = missing + 1 end end
+            st.onChosen = function(name) if name == "Kiosk.GetKioskLoginInfo" then chosen = chosen + 1 end end
+            local function seed(enabled, available)
+                ctx.state({ account = { kioskEnabled = enabled, kioskSession = { loginAvailable = available } } })
+            end
+            seed(false, true)
+            T.eq(Kiosk.GetKioskLoginInfo(), nil)
+            seed(true, nil)
+            T.eq(Kiosk.GetKioskLoginInfo(), nil)
+            seed(true, false)
+            T.eq(Kiosk.GetKioskLoginInfo(), nil)
+            seed(true, true)
+            T.eq(Kiosk.GetKioskLoginInfo(nil), nil)
+            T.raises(function() seed(true, "invalid") end, "loginAvailable")
+            local function check(...)
+                T.eq(select("#", ...), 3)
+                T.same({...}, { "fixture-account", "fixture-placeholder", "realm.invalid" })
+            end
+            check(Kiosk.GetKioskLoginInfo())
+            T.eq(chosen, 2)
+            T.eq(missing, 3)
+            T.same(ctx.state().account.kioskSession, { loginAvailable = true })
+            seed(true, false)
+            T.eq(Kiosk.GetKioskLoginInfo(), nil)
+        end, toc)
+    end)
+end
+
 W.finish()
