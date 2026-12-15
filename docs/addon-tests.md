@@ -378,6 +378,20 @@ For a failure, replace the final update with `ctx.state({voicePlayback={utteranc
 
 Changes to `voice.pttPressed`, `voice.silenced`, `voice.speakForMeAllowed` and `voice.speakForMe` update their respective listeners. Provider selection affects speech availability and activity. Set `pushToTalkSetting` on an existing channel for its separate string callback.
 
+## Collection and service notices
+
+Use level 9 snapshots. Include the unchanged data for any area you replace.
+
+- In `ctx.character`, change `social.muteList` using a set such as `{Scout=true}`. With `social.clubsEnabled=true`, send `social.clubError={action=actionID,error=errorID,clubType=typeID}` using values from `Enum.ClubActionType`, `Enum.ClubErrorType` and `Enum.ClubType`.
+- In `ctx.state`, set `voice.error={platformCode=-24,statusCode=Enum.VoiceChatStatusCode.ProxyConnectionTimeOut}`. Repeat an unchanged snapshot to check that the error fires once. On Forever, an explicit change to `voice.providerID` also notifies provider listeners.
+- Under `ctx.state` set one-shot `tokenMarket` flags `redeemFrameShow`, `redeemGameTimeUpdated`, `redeemBalanceUpdated` or `auctionSold` to true. Use `redeemConfirmChoice=1` for a prompt and `redeemResult={result=LE_TOKEN_RESULT_SUCCESS,choiceType=1}` for a separate response. The indices must be positive integers. No transaction takes place.
+
+Forever also compares successive snapshots in these areas.
+
+- Start with `account.warbandScenes.entries={}` and add an entry such as `[4]={name="Camp",owned=true}`. Changing only a favorite does not announce a new scene.
+- Start with `runeforge.powers={}`. Add or change a power row to refresh its information. Set `runeforge.newPowerID` to an ID present in the same snapshot to announce a learned power. An unchanged ID does not repeat the announcement.
+- Change `petBattle[owner][slot]` during an open battle. Health, maximum health and XP callbacks carry the difference between snapshots. Level and pet type callbacks carry the new value. Keep `auras[].instanceID` stable while changing an aura. Add or remove an instance for application or cancellation.
+
 ## Equipment warnings and server notices
 
 At level 9, `C_Item.EquipItemByName` leaves a refundable item or a bound tradeable item in its bag until the player accepts. Use a bag row with `equipLoc="INVTYPE_CHEST"` and either `purchase={money=5,refundSeconds=60}` or `bound=true,tradeable=true`. The warning carries destination slot 5 and, on Forever, the source item location. Use `EquipPendingItem(5)` to end the refund or trade window and equip the same item. Use `CancelPendingEquip(5)` to preserve it. The simulator checks refund eligibility first if both flags apply.

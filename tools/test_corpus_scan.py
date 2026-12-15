@@ -1403,7 +1403,7 @@ return function() return nil, nil, nil, nil, {
                      "close-runeforge", "incoming-leave-runeforge")
                 also("GARRISON_BUILDING_PLACED", "garrison-start-building", "garrison-start-second-building")
                 also("GARRISON_BUILDING_ACTIVATABLE", "garrison-construction-finished")
-                also("CONTENT_TRACKING_LIST_UPDATE", "incoming-tracking-disabled")
+                also("CONTENT_TRACKING_LIST_UPDATE", "incoming-tracking-disabled", "incoming-tracking-catalogs", "incoming-tracking-metadata")
                 also("GARRISON_MISSION_LIST_UPDATE", "garrison-open-mission-chest")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
@@ -1568,6 +1568,17 @@ return function() return nil, nil, nil, nil, {
                 "photo-sharing-disabled-upload": "PHOTO_SHARING_PHOTO_UPLOAD_STATUS",
                 "token-buy-disabled": "TOKEN_BUY_RESULT",
                 "request-token-confirmation": "TOKEN_BUY_CONFIRM_REQUIRED",
+                "incoming-club-error": "CLUB_ERROR",
+                "incoming-mute-list": "MUTELIST_UPDATE",
+                "incoming-social-reset": "MUTELIST_UPDATE",
+                "incoming-voice-error": "VOICE_CHAT_ERROR",
+                "incoming-token-auction-sold": "TOKEN_AUCTION_SOLD",
+                "incoming-token-redeem-balance": "TOKEN_REDEEM_BALANCE_UPDATED",
+                "incoming-token-redeem-confirmation": "TOKEN_REDEEM_CONFIRM_REQUIRED",
+                "incoming-token-redeem-frame": "TOKEN_REDEEM_FRAME_SHOW",
+                "incoming-token-redeem-game-time": "TOKEN_REDEEM_GAME_TIME_UPDATED",
+                "incoming-token-redeem-result": "TOKEN_REDEEM_RESULT",
+                "token-sell-confirmation": "TOKEN_SELL_CONFIRM_REQUIRED",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1810,6 +1821,14 @@ return function() return nil, nil, nil, nil, {
                     "favorite-owned-scene": "WARBAND_SCENE_FAVORITES_UPDATED",
                     "generate-weekly-rewards": "WEEKLY_REWARDS_UPDATE",
                     "claim-weekly-reward": "WEEKLY_REWARDS_UPDATE",
+                    "incoming-voice-devices": "VOICE_CHAT_VOICE_PROVIDER_CHANGED",
+                    "incoming-power-learned": "NEW_RUNEFORGE_POWER_ADDED RUNEFORGE_POWER_INFO_UPDATED",
+                    "incoming-scene-unlock": "NEW_WARBAND_SCENE_ADDED",
+                    "incoming-tracking-metadata": "TRACKABLE_INFO_UPDATE TRACKING_TARGET_INFO_UPDATE",
+                    "incoming-pet-battle-stats": (
+                        "PET_BATTLE_AURA_APPLIED PET_BATTLE_AURA_CANCELED PET_BATTLE_AURA_CHANGED "
+                        "PET_BATTLE_HEALTH_CHANGED PET_BATTLE_LEVEL_CHANGED PET_BATTLE_MAX_HEALTH_CHANGED "
+                        "PET_BATTLE_PET_TYPE_CHANGED PET_BATTLE_XP_CHANGED"),
                     "journal-quest": "AJ_QUEST_LOG_OPEN",
                     "map-quest-lines": "QUESTLINE_UPDATE",
                     "incoming-tutorial-combat": "TUTORIAL_COMBAT_EVENT",

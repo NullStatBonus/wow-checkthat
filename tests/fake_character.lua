@@ -19530,6 +19530,21 @@ return function(env)
     end
     function build.social(v)
         need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
+        if v.clubError ~= nil then
+            local function contains(enum, value)
+                for _, id in pairs(enum) do if id == value then return true end end
+            end
+            local failure = v.clubError
+            need(type(failure) == "table" and contains(_G.Enum.ClubActionType, failure.action)
+                and contains(_G.Enum.ClubErrorType, failure.error) and contains(_G.Enum.ClubType, failure.clubType),
+                "social.clubError needs ClubActionType, ClubErrorType and ClubType values")
+        end
+        if v.muteList ~= nil then
+            need(type(v.muteList) == "table", "social.muteList needs a set of names")
+            for name, muted in pairs(v.muteList) do
+                need(type(name) == "string" and name ~= "" and muted == true, "social.muteList needs a set of names")
+            end
+        end
         for _, club in ipairs(list(v.clubs)) do
             if type(club) == "table" and club.streamsPending ~= nil then
                 need(type(club.streamsPending) == "boolean" and clubFixture.identifier(club.clubId),
@@ -22309,6 +22324,11 @@ return function(env)
         emit("UNIT_THREAT_SITUATION_UPDATE", changedActors)
     end
     function fires.social(v, old)
+        if v.clubsEnabled and v.clubError and not deepEq(v.clubError, old.clubError) then
+            local failure = v.clubError
+            ev("CLUB_ERROR", failure.action, failure.error, failure.clubType)
+        end
+        if not deepEq(v.muteList or {}, old.muteList or {}) then ev("MUTELIST_UPDATE") end
         local function clubRowsByID(rows, key)
             local indexed = {}
             for _, row in ipairs(list(rows)) do

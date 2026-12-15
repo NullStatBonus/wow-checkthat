@@ -46,6 +46,9 @@ return function(env)
             local prior, active = (before[owner] or {}).active, (battle[owner] or {}).active
             if prior and active and prior ~= active then out[#out + 1] = { "PET_BATTLE_PET_CHANGED", owner, n = 2 } end
         end
+        if api.petBattleUpdates and type(previous) == "table" and type(value) == "table" then
+            api.petBattleUpdates(out, before, battle)
+        end
         if round and round ~= before.playbackRound then
             out[#out + 1] = { "PET_BATTLE_PET_ROUND_PLAYBACK_COMPLETE", round, n = 2 }
         end

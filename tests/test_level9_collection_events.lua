@@ -67,4 +67,38 @@ test("Forever creating and deleting saved trait loadouts announce their configur
     end, W.FOREVER), "returned [2|Example|2]")
 end)
 
+test("Forever scene ownership announces new IDs after the initial snapshot", function()
+    T.eq(W.ok(9, function(ctx)
+        local seen = W.watch("NEW_WARBAND_SCENE_ADDED")
+        local entries = { [9] = { owned = false }, [5] = { owned = true } }
+        local state = { account = { warbandScenes = { entries = entries } } }
+        ctx.state(state)
+        entries[9].owned = true
+        entries[7] = { owned = true }
+        entries[5].isFavorite = true
+        ctx.state(state)
+        ctx.state(state)
+        entries[9].owned = false
+        ctx.state(state)
+        return W.J(C_WarbandScene.HasWarbandScene(7), table.concat(seen, ","))
+    end, W.FOREVER), "returned [true|NEW_WARBAND_SCENE_ADDED|7,NEW_WARBAND_SCENE_ADDED|9]")
+end)
+
+test("Forever Runeforge metadata refresh does not imply learning a power", function()
+    T.eq(W.ok(9, function(ctx)
+        local seen = W.watch("RUNEFORGE_POWER_INFO_UPDATED", "NEW_RUNEFORGE_POWER_ADDED")
+        local powers = { [5] = { name = "First" } }
+        local spec = { powers = powers }
+        ctx.state({ runeforge = spec })
+        powers[5].name = "Updated"
+        ctx.state({ runeforge = spec })
+        powers[7], spec.newPowerID = { name = "Second" }, 7
+        ctx.state({ runeforge = spec })
+        ctx.state({ runeforge = spec })
+        T.raises(function() ctx.state({ runeforge = { newPowerID = 8, powers = powers } }) end, "newPowerID")
+        local name = C_LegendaryCrafting.GetRuneforgePowerInfo(7).name
+        return W.J(name, table.concat(seen, ","))
+    end, W.FOREVER), "returned [Second|RUNEFORGE_POWER_INFO_UPDATED|5,RUNEFORGE_POWER_INFO_UPDATED|7,NEW_RUNEFORGE_POWER_ADDED|7]")
+end)
+
 W.finish()

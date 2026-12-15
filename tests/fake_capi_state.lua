@@ -2743,6 +2743,7 @@ return function(env)
             local interstitial = v and v.subscriptionInterstitial
             local previousInterstitial = S.account.subscriptionInterstitial
             local previousPreferredPlay = S.account.preferredPlay
+            local oldScenes = type(S.account.warbandScenes) == "table" and S.account.warbandScenes.entries
             if client == "forever" and v ~= false and interstitial ~= nil then
                 local limits = Enum.SubscriptionInterstitialTypeMeta
                 assert(nonnegativeInteger(interstitial) and interstitial <= limits.MaxValue,
@@ -2783,6 +2784,18 @@ return function(env)
             if client == "forever" then
                 if v ~= false and interstitial ~= nil and interstitial ~= previousInterstitial then
                     events[#events + 1] = { "SHOW_SUBSCRIPTION_INTERSTITIAL", interstitial, n = 2 }
+                end
+                local scenes = S.account.warbandScenes
+                if type(oldScenes) == "table" and type(scenes) == "table" and type(scenes.entries) == "table" then
+                    local added = {}
+                    for id, row in pairs(scenes.entries) do
+                        if nonnegativeInteger(id) and id > 0 and type(row) == "table" and row.owned == true
+                            and (type(oldScenes[id]) ~= "table" or oldScenes[id].owned ~= true) then
+                            added[#added + 1] = id
+                        end
+                    end
+                    table.sort(added)
+                    for _, id in ipairs(added) do events[#events + 1] = { "NEW_WARBAND_SCENE_ADDED", id, n = 2 } end
                 end
                 local preferredPlay = S.account.preferredPlay
                 if type(preferredPlay) == "table" and preferredPlay.loaded == true
@@ -4900,7 +4913,23 @@ return function(env)
                     checkedList(v[key], function(id) return nonnegativeInteger(id) and id > 0 end, "runeforge." .. key .. " needs a list of IDs")
                 end
             end
-            return setRuneforge(v)
+            local learned = v.newPowerID
+            assert(learned == nil or (validID(learned) and v.powers and v.powers[learned]),
+                "runeforge.newPowerID needs a power in this snapshot")
+            local before = S.runeforge
+            local events = setRuneforge(v)
+            if before.powers then
+                local updated = {}
+                for id, row in pairs(v.powers or {}) do
+                    if not sameValue(before.powers[id], row) then updated[#updated + 1] = id end
+                end
+                table.sort(updated)
+                for _, id in ipairs(updated) do events[#events + 1] = { "RUNEFORGE_POWER_INFO_UPDATED", id, n = 2 } end
+            end
+            if learned and learned ~= before.newPowerID then
+                events[#events + 1] = { "NEW_RUNEFORGE_POWER_ADDED", learned, n = 2 }
+            end
+            return events
         end
         local function itemData(loc)
             local item = itemAt(loc)
@@ -13773,6 +13802,16 @@ return function(env)
         local function speaking() return S.voice.providerID ~= 1 and S.voice.speakForMe == true end
         local setVoice = capi.areas.voice
         capi.areas.voice = function(v)
+            local failure = v and v.error
+            if failure ~= nil and failure ~= false then
+                local codes = _G.Enum.VoiceChatStatusCode
+                local valid
+                for _, code in pairs(codes) do
+                    if type(failure) == "table" and failure.statusCode == code and code ~= codes.Success then valid = true end
+                end
+                assert(valid and type(failure.platformCode) == "number" and math.abs(failure.platformCode) < math.huge,
+                    "voice.error needs a platform code and failure status")
+            end
             if client == "era" and v and v.commandStrings ~= nil then
                 local strings = v.commandStrings
                 assert(type(strings) == "table" and type(strings.leave) == "string" and strings.leave ~= ""
@@ -13856,6 +13895,13 @@ return function(env)
             end
             local previous, allowed, active = S.voice, canSpeak(), speaking()
             setVoice(v)
+            if failure and not sameValue(failure, previous.error) then
+                out[#out + 1] = { "VOICE_CHAT_ERROR", failure.platformCode, failure.statusCode, n = 3 }
+            end
+            local provider = S.voice.providerID
+            if client == "forever" and (provider == 0 or provider == 1) and provider ~= previous.providerID then
+                out[#out + 1] = { "VOICE_CHAT_VOICE_PROVIDER_CHANGED", provider, n = 2 }
+            end
             local function flag(field, event)
                 local current = S.voice[field] == true
                 if current ~= (previous[field] == true) then out[#out + 1] = { event, current, n = 2 } end
@@ -14664,14 +14710,36 @@ return function(env)
     -- Store and auction UI reread the cached token price after receiving the
     -- result code. Both are explicit snapshots, including failures without a price.
     S.tokenMarket = {}
+    local tokenNotices = {
+        { "statusChanged", "TOKEN_STATUS_CHANGED" },
+        { "redeemFrameShow", "TOKEN_REDEEM_FRAME_SHOW" },
+        { "redeemGameTimeUpdated", "TOKEN_REDEEM_GAME_TIME_UPDATED" },
+        { "redeemBalanceUpdated", "TOKEN_REDEEM_BALANCE_UPDATED" },
+        { "auctionSold", "TOKEN_AUCTION_SOLD" },
+    }
     capi.areas.tokenMarket = function(v)
         assert(v == false or type(v) == "table", "tokenMarket needs a table or false")
-        assert(v == false or v.statusChanged == nil or type(v.statusChanged) == "boolean",
-            "tokenMarket.statusChanged needs a boolean")
-        S.tokenMarket = v == false and {} or copy(v)
-        S.tokenMarket.statusChanged = nil
-        -- The auction views reread the status and poll interval on this notice.
-        return v and v.statusChanged and { { "TOKEN_STATUS_CHANGED", n = 1 } } or {}
+        local market = v == false and {} or copy(v)
+        local events = {}
+        for _, notice in ipairs(tokenNotices) do
+            local field, name = notice[1], notice[2]
+            assert(market[field] == nil or type(market[field]) == "boolean",
+                "tokenMarket." .. field .. " needs a boolean")
+            if market[field] then events[#events + 1] = { name, n = 1 } end
+            market[field] = nil
+        end
+        local choice = market.redeemConfirmChoice
+        assert(choice == nil or (nonnegativeInteger(choice) and choice > 0),
+            "tokenMarket.redeemConfirmChoice needs a positive integer")
+        if choice then events[#events + 1] = { "TOKEN_REDEEM_CONFIRM_REQUIRED", choice, n = 2 } end
+        local result = market.redeemResult
+        assert(result == nil or (type(result) == "table" and nonnegativeInteger(result.result)
+            and result.result > 0 and nonnegativeInteger(result.choiceType) and result.choiceType > 0),
+            "tokenMarket.redeemResult needs result and choiceType as positive integers")
+        if result then events[#events + 1] = { "TOKEN_REDEEM_RESULT", result.result, result.choiceType, n = 3 } end
+        market.redeemConfirmChoice, market.redeemResult = nil, nil
+        S.tokenMarket = market
+        return events
     end
     def("C_WowTokenPublic.GetCurrentMarketPrice", function() return S.tokenMarket.price end)
     def("C_WowTokenPublic.UpdateMarketPrice", function()
@@ -15107,6 +15175,57 @@ return function(env)
             local a = auras(owner, slot)[index]
             if a then return a.auraID, a.instanceID, a.turnsRemaining, a.isBuff, a.casterOwner, a.casterIndex end
         end)
+
+        if client == "forever" then
+            local stats = {
+                { "health", "HEALTH_CHANGED", true }, { "maxHealth", "MAX_HEALTH_CHANGED", true },
+                { "xp", "XP_CHANGED", true }, { "level", "LEVEL_CHANGED" }, { "petType", "PET_TYPE_CHANGED" },
+            }
+            local function auraInstances(pet)
+                local list, byID = {}, {}
+                if type(pet.auras) == "table" then
+                    for _, aura in ipairs(pet.auras) do
+                        if type(aura) == "table" and nonnegativeInteger(aura.instanceID) and not byID[aura.instanceID] then
+                            list[#list + 1] = aura.instanceID
+                            byID[aura.instanceID] = aura
+                        end
+                    end
+                end
+                return list, byID
+            end
+            capi.petBattleUpdates = function(out, before, battle)
+                for owner = 0, 2 do
+                    for slot = 0, owner == 0 and 0 or 3 do
+                        local prior = (before[owner] or {})[slot]
+                        local current = (battle[owner] or {})[slot]
+                        if type(prior) == "table" and type(current) == "table" then
+                            for _, stat in ipairs(stats) do
+                                local old, new = prior[stat[1]], current[stat[1]]
+                                if type(old) == "number" and type(new) == "number" and old ~= new then
+                                    out[#out + 1] = { "PET_BATTLE_" .. stat[2], owner, slot, stat[3] and new - old or new, n = 4 }
+                                end
+                            end
+                        end
+                        if type(prior) == "table" or type(current) == "table" then
+                            local oldIDs, old = auraInstances(type(prior) == "table" and prior or {})
+                            local newIDs, new = auraInstances(type(current) == "table" and current or {})
+                            for _, id in ipairs(oldIDs) do
+                                if not new[id] then
+                                    out[#out + 1] = { "PET_BATTLE_AURA_CANCELED", owner, slot, id, n = 4 }
+                                end
+                            end
+                            for _, id in ipairs(newIDs) do
+                                if not old[id] then
+                                    out[#out + 1] = { "PET_BATTLE_AURA_APPLIED", owner, slot, id, n = 4 }
+                                elseif not sameValue(old[id], new[id]) then
+                                    out[#out + 1] = { "PET_BATTLE_AURA_CHANGED", owner, slot, id, n = 4 }
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
 
         -- SharedPetBattleTemplates also reads ability definitions outside combat.
         area("petBattleData", nil, {})

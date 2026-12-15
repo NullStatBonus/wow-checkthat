@@ -216,10 +216,16 @@ local function exercise(ctx)
     change("flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = false } } } } })
     change("learn-flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = true } } } } })
     if C_PetBattles and C_PetBattles.GetActivePet then
-        local battle = { [1] = { active = 1, {}, {} }, [2] = { active = 1, {} } }
+        local pet = { health = 100, maxHealth = 100, xp = 20, level = 2, petType = 1, auras = {
+            { auraID = 42, instanceID = 11, turnsRemaining = 2 }, { auraID = 42, instanceID = 12, turnsRemaining = 2 },
+        } }
+        local battle = { [1] = { active = 1, pet, {} }, [2] = { active = 1, {} } }
         action("pet-opening", ctx.state, { petBattle = battle })
         battle.openingDone = true
         action("pet-ready", ctx.state, { petBattle = battle })
+        pet.health, pet.maxHealth, pet.xp, pet.level, pet.petType = 80, 120, 25, 3, 2
+        pet.auras = { { auraID = 42, instanceID = 12, turnsRemaining = 1 }, { auraID = 42, instanceID = 13, turnsRemaining = 3 } }
+        action("incoming-pet-battle-stats", ctx.state, { petBattle = battle })
         battle[1].active, battle.playbackRound = 2, 1
         action("pet-round", ctx.state, { petBattle = battle })
         battle.over = true
@@ -2246,6 +2252,10 @@ local function exercise(ctx)
     end
     if interface == 16001 then
         local kinds = Enum.PlayerInteractionType
+        action("incoming-power-list", ctx.state, { runeforge = { powers = {} } })
+        action("incoming-power-learned", ctx.state, { runeforge = {
+            powers = { [7] = { name = "Example", state = Enum.RuneforgePowerState.Available } }, newPowerID = 7,
+        } })
         change("incoming-open-runeforge", { interaction = { type = kinds.LegendaryCrafting, runeforgeIsUpgrade = false } })
         action("close-runeforge", C_LegendaryCrafting.CloseRuneforgeInteraction)
         change("incoming-open-runeforge-upgrade", { interaction = { type = kinds.LegendaryCrafting, runeforgeIsUpgrade = true } })
@@ -2283,6 +2293,8 @@ local function exercise(ctx)
         for key, value in pairs(previous) do account[key] = value end
         account.warbandScenes = { entries = { [4] = { name = "Camp", quality = 2, owned = true } } }
         action("incoming-owned-scene", ctx.state, { account = account })
+        account.warbandScenes.entries[6] = { name = "Grove", quality = 2, owned = true }
+        action("incoming-scene-unlock", ctx.state, { account = account })
         action("favorite-owned-scene", C_WarbandScene.SetFavorite, 4, true)
         action("restore-account-after-scene", ctx.state, { account = previous })
     end
@@ -2298,6 +2310,11 @@ local function exercise(ctx)
         action("return-to-tutorial", C_Tutorial.ReturnToTutorialArea)
         local tracking = {}
         for key, value in pairs(ctx.state().contentTracking) do tracking[key] = value end
+        tracking.entries, tracking.targets = {}, {}
+        action("incoming-tracking-catalogs", ctx.state, { contentTracking = tracking })
+        tracking.entries = { [Enum.ContentTrackingType.Appearance] = { [7] = { title = "Cloak" } } }
+        tracking.targets = { [Enum.ContentTrackingTargetType.Achievement] = { [9] = { text = "Explore" } } }
+        action("incoming-tracking-metadata", ctx.state, { contentTracking = tracking })
         tracking.enabled = false
         action("incoming-tracking-disabled", ctx.state, { contentTracking = tracking })
     end
@@ -2354,6 +2371,29 @@ local function exercise(ctx)
         action("essence-activation-rejected", e.ActivateEssence, 8, 40)
         action("essence-close-forge", e.CloseForge)
     end
+    do
+        local social, voice = ctx.character().social, ctx.state().voice
+        change("incoming-club-error", { social = { clubsEnabled = true, clubError = {
+            action = Enum.ClubActionType.ErrorClubActionRedeemTicket,
+            error = Enum.ClubErrorType.ErrorCommunitiesUnknownTicket, clubType = Enum.ClubType.BattleNet,
+        } } })
+        change("incoming-mute-list", { social = { muteList = { Scout = true } } })
+        change("incoming-social-reset", { social = social or {} })
+        local state = {}
+        for key, value in pairs(voice) do state[key] = value end
+        state.error = { platformCode = -24, statusCode = Enum.VoiceChatStatusCode.ProxyConnectionTimeOut }
+        action("incoming-voice-error", ctx.state, { voice = state })
+        action("incoming-voice-reset", ctx.state, { voice = voice })
+    end
+    action("incoming-token-redeem-frame", ctx.state, { tokenMarket = { redeemFrameShow = true } })
+    action("incoming-token-redeem-game-time", ctx.state, { tokenMarket = { redeemGameTimeUpdated = true, minutesRemaining = 30 } })
+    action("incoming-token-redeem-balance", ctx.state, { tokenMarket = { redeemBalanceUpdated = true, balanceAmount = 15 } })
+    action("incoming-token-redeem-confirmation", ctx.state, { tokenMarket = { redeemConfirmChoice = 1 } })
+    action("incoming-token-redeem-result", ctx.state, { tokenMarket = { redeemResult = { result = LE_TOKEN_RESULT_SUCCESS, choiceType = 1 } } })
+    action("incoming-token-sell-setup", ctx.state, { tokenMarket = { enabled = true, guaranteedPrice = 75 } })
+    action("token-sell-confirmation", C_WowTokenUI.StartTokenSell, "Item-1")
+    action("incoming-token-auction-sold", ctx.state, { tokenMarket = { auctionSold = true } })
+    action("incoming-token-notices-reset", ctx.state, { tokenMarket = false })
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns
