@@ -1370,6 +1370,17 @@ return function() return nil, nil, nil, nil, {
                 also("AUCTION_HOUSE_SHOW", "incoming-multisell-deposit")
                 also("INSPECT_READY", "inspect-honor-target")
                 also("NEW_AUCTION_UPDATE", "post-auction-stacks", "select-auction-stack")
+            also("QUEST_DETAIL", "select-quest-for-item-refresh")
+            also("GOSSIP_CLOSED", "incoming-gossip-code-withdrawn")
+            also("UNIT_POWER_UPDATE", "incoming-native-language")
+            also("AUCTION_HOUSE_SHOW", "incoming-auction-delivery-delay")
+            also("AUCTION_HOUSE_CLOSED", "incoming-auction-delivery-close")
+            if client == "era":
+                also("AUCTION_HOUSE_CLOSED", "incoming-auction-disabled")
+            also("MAIL_SHOW", "incoming-inbox-removal-setup")
+            also("MAIL_SUCCESS", "inbox-delete", "inbox-return")
+            also("MAIL_CLOSED", "incoming-inbox-removal-close")
+            also("BAG_CONTAINER_UPDATE", "incoming-held-bag-open-request")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
             also("MERCHANT_CLOSED", "incoming-item-merchant-close")
@@ -1440,7 +1451,9 @@ return function() return nil, nil, nil, nil, {
                 "incoming-community-invitation": "CLUB_INVITATION_ADDED_FOR_SELF",
                 "incoming-community-removal-and-finder-status": "CLUB_REMOVED_MESSAGE CLUB_FINDER_ENABLED_OR_DISABLED",
                 "incoming-voice-channel-refresh": "VOICE_CHAT_CHANNEL_DISPLAY_NAME_CHANGED "
-                                                  "VOICE_CHAT_CHANNEL_MEMBER_ACTIVE_STATE_CHANGED VOICE_CHAT_TTS_VOICES_UPDATE",
+                                                  "VOICE_CHAT_CHANNEL_MEMBER_ACTIVE_STATE_CHANGED VOICE_CHAT_TTS_VOICES_UPDATE "
+                                                  "VOICE_CHAT_CHANNEL_PTT_CHANGED VOICE_CHAT_PTT_BUTTON_PRESSED_STATE_CHANGED "
+                                                  "VOICE_CHAT_SILENCED_CHANGED VOICE_CHAT_SPEAK_FOR_ME_ACTIVE_STATUS_UPDATED",
                 "incoming-voice-devices": "VOICE_CHAT_INPUT_DEVICES_UPDATED VOICE_CHAT_OUTPUT_DEVICES_UPDATED",
                 "incoming-item-bind-enchant": "BIND_ENCHANT",
                 "incoming-item-replace-enchant": "REPLACE_ENCHANT",
@@ -1463,6 +1476,24 @@ return function() return nil, nil, nil, nil, {
                 "rename-custom-set": "TRANSMOG_CUSTOM_SETS_CHANGED",
                 "modify-custom-set": "TRANSMOG_CUSTOM_SETS_CHANGED",
                 "delete-custom-set": "TRANSMOG_CUSTOM_SETS_CHANGED",
+                "incoming-camera-turn": "NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED",
+                "incoming-alternative-language": "LANGUAGE_LIST_CHANGED ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED",
+                "incoming-initial-club-list": "INITIAL_CLUBS_LOADED",
+                "use-party-class-colors": "UPDATE_CHAT_COLOR_NAME_BY_CLASS",
+                "incoming-speech-start": "VOICE_CHAT_TTS_PLAYBACK_STARTED",
+                "incoming-speech-failure": "VOICE_CHAT_TTS_PLAYBACK_FAILED",
+                "incoming-auction-disabled": "AUCTION_HOUSE_DISABLED",
+                "incoming-auction-delivery-delay": "AUCTION_HOUSE_ITEM_DELIVERY_DELAY_UPDATE",
+                "incoming-held-bag-open-request": "BAG_OPEN",
+                "inbox-delete": "CLOSE_INBOX_ITEM",
+                "inbox-return": "CLOSE_INBOX_ITEM",
+                "incoming-battlemaster-show-with-vehicles": "BATTLEFIELDS_SHOW PVP_VEHICLE_INFO_UPDATED",
+                "incoming-battlemaster-closed": "BATTLEFIELDS_CLOSED",
+                "incoming-war-game-invite-expired": "BATTLEFIELD_QUEUE_TIMEOUT",
+                "incoming-cemetery-list-from-gossip": "REQUEST_CEMETERY_LIST_RESPONSE",
+                "incoming-gossip-code-prompt": "GOSSIP_ENTER_CODE",
+                "incoming-gossip-map-pin": "DYNAMIC_GOSSIP_POI_UPDATED",
+                "incoming-quest-offer-item-change": "QUEST_ITEM_UPDATE",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1498,7 +1529,6 @@ return function() return nil, nil, nil, nil, {
                 "incoming-vehicle-indicator": "PLAYER_GAINS_VEHICLE_DATA",
                 "eject-passenger": "VEHICLE_PASSENGERS_CHANGED",
                 "leave-indicated-vehicle": "PLAYER_LOSES_VEHICLE_DATA",
-                "incoming-alternative-language": "ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED",
                 "incoming-travel-summon": "CONFIRM_SUMMON",
                 "enter-spirit-healer-range": "AREA_SPIRIT_HEALER_IN_RANGE",
                 "spirit-heal-wave": "AREA_SPIRIT_HEALER_OUT_OF_RANGE",
@@ -1566,6 +1596,7 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-loot"] += " LOOT_HISTORY_AUTO_SHOW"
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
+                paths["incoming-alternative-language"] += " CAN_PLAYER_SPEAK_LANGUAGE_CHANGED"
                 paths["collect-appearance"] += " TRANSMOG_COSMETIC_COLLECTION_SOURCE_ADDED"
                 paths.update({
                     "confirm-censored-premade-listing": "LFG_LIST_CENSORED_ACTIVE_ENTRY_UPDATE",
@@ -1667,6 +1698,9 @@ return function() return nil, nil, nil, nil, {
                     "incoming-tutorial-combat": "TUTORIAL_COMBAT_EVENT",
                     "favorite-stable-pet": "PET_STABLE_FAVORITES_UPDATED",
                 })
+            speech = "VOICE_CHAT_SPEAK_FOR_ME_FEATURE_STATUS_UPDATED"
+            self.assertIn("incoming-speech-disabled", catalog["triggers"][speech])
+            self.assertEqual(speech in catalog["inboundOnly"], client == "era")
             for action, names in paths.items():
                 for event in names.split():
                     self.assertIn(action, catalog["triggers"].get(event, []), (client, event))

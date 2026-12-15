@@ -7935,7 +7935,14 @@ return function(env)
     d.MuteSoundFile = function(f) S.player.mutedSounds = S.player.mutedSounds or {}; S.player.mutedSounds[f] = true end
     d.UnmuteSoundFile = function(f) if S.player.mutedSounds then S.player.mutedSounds[f] = nil end end
     d.StopMusic = function() S.player.music = nil end
-    d.SetChatColorNameByClass = function(kind, on) S.player.chatColorByClass = S.player.chatColorByClass or {}; S.player.chatColorByClass[kind] = on and true or false end
+    d.SetChatColorNameByClass = function(kind, on)
+        S.player.chatColorByClass = S.player.chatColorByClass or {}
+        local colors = S.player.chatColorByClass
+        on = not not on
+        if colors[kind] == on then return end
+        colors[kind] = on
+        fire("UPDATE_CHAT_COLOR_NAME_BY_CLASS", kind, on)
+    end
     -- TutorialFrame flags a tutorial when displayed. Triggering only requests
     -- display. Clear suppresses all alerts until the settings reset.
     do
@@ -10315,6 +10322,7 @@ return function(env)
             mailCommand(function()
                 if mails()[i] ~= m then return end
                 table.remove(S.mail, i)
+                fire("CLOSE_INBOX_ITEM", i)
                 fire("MAIL_INBOX_UPDATE")
                 fire("MAIL_SUCCESS")
             end)
@@ -12061,7 +12069,10 @@ return function(env)
                 local t = ((match() or {}).teams or {})[i]
                 if t then return t.name, t.rating, t.ratingNew, t.ratingMMR, t.size end
             end
-            d.IsBattlefieldArena = arena
+            d.IsBattlefieldArena = function()
+                local row = battlegrounds()[p().battlemasterIndex]
+                return arena() or row ~= nil and row.isArena == true
+            end
             d.IsRatedBattleground = d["C_PvP.IsRatedBattleground"]
             d.InActiveBattlefield = d["C_PvP.IsActiveBattlefield"]
             api("GetArenaCrowdControlDuration", function(token)
@@ -12178,8 +12189,8 @@ return function(env)
             -- PVPHelper on both clients sends an answer. Match creation remains a server snapshot.
             d.WarGameRespond = function(accept)
                 local invite = p().warGameInvite
-                if not invite or type(accept) ~= "boolean" or now() - p().snapshotTime >= invite.timeout then return end
-                p().warGameInvite, p().warGameResponse = nil, accept
+                if not invite or type(accept) ~= "boolean" or now() >= p().warGameExpires then return end
+                p().warGameInvite, p().warGameExpires, p().warGameResponse = nil, nil, accept
             end
             d.GetWorldPVPQueueMapName = function(isEntry)
                 return rows("worldQueueNames")[isEntry and "entry" or "queue"]
@@ -18703,6 +18714,11 @@ return function(env)
         for bag, spec in pairs(v) do
             need(type(bag) == "number" and type(spec) == "table", "bag " .. tostring(bag) .. " is { size = n, slots = { [slot] = item } }")
             local b = { size = spec.size or (out[bag] and out[bag].size) or (bag == -1 and bankSlots() or 16), slots = {}, bagType = spec.bagType, name = spec.name, item = itemOf(spec.item) }
+            if spec.openRequested ~= nil then
+                need(type(spec.openRequested) == "boolean" and bag % 1 == 0 and bag >= 0
+                    and bag <= (client == "era" and 4 or 5), "openRequested needs a boolean on a held bag")
+                b.openRequested = spec.openRequested
+            end
             -- Forever documents a slot but does not specify how to convert a tab ID.
             if client == "forever" and spec.bankFlagSlot ~= nil then
                 local index = _G.Enum.BagIndex
@@ -19230,6 +19246,8 @@ return function(env)
             build.location(dest)
         end
         local out = copy(v)
+        need(out.cemeteryListFromGossip == nil or type(out.cemeteryListFromGossip) == "boolean",
+            "location.cemeteryListFromGossip needs a boolean")
         for _, field in ipairs({ "creatureFamilies", "creatureTypes" }) do
             need(v[field] == nil or type(v[field]) == "table", "location." .. field .. " needs an ID map")
             for id, row in pairs(v[field] or {}) do
@@ -19249,6 +19267,7 @@ return function(env)
         end
         local fogByID={}
         for _, map in pairs(out.maps or {}) do
+            need(map.gossipPoi == nil or type(map.gossipPoi) == "table", "location.gossipPoi needs a map pin")
             local fog=map.fogOfWar
             if client=="forever" and fog~=nil then
                 need(type(fog)=="table" and isID(fog.fogOfWarID) and type(fog.backgroundAtlas)=="string"
@@ -19462,6 +19481,8 @@ return function(env)
     end
     function build.gossip(v)
         need(type(v) == "table", "gossip is { options = { { name, icon } }, availableQuests = { { title, questID } }, activeQuests = {}, friendship = {} }")
+        need(v.codePromptID == nil or isID(v.codePromptID), "gossip.codePromptID needs a positive option ID")
+        need(v.codePromptID == nil or v.confirmation == nil, "gossip.codePromptID and confirmation are mutually exclusive")
         local prompt = v.confirmation
         if prompt ~= nil then
             need(type(prompt) == "table" and type(prompt.id) == "number" and math.abs(prompt.id) < math.huge
@@ -19516,6 +19537,7 @@ return function(env)
                     "social.friendInviteNames needs GUIDs and nonempty names")
             end
         end
+        need(v.clubsPending == nil or type(v.clubsPending) == "boolean", "social.clubsPending must be boolean")
         need(v.blockLimitReached == nil or v.blockLimitReached == "RID" or v.blockLimitReached == "CID",
             "social.blockLimitReached needs RID or CID")
         need(v.bnLogin == nil or type(v.bnLogin) == "boolean", "social.bnLogin must be boolean")
@@ -20883,6 +20905,25 @@ return function(env)
             ev("VEHICLE_UPDATE")
         end
         fires.formList(v.forms, old.forms)
+        if type(v.languages) == "table" and type(old.languages) == "table" and not deepEq(v.languages, old.languages) then
+            ev("LANGUAGE_LIST_CHANGED")
+            if client == "forever" then
+                local function permissions(rows, other, canSpeak)
+                    local known = {}
+                    for _, row in ipairs(other) do
+                        if type(row) == "table" and row.id then known[row.id] = true end
+                    end
+                    for _, row in ipairs(rows) do
+                        if type(row) == "table" and isID(row.id) and not known[row.id] then
+                            ev("CAN_PLAYER_SPEAK_LANGUAGE_CHANGED", row.id, canSpeak)
+                            known[row.id] = true
+                        end
+                    end
+                end
+                permissions(old.languages, v.languages, false)
+                permissions(v.languages, old.languages, true)
+            end
+        end
         if v.alternativeDefaultLanguageID ~= old.alternativeDefaultLanguageID then
             ev("ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED")
         end
@@ -20983,6 +21024,9 @@ return function(env)
         end
         if resized then ev("BAG_CONTAINER_UPDATE") end
         ev("BAG_UPDATE_DELAYED")
+        for _, bag in ipairs(order) do
+            if v[bag] and v[bag].openRequested and not (old[bag] and old[bag].openRequested) then ev("BAG_OPEN", bag) end
+        end
     end
     function fires.auras(v, old)
         local seen, order = {}, {}
@@ -21048,6 +21092,8 @@ return function(env)
                     made:SetShown(S.worldUIVisible ~= false)
                 end
                 signal(u, "UNIT_ADDED", "nameplate" .. i)
+            elseif not u.forbidden and (u.behindCamera == true) ~= (old[i].behindCamera == true) then
+                ev("NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED", "nameplate" .. i, u.behindCamera == true)
             end
         end
     end
@@ -21099,6 +21145,10 @@ return function(env)
     function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
     function fires.markers() ev("RAID_TARGET_UPDATE") end
     function fires.location(v, old)
+        if v.cemeteryListFromGossip ~= nil then
+            ev("REQUEST_CEMETERY_LIST_RESPONSE", v.cemeteryListFromGossip)
+            v.cemeteryListFromGossip = nil
+        end
         for id, layer in pairs(v.maps or {}) do
             local before = (old.maps or {})[id]
             if type(layer) == "table" and type(before) == "table" and layer.digSites and before.digSites
@@ -21158,6 +21208,7 @@ return function(env)
         end
         if changed("explored") then ev("MAP_EXPLORATION_UPDATED") end
         if changed("pois") then ev("AREA_POIS_UPDATED") end
+        if changed("gossipPoi") then ev("DYNAMIC_GOSSIP_POI_UPDATED") end
         if client == "forever" and old.mapID and v.mapID and old.mapID ~= v.mapID then
             ev("PLAYER_MAP_CHANGED", old.mapID, v.mapID)
         end
@@ -21789,7 +21840,18 @@ return function(env)
             end
         end
     end
-    function fires.questgiver() ev("QUEST_GREETING") end
+    function fires.questgiver(v, old)
+        local offer, prior = v.current, old.current
+        if type(offer) == "table" and type(prior) == "table" and offer.id and offer.id == prior.id then
+            for _, key in ipairs({ "choices", "rewards", "required" }) do
+                if not deepEq(offer[key] or {}, prior[key] or {}) then
+                    ev("QUEST_ITEM_UPDATE")
+                    return
+                end
+            end
+        end
+        ev("QUEST_GREETING")
+    end
     function fires.lootRolls(v, old)
         local active, ended = {}, {}
         for i, r in ipairs(v) do
@@ -21937,10 +21999,32 @@ return function(env)
         if reply and not deepEq(reply, old.warGameReply) then
             ev("WARGAME_REQUEST_RESPONSE", reply.guid, reply.name, reply.accepted)
         end
-        local invite = v.warGameInvite
-        if invite and not deepEq(invite, old.warGameInvite) then
-            ev("WARGAME_REQUESTED", invite.challenger, invite.mapName, invite.timeout, invite.tournamentRules)
+        do
+            local invite = v.warGameInvite
+            if invite and deepEq(invite, old.warGameInvite)
+                and (v.warGameExpires == old.warGameExpires or now() < old.warGameExpires) then
+                v.warGameInvite, v.warGameExpires = old.warGameInvite, old.warGameExpires
+            elseif invite then
+                v.warGameExpires = now() + invite.timeout
+                _G.C_Timer.After(invite.timeout, function()
+                    if S.pvp and S.pvp.warGameInvite == invite then
+                        fire("BATTLEFIELD_QUEUE_TIMEOUT")
+                    end
+                end)
+                ev("WARGAME_REQUESTED", invite.challenger, invite.mapName, invite.timeout, invite.tournamentRules)
+            end
         end
+        do
+            local row = (v.battlegrounds or {})[v.battlemasterIndex]
+            local prior = (old.battlegrounds or {})[old.battlemasterIndex]
+            if row and (not prior or row.id ~= prior.id or row.battlegroundID ~= prior.battlegroundID
+                or row.name ~= prior.name or (row.isArena == true) ~= (prior.isArena == true)) then
+                ev("BATTLEFIELDS_SHOW", row.isArena == true, row.id or row.battlegroundID)
+            elseif prior and not row then
+                ev("BATTLEFIELDS_CLOSED")
+            end
+        end
+        if not deepEq(v.vehicles or {}, old.vehicles or {}) then ev("PVP_VEHICLE_INFO_UPDATED") end
         ev("UPDATE_BATTLEFIELD_STATUS", 1)
         ev("UPDATE_BATTLEFIELD_SCORE")
         if not (st.surface.namespaces.C_PvP and st.surface.namespaces.C_PvP.GetActiveMatchState) then return end
@@ -22126,6 +22210,9 @@ return function(env)
             return indexed
         end
         if old.clubsEnabled and v.clubsEnabled then
+            if old.clubsPending and not v.clubsPending and type(v.clubs) == "table" then
+                ev("INITIAL_CLUBS_LOADED")
+            end
             local before = clubRowsByID(old.clubs, "clubId")
             local current = clubRowsByID(v.clubs, "clubId")
             for _, club in ipairs(list(v.clubs)) do
@@ -22373,10 +22460,13 @@ return function(env)
         end
         ev("GOSSIP_SHOW")
         local prompt, prior = v.confirmation, old.confirmation
+        if (not prompt and prior) or (not v.codePromptID and old.codePromptID) then
+            ev("GOSSIP_CONFIRM_CANCEL")
+        end
         if prompt and (not prior or prompt.id ~= prior.id or prompt.text ~= prior.text or prompt.cost ~= prior.cost) then
             ev("GOSSIP_CONFIRM", prompt.id, prompt.text, prompt.cost)
-        elseif not prompt and prior then
-            ev("GOSSIP_CONFIRM_CANCEL")
+        elseif v.codePromptID and v.codePromptID ~= old.codePromptID then
+            ev("GOSSIP_ENTER_CODE", v.codePromptID)
         end
     end
     function fires.macros() ev("UPDATE_MACROS") end

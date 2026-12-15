@@ -362,7 +362,32 @@ Use `ctx.state` to set `itemText.fullPage = true` on an open book. For a widget 
 
 At level 9 the addon runs in game, including before login. The first load reports `C_Glue.IsFirstLoadThisSession()` as true. A UI reload reports false. Supply an existing NPC token in `interaction.unit` to reopen a closed valid interaction with `C_PlayerInteractionManager.InteractUnit`. The fixture resolves `anyinteract` to this token or the target. It does not search nearby units. Item and vocal error sounds track local playback without audio output.
 
-### Gameplay callbacks
+### Speech playback
+
+Configure a local voice, queue a line, then advance through the playback states. Use the ID recorded in `ctx.state().voice.requests`. The first request in a fresh queue has ID 1.
+
+```lua
+ctx.state({ voice = { voices = { { voiceID = 5, name = "Guide" } } } })
+C_VoiceChat.SpeakText(5, "Ready", 0, 80)
+ctx.advance(0)
+ctx.state({ voicePlayback = { utteranceID = 1, playing = true } })
+ctx.state({ voicePlayback = { utteranceID = 1, playing = false } })
+```
+
+For a failure, replace the final update with `ctx.state({voicePlayback={utteranceID=1,failure=13}})`. Use a failure code from `Enum.VoiceTtsStatusCode`. Success and enqueue status are invalid here. Stopped or completed requests ignore late updates. No audio plays.
+
+Changes to `voice.pttPressed`, `voice.silenced`, `voice.speakForMeAllowed` and `voice.speakForMe` update their respective listeners. Provider selection affects speech availability and activity. Set `pushToTalkSetting` on an existing channel for its separate string callback.
+
+## Gameplay callbacks
+
+Supply consecutive `ctx.character` snapshots for these transitions.
+
+- Keep the nameplate slot and GUID while changing `behindCamera`. Replacing the unit or changing a forbidden plate does not send a camera event.
+- Change the explicit `player.languages` list. Forever also reports added and removed language IDs. Reordering alone refreshes the menu. Use `SetChatColorNameByClass("PARTY", true)` to change class colors.
+- With `social.clubsEnabled=true`, replace `social.clubsPending=true` with `social.clubs={}` or a populated list for initial loading.
+- Use `gossip.codePromptID` for a code entry instead of a confirmation. Set or remove `location.maps[mapID].gossipPoi` for a map pin update. Keep the quest ID in `questgiver.current` when changing its `choices`, `rewards` or `required` rows.
+- Set `bags[bagID].openRequested=true` for a held bag. A successful inbox deletion or return closes the old index. With `ctx.state`, set `auctions.disabled=true` to close a disabled auction house. An open auction house accepts `purchasedItemDeliveryDelay` and `cancelledItemDeliveryDelay` together.
+- Use `pvp.battlemasterIndex` to select a `pvp.battlegrounds` row. Changes to `pvp.vehicles` update map vehicles. A `pvp.warGameInvite` expires after `timeout` seconds. Responses and replacements cancel the pending timeout. Supply `location.cemeteryListFromGossip` as a boolean with a graveyard response.
 
 Use these level 9 fixtures on Era and Forever.
 

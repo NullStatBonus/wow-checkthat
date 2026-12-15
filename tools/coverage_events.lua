@@ -152,6 +152,9 @@ local function exercise(ctx)
     change("unit-status", { target = { name = "Guard", guid = guard, powerType = 0, power = 55, distance = 250, faction = "Alliance", classification = "elite", targetable = false },
         focus = { name = "Focus", guid = "Player-1-3", player = true, connected = false, pvp = true } })
     change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
+    change("incoming-camera-turn", { nameplates = {
+        { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001", behindCamera = true },
+    } })
     change("nameplates", { nameplates = {} })
     change("restricted-plate", { nameplates = { { name = "Scout", guid = "Creature-0-0-0-0-2-0000000002", forbidden = true } } })
     change("restricted-plate", { nameplates = {} })
@@ -586,6 +589,7 @@ local function exercise(ctx)
     action("status-message", C_BattleNet.SetCustomMessage, "Ready")
     action("favorite-friend", BNSetFriendFavoriteFlag, 42, true)
     action("decline-friend", BNDeclineFriendInvite, 7)
+    action("use-party-class-colors", SetChatColorNameByClass, "PARTY", true)
     change("channels", { channels = { { name = "General", memberList = "Scout" }, { name = "Club", clubId = 7, streamId = 9 } } })
     action("channel-list", ListChannelByName, "General")
     change("channel-roster", { channels = {
@@ -593,11 +597,16 @@ local function exercise(ctx)
         { name = "Club", clubId = 7, streamId = 9 }, passwordRequests = { "Private" } } })
     do
         local channel = { channelID = 71, channelType = 2, isActive = true, members = { { memberID = 7 } } }
-        local state = { voice = { enabled = true, loggedIn = true, transcriptionAllowed = true, channels = { channel } } }
+        local state = { voice = { enabled = true, loggedIn = true, transcriptionAllowed = true, speakForMeAllowed = true, channels = { channel } } }
         action("voice", ctx.state, state)
+        state.voice.speakForMeAllowed = false
+        action("incoming-speech-disabled", ctx.state, state)
         local member = channel.members[1]
         channel.name, member.isActive = "Party", true
         state.voice.voices = { { voiceID = 5, name = "Local" } }
+        state.voice.pttPressed, state.voice.silenced = true, true
+        state.voice.speakForMeAllowed, state.voice.speakForMe = true, true
+        channel.pushToTalkSetting = "A"
         action("incoming-voice-channel-refresh", ctx.state, state)
         channel.isMuted, channel.volume = true, 40
         member.guid, member.isMutedForAll, member.isMutedForMe = "Player-1-4", true, true
@@ -610,6 +619,9 @@ local function exercise(ctx)
         action("voice-stop", ctx.state, state)
         action("voice-mode", C_VoiceChat.SetCommunicationMode, 1)
         action("transcribe", C_VoiceChat.ActivateChannelTranscription, 71)
+        action("request-speech-playback", C_VoiceChat.SpeakText, 5, "Ready", 0, 80)
+        action("incoming-speech-start", ctx.state, { voicePlayback = { utteranceID = 1, playing = true } })
+        action("incoming-speech-failure", ctx.state, { voicePlayback = { utteranceID = 1, failure = 13 } })
         action("leave-voice", C_VoiceChat.LeaveChannel, 71)
     end
     -- Explicit incoming messages exercise local routing and line lookup. No send loopback.
@@ -1015,6 +1027,8 @@ local function exercise(ctx)
 
         player = ctx.character().player
         player.toys = {}
+        player.languages = { { name = "Orcish", id = 1 } }
+        change("incoming-native-language", { player = player })
         player.languages = { { name = "Orcish", id = 1 }, { name = "Taur-ahe", id = 3 } }
         player.defaultLanguageID, player.alternativeDefaultLanguageID = 1, 3
         change("incoming-alternative-language", { player = player })
@@ -1944,7 +1958,8 @@ local function exercise(ctx)
         local club = { clubId = 8, clubType = 1, name = "Survey",
             members = { { memberId = 3, name = "Scout", presence = 3 } } }
         local social = { clubsEnabled = true, clubs = { club }, finder = { enabled = true } }
-        change("club-refresh-setup", { social = social })
+        change("incoming-club-list-pending", { social = { clubsEnabled = true, clubsPending = true } })
+        change("incoming-initial-club-list", { social = social })
         club.members[1].presence = 1
         club.members[2] = { memberId = 4, name = "Guide", presence = 1 }
         change("incoming-community-roster-change", { social = social })
@@ -2029,6 +2044,51 @@ local function exercise(ctx)
         action("item-merchant-remove-trade-timer-confirm", SellCursorItem)
         change("incoming-item-merchant-close", { merchant = false })
     end
+    change("incoming-gossip-code-prompt", { gossip = {
+        options = { { name = "Unlock", gossipOptionID = 42 } }, codePromptID = 42,
+    } })
+    change("incoming-gossip-code-withdrawn", { gossip = {} })
+    do
+        local location = ctx.character().location
+        local map = { gossipPoi = { id = 8, name = "Post", position = { x = 0.25, y = 0.5 } } }
+        change("incoming-gossip-map-pin", { location = { maps = { [17] = map } } })
+        change("incoming-gossip-map-pin-removed", { location = location or false })
+    end
+    do
+        local giver = ctx.character().questgiver
+        local quest = { id = 77, title = "Supplies", rewards = { { id = 312, name = "Old reward" } } }
+        change("incoming-quest-offer-for-item-refresh", { questgiver = { available = { quest } } })
+        action("select-quest-for-item-refresh", SelectAvailableQuest, 1)
+        quest.rewards[1].name = "New reward"
+        change("incoming-quest-offer-item-change", { questgiver = { available = { quest }, current = quest } })
+        change("incoming-restore-quest-offer-after-item-refresh", { questgiver = giver or false })
+    end
+    do
+        change("incoming-inbox-removal-setup", { mail = { { subject = "Return" }, { subject = "Delete", canDelete = true } } })
+        action("inbox-delete", DeleteInboxItem, 2)
+        action("inbox-return", ReturnInboxItem, 1)
+        change("incoming-inbox-removal-close", { mail = false })
+        local bags = ctx.character().bags
+        bags[1] = { slots = { 2589 }, openRequested = true }
+        change("incoming-held-bag-open-request", { bags = bags })
+        action("held-bag-close", CloseBag, 1)
+        action("incoming-auction-disabled", ctx.state, { auctions = { open = true, disabled = true } })
+        action("incoming-auction-delivery-delay", ctx.state, { auctions = { open = true, purchasedItemDeliveryDelay = 0, cancelledItemDeliveryDelay = 60 } })
+        action("incoming-auction-delivery-close", ctx.state, { auctions = false })
+    end
+    change("incoming-battlemaster-show-with-vehicles", { pvp = {
+        battlemasterIndex = 1, battlegrounds = { { id = 12, name = "Gulch", instances = { 21 } } },
+        vehicles = { [1411] = { { x = .3, y = .4, isAlive = true, name = "Cart" } } },
+    } })
+    change("incoming-battlemaster-closed", { pvp = {
+        warGameInvite = { challenger = "Rival", mapName = "Gulch", timeout = 2, tournamentRules = false },
+    } })
+    action("incoming-war-game-invite-expired", ctx.advance, 2)
+    change("incoming-cemetery-list-from-gossip", { location = { mapID = 1411, cemeteryListFromGossip = true,
+        maps = { [1411] = { graveyards = {
+            { graveyardID = 40, position = { x = .1, y = .2 }, name = "North", isGraveyardSelectable = true },
+        } } },
+    } })
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

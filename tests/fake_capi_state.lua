@@ -1044,12 +1044,28 @@ return function(env)
     do
         S.auctions = {}
         capi.areas.auctions = function(v)
-            local open = S.auctions.open == true
+            local old, events = S.auctions, {}
             S.auctions = copy(v or {})
-            if open == (S.auctions.open == true) then return {} end
-            return { { open and "AUCTION_HOUSE_CLOSED" or "AUCTION_HOUSE_SHOW", n = 1 } }
+            local a = S.auctions
+            if a.disabled == true then a.open = false end
+            local open = old.open == true
+            if open ~= (a.open == true) then
+                events[#events + 1] = { open and "AUCTION_HOUSE_CLOSED" or "AUCTION_HOUSE_SHOW", n = 1 }
+            end
+            if a.disabled == true and old.disabled ~= true then
+                events[#events + 1] = { "AUCTION_HOUSE_DISABLED", n = 1 }
+            end
+            local bought, cancelled = a.purchasedItemDeliveryDelay, a.cancelledItemDeliveryDelay
+            if a.open and type(bought) == "number" and bought >= 0 and bought < math.huge
+                and type(cancelled) == "number" and cancelled >= 0 and cancelled < math.huge
+                and (not open or bought ~= old.purchasedItemDeliveryDelay or cancelled ~= old.cancelledItemDeliveryDelay) then
+                events[#events + 1] = { "AUCTION_HOUSE_ITEM_DELIVERY_DELAY_UPDATE", bought, cancelled, n = 3 }
+            end
+            return events
         end
-        local function ready() return not S.auctions.pending and not S.auctions.query and S.auctions.ready ~= false end
+        local function ready()
+            return S.auctions.disabled ~= true and not S.auctions.pending and not S.auctions.query and S.auctions.ready ~= false
+        end
         local function rows(kind)
             local a = S.auctions
             local view = (a.views or {})[kind]
@@ -13665,6 +13681,8 @@ return function(env)
             for _, m in ipairs(c and c.members or {}) do if m.memberID == id then return m end end
         end
         -- Compare joined channels by identity. A new channel supplies its initial roster.
+        local function canSpeak() return S.voice.providerID ~= 1 and S.voice.speakForMeAllowed == true end
+        local function speaking() return S.voice.providerID ~= 1 and S.voice.speakForMe == true end
         local setVoice = capi.areas.voice
         capi.areas.voice = function(v)
             if client == "era" and v and v.commandStrings ~= nil then
@@ -13690,6 +13708,9 @@ return function(env)
                 local id = c.channelID
                 local old = id and channel("channelID", id)
                 if old then
+                    if type(c.pushToTalkSetting) == "string" and c.pushToTalkSetting ~= old.pushToTalkSetting then
+                        changed("PTT_CHANGED", id, c.pushToTalkSetting)
+                    end
                     if type(c.name) == "string" and c.name ~= old.name then
                         changed("DISPLAY_NAME_CHANGED", id, c.name)
                     end
@@ -13745,7 +13766,16 @@ return function(env)
                     end
                 end
             end
+            local previous, allowed, active = S.voice, canSpeak(), speaking()
             setVoice(v)
+            local function flag(field, event)
+                local current = S.voice[field] == true
+                if current ~= (previous[field] == true) then out[#out + 1] = { event, current, n = 2 } end
+            end
+            flag("silenced", "VOICE_CHAT_SILENCED_CHANGED")
+            flag("pttPressed", "VOICE_CHAT_PTT_BUTTON_PRESSED_STATE_CHANGED")
+            if allowed ~= canSpeak() then out[#out + 1] = { "VOICE_CHAT_SPEAK_FOR_ME_FEATURE_STATUS_UPDATED", n = 1 } end
+            if active ~= speaking() then out[#out + 1] = { "VOICE_CHAT_SPEAK_FOR_ME_ACTIVE_STATUS_UPDATED", n = 1 } end
             return out
         end
         def("C_VoiceChat.GetChannel", function(id) return copy(channel("channelID", id)) end)
@@ -13872,7 +13902,6 @@ return function(env)
 
         -- ChannelFrame: the Discord provider does not support transcription or Speak for Me.
         local function canTranscribe() return S.voice.providerID ~= 1 and S.voice.transcriptionAllowed == true end
-        local function canSpeak() return S.voice.providerID ~= 1 and S.voice.speakForMeAllowed == true end
         voice("IsTranscriptionAllowed", canTranscribe)
         voice("IsSpeakForMeAllowed", canSpeak)
         voice("IsTranscribing", function() return channel("isTranscribing", true) ~= nil end)
@@ -13885,11 +13914,14 @@ return function(env)
         voice("ActivateChannelTranscription", function(id) transcribe(id, true) end)
         voice("DeactivateChannelTranscription", function(id) transcribe(id, false) end)
         local function provider(id)
+            local allowed, active = canSpeak(), speaking()
             S.voice.providerID = id
             if id == 1 then
                 for _, c in ipairs(S.voice.channels or {}) do transcribe(c.channelID, false) end
             end
             notify("ACTIVE_VOICE_PROVIDER_CHANGED", id)
+            if allowed ~= canSpeak() then notify("SPEAK_FOR_ME_FEATURE_STATUS_UPDATED") end
+            if active ~= speaking() then notify("SPEAK_FOR_ME_ACTIVE_STATUS_UPDATED") end
         end
         voice("SetActiveVoiceProvider", function(id)
             if id ~= 0 and id ~= 1 then return false end
@@ -14069,7 +14101,7 @@ return function(env)
             end)
         end
 
-        def("C_VoiceChat.IsSpeakForMeActive", function() return S.voice.speakForMe == true and S.voice.providerID ~= 1 end)
+        def("C_VoiceChat.IsSpeakForMeActive", speaking)
         def("C_VoiceChat.IsMuted", function() return S.voice.muted == true end)
         def("C_VoiceChat.GetActiveVoiceProviderID", function() return S.voice.providerID end)
         def("C_VoiceChat.GetTtsVoices", function() return copy(S.voice.voices or {}) end)
@@ -14168,9 +14200,34 @@ return function(env)
             v.requests[id] = { text = text, voiceID = v.remoteVoices[1].voiceID, remote = true, queued = true }
             notify("TTS_SPEAK_TEXT_UPDATE", 6, id)
         end)
+        -- Playback is separate from the enqueue result. Late device replies cannot
+        -- complete a stopped request or a request the speech engine rejected.
+        capi.areas.voicePlayback = function(v)
+            assert(type(v) == "table" and nonnegativeInteger(v.utteranceID) and v.utteranceID > 0,
+                "voicePlayback needs a positive utteranceID")
+            local id, failure = v.utteranceID, v.failure
+            assert((type(v.playing) == "boolean" and failure == nil) or
+                (v.playing == nil and nonnegativeInteger(failure) and failure > 0 and failure <= 13 and failure ~= 6),
+                "voicePlayback needs playing or a failure status")
+            local request = (S.voice.requests or {})[id]
+            if not request or not request.queued then return end
+            if failure then
+                request.playing, request.queued = false, false
+                return { { "VOICE_CHAT_TTS_PLAYBACK_FAILED", id, failure, n = 3 } }
+            elseif v.playing and not request.playing then
+                request.playing = true
+                return { { "VOICE_CHAT_TTS_PLAYBACK_STARTED", id, n = 2 } }
+            elseif not v.playing and request.playing then
+                request.playing, request.queued = false, false
+                return { { "VOICE_CHAT_TTS_PLAYBACK_FINISHED", id, n = 2 } }
+            end
+        end
         voice("StopSpeakingText", function()
             for id, request in ipairs(S.voice.requests or {}) do
-                if request.queued then request.queued = false; notify("TTS_PLAYBACK_FINISHED", id) end
+                if request.queued then
+                    request.queued, request.playing = false, false
+                    notify("TTS_PLAYBACK_FINISHED", id)
+                end
             end
         end)
     end
