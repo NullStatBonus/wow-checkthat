@@ -548,6 +548,16 @@ offline data formatter. The warning preference still applies. A function
 call in the input produces an unsupported-expression message. Plans
 continue to reject `/dump`.
 
+With pinned UI source, both clients run the stock permission checks for
+`SlashCmdList.SCRIPT` and `SlashCmdList.TABLEINSPECT`. After the checks
+pass, read `ctx.character().scriptRequest` for the original text or
+`ctx.character().tableInspectRequest` for a dotted path to an accessible
+table. For example, inspecting `MyAddon.settings` records that path
+when both keys exist and the result is a table. The lookup uses raw keys.
+Calls, missing paths and automatic frame selection stay unresolved.
+No command text runs and no inspector window opens. Reload clears both
+requests. These handlers do not extend the plan command allow list.
+
 On Forever, inspect these local requests after an addon calls the API.
 They do not establish server acceptance or change the player's account.
 

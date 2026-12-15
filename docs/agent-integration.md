@@ -556,6 +556,8 @@ On both clients, use `lfg.queue={id=11,category=1,mode="suspended",suspendedPlay
 
 Forever accepts `ctx.state({prototypeDialog={options={[31]={[2]=true}}}})` to trace dialog requests by instance and option in `ctx.state().prototypeDialog.requests`. An enabled, authorized `ctx.character` Discord fixture records refresh attempts in `discord.authRefreshRequested`. Neither trace establishes a service response.
 
+With pinned UI source on either client, inspect `ctx.character().scriptRequest` and `ctx.character().tableInspectRequest` after the stock debug command guards pass. Script text stays inert. Table inspection accepts plain data paths only. Plans retain their existing command allow list.
+
 On Forever, `SortBGList()` uses optional `pvp.battlegrounds` row fields named `sortRank` in ascending order and preserves the selected battlemaster. Without ranks the order is unverified.
 
 Set `pvp.battlemasterIndex` to a one-based `pvp.battlegrounds` row with `groupsAllowed=true` and, on Era, `instances={21,32}`. Accepting a confirmed battlefield slot before its `portSeconds` countdown ends changes its status to active. Declining removes the slot. Set `canBeRaidTarget=false` on a unit to exclude it from raid targets. A pending trade enchant permits item targeting.

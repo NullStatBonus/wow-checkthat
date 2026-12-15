@@ -2135,7 +2135,7 @@ for _,client in ipairs({"era","forever"}) do
             st.onUIFailure=function(path) error(path) end
             T.eq(st.installedFrom["SlashCmdList.WHO"],"fake_socialcommands.lua")
             for _,key in ipairs({"SCRIPT","TABLEINSPECT"}) do
-                T.eq(SlashCmdList[key],st.generated["SlashCmdList."..key],key)
+                T.eq(st.installedFrom["SlashCmdList."..key],"blizzard-ui",key)
             end
             T.eq(st.installedFrom["SlashCmdList.DUMP"],"blizzard-ui")
             T.eq(st.installedFrom["SlashCmdList.RAID_INFO"],"blizzard-ui")

@@ -689,7 +689,14 @@ precedence or whether omitting a command removes an override.
 The shared SlashCommands files check game rules, kiosk mode, beta restrictions
 and the script preference before calling the dump formatter. The offline
 loader binds this handler only when the data-only formatter is available.
-The script and table inspection handlers remain unavailable.
+Both pinned Shared/SlashCommands.lua files also check these guards for
+`SCRIPT` and `TABLEINSPECT`. The first calls `RunScript(msg)`. The second
+requests a table from a return expression before opening the inspector.
+The loader binds the first to the existing request recorder. The second
+uses a raw data path lookup in place of compilation and records the path
+in place of window creation. Frame picking and expression evaluation stay
+unsupported. The census supplies handler names only. No CTProbe sample
+establishes live execution or inspector behavior.
 
 Forever ExpansionDocumentation and SubscriptionInterstitialUI specify
 Clicked, Closed and WebRedirect responses. ItemInteractionUIDocumentation

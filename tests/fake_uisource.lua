@@ -389,7 +389,7 @@ local tutorialFiles = {
 local publicCommands = {
     ["Blizzard_ChatFrameBase/Shared/SlashCommands.lua"] = [[
         COMMENTATOR_ASSIGNPLAYER COMMENTATOR_NAMETEAM COMMENTATOR_OVERRIDE RESET_COMMENTATOR_SETTINGS
-        DISABLE_ADDONS ENABLE_ADDONS RELOAD RAID_INFO VOICECHAT MAKGORA TRANSMOG_OUTFIT DUMP
+        DISABLE_ADDONS ENABLE_ADDONS RELOAD RAID_INFO VOICECHAT MAKGORA TRANSMOG_OUTFIT DUMP SCRIPT TABLEINSPECT
         DISMISSBATTLEPET RANDOMFAVORITEPET RANDOMPET SUMMON_BATTLE_PET WARGAME]],
     ["Blizzard_ChatFrameBase/Classic/SlashCommandsOverrides.lua"] = "FRAMESTACK LOOT_MASTER PERFREPORT SPECTATOR_WARGAME",
     ["Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua"] = [[
@@ -1605,8 +1605,14 @@ function M.load(st, folder, client, env, late)
                             and _G.SlashCmdList[key] == st.generated[path]
                             and not st.installedFrom[path] and type(fn) == "function"
                             and debug.getinfo(fn,"S").source == "@" .. index.text[id].path
-                            and (key ~= "DUMP" or type(safeDump) == "function") then
-                            if key == "DUMP" then
+                            and (key ~= "DUMP" or type(safeDump) == "function")
+                            and (key ~= "SCRIPT" or st.recordScript)
+                            and (key ~= "TABLEINSPECT" or st.inspectorDependencies) then
+                            if key == "SCRIPT" then
+                                setfenv(fn, setmetatable({ RunScript = st.recordScript }, { __index = getfenv(fn) }))
+                            elseif key == "TABLEINSPECT" then
+                                setfenv(fn, setmetatable(st.inspectorDependencies, { __index = getfenv(fn) }))
+                            elseif key == "DUMP" then
                                 -- The stock command's guards still run, but the dump dependency reads data only.
                                 setfenv(fn, setmetatable({ DevTools_DumpCommand = safeDump }, { __index = getfenv(fn) }))
                             end

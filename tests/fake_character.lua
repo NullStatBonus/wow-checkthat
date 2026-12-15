@@ -22052,6 +22052,7 @@ return function(env)
         local snapshot = copy(S, seen)
         snapshot.urlRequest, snapshot.macroRequest = nil, nil
         snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
+        snapshot.tableInspectRequest = nil
         snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
         snapshot.gmSurveyRequests, snapshot.supportRequests = nil, nil
         snapshot.atlasMemberRequest = nil

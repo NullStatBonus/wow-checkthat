@@ -262,6 +262,33 @@ bind("CatalogShopInboundInterface",shop)
 
 -- Use the existing dump formatter and message subscribers. Never compile a
 -- command as Lua. Only plain identifiers, numeric values and data paths.
+local function readPath(msg)
+    if msg=="" or msg:match("^%.") or msg:match("%.$") or msg:find("..",1,true) then return end
+    local value=_G
+    for key in msg:gmatch("[^.]+") do
+        if not key:match("^[a-zA-Z_][a-zA-Z0-9_]*$") or type(value)~="table" or not canaccesstable(value) then return end
+        value=rawget(value,key)
+    end
+    return value,true
+end
+-- The stock inspector requests a chunk for "return <path>". Give it an
+-- inert path token instead of compiling text or retaining the target table.
+st.inspectorDependencies={
+    loadstring=function(source)
+        local path=source:match("^return (.+)$")
+        if not path then return end
+        local value=readPath(path)
+        if type(value)=="table" and canaccesstable(value) then return function() return {path=path} end end
+    end,
+    FrameStackTooltip={SetFrameStack=function() return nil end},
+    DisplayTableInspectorWindow=function(token)
+        if token==UIParent then
+            if st.onEmpty then st.onEmpty("SlashCmdList.TABLEINSPECT") end
+        else
+            st.character.state().tableInspectRequest=token.path
+        end
+    end,
+}
 local function dump(msg)
     local ctx=DevTools_CreateDumpContext()
     if msg:match("^[a-zA-Z_][a-zA-Z0-9_]*$") then
@@ -274,18 +301,8 @@ local function dump(msg)
     ctx:Write("Dump: value="..msg)
     local n=tonumber(msg)
     if n then DevTools_Dump({n},"value") return end
-    local value=_G
-    if not msg:match("^%.") and not msg:match("%.$") and not msg:find("..",1,true) then
-        local valid=msg~=""
-        for key in msg:gmatch("[^.]+") do
-            if not key:match("^[a-zA-Z_][a-zA-Z0-9_]*$") or type(value)~="table" or not canaccesstable(value) then
-                valid=false
-                break
-            end
-            value=rawget(value,key)
-        end
-        if valid then DevTools_Dump({value},"value") return end
-    end
+    local value,valid=readPath(msg)
+    if valid then DevTools_Dump({value},"value") return end
     if st.onDefault then st.onDefault("DevTools_DumpCommand",msg) end
     ctx:Write("Dump: ERROR: unsupported offline expression")
 end

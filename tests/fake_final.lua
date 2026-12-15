@@ -1987,9 +1987,11 @@ return function(env)
         S().macroRequest = { kind = "stop" }
     end)
     -- SlashCommands sends script text to FrameScript. Keep it opaque.
-    def("RunScript", function(text)
+    local function recordScript(text)
         if type(text) == "string" then S().scriptRequest = text end
-    end)
+    end
+    st.recordScript = recordScript
+    def("RunScript", recordScript)
     -- SecureTemplates dispatches a resolved unit, button and modifier mask.
     if client == "forever" then
         def("C_ClickBindings.ExecuteBinding", function(targetToken, button, modifiers)
