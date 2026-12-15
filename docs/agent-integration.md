@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 104
+doc: 9
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -17,7 +17,7 @@ ctx_api: 8
 
 | Key | Meaning | Where the addon meets it |
 | --- | --- | --- |
-| `doc` | Revision of this file's rules. It rises when a rule here changes, even if no number below does. | The stamp (below). |
+| `doc` | Revision of the integration rules. All rule changes in one PR or release share one revision. | The stamp (below). |
 | `checkthat` | Newest released CheckThat addon and toolkit. | Tools the author installs. |
 | `api` | `CheckThat.API_VERSION` in game and in `ct test`. | The bridge file. |
 | `plan_revision` | Newest plan format revision. `ct compile` writes `needs:` for it. | `plans/*.yaml`. |
@@ -43,7 +43,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 5 (`ct.test` option `predicts`, `ct drift --tests`, `ct capture-drift`, `ct mutate`, `ct census-diff`) | 1.4.0 (toolkit) |
 | ctx 6 (behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`, `ct test --confidence`) | 1.4.0 (toolkit) |
 | ctx 7 (`ct.test` options `delayedServer` and `scenario`, `ctx.settle()`, `ct test --confidence-min`, `guessedKeys` reporting) | 1.4.0 (toolkit) |
-| ctx 8 (explicit spellcast results in `ctx.character`) | 1.4.0 (toolkit) |
+| ctx 8 (explicit spellcast results in `ctx.character`) | 1.5.0 (toolkit) |
 
 ## Procedure
 
@@ -256,6 +256,10 @@ end)
 Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare the `offline_level` above. `offline.toc` and `offline.tocs.era` and `.forever` are paths from the repository root, such as `<AddonFolder>/<Addon>_Vanilla.toc`, so the block runs on any clone and in CI. For `ct verify-addon`, each client path must point to the same TOC that `ct test` selects for the target. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
 
 ## Verify
+
+Keep verdict alternatives out of Expect checkboxes. Verify the target version and collect matching open runs before handing off a focused review. Generate `ct verify-addon --handoff DIR` with the full plan and use the matching `/ct focus` command. Pass the same trusted replay hooks to full and focused runs. Keep intentional negative results in separate exploratory replays. Verify fresh evidence across reload. Strict comparisons require automatic results for automatic steps.
+
+Before level 9 tests, follow the [UI source check](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) for each client. Report provider availability separately from behavior the tests exercised.
 
 Run each command that applies, from the addon repository root, and fix every finding except those the notes below say to report:
 
@@ -585,104 +589,9 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 6 | When the addon has test settings: meet the rule "Test settings never outlive a run" and add the test-settings tests from [Tests](#tests). Test settings that a run turned on but a hand toggle also controls follow the run marker. An addon without test settings has nothing to add. |
 | doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-9`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
 | doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
+| doc 9 | Review [verification](#verify) for both clients. Check the target version, replay hooks, focused handoff and fresh evidence across reload. Check local UI source, default answers, mock misses and event delivery before relying on offline results. See [addon tests](addon-tests.md) for optional fixtures. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
-| doc 9 | Keep verdict alternatives out of Expect checkboxes. Before handoff, verify the target version and test fresh evidence across reload. Strict comparisons require automatic results for automatic steps. |
-| doc 10 | For a focused review, generate `ct verify-addon --handoff DIR` with the full plan. Use the matching `/ct focus` command. Collect matching open runs first. |
-| doc 11 | Pass trusted replay hooks to `ct verify-addon --hooks FILE` for both full and focused replay. Keep intentional negative verdicts in separate exploratory replays. |
-| doc 12 | Use optional `eventSequence` with `checks` to require delivery to addon handlers. Existing label lists still work. |
-| doc 13 | Qualify individual event names by source when the scenario depends on how the event was produced. Plain names accept either source. |
-| doc 14 | Check both offline TOC paths against the addon under verification. Review each block’s build, confidence and measured calls. |
-| doc 15 | Level 9 confidence identifies chosen defaults separately from typed defaults. Review both for critical paths. |
-| doc 16 | Check mock matches and misses before relying on a scenario. Unmatched addon calls prevent HIGH confidence. |
-| doc 17 | For tests that depend on a spellcast outcome, declare the outcome explicitly. Clearing a cast only stops it. |
-| doc 18 | Resolve local UI source failures before claiming HIGH confidence. Inspect the fixture and source checkout for the client. |
-| doc 19 | For a successful level 9 addon message test, supply an unrestricted realm with `ctx.state({chat={addonRestricted=false}})`. |
-| doc 20 | For level 9 mouse tests, target a button that accepts the requested mouse event. A pass-through click skips that target. |
-| doc 21 | Supply channel membership for HIGH confidence when addon code reads the active count or the local General channel ID. |
-| doc 22 | Supply spell diminishing return categories for tests that depend on them. Verify native action effects separately from button dispatch. |
-| doc 23 | Use optional map point timers when a test depends on a countdown. Existing fixtures need no change. |
-| doc 24 | Use optional boot and pending lock timers for instance prompt tests. Existing saved-instance fixtures need no change. |
-| doc 25 | Use optional Forever map fog records and event or race flags for map provider tests. Existing fixtures need no change. |
-| doc 26 | Supply optional Forever gamepad slot offsets to test action edits. Existing input fixtures need no change. |
-| doc 27 | Supply optional release and resurrection restrictions for a dead player. Existing fixtures need no change. |
-| doc 28 | Use optional Forever queue selections, role checks, random pools and encounter progress. Existing single-queue fixtures remain valid. |
-| doc 29 | Use an optional profiler message to test addon warnings. Existing profiler metrics need no changes. |
-| doc 30 | Supply optional monitor names, primary display flags and DPI scale. Existing window sizes still work. |
-| doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
-| doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
-| doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
-| doc 104 | See [client service fixtures](addon-tests.md#client-service-fixtures) for export results, quests, spell targeting, guild chat, garrison transitions and weather. |
-| doc 103 | See [campaign, collection and arena fixtures](addon-tests.md#campaign-collection-and-arena-fixtures) for lore, activity lists, rewards and role checks. |
-| doc 102 | See [interaction and world fixtures](addon-tests.md#interaction-and-world-fixtures) for NPC panels, translations, bank updates and item notices. |
-| doc 101 | See [tooltip and collection updates](addon-tests.md#tooltip-and-collection-updates) for cache completion, incoming notices and character state changes. |
-| doc 100 | See [login and world updates](addon-tests.md#login-and-world-updates) for binding and render delivery, timers, pets and trainer events. |
-| doc 99 | See [camera and character fixtures](addon-tests.md#camera-and-character-fixtures) for model transforms, client-specific queries and event triggers. |
-| doc 98 | See [trade warnings and character data](addon-tests.md#trade-warnings-and-character-data) for tabard previews, input language, quest items and upgrade state. |
-| doc 97 | See [companion and interface state](addon-tests.md#companion-and-interface-state) for journal links, client settings, finder results and combat callbacks. |
-| doc 96 | See [client data and diagnostics](addon-tests.md#client-data-and-diagnostics) for event profiles, console data, ticket replies, world changes and item selection. |
-| doc 95 | Use [client prompts and research](addon-tests.md#client-prompts-and-research) for boss warnings, spell confirmation, binding, PvP and archaeology. |
-| doc 94 | Use [account and activity fixtures](addon-tests.md#account-and-activity-fixtures) for help responses, notifications, scenarios and client-specific event payloads. |
-| doc 93 | See [world and communication changes](addon-tests.md#world-and-communication-changes) for group phases, cast IDs, channel updates and Forever transfer deadlines. |
-| doc 92 | See [layout replay and client settings](addon-tests.md#layout-replay-and-client-settings) for paired layout strings, build options, display commits and offline store records. |
-| doc 91 | See [connections, loot and group rewards](addon-tests.md#connections-loot-and-group-rewards) for protocol pairs, world loot, dungeon locks and faction transitions. |
-| doc 90 | Use [unit feedback and failed actions](addon-tests.md#unit-feedback-and-failed-actions) for combo targets, temporary health adjustments, screenshot failures and failed Forever talent commits. |
-| doc 89 | Use [combat and inventory events](addon-tests.md#combat-feedback-inventory-events-and-client-scenes) for explicit hits, offline world drop confirmation and Forever scene transitions. |
-| doc 88 | Use [shop previews and permanent mail copies](addon-tests.md#shop-previews-and-permanent-mail-copies) for local panel requests and delayed letter claims. |
-| doc 87 | Use [token dialogs and shared quests](addon-tests.md#token-dialogs-and-shared-quests) for confirmation, expiry and offer withdrawal at level 9. |
-| doc 86 | Use bag-backed Era auction posting fixtures to exercise warnings, queued stacks and cancellation. Store requests with local UI source stop before checkout. |
-| doc 85 | Use [loot, interaction and playback events](addon-tests.md#loot-interaction-and-playback-events) to test level 9 loot refreshes, roll completion, prompts, pet renames and playback callbacks. |
-| doc 84 | Use [soft target and confirmation fixtures](addon-tests.md#soft-targets-and-confirmations) to exercise identity, distance, cap, gossip and COD changes at level 9. |
-| doc 83 | Supply [social messages](addon-tests.md#incoming-messages), [voice activity and profiling samples](addon-tests.md#voice-activity-and-profiling) at level 9. |
-| doc 82 | Configure [match, pet and sound fixtures](addon-tests.md#match-pet-and-sound-fixtures) at level 9. |
-| doc 81 | Exercise [gear, flyouts and player choices](addon-tests.md#gear-flyouts-and-player-choices) in level 9 snapshots. |
-| doc 80 | Drive [achievement and recipe progress](addon-tests.md#achievement-and-recipe-progress) with successive level 9 snapshots. |
-| doc 79 | Configure [combat samples and Battle.net requests](addon-tests.md#combat-samples-and-battlenet-requests) for level 9. |
-| doc 78 | Exercise [loot history changes and tutorial navigation](addon-tests.md#loot-history-and-tutorial-navigation) at level 9. |
-| doc 77 | Set [trainer links and ranks or Era auction quotes](addon-tests.md#trainer-and-auction-queries) in level 9 fixtures. |
-| doc 76 | Drive [progress callbacks](addon-tests.md#quest-progress-and-player-queries) through quest, map, spellbook, pet and device fixtures. |
-| doc 75 | Use [storage and inspect fixtures](addon-tests.md#storage-and-inspect-fixtures) to exercise bank, mail, trade and honor queries. |
-| doc 74 | Drive [unit transitions](addon-tests.md#unit-transitions) through combat, roster, vehicle, pet and PvP state. Remove duplicate manual events. |
-| doc 73 | Use [group finder, gamepad and loot fixtures](addon-tests.md#group-finder-gamepad-and-loot-fixtures) for proposal results, hotkey refreshes and loot preferences. |
-| doc 72 | See [local client feedback](addon-tests.md#local-client-feedback) for clipboard, system messages, keyring, cursor and layout callbacks. |
-| doc 71 | Use [spell and cursor fixtures](addon-tests.md#spell-and-cursor-fixtures) for queued spells, targeting, staged channels and refundable mail attachments. |
-| doc 70 | Use [character services](addon-tests.md#character-services) to model instance travel, asynchronous inspection, party identity and guild actions. |
-| doc 69 | Use [unit transitions](addon-tests.md#unit-transitions) for movement, timers, action bars and Era death logs. Use `failed_quiet` for a silent cast failure on this toolkit. |
-| doc 68 | Use [dialog and account fixtures](addon-tests.md#dialog-and-account-fixtures) for tabards, book layout, widget buttons and Battle.net callbacks. Countdown handlers receive the player GUID and name. |
-| doc 67 | Use [incoming messages](addon-tests.md#incoming-messages) for channel notices and logged addon traffic. Seed an interaction unit for NPC dialogs. |
-| doc 66 | Use [Classic panel fixtures](addon-tests.md#classic-panel-fixtures) for Era spell slots, visible rows and auction views. Check panel load results on Forever. |
-| doc 65 | Use [spell and panel transitions](addon-tests.md#spell-and-panel-transitions) to distinguish active spells and open panels from seeded data. |
-| doc 64 | Use [effect fixtures](addon-tests.md#input-and-effect-events) for glows and control changes. Use the client-specific [skill and loot identifiers](addon-tests.md#skills-loot-and-world-markers). |
-| doc 63 | Supply Era [bank prices](addon-tests.md#bank-slots-and-minimap-zoom) explicitly and use the [incoming message](addon-tests.md#incoming-messages) fields for server notices and account whispers. |
-| doc 62 | Drive [character events](addon-tests.md#character-event-delivery) with level 9 state transitions. Keep party member GUIDs stable and assert the new state inside handlers. |
-| doc 61 | Before level 9 tests, follow the [UI source check](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) per client. Report provider availability separately from tested behavior. |
-| doc 60 | Use incoming message fixtures to test subscriptions and routing. |
-| doc 59 | Set encounter results, boss slots and stable unit identities to exercise state transitions. |
-| doc 58 | Supply vehicle entry details, reuse cast IDs for updates and check player resource transitions. |
-| doc 57 | Check collection additions and client-specific quest removal arguments. |
-| doc 56 | Check delivered argument values outside the event handler. |
-| doc 55 | Test Era auction order and Forever social roles and join results. |
-| doc 54 | Supply task widgets, scenario themes, timed choices and conversation animation data. |
-| doc 53 | Set minimap event results, unit loot interaction and item overlay flags. |
-| doc 52 | Supply scripted animation records and check synchronous settings events. |
-| doc 51 | Model pending equipment, per-mob threat, friends of friends, flight maps and player race faction. |
-| doc 50 | Configure unit loot access, dungeon resets, raid preference and Forever quest items and loot history. |
-| doc 49 | Supply current and OS locales, alternate chat language, realm identity and expansion level caps. |
-| doc 48 | Supply graphics capabilities, companion metadata and pet timers. Enumerate captured and addon XML templates. |
-| doc 47 | Exercise guild invitations, bank tab purchases, trades and finder responses at level 9. |
-| doc 46 | Exercise world bindings, pending item and quest targets, merchant filters and current quest offers. |
-| doc 45 | Set character statistics, trade recipe filters and registrar prices for level 9 checks. |
-| doc 44 | Exercise movement, input device, vehicle seat and raid profile transitions at level 9. |
-| doc 43 | Drive player conditions, attack buttons, channel invites and scoreboard tabs from level 9 state. |
-| doc 42 | Supply queue status, party travel, battlefield invitations and targeting in level 9 scenarios. |
-| doc 41 | Simulate area healing, duel invitations, mail attachments and session exit requests. |
-| doc 40 | Supply movie progress and account GUID links. Exercise aura and stance changes at level 9. |
-| doc 39 | Set level 9 unit, pet, vehicle and nameplate display flags. |
-| doc 38 | Set party and role restrictions for dungeon finder checks on both clients. |
-| doc 37 | Drive Forever managed frame visibility with frame manager events. |
-| doc 36 | Exercise pet action slots, autocast, pet target changes and timed casts in level 9 scenarios. |
-| doc 35 | Supply class role suggestions and control role menu visibility on both clients. |
-| doc 34 | Simulate passenger and driver seats with the optional player vehicle indicator layout. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

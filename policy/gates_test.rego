@@ -4,6 +4,7 @@ import rego.v1
 
 # A clean tools-only change: no rule fires.
 clean := {
+	"contract_doc": {"base": 8, "head": 8},
 	"last_tag": "v1.3.0",
 	"tag_version": "1.3.0",
 	"addon_since_tag": [],
@@ -500,6 +501,22 @@ test_g4_order_still_blocks_inside_a_section if {
 }
 
 # G5
+test_g5_one_contract_revision_per_pr if {
+	count(deny) == 0 with input as clean
+	count(deny) == 0 with input as object.union(clean, {"contract_doc": {"head": 9}})
+	every n in [7, 10, 104, 8.5] {
+		has(deny, "G5:") with input as object.union(clean, {"contract_doc": {"head": n}})
+	}
+}
+
+test_g5_invalid_contract_facts_block if {
+	rest := object.remove(clean, {"contract_doc"})
+	every value in [null, "8", {}, {"base": 8}, {"head": 9}, {"base": null, "head": 9}, {"base": 8, "head": null}, {"base": "8", "head": 9}, {"base": 8, "head": "9"}] {
+		has(deny, "G0:") with input as object.union(rest, {"contract_doc": value})
+	}
+	has(deny, "G0:") with input as rest
+}
+
 test_g5_contract_left_behind if {
 	msgs := deny with input as object.union(release, {"contract_version": "1.3.0"})
 	some m in msgs

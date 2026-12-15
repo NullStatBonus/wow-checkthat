@@ -2784,8 +2784,9 @@ class AgentContract(unittest.TestCase):
         for kind, key in (("api", "api"), ("plan", "plan_revision"), ("ctx", "ctx_api")):
             for n in range(1, int(want[key]) + 1):
                 self.assertIn(f"{kind} {n}", rows, f"Upgrades has no row for {kind} {n}")
-        for n in range(1, int(got["doc"]) + 1):
-            self.assertIn(f"doc {n}", rows, f"Upgrades has no row for doc {n}")
+        revisions = re.findall(r"^\| doc (\d+) \|", doc, re.M)
+        self.assertEqual(revisions, [str(n) for n in range(1, int(got["doc"]) + 1)],
+                         "Upgrades needs one row per contract revision in order")
         self.assertIn(f"offline 1-{want['offline_level']}", rows, "Upgrades row for the offline levels")
         self.assertIsNone(re.search(r"(?<!offline_)level: \d", doc), "name the level as offline_level, so only the block above holds the number")
 

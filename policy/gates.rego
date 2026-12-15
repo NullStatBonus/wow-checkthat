@@ -47,6 +47,7 @@ fact_types := {
 	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
 	["changelog", "other"]: "array", ["changelog", "empty_sections"]: "array",
 	["changelog", "top_version"]: "string", ["contract_version"]: "string", ["deferrals"]: "array",
+	["contract_doc", "base"]: "number", ["contract_doc", "head"]: "number",
 	["toc", "CheckThat/CheckThat_Vanilla.toc"]: "string", ["toc", "CheckThat/CheckThat_Camelot.toc"]: "string",
 }
 
@@ -289,6 +290,15 @@ deny contains msg if {
 	input.version.raised
 	input.contract_version != input.version.head
 	msg := sprintf("G5: the version rose to %s but docs/agent-integration.md says checkthat: %v. Set it to %s.", [input.version.head, input.contract_version, input.version.head])
+}
+
+deny contains msg if {
+	base := input.contract_doc.base
+	head := input.contract_doc.head
+	is_number(base)
+	is_number(head)
+	not head in {base, base + 1}
+	msg := sprintf("G5: docs/agent-integration.md went from doc %v to %v. Keep doc %v or combine the PR's rule changes in doc %v.", [base, head, base, base + 1])
 }
 
 # G6: addon logic changes come with a test change

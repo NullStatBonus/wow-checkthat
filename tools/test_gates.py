@@ -133,6 +133,18 @@ class Repo:
 
 
 class Facts(unittest.TestCase):
+    def test_contract_revision_uses_the_pr_base_and_index_across_checkpoints(self):
+        r = Repo(self)
+        path = "docs/agent-integration.md"
+        r.write(path, "doc: 2\ncheckthat: 1.3.0\n")
+        r.commit()
+        r.write(path, "doc: 3\ncheckthat: 1.3.0\n")
+        r.write(path, "doc: 4\n", stage=False)
+        self.assertEqual(r.facts()["contract_doc"], {"base": 1, "head": 3})
+        for invalid in ("", "doc: x\n", "doc: 2\ndoc: 3\n"):
+            r.write(path, invalid)
+            self.assertIsNone(r.facts()["contract_doc"]["head"])
+
     def test_a_staged_file_counts_and_an_unstaged_edit_does_not(self):
         r = Repo(self)
         r.write("CheckThat/Model/Run.lua", "return 2\n")
