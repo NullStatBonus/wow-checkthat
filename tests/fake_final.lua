@@ -2072,11 +2072,21 @@ return function(env)
         measuredIcons = entry
         return measuredIcons
     end
+    -- C2: the shorter Forever 71346 capture omits twelve IDs without reordering
+    -- any other icons. The 71427 capture inserts one ID in the longer list.
+    local omittedIcons = { [7949968]=true, [7967615]=true, [7949948]=true, [7949969]=true,
+        [7967612]=true, [7949967]=true, [7967614]=true, [7967613]=true,
+        [7949947]=true, [7949972]=true, [7949949]=true, [7949946]=true }
     local function fillMeasuredIcons(fnName)
         return function(t)
             if type(t) ~= "table" then return nil end
             local list = loadMacroIcons()[fnName]
-            for i = 1, #(list or {}) do t[#t + 1] = list[i] end
+            local state = fnName == "GetMacroItemIcons" and S()
+            local profile = state and state.macros and state.macros.itemIconProfile
+            for i = 1, #(list or {}) do
+                if i == 8108 and profile == "71427-25039" then t[#t + 1] = 7957679 end
+                if profile ~= "71346-25026" or not omittedIcons[list[i]] then t[#t + 1] = list[i] end
+            end
             return t
         end
     end

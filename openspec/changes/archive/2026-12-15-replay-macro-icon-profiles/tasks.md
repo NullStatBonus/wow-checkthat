@@ -1,0 +1,1 @@
+- [x] Verify every complete capture, an order mutation in the shorter list, profile isolation and the pinned picker.

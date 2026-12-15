@@ -20809,6 +20809,9 @@ return function(env)
     function build.macros(v)
         need(type(v) == "table", "macros is a list of { name =, icon =, body =, character = true }")
         for i, m in ipairs(v) do need(type(m) == "table" and m.name, "macro " .. i .. " needs a name") end
+        need(v.itemIconProfile == nil or (client == "forever" and
+            (v.itemIconProfile == "71346-25026" or v.itemIconProfile == "71427-25039")),
+            "macros.itemIconProfile needs a recorded Forever item icon profile")
         need(v.runningIndex == nil or isID(v.runningIndex), "macros.runningIndex needs a positive integer")
         need(v.runningButton == nil or (type(v.runningButton) == "string" and v.runningButton ~= ""),
             "macros.runningButton needs a button name")

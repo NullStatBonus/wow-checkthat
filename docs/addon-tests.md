@@ -950,6 +950,8 @@ menu and chat restrictions without opening a kiosk session. In
 to test queries from inside a macro. Each field is optional. The harness
 does not execute a macro or derive this context from a request.
 
+On Forever, use `ctx.character({macros={itemIconProfile="71427-25039"}})` to select the recorded 25,039-item picker or `"71346-25026"` for the shorter list. Set this before opening a picker. Release existing icon providers first because they cache the list. Omitting the field keeps the 25,038-item default. Selecting a list does not change the client build or grant calibration credit.
+
 Supply `ctx.character({macros={{name="Save",body="/say original"}}})` to test edits. On both clients, `EditMacro(1,nil,nil,"/say updated")` changes the supplied body. Check it with `GetMacroBody("Save")`. Omitted fields stay unchanged. Character slots start at 121. Name lookup checks account slots first. An edit in combat leaves the fixture unchanged and fails `ctx.assertClean()`. Macro text never runs.
 
 For guild news, place a `GUILD_EVENT` or `GUILD_ANNOUNCEMENT` in an event

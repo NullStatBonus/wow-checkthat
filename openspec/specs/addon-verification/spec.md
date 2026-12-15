@@ -881,3 +881,10 @@ Forever level 9 SHALL preserve immediate visibility after a private tooltip fade
 #### Scenario: Tooltip is reused
 - **WHEN** a tooltip is assigned another owner or shown again during its pending fade
 - **THEN** the previous fade cannot hide the replacement
+
+### Requirement: Full macro icon profiles
+Level 9 SHALL replay every complete C2 profile in picker order. Optional Forever profiles SHALL preserve existing entries in the destination table and the default catalog.
+
+#### Scenario: Smaller profile has a wrong order
+- **WHEN** two adjacent icons are swapped only in the shorter complete profile
+- **THEN** calibration fails even if the larger profile matches
