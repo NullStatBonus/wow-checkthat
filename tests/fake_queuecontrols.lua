@@ -137,7 +137,8 @@ st.capi.areas.wowLabsParty = function(value)
     assert(type(value) == "table" and (value.playerGUID == nil or type(value.playerGUID) == "string"),
         "wowLabsParty needs a party record or false")
     local party = { playerGUID = value.playerGUID, invites = {} }
-    for _, key in ipairs({ "isPartyFull", "isPartyLeader", "isAlone", "isPlayerReady", "autoQueue", "canEnterMatchmaking" }) do
+    for _, key in ipairs({ "isPartyFull", "isPartyLeader", "isAlone", "isPlayerReady", "autoQueue", "canEnterMatchmaking",
+        "isFastLogin", "isFindingMatch", "isInPrematch" }) do
         assert(value[key] == nil or type(value[key]) == "boolean", "wowLabsParty." .. key .. " needs a boolean")
         party[key] = value[key]
     end
@@ -176,7 +177,25 @@ local function requestPartyInviteResponse(kind, guid)
         end
     end
 end
+-- PlunderstormLobby and the prematch map read separate flags. These
+-- optional snapshots never start matchmaking or change the game mode.
+local function partyFlag(path, key, clear)
+    return function()
+        local party = wowLabsParty()
+        if not party or party[key] == nil then
+            if st.onDefault then st.onDefault(path) end
+            return
+        end
+        if clear then party[key] = false else return party[key] end
+    end
+end
+bind("C_WowLabsDataManager", {
+    IsInPrematch = partyFlag("C_WowLabsDataManager.IsInPrematch", "isInPrematch"),
+})
 bind("C_WoWLabsMatchmaking", {
+    IsFastLogin = partyFlag("C_WoWLabsMatchmaking.IsFastLogin", "isFastLogin"),
+    ClearFastLogin = partyFlag("C_WoWLabsMatchmaking.ClearFastLogin", "isFastLogin", true),
+    IsFindingMatch = partyFlag("C_WoWLabsMatchmaking.IsFindingMatch", "isFindingMatch"),
     -- MatchmakingQueueDisplay reads a millisecond queue start, playlist and ready status.
     CanEnterMatchmaking = function()
         local party = wowLabsParty()

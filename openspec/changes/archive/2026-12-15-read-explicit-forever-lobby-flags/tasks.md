@@ -1,0 +1,3 @@
+- [x] 1.1 Check census, callers and existing fixture.
+- [x] 1.2 Reproduce missing fast login result.
+- [x] 1.3 Exercise clearing, replacement, validation and client boundaries.

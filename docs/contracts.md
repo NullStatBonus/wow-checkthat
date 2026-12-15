@@ -722,6 +722,8 @@ name and optional icon ID. The offline observer opts into the housing fixture
 for list, tracking, favor, visit and editor callbacks. The acquisition notice
 is incoming data. These observations establish no live housing availability.
 
+Only the Forever census lists the fast login, match search and prematch queries and ClearFastLogin. PlunderstormLobby, Blizzard_EndOfMatchUI and WM_WoWLabsAreaDataProvider supply call shapes in mode-specific code. The simulator assumes that clearing fast login resets only that flag. CTProbe did not measure these calls. The explicit party snapshot provides no evidence of mode availability.
+
 Both censuses list `C_SpectatingUI.IsSpectating`. The Forever Escape handler
 reads the boolean. Era shares the explicit arena spectator flag. No live
 sample establishes the Era idle result.

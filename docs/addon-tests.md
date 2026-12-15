@@ -699,6 +699,7 @@ In `ctx.character()`, Era records the specialization index in `unlearnSpecializa
 Forever supports these optional inputs.
 
 - Set `ctx.state({progression={showIslandsWeeklyPOI=true}})` independently of the weekly quest ID.
+- Supply `ctx.state({wowLabsParty={isFastLogin=true,isFindingMatch=false,isInPrematch=false}})` for independent lobby flags. `C_WoWLabsMatchmaking.ClearFastLogin()` clears only an explicit fast login flag. Omitted flags remain unresolved. No match or game mode starts.
 - Use `ctx.state({wowLabsParty={invites={{playerName="Scout",inviterGUID="Player-1-101"}},playerGUID="Player-1-100",isPartyFull=false,isPartyLeader=true,isAlone=false}})` to test party reads. Invite indices start at zero. Clear with `wowLabsParty=false`. Login and queue access stay unchanged.
 - Set `pvp.rewardPacks[id].artifactPower` in a character fixture for an explicit amount.
 - Supply `player.scriptBucketThrottleLimits` in a character fixture with all four nonnegative millisecond values. Prefix `PerSecondNormal`, `PerSecondRestricted`, `BurstNormal` and `BurstRestricted` with `luaScriptBucketThrottleMaxMs`. The query returns a copy. Without data it reports a default and returns no values. The harness does not enforce client execution limits.
