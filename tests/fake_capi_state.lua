@@ -12033,6 +12033,50 @@ return function(env)
 
     -- ===== maps: the harvested tree and the areas a test names =====
     local maps = (env.data or {}).maps or {}
+    -- WM_DebugDataProvider consumes snapshots of pins only on a GM client.
+    do
+        local function hasPosition(row)
+            local p = type(row) == "table" and row.position
+            return type(p) == "table" and type(p.x) == "number" and type(p.y) == "number"
+                and p.x >= 0 and p.x <= 1 and p.y >= 0 and p.y <= 1
+        end
+        local function debugObject(row)
+            return hasPosition(row) and nonnegativeInteger(row.index)
+                and nonnegativeInteger(row.size) and row.size >= 1 and row.size <= 4
+                and type(row.name) == "string"
+        end
+        local function portLocation(row)
+            return hasPosition(row)
+                and (type(row.atlasName) == "string" or nonnegativeInteger(row.textureIndex))
+        end
+        capi.areas.mapDebug = function(snapshot)
+            if snapshot == false then snapshot = {} end
+            assert(type(snapshot) == "table", "mapDebug needs a map ID table")
+            for id, map in pairs(snapshot) do
+                assert(nonnegativeInteger(id) and id > 0 and type(map) == "table", "mapDebug needs a map ID table")
+                if map.objects ~= nil then
+                    checkedList(map.objects, debugObject, "mapDebug.objects needs debug object pins")
+                end
+                if map.portLocations ~= nil then
+                    checkedList(map.portLocations, portLocation, "mapDebug.portLocations needs POI pins")
+                end
+            end
+            S.mapDebug = copy(snapshot)
+        end
+        local function pins(mapID, key)
+            local player = (C() or {}).player
+            if not player or player.gmClient ~= true or not nonnegativeInteger(mapID) then return end
+            local map = S.mapDebug and S.mapDebug[mapID]
+            local rows = map and copy(map[key])
+            if not rows then return end
+            for _, row in ipairs(rows) do
+                row.position = _G.CreateVector2D(row.position.x, row.position.y)
+            end
+            return rows
+        end
+        def("C_Debug.GetMapDebugObjects", function(id) return pins(id, "objects") end)
+        def("C_Debug.GetAllPortLocsForMap", function(id) return pins(id, "portLocations") end)
+    end
     def("C_Map.GetAreaInfo", function(id) return S.areas[id] end)
     def("C_Map.GetMapGroupID", function(mapID) local m = maps[mapID]; return S.mapGroups[mapID] or (m and m.group) or nil end)
     def("C_Map.GetMapGroupMembersInfo", function(group)
@@ -12336,6 +12380,22 @@ return function(env)
     -- line ID is distinct from a chat channel index or a community stream ID.
     area("chat", nil, {})
     capi.areas.incomingChat = st.character.incomingChat
+    -- ErrorUtil and ScriptErrors report to the client after handling the error.
+    -- Keep the same bound as st.handled without retaining the text or locals.
+    capi.areas.exceptionRequests = function(v)
+        assert(v == false or (type(v) == "table" and next(v) == nil),
+            "exceptionRequests needs an empty table or false")
+        S.exceptionRequests = v ~= false and {} or nil
+    end
+    def("ProcessExceptionClient", function(detail, message, framesToSkip)
+        local requests = S.exceptionRequests
+        if not requests or #requests >= 50 then return end
+        local secret = _G.issecretvalue
+        if secret and (secret(detail) or secret(message) or secret(framesToSkip)) then return end
+        if type(detail) == "string" and type(message) == "string" and nonnegativeInteger(framesToSkip) then
+            requests[#requests + 1] = { framesToSkip = framesToSkip }
+        end
+    end)
     -- ScriptWarnings and RestrictedActions report client diagnostics independently
     -- of the harness's own protected-call checks.
     capi.areas.incomingWarning = function(text)

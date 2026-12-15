@@ -207,6 +207,23 @@ bind("C_WoWLabsMatchmaking", {
     LeaveParty = function()
         if wowLabsParty() then capiState.wowLabsPartyRequest = { kind = "leave" } end
     end,
+    -- Queue display submits preferences; retain the explicit server snapshot.
+    SetPartyPlaylistEntry = function(playlistEntryID)
+        if wowLabsParty() and enumValue(playlistEntryID, Enum.PartyPlaylistEntryMeta) then
+            capiState.wowLabsPartyRequest = { kind = "playlist", playlistEntryID = playlistEntryID }
+        end
+    end,
+    SetPlayerReady = function(isReady)
+        if wowLabsParty() and type(isReady) == "boolean" then
+            capiState.wowLabsPartyRequest = { kind = "ready", isReady = isReady }
+        end
+    end,
+    SetAutoQueueOnLogout = function(autoQueue, playlistEntryID)
+        if wowLabsParty() and type(autoQueue) == "boolean"
+            and (playlistEntryID == nil or enumValue(playlistEntryID, Enum.PartyPlaylistEntryMeta)) then
+            capiState.wowLabsPartyRequest = { kind = "autoQueue", autoQueue = autoQueue, playlistEntryID = playlistEntryID }
+        end
+    end,
 })
 
 bind("UIPanelCloseButtonDefaultAnchorsMixin",{OnLoad=function(self)

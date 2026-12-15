@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Enable the exception trace with `ctx.state({exceptionRequests={}})`. On both clients, `ProcessExceptionClient` records only `framesToSkip` for up to 50 reports. It does not call the error handler again. Pass `exceptionRequests=false` to clear the trace. Legacy ticket and feedback attempts appear as API names in `ctx.character().supportRequests` until reset or reload. The harness sends nothing and keeps no report text.
+
+With `player.gmClient=true`, [debug map fixtures](../tests/test_level9_map_debug_queries.lua) supply independent copies of `mapDebug[mapID].objects` and `portLocations`. Positions become vectors. The fixture grants no privileges.
+
+On Forever, set `lfg.bestRaidChoice` to a dungeon ID in the supplied catalog. The query requires raid finder availability. A `wowLabsParty` snapshot also records ready, playlist and logout preference attempts in `wowLabsPartyRequest`. The snapshot remains unchanged.
+
 With pinned UI source, addon classes and tutorials share Blizzard's `Object` root. The packaged class library remains available when the client source is absent.
 
 On either client, a filled guild petition owned by an unguilded player at a valid registrar can record `ctx.state().petition.turnInRequest.title`. This does not create a guild. Kiosk fixtures accept `templateSetIndex` on Era. Forever accepts `templateSetIDs` by kiosk experience, `isInLobby` and `isHousingResetPending`. These reads require `account.kioskEnabled=true`.

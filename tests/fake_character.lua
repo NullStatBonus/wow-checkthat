@@ -12849,6 +12849,23 @@ return function(env)
         end
         d.GMSurveySubmit = function() recordSurveyRequest({ submit = true }) end
     end
+    -- Legacy HelpFrame and StaticPopup send no-argument ticket requests.
+    -- ClientDocumentation accepts feedback descriptions. Keep only API names in the offline trace.
+    do
+        local function recordSupportRequest(name)
+            S.supportRequests = S.supportRequests or {}
+            S.supportRequests[#S.supportRequests + 1] = name
+        end
+        d.GetGMTicket = function() recordSupportRequest("GetGMTicket") end
+        d.DeleteGMTicket = function() recordSupportRequest("DeleteGMTicket") end
+        d.GMResponseResolve = function() recordSupportRequest("GMResponseResolve") end
+        d.ReportBug = function(description)
+            if type(description) == "string" then recordSupportRequest("ReportBug") end
+        end
+        d.ReportSuggestion = function(description)
+            if type(description) == "string" then recordSupportRequest("ReportSuggestion") end
+        end
+    end
     d.GMRequestPlayerInfo = function(name)
         local info = S.player.gmPlayerInfo and S.player.gmPlayerInfo[name]
         if info ~= nil then _G.C_Timer.After(0, function() fire("GM_PLAYER_INFO", name, info) end) end
@@ -15216,6 +15233,9 @@ return function(env)
                 return out
             end
             if client == "forever" then
+                d.GetBestRFChoice = function()
+                    if _G.C_LFGInfo.IsLFREnabled() then return lfg().bestRaidChoice end
+                end
                 d.GetLFRChoiceOrder = function(out)
                     local order = lfg().raidChoiceOrder
                     if order and _G.C_LFGInfo.IsLFREnabled() then return refill(out, order) end
@@ -18895,6 +18915,7 @@ return function(env)
             end
             references(out.choiceOrder, "lfg.choiceOrder", true)
             references(out.raidChoiceOrder, "lfg.raidChoiceOrder", true)
+            if out.bestRaidChoice ~= nil then references({out.bestRaidChoice}, "lfg.bestRaidChoice") end
             if out.bestChoice ~= nil then references({out.bestChoice}, "lfg.bestChoice") end
             for _, row in pairs(list(out.dungeons)) do
                 if type(row) == "table" then
@@ -21332,7 +21353,7 @@ return function(env)
             S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
             S.unlearnSpecializationRequest = nil
-            S.gmSurveyRequests = nil
+            S.gmSurveyRequests, S.supportRequests = nil, nil
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end
@@ -21379,7 +21400,7 @@ return function(env)
         snapshot.urlRequest, snapshot.macroRequest = nil, nil
         snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
         snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
-        snapshot.gmSurveyRequests = nil
+        snapshot.gmSurveyRequests, snapshot.supportRequests = nil, nil
         for item, guid in pairs(st.itemGUIDs) do
             if seen[item] then ids[seen[item]] = guid end
         end

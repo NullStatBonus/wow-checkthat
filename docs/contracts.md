@@ -663,6 +663,10 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both ErrorUtil and ScriptErrors send exception details, a message and a frame count. Forever MapCanvas reports pin errors with one frame skipped. The local trace uses the harness's 50-entry limit. Legacy HelpFrame and StaticPopup establish ticket requests. ClientDocumentation defines report arguments. No report text is retained or sent.
+
+The two WM_DebugDataProvider files and SharedMapPoiTemplates establish the read-only debug pin fields. Forever RaidFinder reads a recommended raid after lock information arrives. MatchmakingQueueDisplay and EventToastManager supply party preference arguments. A historical PrematchUI caller supplies the optional playlist. These fixtures establish neither live availability nor service responses.
+
 Era's SharedXML Vanilla TOC and Forever's middleclass TOC load the class library. Its private registry requires a single root per client. Both pinned libraries define empty Object initialization and subclass callbacks. The Forever ItemUpgradeUI bootstrap supplies load, show and hide functions. The MultiCast flyout callbacks, honor exhaustion tooltip and talent loader are empty on this pin. Era retains a functional talent loader.
 
 Both GuildRegistrarFrame definitions call TurnInGuildCharter. The fixture records a request only. Forever Anima Diversion confirmation handlers supply the talent and temporary flag. The 7.3.5 TalentUI caller supplies the PvP failure list contract. Era CharacterCreate and Forever ReadinessCheck supply the kiosk template queries. The historical Gamescom panel establishes the lobby and housing flag shapes only. No corresponding live effects were measured.
