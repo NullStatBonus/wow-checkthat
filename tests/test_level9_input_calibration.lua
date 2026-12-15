@@ -101,18 +101,40 @@ for _, client in ipairs(W.BOTH) do
     end)
 
     for _, spec in ipairs({
+        { "button", "Button" },
+        { "editBox", "EditBox" },
+        { "itemButton", "ItemButton" },
+        { "itemButtonTemplate", "Button", "ItemButtonTemplate" },
         { "buttonPanel", "Button", "UIPanelButtonTemplate" },
         { "editBoxInput", "EditBox", "InputBoxTemplate" },
     }) do
         local key, kind, template = unpack(spec)
-        test("level 9 W11 " .. client[1] .. ": " .. template .. " region and child shape", function()
+        test("level 9 W11 " .. client[1] .. ": " .. (template or kind) .. " region and child shape", function()
             W.final(function(_, st)
+                local expected = sample(st, "W11")[key]
+                if expected.err then
+                    local success, err = pcall(CreateFrame, kind, nil, UIParent, template)
+                    T.eq(success, false)
+                    T.eq(err, expected.err:match("^[^\n]+"))
+                    return
+                end
                 local frame = CreateFrame(kind, nil, UIParent, template)
                 if frame.SetAutoFocus then frame:SetAutoFocus(false) end
-                T.same(shape(frame), sample(st, "W11")[key])
+                T.same(shape(frame), expected)
             end, client[2])
         end)
     end
 end
+
+test("Forever allows an addon-defined ItemButtonTemplate and preserves level 8", function()
+    W.withState(8, function()
+        T.eq(CreateFrame("Button", nil, UIParent, "ItemButtonTemplate"):GetObjectType(), "Button")
+    end, W.FOREVER)
+    W.final(function(_, st)
+        st.frames.addonTemplates.ItemButtonTemplate = { type = "Button", size = { 17, 21 } }
+        local b = CreateFrame("Button", nil, UIParent, "ItemButtonTemplate")
+        T.same({ b:GetSize() }, { 17, 21 })
+    end, W.FOREVER)
+end)
 
 W.finish()

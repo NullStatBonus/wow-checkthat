@@ -1458,7 +1458,7 @@ function M.load(st, folder, client, env, late)
         for name, tmpl in pairs(M.sourceTemplates(root, client, wanted)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
     if late and #index.files == 0 then return {} end
-    -- Intrinsic frame types become templates level 9 reads (an ItemButton hand port already there stays).
+    -- Intrinsic frame types become templates level 9 reads.
     if env and not late then
         env.templates9 = env.templates9 or {}
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end

@@ -99,12 +99,16 @@ local function read(checkout, client, previous)
     for _, text in ipairs(files) do
         for _, item in ipairs(X.items(X.parse(text), nil, true, true)) do
             local d = item.def
-            if item.kind == "widget" and d.virtual and d.name and all[d.name] == nil then all[d.name] = strip(d); baseTypes(d) end
+            if item.kind == "widget" and d.name and (d.virtual or d.intrinsic and d.name == "ItemButton") and not all[d.name] then
+                all[d.name] = strip(d)
+                baseTypes(d)
+            end
         end
     end
     -- the census's names and what they inherit
     local want, census = {}, readCensus(client)
     for n in pairs(census or {}) do want[n] = true end
+    want.ItemButton = true -- intrinsic type measured by W11, outside the virtual template census
     local grew = true
     while grew do
         grew = false

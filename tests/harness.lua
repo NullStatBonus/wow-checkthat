@@ -2984,6 +2984,11 @@ function H.stubClient(opts)
             local forbidden = H.FORBIDDEN_TEMPLATES[surface and surface.client or ""]
             if forbidden and type(template) == "string" then
                 for t in template:gmatch("[^,%s]+") do
+                    -- W11: the legacy template belongs to Classic XML. A local virtual template can supply it.
+                    if surface.client == "forever" and t == "ItemButtonTemplate" and not st.frames.addonTemplates[t]
+                            and not (st.frames.templates8 and st.frames.templates8[t]) then
+                        error("CreateFrame(): Couldn't find inherited node 'ItemButtonTemplate'", 0)
+                    end
                     if forbidden[t:lower()] then error("CreateFrame(): Cannot create a forbidden frame from a tainted context.", 0) end
                 end
             end
