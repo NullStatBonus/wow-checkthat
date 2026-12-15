@@ -1294,6 +1294,27 @@ return function(env)
     d.GetInventoryAlertStatus = function(index)
         return alertStatus(S.equipment[alertSlots[index]])
     end
+    -- A fixture supplies the next refresh. Do not infer warning thresholds from durability.
+    d.UpdateInventoryAlertStatus = function(...)
+        local supplied, changed
+        if select("#", ...) == 0 then
+            for _, slot in ipairs(alertSlots) do
+                local item = S.equipment[slot]
+                if item and item.pendingAlertStatus ~= nil then
+                    supplied = true
+                    local previous = alertStatus(item)
+                    item.alertStatus, item.pendingAlertStatus = item.pendingAlertStatus, nil
+                    if previous ~= alertStatus(item) then changed = true end
+                end
+            end
+        end
+        if not supplied then
+            if st.onEmpty then st.onEmpty("UpdateInventoryAlertStatus", ...) end
+            return
+        end
+        if st.onChosen then st.onChosen("UpdateInventoryAlertStatus") end
+        if changed then st.fireEvent("UPDATE_INVENTORY_ALERTS") end
+    end
     -- PaperDollFrame distinguishes a visible slot (which may contain a relic)
     -- from a ranged weapon, and dual wield capability from the actual loadout.
     do
@@ -8257,7 +8278,7 @@ return function(env)
             for _, i in pairs(S.equipment) do
                 if i.maxDurability then
                     if alertStatus(i) ~= 0 then refreshed = true end
-                    i.durability, i.alertStatus = i.maxDurability, nil
+                    i.durability, i.alertStatus, i.pendingAlertStatus = i.maxDurability, nil, nil
                 end
             end
             if refreshed then fire("UPDATE_INVENTORY_ALERTS") end
@@ -18504,6 +18525,12 @@ return function(env)
         for slot, spec in pairs(v) do
             need(type(slot) == "number" and slot >= 0 and slot <= MAXSLOT, "equipment slot " .. tostring(slot) .. " is not an inventory slot (0 to " .. MAXSLOT .. ")")
             out[slot] = itemOf(spec)
+            local status = out[slot] and out[slot].pendingAlertStatus
+            if status ~= nil then
+                local visible = false
+                for _, id in ipairs(alertSlots) do if id == slot then visible = true; break end end
+                need(visible and (status == 0 or status == 1 or status == 2), "pendingAlertStatus needs 0, 1 or 2 on a durability slot")
+            end
         end
         return out
     end

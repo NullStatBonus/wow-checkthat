@@ -274,6 +274,7 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
 - Review `mockAnswers` for unmatched calls. Fix unexpected arguments or supply an explicit rule for intended empty returns. Treat matched answers as fixture data.
+- Use `equipment[slot].pendingAlertStatus` for a chosen refresh on `UpdateInventoryAlertStatus()`. Supply the result explicitly. The simulator does not estimate thresholds or schedule a refresh.
 - Stage `trainer.open = false` for `OpenTrainer()`. Treat the transition as chosen. Verify live NPC access separately.
 - Treat `C_Widget.IsRenderableWidget(object)` as a chosen region type check. Hidden regions qualify. Verify visibility and drawing separately.
 - Level 9 lists widget actions that only record calls under `typedDefaults` as `widgetMethods.<name>`. A recorded `RefreshCamera` cannot verify the displayed view.
