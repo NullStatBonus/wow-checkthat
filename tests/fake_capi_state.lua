@@ -1202,6 +1202,18 @@ return function(env)
             def("GetAuctionItemTimeLeft", function(kind, i) local r = row(kind, i); return r and r.timeLeft end)
             def("GetAuctionItemBattlePetInfo", function(kind, i) return pet(row(kind, i)) end)
             def("GetAuctionItemLink", function(kind, i) local r = row(kind, i); return r and r.link end)
+            -- Classic bid and buyout dialogs pass the visible row and copper.
+            -- Capture intent only. Hardware authorization and server acceptance are unknown.
+            def("PlaceAuctionBid", function(kind, index, amount)
+                local a = S.auctions
+                local item = a.open == true and (kind == "list" or kind == "bidder")
+                    and auctionQuantity(index) and auctionQuantity(amount) and row(kind, index)
+                if item then
+                    a.bidRequest = { kind = kind, index = index, itemID = item.itemID, amount = amount }
+                elseif st.onDefault then
+                    st.onDefault("PlaceAuctionBid", kind, index, amount)
+                end
+            end)
             def("SetSelectedAuctionItem", function(kind, i)
                 local a = S.auctions
                 a.selection = a.selection or {}
@@ -1214,7 +1226,7 @@ return function(env)
                 if not a.open then return end
                 a.open = false
                 a.pending, a.requests, a.query, a.sell, a.selection, a.browse = nil, nil, nil, nil, nil, nil
-                a.post, a.postWarning = nil, nil
+                a.post, a.postWarning, a.bidRequest = nil, nil, nil
                 fire("AUCTION_HOUSE_CLOSED")
             end)
             local function cancelCost(r)

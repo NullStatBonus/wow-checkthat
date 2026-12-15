@@ -470,6 +470,8 @@ Level 9 `ctx.character` fixtures support these interactions on Era and Forever.
 - Set `location.maps[id].taxiTexture` to a file ID for the active `location.taxiMapID`. Benchmark mode persists when the map closes.
 - Supply `player.race`, `player.raceID` and `player.faction` together for faction queries. Other races return nil.
 
+Level 9 records Era bid intent in `ctx.state().auctions.bidRequest` while the auction house is open. Assert the visible row and copper amount. A recorded attempt proves neither hardware authorization nor purchase.
+
 Era auction browse sorting precedes page selection. After requesting owner or bidder rows, use `ctx.advance(0)` to publish that page. Native tie ordering is unverified.
 
 On Forever, set `social.displayRaidRoles` and `social.displayStoryModeTooltip` in `ctx.character`. Set `requestSuccessful=true` on a social group for a successful Quick Join request. Inspect `lastJoinRequest` and `lastToastPriority` on that group. No membership change follows.

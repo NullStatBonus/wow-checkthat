@@ -508,6 +508,8 @@ At level 9, set `trainer.rank`, `max` and `rankModifier` in `ctx.character` for 
 
 For Era, set `auctions.subClasses[classID]` in `ctx.state` to an ordered list of IDs. Set `auctions.sell.itemID`, `sell.count` and `deposits[itemID][duration]` for a deposit quote. The quote multiplies your unit price by the selected count or the requested stack size and stack count. A missing quote returns zero. This fixture does not calculate native prices.
 
+To check an Era bid or buyout, set `auctions.open=true`, query the item and call `ctx.advance(0)`. After the addon calls `PlaceAuctionBid`, inspect `ctx.state().auctions.bidRequest`. The latest valid request records `kind` (list or bidder), visible `index`, `amount` in copper and `itemID` when supplied. Closing the auction house clears it. No money, bids or items change. This check cannot prove hardware authorization or server acceptance.
+
 To post on Era, give the character enough money and an eligible bag stack.
 Set `auctions.open = true` and supply a deposit quote. Pick up the stack
 with `C_Container.PickupContainerItem` and call `ClickAuctionSellItemButton`.
