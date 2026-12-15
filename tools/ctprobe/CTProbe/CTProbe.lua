@@ -2033,6 +2033,31 @@ local function values(onDone, names, merge)
 end
 
 
+-- M4 already reads the same two functions. Only publish complete functions:
+-- the values stage skips a name once this build has an entry for it.
+function ctNS.saveRuleValues(flags, numbers)
+    if valueRun then return end
+    local jobs = gameRuleTokens()
+    if #jobs == 0 then return end
+    local key = ctNS.gaps.build()
+    local function save(name, results, expected)
+        if CTProbeDB.values and CTProbeDB.values[key] and CTProbeDB.values[key][name] then return end
+        local rows = {}
+        for _, job in ipairs(jobs) do
+            local value = results[tonumber(job[1])]
+            if type(value) ~= expected then return end
+            rows[job[1]] = { n = 1, v = { value } }
+        end
+        CTProbeDB.values = CTProbeDB.values or {}
+        CTProbeDB.valuesInfo = CTProbeDB.valuesInfo or {}
+        CTProbeDB.values[key] = CTProbeDB.values[key] or {}
+        CTProbeDB.valuesInfo[key] = CTProbeDB.valuesInfo[key] or { toc = select(4, GetBuildInfo()), locale = GetLocale and GetLocale() or nil }
+        CTProbeDB.values[key][name] = rows
+    end
+    save("C_GameRules.IsGameRuleActive", flags, "boolean")
+    save("C_GameRules.GetGameRuleAsFloat", numbers, "number")
+end
+
 -- v19: the gap readers (Gaps.lua) use the same filters.
 ctNS.say, ctNS.pack, ctNS.VERSION = say, pack, VERSION
 ctNS.valueEncode, ctNS.valueAllowed, ctNS.valueForbidden = valueEncode, valueAllowed, valueForbidden

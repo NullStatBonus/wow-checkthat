@@ -392,7 +392,7 @@ function G.command(arg)
         G.idleStage(function() say("gaps: fresh character readings done; /reload to save") end, G.freshIds())
     elseif arg:match("^read %S+$") then -- one reader, by its gap id
         local id = arg:match("^read (%S+)$"):upper()
-        if not readers[id] or readers[id].kind == "scene" then say(("gaps: %s is not a reader of this client"):format(id)) return end
+        if not readers[id] or not forClient(id) or readers[id].kind == "scene" then say(("gaps: %s is not a reader of this client"):format(id)) return end
         G.idleStage(function()
             if id == "W13" and CTProbeDB and CTProbeDB.w13Pos ~= nil then return end
             say(("gaps: %s read; /reload to save"):format(id))

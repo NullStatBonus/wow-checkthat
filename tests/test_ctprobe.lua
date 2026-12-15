@@ -1909,6 +1909,61 @@ test("v19: a crash in the first part of a list stage, before any list was saved,
     T.eq(st and true, true)
 end)
 
+test("manual gap reads reject Forever-only M4 on Era before any query", function()
+    local st = probe({ client = "era", widgets = true })
+    local calls = 0
+    _G.Enum.GameRule = { One = 1 }
+    _G.C_GameRules = { IsGameRuleActive = function() calls = calls + 1; return true end }
+    SlashCmdList.CTPROBE("gaps read M4")
+    run(st, 10)
+    T.eq(calls, 0)
+    T.ok(has("M4 is not a reader of this client"))
+    T.eq(PNS.gaps.db().M4, nil)
+end)
+
+test("M4 shares completed single-return game rules with values without repeating calls", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local G, calls = PNS.gaps, 0
+    _G.Enum.GameRule = {}
+    for i = 1, 61 do Enum.GameRule["Rule" .. i] = i end
+    _G.C_GameRules = {
+        IsGameRuleActive = function(id) calls = calls + 1; return id == 2 end,
+        GetGameRuleAsFloat = function(id) calls = calls + 1; return id / 2 end,
+    }
+    local key = G.build()
+    SlashCmdList.CTPROBE("gaps read M4")
+    T.ok(not CTProbeDB.values or not CTProbeDB.values[key], "no partial templates before the final frame")
+    run(st, 10)
+    T.eq(calls, 124, "two calls per rule plus both invalid controls")
+    T.eq(G.db().M4.v.rules.Rule1.active, false)
+    local rows = assert(CTProbeDB.values and CTProbeDB.values[key], "missing shared game rules")
+    T.eq(CTProbeDB.valuesInfo[key].toc, select(4, GetBuildInfo()))
+    T.same(rows["C_GameRules.IsGameRuleActive"]["1"], { n = 1, v = { false } })
+    T.same(rows["C_GameRules.IsGameRuleActive"]["2"], { n = 1, v = { true } })
+    T.same(rows["C_GameRules.GetGameRuleAsFloat"]["61"], { n = 1, v = { 30.5 } })
+    T.eq(rows["C_GameRules.GetGameRuleAsFloat"]["0"], nil)
+end)
+
+test("M4 keeps existing measurements and refuses incomplete game rule functions", function()
+    local st = probe({ client = "forever", widgets = true })
+    local G = PNS.gaps
+    _G.Enum.GameRule = { One = 1, Two = 2 }
+    local key = G.build()
+    local saved = { ["C_GameRules.GetGameRuleAsFloat"] = { ["1"] = { n = 1, v = { 7 } } } }
+    CTProbeDB.values = { [key] = saved }
+    for _, bad in ipairs({ function() return true, nil end, function() error("failed") end,
+                           function() return "private" end, function() return nil end }) do
+        _G.C_GameRules = {
+            IsGameRuleActive = function(id) if id == 2 then return bad() end return false end,
+            GetGameRuleAsFloat = function() return 1 end,
+        }
+        SlashCmdList.CTPROBE("gaps read M4")
+        run(st, 10)
+        T.eq(CTProbeDB.values[key]["C_GameRules.IsGameRuleActive"], nil)
+        T.eq(CTProbeDB.values[key]["C_GameRules.GetGameRuleAsFloat"]["1"].v[1], 7)
+    end
+end)
+
 test("v19: /ctp gaps fresh reads the fresh-character gaps but not S4, and /ctp gaps read S4 reads it alone", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
     local G = PNS.gaps

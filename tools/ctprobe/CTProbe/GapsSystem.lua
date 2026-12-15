@@ -568,12 +568,26 @@ G.async("M4", function(finish)
     for name, value in pairs(rules) do if type(name) == "string" and type(value) == "number" then list[#list + 1] = { name, value } end end
     table.sort(list, function(a, b) return a[2] < b[2] end)
     local out = { preservesFalse = true, n = #list, rules = {}, invalid = { active = G.ret("C_GameRules.IsGameRuleActive", 0), float = G.ret("C_GameRules.GetGameRuleAsFloat", 0) } }
+    local flags, numbers = {}, {}
+    local function read(fn, id, values)
+        local r = pack(pcall(fn, id))
+        local value
+        if not r[1] then value = { err = true }
+        elseif type(r[2]) == "nil" then value = { isNil = true }
+        else value = own(r[2]) end
+        -- Keep the first result for M4, but exclude ambiguous arity or conflicting enum aliases from values.
+        if r.n ~= 2 or (values[id] ~= nil and values[id] ~= value) then values[id] = {}
+        else values[id] = value end
+        return value
+    end
     chunks(list, 60, function(item)
-        -- A successful false result must stay distinct from a failed pcall.
-        local rec = { active = first("C_GameRules.IsGameRuleActive", item[2]) }
-        if type(asFloat) == "function" then rec.float = first("C_GameRules.GetGameRuleAsFloat", item[2]) end
+        local rec = { active = read(active, item[2], flags) }
+        if type(asFloat) == "function" then rec.float = read(asFloat, item[2], numbers) end
         out.rules[item[1]] = rec
-    end, function() finish(out) end)
+    end, function()
+        if ns.saveRuleValues then ns.saveRuleValues(flags, numbers) end
+        finish(out)
+    end)
 end)
 
 -- M5: Lua 5.1 against LuaJIT. Compiles and runs fixed snippets with loadstring inside pcall (goto, 64-bit literals, hex and \z escapes,

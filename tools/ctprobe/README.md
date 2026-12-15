@@ -71,6 +71,8 @@ The v17 values also read exact returns for `C_GameRules` (every `Enum.GameRule` 
 
 ## Measure return values for level 9
 
+Manual `/ctp gaps read <id>` uses the same client list as automatic collection. On Forever, the existing M4 reader also supplies `ct values` with the two game-rule queries. Each function needs one result of the expected type for every rule ID. Failed, incomplete or conflicting readings cannot fill that function. Existing values on the same build take priority. This adds no calls. Older M4 captures contain only the first result and cannot establish the return count.
+
 CTProbe saves values and shapes only when the whole part finishes. A reload during a part keeps the previous completed data for that build. Wait for the completion message before reloading. This change cannot repair incomplete records from older probes.
 
 One session per client, Era and Forever, with CheckThat and CTProbe only (no `CTProbeGameType`, no `!CTEarly`), standing still in a city, out of combat:
