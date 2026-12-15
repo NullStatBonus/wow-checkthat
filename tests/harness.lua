@@ -5201,12 +5201,16 @@ end
 local function recordedGaps(jns, client, build)
     if not build then return end
     if not harvestCache.recordedGaps then
-        local f = hostIo.open(here .. "/../tools/clients/measured-gaps.json", "rb")
+        local snapshot = hostPackage.loaded["checkthat.staticSnapshot"]
+        local f = hostIo.open(snapshot or here .. "/../tools/clients/measured-gaps.json", "rb")
+        if snapshot then assert(f, "missing static snapshot") end
         if not f then return end
         local text = f:read("*a")
         f:close()
         local captures = {}
-        for name, data in pairs(assert(jns.Json.Decode(text)).clients) do
+        local clients = assert(jns.Json.Decode(text)).clients
+        if snapshot then assert(clients[client] and clients[client].build == build, "wrong static snapshot") end
+        for name, data in pairs(clients) do
             local capture = { build = data.build, specs = {}, trees = {}, availability = {} }
             local rows = data.gaps.I6 or {}
             local key, row = next(rows)

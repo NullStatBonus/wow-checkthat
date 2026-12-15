@@ -2209,6 +2209,30 @@ class SeededTest(unittest.TestCase):
             self.assertIn("SeedDB", client["confidence"]["nilReads"])
             self.assertEqual(client["confidence"]["freshSavedReads"], ["SeedDB"])
 
+    def test_seed_snapshots_match_static_providers_and_are_required_when_supplied(self):
+        import ct
+        from pathlib import Path
+        root = Path(cs.ROOT)
+        original = json.loads((root / "tools/clients/measured-gaps.json").read_text())["clients"]
+        folder = root / "tests/fixtures/Seeded/SeedTests"
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshots = cs.seed_snapshots(Path(tmp))
+            for client in cs.CLIENTS:
+                snapshot = Path(snapshots[client])
+                data = json.loads(snapshot.read_text())
+                expected = original[client]
+                groups = {key: expected["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13")
+                          if key in expected["gaps"]}
+                self.assertEqual(data, {"clients": {client: {"build": expected["build"], "gaps": groups}}})
+                other = "forever" if client == "era" else "era"
+                result = ct.addon_tests(folder, client=other, name="layout", jobs=1, static_snapshot=str(snapshot))
+                self.assertFalse(result["results"][0]["ok"])
+                self.assertIn("wrong static snapshot", result["results"][0]["detail"])
+                snapshot.unlink()
+                result = ct.addon_tests(folder, client=client, name="layout", jobs=1, static_snapshot=str(snapshot))
+                self.assertFalse(result["results"][0]["ok"])
+                self.assertIn("static snapshot", result["results"][0]["detail"])
+
     def test_seed_workers_overlap_distinct_faults_and_keep_one_process_per_slot(self):
         import threading
         from pathlib import Path
@@ -2225,6 +2249,7 @@ class SeededTest(unittest.TestCase):
                 return original(folder, jobs=jobs, **kwargs)
             self.assertEqual(jobs, 1)
             self.assertIn(client, ("era", "forever"))
+            self.assertEqual(Path(kwargs["static_snapshot"]).name, client + ".json")
             worker = threading.get_ident()
             if worker not in workers:
                 workers.add(worker)

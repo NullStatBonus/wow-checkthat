@@ -1,0 +1,3 @@
+- [x] Isolate temporary static observations by client.
+- [x] Reject missing and mismatched snapshots.
+- [x] Compare seeded results across worker counts and both source pins.
