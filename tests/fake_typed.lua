@@ -103,7 +103,7 @@ return function(st, returns, args, arrays, voids)
         return g ~= nil and g ~= true and current(path) == g and not (st.installedFrom and st.installedFrom[path])
     end
     local function answer(path, values, n)
-        if path == "settablesecurity" and n == 0 and st.trackSecretKeys then
+        if (path == "settablesecurity" or path == "SetTableSecurityOption") and n == 0 and st.trackSecretKeys then
             return function(...)
                 st.trackSecretKeys(...)
                 if st.onDefault then st.onDefault(path, ...) end

@@ -6928,7 +6928,7 @@ Level 9 SHALL consume pending equipment alert values once on a zero-argument Upd
 - **THEN** the refresh cannot restore that warning
 
 ### Requirement: Retained secret key audit
-At level 9 on Forever, an explicit clean check SHALL report retained secret keys on tables marked DisallowSecretKeys without exposing key contents or promoting the API from defaulted.
+At level 9 on Era and Forever, an explicit clean check SHALL report retained secret keys on tables marked DisallowSecretKeys without exposing key contents or promoting the API from defaulted.
 
 #### Scenario: Raw assignment persists
 - **WHEN** a marked table retains a secret proxy as a key after raw assignment

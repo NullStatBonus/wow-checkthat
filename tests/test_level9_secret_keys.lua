@@ -44,4 +44,22 @@ test("Era exposes only its original table security API", function()
         return W.J(type(SetTableSecurityOption), settablesecurity == nil)
     end, W.ERA), "returned [function|true]")
 end)
+test("Era audits retained secret keys only for DisallowSecretKeys", function()
+    W.final(function(ctx, st)
+        local key = secretwrap(12)
+        local t, other = { public = key }, {}
+        local defaults = 0
+        st.onDefault = function(path) if path == "SetTableSecurityOption" then defaults = defaults + 1 end end
+        SetTableSecurityOption(other, Enum.TableSecurityOption.SecretWrapContents)
+        other[key] = true
+        T.eq(select("#", SetTableSecurityOption(t, Enum.TableSecurityOption.DisallowSecretKeys)), 0)
+        T.eq(defaults, 2)
+        local function clean() ctx.assertClean({ allowTaint = true }) end
+        clean()
+        rawset(t, key, false)
+        T.raises(clean, "secret key")
+        t[key] = nil
+        clean()
+    end, W.ERA)
+end)
 W.finish()
