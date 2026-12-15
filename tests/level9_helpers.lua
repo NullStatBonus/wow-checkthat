@@ -10,10 +10,10 @@ local NO_MEASURED = "tests/fixtures/measured-values-none.json"
 package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
-local function calibration()
+local function calibration(path)
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
-    local f = assert(io.open("tools/clients/measured-gaps.json", "r"))
+    local f = assert(io.open(path or "tools/clients/measured-gaps.json", "r"))
     local text = f:read("*a")
     f:close()
     local clients = assert(ns.Json.Decode(text)).clients
@@ -25,6 +25,7 @@ local function calibration()
         local rows = assert(client.gaps[id], label .. " missing measurement")
         local key, reading = next(rows)
         assert(key and not next(rows, key), label .. " needs one unambiguous measurement")
+        assert((reading.sourceBuild or client.build) == surface.build, label .. " observation build mismatch")
         return assert(reading.v, label .. " missing observation")
     end
 end

@@ -578,7 +578,7 @@ return function(env)
     end)
     local limitedInput
     -- UISystemVisibilityManager, LimitedInput, InterfaceFileManifest and CurveUtil documentation.
-    -- Keep the typed fallback for absent fixtures. The stock data and idle policies are unmeasured.
+    -- Keep the typed fallback for absent fixtures. The stock data and idle policies are unmeasured. (gap M14)
     do
         local capi = st.capi
         local function fallback(path, value, ...)

@@ -109,7 +109,7 @@ test("every reader names a gap of the list, once", function()
     for _, g in ipairs(pns.gapList) do known[g.id] = g end
     for _, id in ipairs(pns.gaps.order) do
         T.ok(known[id], id .. " is in tools/ctprobe/gaps.json")
-        T.ok(known[id] and known[id].cat ~= "D" and known[id].cat ~= "X", id .. " is a gap the probe reads (not D or X)")
+        T.ok(known[id] and known[id].cat:find("^[ABC]$"), id .. " is a gap the probe reads")
     end
 end)
 

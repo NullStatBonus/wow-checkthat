@@ -365,7 +365,7 @@ return function(env)
         local notch = env.level9 and key(n) == "notcheddisplaymode"
         local previous = notch and get(n)
         if env.level9 and v == nil then
-            -- CVarUtil passes nil through. Clearing the override is unmeasured.
+            -- CVarUtil passes nil through. Clearing the override is unmeasured. (gap R3)
             if st.onChosen then st.onChosen("SetCVar") end
             st.cvars[key(n)] = nil
         else
@@ -1312,7 +1312,7 @@ return function(env)
                 end
                 local ok, reason = env.loadOnDemand(n)
                 if reason == "CORRUPT" or reason == "DEP_MISSING" then failed[n:lower()] = reason end
-                if ok then return true end
+                if ok then return true, nil end -- H5: successful first load includes the empty reason
                 return false, reason
             end
             return false, "MISSING"
@@ -1665,7 +1665,7 @@ return function(env)
             elseif type(file) ~= "string" or file == "" or not known(file) then return end
             return startSound()
         end
-        -- SoundDocumentation on both clients declares no returns. Playback effects are unmeasured.
+        -- SoundDocumentation on both clients declares no returns. Playback effects are unmeasured. (gap R7)
         local function soundEnumValue(value, bounds)
             return bounds and type(value) == "number" and value >= bounds.MinValue
                 and value <= bounds.MaxValue and value % 1 == 0

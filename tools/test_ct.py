@@ -5834,6 +5834,9 @@ class ReleaseWorkflow(unittest.TestCase):
             with self.subTest(client=client):
                 key = client + ":test_behavior.lua"
                 stale = dict(traces[client], build="1.2.3.4")
+                with contextlib.redirect_stderr(io.StringIO()) as notice:
+                    verify_toolkit.check_widgets({**outputs, key: json.dumps(stale)}, {**builds, client: stale["build"]})
+                self.assertIn("historical widget match across builds", notice.getvalue())
                 changed = dict(stale, editOrder=["private"])
                 with self.assertRaisesRegex(SystemExit, "editOrder") as failure:
                     verify_toolkit.check_widgets({**outputs, key: json.dumps(changed)}, {**builds, client: stale["build"]})
@@ -6693,7 +6696,7 @@ class BehaviorProbe(unittest.TestCase):
             self.assertIsInstance(trace["insertedText"], bool)
             sample = json.loads((Path(ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())[client]
             provenance, differences = ct.compare_behavior(sample, trace)
-            self.assertNotIn("interface", provenance)
+            self.assertEqual(provenance, [] if sample["build"] == trace["build"] else ["build"], client)
             self.assertEqual(differences, [], client)
             # Vary one field at a time to test the comparator itself.
             with unittest.mock.patch.object(ct, "offline_behavior", return_value=trace) as replay:

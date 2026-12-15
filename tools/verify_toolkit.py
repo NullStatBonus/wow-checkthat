@@ -31,6 +31,8 @@ def check_widgets(outputs, builds):
             sys.exit(f"{client}: packaged behavior client differs from pilot")
         if fields:
             sys.exit(f"{client}: widget regression in " + ", ".join(fields))
+        if "build" in provenance:
+            print(f"{client}: historical widget match across builds, no live credit", file=sys.stderr)
 
 
 def check_pilot(data, plan):

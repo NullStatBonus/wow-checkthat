@@ -15,6 +15,20 @@ import verify_addon as v
 
 
 class Verification(unittest.TestCase):
+    def test_mixed_gap_readings_cannot_claim_build_alignment(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ct, "ROOT", tmp):
+            root = Path(tmp) / "tools/clients"
+            root.mkdir(parents=True)
+            clients = {cl: {"build": "1.2.3.4"} for cl in ct.CLIENT_ALIAS}
+            for cl in clients:
+                (root / (cl + ".json")).write_text(json.dumps(clients[cl]))
+            (root / "measured-values.json").write_text(json.dumps({"clients": clients}))
+            clients["era"]["gaps"] = {"W6": {"example": {"sourceBuild": "1.2.3.3", "v": {}}}}
+            (root / "measured-gaps.json").write_text(json.dumps({"clients": clients}))
+            self.assertEqual(v.provenance()["era"]["gaps"], "mixed")
+            self.assertEqual(v.provenance()["forever"]["gaps"], "1.2.3.4")
+
+
     def setUp(self):
         self.plan = ct.merge_sections(ct.load_yaml(os.path.join(ct.ROOT, "examples/RowCheck/plans/row.yaml")))
         self.required, self.runs, self.seeds, self.builds, self.probes = {}, {}, {}, {}, {}

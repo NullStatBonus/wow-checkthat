@@ -16904,7 +16904,7 @@ return function(env)
             end
             def("C_DateAndTime.IsDayTime", isDay)
 
-            -- WeatherScriptDocumentation leaves idle intensity unmeasured.
+            -- WeatherScriptDocumentation leaves idle intensity unmeasured. (gap R13)
             capi.areas.weather = function(value)
                 if value == false then S.weather = nil; return {} end
                 local kind = type(value) == "table" and value.type

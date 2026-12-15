@@ -34,6 +34,21 @@ test("calibration rejects stale builds and missing probes", function()
     end, W.ERA)
 end)
 
+test("a current bundle cannot certify a stale or ambiguous observation", function()
+    local file = os.tmpname()
+    T.finally(function() os.remove(file) end)
+    local out = assert(io.open(file, "w"))
+    out:write([[{"clients":{"era":{"build":"1.15.9.2","gaps":{
+        "T2":{"old":{"sourceBuild":"1.15.9.1","v":{}}},
+        "W6":{"one":{"v":{}},"two":{"v":{}}}
+    }}}}]])
+    out:close()
+    local read = W.calibration(file)
+    local st = { surface = { client = "era", build = "1.15.9.2" } }
+    T.raises(function() read(st, "T2") end, "observation build mismatch")
+    T.raises(function() read(st, "W6") end, "one unambiguous measurement")
+end)
+
 for _, client in ipairs(W.BOTH) do
     test(client[1] .. " T2 accepts a later cache fill and preserves named links", function()
         W.final(function(ctx, st)

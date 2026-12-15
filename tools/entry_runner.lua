@@ -915,6 +915,15 @@ local function run(spec, opts)
         return st
     end
 
+    local function restoreSaved(names)
+        for _, key in ipairs(names) do
+            if cur.deferred[key] ~= nil then
+                rawset(_G, key, savedCopy(cur.deferred[key]))
+                cur.deferred[key] = nil
+            end
+        end
+    end
+
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
     local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs)
         if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
@@ -1054,8 +1063,18 @@ local function run(spec, opts)
                 return true
             end,
         } end
+        -- H3/H5: restore each addon's data once, after its files and before
+        -- ADDON_LOADED. A later assignment must not rewind a dependency.
+        if l9 then
+            cur.deferred = {}
+            for n, v in pairs(sv or {}) do cur.deferred[n] = v end
+        end
         local function assign()
-            for n, v in pairs(sv or {}) do rawset(_G, n, savedCopy(v)) end
+            if not l9 then
+                for n, v in pairs(sv or {}) do rawset(_G, n, savedCopy(v)) end
+                return
+            end
+            restoreSaved(meta.savedVariables)
         end
         if lifecycle then
             for n in pairs(declared) do rawset(_G, n, nil) end
@@ -1100,8 +1119,11 @@ local function run(spec, opts)
                         for _, x in ipairs(runWarnings) do if x == w then dup = true end end
                         if not dup then runWarnings[#runWarnings + 1] = w end
                     end
-                    for _, n in ipairs(d.saved) do
-                        if sv and sv[n] ~= nil then rawset(_G, n, savedCopy(sv[n])) end
+                    if l9 then restoreSaved(d.saved)
+                    else
+                        for _, n in ipairs(d.saved) do
+                            if sv and sv[n] ~= nil then rawset(_G, n, savedCopy(sv[n])) end
+                        end
                     end
                     d.done = true -- loaded once its ADDON_LOADED fires, as the addon itself (level 7)
                     if lifecycle then
@@ -1902,7 +1924,7 @@ local function run(spec, opts)
                         end
                         if dchunks then
                         local dmeta = H.tocMeta(dtoc) or { savedVariables = {} }
-                        list[#list + 1] = { name = d.name, chunks = dchunks, toc = dtoc, saved = dmeta.savedVariables }
+                        list[#list + 1] = { name = d.name, chunks = dchunks, toc = dtoc, saved = dmeta.savedVariables, perCharacter = dmeta.perCharacter }
                         end
                     end
                 end
@@ -1975,7 +1997,7 @@ local function run(spec, opts)
             if not chunks then return "CORRUPT", cerr end
             H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$")
             local meta = H.tocMeta(dtoc) or { savedVariables = {} }
-            ldeps[#ldeps + 1] = { name = n, chunks = chunks, toc = dtoc, saved = meta.savedVariables }
+            ldeps[#ldeps + 1] = { name = n, chunks = chunks, toc = dtoc, saved = meta.savedVariables, perCharacter = meta.perCharacter }
             for _, d in ipairs(ldeps) do d.fields = H.tocFields(d.toc) or {} end
         end
         -- The host's globals are visible only while prepare reads the folder. Addon code that calls this keeps the values it gave the
@@ -2006,17 +2028,15 @@ local function run(spec, opts)
         end
         lodSeen[n:lower()] = true
         for _, d in ipairs(ldeps) do
-            for _, sv in ipairs(d.saved) do
-                declared[sv] = true
-                if type(spec.savedVariables) == "table" and spec.savedVariables[sv] ~= nil then
-                    rawset(_G, sv, savedCopy(spec.savedVariables[sv]))
-                else
-                    rawset(_G, sv, nil)
-                end
+            for _, key in ipairs(d.perCharacter or {}) do perChar[key] = true end
+            for _, key in ipairs(d.saved) do
+                declared[key] = true
+                rawset(_G, key, nil)
             end
             -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
             d.namespace = {}
             local rok, rerr = asAddon(runChunks, d.chunks, d.name, d.namespace, cur.st)
+            restoreSaved(d.saved)
             d.loadError = not rok
             if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
             d.done = true
@@ -2035,6 +2055,8 @@ local function run(spec, opts)
         clockStart, sessionStart = cur.st.now, cur.st.sessionStart
         local saved = {}
         for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n)) end
+        -- A demand-loaded addon can stay closed for an entire session.
+        for n, v in pairs(cur.deferred or {}) do saved[n] = v end
         if character then -- level 7: the per-character variables go to this character's store, the next character's come back
             local mine = {}
             for n in pairs(perChar) do mine[n] = saved[n]; saved[n] = nil end
@@ -2090,6 +2112,7 @@ local function run(spec, opts)
         if not loadErr and l8 then
             for _, d in ipairs(deps) do
                 for _, n in ipairs(d.saved or {}) do declared[n] = true end
+                if l9 then for _, key in ipairs(d.perCharacter or {}) do perChar[key] = true end end
             end
             undeclared = nil
             checkDeclared(spec.savedVariables)

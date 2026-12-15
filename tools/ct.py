@@ -4100,7 +4100,7 @@ def cmd_values(a):
 
 # ---- #424: the gap readings CTProbe v19 saves in CTProbeDB.gaps[build][character][id] ------------------------------------------------
 GAPS_MANIFEST = os.path.join(ROOT, "tools", "ctprobe", "gaps.json")
-GAPS_FORMAT = 1
+GAPS_FORMAT = 2
 GAP_PRIVATE_KEYS = {"name", "realm", "guild", "guid", "fullName", "playerName", "ownerName", "sourceUnit", "battleTag", "money", "loadout", "configName"}
 # CTProbe v20: gaps whose "name" fields are game text the probe already passed through G.text (spec, talent tab and talent names; skill line
 # names), so the importer keeps them. Every other "name" is dropped as before (a bank tab name is typed by the player).
@@ -4186,6 +4186,12 @@ def _gap_value(v, depth=0, keep=frozenset()):
             return g.group(1) + re.sub(r"[0-9A-Fa-f]", "0", g.group(2))
     return v
 
+def _gap_build(build):
+    if not isinstance(build, str) or not re.fullmatch(r"[0-9]+(?:[.][0-9]+){3}", build):
+        raise ValueError("invalid gap build")
+    return tuple(map(int, build.split(".")))
+
+
 def probe_gaps(sv_path):
     """{client: {"build": build, "gaps": {id: {character: reading}}}} from CTProbeDB.gaps. Every key must be a gap of tools/ctprobe/gaps.json that
     the probe reads (category A, B or C on that client): any other key is an error, so the probe never writes what this importer does not read."""
@@ -4196,11 +4202,14 @@ def probe_gaps(sv_path):
     info = db.get("gapsInfo") if isinstance(db.get("gapsInfo"), dict) else {}
     by_id = {g["id"]: g for g in gap_manifest()["gaps"]}
     out = {}
-    for build, chars in sorted(saved.items()):
+    for build in sorted(saved, key=_gap_build):
+        chars = saved[build]
         toc = (info.get(build) or {}).get("toc")
         if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(chars, dict):
             raise ValueError("%s: the gaps of build %s have no interface number, so the client is unknown" % (sv_path, build))
-        client = "forever" if toc >= 16000 else "era"
+        client = toc_client(toc)
+        if not client or int(toc) != toc:
+            raise ValueError("%s: unsupported gap interface" % sv_path)
         got = out.setdefault(client, {"gaps": {}})
         got["build"] = str(build)
         for char, recs in chars.items():
@@ -4212,13 +4221,18 @@ def probe_gaps(sv_path):
                 g = by_id.get(gid)
                 if not g or g["category"] not in ("A", "B", "C") or client not in g["clients"]:
                     raise ValueError("%s: the probe wrote %r, which tools/ctprobe/gaps.json does not list as a %s gap the probe reads" % (sv_path, gid, client))
-                got["gaps"].setdefault(gid, {})[char] = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
+                reading = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
+                if not isinstance(reading, dict):
+                    raise ValueError("invalid gap reading for " + gid)
+                reading["sourceBuild"] = build
+                got["gaps"].setdefault(gid, {})[char] = reading
     return out
 
 def gap_readiness(found, client):
     """Lines saying what the client still needs: collected, by session step, the self-test plan's gaps, and those not on this client."""
     m = gap_manifest()
-    have = (found.get(client) or {}).get("gaps", {})
+    bundle = found.get(client) or {}
+    have, build = bundle.get("gaps", {}), bundle.get("build")
     done, total, by_step, idle, plan = 0, 0, {}, [], []
     for g in m["gaps"]:
         if client not in g["clients"] or g["category"] not in ("A", "B", "C"):
@@ -4227,7 +4241,9 @@ def gap_readiness(found, client):
             plan.append(g["id"]); continue
         total += 1
         chars = have.get(g["id"], {})
-        if any((g["category"] != "C" or c.endswith("-1")) and GAP_DONE.get(g["id"], lambda r: True)(r) for c, r in chars.items()):
+        if any(r.get("sourceBuild", build) == build
+               and (g["category"] != "C" or c.endswith("-1"))
+               and GAP_DONE.get(g["id"], lambda r: True)(r) for c, r in chars.items()):
             done += 1
         elif g.get("step"):
             by_step.setdefault(g["step"], []).append(g["id"])
@@ -4309,22 +4325,46 @@ def cmd_gaps(a):
     if a.check:
         return 0
     path = a.out or os.path.join(ROOT, "tools", "clients", "measured-gaps.json")
+    try:
+        _merge_gaps(path, found)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        print("error: cannot merge gap readings: %s" % e, file=sys.stderr)
+        return 2
+    print("gaps: %s -> %s" % (", ".join("%s %d gaps" % (k, len(v["gaps"])) for k, v in sorted(found.items())), path))
+    return 0
+
+
+def _merge_gaps(path, found):
     data = {"format": GAPS_FORMAT, "clients": {}}
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             old = json.load(f)
-        if isinstance(old, dict) and isinstance(old.get("clients"), dict):
-            data["clients"] = old["clients"]   # additive: a gap this run did not read keeps its entry
+        if not isinstance(old, dict) or old.get("format") not in (1, GAPS_FORMAT) or not isinstance(old.get("clients"), dict):
+            raise ValueError("unsupported gap bundle")
+        data.update(old, format=GAPS_FORMAT)
     for client, rec in found.items():
-        have = data["clients"].setdefault(client, {"gaps": {}})
-        have["build"] = rec["build"]
+        have = data["clients"].setdefault(client, {"gaps": {}, "build": rec["build"]})
+        # Format 1 stored only the bundle build. Preserve that attribution before advancing it.
+        for chars in have["gaps"].values():
+            for reading in chars.values():
+                reading.setdefault("sourceBuild", have["build"])
+        have["build"] = max(have["build"], rec["build"], key=_gap_build)
         for gid, chars in rec["gaps"].items():
-            have.setdefault("gaps", {}).setdefault(gid, {}).update(chars)
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
-    print("gaps: %s -> %s" % (", ".join("%s %d gaps" % (k, len(v["gaps"])) for k, v in sorted(found.items())), path))
-    return 0
+            rows = have["gaps"].setdefault(gid, {})
+            for key, reading in chars.items():
+                if key not in rows or _gap_build(reading["sourceBuild"]) >= _gap_build(rows[key]["sourceBuild"]):
+                    rows[key] = reading
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=folder, encoding="utf-8", newline="\n", delete=False) as tmp:
+        try:
+            json.dump(data, tmp, indent=0, sort_keys=True)
+            tmp.write("\n")
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            if os.path.exists(tmp.name):
+                os.unlink(tmp.name)
 
 
 def cmd_recordings(a):

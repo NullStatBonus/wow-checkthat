@@ -218,16 +218,26 @@ local function widget(el, anim)
             for _, f in ipairs(c.children) do if isWidget(f.tag, anim) then d.children[#d.children + 1] = widget(f, anim) end end
         elseif c.tag == "Layers" then
             for _, layer in ipairs(c.children) do
-                for _, r in ipairs(layer.children) do if WIDGETS[r.tag] then d.children[#d.children + 1] = widget(r, anim) end end
+                for _, r in ipairs(layer.children) do
+                    if WIDGETS[r.tag] then
+                        local region = widget(r, anim)
+                        if anim then region.drawLayer = layer.attrs.level end
+                        d.children[#d.children + 1] = region
+                    end
+                end
             end
+        elseif anim and el.tag == "EditBox" and c.tag == "FontString" then
+            d.editBoxFont = c.attrs.inherits
         elseif PARTS_ON and PART[c.tag] and not c.attrs.parentKey then
             -- Level 9: a button's <NormalTexture file=.../> with no parentKey is the button's own part (GetNormalTexture), under no key.
             local r = widget(c, anim); r.type = "Texture"; r.part = PART[c.tag]
+            if c.tag == "HighlightTexture" then r.drawLayer = "HIGHLIGHT" end
             d.children[#d.children + 1] = r
         elseif REGION[c.tag] or (c.tag:match("Texture$") and WIDGETS[c.tag] == nil and c.attrs.parentKey) then
             -- a button's NormalTexture, HighlightTexture and the like: a region under its own tag (and its button part at level 9)
             local r = widget(c, anim); r.type = "Texture"; r.parentKey = r.parentKey or c.tag
             if PARTS_ON and PART[c.tag] then r.part = PART[c.tag] end
+            if anim and c.tag == "HighlightTexture" then r.drawLayer = "HIGHLIGHT" end
             d.children[#d.children + 1] = r
         elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
             local r = widget(c, anim); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)

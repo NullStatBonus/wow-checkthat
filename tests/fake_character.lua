@@ -2039,7 +2039,7 @@ return function(env)
             end
         end
         if client == "era" then
-            -- Use the fixture list before visibility filtering. Native ordering is unmeasured.
+            -- Use the fixture list before visibility filtering. Native ordering is unmeasured. (gap R13)
             d.QuestPOIGetQuestIDByIndex = function(...)
                 local index = ...
                 local poi = select("#", ...) == 1 and isID(index) and questPOIs()[index]
@@ -11810,7 +11810,7 @@ return function(env)
             d.GetCurrentArenaSeasonUsesTeams = function()
                 return S.pvp and S.pvp.arenaSeasonUsesTeams
             end
-            -- Era census only. Use explicit booleans and report these sibling API conventions as chosen.
+            -- Era census only. Use explicit booleans and report these sibling API conventions as chosen. (gap R2)
             local function arenaFlag(name, key, ...)
                 local value = S.pvp and S.pvp[key]
                 if value ~= nil and select("#", ...) == 0 then

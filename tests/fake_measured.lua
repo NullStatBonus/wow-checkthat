@@ -152,7 +152,7 @@ local REPLACES = { ["fake_typed.lua"] = true, ["fake_typed.lua (nothing)"] = tru
 -- Static game data the harvest or the item database answers (measured too): it keeps its answer, and the measured value of the exact template
 -- fills an answer of nothing (an item id the database lacks).
 local FILLS = { ["fake_final.lua"] = true, ["item-database"] = true, harvest = true }
--- A measured idle answer overrides the chosen default only until that fixture is supplied.
+-- A measured idle answer overrides the chosen default only until that fixture is supplied. (gap M14)
 local IDLE_FIXTURE = {
     GetNumDisplayChannels = function(s) return s.channels end,
     ["C_PetInfo.GetPetFoodTypes"] = function(s) return s.pet end,
@@ -241,7 +241,7 @@ return function(st, data)
             elseif fills then
                 replacement = function(...)
                     -- Empty fixtures and explicit zeroes are answers too. Avoid reporting
-                    -- a chosen fallback when the exact idle recording supplies the result.
+                    -- a chosen fallback when the exact idle recording supplies the result. (gap M14)
                     local rec
                     if fixture then
                         if fixture(st.character.state()) then return before(...) end

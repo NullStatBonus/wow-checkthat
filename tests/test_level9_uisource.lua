@@ -7719,10 +7719,10 @@ test("level 9 widget state: text sizes follow the text and the font, a fixed wid
         fs:SetWidth(20); fs:SetWordWrap(false)
         local cut = { fs:IsTruncated(), fs:GetStringWidth() > 20, fs:GetUnboundedStringWidth() > 20 }
         fs:SetWordWrap(true)
-        local wrapped = { fs:IsTruncated(), fs:GetStringWidth(), fs:GetNumLines() }
+        local wrapped = { fs:IsTruncated(), fs:GetStringWidth(), fs:GetWrappedWidth(), fs:GetNumLines() }
         return table.concat({ table.concat(empty, ","), table.concat(one, ","), table.concat(two, ","), tostring(cut[1]), tostring(cut[2]), tostring(cut[3]),
-            tostring(wrapped[1]), wrapped[2], wrapped[3] }, ";")
-    end, FOREVER), "returned [0,0,0,0;40,10,8,1;35,20,2,2 lines" .. "\n" .. "of text;true;true;true;false;20;4]")
+            tostring(wrapped[1]), wrapped[2], wrapped[3], wrapped[4] }, ";")
+    end, FOREVER), "returned [0,0,0,0;40,10,8,1;35,20,2,2 lines" .. "\n" .. "of text;true;true;true;false;35;20;4]")
     T.eq(ok(8, function() local fs = UIParent:CreateFontString(); fs:SetText("abcd"); return fs:GetStringWidth() end, FOREVER), "returned [80]")
 end)
 

@@ -1,0 +1,5 @@
+- [x] Reproduce and correct saved variable timing and character isolation.
+- [x] Replay native button, edit box and font observations.
+- [x] Protect import provenance and validate legacy data.
+- [x] Link outstanding calibration assumptions to the manifest.
+- [x] Validate both source trees and packaged behavior with focused tests.

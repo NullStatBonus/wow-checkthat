@@ -88,7 +88,14 @@ def provenance():
             return json.load(f)
     values = read("measured-values")["clients"]
     gaps = read("measured-gaps")["clients"]
-    return {cl: dict(census=read(cl)["build"], values=values[cl]["build"], gaps=gaps[cl]["build"])
+    def gap_build(bundle):
+        build = bundle["build"]
+        if any(row.get("sourceBuild", build) != build
+               for rows in bundle.get("gaps", {}).values() for row in rows.values()):
+            return "mixed"
+        return build
+
+    return {cl: dict(census=read(cl)["build"], values=values[cl]["build"], gaps=gap_build(gaps[cl]))
             for cl in ct.CLIENT_ALIAS}
 
 

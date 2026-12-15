@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(ROOT, "tools", "ctprobe", "gaps.json")
 GAP_LIST = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "GapList.lua")
 DRY_RUN = os.path.join(ROOT, "build", "ctprobe-gaps-run.json")
-CATEGORIES = {"A", "B", "C", "D", "X"}
+CATEGORIES = {"A", "B", "C", "D", "R", "X"}
 CLIENTS = {"era", "forever"}
 SOURCE = re.compile(r"^(probe:[a-z][a-z.]*|companion:[!A-Za-z+]+|plan:selftest|import)$")
 # A line that says a fact is not measured. "pending" counts only beside measurement words, so a pending timer is not a gap.
@@ -63,6 +63,12 @@ class Manifest(unittest.TestCase):
             self.assertIn(g["category"], CATEGORIES, gid)
             self.assertTrue(g["clients"] and set(g["clients"]) <= CLIENTS, gid)
             self.assertTrue(g.get("title"), gid)
+            if g["category"] == "R":
+                self.assertTrue(g.get("reason"), gid)
+                self.assertTrue(g.get("issues"), gid)
+                self.assertNotIn("source", g, gid)
+                self.assertNotIn("step", g, gid)
+                continue
             if g["category"] == "X":
                 self.assertTrue(g.get("reason"), "%s: an X gap says why an addon cannot measure it" % gid)
                 self.assertNotIn("source", g, gid)
@@ -132,7 +138,7 @@ class DryRun(unittest.TestCase):
         by_id = {g["id"]: g for g in m["gaps"]}
         for client in sorted(CLIENTS):
             written = set(self.run_.get(client, []))
-            stray = sorted(k for k in written if k not in by_id or by_id[k]["category"] in ("D", "X") or client not in by_id[k]["clients"])
+            stray = sorted(k for k in written if k not in by_id or by_id[k]["category"] not in ("A", "B", "C") or client not in by_id[k]["clients"])
             self.assertEqual(stray, [], "%s: the probe writes keys the importer does not read" % client)
             want = sorted(g["id"] for g in m["gaps"] if g["category"] in "ABC" and client in g["clients"] and g["source"].startswith("probe:"))
             self.assertEqual(sorted(set(want) - written), [], "%s: probe gaps the dry run did not write" % client)
@@ -259,6 +265,39 @@ class Importer(unittest.TestCase):
         found["era"]["gaps"]["W13"]["WARRIOR-Human-60"]["v"]["complete"] = True
         self.assertNotIn("W13", idle()[0].split(": ")[-1].split())
 
+    def test_mixed_builds_keep_their_origin_and_only_current_readings_count(self):
+        data = {"CTProbeDB": {"gaps": {}, "gapsInfo": {}}}
+        db = data["CTProbeDB"]
+        key = "WARRIOR-Human-60"
+        for build, value in (("1.15.9.9", 9), ("1.15.9.10", 10)):
+            db["gapsInfo"][build] = {"toc": 11509}
+            db["gaps"][build] = {key: {"U3": {"v": value}}}
+        db["gaps"]["1.15.9.9"][key]["U6"] = {"v": {}, "sourceBuild": "1.15.9.10"}
+        from unittest.mock import patch
+        with patch.object(self.ct, "sv_json", return_value=data):
+            found = self.ct.probe_gaps(self.src)
+        self.assertEqual(found["era"]["build"], "1.15.9.10")
+        self.assertEqual(found["era"]["gaps"]["U3"][key]["v"], 10)
+        self.assertEqual(found["era"]["gaps"]["U6"][key]["sourceBuild"], "1.15.9.9")
+        self.assertRegex(self.ct.gap_readiness(found, "era")[0], r"^era: 1 of ")
+
+    def test_unsupported_interface_is_not_forever(self):
+        with open(self.src, "w", encoding="utf-8") as fh:
+            fh.write(self.SV.replace("11509", "120000"))
+        with self.assertRaisesRegex(ValueError, "interface"):
+            self.ct.probe_gaps(self.src)
+
+    def test_refuse_an_unknown_bundle_without_overwriting_it(self):
+        import contextlib, io
+        out = os.path.join(self.dir.name, "future.json")
+        for source in ('{"format":99,"clients":{}}', '{"format":2,"clients":null}', '{'):
+            with open(out, "w") as f:
+                f.write(source)
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(self.ct.main(["gaps", "--src", self.src, "-o", out]), 2)
+            with open(out) as f:
+                self.assertEqual(f.read(), source)
+
     def test_the_merge_keeps_what_an_earlier_run_read(self):
         import argparse, contextlib, io
         out = os.path.join(self.dir.name, "measured-gaps.json")
@@ -270,6 +309,14 @@ class Importer(unittest.TestCase):
             data = json.load(fh)
         self.assertEqual(sorted(data["clients"]["era"]["gaps"]), ["M1", "U1", "U3", "U6"])
         self.assertEqual(data["clients"]["era"]["build"], "1.15.9.71313")
+        self.assertEqual(data["clients"]["era"]["gaps"]["M1"]["WARRIOR-Human-60"]["sourceBuild"], "1.15.8.1")
+        self.assertRegex(self.ct.gap_readiness(data["clients"], "era")[0], r"^era: 3 of ")
+        with open(self.src, "w", encoding="utf-8") as fh:
+            fh.write(self.SV.replace("1.15.9.71313", "1.15.8.1").replace('["xp"] = 0', '["xp"] = 42'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.ct.cmd_gaps(argparse.Namespace(src=self.src, out=out, check=False)), 0)
+        with open(out, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), data)
 
 
 if __name__ == "__main__":

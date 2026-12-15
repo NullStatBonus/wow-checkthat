@@ -377,7 +377,7 @@ local function classDescription(i,value)
     local text,class = classTip(attributes[i])
     if not text then return end
     local physical = class=="WARRIOR" or class=="ROGUE"
-    -- Scaling is fixture-driven. Do not invent an unmeasured crit or attack bonus.
+    -- Scaling is fixture-driven. Do not invent an unmeasured crit or attack bonus. (gap R6)
     if i==g.LE_UNIT_STAT_STRENGTH then
         local ap = g.GetAttackPowerForStat(i,value)
         if ap then return text:format(ap,math.floor(value/20)) end

@@ -1606,7 +1606,7 @@ local function sharedMeta(frames, kind, census)
             -- EditModeBaseDialog probes these optional controls during the unsaved dialog's OnLoad.
             if (k=="LayoutNameEditBox" or k=="AcceptButton" or k=="CharacterSpecificLayoutCheckButton")
                 and rawget(self,"name")=="EditModeUnsavedChangesDialog" then return nil end
-            -- GuildInfo.lua walks up to CommunitiesFrame. A guessed method on
+            -- GuildInfo.lua walks up to CommunitiesFrame. A guessed method on (gap W13)
             -- the intermediate details panel would swallow the edit click.
             if frames.l9 and k == "ToggleSubPanel" and rawget(self, "name") == "CommunitiesFrameGuildDetailsFrame" then return nil end
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for (gap W13)
@@ -1616,10 +1616,10 @@ local function sharedMeta(frames, kind, census)
                 return nil
             end
             if frames.keyFrame(k) and not SMF9[k] then
-                -- Classic LootFrame_OnHide clears this transient list. A guessed
+                -- Classic LootFrame_OnHide clears this transient list. A guessed (gap W13)
                 -- child would also clear manual loot's unrelated OnUpdate script.
                 if frames.l9 and k == "AutoLootTable" and rawget(self, "name") == "LootFrame" then return nil end
-                -- GetItemButtonIconTexture checks Icon before icon. A guessed region would hide the real texture.
+                -- GetItemButtonIconTexture checks Icon before icon. A guessed region would hide the real texture. (gap W11)
                 if k == "Icon" and rawget(self, "kind") == "ItemButton" and rawget(self, "icon") then return nil end
                 if H.guessedKeys[self] == k then return nil end
                 local ckind = nil
@@ -1788,14 +1788,18 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
         if frames.l9 and type(kind) == "string" and kind:lower() == "editbox" then
-            stubFrame(frames, nil, nil, "FontString", made)
-            stubFrame(frames, nil, nil, "Texture", made)
+            ws(made).editBoxLabel = H.makeRegion(frames, made, nil, "FontString", "ARTWORK")
+            H.makeRegion(frames, made, nil, "Texture", "OVERLAY")
         elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
             stubFrame(frames, nil, nil, "FontString", made)
         elseif frames.l9 and type(kind) == "string" and kind:lower() == "dropdownbutton" and rawget(f, "intrinsic") == nil then
             rawset(f, "intrinsic", "DropdownButton")
         end
-        for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
+        for k in pairs(keys or {}) do
+            local child = stubFrame(frames, nil, nil, nil, made)
+            rawset(f, k, child)
+            if frames.l9 then ws(child).censusPlaceholder = true end
+        end
         -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
         -- Level 9: every frame and region carries [0], its userdata handle in the game (OPie's Kindred asserts handler[0] on a frame).
         if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, newproxy()) end
@@ -4527,6 +4531,10 @@ function H.applyTemplates(frames, f, templates, onLoads)
             if key ~= nil then rawset(f, key, kvValue(kv[2], kv[3], frames.l9)) end
         end
         if frames.l9 and def.historyLines then f:SetHistoryLines(def.historyLines) end
+        if frames.l9 and def.editBoxFont then
+            local label, font = ws(f).editBoxLabel, rawget(_G, def.editBoxFont)
+            if label and font then label:SetFontObject(font) end
+        end
         if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
         for _, c in ipairs(def.children or {}) do H.xmlChild(frames, f, c, onLoads) end
         if frames.l9 and def.name=="EditModeSettingCheckboxTemplate" then
@@ -4857,7 +4865,11 @@ function H.applyRoot(frames, f, parent, own, templates)
     if hidden then f.shown = false end
     if all then local fn = f.SetAllPoints; if type(fn) == "function" then pcall(fn, f) end end
     if type(parent) == "table" then
-        if key then rawset(parent, key, f) end
+        if key then
+            local previous = W[rawget(parent, key)]
+            if previous and previous.censusPlaceholder then previous.parent = nil end
+            rawset(parent, key, f)
+        end
         if array then
             local arr = rawget(parent, array) or {}
             arr[#arr + 1] = f
@@ -4916,11 +4928,13 @@ function H.xmlChild(frames, parent, c, onLoads)
     end
     if c.inherits then H.applyTemplates(frames, child, c.inherits, onLoads) end
     H.applyTemplates(frames, child, nil, onLoads)
-    local inline = { mixin = c.mixin, keyValues = c.keyValues, children = c.children, scripts = c.scripts, id = c.id, historyLines = c.historyLines }
+    local inline = { mixin = c.mixin, keyValues = c.keyValues, children = c.children, scripts = c.scripts, id = c.id,
+        historyLines = c.historyLines, editBoxFont = c.editBoxFont }
     frames.addonTemplates["\0inline"] = inline
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then H.xmlLayout(frames, child, c, parent) end
+    if frames.l9 and c.drawLayer then child:SetDrawLayer(c.drawLayer) end
     if frames.l9 and c.atlas then child:SetAtlas(c.atlas) end
     if frames.l9 and c.part and H.state9.setPart then H.state9.setPart(parent, c.part, child) end -- a button's own texture part, under no key
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
@@ -4970,7 +4984,8 @@ function H.xmlWidget(def, existing)
     local f = existing or xmlMake(frames, def.inherits, name, def.type, parent)
     if name then rawset(_G, name, f) end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
-    frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts, id = def.id, historyLines = def.historyLines }
+    frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts,
+        id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont }
     H.applyTemplates(frames, f, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then

@@ -244,8 +244,8 @@ computeRect = function(self, depth, memo)
     return { l = left, b = bottom, w = right - left, h = top - bottom }
 end
 
--- Text (wiki: API FontString GetStringWidth, GetStringHeight, GetNumLines, IsTruncated; unmeasured, chosen (gap W7)): half the font size for each
--- character, a line the font size high; a fixed width with word wrap breaks the text into lines.
+-- CTProbe W7 measured natural GetStringWidth even when the text wraps.
+-- Approximate each character at half the font size and each line at the font size.
 local NAMED_COLOR = "|cn[%a_][%w_]*:"
 local function textOf(self)
     local t = rawget(self, "text")
@@ -978,9 +978,9 @@ function X.FindCharacterIndexAtCoordinate(self,x,y)
     local offset = math.max(0,math.floor(col+.5))
     return closest[offset+1] or closest.after, distance <= size/2 and col >= 0 and col <= #closest
 end
-function X.GetStringWidth(self) return boundedWidth(self) end
 function X.GetTextWidth(self) return unbounded(self) end
 function X.GetUnboundedStringWidth(self) return unbounded(self) end
+X.GetStringWidth = X.GetUnboundedStringWidth
 X.GetWrappedWidth = boundedWidth
 function X.GetUnboundedStringWidthForText(self, text)
     return unbounded(self, textOf({ text = text }))
@@ -1466,7 +1466,7 @@ function X.GetCameraRight(self) return unpack(slots(self).axes or axes, 4, 6) en
 function X.GetCameraUp(self) return unpack(slots(self).axes or axes, 7, 9) end
 
 -- ModelSceneMixin anchors shadows from BOTTOMLEFT using projected pixels and depth.
--- Use a perspective camera with chosen defaults until the native projection is measured.
+-- Use a perspective camera with chosen defaults until the native projection is measured. (gap R5)
 function X.Project3DPointTo2D(self, x, y, z)
     local s = slots(self)
     local basis, position = s.axes or axes, s.CameraPosition or {0, 0, 0}
