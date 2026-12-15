@@ -1028,7 +1028,7 @@ class AddonTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_workers_share_only_their_clients_bundled_readings(self):
         folder = self.folder({"tests/test_" + name + ".lua":
-            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(2589)), 13) end)'
+            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(2589)), ctx.client == "era" and 13 or nil) end)'
             for name in ("a", "b")}, bare=True)
         run, paths = ct.run_luajit, {}
 
@@ -6331,6 +6331,8 @@ class ReleaseWorkflow(unittest.TestCase):
     def test_toolkit_gate_checks_the_actual_pilot_and_defects(self):
         import copy, corpus_scan, verify_addon, verify_toolkit
         builds, inventories = verify_addon.calibration_sources()
+        for row in builds.values():
+            row["gaps"] = row["census"]  # Synthetic aligned control, independent of historical captures.
         provenance = unittest.mock.patch.object(verify_addon, "calibration_sources", return_value=(builds, inventories))
         provenance.start()
         self.addCleanup(provenance.stop)
@@ -6355,6 +6357,13 @@ class ReleaseWorkflow(unittest.TestCase):
                                            seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
                                            unresolved=steps)
         verify_toolkit.check_pilot(data, plan)
+        historical = copy.deepcopy(data)
+        historical["clients"]["forever"]["builds"]["gaps"] = "mixed"
+        with unittest.mock.patch.dict(builds["forever"], gaps="mixed"):
+            with self.assertRaisesRegex(SystemExit, "build provenance"):
+                verify_toolkit.check_pilot(historical, plan)
+            historical["clients"]["forever"]["alignedBuilds"] = False
+            verify_toolkit.check_pilot(historical, plan)
         pins = {"era": "a" * 40, "forever": "b" * 40}
         pinned = copy.deepcopy(data)
         with self.assertRaisesRegex(SystemExit, "UI source"):

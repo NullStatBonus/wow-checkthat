@@ -5,6 +5,7 @@
 "gaps": {
 "C1": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "categories": {
 "0": 68,
@@ -394,6 +395,7 @@
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "categories": {
 "0": 68,
@@ -10192,6 +10194,7 @@
 },
 "C2": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "GetLooseMacroIcons": {
 "filled": 0,
@@ -10263,6 +10266,7 @@
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "GetLooseMacroIcons": {
 "chunks": [],
@@ -10371,6 +10375,7 @@
 },
 "C3": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "defaultDiffers": 0,
 "errors": 0,
@@ -16681,6 +16686,7 @@
 },
 "C4": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "closedInfoFrames": {
 "0": {
@@ -16757,6 +16763,7 @@ false
 },
 "C5": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "clicks": {
 "ALT-BUTTON1": {
@@ -18152,6 +18159,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "clicks": {
 "ALT-BUTTON1": {
@@ -19549,6 +19557,7 @@ false
 },
 "C6": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "(empty)": {
 "abbreviated": {
@@ -20135,6 +20144,7 @@ false
 },
 "C7": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "SAY": {
 "colorCodes": 1,
@@ -20154,6 +20164,7 @@ false
 },
 "C8": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "file": {
 "n": 2,
@@ -20212,6 +20223,7 @@ true,
 },
 "H1": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "addonLoaded": {
 "n": 2,
@@ -20240,6 +20252,7 @@ true
 },
 "H10": {
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "afterNonFunction": "function",
 "early": {
@@ -20285,6 +20298,7 @@ true
 },
 "H12": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "canaccessvalue": "function",
 "createSecureDelegate": {
@@ -20477,6 +20491,7 @@ false,
 },
 "H2": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "fields": {
 "allow_both": true,
@@ -20495,6 +20510,7 @@ false,
 },
 "H3": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "a": {
 "addonLoaded": {
@@ -20563,6 +20579,7 @@ true
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "a": {
 "addonLoaded": {
@@ -20631,6 +20648,7 @@ true
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "a": {
 "addonLoaded": {
@@ -20701,6 +20719,7 @@ true
 },
 "H4": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "absent": [
 "Blizzard_ChallengesUI",
@@ -21655,6 +21674,7 @@ false,
 },
 "H5": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "counterNow": 2,
 "dbNow": "table",
@@ -21705,6 +21725,7 @@ true
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "counterNow": 4,
 "dbNow": "table",
@@ -21755,6 +21776,7 @@ true
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "counterNow": 3,
 "dbNow": "table",
@@ -21807,6 +21829,7 @@ true
 },
 "H6": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "empty": "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"\"",
 "known": false,
@@ -21835,6 +21858,7 @@ false
 },
 "H7": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "addonLoaded": {
 "n": 2,
@@ -21872,6 +21896,7 @@ true
 },
 "H9": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "deps": {
 "Blizzard_Calendar": {
@@ -22077,6 +22102,7 @@ true,
 },
 "I10": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "burst1": [
 {
@@ -22127,6 +22153,7 @@ true,
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "pickup1": [
 {
@@ -22313,6 +22340,7 @@ true,
 },
 "I12": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "azerite": {
 "essences": {
@@ -22470,6 +22498,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "azerite": {
 "essences": {
@@ -22629,6 +22658,7 @@ false
 },
 "I13": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "options": {
 "active": {
@@ -22717,6 +22747,7 @@ false
 },
 "I15": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "cvars": {
 "NamePlateHorizontalScale": {
@@ -22960,6 +22991,7 @@ false
 },
 "I16": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "dayEvents": {
 "n": 1,
@@ -23002,6 +23034,7 @@ false
 },
 "I18": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "BREATH": {
 "args": [
@@ -23062,6 +23095,7 @@ false
 },
 "I19": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "bow": {
 "byId": {
@@ -23206,6 +23240,7 @@ false
 },
 "I20": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "missing": 0,
 "samples": [
@@ -23323,6 +23358,7 @@ false
 },
 "I3": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "repair": {
 "canRepair": {
@@ -23371,6 +23407,7 @@ true
 },
 "I4": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "answers": {
 "big": {
@@ -23493,6 +23530,7 @@ true
 },
 "I6": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "complete": true,
 "fields": "b=bind type, p=sell price, s=stack size, l=min level, x=expansion id, t=set id, r=crafting reagent (1 or 0)",
@@ -41096,6 +41134,7 @@ true
 },
 "I7": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "BANKFRAME_OPENED": {
 "containers": {
@@ -41263,6 +41302,7 @@ false
 },
 "I9": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "opened": {
 "args": [
@@ -41413,6 +41453,7 @@ true
 },
 "M1": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "calendarFields": [
 "day",
@@ -41443,6 +41484,7 @@ true
 },
 "M10": {
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "capMs": 30000,
 "lines": 205,
@@ -41544,6 +41586,7 @@ true
 },
 "M11": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "compress": {
 "Deflate": {
@@ -41654,6 +41697,7 @@ true
 },
 "M12": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "fileId": [],
 "functions": [
@@ -41791,6 +41835,7 @@ false
 },
 "M13": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "bestMap": 1455,
 "bestMapInfo": {
@@ -41957,6 +42002,7 @@ false
 },
 "M14": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "empty": 1225,
 "errors": 2158,
@@ -41969,6 +42015,7 @@ false
 },
 "M15": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "BNGetNumFriends": {
 "n": 4,
@@ -42432,6 +42479,7 @@ false
 },
 "M16": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "calls": {
 "requestQuest": {
@@ -42472,6 +42520,7 @@ true
 },
 "M17": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "atlases": {
 "128-RedButton-ArrowDown": {
@@ -42984,9 +43033,11 @@ true
 },
 "M5": {
 "HUNTER-Dwarf-10": {
-"err": "integer overflow attempting to store 2147483648"
+"err": "integer overflow attempting to store 2147483648",
+"sourceBuild": "1.15.9.71313"
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "bit": {
 "band": {
@@ -43444,6 +43495,7 @@ true
 },
 "M6": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "badNumber": {
 "ok": true,
@@ -43554,6 +43606,7 @@ true
 },
 "M7": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "clampIn": {
 "n": 1,
@@ -43830,6 +43883,7 @@ true
 },
 "M8": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "abbreviate": {
 "-1234567": {
@@ -44291,6 +44345,7 @@ true
 },
 "P7": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "lowerCaseChannel": {
 "n": 0,
@@ -44358,6 +44413,7 @@ true,
 },
 "P9": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "events": {
 "ACTIONBAR_UPDATE_COOLDOWN": {
@@ -44404,6 +44460,7 @@ true,
 },
 "S1": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "actionNew": {
 "n": 1,
@@ -44466,6 +44523,7 @@ false,
 },
 "S11": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "autoAttack": {
 "missing": true
@@ -44491,6 +44549,7 @@ false
 },
 "S2": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "classID": 3,
 "item1": {
@@ -44577,6 +44636,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "classID": 1,
 "item1": {
@@ -44639,6 +44699,7 @@ false
 },
 "S3": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "classID": 3,
 "numTabs": {
@@ -45298,6 +45359,7 @@ false
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "classID": 1,
 "numTabs": {
@@ -46026,6 +46088,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "classID": 1,
 "numTabs": {
@@ -46756,6 +46819,7 @@ false
 },
 "S5": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "level": 10,
 "numTabs": {
@@ -47098,6 +47162,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "level": 1,
 "numTabs": {
@@ -47484,6 +47549,7 @@ false
 },
 "S8": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "activeSpecGroup": {
 "missing": true
@@ -47517,6 +47583,7 @@ false
 },
 "T1": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "atOnce": {
 "alpha": {
@@ -47608,6 +47675,7 @@ true
 },
 "T2": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "emptySlot": {
 "getItem": {
@@ -47713,6 +47781,7 @@ false
 },
 "T3": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "aura": {
 "unitAura": {
@@ -48021,6 +48090,7 @@ false
 },
 "T4": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "afterRefresh": 0,
 "afterSet": 0,
@@ -48041,6 +48111,7 @@ false
 },
 "U1": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "level": 10,
 "stats": [
@@ -48093,6 +48164,7 @@ false
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "level": 5,
 "stats": [
@@ -48145,6 +48217,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "level": 1,
 "stats": [
@@ -48199,6 +48272,7 @@ false
 },
 "U10": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "buff": {
 "auraData": {
@@ -48290,6 +48364,7 @@ false
 },
 "U11": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "dungeon": {
 "n": 1,
@@ -48325,6 +48400,7 @@ false
 },
 "U12": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "channelList": {
 "n": 9
@@ -48404,6 +48480,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "channelList": {
 "n": 9
@@ -48488,6 +48565,7 @@ false
 },
 "U13": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "forExpansion": {
 "n": 1,
@@ -48509,6 +48587,7 @@ false
 },
 "U14": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "inGroup": {
 "n": 1,
@@ -48540,6 +48619,7 @@ false
 },
 "U2": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "defense": {
 "n": 2,
@@ -48552,6 +48632,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "defense": {
 "n": 2,
@@ -48566,6 +48647,7 @@ false
 },
 "U3": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "exhaustion": {
 "n": 1,
@@ -48591,6 +48673,7 @@ false
 },
 "U4": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "health": {
 "n": 1,
@@ -48627,6 +48710,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "health": {
 "n": 1,
@@ -48665,6 +48749,7 @@ false
 },
 "U6": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "dead": {
 "color": {
@@ -48768,6 +48853,7 @@ false
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "hostile": {
 "color": {
@@ -48840,6 +48926,7 @@ false
 },
 "U7": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "1": {
 "len": 8,
@@ -48854,6 +48941,7 @@ false
 },
 "U8": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "succeeded": {
 "castGUID": "Cast-0-0000-0-00-00000-0000000000",
@@ -48867,6 +48955,7 @@ false
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "succeeded": {
 "castGUID": "Cast-0-0000-0-00-000-0000000000",
@@ -48880,6 +48969,7 @@ false
 }
 },
 "WARRIOR-Troll-1": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "succeeded": {
 "castGUID": "Cast-0-0000-0-00-000-0000000000",
@@ -48895,6 +48985,7 @@ false
 },
 "U9": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "guidLen": 28,
 "itemIDByBadGUID": {
@@ -48908,6 +48999,7 @@ false
 },
 "W1": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "effective": 1,
 "fontString": [
@@ -48996,6 +49088,7 @@ false
 },
 "W10": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "count": 12,
 "hasApply": true,
@@ -49190,6 +49283,7 @@ false
 },
 "W11": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "button": {
 "children": [],
@@ -49390,6 +49484,7 @@ false
 },
 "W12": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "count": 30,
 "templates": {
@@ -49489,6 +49584,7 @@ false
 },
 "W13": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "frames": {
 "AceAddon30Frame": {
@@ -73031,6 +73127,7 @@ false
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "complete": true,
 "frames": {
@@ -185510,6 +185607,7 @@ false
 },
 "W15": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "dropdown": {
 "button1": {
@@ -185793,6 +185891,7 @@ false
 },
 "W16": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "button1": {
 "enabled": true,
@@ -185867,6 +185966,7 @@ false
 },
 "W17": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "hover": {
 "child": {
@@ -185927,6 +186027,7 @@ true
 }
 },
 "WARRIOR-Orc-5": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "hover": {
 "child": {
@@ -185989,6 +186090,7 @@ true
 },
 "W18": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "open": {
 "AddHistoryLine": true,
@@ -186027,6 +186129,7 @@ true
 },
 "W19": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "errors": {
 "forbidden": false,
@@ -186198,6 +186301,7 @@ false
 },
 "W21": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "childName": {
 "n": 0,
@@ -186329,6 +186433,7 @@ true
 },
 "W22": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "open": {
 "canvasScale": {
@@ -186420,6 +186525,7 @@ false
 },
 "W23": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "types": {
 "Button": {
@@ -193529,6 +193635,7 @@ false
 },
 "W24": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "afterHide": {
 "layout": true,
@@ -193628,6 +193735,7 @@ false
 },
 "W6": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "FriendsFrame": {
 "boxes": [],
@@ -193696,6 +193804,7 @@ false
 },
 "W7": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "samples": [
 {
@@ -194253,6 +194362,7 @@ false
 },
 "W9": {
 "HUNTER-Dwarf-10": {
+"sourceBuild": "1.15.9.71313",
 "v": {
 "duration": 0.5,
 "events": [
@@ -194350,6 +194460,7 @@ false
 "gaps": {
 "C1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "categories": {
 "0": 70,
@@ -194737,6 +194848,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "categories": {
 "0": 70,
@@ -205935,6 +206047,7 @@ false
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "categories": {
 "0": 70,
@@ -217135,6 +217248,7 @@ false
 },
 "C2": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "GetLooseMacroIcons": {
 "filled": 0,
@@ -217206,6 +217320,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "GetLooseMacroIcons": {
 "chunks": [],
@@ -217423,6 +217538,7 @@ false
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "GetLooseMacroIcons": {
 "chunks": [],
@@ -217642,6 +217758,7 @@ false
 },
 "C3": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "defaultDiffers": 0,
 "errors": 0,
@@ -224867,6 +224984,7 @@ false
 },
 "C4": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "closedInfoFrames": {
 "0": {
@@ -224943,6 +225061,7 @@ false
 },
 "C5": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "clicks": {
 "ALT-BUTTON1": {
@@ -226434,6 +226553,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "clicks": {
 "ALT-BUTTON1": {
@@ -227927,6 +228047,7 @@ false
 },
 "C6": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "(empty)": {
 "abbreviated": {
@@ -228513,6 +228634,7 @@ false
 },
 "C7": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "CHANNEL": {
 "colorCodes": 1,
@@ -228558,6 +228680,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "CHANNEL": {
 "colorCodes": 1,
@@ -228585,6 +228708,7 @@ false
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "CHANNEL": {
 "colorCodes": 1,
@@ -228618,6 +228742,7 @@ false
 },
 "C8": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "file": {
 "n": 2,
@@ -228676,6 +228801,7 @@ true,
 },
 "H1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "addonLoaded": {
 "n": 2,
@@ -228703,6 +228829,7 @@ true
 },
 "H10": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "afterNonFunction": "function",
 "early": {
@@ -228746,6 +228873,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "afterNonFunction": "function",
 "early": {
@@ -228791,6 +228919,7 @@ true
 },
 "H12": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "canaccessvalue": "function",
 "createSecureDelegate": {
@@ -228987,6 +229116,7 @@ false,
 },
 "H2": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "fields": {
 "allow_both": true,
@@ -229005,6 +229135,7 @@ false,
 },
 "H3": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "a": {
 "addonLoaded": {
@@ -229073,6 +229204,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "a": {
 "addonLoaded": {
@@ -229143,6 +229275,7 @@ true
 },
 "H4": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "absent": [
 "Blizzard_ArenaUI",
@@ -230283,6 +230416,7 @@ false,
 },
 "H5": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "counterNow": 2,
 "dbNow": "table",
@@ -230333,6 +230467,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "counterNow": 3,
 "dbNow": "table",
@@ -230385,6 +230520,7 @@ true
 },
 "H6": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "empty": "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"\"",
 "known": false,
@@ -230413,6 +230549,7 @@ false
 },
 "H7": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "addonLoaded": {
 "n": 2,
@@ -230450,6 +230587,7 @@ true
 },
 "H9": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "deps": {
 "Blizzard_Calendar": {
@@ -230658,6 +230796,7 @@ true,
 },
 "I10": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "burst1": [
 {
@@ -230726,6 +230865,7 @@ true,
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "pickup1": [
 {
@@ -230910,6 +231050,7 @@ true,
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "pickup1": [
 {
@@ -231340,6 +231481,7 @@ true,
 },
 "I12": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "azerite": {
 "essences": {
@@ -231481,6 +231623,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "azerite": {
 "essences": {
@@ -231624,6 +231767,7 @@ false
 },
 "I13": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "empty": {
 "active": {
@@ -231761,6 +231905,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "quests": {
 "active": {
@@ -231810,6 +231955,7 @@ false
 },
 "I14": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "accountNil": 0,
 "accountUntilEquip": 0,
@@ -231822,6 +231968,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "accountNil": 0,
 "accountUntilEquip": 0,
@@ -231834,6 +231981,7 @@ false
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "accountNil": 0,
 "accountUntilEquip": 0,
@@ -231848,6 +231996,7 @@ false
 },
 "I15": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "cvars": {
 "NamePlateHorizontalScale": {
@@ -232091,6 +232240,7 @@ false
 },
 "I16": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "dayEvents": {
 "n": 1,
@@ -232133,6 +232283,7 @@ false
 },
 "I17": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "add": {
 "n": 1,
@@ -232152,6 +232303,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "open": {
 "cvars": [],
@@ -232166,6 +232318,7 @@ false
 },
 "I18": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "BREATH": {
 "args": [
@@ -232226,6 +232379,7 @@ false
 },
 "I19": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "bow": {
 "byId": {
@@ -232352,6 +232506,7 @@ false
 },
 "I20": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "missing": 0,
 "samples": [
@@ -232451,6 +232606,7 @@ false
 },
 "I3": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "norepair": {
 "canRepair": {
@@ -232548,6 +232704,7 @@ false
 },
 "I4": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "answers": {
 "big": {
@@ -232660,6 +232817,7 @@ false
 },
 "I6": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "complete": true,
 "fields": "b=bind type, p=sell price, s=stack size, l=min level, x=expansion id, t=set id, r=crafting reagent (1 or 0)",
@@ -252950,6 +253108,7 @@ false
 },
 "I7": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "BANKFRAME_OPENED": {
 "containers": {
@@ -253073,6 +253232,7 @@ true
 },
 "I9": {
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "opened": {
 "args": [
@@ -253228,6 +253388,7 @@ true
 },
 "M1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "calendarFields": [
 "hour",
@@ -253257,6 +253418,7 @@ true
 },
 "M10": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "capMs": 30000,
 "lines": 4138,
@@ -253356,6 +253518,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "callsPerMs": 16134,
 "capMs": 30000,
@@ -253544,6 +253707,7 @@ true
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "callsPerMs": 16134,
 "capMs": 30000,
@@ -253734,6 +253898,7 @@ true
 },
 "M11": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "compress": {
 "Deflate": {
@@ -253844,6 +254009,7 @@ true
 },
 "M12": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "fileId": [],
 "functions": [
@@ -253981,6 +254147,7 @@ false
 },
 "M13": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "bestMap": 1455,
 "bestMapInfo": {
@@ -254173,6 +254340,7 @@ false
 },
 "M14": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "empty": 1138,
 "errors": 2078,
@@ -254185,6 +254353,7 @@ false
 },
 "M15": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "BNGetNumFriends": {
 "n": 4,
@@ -254632,6 +254801,7 @@ false
 },
 "M16": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "calls": {
 "requestQuest": {
@@ -254684,6 +254854,7 @@ true
 },
 "M17": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "atlases": {
 "128-RedButton-ArrowDown": {
@@ -255196,6 +255367,7 @@ true
 },
 "M3": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "byType": {
 "1": {
@@ -255290,6 +255462,7 @@ false
 },
 "M4": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "invalid": {
 "active": {
@@ -256239,6 +256412,7 @@ false
 },
 "M5": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "bit": {
 "band": {
@@ -256696,6 +256870,7 @@ true
 },
 "M6": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "badNumber": {
 "ok": true,
@@ -256806,6 +256981,7 @@ true
 },
 "M7": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "clampIn": {
 "n": 1,
@@ -257082,6 +257258,7 @@ true
 },
 "M8": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "abbreviate": {
 "-1234567": {
@@ -257533,6 +257710,7 @@ true
 },
 "P7": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "lowerCaseChannel": {
 "n": 0,
@@ -257600,6 +257778,7 @@ true,
 },
 "P9": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "events": {
 "ACTIONBAR_UPDATE_COOLDOWN": {
@@ -257646,6 +257825,7 @@ true,
 },
 "S1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "actionNew": {
 "n": 1,
@@ -257702,6 +257882,7 @@ false,
 },
 "S11": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "autoAttack": {
 "n": 2,
@@ -257734,6 +257915,7 @@ false
 },
 "S13": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "hasGenerateImportString": true,
 "hashes": [
@@ -257767,6 +257949,7 @@ false
 },
 "S2": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "classID": 8,
 "item1": {
@@ -257855,6 +258038,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "classID": 5,
 "item1": {
@@ -257919,6 +258103,7 @@ false
 },
 "S3": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "classID": 8,
 "numTabs": {
@@ -257997,6 +258182,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "classID": 5,
 "numTabs": {
@@ -258075,6 +258261,7 @@ false
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "classID": 4,
 "numTabs": {
@@ -258155,6 +258342,7 @@ false
 },
 "S4": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "hasInitializeViewLoadout": true,
 "specs": [
@@ -258399,6 +258587,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "hasInitializeViewLoadout": true,
 "specs": [
@@ -258645,6 +258834,7 @@ false
 },
 "S6": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": [
 {
 "n": 1,
@@ -258742,6 +258932,7 @@ false
 },
 "S8": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "activeSpecGroup": {
 "missing": true
@@ -258772,6 +258963,7 @@ false
 },
 "T1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "atOnce": {
 "alpha": {
@@ -258869,6 +259061,7 @@ true
 },
 "T2": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "emptySlot": {
 "getItem": {
@@ -258978,6 +259171,7 @@ false
 },
 "T3": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "aura": {
 "unitAura": {
@@ -259462,6 +259656,7 @@ false
 },
 "T4": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "addPostCall": false,
 "afterRefresh": 2,
@@ -259486,6 +259681,7 @@ true
 },
 "U1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "level": 10,
 "stats": [
@@ -259538,6 +259734,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "level": 1,
 "stats": [
@@ -259590,6 +259787,7 @@ true
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "level": 10,
 "stats": [
@@ -259644,6 +259842,7 @@ true
 },
 "U10": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "buff": {
 "auraData": {
@@ -259691,6 +259890,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "buff": {
 "auraData": {
@@ -259769,6 +259969,7 @@ true
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "buff": {
 "auraData": {
@@ -259819,6 +260020,7 @@ true
 },
 "U11": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "dungeon": {
 "n": 1,
@@ -259858,6 +260060,7 @@ true
 },
 "U12": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "channelList": {
 "n": 15
@@ -259963,6 +260166,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "channelList": {
 "n": 18
@@ -260031,6 +260235,7 @@ true
 },
 "U13": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "forExpansion": {
 "n": 1,
@@ -260052,6 +260257,7 @@ true
 },
 "U14": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "inGroup": {
 "n": 1,
@@ -260083,6 +260289,7 @@ false
 },
 "U2": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "defense": {
 "missing": true
@@ -260091,6 +260298,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "defense": {
 "missing": true
@@ -260101,6 +260309,7 @@ false
 },
 "U3": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "exhaustion": {
 "n": 1,
@@ -260126,9 +260335,11 @@ false
 },
 "U4": {
 "MAGE-Gnome-10": {
-"err": "Interface/AddOns/CTProbe/CTProbe.lua:1921: attempt to compare local 'v' (a secret number value, while execution tainted by 'CTProbe')"
+"err": "Interface/AddOns/CTProbe/CTProbe.lua:1921: attempt to compare local 'v' (a secret number value, while execution tainted by 'CTProbe')",
+"sourceBuild": "1.60.1.71309"
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "health": {
 "n": 1,
@@ -260171,6 +260382,7 @@ false
 },
 "U6": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "friendly": {
 "color": {
@@ -260253,6 +260465,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "dead": {
 "color": {
@@ -260493,6 +260706,7 @@ false
 },
 "U7": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "1": {
 "len": 6,
@@ -260508,6 +260722,7 @@ false
 },
 "U8": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "succeeded": {
 "castGUID": "Cast-0-0000-0-0000000-000-0000000000",
@@ -260521,6 +260736,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "succeeded": {
 "castGUID": "Cast-0-0000-0-00000000-000-0000000000",
@@ -260534,6 +260750,7 @@ false
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "succeeded": {
 "castGUID": "Cast-0-00000-0-0000000-000-0000000000",
@@ -260549,6 +260766,7 @@ false
 },
 "U9": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "guidLen": 28,
 "itemIDByBadGUID": {
@@ -260566,6 +260784,7 @@ false
 },
 "V1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "collectStage": 14,
 "empty": 1138,
@@ -260581,6 +260800,7 @@ false
 },
 "V2": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "errors": 348,
 "names": 131,
@@ -260591,6 +260811,7 @@ false
 },
 "W1": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "effective": 1,
 "fontString": [
@@ -260679,6 +260900,7 @@ false
 },
 "W10": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "count": 37,
 "hasApply": true,
@@ -261268,6 +261490,7 @@ false
 },
 "W11": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "button": {
 "children": [],
@@ -261421,6 +261644,7 @@ false
 },
 "W12": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "count": 60,
 "templates": {
@@ -261834,6 +262058,7 @@ false
 },
 "W13": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "frames": {
 "$HealerMarkerCheckButton": {
@@ -292077,6 +292302,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "complete": false,
 "frames": {
@@ -322081,6 +322307,7 @@ false
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "complete": true,
 "frames": {
@@ -428160,6 +428387,7 @@ false
 },
 "W15": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "dropdown": {
 "button1": {
@@ -428471,6 +428699,7 @@ false
 },
 "W16": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "button1": {
 "enabled": true,
@@ -428545,6 +428774,7 @@ false
 },
 "W17": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "hover": {
 "child": {
@@ -428607,6 +428837,7 @@ true
 },
 "W18": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "open": {
 "AddHistoryLine": true,
@@ -428643,6 +428874,7 @@ true
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "open": {
 "AddHistoryLine": true,
@@ -428679,6 +428911,7 @@ true
 }
 },
 "ROGUE-Dwarf-10": {
+"sourceBuild": "1.60.1.71346",
 "v": {
 "open": {
 "AddHistoryLine": true,
@@ -428717,6 +428950,7 @@ true
 },
 "W19": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "errors": {
 "forbidden": false,
@@ -428888,6 +429122,7 @@ false
 },
 "W21": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "childName": {
 "n": 1,
@@ -429021,6 +429256,7 @@ true
 },
 "W22": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "open": {
 "canvasScale": {
@@ -429148,6 +429384,7 @@ false
 }
 },
 "PRIEST-NightElf-1": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "open": {
 "canvasScale": {
@@ -429277,6 +429514,7 @@ false
 },
 "W23": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "types": {
 "Button": {
@@ -437000,6 +437238,7 @@ false
 },
 "W24": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "afterHide": {
 "layout": true,
@@ -437099,6 +437338,7 @@ false
 },
 "W6": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "ReputationFrame": {
 "boxes": [
@@ -437138,6 +437378,7 @@ false
 },
 "W7": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "samples": [
 {
@@ -437690,6 +437931,7 @@ false
 },
 "W9": {
 "MAGE-Gnome-10": {
+"sourceBuild": "1.60.1.71309",
 "v": {
 "duration": 0.5,
 "events": [
@@ -437975,5 +438217,5 @@ false
 }
 }
 },
-"format": 1
+"format": 2
 }

@@ -21,6 +21,8 @@ class Candidate(unittest.TestCase):
     def setUp(self):
         self.plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
         self.builds, self.inventories = verify_addon.calibration_sources()
+        for row in self.builds.values():
+            row["gaps"] = row["census"]  # Synthetic aligned control.
         mocked = patch.object(verify_addon, "calibration_sources", return_value=(self.builds, self.inventories))
         mocked.start()
         self.addCleanup(mocked.stop)
@@ -145,6 +147,13 @@ class Candidate(unittest.TestCase):
             with self.subTest(counts=counts), self.assertRaisesRegex(SystemExit, "measured calls"):
                 self.data["clients"]["era"]["measuredCalls"] = {"Read": counts}
                 live.summary(self.data, "a" * 40)
+
+    def test_historical_regressions_cannot_back_a_live_claim(self):
+        self.builds["forever"]["gaps"] = "mixed"
+        self.data["clients"]["forever"]["builds"]["gaps"] = "mixed"
+        self.data["clients"]["forever"]["alignedBuilds"] = False
+        with self.assertRaisesRegex(SystemExit, "build provenance"):
+            live.summary(self.data, "a" * 40)
 
     def test_false_passes(self):
         for path, value in (("verified", False), ("planDigest", "old"), ("version", "0"), ("conflictingRevisions", 1),

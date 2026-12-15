@@ -7,7 +7,7 @@ assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     test(name .. " I6 all measured item fields by ID", function()
-        W.withRealData()
+        W.withRealData("1.60.1.71309")
         T.finally(H.snapshot())
         local st = H.stubClient({ client = assert(H.clientSurface(name, ".")), widgets = true,
             gameData = true, level8 = true, level9 = true })
@@ -29,7 +29,7 @@ for _, client in ipairs(W.BOTH) do
         T.eq(count, name == "era" and 17593 or 20280)
     end)
     test(name .. " I6 merchant sale uses the measured unit price unless overridden", function()
-        W.withRealData()
+        W.withRealData("1.60.1.71309")
         W.final(function(ctx)
             ctx.character({ merchant = {}, money = 0, bags = { [0] = { slots = {
                 { id = 2589, count = 3 }, { id = 2589, sellPrice = 0 }, { id = 2589, sellPrice = 4 },
@@ -49,7 +49,7 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
     end)
     test(name .. " I6 build and fixture isolation", function()
-        W.withRealData()
+        W.withRealData("1.60.1.71309")
         local build = H.clientSurface(name, ".").build
         local current = H.harvestData(name, nil, build)
         T.eq(current.items[2589].sellPrice, 13)
@@ -63,7 +63,7 @@ for _, client in ipairs(W.BOTH) do
         T.eq(current.items[2589].sellPrice, 13)
     end)
     test(name .. " I6 item links and bag slots share stack limits", function()
-        W.withRealData()
+        W.withRealData("1.60.1.71309")
         W.final(function(ctx)
             ctx.character({ bags = { [0] = { slots = { 2589, { id = 2589, maxStack = 7 } } } } })
             local info = { C_Item.GetItemInfo("item:2589") }
@@ -76,4 +76,8 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
     end)
 end
+test("Forever historical I6 fixture never supplies a current item price", function()
+    W.withRealData()
+    T.eq(H.harvestData("forever", nil, "1.60.1.71346").items[2589].sellPrice, nil)
+end)
 W.finish()

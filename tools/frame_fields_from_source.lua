@@ -196,13 +196,18 @@ local function addParents(out)
         local census, map, partial = manifest.frames, {}, {}
         local complete
         for _, char in pairs(data.gaps.W13) do
-            assert((char.sourceBuild or data.build) == data.build, client .. " W13 source mismatch")
             local full = char.v.complete == true
+            local current = (char.sourceBuild or data.build) == data.build
+            if not current then
+                local prefix, rev = data.build:match("^(%d+%.%d+%.%d+%.)(%d+)$")
+                local old, previous = tostring(char.sourceBuild):match("^(%d+%.%d+%.%d+%.)(%d+)$")
+                assert(not full and prefix and prefix == old and tonumber(previous) < tonumber(rev), client .. " W13 source mismatch")
+            end
             if full then
                 assert(not complete and next(char.v.frames), client .. " ambiguous or empty W13 capture")
                 complete = true
             end
-            for name, f in pairs(char.v.frames) do
+            for name, f in pairs(current and char.v.frames or {}) do
                 if census[name] and census[name].kind and not name:find("$", 1, true) then
                     local p = f.root and "" or f.parent
                     if f.root or (type(p) == "string" and p ~= name and (p == "UIParent" or (census[p] and census[p].kind))) then

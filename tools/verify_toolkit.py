@@ -90,10 +90,14 @@ def check_pilot(data, plan, *, live=False, pins=None):
               or not ct._pos(result["seeds"].get("confidence", {}).get("uiSourceProviders"))):
             sys.exit(f"Missing or incorrect RowCheck {client} UI source")
         expected_build = builds[client]["census"]
+        # Offline packages can replay historical fixtures only with an explicit
+        # unaligned result. A live claim requires every source to match.
+        aligned = all(b == expected_build for b in builds[client].values())
+        historical = builds[client]["gaps"] == "mixed" and builds[client]["values"] == expected_build
         if (not expected_build or result.get("builds") != builds[client]
-                or not all(b == expected_build for b in builds[client].values())
+                or (not aligned and (live or not historical))
                 or result.get("seeds", {}).get("build") != expected_build
-                or result.get("alignedBuilds") is not True or result.get("attributedCalls") is not True):
+                or result.get("alignedBuilds") is not aligned or result.get("attributedCalls") is not True):
             sys.exit(f"Invalid RowCheck {client} build provenance")
         inventory = result.get("measurementInventory")
         if (not isinstance(inventory, dict) or inventory.keys() != inventories[client].keys()

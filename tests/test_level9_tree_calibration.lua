@@ -4,7 +4,7 @@ local sample = W.calibration()
 local readers = W.probeReaders("Unit")
 
 test("Forever S4 trait tree mappings and ordered node lists", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     W.final(function(_, st)
         sample(st, "S4", function(expected)
             for _, spec in ipairs(expected.specs) do
@@ -21,14 +21,14 @@ test("Forever S4 trait tree mappings and ordered node lists", function()
 end)
 
 test("Forever S6 specialization counts", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     W.final(function(_, st)
         T.same(readers()("S6"), sample(st, "S6"))
     end, W.FOREVER)
 end)
 
 test("Forever S13 trait tree hash", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     W.final(function(ctx, st)
         ctx.character({ player = { class = "MAGE" } })
         local expected = sample(st, "S13")
@@ -40,7 +40,7 @@ test("Forever S13 trait tree hash", function()
 end)
 
 test("Forever trait calibration preserves fixture trees and scope", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     local unmatched = H.recordedData("forever", nil, "1.60.1.0")
     T.eq(unmatched and unmatched.traitCalibration, nil)
     W.final(function(ctx)
@@ -55,7 +55,7 @@ test("Forever trait calibration preserves fixture trees and scope", function()
 end)
 
 test("Forever explicit recording takes precedence for its trait tree", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     local dir = W.tmpTree({
         ["forever-traits.json"] = [[{"traits":{"specs":{"1482":{"classID":8,"index":1,"treeID":1112,"nodes":{"99":{}}}}}}]],
     })

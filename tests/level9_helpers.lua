@@ -34,9 +34,14 @@ local function calibration(path)
         local rows = assert(client.gaps[id], label .. " missing measurement")
         local key = next(rows)
         assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
-        local observed = false
+        local observed, current = false, true
         for _, reading in pairs(rows) do
-            assert((reading.sourceBuild or client.build) == surface.build, label .. " observation build mismatch")
+            if (reading.sourceBuild or client.build) ~= surface.build then
+                -- Historical regressions never count toward candidate calibration.
+                assert((not path or path == source) and surface.client == "forever" and surface.build == "1.60.1.71346"
+                    and reading.sourceBuild == "1.60.1.71309", label .. " observation build mismatch")
+                current = false
+            end
             if reading.v ~= nil then
                 observed = true
                 if replay then replay(reading.v) end
@@ -49,7 +54,7 @@ local function calibration(path)
             end
         end
         assert(observed, label .. " missing observation")
-        if log then
+        if log and current then
             local file = assert(open(log, "a"))
             assert(file:write(label, "\n"))
             assert(file:close())
@@ -77,7 +82,11 @@ local function probeReaders(...)
     end
 end
 
-local function withRealData()
+local function withRealData(historical)
+    if historical then
+        package.loaded["checkthat.historicalFixture"] = historical
+        T.finally(function() package.loaded["checkthat.historicalFixture"] = nil end)
+    end
     package.loaded["checkthat.measuredValuesFile"] = nil
     package.loaded["checkthat.recordedBundled"] = nil
     T.finally(function()

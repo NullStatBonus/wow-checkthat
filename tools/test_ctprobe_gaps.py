@@ -372,6 +372,17 @@ class Importer(unittest.TestCase):
             with open(out) as f:
                 self.assertEqual(f.read(), source)
 
+    def test_format_two_merge_cannot_invent_an_observation_build(self):
+        path = os.path.join(self.dir.name, "incomplete.json")
+        data = {"format": 2, "clients": {"era": {"build": "1.15.9.71313", "gaps": {"W6": {"one": {"v": 1}}}}}}
+        original = json.dumps(data)
+        with open(path, "w") as f:
+            f.write(original)
+        with self.assertRaisesRegex(ValueError, "gap build"):
+            self.ct._merge_gaps(path, {})
+        with open(path) as f:
+            self.assertEqual(f.read(), original)
+
     def test_the_merge_keeps_what_an_earlier_run_read(self):
         import argparse, contextlib, io
         out = os.path.join(self.dir.name, "measured-gaps.json")

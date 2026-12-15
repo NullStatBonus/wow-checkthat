@@ -1877,6 +1877,8 @@ For the full check, [collect the finished runs](harvesting.md) and supply the tw
 
 The probe saves widget checks across reloads and measures timers again on load. Verification checks both builds independently. It requires one counter tick between scheduling and running `C_Timer.After(0)` inside a timer or an `OnUpdate` handler. Look for `timers.build`, `timers.afterInAfter` and `timers.afterInOnUpdate` in the probe diagnostics. Older files without timers still support widget comparisons with `ct behavior`. They cannot verify a release.
 
+When `builds.gaps` is `mixed`, the gap file contains observations from another build. The offline toolkit can still check historical behavior and must report `alignedBuilds: false`. Live verification stays blocked. For Forever 71346, historical item fields and trait trees are excluded from current static providers. Use explicit test fixtures for those values until current observations are available. Repeating the widget plan cannot refresh these measurements.
+
 For a single-build bundle, `ct verify-addon` lists each failed calibration group on standard error. For example, `calibration era H3: mismatch` means a dependency reload reading disagrees with the replay contract. H3 and H5 check saved counters, callback order and return counts separately for each session. W6 checks the captured reputation viewport, including the initial scroll range. It does not establish how the screen looks or how far a wheel action moves.
 
 W19 and W23 check idle protection and fresh widget results across 14 types. At level 9, use `select("#", frame:GetLeft())` to check return count before anchoring. A call such as `tostring((frame:GetLeft()))` uses parentheses to pass a single value when the getter returns no values.

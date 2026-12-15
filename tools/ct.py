@@ -4639,6 +4639,14 @@ def cmd_gaps(a):
     return 0
 
 
+def check_gap_origins(data):
+    if data.get("format") == GAPS_FORMAT:
+        for bundle in data["clients"].values():
+            for rows in bundle["gaps"].values():
+                for reading in rows.values():
+                    _gap_build(reading.get("sourceBuild"))
+
+
 def _merge_gaps(path, found):
     data = {"format": GAPS_FORMAT, "clients": {}}
     if os.path.exists(path):
@@ -4646,6 +4654,7 @@ def _merge_gaps(path, found):
             old = json.load(f)
         if not isinstance(old, dict) or old.get("format") not in (1, GAPS_FORMAT) or not isinstance(old.get("clients"), dict):
             raise ValueError("unsupported gap bundle")
+        check_gap_origins(old)
         data.update(old, format=GAPS_FORMAT)
     # The format applies to both clients even when this import updates only one.
     for bundle in data["clients"].values():

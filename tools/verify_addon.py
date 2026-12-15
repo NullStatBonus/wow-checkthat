@@ -394,8 +394,10 @@ def widget_gap(types, client):
 def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
-    if any(row.get("sourceBuild", build) != build for rows in gaps.values() for row in rows.values()):
-        return "mixed"
+    historical = {name for name, rows in gaps.items()
+                  if any(row.get("sourceBuild", build) != build for row in rows.values())}
+    if diagnose and historical:
+        print(f"calibration {client}: mixed builds in " + ", ".join(sorted(historical)), file=sys.stderr)
 
     def check(name, fields):
         if name == "I3" and client == "forever":
@@ -517,7 +519,7 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                         or data["accountUntilEquip"] + data["accountNil"] > data["items"]):
                     return "missing"
             if name == "M4":
-                issue = rule_gap(data, build, rules, functions)
+                issue = rule_gap(data, row.get("sourceBuild", build), rules, functions)
                 if issue:
                     return issue
             if name == "M1" and any(type(data.get(key)) is not int for key in (
@@ -537,7 +539,7 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 return issue
             first_issue = first_issue or issue
             print(f"calibration {client} {name}: {issue}", file=sys.stderr)
-    return first_issue or build
+    return first_issue or ("mixed" if historical else build)
 
 
 def valid_value(row):
@@ -586,7 +588,9 @@ def calibration_sources(*, diagnose=False):
         with open(os.path.join(ct.ROOT, "tools", "clients", name + ".json"), encoding="utf-8") as f:
             return json.load(f)
     values = read("measured-values")["clients"]
-    gaps = read("measured-gaps")["clients"]
+    data = read("measured-gaps")
+    ct.check_gap_origins(data)
+    gaps = data["clients"]
     builds = {}
     for cl in ct.CLIENT_ALIAS:
         census = read(cl)

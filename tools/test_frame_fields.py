@@ -37,3 +37,12 @@ class FrameParents(unittest.TestCase):
             rows["first"]["sourceBuild"] = "2"
             self.assertIn("source mismatch", generate().stderr)
             self.assertEqual(output.read_text(), saved)
+            rows["first"]["sourceBuild"] = "1.60.1.71309"
+            for name in bundle:
+                bundle[name]["build"] = "1.60.1.71346"
+                (clients / (name + ".json")).write_text(json.dumps({"build": bundle[name]["build"], "frames": frames}))
+            result = generate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(output.read_text())["parents"]["forever"], {"A": "", "B": "", "C": ""})
+            rows["full"]["sourceBuild"] = "1.60.1.71309"
+            self.assertIn("source mismatch", generate().stderr)

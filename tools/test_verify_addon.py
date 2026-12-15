@@ -14,7 +14,29 @@ import ct
 import verify_addon as v
 
 
+def aligned_gaps():
+    """Isolate behavior mutations from the separate build provenance check."""
+    bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+    for bundle in bundles.values():
+        for rows in bundle["gaps"].values():
+            for row in rows.values():
+                row["sourceBuild"] = bundle["build"]
+    return bundles
+
+
 class Verification(unittest.TestCase):
+    def test_shipped_gap_bundle_preserves_builds_across_imports(self):
+        data = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())
+        self.assertEqual(data["format"], ct.GAPS_FORMAT)
+        for bundle in data["clients"].values():
+            for rows in bundle["gaps"].values():
+                for reading in rows.values():
+                    self.assertTrue(ct._value_build(reading.get("sourceBuild")))
+        bundle = data["clients"]["forever"]
+        if bundle["build"] == "1.60.1.71346":
+            self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
+            self.assertEqual(next(iter(bundle["gaps"]["W23"].values()))["sourceBuild"], "1.60.1.71309")
+
     def test_inventory_distinguishes_partial_coverage_and_usable_templates(self):
         fresh = dict(n=0, v={}, build="2")
         older = dict(n=1, v=[False], build="1")
@@ -41,7 +63,7 @@ class Verification(unittest.TestCase):
         self.assertEqual(v.value_build(bundle), "2")
 
     def test_failed_item_lookup_requires_matching_returns_and_ordered_callbacks(self):
-        gaps = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        gaps = aligned_gaps()
         for client, bundle in gaps.items():
             row = next(iter(bundle["gaps"]["I4"].values()))["v"]
             events, answers = row["events"], row["answers"]
@@ -63,7 +85,7 @@ class Verification(unittest.TestCase):
                     self.assertEqual(v.gap_build(bundle, client), expected)
 
     def test_reload_and_scroll_calibration_rejects_incomplete_and_divergent_sessions(self):
-        bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        bundles = aligned_gaps()
         for client, bundle in bundles.items():
             self.assertEqual(v.gap_build(bundle, client), bundle["build"])
             def last(group):
@@ -95,7 +117,7 @@ class Verification(unittest.TestCase):
                     self.assertEqual(v.gap_build(bundle, client), expected)
 
     def test_calibration_diagnostics_identify_all_groups_without_session_data(self):
-        bundle = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]["era"]
+        bundle = aligned_gaps()["era"]
         del bundle["gaps"]["H3"]
         bundle["gaps"]["W6"]["private session"] = {"v": {}}
         with patch.object(v.sys, "stderr") as stream:
@@ -106,7 +128,7 @@ class Verification(unittest.TestCase):
         self.assertNotIn("private", lines)
 
     def test_widget_calibration_requires_protection_and_getter_outcomes(self):
-        bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        bundles = aligned_gaps()
         for client, bundle in bundles.items():
             secure = next(iter(bundle["gaps"]["W19"].values()))["v"]
             types = next(iter(bundle["gaps"]["W23"].values()))["v"]["types"]
@@ -125,7 +147,7 @@ class Verification(unittest.TestCase):
                     self.assertEqual(v.gap_build(bundle, client), expected)
 
     def test_item_fields_cannot_certify_malformed_packed_data(self):
-        gaps = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        gaps = aligned_gaps()
         for client, bundle in gaps.items():
             row = next(iter(bundle["gaps"]["I6"].values()))["v"]
             with patch.dict(row, items={"2589": '{"p":false}'}):

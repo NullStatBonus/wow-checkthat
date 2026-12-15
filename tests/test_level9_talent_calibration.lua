@@ -7,7 +7,7 @@ local classes = { [1] = "WARRIOR", [3] = "HUNTER", [4] = "ROGUE", [5] = "PRIEST"
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     test(name .. " S3 specialization catalogs and talent trees", function()
-        W.withRealData()
+        W.withRealData("1.60.1.71309")
         W.final(function(ctx, st)
             local read = readers()
             sample(st, "S3", function(expected)
@@ -19,7 +19,7 @@ for _, client in ipairs(W.BOTH) do
 end
 
 test("Era S5 fresh-character talent availability and exceptional flags", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     W.final(function(ctx, st)
         local read = readers()
         sample(st, "S5", function(expected)
@@ -31,7 +31,7 @@ test("Era S5 fresh-character talent availability and exceptional flags", functio
 end)
 
 test("Era calibrated catalogs keep their scope and explicit talent state", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     local unmatched = H.recordedData("era", nil, "1.15.9.0")
     T.eq(unmatched and unmatched.talentCalibration, nil)
     W.final(function(ctx)
@@ -63,7 +63,7 @@ test("Era calibrated catalogs keep their scope and explicit talent state", funct
 end)
 
 test("Era explicit recordings take precedence over the bundled talent trees", function()
-    W.withRealData()
+    W.withRealData("1.60.1.71309")
     local dir = W.tmpTree({
         ["era-traits.json"] = [[{"traits":{"tabs":{"1":{"name":"Custom tree","talents":[{"name":"Custom talent"}]}}}}]],
     })
