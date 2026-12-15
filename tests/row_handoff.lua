@@ -1,5 +1,6 @@
 -- Drive the compiled pilot through both addons. No replay-generated evidence.
 local path, interface = arg[1], tonumber(arg[2])
+local exportCase = arg[4]
 local version, build = assert(arg[3]):match("^(.+)%.(%d+)$")
 assert(version and build)
 local f = assert(io.open(path, "rb"))
@@ -69,9 +70,10 @@ local function check(offset, verdict, want, selected, export)
     end
 end
 
-check(191, "pass", "pass", nil, true)
+check(191, "pass", "pass", nil, not exportCase or exportCase == "pass")
 check(192, "pass", "pass")
-check(190, "pass", "fail")
+check(190, "pass", "fail", nil, exportCase == "offset")
+if exportCase == "visual" then check(191, "fail", "fail", nil, true) end
 check(193, "pass", "fail")
 check(191, "pass", "fail", 11)
 check(nil, "pass", "unverified")

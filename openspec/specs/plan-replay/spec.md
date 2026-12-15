@@ -46,7 +46,7 @@ The report SHALL print the fixture's age and the plan digest it was recorded wit
 - **THEN** the replay warns "evidence not derived" and the step does not settle
 
 ### Requirement: Flow replay names steps whose window sits near the cap
-`ct replay-flow` and `tests/replay_plan.lua` SHALL warn `fragile log window`, naming the step, the position key and the check, for each attempt- or run-scoped absence or upper-count log check whose source has a `cap` when the step's window was not exact, or was exact only because the log held fewer lines than its cap with fewer than the margin to spare. The margin SHALL be a tenth of the cap and at least 10 lines. The warning SHALL NOT change the exit code, and a plan with no such step SHALL print nothing new.
+`ct replay-flow` and `tests/replay_plan.lua` SHALL warn `fragile log window`, naming the step, the position key and the check, for each attempt- or run-scoped absence or upper-count log check whose source has a `cap` when the step's window was not exact, or was exact only because the log held fewer lines than its cap with fewer than the margin to spare. The margin SHALL be 10% of the cap or 10 lines, whichever is larger. Exit codes and unaffected plans’ output SHALL stay unchanged.
 
 #### Scenario: Absence check near the cap
 - **WHEN** a step's absence check reads a log with cap 12 that holds 9 repeated lines
@@ -173,3 +173,18 @@ For an asserted pattern that is not found and holds a `(a|b)` group, `ct.py line
 #### Scenario: A pattern with an alternation group
 - **WHEN** the plan asserts `^popup: (cancel|allow)$` and no source holds `cancel|allow`
 - **THEN** `ct lines` reports it as not found and says that Lua patterns have no alternation
+
+### Requirement: Isolate a recorded numeric fact
+Replay SHALL support an explicit step and fact key on a finished collected run or a one-fact fixture. Extraction SHALL use the matching final attempt and require an independently reproduced assertion failure.
+
+#### Scenario: Failed scroll measurement
+- **WHEN** the latest matching finished attempt records an offset below the allowed range
+- **THEN** the selected comparison fails with one JUnit case and an optional new fixture contains only the fact and plan digest
+
+#### Scenario: Clipped label at a valid offset
+- **WHEN** a player fails the visual card and the position measurement passes
+- **THEN** extraction refuses the case and writes no fixture
+
+#### Scenario: Stale or ambiguous source
+- **WHEN** client build, version or digest differs or the recorded hit is ambiguous
+- **THEN** extraction refuses the case without overwriting evidence

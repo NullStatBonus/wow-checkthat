@@ -1330,7 +1330,85 @@ def run_sv_files(dest, run_id):
             notes.append("%s was first collected %s after the CheckThat copy: it may hold lines written after the run" % (os.path.basename(p), age(mt - mt0)))
     return files, notes
 
-def replay_plan(plan, fixture, today=None):
+def replay_fact(plan, selector):
+    sid, key = selector
+    matches = [(step, i, check) for section in plan["sections"] for step in section["steps"] if step["id"] == sid
+               for i, check in enumerate(step.get("assertions", []))
+               if check["kind"] == "fact" and check["key"] == key and not check.get("diagnostic")]
+    if len(matches) != 1:
+        raise ValueError("select one required fact by step ID and key")
+    step, index, check = matches[0]
+    source = plan.get("logs", {}).get(check["source"], {})
+    if (source.get("global") != "CheckThatDB" or source.get("path") != "global.facts"
+            or source.get("format") != "strings" or check.get("which", "last") != "last"
+            or check.get("count") or check["op"] not in ("eq", "ne", "lt", "le", "gt", "ge", "between", "approx")
+            or any(PLACEHOLDER.search(text) for text in capture_texts(check))):
+        raise ValueError("select a last-value comparison on CheckThatDB.global.facts without captures")
+    return step, index, check
+
+
+def failed_fact(plan, dest, rid, version, selector):
+    """Read the final attempt, never a later entry in the session log."""
+    step, index, check = replay_fact(plan, selector)
+    skipped = []
+    run = latest_runs(dest, skipped).get(safe_name(rid))
+    if skipped or revision_conflicts(dest):
+        raise ValueError("resolve unreadable or conflicting evidence first")
+    if not run or run.get("runId") != rid or not _pos(run.get("endedAt")):
+        raise ValueError("select a finished run by exact ID")
+    client = FLAVOR.get(run.get("client"))
+    if (not client or (step.get("clients") and run["client"] not in step["clients"])
+            or run.get("targetVersion") != version or run.get("planDigest") != encode(plan).split("!")[2]
+            or run.get("addon") != plan["addon"] or run.get("planTitle") != plan["title"]):
+        raise ValueError("run does not match client, plan or expected version")
+    with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
+        build = json.load(f)["build"]
+    record = run["steps"].get(step["id"], {})
+    attempt = (record.get("attempts") or [{}])[-1]
+    outcomes = attempt.get("outcomes", [])
+    if (attempt.get("build", run.get("build")) != build or record.get("verdict") != "fail"
+            or attempt.get("verdict") != "fail" or len(outcomes) != len(step["assertions"])):
+        raise ValueError("need a failed final attempt on the simulator build")
+    outcome = outcomes[index]
+    hits = outcome.get("hits", [])
+    if (outcome.get("result") != "fail" or outcome.get("diagnostic") or outcome.get("kind") != "fact"
+            or outcome.get("source") != check["source"] or len(hits) != 1):
+        raise ValueError("the selected fact has no single recorded failure")
+    return numeric_fact(check, hits[0].get("line"), hits[0].get("value") or "")
+
+
+def numeric_fact(check, line, expected=None):
+    prefix = f'[{check["addon"]}] {check["key"]}='
+    value = line[len(prefix):] if isinstance(line, str) and line.startswith(prefix) else ""
+    if (not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value)
+            or not math.isfinite(float(value)) or expected is not None and value != expected):
+        raise ValueError("need an intact numeric fact matching the selected addon and key")
+    return prefix + value
+
+
+def fact_fixture(line):
+    return 'CheckThatDB = { global = { facts = { ' + json.dumps(line, ensure_ascii=False) + ' } } }\n'
+
+
+def replay_failed_fact(plan, args):
+    errors = validate(plan)
+    if errors:
+        raise ValueError("; ".join(errors))
+    compiled = merge_sections(plan)
+    line = failed_fact(compiled, args.dest, args.run, args.expect_version, args.fact)
+    with tempfile.TemporaryDirectory() as folder:
+        # Only a validated numeric value crosses from the run into the fixture.
+        write_out(os.path.join(folder, "CheckThat.lua"), fact_fixture(line))
+        write_out(os.path.join(folder, "fixture.json"), json.dumps({"digest": encode(compiled).split("!")[2]}) + "\n")
+        items, notes = replay_plan(plan, folder, fact=args.fact)
+        if len(items) != 1 or items[0]["result"] != "fail":
+            raise ValueError("the recorded fact did not reproduce the failure")
+        if args.save_fixture:
+            shutil.copytree(folder, args.save_fixture)
+        return items, notes
+
+
+def replay_plan(plan, fixture, today=None, *, fact=None):
     """Judge each required log and fact check of a plan against the SavedVariables files in a fixture folder.
     Returns (items, notes): items are {step, label, result: pass|fail|skipped, why}; notes are warnings about the fixture.
     Needs luajit. The fixture folder holds the *.lua files and may hold fixture.json: {"recorded": "YYYY-MM-DD", "digest": "<plan digest>"}.
@@ -1341,6 +1419,9 @@ def replay_plan(plan, fixture, today=None):
         raise ValueError("the plan is not valid: " + "; ".join(errs))
     merged = merge_sections(plan)
     digest = encode(merged)[len(PREFIX):len(PREFIX) + 8]
+    if fact:
+        selected, _, check = replay_fact(merged, fact)
+        merged["sections"] = [{"steps": [dict(selected, assertions=[check])]}]
     notes, meta = [], {}
     if isinstance(fixture, list):   # the copies run_sv_files picked for a collected run
         files = fixture
@@ -1362,6 +1443,18 @@ def replay_plan(plan, fixture, today=None):
         path = os.path.join(d, "plan.json")
         with open(path, "w", encoding="utf-8") as f:
             f.write(canonical(merged))
+        if fact:
+            # Parse the isolated observation as data. Never execute the supplied file.
+            if len(files) != 1:
+                raise ValueError("--fact expects a single numeric fact fixture")
+            try:
+                facts = sv_json(files[0])["CheckThatDB"]["global"]["facts"]
+            except (KeyError, TypeError):
+                facts = None
+            if not isinstance(facts, list) or len(facts) != 1:
+                raise ValueError("--fact expects one CheckThat fact")
+            files = [os.path.join(d, "CheckThat.lua")]
+            write_out(files[0], fact_fixture(numeric_fact(check, facts[0])))
         r = run_luajit([os.path.join(ROOT, "tools", "replay_sv.lua"), path] + files)
     if r.returncode:
         raise RuntimeError(r.stderr.strip())
@@ -6179,6 +6272,9 @@ def main(argv=None):
     p.add_argument("--evidence", action="store_true", help="join the newest finished run of each plan: passed, failed or never-run"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--format", choices=("md", "json"), default="md")
     p = sub.add_parser("replay", help="judge a plan's log and fact checks against a saved-variables fixture folder or a collected run (needs luajit)"); p.add_argument("plan"); p.add_argument("--sv", help="folder with the SavedVariables *.lua files and an optional fixture.json"); p.add_argument("--run", help="a collected run id: use the saved-variable copies collected with its newest revision"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="evidence folder for --run"); p.add_argument("-o")
+    p.add_argument("--fact", nargs=2, metavar=("STEP", "KEY"), help="replay one required last-value fact")
+    p.add_argument("--expect-version", help="required target version for --run with --fact")
+    p.add_argument("--save-fixture", help="save a reproduced numeric --run --fact failure in a new folder")
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
     p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing"); p.add_argument("--all-runs", dest="all_runs", action="store_true", help="count a pattern as not found unless one source line holds every literal part of it in order")
@@ -6309,13 +6405,25 @@ def main(argv=None):
         if bool(a.sv) == bool(a.run):
             print("error: give either --sv <fixture folder> or --run <run id>", file=sys.stderr); return 2
         try:
-            fixture, pick = (a.sv, []) if a.sv else run_sv_files(a.dest, a.run)
-            if a.run:
-                for f in fixture:
-                    print("replay: using %s" % os.path.relpath(f, a.dest), file=sys.stderr)
-            items, notes = replay_plan(plan, fixture)
-            notes = pick + notes
-        except (ValueError, RuntimeError) as e:
+            if a.fact and a.o and (a.save_fixture or a.sv):
+                folder = a.save_fixture or a.sv
+                if any(os.path.realpath(a.o) == os.path.realpath(os.path.join(folder, name))
+                       for name in ("CheckThat.lua", "fixture.json")):
+                    raise ValueError("write JUnit output separately from the fact fixture")
+            if a.run and a.fact:
+                if not a.expect_version:
+                    raise ValueError("--run with --fact requires --expect-version")
+                items, notes = replay_failed_fact(plan, a)
+            else:
+                if a.save_fixture or a.expect_version:
+                    raise ValueError("--save-fixture and --expect-version require --run with --fact")
+                fixture, pick = (a.sv, []) if a.sv else run_sv_files(a.dest, a.run)
+                if a.run:
+                    for f in fixture:
+                        print("replay: using %s" % os.path.relpath(f, a.dest), file=sys.stderr)
+                items, notes = replay_plan(plan, fixture, fact=a.fact)
+                notes = pick + notes
+        except (OSError, ValueError, RuntimeError) as e:
             print("error:", e, file=sys.stderr); return 2
         for n in notes:
             print("replay:", n, file=sys.stderr)

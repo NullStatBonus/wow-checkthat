@@ -322,6 +322,21 @@ Notes on `ct replay`:
 - Window-dependent checks (`absent`, `exactly`, `max`, `missing` fact) that are not contradicted by the whole log, plus game `state` probes, are reported as `not judged offline`. Diagnostic assertions are skipped.
 - A saved-variables file first collected after the run produces a warning because it may include later lines.
 
+### Reproduce a failed numeric fact
+
+Choose a non-sensitive measurement such as a scroll offset. With the original plan and the exact ID of a finished run, replay just that assertion and save a small fixture in a new folder.
+
+```sh
+ct replay examples/RowCheck/plans/row.yaml --run <run-id> --dest evidence --expect-version 0.1.0 --fact row.restore offset --save-fixture build/row-offset
+ct replay examples/RowCheck/plans/row.yaml --sv build/row-offset --fact row.restore offset
+```
+
+Both commands exit 1 when they reproduce the failure. Use `-o` for a separate JUnit report. Exit 2 means the tool could not establish the case. Omit `--save-fixture` for a one-time comparison. The tool reads the last attempt of the latest collected revision. It checks the addon, target version, plan digest and client build. A matching failure must include one intact numeric hit for the selected key. A player judgment alone cannot supply one.
+
+Use a single required last-value comparison on `CheckThatDB.global.facts` with a strings log. Supported operators are `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between` and `approx`. Counts and references to captured values need more context. The fixture holds the plan digest and one reconstructed fact with its addon, key and numeric value. Review the value for sensitive information before sharing it. Keep raw saved variables private.
+
+The fixture tests the rule against the recorded value. To check an addon fix, exercise the corresponding callback in an addon test and check its new output. Keep visual checks for clipping and other rendering results.
+
 ## Check addon code offline
 
 A plan can include a top-level `offline:` block that loads your addon's TOC files in the fake WoW client (`ct offline`), runs scripted steps or Lua hooks, and replays recorded Blizzard API answers from CTProbe (`ct recordings`). `ct compile` strips `offline:` before sending the plan to WoW.

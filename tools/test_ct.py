@@ -6355,6 +6355,72 @@ class Drift(unittest.TestCase):
             [(fl, step, "matched") for fl in preds for step in steps],
         )
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_row_replay_extracts_only_the_failed_offset(self):
+        from xml.etree import ElementTree as ET
+
+        plan = Path(ROOT) / "examples" / "RowCheck" / "plans" / "row.yaml"
+        encoded = ct.encode(ct.merge_sections(ct.load_yaml(plan)))
+        digest = encoded.split("!")[2]
+        for client, _ in ct.CLIENTS:
+            pin = json.loads((Path(ROOT) / "tools" / "clients" / (ct.FLAVOR[client] + ".json")).read_text())
+            for sample, expected in (("offset", 1), ("pass", 2), ("visual", 2)):
+                with self.subTest(client=client, sample=sample), tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    compiled = root / "row.ct"
+                    compiled.write_text(encoded)
+                    result = ct.run_luajit(
+                        ["tests/row_handoff.lua", str(compiled), str(pin["interface"]), pin["build"], sample], ROOT
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    _, run = map(ct.decode, result.stdout.splitlines())
+                    self.assertEqual(run["planDigest"], digest)
+                    self.assertEqual(run["targetVersion"], "0.1.0")
+                    self.assertEqual(run["build"], pin["build"])
+                    run["character"] = "Privatecharacter-Privaterealm"
+                    evidence = root / "evidence"
+                    self.assertEqual(ct.write_revision(str(evidence), run), "new")
+                    fixture = root / "fixture"
+                    replay = ["replay", str(plan), "--fact", "row.restore", "offset"]
+                    xml = root / "result.xml"
+
+                    def invoke(*args):
+                        return subprocess.run(
+                            [sys.executable, str(Path(ROOT) / "tools" / "ct.py"), *replay, *args, "-o", str(xml)],
+                            cwd=ROOT, capture_output=True, text=True,
+                        )
+
+                    made = invoke("--run", run["runId"], "--dest", str(evidence),
+                                  "--expect-version", "0.1.0", "--save-fixture", str(fixture))
+                    self.assertEqual(made.returncode, expected, made.stdout + made.stderr)
+                    if expected == 2:
+                        self.assertFalse(fixture.exists())
+                        continue
+                    self.assertEqual({p.name for p in fixture.iterdir()}, {"CheckThat.lua", "fixture.json"})
+                    meta = (fixture / "fixture.json").read_text()
+                    self.assertEqual(json.loads(meta)["digest"], digest)
+                    saved = (fixture / "CheckThat.lua").read_text()
+                    self.assertIn("190", saved)
+                    for private in (run["character"], run["runId"], "row.select", "row.saved",
+                                    "resumed run", "logTail"):
+                        self.assertNotIn(private, saved + meta)
+                    def check_case():
+                        cases = ET.parse(xml).findall("testcase")
+                        self.assertEqual(len(cases), 1)
+                        self.assertEqual(cases[0].get("classname"), "row.restore")
+                        self.assertEqual(cases[0].get("name"), "List scrolled to the last four rows")
+                        self.assertIsNotNone(cases[0].find("failure"))
+
+                    check_case()
+                    replayed = invoke("--sv", str(fixture))
+                    self.assertEqual(replayed.returncode, 1, replayed.stdout + replayed.stderr)
+                    check_case()
+                    duplicate = invoke("--run", run["runId"], "--dest", str(evidence),
+                                       "--expect-version", "0.1.0", "--save-fixture", str(fixture))
+                    self.assertEqual(duplicate.returncode, 2, duplicate.stdout + duplicate.stderr)
+                    self.assertEqual((fixture / "fixture.json").read_text(), meta)
+                    self.assertEqual((fixture / "CheckThat.lua").read_text(), saved)
+
     def test_required_evidence(self):
         preds = self.preds(a="pass")
         runs = self.runs({"a": "pass"})

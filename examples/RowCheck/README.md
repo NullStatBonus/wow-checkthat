@@ -30,3 +30,14 @@ ct drift examples/RowCheck/plans/row.yaml --tests examples/RowCheck --dest evide
 ```
 
 Missing, stale or incomplete comparisons keep this gate open. A correct position with clipped text needs a rendering investigation. Keep raw evidence private. Reproduce an observed state error in the offline test using only the relevant numeric values.
+
+## Replay one failed offset
+
+If the position assertion failed, replace `<run-id>` with the exact ID of the finished run.
+
+```sh
+ct replay examples/RowCheck/plans/row.yaml --run <run-id> --dest evidence --expect-version 0.1.0 --fact row.restore offset --save-fixture build/row-offset
+ct replay examples/RowCheck/plans/row.yaml --sv build/row-offset --fact row.restore offset
+```
+
+An offset of 190 must fail both commands with exit 1. The accepted range is 191 to 192. A visual failure with a valid offset produces no numeric fixture. Keep the visual verdict for in-game review.
