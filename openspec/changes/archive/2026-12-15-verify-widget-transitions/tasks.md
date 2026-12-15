@@ -1,0 +1,3 @@
+- [x] Replay measured transitions and reject seeded value, error and omission defects.
+- [x] Correct measured widget defaults and required arguments.
+- [x] Verify focused captures and adjacent widget behavior.

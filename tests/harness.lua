@@ -755,9 +755,10 @@ local REAL = {
         runScript(self, "OnClick", button, down)
         if callbacks then runScript(self, "PostClick", button, down) end
     end,
-    -- A font string with no text reads nil (measured, CTProbe v11); another frame keeps the stub's "" (an edit box).
+    -- W23: a fresh button has no label. Edit boxes start with an empty string.
     GetText = function(self)
-        if self.kind == "FontString" then return self.text end
+        local frames = rawget(self, "_frames8")
+        if self.kind == "FontString" or frames and frames.l9 and (self.kind == "Button" or self.kind == "CheckButton") then return self.text end
         return self.text or ""
     end,
     -- A font string's colour: white until set (the tooltip fonts are 1, 1, 1, Blizzard_Fonts_Shared/Shared/FontStyles.xml:314-319).
@@ -1405,6 +1406,11 @@ local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "fra
     animationgroup = "object", animation = "object", font = "object" }
 -- Methods every widget has, whatever its type's census lists.
 local UNIVERSAL8 = { GetObjectType = true, IsObjectType = true }
+-- W23: the initial FontString size is a readback, not an explicit text wrapping constraint.
+local function dimension(self, axis)
+    local frames = rawget(self, "_frames8")
+    return W[self] and W[self][axis] or frames and frames.l9 and self.kind == "FontString" and 1 or 0
+end
 function H.resizeWidget(f,w,h)
     local state=ws(f)
     local oldW,oldH=state.w or 0,state.h or 0
@@ -1442,13 +1448,13 @@ local REAL8 = {
         if f then return f[1], f[2], f[3] end
         return "Fonts\\FRIZQT__.TTF", 12, "" -- (unmeasured, chosen, gap W7: the game's default font)
     end,
-    -- What a setter stored, its getter answers (a frame never sized is 0 by 0; unmeasured, chosen (gap W23)).
+    -- W23: fresh frames start at 0 by 0.
     SetSize = function(self, w, h) H.resizeWidget(self,tonumber(w) or 0,tonumber(h) or 0) end,
     SetWidth = function(self, w) H.resizeWidget(self,tonumber(w) or 0,nil) end,
     SetHeight = function(self, h) H.resizeWidget(self,nil,tonumber(h) or 0) end,
-    GetWidth = function(self) return W[self] and W[self].w or 0 end,
-    GetHeight = function(self) return W[self] and W[self].h or 0 end,
-    GetSize = function(self) return W[self] and W[self].w or 0, W[self] and W[self].h or 0 end,
+    GetWidth = function(self) return dimension(self, "w") end,
+    GetHeight = function(self) return dimension(self, "h") end,
+    GetSize = function(self) return dimension(self, "w"), dimension(self, "h") end,
     SetMinMaxValues = function(self, lo, hi) local s = ws(self); s.lo, s.hi = tonumber(lo) or 0, tonumber(hi) or 0 end,
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
     SetTexture = function(self, tex) ws(self).texture = tex; return true end,
@@ -1518,6 +1524,12 @@ end
 -- W23 measured these calls without arguments. Error wording is illustrative.
 local NEEDS_ARGUMENT9 = { GetPointByName = true, GetScript = true, HasScript = true,
     IsObjectType = true, GetAttribute = true, GetInheritableForbiddenAspects = true }
+-- W23 measured these SimpleHTML errors. Both pins require a text type before formatting arguments.
+local HTML_TAG9 = { P = true, H1 = true, H2 = true, H3 = true }
+local HTML_FORMAT_ARGS9 = {
+    GetFontObject = 1, GetJustifyH = 1, GetJustifyV = 1, GetTextColor = 1,
+    SetFontObject = 2, SetJustifyH = 2, SetJustifyV = 2, SetTextColor = 4,
+}
 local NUMBER_SUFFIX9
 local function sharedMeta(frames, kind, census)
     frames.meta8 = frames.meta8 or {}
@@ -1537,6 +1549,7 @@ local function sharedMeta(frames, kind, census)
         if w9 and w9[k] then return w9[k] end
         if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and (FONTABLE9[k] or SMF9[k])) then return nil end
         local requiresArg = frames.l9 and NEEDS_ARGUMENT9[k]
+        local htmlArgs = frames.l9 and (key == "simplehtml" or key == "census9:simplehtml") and HTML_FORMAT_ARGS9[k]
         local fn = function(self, ...)
             if requiresArg and select("#", ...) == 0 then
                 error("Usage: " .. k .. " requires an argument", 2)
@@ -1567,6 +1580,8 @@ local function sharedMeta(frames, kind, census)
                 if type(rel) == "string" then rel = rawget(_G, rel) end
                 if type(rel) == "table" and tostring(rel.kind):lower() == "fontstring" then return end
             end
+            -- Both W23 runs set the value before the first range. Fresh bars and sliders stay at zero.
+            if frames.l9 and k == "SetValue" and (key == "slider" or key == "statusbar") and ws(self).lo == nil then return end
             if frames.l9 and k == "SetValue" and kind and kind:lower() == "statusbar" then
                 local before = self:GetValue()
                 H.state9.setStatusValue(self, ...)
@@ -1587,6 +1602,21 @@ local function sharedMeta(frames, kind, census)
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value, false) end
                 return
+            end
+            if htmlArgs then
+                local tag = type((...)) == "string" and (...):upper()
+                if not HTML_TAG9[tag] or select(htmlArgs, ...) == nil then
+                    error("Usage: SimpleHTML:" .. k .. " requires a text type and its formatting arguments", 2)
+                end
+                -- ItemTextFrame formats paragraphs and headings independently. Use the same font methods for each tag.
+                local state = ws(self)
+                state.htmlStyles = state.htmlStyles or {}
+                local style = state.htmlStyles[tag]
+                if not style then
+                    style = { kind = "FontString", _frames8 = frames }
+                    state.htmlStyles[tag] = style
+                end
+                return real(style, select(2, ...))
             end
             return real(self, ...)
         end

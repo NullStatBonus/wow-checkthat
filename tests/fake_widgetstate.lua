@@ -63,6 +63,17 @@ local function strataOf(f, depth)
 end
 -- What a new frame answers before any setter ran: measured for Frame, Button, CheckButton, Slider and StatusBar and the font string
 -- (CTProbe v10, docs/contracts.md), the rest the wiki's default or a chosen one. A function takes the frame (gap W23).
+-- W23 measured a nil FontString reference and Font objects on fresh EditBox and
+-- MessageFrame widgets. The reading does not identify either default Font.
+local FONT_REFERENCE_KINDS = { fontstring = true, editbox = true, messageframe = true }
+local function defaultFontReference(self, slots)
+    if kindOf(self) == "fontstring" then return nil end
+    local create = rawget(_G, "CreateFont")
+    if not create then return nil end
+    local font = create()
+    slots.FontObject = pack(font)
+    return font
+end
 local DEFAULT9 = {
     IsEnabled = D(true),
     GetFrameLevel = function(self) return levelOf(self) end,
@@ -152,6 +163,18 @@ local function setter(frames, k, role, slot, defaults)
                     pos = tonumber(pos)
                     if pos and v[pos] == nil then v[pos] = d; if pos > v.n then v.n = pos end end
                 end
+                -- W23 on both clients: FontString accepts a sublevel but reports zero.
+                if k == "SetDrawLayer" and kindOf(self) == "fontstring" then v[2] = 0 end
+                if k == "SetFontObject" and FONT_REFERENCE_KINDS[kindOf(self)] and type(v[1]) == "string" then
+                    local name = v[1]
+                    local font = rawget(_G, name)
+                    local measured = frames.fonts and frames.fonts[name]
+                    if not font and measured and rawget(_G, "CreateFont") then
+                        font = _G.CreateFont(name)
+                        font:SetFont(unpack(measured))
+                    end
+                    v[1] = font or name
+                end
                 t[slot] = v
             end
             if scrollEvent and oldOffset~=t[slot][1] and W[self].intrinsicScripts and W[self].intrinsicScripts[scrollEvent] then
@@ -173,6 +196,12 @@ local function getter(frames, k, slot, defaults)
     local spec = frames.returns and frames.returns[k] or {}
     return function(self)
         local v = type(self) == "table" and slots(self)[slot] or nil
+        if k == "GetFontObject" and FONT_REFERENCE_KINDS[kindOf(self)] then
+            if not v then return defaultFontReference(self, slots(self)) end
+            local font = v[1]
+            if type(font) == "string" then return rawget(_G, font) or font end
+            return font
+        end
         local dflt = DEFAULT9[k]
         local dv = dflt and pack(dflt(self)) or { n = 0 }
         local out = {}
@@ -339,6 +368,7 @@ local function part(self, p, make)
 end
 
 local X = {}
+X.CanWordWrap = wraps
 function X.GetSourceLocation(self) return ws(self).sourceLocation end
 function X.SetIsFrameBuffer(self, on) record(self, "SetIsFrameBuffer", on); slots(self).buffer = not not on end
 function X.IsFrameBuffer(self) return slots(self).buffer == true end
@@ -1233,7 +1263,8 @@ function X.ResetTexCoord(self)
     record(self, "ResetTexCoord")
     slots(self).texCoord = nil
 end
--- SimpleTextureBaseAPI returns a vector pivot. Font strings and cooldowns only return radians.
+-- SimpleTextureBaseAPI returns a vector pivot. W23 on both clients shows the same result for Line.
+-- Font strings and cooldowns only return radians.
 local function isTexture(self)
     local kind = kindOf(self)
     return kind == "texture" or kind == "masktexture"
@@ -1246,7 +1277,9 @@ end
 function X.GetRotation(self)
     local r = slots(self).Rotation
     local angle = r and r[1] or 0
-    if isTexture(self) then return angle, _G.CreateVector2D(r and r[2] or .5, r and r[3] or .5) end
+    if isTexture(self) or kindOf(self) == "line" then
+        return angle, _G.CreateVector2D(r and r[2] or .5, r and r[3] or .5)
+    end
     return angle
 end
 function X.DesaturateHierarchy(self, amount)

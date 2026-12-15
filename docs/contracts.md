@@ -1873,6 +1873,21 @@ All 14 report two false values for `IsProtected` and allow protected state chang
 at idle. The W19 secure handler reports two true values. These observations
 do not establish behavior during combat.
 
+Full historical W23 captures include 266 setter calls per client. Replay runs
+the probe sequence in order and compares 257 before/error/after triples on
+each client. Focused getter captures provide no setter evidence. Fresh buttons
+have nil text. Sliders and status bars stay at zero before the first range.
+Fresh font strings report 1 by 1, allow wrapping, have no font object and
+report draw sublevel zero. Edit boxes and message frames start with a Font
+object. The default font names are unknown. Line rotation returns a second
+table. Its center coordinates follow the texture model by assumption.
+SimpleHTML font, alignment and text color calls without a text type failed.
+
+Nine transitions per client remain outside that comparison (#899). They
+cover vertex colors on textures, lines and font strings, text colors on
+font strings, edit boxes and message frames, unstyled font string text,
+edit box cursor position and status bar color without a texture.
+
 The Forever 1.60.1.71427 watch recorded the following observations. The
 bundled census still targets 71346. These comparisons do not certify 71427.
 
