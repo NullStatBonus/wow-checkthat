@@ -15408,6 +15408,27 @@ return function(env)
                 for key, value in pairs(values or {}) do out[key] = value end
                 return out
             end
+            do
+                -- These legacy catalog reads do not load the finder or confer queue eligibility.
+                local function catalog(name, field, read)
+                    d[name] = function(...)
+                        local ids = lfg()[field]
+                        if ids then return read(ids, ...) end
+                        if st.onEmpty then st.onEmpty(name, ...) end
+                    end
+                end
+                catalog("GetScenariosChoiceOrder", "scenarioChoiceOrder", function(ids, out) return refill(out, ids) end)
+                catalog("GetNumRandomScenarios", "randomScenarios", function(ids) return #ids end)
+                catalog("GetRandomScenarioBestChoice", "randomScenarios", function() return lfg().bestScenarioChoice end)
+                catalog("GetRandomScenarioInfo", "randomScenarios", function(ids, index)
+                    local id = ids[index]
+                    local row = dungeon(id)
+                    -- ScenarioFinder_Shared reads these six fields in order.
+                    if row then return id, row.name, row.typeID, row.subtypeID, row.minLevel, row.maxLevel end
+                end)
+                catalog("GetNumFlexRaidDungeons", "flexRaids", function(ids) return #ids end)
+                catalog("GetBestFlexRaidChoice", "flexRaids", function() return lfg().bestFlexRaidChoice end)
+            end
             if client == "forever" then
                 d.DungeonAppearsInRandomLFD = function(id) return (dungeon(id) or {}).randomCategory end
                 d.GetBestRFChoice = function()
@@ -19148,6 +19169,20 @@ return function(env)
                 need(type(id) == "number" and (headers and id < 0 or type(list(out.dungeons)[id]) == "table"),
                     field .. " needs a known dungeon")
             end
+        end
+        for _, key in ipairs({ "scenarioChoiceOrder", "randomScenarios", "flexRaids" }) do
+            if out[key] ~= nil then
+                validateIDs("lfg." .. key, out[key])
+                references(out[key], "lfg." .. key)
+            end
+        end
+        if out.bestScenarioChoice ~= nil then
+            need(_G.tContains(out.randomScenarios or {}, out.bestScenarioChoice),
+                "lfg.bestScenarioChoice needs a random scenario ID")
+        end
+        if out.bestFlexRaidChoice ~= nil then
+            need(_G.tContains(out.flexRaids or {}, out.bestFlexRaidChoice),
+                "lfg.bestFlexRaidChoice needs a flex raid ID")
         end
         if out.roleCheck then
             need(type(out.roleCheck) == "table", "lfg.roleCheck needs a record")

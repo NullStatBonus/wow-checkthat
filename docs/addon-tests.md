@@ -1356,6 +1356,21 @@ Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK reque
 
 Use `ctx.character({ lfg = ... })` at level 9. On either client, supply a known dungeon and a proposal. Calling `AcceptProposal()` records the local response. Replace the proposal with `proposalResult = "succeeded"` or `"failed"` on the next finder snapshot to model the server result. Clearing a pending proposal without a result delivers `LFG_PROPOSAL_DONE`. On either client, set `lfg.random = { 11 }` with dungeon 11 in `lfg.dungeons`. Adding, reordering or removing IDs fires `LFG_UPDATE_RANDOM_INFO` after `GetLFGRandomDungeonInfo` reflects the new order. On Era, snapshots exercise the queue status callbacks while dungeon and raid finder access stays disabled.
 
+Both clients can read supplied scenario and flexible raid lists independently of active queues. Use known dungeon IDs in each list.
+
+```lua
+ctx.character({ lfg = {
+    dungeons = {
+        [7] = {}, [8] = {}, [44] = { name = "Example", typeID = 6,
+            subtypeID = 4, minLevel = 10, maxLevel = 20 },
+    },
+    scenarioChoiceOrder = { 7 }, randomScenarios = { 44 }, bestScenarioChoice = 44,
+    flexRaids = { 8 },
+} })
+```
+
+`GetScenariosChoiceOrder(out)` refills an optional table. `GetNumRandomScenarios()` counts the separate random list. `GetRandomScenarioInfo(1)` returns the ID, name, type, subtype and level bounds. `GetRandomScenarioBestChoice()` reads the supplied best ID. In this example `GetNumFlexRaidDungeons()` returns 1 and `GetBestFlexRaidChoice()` returns nil. To model an eligible choice, set `bestFlexRaidChoice = 8`. Omit a list to keep its queries unresolved. An empty list represents a known empty catalog. No panel opens or queue starts.
+
 On Era, set `lfg.catalogDetails = true` to test the same nine read-only dungeon queries as Forever. Without this flag, Era keeps reporting these calls as unresolved. The fixture does not enable matchmaking.
 
 ```lua
