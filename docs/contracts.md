@@ -663,6 +663,11 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Era PaperDollInfoDocumentation gives the group index and role for
+`TALENT_GROUP_ROLE_CHANGED`. The simulator compares consecutive snapshots
+using the same highest-point rule as `GetTalentGroupRole`. No active stock
+listener or live sample confirms when the client sends this event.
+
 Both ScenarioInfoDocumentation files specify the step flag, criteria ID, optional quest ID, XP and money, and zero-argument map and spell callbacks. The runner derives changes from explicit snapshots. The bonus tracker callback remains Forever-only. Neither live timing nor Era scenario availability was measured.
 
 The 4.0.6 PVPFrame uses the battleground index and reads eligibility and size limits. Both censuses include the query and six lag categories. The 3.3.5 HelpFrame supplies lag arguments and the 7.3.5 HelpFrame checks form availability and throttling for feedback. Historical calls support fixture shapes only. No report is transmitted and no queue opens.
@@ -916,7 +921,8 @@ fixture data. Native timing, live unlocks and report submission remain unverifie
 Era 11509 exposes legacy roster, craft and watch calls. Their fixtures use the
 census, recorded signatures and historical Classic UI callers. Forever 16001
 uses the generated loot, loot history, cooldown viewer and tracking contracts.
-The bonus roll result preserves nine arguments including the optional currency
+Both LootDocumentation files and the Era Classic LootFrame handler support
+bonus roll notifications. The result preserves nine arguments including the optional currency
 ID in position seven. The event probe checks delivery to an addon for these
 paths, timed garrison operations on Forever, and combat lockdown and damage
 meter resets on both clients. Native timing and server outcomes remain unmeasured.

@@ -8,6 +8,37 @@ import ui_source as ui
 
 
 class UISourceTest(unittest.TestCase):
+    def test_event_gap_evidence_separates_source_leads_from_documented_payloads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "A.lua").write_text('f:RegisterEvent("UNIT_MANA") -- "SCENARIO_UPDATE"\n'
+                                       'local example = [[f:RegisterEvent("ACCOUNT_CHARACTER_LIST_RECIEVED")]]')
+            (root / "B.lua").write_text("if event == 'UNIT_MANA' then end")
+            (root / "Blizzard_APIDocumentationGenerated").mkdir()
+            (root / "Blizzard_APIDocumentationGenerated/Event.lua").write_text('LiteralName = "UNIT_MANA"')
+            scope = {"active": ["UNIT_MANA", "UNKNOWN_EVENT"],
+                     "deferredBy": {"SCENARIO_UPDATE": "feature"},
+                     "restrictedBy": {"ACCOUNT_CHARACTER_LIST_RECIEVED": "restriction"}}
+            ui.gap_evidence(root, "era", root, {"A.lua": "loaded"}, {}, {}, scope)
+            with (root / "era-event-gap-evidence.csv").open() as stream:
+                rows = {r["name"]: r for r in csv.DictReader(stream)}
+            self.assertEqual(set(rows), {"UNIT_MANA", "UNKNOWN_EVENT", "SCENARIO_UPDATE",
+                                         "ACCOUNT_CHARACTER_LIST_RECIEVED"})
+            mana = rows["UNIT_MANA"]
+            self.assertEqual((mana["scope"], mana["loadedReferences"], mana["otherReferences"]),
+                             ("active", "A.lua", "B.lua"))
+            self.assertGreater(int(mana["addonFamilies"]), 0)
+            step = rows["SCENARIO_UPDATE"]
+            self.assertEqual((step["scope"], step["gate"], step["required"], step["payload"],
+                              step["loadedReferences"]), ("deferred", "feature", "0", "1", ""))
+            extra = rows["ACCOUNT_CHARACTER_LIST_RECIEVED"]
+            self.assertEqual((extra["scope"], extra["contract"], extra["payload"], extra["loadedReferences"]),
+                             ("restricted", "registration", "", ""))
+            self.assertEqual(rows["UNKNOWN_EVENT"]["contract"], "unknown")
+            with mock.patch.dict(ui.PINS, {"era": ("unused", "wrong-pin")}):
+                with self.assertRaisesRegex(ValueError, "event manifest"):
+                    ui.gap_evidence(root, "era", root, {}, {}, {}, scope)
+
     def test_loaded_calls_distinguish_methods_and_ignore_declarations_and_literals(self):
         code = """
             -- Missing()

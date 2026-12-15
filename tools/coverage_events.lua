@@ -337,6 +337,11 @@ local function exercise(ctx)
     if SetPreviewPrimaryTalentTree then
         action("preview-tree", SetPreviewPrimaryTalentTree, 2, 1)
         action("preview-player", AddPreviewTalentPoints, 2, 1, 1, false, 1)
+        local tabs = { { role = "DAMAGER", talents = { { rank = 1 } } },
+                       { role = "TANK", talents = { { rank = 0 } } } }
+        change("role-baseline", { talents = { tabs = tabs } })
+        tabs[2].talents[1].rank = 2
+        change("talent-role", { talents = { tabs = tabs } })
     end
     action("talent-groups", ctx.state, { numSpecGroups = 2 })
     action("talent-group", C_SpecializationInfo.SetActiveSpecGroup, 2)
@@ -439,11 +444,11 @@ local function exercise(ctx)
         drop.rollInfos[1].roll = 72
         action("resolve-roll", ctx.state, patch)
         action("history-select", ctx.state, { lootHistoryEncounter = 7 })
-        action("incoming-loot", ctx.state, { bonusRoll = { started = true, result = {
-            typeIdentifier = "item", itemLink = "item:2589", quantity = 1, specID = 71, sex = 2,
-            personalLootToast = false, isSecondaryResult = true, corrupted = false } } })
         action("clear-history", ctx.state, { lootHistory = false })
     end
+    action("incoming-loot", ctx.state, { bonusRoll = { started = true, result = {
+        typeIdentifier = "item", itemLink = "item:2589", quantity = 1, specID = 71, sex = 2,
+        personalLootToast = false, isSecondaryResult = true, corrupted = false } } })
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
     change("mail", { mail = { open = true, { sender = "Sender", subject = "Mail", money = 50 } } })
     action("take-money", TakeInboxMoney, 1)

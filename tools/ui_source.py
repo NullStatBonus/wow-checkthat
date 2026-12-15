@@ -97,7 +97,7 @@ def call_names(src):
     return calls
 
 
-def gap_evidence(out, client, root, files, gaps, refs):
+def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
     """Static leads only. A source match proves neither availability nor behavior."""
     bindings = {}
     flavor = {"era": "Vanilla", "forever": "Camelot"}[client]
@@ -115,14 +115,42 @@ def gap_evidence(out, client, root, files, gaps, refs):
     def matches(src):
         return {(a or b).replace(":", ".") for a, b in definition.findall(src)} & names
 
-    loaded, other = {}, {}
+    events = {}
+    if event_scope is not None:
+        manifest = json.loads((ROOT / "tools/events" / f"{client}.json").read_text())
+        if manifest["client"] != client or manifest["source"] != f"Gethe/wow-ui-source {PINS[client][1]}":
+            raise ValueError(f"{client}: event manifest does not match UI source pin")
+        events.update((name, ("active", "")) for name in event_scope["active"])
+        for status in ("deferred", "restricted"):
+            events.update((name, (status, gate)) for name, gate in event_scope[status + "By"].items())
+    event_pattern = re.compile(r"""["'\[](?:""" + "|".join(map(re.escape, events)) + ")") if events else None
+    loaded, other, loaded_events, other_events = {}, {}, {}, {}
     for path in root.rglob("*.lua"):
         src = path.read_text(encoding="utf-8-sig", errors="replace")
-        if matches(src):
-            rel = path.relative_to(root).as_posix()
-            table = loaded if files.get(rel) == "loaded" else other
-            for name in matches(corpus.lex_lua(src)[0]):
-                table.setdefault(name, set()).add(rel)
+        if not matches(src) and not (event_pattern and event_pattern.search(src)):
+            continue
+        rel = path.relative_to(root).as_posix()
+        definitions, literals = (loaded, loaded_events) if files.get(rel) == "loaded" else (other, other_events)
+        code, strings = corpus.lex_lua(src)
+        for name in matches(code):
+            definitions.setdefault(name, set()).add(rel)
+        if not rel.startswith("Blizzard_APIDocumentationGenerated/"):
+            for name in events.keys() & strings:
+                literals.setdefault(name, set()).add(rel)
+
+    if event_scope is not None:
+        weights = json.loads(Path(cov.USAGE).read_text())["usage"][client]["events"]
+        with (out / f"{client}-event-gap-evidence.csv").open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["build", "name", "scope", "gate", "addonFamilies", "contract", "required",
+                             "payload", "loadedReferences", "otherReferences"])
+            for name, (status, gate) in events.items():
+                row = manifest["events"].get(name, {})
+                contract = "documented" if "payload" in row else "registration" if row else "unknown"
+                writer.writerow([manifest["build"], name, status, gate, weights.get(name, [0])[0], contract,
+                                 row.get("required"), row.get("payload"),
+                                 "|".join(sorted(loaded_events.get(name, ()))),
+                                 "|".join(sorted(other_events.get(name, ())))])
 
     with (out / f"{client}-gap-evidence.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
@@ -133,7 +161,7 @@ def gap_evidence(out, client, root, files, gaps, refs):
             writer.writerow([*key, source, *("|".join(sorted(group)) for group in groups)])
 
 
-def report_calls(out, client, root, files):
+def report_calls(out, client, root, files, event_scope=None):
     if "loaded" not in files.values():
         raise ValueError(f"{client}: no loaded UI files reported")
     with (out / f"{client}-inventory.csv").open() as stream:
@@ -156,7 +184,7 @@ def report_calls(out, client, root, files):
         writer.writerow(["category", "name", "files", "paths"])
         for key in sorted(refs, key=lambda k: (-len(refs[k]), k)):
             writer.writerow([*key, len(refs[key]), "|".join(refs[key])])
-    gap_evidence(out, client, root, files, unresolved, refs)
+    gap_evidence(out, client, root, files, unresolved, refs, event_scope)
     print(f"{client}: {len(refs)} active gaps referenced in loaded UI files")
 
 
@@ -215,7 +243,8 @@ def main():
         with (out / (client + "-inventory.csv")).open() as stream:
             rows = {(r["category"], r["name"]): (r["class"], r["source"]) for r in csv.DictReader(stream)}
         require_source(client, rows)
-        report_calls(out, client, build / PINS[client][0] / "Interface/AddOns", ui_files[client])
+        scope = json.loads((out / f"{client}.json").read_text())["inventoryScope"]
+        report_calls(out, client, build / PINS[client][0] / "Interface/AddOns", ui_files[client], scope["eventGaps"])
         if base:
             before = cov.standalone_inventory(client, base)
             after = cov.standalone_inventory(client, ROOT)

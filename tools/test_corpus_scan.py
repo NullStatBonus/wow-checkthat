@@ -1080,13 +1080,17 @@ return function() return nil, nil, nil, nil, {
                             SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
                             SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"])
             client_inbound = set(inbound)
+            for name in ("BONUS_ROLL_STARTED", "BONUS_ROLL_RESULT"):
+                expected[name] = ["incoming-loot"]
+                client_inbound.add(name)
             if client == "era":
+                expected["TALENT_GROUP_ROLE_CHANGED"] = ["talent-role"]
                 client_inbound.add("ARENA_TEAM_INVITE_REQUEST")
             if client == "forever":
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
                 expected["ITEM_CHANGED"] = ["incoming-item"]
                 client_inbound.add("ITEM_CHANGED")
-                for name in ("BONUS_ROLL_STARTED", "BONUS_ROLL_RESULT", "CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED",
+                for name in ("CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED",
                              "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL", "QUEST_LOOT_RECEIVED", "QUEST_CURRENCY_LOOT_RECEIVED"):
                     expected[name] = ["incoming-loot"]
                     client_inbound.add(name)

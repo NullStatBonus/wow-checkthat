@@ -2261,7 +2261,16 @@ return function(env)
         local t = trees(pet, group)
         return t and t[i]
     end
-    local function spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
+    local talentPoints = {}
+    function talentPoints.spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
+    function talentPoints.highestTree(tabs)
+        local best, bestN = nil, 0
+        for i, tab in ipairs(tabs or {}) do
+            local n = talentPoints.spent(tab)
+            if n > bestN then best, bestN = i, n end
+        end
+        return best
+    end
     -- Classic TalentFrameBase.lua subtracts pending points from the budget.
     -- A prereq is the tier and column of another talent in the same tab.
     local function preview(t)
@@ -2284,7 +2293,7 @@ return function(env)
     def("GetNumTalentTabs", function(before) local t = trees(); if t then return #t end; return before and before() or 0 end)
     def("GetTalentTabInfo", function(before, i)
         local t = tab(i)
-        if t then return t.name, t.icon or QM, spent(t), t.fileName or t.name, preview(t) end
+        if t then return t.name, t.icon or QM, talentPoints.spent(t), t.fileName or t.name, preview(t) end
         if not trees() and before then return before(i) end
     end)
     do
@@ -2448,7 +2457,7 @@ return function(env)
         if cost < 0 or cost > S.money then return end
         local refund = 0
         for _, tree in ipairs(trees() or {}) do
-            refund = refund + spent(tree)
+            refund = refund + talentPoints.spent(tree)
             for _, talent in ipairs(tree.talents or {}) do talent.rank, talent.preview = 0, nil end
         end
         t.unspent, t.wipePending, S.talentPreview = d.GetUnspentTalentPoints() + refund, false, nil
@@ -8964,9 +8973,7 @@ return function(env)
         local tabs, state = trees(pet, group)
         if not state then return end
         if state.primaryTree then return state.primaryTree end
-        local best, bestN = nil, 0
-        for i, x in ipairs(tabs or {}) do local n = spent(x); if n > bestN then best, bestN = i, n end end
-        return best
+        return talentPoints.highestTree(tabs)
     end
     if client == "era" then
         -- The pinned Cata TalentUI uses the preview tree before committing the active group.
@@ -16823,7 +16830,7 @@ return function(env)
         spec("HasPlayerEarnedATalentPoint", function()
             if S.talents and S.talents.hasEarnedPoint ~= nil then return S.talents.hasEarnedPoint end
             if d.GetUnspentTalentPoints() > 0 then return true end
-            for _, t in ipairs(trees() or {}) do if spent(t) > 0 then return true end end
+            for _, t in ipairs(trees() or {}) do if talentPoints.spent(t) > 0 then return true end end
             return false
         end)
         spec("GetAllClassIDs", function()
@@ -20538,6 +20545,17 @@ return function(env)
     function fires.talents(v, old)
         ev("PLAYER_TALENT_UPDATE")
         ev("CHARACTER_POINTS_CHANGED", 0)
+        local group = v.activeGroup or 1
+        if client == "era" and group == (old.activeGroup or 1) and not v.selectedSpec and not old.selectedSpec then
+            -- GetTalentGroupRole reads the role of the active group's highest-spent tree.
+            local before, after = talentPoints.highestTree(old.tabs), talentPoints.highestTree(v.tabs)
+            if before and after and before ~= after then
+                local priorRole, role = old.tabs[before].role, v.tabs[after].role
+                if type(priorRole) == "string" and priorRole ~= "" and type(role) == "string" and role ~= "" and priorRole ~= role then
+                    ev("TALENT_GROUP_ROLE_CHANGED", group, role)
+                end
+            end
+        end
         if client == "forever" and v.selectedSpec ~= nil and v.selectedSpec ~= old.selectedSpec then
             ev("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
         end

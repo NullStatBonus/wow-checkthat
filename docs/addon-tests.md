@@ -845,9 +845,16 @@ count) and `specialItem.showItemWhenComplete`.
 On Forever, pass `cooldownViewerHotfix` to `ctx.state` with a replacement cooldown
 catalog. Changes to `contentTracking.tracked[Enum.ContentTrackingType.Achievement]`
 notify achievement listeners. Set `lootHistoryEncounter` to an ID in
-`lootHistory.encounterInfos` to select an encounter. Supply `bonusRoll.started=true`
+`lootHistory.encounterInfos` to select an encounter.
+
+On both clients, supply `bonusRoll.started=true`
 or a `bonusRoll.result` with the documented result fields to simulate incoming
 notifications. These notifications do not award loot.
+
+On Era, give each `talents.tabs` entry an explicit `role`. Replace the snapshot
+with the same active group and a different highest-spending tree to exercise
+`TALENT_GROUP_ROLE_CHANGED`. Both roles must be present and different.
+A `selectedSpec` override suppresses this comparison.
 
 ### Pet battle and challenge fixtures
 

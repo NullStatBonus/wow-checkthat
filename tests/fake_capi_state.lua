@@ -8432,8 +8432,8 @@ return function(env)
         local pl = it and it.players and it.players[tonumber(p)]
         if pl then return pl.name, pl.class, pl.rollType, pl.roll, pl.isWinner == true, pl.isMe == true end
     end)
-    if client == "forever" then
-        -- LootDocumentation and GroupLootFrame: the fixture delivers the
+    do
+        -- LootDocumentation and the stock loot frames: the fixture delivers the
         -- server's signals without choosing or granting a reward.
         capi.areas.bonusRoll = function(v)
             if type(v) ~= "table" or (v.started ~= nil and type(v.started) ~= "boolean") then
