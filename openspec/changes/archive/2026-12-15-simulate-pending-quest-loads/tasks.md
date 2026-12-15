@@ -1,0 +1,1 @@
+- [x] Verify early delivery fails, check delayed and default profiles, reject invalid fixture values, exercise callback cancellation and check source overlap.

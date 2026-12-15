@@ -19004,6 +19004,15 @@ return function(env)
                 end
             end
         end
+        if v.loadFrames ~= nil then
+            need(type(v.loadFrames) == "table", "quests.loadFrames needs a table keyed by quest ID")
+            out.loadFrames = {}
+            for id, frames in pairs(v.loadFrames) do
+                need(isID(id) and (frames == 0 or isID(frames)),
+                    "quests.loadFrames needs quest IDs and nonnegative integer frame counts")
+                out.loadFrames[id] = frames
+            end
+        end
         if v.maxNumQuests ~= nil then
             need(type(v.maxNumQuests) == "number" and v.maxNumQuests >= 0 and v.maxNumQuests % 1 == 0, "quests.maxNumQuests must be a nonnegative integer")
             out.maxNumQuests = v.maxNumQuests

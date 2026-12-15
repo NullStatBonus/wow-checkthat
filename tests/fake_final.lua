@@ -853,7 +853,16 @@ return function(env)
     -- before the next OnUpdate, as the spell event does. Era has neither the function nor the event.
     def("C_QuestLog.RequestLoadQuestByID", function(questID)
         if type(questID) ~= "number" then return end
-        later(function() fire("QUEST_DATA_LOAD_RESULT", questID, true) end)
+        -- M16 on Forever 71427 recorded five intervening updates. Capture the
+        -- fixture at request time so unrelated quest changes cannot retime it.
+        local delays = area("quests").loadFrames
+        local remaining = delays and delays[questID] or 0
+        local function respond()
+            if remaining == 0 then return fire("QUEST_DATA_LOAD_RESULT", questID, true) end
+            remaining = remaining - 1
+            later(respond)
+        end
+        later(respond)
     end)
     -- An item goes through the fake client's item queue, as C_Item.RequestLoadItemDataByID does (measured, CTProbe v11: ITEM_DATA_LOAD_RESULT(id, true) comes
     -- after the call returns, also for an item that has data, and its data is cached from then on), so an addon that asks again for an uncached item stops.

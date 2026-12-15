@@ -11434,6 +11434,23 @@ test("map tracking gaps: Forever campaign fixtures reject malformed IDs and reco
         T.raises(function() st.character.set({quests=q}) end,"quests.")
     end
 end)
+test("map tracking gaps: Forever cancels a callback while quest data is pending", function()
+    W.withState(9, function(ctx)
+        ctx.character({ quests = { loadFrames = { [1] = 5 } } })
+        local listener = Mixin(CreateFrame("Frame"), AsyncCallbackSystemMixin)
+        listener:Init(AsyncCallbackAPIType.ASYNC_QUEST)
+        local calls = {}
+        local cancel = listener:AddCancelableCallback(1, function() calls[#calls + 1] = "stale" end)
+        listener:AddCallback(1, function(id) calls[#calls + 1] = id end)
+        listener:AddCallback(2, function(id) calls[#calls + 1] = id end)
+        ctx.advance(2 / 32)
+        T.same(calls, { 2 })
+        T.ok(cancel())
+        ctx.advance(.3)
+        T.same(calls, { 2, 1 })
+        T.eq(listener:GetCallbacks(1), nil)
+    end, FOREVER, nil, H.uiSourceDir("forever"))
+end)
 test("map tracking gaps: Forever load callbacks cancel, deduplicate and clear before dispatch",function()
     trackingClient("forever")
     local requests={}
