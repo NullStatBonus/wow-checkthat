@@ -698,6 +698,45 @@ test("v21: C2 saves full macro icon lists packed in chunks in picker order", fun
     T.eq(out.GetMacroIcons.chunks[3], "[130011,130012,130013]")
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " W13 resumes by name when the sorted frame list changes", function()
+        local st, _, G = session(client)
+        G.W13_PART = 5
+        CreateFrame("Frame", "000OldFrame")
+        SlashCmdList.CTPROBE("gaps read W13")
+        st.advance(0.5)
+        local first = G.db().W13.v.frames
+        T.ok(first["000OldFrame"])
+        _G["000OldFrame"] = nil
+        CreateFrame("Frame", "000NewFrame")
+        CreateFrame("Frame", "001NewFrame")
+        G.W13_PART = 50000
+        G.frameParentsStage[2]({}, function() end, function() error("expected final part") end)
+        for _ = 1, 200 do if G.db().W13.v.complete then break end; st.advance(0.05) end
+        local capture = G.db().W13.v
+        T.ok(capture.complete)
+        T.ok(capture.frames["000NewFrame"] and capture.frames["001NewFrame"], "new frames before the old cursor")
+        T.eq(capture.frames["000OldFrame"], nil)
+        local count = 0
+        for _ in pairs(capture.frames) do count = count + 1 end
+        T.eq(count, capture.total)
+    end)
+end
+
+test("W13 enumeration failure preserves previous readings without reporting success", function()
+    local st, _, G = session("era")
+    local old = { v = { total = 1, complete = true, frames = { UIParent = '{"root":true}' } } }
+    G.db().W13 = old
+    local text = G.text
+    G.text = function(s) if s == "UIParent" then error("enumeration interrupted") end return text(s) end
+    SlashCmdList.CTPROBE("gaps read W13")
+    st.advance(0.5)
+    T.ok(G.db().W13 == old)
+    for _, line in ipairs(CTProbeDB.log or {}) do
+        T.ok(not line:find("gaps: W13 read", 1, true), "failed scan must not log success")
+    end
+end)
+
 test("v21: W13 reads every named frame in resumable parts over /reload", function()
     local st, _, G = session("era")
     local oldPart, oldFrame = G.W13_PART, G.W13_FRAME

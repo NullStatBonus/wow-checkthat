@@ -404,20 +404,26 @@ end)
 
 -- Gap W13: parent name and own table keys one level down for every named frame of _G (v21, #399/#468). Calls GetParent, GetName
 -- and GetObjectType in parts of G.W13_PART frames (G.W13_FRAME per frame-slice), packing each frame entry as a string and resuming
--- over /reload via CTProbeDB.w13Pos. A frame whose name holds a forbidden name is skipped.
+-- over /reload by name. CTProbeDB.w13Pos records progress. A frame whose name holds a forbidden name is skipped.
 G.W13_PART = 3000
 G.W13_FRAME = 150
-local function w13Names()
-    local names = {}
-    pcall(function()
+-- The list can change across reloads. Keep prior observations by name and sort only unread frames.
+local function w13Pending()
+    local rec = G.db().W13
+    local previous = CTProbeDB.w13Pos and type(rec) == "table" and type(rec.v) == "table"
+        and not rec.v.complete and rec.v.frames
+    local names, frames, total = {}, {}, 0
+    local ok = pcall(function()
         for name, v in pairs(_G) do
             if type(name) == "string" and type(v) == "table" and not name:find("^CTProbe") and isObject(v) and G.text(name) == name then
-                names[#names + 1] = name
+                total = total + 1
+                if type(previous) == "table" and previous[name] then frames[name] = previous[name]
+                else names[#names + 1] = name end
             end
         end
     end)
-    table.sort(names)
-    return names
+    if not ok or total == 0 then return nil end
+    return names, frames, total
 end
 local function w13Read(name)
     local f = _G[name]
@@ -444,17 +450,16 @@ local function w13Complete()
 end
 local function w13RunPart(onDone, onMore)
     G.refresh()
-    local names = w13Names()
-    local db = G.db()
-    local pos = CTProbeDB and CTProbeDB.w13Pos or 1
-    local rec = db.W13
-    if pos == 1 or type(rec) ~= "table" or type(rec.v) ~= "table" or type(rec.v.frames) ~= "table" then
-        rec = { v = { total = #names, frames = {}, complete = false } }
-        db.W13 = rec
-        pos = 1
+    local names, frames, total = w13Pending()
+    if not names then
+        if ns.say then ns.say("gaps: W13 frame list unavailable; previous readings kept") end
+        onDone(G.WAIT)
+        return
     end
-    local frames = rec.v.frames
-    rec.v.total = #names
+    table.sort(names)
+    local pos = 1
+    local rec = { v = { total = total, frames = frames, complete = false } }
+    G.db().W13 = rec
     local partSize = G.W13_PART or 3000
     local sliceSize = G.W13_FRAME or 150
     local stop = math.min(pos + partSize - 1, #names)
@@ -473,11 +478,12 @@ local function w13RunPart(onDone, onMore)
             rec.v.complete = true
             if CTProbeDB then CTProbeDB.w13Pos = nil end
             G.rebuildStatus()
-            if ns.say then ns.say(("gaps: W13 complete (%d of %d); /reload to save"):format(#names, #names)) end
+            if ns.say then ns.say(("gaps: W13 complete (%d of %d); /reload to save"):format(total, total)) end
             onDone(rec.v)
         else
-            if CTProbeDB then CTProbeDB.w13Pos = pos end
-            if ns.say then ns.say(("gaps: W13 part saved (%d of %d); /reload then /ctp gaps read W13"):format(pos - 1, #names)) end
+            local read = total - #names + pos - 1
+            CTProbeDB.w13Pos = read + 1
+            if ns.say then ns.say(("gaps: W13 part saved (%d of %d); /reload then /ctp gaps read W13"):format(read, total)) end
             if onMore then onMore() else onDone(G.WAIT) end
         end
     end
@@ -494,8 +500,9 @@ G.frameParentsStage = {
     parts = function()
         if w13Complete() then return 0 end
         local partSize = G.W13_PART or 3000
-        local pos = CTProbeDB and CTProbeDB.w13Pos
-        local left = pos and math.max(0, #w13Names() - pos + 1) or math.max(0, #w13Names() - partSize)
+        local names = w13Pending()
+        if not names then return 0 end
+        local left = CTProbeDB.w13Pos and #names or math.max(0, #names - partSize)
         return math.ceil(left / partSize)
     end,
 }

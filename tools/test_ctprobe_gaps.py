@@ -295,6 +295,43 @@ class Importer(unittest.TestCase):
                 with self.subTest(row=row), self.assertRaisesRegex(ValueError, "I6"):
                     self.ct.probe_gaps(self.src)
 
+    def test_partial_frame_scan_preserves_previous_complete_capture(self):
+        from unittest.mock import patch
+        key, other = "WARRIOR-Human-60", "MAGE-Gnome-1"
+        first, last = "1.2.3.4", "1.2.3.5"
+        complete = {"v": {"complete": True, "frames": {"FrameA": {"root": True}}}}
+        partial = {"v": {"complete": False, "frames": {"FrameB": {"root": True}}}}
+        db = {"gapsInfo": {b: {"toc": 11509} for b in (first, last)},
+              "gaps": {first: {key: {"W13": complete}}, last: {key: {"W13": partial}, other: {"W13": partial}}}}
+        with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
+            combined = self.ct.probe_gaps(self.src)
+            old = db["gaps"].pop(first)
+            newest = self.ct.probe_gaps(self.src)
+            db["gaps"] = {first: old}
+            original = self.ct.probe_gaps(self.src)
+        out = os.path.join(self.dir.name, "frames.json")
+        self.ct._merge_gaps(out, original)
+        self.ct._merge_gaps(out, newest)
+        with open(out) as f:
+            saved = json.load(f)["clients"]
+        for result in (combined, saved):
+            frames = result["era"]["gaps"]["W13"]
+            self.assertEqual(result["era"]["build"], last)
+            self.assertEqual(frames[key], dict(complete, sourceBuild=first))
+            self.assertEqual(frames[other], dict(partial, sourceBuild=last))
+            self.assertRegex(self.ct.gap_readiness(result, "era")[0], "era: 0 of ")
+
+    def test_empty_and_corrupt_frame_maps_cannot_replace_finished_scans(self):
+        from unittest.mock import patch
+        row = {"complete": True}
+        db = {"gapsInfo": {"1.2.3.4": {"toc": 11509}},
+              "gaps": {"1.2.3.4": {"WARRIOR-Human-60": {"W13": {"v": row}}}}}
+        with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
+            for frames in ({}, [], {"FrameA": "invalid"}, {"FrameA": {}}):
+                row["frames"] = frames
+                with self.subTest(frames=frames), self.assertRaisesRegex(ValueError, "W13"):
+                    self.ct.probe_gaps(self.src)
+
     def test_readiness_counts_w13_only_when_complete(self):
         found = {"era": {"gaps": {"W13": {"WARRIOR-Human-60": {"v": {"total": 10, "frames": {}, "complete": False}}}}}}
         idle = lambda: [l for l in self.ct.gap_readiness(found, "era") if "not read yet" in l]

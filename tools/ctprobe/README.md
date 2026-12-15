@@ -109,6 +109,8 @@ Companions, each with a `_Vanilla` and a `_Camelot` TOC: `CTProbeGameType` (game
 
 PRIVACY: a reading keeps numbers, booleans, enum tokens, game paths and game text. It never keeps a character, realm, guild, friend or other player name, chat text, mail, money, a loadout or a name the player typed; GUIDs and cast ids are masked. `tests/test_ctprobe_gaps.lua` runs every reader at offline level 9 on both clients with invented names planted and fails when a saved string holds one, or when a reader calls a function that acts.
 
+W13 resumes by frame name across reloads. Each part keeps prior readings for names still present and reads up to 3,000 remaining frames. The progress count can change when the UI changes. A missing frame list leaves the previous readings intact. During import, a partial scan cannot replace a completed scan for the same character key. Earlier measurements keep their original build.
+
 After the session: `ct gaps --src <CTProbe.lua> --check` prints the same readiness lines from the saved variables; without `--check` it merges the readings into `tools/clients/measured-gaps.json`. The importer drops every private field name (`name`, `realm`, `guild`, `money` and others) except `name` in S3 and U12, where it is game text (talent, spec and skill line names), and unpacks v21 packed strings in C1 (`rows`), C2 (`chunks`) and W13 (`frames`) for validation.
 
 ## Versions

@@ -398,7 +398,7 @@ function G.command(arg)
         local id = arg:match("^read (%S+)$"):upper()
         if not readers[id] or not forClient(id) or readers[id].kind == "scene" then say(("gaps: %s is not a reader of this client"):format(id)) return end
         G.idleStage(function()
-            if id == "W13" and CTProbeDB and CTProbeDB.w13Pos ~= nil then return end
+            if id == "W13" then return end -- Reports completion, partial progress or enumeration failure itself.
             say(("gaps: %s read; /reload to save"):format(id))
         end, { id })
     else say("gaps: /ctp gaps (status), on, off, idle, fresh, read <id>") end

@@ -4383,6 +4383,16 @@ def _gap_build(build):
     return tuple(map(int, build.split(".")))
 
 
+def _store_gap(rows, gid, key, reading):
+    old = rows.get(key)
+    if old is not None:
+        if _gap_build(reading["sourceBuild"]) < _gap_build(old["sourceBuild"]):
+            return
+        if gid == "W13" and GAP_DONE[gid](old) and not GAP_DONE[gid](reading):
+            return  # Partial scans can fill holes but cannot replace a complete frame map.
+    rows[key] = reading
+
+
 def probe_gaps(sv_path):
     """{client: {"build": build, "gaps": {id: {character: reading}}}} from CTProbeDB.gaps. Every key must be a gap of tools/ctprobe/gaps.json that
     the probe reads (category A, B or C on that client): any other key is an error, so the probe never writes what this importer does not read."""
@@ -4415,6 +4425,11 @@ def probe_gaps(sv_path):
                 reading = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
                 if not isinstance(reading, dict):
                     raise ValueError("invalid gap reading for " + gid)
+                if gid == "W13" and GAP_DONE[gid](reading):
+                    frames = reading["v"].get("frames")
+                    if not isinstance(frames, dict) or not frames or any(
+                            not isinstance(frame, dict) or not frame for frame in frames.values()):
+                        raise ValueError("invalid completed W13 frame map")
                 if gid == "I6":
                     if not _item_fields_complete(reading):
                         continue  # The probe resumes partial scans. Keep the last complete recording.
@@ -4422,7 +4437,7 @@ def probe_gaps(sv_path):
                     v["items"] = {k: json.dumps(row, separators=(",", ":"), sort_keys=True)
                                   for k, row in item_field_rows(v["items"])}
                 reading["sourceBuild"] = build
-                got["gaps"].setdefault(gid, {})[char] = reading
+                _store_gap(got["gaps"].setdefault(gid, {}), gid, char, reading)
     return out
 
 def gap_readiness(found, client):
@@ -4579,8 +4594,7 @@ def _merge_gaps(path, found):
         for gid, chars in rec["gaps"].items():
             rows = have["gaps"].setdefault(gid, {})
             for key, reading in chars.items():
-                if key not in rows or _gap_build(reading["sourceBuild"]) >= _gap_build(rows[key]["sourceBuild"]):
-                    rows[key] = reading
+                _store_gap(rows, gid, key, reading)
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=folder, encoding="utf-8", newline="\n", delete=False) as tmp:
