@@ -1,0 +1,3 @@
+- [x] Check pins, TOC restrictions, inventories and existing petition fixtures.
+- [x] Reproduce missing requests and cover invalid calls, lifecycle and client boundaries.
+- [x] Document the trace and evidence limits.

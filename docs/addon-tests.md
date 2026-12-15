@@ -951,6 +951,8 @@ or `.queue` for a world PvP request.
 
 On either client, `pvp.rewardsAvailable=true` and a complete `pvp.options` record supply next-frame replies to `RequestPVPRewards()` and `RequestPVPOptionsEnabled()`. Set all five boolean fields in `options` (`wargameBattlegrounds`, `ratedBattlegrounds`, `ratedArenas`, `ratedSoloShuffle` and `ratedBGBlitz`). Replacing the PvP snapshot cancels pending replies. With `ratedAllowed=true` and `options.ratedBattlegrounds=true`, `JoinRatedBattlefield()` records `ratedQueueRequest="battleground"`.
 
+To check Era arena charter requests, set `ctx.character({pvp={arenaSeasonUsesTeams=true},interaction={type=Enum.PlayerInteractionType.Registrar}})`. Supply `ctx.state({petition={petitionType="arena",itemPrices={[2]=500}}})` before `BuyArenaCharter(2,"Team")`. The purchase uses a button index from 1 to 3. For submission, supply an arena petition with `filled=true`, `isOriginator=true` and `teamSize=3`. Call `TurnInArenaPetition(3,0,0,0,1,1,1,1,2,0,0,1)` with team size, background RGB, emblem ID and RGB, then border ID and RGB. Read the API name and positional arguments in each `ctx.character().arenaCharterRequests` entry. Reset and reload clear the trace.
+
 On Era, set `pvp.arenaSeasonUsesTeams=true` and supply `arenaTeams[1]`. Then `JoinArena(1,1,1)` records `pvp.arenaJoinRequest.teamIndex=1`. With `pvp.skirmishes[2]={}`, `JoinSkirmish(2,1)` records `pvp.skirmishRequest={arenaID=2,asGroup=true}`. Omit the second argument for a solo request. Reload clears join requests. These fixtures limit confidence to PARTIAL and do not enable panels, create queues or start matches.
 
 

@@ -13903,6 +13903,36 @@ return function(env)
                 local petition = st.capi.get().petition
                 if type(petition) == "table" and type(petition.filled) == "boolean" then return petition.filled end
             end
+            -- Classic ArenaRegistrarFrame supplies request shapes only. Never
+            -- load the gated frame or infer payment, signatures or team creation.
+            local function charterRequest(name, valid)
+                d[name] = function(...)
+                    local p = st.capi.get().petition
+                    if S.pvp and S.pvp.arenaSeasonUsesTeams and active(_G.Enum.PlayerInteractionType.Registrar)
+                        and S.interaction.valid ~= false and type(p) == "table" and p.petitionType == "arena"
+                        and valid(p, ...) then
+                        if st.onChosen then st.onChosen(name) end
+                        S.arenaCharterRequests = S.arenaCharterRequests or {}
+                        S.arenaCharterRequests[#S.arenaCharterRequests + 1] = { name, ... }
+                    elseif st.onEmpty then st.onEmpty(name, ...) end
+                end
+            end
+            charterRequest("BuyArenaCharter", function(_, ...)
+                local index, title = ...
+                return select("#", ...) == 2 and isID(index) and index <= 3 and d.GetPetitionItemPrice(index) ~= nil
+                    and type(title) == "string" and title:find("%S")
+            end)
+            local function bannerColor(r, g, b)
+                return type(r) == "number" and r >= 0 and r <= 1 and type(g) == "number" and g >= 0 and g <= 1
+                    and type(b) == "number" and b >= 0 and b <= 1
+            end
+            charterRequest("TurnInArenaPetition", function(p, ...)
+                local size, emblem, border = (...), select(5, ...), select(9, ...)
+                return select("#", ...) == 12 and p.filled == true and p.isOriginator == true and p.teamSize == size
+                    and (size == 2 or size == 3 or size == 5) and isID(emblem) and emblem <= 102
+                    and isID(border) and border <= 6 and bannerColor(select(2, ...))
+                    and bannerColor(select(6, ...)) and bannerColor(select(10, ...))
+            end)
         end
         function d.CloseTabardCreation()
             if tabardInteraction(S.interaction) then close(S.interaction.type) end
@@ -22211,6 +22241,7 @@ return function(env)
         state.atlasMemberRequest = nil
         state.petSpellbookRequests, state.tradeCurrencyRequests = nil, nil
         state.legacySearchRequests, state.lfgJoinRequests = nil, nil
+        state.arenaCharterRequests = nil
         state.poiOverlapRequests = nil
         state.unlearnSpecializationRequest = nil
     end

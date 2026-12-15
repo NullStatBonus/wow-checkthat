@@ -560,6 +560,8 @@ In `ctx.character`, set `player.fullControl=false` to disable trade in the unit 
 
 Era raw quest pin indices follow the selected map’s `GetQuestPOIs` list before visibility filtering. Forever quest sound clearing affects future plays only. Treat both conventions as chosen evidence.
 
+For an Era team season fixture, check `ctx.character().arenaCharterRequests` only for outbound purchase and submission arguments at an open registrar. No payment or team creation follows.
+
 Era accepts explicit `pvp.previousArenaSeasonUsesTeams` and `pvp.arenaTeamRosterShowOffline` booleans as chosen behavior. The roster preference requires `arenaSeasonUsesTeams=true` and an `arenaTeams` catalog. Pass the preference explicitly to the member count query.
 
 Set `lfg.traceJoinRequests=true` on Era to check `ctx.character().lfgJoinRequests` against the pending selection or an explicit single dungeon. The trace records chosen request intent. Finder availability and queue membership stay unchanged.
