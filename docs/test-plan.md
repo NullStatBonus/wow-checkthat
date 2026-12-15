@@ -490,3 +490,23 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1.71346. En
 5. On a level 1 character, type `/ctp gaps starter`.
    Check: the probe reports saved readings or names missing groups.
    Log: the level 1 character holds up to five starter records.
+
+## 19. Separate Forever readers (CTProbe)
+
+Use Forever 1.60.1.71346 outside combat. Follow the [collection guide](../tools/ctprobe/forever-refresh.md) for companion setup and save points. Run only missing groups.
+
+1. Type `/ctp gaps companions`.
+   Check: chat reports saved results or asks for a reload and repeat.
+   Log: H1, H2, H3, H5 and H7 appear after the required reloads.
+2. Type `/ctp gaps catalogs`.
+   Check: chat reports saved results or identifies a missing group.
+   Log: M4, C3, M3 and M17 use the current build.
+3. Type `/ctp gaps widgets`.
+   Check: the scan finishes after the animation.
+   Log: W7, W11, W10 and W9 use the current character.
+4. Type `/ctp gaps timing`.
+   Check: the scan finishes in about 22 seconds.
+   Log: M16, T1, T4 and P9 have separate results.
+5. On a level 1 character with default keys, type `/ctp gaps bindings`.
+   Check: the scan finishes without changing any keys.
+   Log: C5 contains the binding rows.

@@ -38,8 +38,13 @@ local function first(name, ...)
 end
 -- Runs each(item) over list, size items a frame, then done().
 local function chunks(list, size, each, done)
-    local i = 0
+    local i, batch, pending = 0, G.batch, type(G.pendingBatch) == "function" and G.pendingBatch
+    if pending then size = math.min(size, 20) end
     local function step()
+        if pending and (G.batch ~= batch or G.pendingBatch ~= pending or InCombatLockdown()) then
+            pending(nil)
+            return
+        end
         local stop = math.min(i + size, #list)
         while i < stop do i = i + 1; each(list[i], i) end
         if i >= #list then done() else C_Timer.After(0, step) end
@@ -163,30 +168,40 @@ end)
 -- with C_AddOns.LoadAddOn (LoadAddOn on a client without it) and reads CTProbeLoD a second later: the saved variable at file scope, at
 -- ADDON_LOADED and at VARIABLES_LOADED, with the event order. Written only after a /reload: the counter (loads) must be 2 or more.
 local h5Pending
-G.idle("H5", function()
-    if h5Pending or G.has("H5") then return G.WAIT end
-    local exists = G.resolve("C_AddOns.DoesAddOnExist") and select(2, pcall(C_AddOns.DoesAddOnExist, "CTProbeLoD"))
-    if not exists and type(rawget(_G, "CTProbeLoD")) ~= "table" then return G.WAIT end -- the companion is not installed: the gap stays open
+local function readLoD(finish)
+    if h5Pending or (not finish and G.has("H5")) then return G.WAIT end
+    local exists = first("C_AddOns.DoesAddOnExist", "CTProbeLoD") == true
+    if not exists and type(rawget(_G, "CTProbeLoD")) ~= "table" then return G.WAIT end
     local out = { loadedBefore = G.ret("C_AddOns.IsAddOnLoaded", "CTProbeLoD"), lod = G.ret("C_AddOns.IsAddOnLoadOnDemand", "CTProbeLoD"),
         globalBefore = own(type(rawget(_G, "CTProbeLoD"))) }
     if type(rawget(_G, "CTProbeLoD")) ~= "table" then out.load = loadAddon("CTProbeLoD") end
+    if finish and not (out.load and out.load.v and out.load.v[1] == true) then return G.WAIT end
     h5Pending = true
     -- Written a second later, and only when the counter says a /reload came between two loads (loads of 2 or more): until then the gap stays open.
     C_Timer.After(1, function()
         h5Pending = nil
         local db = rawget(_G, "CTProbeLoDDB")
         local loads = type(db) == "table" and db.loads or nil
-        if type(loads) ~= "number" or loads < 2 then return end
-        out.loaded = type(rawget(_G, "CTProbeLoD")) == "table"
+        local record = rawget(_G, "CTProbeLoD")
+        if type(record) ~= "table" or type(loads) ~= "number" then
+            if finish then finish(nil, false) end
+            return
+        end
+        if loads < 2 then
+            if finish then finish(nil, true) end
+            return
+        end
+        out.loaded = true
         out.loadedAfter = G.ret("C_AddOns.IsAddOnLoaded", "CTProbeLoD")
-        out.record = copy(rawget(_G, "CTProbeLoD"), 1)
+        out.record = copy(record, 1)
         out.dbNow = own(type(db))
         out.counterNow = G.keep(loads)
         G.refresh()
-        G.put("H5", out)
+        if finish then finish(out) else G.put("H5", out) end
     end)
     return G.WAIT
-end)
+end
+G.idle("H5", readLoD)
 
 -- H6: the RegisterEvent error text for an unknown event. Calls RegisterEvent and IsEventRegistered on a frame of our own, for an
 -- unknown name, a known one, a lower-case one, an empty string and nil.
@@ -212,6 +227,80 @@ G.idle("H7", function()
     if type(q) == "table" then out.fields = copy(q, 2) end
     return out
 end)
+
+function G.companions()
+    local say = ns.say
+    if InCombatLockdown() then say("companions: leave combat and repeat the command") return end
+    if h5Pending then say("companions: LoD reading in progress") return end
+
+    local db = G.db()
+    local function saved(id)
+        local v = db[id] and db[id].v
+        return type(v) == "table" and next(v) ~= nil and not v.err and not v.missing
+    end
+    local missing = {}
+    local function need(name, present)
+        if not present then missing[#missing + 1] = name end
+    end
+    need("CTProbeGameType", (saved("H1") or type(rawget(_G, "CTProbeGameTypes")) == "table")
+        and (saved("H2") or type(rawget(_G, "CTProbeDirectives")) == "table"))
+    if not saved("H3") then
+        need("CTProbeDepA", type(rawget(_G, "CTProbeDepA")) == "table")
+        need("CTProbeDepB", type(rawget(_G, "CTProbeDepB")) == "table")
+    end
+    need("CTProbeQuirks", saved("H7") or type(rawget(_G, "CTProbeQuirks")) == "table")
+    need("CTProbeLoD", saved("H5") or (first("C_AddOns.DoesAddOnExist", "CTProbeLoD") == true
+        and first("C_AddOns.IsAddOnLoadOnDemand", "CTProbeLoD") == true))
+    if #missing > 0 then
+        say("companions: enable or install " .. table.concat(missing, " ") .. ", then reload and repeat the command")
+        return
+    end
+
+    local waiting = {}
+    G.refresh()
+    for _, id in ipairs({ "H1", "H2", "H3", "H7" }) do
+        if not saved(id) then
+            local ok, value = pcall(G.readers[id].fn)
+            if ok and value == G.WAIT and id == "H3" then
+                waiting[#waiting + 1] = id
+            elseif ok and type(value) == "table" and value ~= G.WAIT and next(value) ~= nil then
+                G.put(id, value)
+            else
+                missing[#missing + 1] = id
+            end
+        end
+    end
+
+    local function report()
+        if #missing > 0 then say("companions: missing " .. table.concat(missing, " ")) end
+        if #waiting > 0 then say("companions: waiting for reload: " .. table.concat(waiting, " ") .. ". Repeat the command after reload")
+        elseif #missing == 0 then say("companions: readings saved in memory. /reload to save")
+        else say("companions: /reload to save available readings") end
+    end
+    if saved("H5") then report() return end
+    if type(rawget(_G, "CTProbeLoD")) == "table" or first("C_AddOns.IsAddOnLoaded", "CTProbeLoD") == true then
+        waiting[#waiting + 1] = "H5"
+        report()
+        return
+    end
+
+    local batch, key, build = {}, G.charKey(), G.build()
+    G.batch = batch
+    local ok = pcall(G.readers.H5.fn, function(value, reload)
+        if G.batch ~= batch then return end
+        G.batch = nil
+        if key ~= G.charKey() or build ~= G.build() then say("companions: build or character changed. Scan stopped") return end
+        if value then G.put("H5", value)
+        elseif reload then waiting[#waiting + 1] = "H5"
+        else missing[#missing + 1] = "H5" end
+        report()
+    end)
+    if not ok or not h5Pending then
+        G.batch = nil
+        missing[#missing + 1] = "H5"
+        report()
+    end
+end
 
 -- H9: GetAddOnInfo and GetAddOnEnableState answers. Calls them for CTProbe, a name in other case, a Blizzard load-on-demand addon and a
 -- name that does not exist; never EnableAddOn or DisableAddOn. GetAddOnEnableState is tried in both argument orders (name first,

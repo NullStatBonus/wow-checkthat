@@ -807,6 +807,7 @@ G.async("T4", function(finish)
         C_Timer.After(1.5, later(finish, function()
             out.afterRefresh = postCalls
             out.linesAfterRefresh = tipLines(t, 3).numLines
+            method(t, "Hide", false)
             finish(out)
         end))
     end))

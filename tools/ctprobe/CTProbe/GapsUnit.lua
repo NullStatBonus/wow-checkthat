@@ -507,7 +507,7 @@ end)
 -- S13: the trait tree hash (C_Traits.GetTreeHash) of each tree of the player's class and the config ids C_Traits.GetConfigIDBySystemID answers
 -- for the system ids 1 to 12. The import string itself is not read: GenerateImportString needs a real loadout.
 G.idle("S13", function()
-    local out = { hasGenerateImportString = type(G.resolve("C_Traits.GenerateImportString")) == "function", hashes = {}, systems = {} }
+    local out = { classID = classID(), hasGenerateImportString = type(G.resolve("C_Traits.GenerateImportString")) == "function", hashes = {}, systems = {} }
     local trees = type(G.resolve("C_ClassTalents.GetTraitTreeForSpec")) == "function" and playerTrees() or {}
     for i, tree in ipairs(trees) do
         local r = pack(pcall(C_Traits.GetTreeHash, tree))

@@ -42,6 +42,7 @@ for _, client in ipairs(W.BOTH) do
     test(client[1] .. " CTProbe T4 item tooltip refresh", function()
         W.withRealData()
         W.final(function(ctx, st)
+            local expected, sourceBuild = sample(st, "T4")
             local tip = CreateFrame("GameTooltip", "CalibrationRefreshTip", UIParent, "GameTooltipTemplate")
             local processor = TooltipDataProcessor
             local observed = {
@@ -61,14 +62,17 @@ for _, client in ipairs(W.BOTH) do
             observed.afterSet = postCalls
             observed.linesAfterSet = tip:NumLines()
             observed.refresh = method(tip, "RefreshData")
-            -- CTProbe's concurrent T1 reader hides the shared tooltip at
-            -- two seconds, between these two T4 reads.
-            ctx.advance(0.5)
-            tip:Hide()
-            ctx.advance(1)
+            if sourceBuild == "1.60.1.71346" then
+                -- The timing batch finishes T1 before it starts T4.
+                ctx.advance(1.5)
+            else
+                -- The concurrent T1 reader hid the shared tooltip at two seconds.
+                ctx.advance(0.5)
+                tip:Hide()
+                ctx.advance(1)
+            end
             observed.afterRefresh = postCalls
             observed.linesAfterRefresh = tip:NumLines()
-            local expected = sample(st, "T4")
             T.same(observed.setHyperlink, expected.setHyperlink, "T4 SetHyperlink return")
             T.same(observed, expected)
         end, client[2])

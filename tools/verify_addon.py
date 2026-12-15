@@ -406,10 +406,74 @@ def widget_gap(types, client):
                 return "missing"
 
 
+def positive_ids(ids):
+    return (isinstance(ids, list) and len(ids) > 0
+            and all(type(value) is int and value > 0 for value in ids)
+            and len(set(ids)) == len(ids))
+
+
+def tree_node_lists(data):
+    if not isinstance(data, dict):
+        return {}
+    specs, ids, trees = (data.get(key) for key in ("specs", "treeIDs", "trees"))
+    if (not positive_ids(ids) or not isinstance(specs, list) or not 1 <= len(specs) <= 5
+            or not isinstance(trees, list) or len(trees) != len(ids)):
+        return {}
+    if (any(not isinstance(row, dict) or "err" in row for row in specs)
+            or not positive_ids([row.get("specID") for row in specs])):
+        return {}
+    spec_trees = [row.get("treeID") for row in specs]
+    if (any(type(tree) is not int or tree <= 0 for tree in spec_trees)
+            or list(dict.fromkeys(spec_trees)) != ids):
+        return {}
+    nodes = {}
+    for tree, row in zip(ids, trees):
+        if (not isinstance(row, dict) or type(row.get("treeID")) is not int or row["treeID"] != tree
+                or type(row.get("nodeCount")) is not int):
+            return {}
+        result = row.get("nodeList")
+        if (not isinstance(result, dict) or "err" in result or type(result.get("n")) is not int
+                or result["n"] != 1 or not isinstance(result.get("v"), list) or len(result["v"]) != 1):
+            return {}
+        node_ids = result["v"][0]
+        if not positive_ids(node_ids) or row["nodeCount"] != len(node_ids):
+            return {}
+        nodes[tree] = node_ids
+    return nodes
+
+
+def tree_hashes(data):
+    hashes = data.get("hashes")
+    if not isinstance(hashes, list) or not hashes:
+        return {}
+    out = {}
+    for row in hashes:
+        if (not isinstance(row, dict) or row.get("ok") is not True or row.get("type") != "table"
+                or type(row.get("treeID")) is not int or row["treeID"] <= 0 or row["treeID"] in out):
+            return {}
+        bytes_ = row.get("v")
+        if (not isinstance(bytes_, list) or len(bytes_) != 16
+                or any(type(byte) is not int or not 0 <= byte <= 255 for byte in bytes_)):
+            return {}
+        out[row["treeID"]] = bytes_
+    return out
+
+
 def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
-    def check(name, fields, rows):
+    current_trees, archived_trees = set(), set()
+    fresh_forever = client == "forever" and build == "1.60.1.71346"
+    verify_tree_pair = fresh_forever and "S4" in CALIBRATION_FIELDS and "S13" in CALIBRATION_FIELDS
+    if verify_tree_pair:
+        for row in gaps.get("S4", {}).values():
+            source = row.get("sourceBuild", build)
+            if source == build:
+                current_trees.update(tree_node_lists(row.get("v")))
+            elif source == "1.60.1.71309":
+                archived_trees.update(tree_node_lists(row.get("v")))
+
+    def check(name, fields, rows, *, with_archives=False):
         if name == "I3" and client == "forever":
             fields += ("norepair",)
         if name == "I7" and client == "era":
@@ -466,8 +530,11 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("W22", "S2", "S3", "S4", "S5", "U12", "I14", "C1", "C2", "C5", "H3", "H5", "H10", "I10", "I12", "U1", "U2", "U4", "U8", "U10", "W17", "W18"):
+        if (len(rows) > 1 and not (fresh_forever and name == "S13")
+                and name not in ("W22", "S2", "S3", "S4", "S5", "U12", "I14", "C1", "C2", "C5", "H3",
+                                 "H5", "H10", "I10", "I12", "U1", "U2", "U4", "U8", "U10", "W17", "W18")):
             return "ambiguous"
+        tree_samples = {}
         for row in rows.values():
             data = row.get("v")
             if name == "S6":
@@ -480,6 +547,15 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
             if not isinstance(data, dict) or any(
                     not isinstance(data.get(field), (dict, list)) or not data[field] for field in fields):
                 return "missing"
+            if fresh_forever and row.get("sourceBuild", build) == build and name in ("S4", "S13"):
+                if "err" in row:
+                    return "missing"
+                samples = tree_node_lists(data) if name == "S4" else tree_hashes(data)
+                if not samples:
+                    return "missing"
+                if any(tree in tree_samples and tree_samples[tree] != sample for tree, sample in samples.items()):
+                    return "mismatch"
+                tree_samples.update(samples)
             if name in ("H1", "H2", "H7") and data.get("loaded") is not True:
                 return "missing"
             if name == "H2" and not (isinstance(data.get("locale"), str) and data["locale"]):
@@ -540,6 +616,10 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 return "missing"
             if name == "S11" and type(data.get("playerBank")) is not int:
                 return "missing"
+        if verify_tree_pair and name == "S13":
+            backing = current_trees | archived_trees if with_archives else current_trees
+            if tree_samples.keys() - backing:
+                return "missing"
 
     first_issue = None
     historical, partial = [], []
@@ -547,12 +627,12 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
         rows = gaps.get(name, {})
         current = {key: row for key, row in rows.items() if row.get("sourceBuild", build) == build}
         issue = check(name, fields, current)
-        if len(current) != len(rows):
+        if len(current) != len(rows) or (name == "S13" and archived_trees - current_trees):
             # An archived session can explain a missing scene, never supply it.
             known = all(row.get("sourceBuild", build) in (build, "1.60.1.71309") for row in rows.values())
-            if not known or client != "forever" or build != "1.60.1.71346":
+            if not known or not fresh_forever:
                 historical.append(name)
-            elif issue == "missing" and not check(name, fields, rows):
+            elif issue == "missing" and not check(name, fields, rows, with_archives=True):
                 (partial if current else historical).append(name)
                 continue
         if issue:

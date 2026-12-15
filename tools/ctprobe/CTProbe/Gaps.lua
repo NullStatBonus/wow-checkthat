@@ -219,30 +219,42 @@ function G.idleStage(finish, ids)
     step()
 end
 
--- Explicit Forever calibration only. These readers have no asynchronous work.
--- Keep high-volume catalogs, panel interactions and asynchronous readers separate.
+-- Explicit Forever calibration. Keep the original baseline and starter synchronous.
+-- Separate commands opt in to higher-volume, timed and widget reads.
 local batches = {
     baseline = { "U3", "U7", "U11", "U13", "U14", "S6", "S8", "I15", "I16", "I19", "C4", "C6",
         "H6", "H9", "H12", "M1", "M5", "M6", "M8", "M11", "M12", "M13", "M15", "W1" },
     starter = { "U2", "U4", "U12", "S2", "I12" },
+    catalogs = { "M4", "C3", "M3", "M17" },
+    bindings = { "C5" },
+    widgets = { "W7", "W11", "W10", "W9" },
+    timing = { "M16", "T1", "T4", "P9" },
 }
+function G.isBatch(name) return batches[name] ~= nil end
 function G.startBatch(name)
-    if name == "starter" and UnitLevel("player") ~= 1 then say("starter: requires level 1") return end
-    local key, db, missing = G.charKey(), G.db(), {}
+    if (name == "starter" or name == "bindings") and UnitLevel("player") ~= 1 then say(name .. ": requires level 1") return end
+    local key, build, db, missing = G.charKey(), G.build(), G.db(), {}
     local index = 0
-    local function valid(v)
-        return type(v) == "table" and v ~= G.WAIT and next(v) ~= nil and not v.err and not v.missing
+    local function valid(id, v)
+        if type(v) ~= "table" or v == G.WAIT or not next(v) or v.err or v.missing == true then return false end
+        if id == "W10" then return type(v.layouts) == "table" and next(v.layouts) ~= nil end
+        return true
     end
     G.refresh()
+    local function changed()
+        if key == G.charKey() and build == G.build() then return false end
+        G.batch = nil
+        say(name .. ": build or character changed. Scan stopped")
+        return true
+    end
     local function step()
-        if G.batch ~= step then return end
-        if key ~= G.charKey() then G.batch = nil; say(name .. ": character changed. Scan stopped") return end
+        if G.batch ~= step or changed() then return end
         if InCombatLockdown() then C_Timer.After(1, step) return end
         local id
         repeat
             index = index + 1
             id = batches[name][index]
-        until not id or not valid(db[id] and db[id].v)
+        until not id or not valid(id, db[id] and db[id].v)
         if not id then
             G.batch = nil
             if #missing == 0 then say(name .. ": readings saved in memory. /reload to save")
@@ -250,10 +262,35 @@ function G.startBatch(name)
             return
         end
         local r = readers[id]
+        if r and r.kind == "async" and forClient(id) and not G.SOLO[id]
+            and name ~= "baseline" and name ~= "starter" then
+            -- A stop discards this callback. Wait for it to drain before starting
+            -- any other reader that might use the same tooltip, timer or event.
+            local function done(value)
+                if G.pendingBatch ~= done then return end
+                G.pendingBatch = nil
+                if G.batch ~= step or changed() then return end
+                if not valid(id, value) or InCombatLockdown() then
+                    G.batch = nil
+                    say(name .. ": missing " .. id .. ". Scan stopped")
+                    return
+                end
+                G.put(id, value)
+                C_Timer.After(1, step)
+            end
+            G.pendingBatch = done
+            C_Timer.After(G.ASYNC_TIMEOUT, function()
+                if G.pendingBatch ~= done then return end
+                G.batch, G.pendingBatch = nil, true
+                say(name .. ": timeout on " .. id .. ". /reload before continuing")
+            end)
+            if not pcall(r.fn, done) then done(nil) end
+            return
+        end
         local value
         if r and r.kind == "idle" and forClient(id) and not G.SOLO[id] then
             local ok, result = pcall(r.fn)
-            if ok and valid(result) then value = result end
+            if ok and valid(id, result) then value = result end
         end
         if value then G.put(id, value) else missing[#missing+1] = id end
         C_Timer.After(1, step)

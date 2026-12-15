@@ -30,12 +30,22 @@ end)
 test("Forever S13 trait tree hash", function()
     W.withRealData("1.60.1.71309")
     W.final(function(ctx, st)
-        ctx.character({ player = { class = "MAGE" } })
-        local expected = sample(st, "S13")
-        T.same(readers()("S13"), expected)
-        local hash = C_Traits.GetTreeHash(expected.hashes[1].treeID)
-        hash[1] = -1
-        T.same(readers()("S13"), expected)
+        sample(st, "S13", function(expected)
+            -- The archived 71309 Mage recording predates the explicit class ID.
+            local _, token = GetClassInfo(expected.classID or 8)
+            ctx.character({ player = { class = assert(token) } })
+            local function check()
+                local actual = readers()("S13")
+                if expected.classID == nil then actual.classID = nil end
+                T.same(actual, expected)
+            end
+            check()
+            for _, row in ipairs(expected.hashes) do
+                local hash = C_Traits.GetTreeHash(row.treeID)
+                hash[1] = -1
+            end
+            check()
+        end)
     end, W.FOREVER)
 end)
 
@@ -60,9 +70,14 @@ test("Forever explicit recording takes precedence for its trait tree", function(
         ["forever-traits.json"] = [[{"traits":{"specs":{"1482":{"classID":8,"index":1,"treeID":1112,"nodes":{"99":{}}}}}}]],
     })
     T.finally(function() os.execute("rm -rf " .. dir) end)
-    W.final(function(ctx)
+    W.final(function(ctx, st)
         T.same(C_Traits.GetTreeNodes(1112), { 99 })
-        T.eq(#C_Traits.GetTreeNodes(1114), 53)
+        -- Only compare other trees actually observed in this profile.
+        sample(st, "S4", function(expected)
+            for _, tree in ipairs(expected.trees) do
+                if tree.treeID ~= 1112 then T.same(C_Traits.GetTreeNodes(tree.treeID), tree.nodeList.v[1]) end
+            end
+        end)
         ctx.character({ traits = { trees = { [1112] = { nodes = {} } } } })
         T.same(C_Traits.GetTreeNodes(1112), {})
     end, W.FOREVER, { recordings = dir })

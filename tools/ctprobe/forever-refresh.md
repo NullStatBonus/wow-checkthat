@@ -2,7 +2,7 @@
 
 This is the collection guide for [#900](https://github.com/NullStatBonus/wow-checkthat/issues/900). The development probe passed offline tests. Native behavior remains unverified. Keep the saved file private. Skip any group already captured on this build. No RowCheck repeat is needed.
 
-**Before play** install the current CTProbe folder and enable it before login. Leave unrelated addons off. Use the same character and level for the main session. Older captures used an English client and a level 10 Mage. Keep the level 1 checks separate. Do not start inventory, collect, idle, or a full harvest. Stop on an error or disconnect. Keep the last saved checkpoint.
+**Before play** install and enable the current CTProbe, CTProbeGameType, CTProbeQuirks, CTProbeDepA, CTProbeDepB and CTProbeLoD folders before login. Leave CTProbeLoD unloaded until requested. Leave unrelated addons off. Use the same character and level for the main session. Older captures used an English client and a level 10 Mage. Keep the level 1 checks separate. Do not start inventory, collect, idle, or a full harvest. Stop on an error or disconnect. Keep the last saved checkpoint.
 
 ## Main character
 
@@ -27,13 +27,18 @@ This is the collection guide for [#900](https://github.com/NullStatBonus/wow-che
 
 Run one command at a time outside combat. Save with `/reload` after each result. Do not combine these with other scans.
 
+- `/ctp gaps companions` checks startup and loads CTProbeLoD. Wait for chat. If prompted, reload and run the same command once more. Save again.
+- `/ctp gaps catalogs` reads game rules, console variables, maps and atlases.
+- `/ctp gaps widgets` checks private test widgets. Leave the UI open until the animation finishes.
+- `/ctp gaps timing` measures data requests, tooltip updates and event counts. Stay still for about 22 seconds.
 - `/ctp gaps items` checks 20,294 full item IDs. Wait for completion. If it stops for a missing answer, save and resume once. Keep the partial file if it stops again.
 - `/ctp gaps nodes` reads only the class tree IDs and node lists. Do not use the deep S4 reader.
+- `/ctp gaps read S13` reads tree hashes. Use the same character as the node check after saving its result.
 - `/ctp tablekeys` is the separate optional [table-key check](../../docs/maintaining.md#compare-table-key-access) for #864. It does not contribute to the 75 calibration groups.
 
 ## Level 1 character
 
-Log in on a level 1 character with CTProbe enabled. Keep the starting spellbook and remain out of combat. Type `/ctp gaps starter` and wait for the result. Log out to save. The reviewer can use the one account file for both characters.
+Log in on a level 1 character with CTProbe enabled. Keep the starting spellbook and remain out of combat. Type `/ctp gaps starter` and wait for the result. Reload to save. With default bindings only, type `/ctp gaps bindings`. Skip this if you use custom bindings. Leave existing keys unchanged. Wait for completion and log out to save. The reviewer can use the one account file for both characters.
 
 ## Reviewer checklist
 
@@ -44,11 +49,15 @@ These are the 75 groups open at the start of the refresh. The table records what
 | Baseline | U3 U7 U11 U13 U14 S6 S8 I15 I16 I19 C4 C6 H6 H9 H12 M1 M5 M6 M8 M11 M12 M13 M15 W1 | One synchronous reader per second. H12 needs the pre-login snapshot. |
 | Starter | U2 U4 U12 S2 I12 | Level 1 only. Verify restricted values and first spellbook slot. |
 | Watch | U6 I3 I7 I9 I13 I18 W6 | Event observations. Keep one loot window together. W6 has a five-row reference viewport. Preserve a different result for comparison. |
-| Isolated | I6 S4 | Pinned item list and shallow class node lists. |
-| Review companion loads | H1 H2 H3 H5 H7 | GameType and Quirks startup, DepA and DepB across reload, LoD loaded through its reader twice across reload. |
+| Isolated | I6 S4 S13 | Pinned item list, shallow class node lists and matching hashes. |
+| Catalogs | M4 C3 M3 M17 | One reader at a time. Chunked lists read up to 20 entries per frame. |
+| Bindings | C5 | Default binding profile on a level 1 character. |
+| Timing | M16 T1 T4 P9 | Keep each callback separate. Save before retrying a timeout. |
+| Widgets | W7 W11 W10 W9 | Private fonts, buttons, layouts and animation. |
+| Companions | H1 H2 H3 H5 H7 | GameType and Quirks startup, DepA and DepB across reload, LoD loaded through its reader twice across reload. |
 | Review native loading | H4 | Bulk load-on-demand calls remain isolated because of native crash risk. |
-| Review state and catalog reads | U9 S1 S11 S13 C3 C5 M3 M4 M7 M17 | Item GUID, action and spell slots, Mage tree hash, CVars, default bindings, maps, game rules, invalid arguments and atlas lookups. |
-| Review timing and item requests | I4 I20 M16 P7 P9 T1 T2 T3 T4 | Separate cache state, sound, timing and tooltip callbacks. |
-| Review UI | I17 W7 W9 W10 W11 W12 W15 W16 W19 W21 W23 W24 | Edit Mode closed and open, fonts, animation, layouts, templates, controls and protected widget behavior. |
+| Review state and catalog reads | U9 S1 S11 M7 | Item GUID, action and spell slots, invalid arguments. |
+| Review timing and item requests | I4 I20 P7 T2 T3 | Separate cache state, sound, timing and tooltip callbacks. |
+| Review UI | I17 W12 W15 W16 W19 W21 W23 W24 | Edit Mode closed and open, templates, controls and protected widget behavior. |
 
 Use `ct gaps --src /path/to/CTProbe.lua --check` before importing. A saved reading establishes capture only. Verify its build, compare the required scenes and replay current observations independently. Keep raw saves outside Git.

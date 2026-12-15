@@ -178,10 +178,13 @@ G.async("W9", function(finish)
         done = true
         drv:SetScript("OnUpdate", nil)
         out.looping = first(grp, "GetLooping")
+        if first(grp, "IsPlaying") == true then pcall(grp.Stop, grp) end
+        pcall(f.Hide, f)
         finish(out)
     end
     for _, ev in ipairs({ "OnPlay", "OnLoop", "OnFinished", "OnStop", "OnPause" }) do
         pcall(grp.SetScript, grp, ev, function()
+            if done then return end
             note(ev)
             if ev == "OnFinished" and phase == 1 then
                 phase, loops = 2, 0

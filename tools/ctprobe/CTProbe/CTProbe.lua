@@ -2887,6 +2887,10 @@ SlashCmdList.CTPROBE = function(msg)
         else say("gaps: scan in progress. /ctp gaps stop to pause") end
         return
     end
+    if ctNS.gaps and ctNS.gaps.pendingBatch then
+        say(ctNS.gaps.pendingBatch == true and "gaps: /reload before continuing" or "gaps: waiting for the pending reader")
+        return
+    end
     if ctNS.gaps and ctNS.gaps.itemScan then
         if msg == "gaps stop" then
             ctNS.gaps.itemScan = nil
@@ -2896,20 +2900,23 @@ SlashCmdList.CTPROBE = function(msg)
         end
         return
     end
-    local focused = msg == "gaps baseline" or msg == "gaps starter" or msg == "gaps watch"
+    local group = msg:match("^gaps (%a+)$")
+    local focused = group and (group == "watch" or group == "companions" or gaps().isBatch(group))
     if focused or msg == "gaps items" or msg == "gaps nodes" then
         if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
             or ctNS.harvestingItems
             or (CTProbeDB.collect and CTProbeDB.collect.running) then
             say("gaps: wait for login and other scans to finish")
-        elseif focused and (not foreverClient() or gaps().build() ~= "1.60.1.71346") then
+        elseif focused and (select(4, GetBuildInfo()) ~= 16001 or gaps().build() ~= "1.60.1.71346") then
             say("gaps: this refresh requires Forever 1.60.1.71346")
         elseif msg == "gaps watch" then
             CTProbeDB.gapsScenes = nil
             gaps().scenesOn(true)
             say("gaps: watching selected scenes until reload")
+        elseif group == "companions" then
+            gaps().companions()
         elseif focused then
-            gaps().startBatch(msg:sub(6))
+            gaps().startBatch(group)
         elseif msg == "gaps items" then
             gaps().refreshItems()
         else

@@ -65,6 +65,73 @@ class Verification(unittest.TestCase):
             rows.pop("old")
             self.assertEqual(v.gap_build(bundle, "forever"), "missing")
 
+    def test_current_tree_calibration_requires_ordered_node_lists_and_exact_hash_bytes(self):
+        build = "1.60.1.71346"
+        specs = [dict(specID=201, treeID=23), dict(specID=202, treeID=19), dict(specID=203, treeID=23)]
+        trees = [dict(treeID=tree, nodeCount=2, nodeList=dict(n=1, v=[[90, 17]])) for tree in (23, 19)]
+        nodes = dict(specs=specs, trees=trees, treeIDs=[23, 19])
+        hashes = [dict(treeID=tree, ok=True, type="table", v=list(range(16))) for tree in (23, 19)]
+        bundle = dict(build=build, gaps={
+            "S4": {"ROGUE-Human-20": {"v": nodes}},
+            "S13": {f"session-{i}": {"v": {"hashes": [row]}} for i, row in enumerate(hashes)},
+        })
+        fields = {name: v.CALIBRATION_FIELDS[name] for name in bundle["gaps"]}
+        with patch.dict(v.CALIBRATION_FIELDS, fields, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), build)
+            tests = (
+                (nodes, dict(specs=specs[1:])),
+                (nodes, dict(specs=[specs[0], specs[0], *specs[1:]])),
+                (nodes, dict(treeIDs=[19, 23])),
+                (nodes, dict(treeIDs=[23, 19, 19])),
+                (nodes, dict(trees=trees[::-1])),
+                (trees[0], dict(nodeCount=3)),
+                (trees[0], dict(nodeList=dict(n=True, v=[[90, 17]]))),
+                (trees[0], dict(nodeList=dict(n=1, v=[{"1": 90, "3": 17}]))),
+                (trees[0], dict(nodeList=dict(n=1, v=[[90, 90]]))),
+                (trees[0], dict(nodeList=dict(n=1, v=[[90, True]]))),
+                (hashes[0], dict(treeID=1000)),
+                (hashes[0], dict(ok=False)),
+                (hashes[0], dict(type="number")),
+                (hashes[0], dict(v=list(range(15)))),
+                (hashes[0], dict(v=[256] * 16)),
+                (hashes[0], dict(v=[False] * 16)),
+            )
+            for target, changes in tests:
+                with self.subTest(changes=changes), patch.dict(target, changes):
+                    self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+            extra = dict(classID=4, hashes=[dict(hashes[0])])
+            with patch.dict(bundle["gaps"]["S13"], same={"v": extra}):
+                self.assertEqual(v.gap_build(bundle, "forever"), build)
+                extra["hashes"][0]["v"] = [255] * 16
+                self.assertEqual(v.gap_build(bundle, "forever"), "mismatch")
+            with patch.dict(bundle["gaps"]["S4"], different={"v": dict(nodes, trees=[
+                    dict(trees[0], nodeList=dict(n=1, v=[[17, 90]])), trees[1]])}):
+                self.assertEqual(v.gap_build(bundle, "forever"), "mismatch")
+
+    def test_tree_archives_diagnose_missing_current_evidence_independently(self):
+        build, older = "1.60.1.71346", "1.60.1.71309"
+        nodes = dict(specs=[dict(specID=8, treeID=22)], treeIDs=[22], trees=[
+            dict(treeID=22, nodeCount=1, nodeList=dict(n=1, v=[[44]]))])
+        hashes = dict(hashes=[dict(treeID=22, ok=True, type="table", v=[0] * 16)])
+        bundle = dict(build=build, gaps={"S4": {"a": {"v": nodes}}, "S13": {"b": {"v": hashes}}})
+        fields = {name: v.CALIBRATION_FIELDS[name] for name in bundle["gaps"]}
+        with patch.dict(v.CALIBRATION_FIELDS, fields, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), build)
+            for name, session in (("S4", "a"), ("S13", "b")):
+                with self.subTest(archive=name), patch.dict(bundle["gaps"][name][session], sourceBuild=older):
+                    self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
+            # A current hash remains independently usable when S4 is outside the verification scope.
+            with patch.dict(v.CALIBRATION_FIELDS, {"S13": fields["S13"]}, clear=True):
+                with patch.dict(bundle["gaps"]["S4"]["a"], sourceBuild=older):
+                    self.assertEqual(v.gap_build(bundle, "forever"), build)
+            # Unrelated older trees cannot justify a currently unbacked hash.
+            other = dict(specs=[dict(specID=9, treeID=25)], treeIDs=[25], trees=[
+                dict(treeID=25, nodeCount=1, nodeList=dict(n=1, v=[[46]]))])
+            with patch.dict(bundle["gaps"]["S4"], a=dict(sourceBuild=older, v=other)):
+                self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+            old = dict(build=older, gaps={"S4": {"a": {"v": nodes}}, "S13": {"b": {"v": hashes}}})
+            self.assertEqual(v.gap_build(old, "forever"), older)
+
     def test_inventory_distinguishes_partial_coverage_and_usable_templates(self):
         fresh = dict(n=0, v={}, build="2")
         older = dict(n=1, v=[False], build="1")
