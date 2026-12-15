@@ -223,10 +223,11 @@ M.LATE_SKIP = {
 -- These TOCs provide legacy globals after the native namespaces exist.
 M.LATE_ADDONS[#M.LATE_ADDONS+1] = "Blizzard_Deprecated"
 local clickAliases = "Mainline/Deprecated_12_0_7.lua"
+local spellTargetFallback = "Mainline/Deprecated_12_0_1.lua"
 local compatibility = { Blizzard_Deprecated = "Shared/Deprecated_12_1_0.lua" }
 M.LATE_ADDONS[#M.LATE_ADDONS+1] = "Blizzard_DeprecatedSpecialization"
 compatibility.Blizzard_DeprecatedSpecialization = "Deprecated_Specialization_Vanilla.lua"
-for _, suffix in ipairs({"ItemScript","PvpScript","CombatLog","SpellScript","UnitScript","ActionBar"}) do
+for _, suffix in ipairs({"ItemScript","PvpScript","CombatLog","SpellScript","UnitScript","ActionBar","SoundScript"}) do
     local addon = "Blizzard_Deprecated"..suffix
     M.LATE_ADDONS[#M.LATE_ADDONS+1] = addon
     compatibility[addon] = "Deprecated_"..suffix..".lua"
@@ -550,7 +551,8 @@ function M.index(folder, client, late)
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
               if compatibility[addon] then
-                  include = rel == compatibility[addon] or (addon == "Blizzard_Deprecated" and rel == clickAliases)
+                  include = rel == compatibility[addon]
+                      or (addon == "Blizzard_Deprecated" and (rel == clickAliases or rel == spellTargetFallback))
               elseif addon == "Blizzard_SimpleCheckout" then
                   include = rel == "Blizzard_SimpleCheckout_Inbound.lua"
               elseif addon == "Blizzard_CatalogShop" then
@@ -1070,6 +1072,8 @@ function M.sandbox(index, st, late, registrants)
                 if id == "Blizzard_Deprecated/"..clickAliases then
                     -- Isolate the file's unrelated menu and spell overrides.
                     scope.MenuUtil, scope.C_Spell, scope.C_ClickBindings = {}, {}, {}
+                elseif id == "Blizzard_Deprecated/"..spellTargetFallback then
+                    scope.C_SpellBook = {}
                 end
                 setfenv(chunk, scope)
                 addonTables[addonName] = addonTables[addonName] or {}
@@ -1314,10 +1318,13 @@ function M.load(st, folder, client, env, late)
                 end
             end
             for name, entry in pairs(report.fallbacks) do
-                local getter = entry[3]
+                local fn, origin, getter = unpack(entry, 1, 3)
+                -- The stock item alias delegates to the active confirmation model.
+                local enchant = name == "ReplaceEnchant" and origin == "C_Item.ReplaceEnchant"
+                    and st.installedFrom[name] == "fake_typed.lua (nothing)"
                 if (getter and rawget(_G,name) == getter and st.installedFrom["C_PaperDollInfo.GetTemporaryEnchantmentInfo"] == "capi-state")
-                    or (st.generated[name] and rawget(_G,name) == st.generated[name] and not st.installedFrom[name]) then
-                    local fn, origin = entry[1], entry[2]
+                    or (st.generated[name] and rawget(_G,name) == st.generated[name] and not st.installedFrom[name])
+                    or enchant then
                     if not origin then
                         rawset(_G,name,take(name,fn))
                         all[#all+1] = name

@@ -542,3 +542,10 @@ The observer SHALL distinguish explicit incoming loot notices from state-driven 
 #### Scenario: Event reached by a notice only
 - **WHEN** only the incoming loot fixture reaches an event
 - **THEN** the report includes it in inboundOnly and excludes its weight from withoutInboundShare
+
+### Requirement: Incoming item event attribution
+Event reporting SHALL keep explicit incoming item notices separate from simulated state transitions.
+
+#### Scenario: Injected enchant completion
+- **WHEN** an addon receives enchant completion only from an incoming item fixture
+- **THEN** coverage counts the event as inbound only

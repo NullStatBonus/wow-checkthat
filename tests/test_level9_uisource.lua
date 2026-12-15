@@ -1607,13 +1607,14 @@ test("legacy source: isolated namespaces, disabled aliases and failed scripts",f
     local body=[[
 do
     GetSpellQueueWindow=C_Spell.GetSpellQueueWindow
-    GetMaxSpellStartRecoveryOffset=C_AccountServices.IsAccountSaveInProgress
+    GetMaxSpellStartRecoveryOffset=C_AccountServices.SaveAccountData
     function C_Spell.GetSpellQueueWindow() return -1 end
 end
 ]]
     local st=load(body)
     T.eq(GetSpellQueueWindow,C_Spell.GetSpellQueueWindow)
     T.ok(GetSpellQueueWindow()~=-1)
+    T.ok(st.generated.GetMaxSpellStartRecoveryOffset)
     T.eq(GetMaxSpellStartRecoveryOffset,st.generated.GetMaxSpellStartRecoveryOffset)
     st=load('if GetCVarBool("loadDeprecationFallbacks") then return end\n'..body)
     T.eq(GetSpellQueueWindow,st.generated.GetSpellQueueWindow)

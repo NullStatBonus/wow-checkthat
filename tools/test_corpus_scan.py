@@ -573,7 +573,7 @@ return function() return nil, nil, nil, nil, {
                    "INCOMING_SUMMON_CHANGED": ["summon", "summon-end"],
                    "MINIMAP_UPDATE_ZOOM": ["zoom"],
                    "BANKFRAME_OPENED": ["open-personal-bank"], "BANKFRAME_CLOSED": ["close-personal-bank"],
-                   "ITEM_TEXT_BEGIN": ["read"], "ITEM_TEXT_READY": ["next-page", "read"], "ITEM_TEXT_CLOSED": ["close-book"],
+                   "ITEM_TEXT_BEGIN": ["read"], "ITEM_TEXT_READY": ["next-page", "translated"], "ITEM_TEXT_CLOSED": ["close-book"],
                    "ITEM_UNLOCKED": ["return-item", "withdraw-bank"], "INVENTORY_SEARCH_UPDATE": ["bag-search"],
                    "BAG_SLOT_FLAGS_UPDATED": ["bag-filter"], "MERCHANT_UPDATE": ["sell"],
                    "UPDATE_INVENTORY_DURABILITY": ["repair"], "LOOT_BIND_CONFIRM": ["loot-slot"],
@@ -635,6 +635,7 @@ return function() return nil, nil, nil, nil, {
             inbound["CHAT_MSG_" + kind] = ["incoming-chat"]
         for name in ("QUEST_BOSS_EMOTE", "CLEAR_BOSS_EMOTES", "CAUTIONARY_CHAT_MESSAGE"):
             inbound[name] = ["incoming-chat"]
+        inbound["ENCHANT_SPELL_COMPLETED"] = ["incoming-item"]
         inbound["RAID_BOSS_EMOTE"] = ["incoming-chat"]
         inbound["RAID_BOSS_WHISPER"] = ["incoming-chat"]
         actions["UI_INFO_MESSAGE"] = ["quest-notice"]
@@ -656,6 +657,9 @@ return function() return nil, nil, nil, nil, {
             CORPSE_IN_RANGE=["corpse-near"], CORPSE_OUT_OF_RANGE=["corpse-far"],
             BN_CONNECTED=["account-friends"], BN_DISCONNECTED=["account-disconnect"],
             UPDATE_WEB_TICKET=["web-ticket"],
+            ITEM_TEXT_TRANSLATION=["read"], GUILD_CHALLENGE_COMPLETED=["guild-completion"],
+            GUILD_CHALLENGE_UPDATED=["guild-challenges", "guild-completion"],
+            PLAYER_IMPULSE_APPLIED=["move"], RUNE_POWER_UPDATE=["halt"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
             PORTRAITS_UPDATED=["halt"], FACTION_STANDING_CHANGED=["standing"], SPELL_UPDATE_USES=["spell-usability"],
@@ -822,6 +826,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(LOOT_HISTORY_FULL_UPDATE=["history", "resolve-roll"],
                                 LOOT_HISTORY_ROLL_CHANGED=["resolve-roll"], LOOT_HISTORY_ROLL_COMPLETE=["resolve-roll"])
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
+                expected["RUNE_TYPE_UPDATE"] = ["halt"]
                 expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
                 expected["NEW_AUCTION_UPDATE"] = ["auction-sell"]
                 expected["CURSOR_CHANGED"] = ["auction-pickup", "auction-sell"] + expected["CURSOR_CHANGED"]
@@ -836,6 +841,11 @@ return function() return nil, nil, nil, nil, {
                                 NAVIGATION_FRAME_DESTROYED=["vignette"], NEW_PET_ADDED=["pet-collection"],
                                 SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
                                 ARCHAEOLOGY_SURVEY_CAST=["survey"])
+                expected["BAG_CONTAINER_UPDATE"] = sorted(["bank-tabs"] + expected["BAG_CONTAINER_UPDATE"])
+                expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"], ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
+                                WAYPOINT_UPDATE=["quest-progress"], PING_SYSTEM_ERROR=["ping-retry"],
+                                PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED=["bank-tabs"],
+                                PLAYERBANKSLOTS_CHANGED=["bank-contents", "bank-tabs", "withdraw-bank"])
                 expected["TRADE_POTENTIAL_REMOVE_TRANSMOG"] = ["change-trade-offer"]
                 expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
                                 TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],
@@ -895,7 +905,9 @@ return function() return nil, nil, nil, nil, {
             client_inbound = set(inbound)
             if client == "forever":
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
-                for name in ("ENCOUNTER_LOOT_RECEIVED", "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL"):
+                expected["ITEM_CHANGED"] = ["incoming-item"]
+                client_inbound.add("ITEM_CHANGED")
+                for name in ("CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED", "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL"):
                     expected[name] = ["incoming-loot"]
                     client_inbound.add(name)
             weights = usage.copy()

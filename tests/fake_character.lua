@@ -183,7 +183,7 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
 local AREAS = { "secrets", "player", "buildOptions", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
-    "lootRolls", "lootNotifications", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
+    "lootRolls", "lootNotifications", "itemNotifications", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
     "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "softenemy", "softfriend", "softinteract", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
 
 local function atLeast(tiers, amount)
@@ -340,6 +340,8 @@ local function interactionEvent(dispatch, kind, open, defs)
     dispatch(open and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kind)
     if kind == _G.Enum.PlayerInteractionType.GuildBanker and defs["C_GuildBank.IsGuildBankEnabled"]() then
         dispatch(open and "GUILDBANKFRAME_OPENED" or "GUILDBANKFRAME_CLOSED")
+    elseif kind == _G.Enum.PlayerInteractionType.IslandQueue and defs["C_IslandsQueue.CloseIslandsQueueScreen"] then
+        dispatch(open and "ISLANDS_QUEUE_OPEN" or "ISLANDS_QUEUE_CLOSE")
     elseif open and kind == _G.Enum.PlayerInteractionType.SpiritHealer and defs.UnitIsGhost("player")
         and defs["C_PlayerInteractionManager.IsValidNPCInteraction"](kind) then
         dispatch("CONFIRM_XP_LOSS")
@@ -3793,10 +3795,12 @@ return function(env)
     -- from the map's rectangle (C_Map.GetWorldPosFromMapPos) and goes back to any other map of the same instance.
     local function loc() return S.location or {} end
     if client == "forever" then
-        -- UnitDocumentation allows no return when a creature cannot be located.
-        d.ClosestUnitPosition = function(creatureID)
-            local row = (loc().closestUnits or {})[creatureID]
-            if row then return row.x, row.y, row.distance end
+        -- UnitDocumentation allows no return when a creature or game object cannot be located.
+        for path, key in pairs({ ClosestUnitPosition = "closestUnits", ClosestGameObjectPosition = "closestObjects" }) do
+            d[path] = function(id)
+                local row = (loc()[key] or {})[id]
+                if row then return row.x, row.y, row.distance end
+            end
         end
     end
     local function externalEvent(location)
@@ -10370,6 +10374,8 @@ return function(env)
         end
         d["C_PvP.GetScoreInfo"] = function(i) return copy(score(i)) end
     end
+    -- ArenaUI uses the roster size even during prep, when some specs may be unknown.
+    d.GetNumArenaOpponents = function() return S.pvp and S.pvp.numArenaOpponents or 0 end
     d.GetNumArenaOpponentSpecs = function() return S.pvp and S.pvp.arena and #S.pvp.arena or 0 end
     d.GetArenaOpponentSpec = function(i) local a = S.pvp and S.pvp.arena and S.pvp.arena[tonumber(i) or 0]; if a then return a.specID, a.gender or 2 end end
 
@@ -11788,6 +11794,8 @@ return function(env)
         return active, active and S.player.expansionTrialRemainingSeconds or nil
     end
     d["C_ClassTrial.IsClassTrialCharacter"] = function() return S.player.classTrial == true end
+    -- ClassTrialTimerDisplayMixin subtracts GetTime from this deadline.
+    d["C_ClassTrial.GetClassTrialLogoutTimeSeconds"] = function() return S.player.classTrialLogoutAt end
     d.IsGMClient = function() return S.player.gmClient == true end
     -- Ticket queries expose only explicit fixture values. The ticket events have no payload.
     d.GMQuickTicketSystemEnabled = function() return S.player.gmQuickTicketEnabled end
@@ -12230,6 +12238,34 @@ return function(env)
         d["C_PlayerInteractionManager.IsInteractingWithNpcOfType"] = active
         d["C_PlayerInteractionManager.IsValidNPCInteraction"] = function(kind) return active(kind) and S.interaction.valid ~= false end
         d["C_PlayerInteractionManager.ClearInteraction"] = close
+        if client == "forever" then
+            local kinds = _G.Enum.PlayerInteractionType
+            d["C_ChromieTime.CloseUI"] = function() close(kinds.ChromieTime) end
+            d["C_ContributionCollector.Close"] = function() close(kinds.ContributionCollector) end
+            d["C_ItemInteraction.CloseUI"] = function() close(kinds.ItemInteraction) end
+            d["C_IslandsQueue.CloseIslandsQueueScreen"] = function() close(kinds.IslandQueue) end
+            d["C_IslandsQueue.GetIslandDifficultyInfo"] = function()
+                if active(kinds.IslandQueue) and S.interaction.difficulties then return copy(S.interaction.difficulties) end
+                if st.onDefault then st.onDefault("C_IslandsQueue.GetIslandDifficultyInfo") end
+                return {}
+            end
+            d["C_IslandsQueue.GetIslandsMaxGroupSize"] = function()
+                local size = active(kinds.IslandQueue) and S.interaction.maxGroupSize or nil
+                return numberOrDefault(st, "C_IslandsQueue.GetIslandsMaxGroupSize", size)
+            end
+            d["C_ContributionCollector.Contribute"] = function(id)
+                local row = (S.quests.contributions or {})[id]
+                if not active(kinds.ContributionCollector) or S.interaction.valid == false or not row
+                    or row.hasPending or row.result ~= _G.Enum.ContributionResult.Success then return end
+                for _, activeID in ipairs(S.quests.activeContributions or {}) do
+                    if id == activeID then
+                        row.hasPending = true
+                        fire("CONTRIBUTION_COLLECTOR_PENDING", id, true, row.result)
+                        return
+                    end
+                end
+            end
+        end
         d.CloseGuildBankFrame = function() close(_G.Enum.PlayerInteractionType.GuildBanker) end
         local closeRegistrar = client == "era" and "ClosePetitionRegistrar" or "CloseGuildRegistrar"
         d[closeRegistrar] = function() close(_G.Enum.PlayerInteractionType.Registrar) end
@@ -15316,9 +15352,10 @@ return function(env)
                 local tab = list(S.talents and S.talents.tabs)[index]
                 local id = list(tr.combatConfigs)[index]
                 if not tab or not config(id) or not c.CanEditTalents() then return end
-                local prior = tr.activeConfigID
+                local prior, priorSpec = tr.activeConfigID, S.talents.selectedSpec
                 tr.activeConfigID, tr.pending, tr.starterActive, S.talents.selectedSpec = id, nil, false, index
                 fire("PLAYER_SPECIALIZATION_CHANGED", "player")
+                if index ~= priorSpec then fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED") end
                 if id ~= prior then fire("ACTIVE_COMBAT_CONFIG_CHANGED", id) end
             end
             c.SwitchToSpecializationByName = function(name)
@@ -16273,6 +16310,15 @@ return function(env)
     end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        need(v.impulseID == nil or isID(v.impulseID), "player.impulseID needs a positive integer")
+        if v.runes ~= nil then
+            need(type(v.runes) == "table", "player.runes needs a table")
+            for index, rune in pairs(v.runes) do
+                need(isID(index) and type(rune) == "table" and (rune.type == nil or type(rune.type) == "number")
+                    and (rune.ready == nil or type(rune.ready) == "boolean"),
+                    "player.runes needs indexed records with numeric type and boolean ready when present")
+            end
+        end
         need(v.guildInviteDeclineEnabled == nil or type(v.guildInviteDeclineEnabled) == "boolean",
             "player.guildInviteDeclineEnabled must be boolean")
         if v.tabardInfo ~= nil then
@@ -16340,6 +16386,8 @@ return function(env)
         end
         need(v.parentalKickAt == nil or type(v.parentalKickAt) == "number" and v.parentalKickAt >= 0
             and v.parentalKickAt < math.huge, "player.parentalKickAt needs a finite nonnegative time")
+        need(v.classTrialLogoutAt == nil or type(v.classTrialLogoutAt) == "number" and v.classTrialLogoutAt >= 0
+            and v.classTrialLogoutAt < math.huge, "player.classTrialLogoutAt needs a finite nonnegative time")
         local seconds = v.expansionTrialRemainingSeconds
         need(seconds == nil or seconds == 0 or isID(seconds),
             "player.expansionTrialRemainingSeconds needs a nonnegative integer")
@@ -16913,14 +16961,18 @@ return function(env)
         for _, key in ipairs({ "wmoChunk", "farsightFocus" }) do
             need(v[key] == nil or (type(v[key]) == "string" and v[key] ~= ""), "location." .. key .. " needs a nonempty string")
         end
-        if client == "forever" and v.closestUnits ~= nil then
-            need(type(v.closestUnits) == "table", "location.closestUnits needs a creature ID map")
-            for id, row in pairs(v.closestUnits) do
-                need(isID(id) and type(row) == "table", "location.closestUnits needs positive creature IDs and rows")
-                for _, key in ipairs({ "x", "y", "distance" }) do
-                    local n = row[key]
-                    need(type(n) == "number" and math.abs(n) < math.huge and (key ~= "distance" or n >= 0),
-                        "location.closestUnits needs finite x, y and nonnegative distance")
+        if client == "forever" then
+            for _, field in ipairs({ "closestUnits", "closestObjects" }) do
+                if v[field] ~= nil then
+                    need(type(v[field]) == "table", "location." .. field .. " needs an ID map")
+                    for id, row in pairs(v[field]) do
+                        need(isID(id) and type(row) == "table", "location." .. field .. " needs positive IDs and rows")
+                        for _, key in ipairs({ "x", "y", "distance" }) do
+                            local n = row[key]
+                            need(type(n) == "number" and math.abs(n) < math.huge and (key ~= "distance" or n >= 0),
+                                "location." .. field .. " needs finite x, y and nonnegative distance")
+                        end
+                    end
                 end
             end
         end
@@ -17093,6 +17145,16 @@ return function(env)
     end
     function build.interaction(v)
         need(type(v) == "table" and type(v.type) == "number", "interaction.type is an Enum.PlayerInteractionType")
+        if client == "forever" and v.type == _G.Enum.PlayerInteractionType.IslandQueue then
+            need(v.maxGroupSize == nil or isID(v.maxGroupSize), "interaction.maxGroupSize needs a positive integer")
+            if v.difficulties ~= nil then
+                recordList(v.difficulties, "interaction.difficulties")
+                for _, row in ipairs(v.difficulties) do
+                    need(isID(row.difficultyId) and isID(row.previewRewardQuestId),
+                        "interaction.difficulties needs difficultyId and previewRewardQuestId")
+                end
+            end
+        end
         if v.choice then need(type(v.choice) == "table" and type(v.choice.options) == "table", "interaction.choice needs options") end
         local count = v.numRerolls
         need(count == nil or (type(count) == "number" and count >= 0 and count % 1 == 0),
@@ -17636,6 +17698,7 @@ return function(env)
     function build.lootNotifications(v)
         need(client == "forever", "lootNotifications needs Forever")
         need(type(v) == "table", "lootNotifications needs a record")
+        need(v.cancelAll == nil or type(v.cancelAll) == "boolean", "lootNotifications.cancelAll needs a boolean")
         for name, fields in pairs({
             encounterLoot = { encounterID = "positive integer", itemID = "positive integer", itemLink = "string",
                 quantity = "positive integer", itemName = "string", fileName = "string" },
@@ -17656,8 +17719,31 @@ return function(env)
         end
         return copy(v)
     end
+    function build.itemNotifications(v)
+        need(type(v) == "table", "itemNotifications needs a record")
+        if v.changed ~= nil then
+            need(client == "forever", "itemNotifications.changed needs Forever")
+            local row = v.changed
+            need(type(row) == "table" and type(row.previousHyperlink) == "string" and type(row.newHyperlink) == "string",
+                "itemNotifications.changed needs previousHyperlink and newHyperlink strings")
+        end
+        if v.enchanted ~= nil then
+            local row = v.enchanted
+            need(type(row) == "table" and type(row.successful) == "boolean", "itemNotifications.enchanted needs boolean successful")
+            local loc = row.enchantedItem
+            if loc ~= nil then
+                need(type(loc) == "table" and (
+                    type(loc.bag) == "number" and loc.bag % 1 == 0 and isID(loc.slot) and loc.equipmentSlot == nil
+                    or loc.bag == nil and loc.slot == nil and isID(loc.equipmentSlot) and loc.equipmentSlot <= MAXSLOT),
+                    "itemNotifications.enchanted.enchantedItem needs { bag, slot } or { equipmentSlot }")
+            end
+        end
+        return copy(v)
+    end
     function build.pvp(v)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
+        need(v.numArenaOpponents == nil or v.numArenaOpponents == 0 or isID(v.numArenaOpponents),
+            "pvp.numArenaOpponents needs a nonnegative integer")
         local out = copy(v)
         for _, key in ipairs({ "inspect", "honor" }) do
             local row = out[key]
@@ -17941,10 +18027,28 @@ return function(env)
             ev("CONFIRM_BINDER", bind)
         end
         if (v.maxLevel or 60) ~= (old.maxLevel or 60) then ev("PLAYER_MAX_LEVEL_UPDATE", "player") end
+        if v.runes and old.runes then
+            local slots = {}
+            for index in pairs(v.runes) do
+                if old.runes[index] then slots[#slots + 1] = index end
+            end
+            table.sort(slots)
+            for _, index in ipairs(slots) do
+                local rune, prior = v.runes[index], old.runes[index]
+                if client == "era" and rune.type ~= nil and prior.type ~= nil and rune.type ~= prior.type then
+                    ev("RUNE_TYPE_UPDATE", index)
+                end
+                if rune.ready ~= nil and prior.ready ~= nil and rune.ready ~= prior.ready then
+                    ev("RUNE_POWER_UPDATE", index, rune.ready)
+                end
+            end
+        end
         if client == "era" then
             if (v.pvpRank or 0) ~= (old.pvpRank or 0) then ev("PLAYER_PVP_RANK_CHANGED", "player") end
             if (v.dead and 0 or v.health or 100) ~= (old.dead and 0 or old.health or 100) then ev("UNIT_HEALTH_FREQUENT", "player") end
         else
+            -- Camelot's character frame refreshes UnitPVPName on a rank change.
+            if v.pvpName ~= old.pvpName then ev("PLAYER_PVP_RANK_CHANGED", "player") end
             if not deepEq(v.chargedPowerPoints or {}, old.chargedPowerPoints or {}) then ev("UNIT_POWER_POINT_CHARGE", "player") end
             if (v.pvp == true) ~= (old.pvp == true) then ev("PLAYER_PVP_FLAG_CHANGED", v.pvp == true) end
             if (v.honor or 0) ~= (old.honor or 0) or (v.honorMax or 0) ~= (old.honorMax or 0) then ev("HONOR_XP_UPDATE", "player") end
@@ -17957,6 +18061,7 @@ return function(env)
         if (not v.afk) ~= (not old.afk) or (not v.dnd) ~= (not old.dnd) then ev("PLAYER_FLAGS_CHANGED", "player") end
         if not deepEq(v.weaponEnchants or {}, old.weaponEnchants or {}) then ev("WEAPON_ENCHANT_CHANGED") end
         if (not v.moving) ~= (not old.moving) then ev(v.moving and "PLAYER_STARTED_MOVING" or "PLAYER_STOPPED_MOVING") end
+        if v.impulseID and v.impulseID ~= old.impulseID then ev("PLAYER_IMPULSE_APPLIED") end
         local bar, prior = v.actionBar or {}, old.actionBar or {}
         if (bar.bonusOffset or 0) ~= (prior.bonusOffset or 0) then ev("UPDATE_BONUS_ACTIONBAR") end
         if (bar.override == true) ~= (prior.override == true) then ev("UPDATE_OVERRIDE_ACTIONBAR") end
@@ -18037,13 +18142,21 @@ return function(env)
         for bag in pairs(seen) do order[#order + 1] = bag end
         table.sort(order)
         local resized
+        -- Camelot BankItemButtonBagMixin reads the tab buttons from these two containers.
+        local bagIndex = client == "forever" and _G.Enum.BagIndex
         for _, bag in ipairs(order) do
-            if bag == _G.BANK_CONTAINER then
-                local now, before = (v[bag] or {}).slots or {}, (old[bag] or {}).slots or {}
-                for slot = 1, bankSlots() do
-                    if not deepEq(now[slot], before[slot]) then ev("PLAYERBANKSLOTS_CHANGED", slot) end
+            local account = bagIndex and bag == bagIndex.Accountbanktab
+            local character = bagIndex and bag == bagIndex.Characterbanktab
+            if bag == _G.BANK_CONTAINER or account or character then
+                local before, now = old[bag] or {}, v[bag] or {}
+                local oldSlots, newSlots = before.slots or {}, now.slots or {}
+                local count = bag == _G.BANK_CONTAINER and bankSlots() or math.max(before.size or 0, now.size or 0)
+                local name = account and "PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED" or "PLAYERBANKSLOTS_CHANGED"
+                for slot = 1, count do
+                    if not deepEq(oldSlots[slot], newSlots[slot]) then ev(name, slot) end
                 end
-            elseif not v[bag] or not old[bag] or v[bag].size ~= old[bag].size then
+            end
+            if bag ~= _G.BANK_CONTAINER and (not v[bag] or not old[bag] or v[bag].size ~= old[bag].size) then
                 resized = true
                 -- The stock container manager can reopen a resized bag when setup updates.
                 if bag > 0 and old[bag] and _G.IsBagOpen(bag) then ev("BAG_CLOSED", bag) end
@@ -18261,17 +18374,29 @@ return function(env)
         end
     end
     function fires.quests(v, old)
-        local previous, current = {}, {}
+        if client == "forever" and old.contributions and v.contributions then
+            for _, id in ipairs(v.activeContributions or {}) do
+                local row, prior = v.contributions[id], old.contributions[id]
+                if row and prior and row.result ~= nil and row.hasPending ~= nil and prior.hasPending ~= row.hasPending then
+                    ev("CONTRIBUTION_COLLECTOR_PENDING", id, row.hasPending, row.result)
+                end
+            end
+        end
+        local previous, current, waypointChanged = {}, {}, false
         for _, q in ipairs(old) do if q.id and not q.header then previous[q.id] = q end end
         for _, q in ipairs(v) do if q.id and not q.header then current[q.id] = true end end
         for _, q in ipairs(old) do
             if q.id and not q.header and not current[q.id] then
+                waypointChanged = waypointChanged or q.waypoint ~= nil
                 if client == "era" then ev("QUEST_REMOVED", q.id)
                 else ev("QUEST_REMOVED", q.id, q.isReplayQuest == true) end
             end
         end
         for _, q in ipairs(v) do
             local before = previous[q.id]
+            if q.id and not q.header then
+                waypointChanged = waypointChanged or not deepEq(before and before.waypoint, q.waypoint)
+            end
             if before and not q.header then
                 local was, ready = complete(before), complete(q)
                 if was ~= ready or not deepEq(before.objectives or {}, q.objectives or {}) then ev("QUEST_WATCH_UPDATE", q.id) end
@@ -18280,6 +18405,7 @@ return function(env)
         end
         ev("QUEST_LOG_UPDATE")
         ev("UNIT_QUEST_LOG_CHANGED", "player")
+        if client == "forever" and waypointChanged then ev("WAYPOINT_UPDATE") end
         local shared = v.sharedQuest
         v.sharedQuest = nil
         local previousOffer = S.sharedQuest
@@ -18349,9 +18475,12 @@ return function(env)
         end
     end
     function fires.known() ev("SPELLS_CHANGED") end
-    function fires.talents(v)
+    function fires.talents(v, old)
         ev("PLAYER_TALENT_UPDATE")
         ev("CHARACTER_POINTS_CHANGED", 0)
+        if client == "forever" and v.selectedSpec ~= nil and v.selectedSpec ~= old.selectedSpec then
+            ev("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+        end
         -- SpecializationInfoDocumentation supplies the pet flag for a reported reset.
         if v.involuntaryReset then ev("TALENTS_INVOLUNTARILY_RESET", v.involuntaryReset == "pet") end
         if v.failedLearn == "talent" then ev("PLAYER_LEARN_TALENT_FAILED") end
@@ -18674,12 +18803,36 @@ return function(env)
     end
     -- LootDocumentation: incoming notifications can be supplied without an active loot window or roll.
     function fires.lootNotifications(v)
+        if v.cancelAll then
+            if S.lootRolls then
+                for id in pairs(S.lootRolls) do
+                    if type(id) == "number" then S.lootRolls[id] = nil end
+                end
+            end
+            ev("CANCEL_ALL_LOOT_ROLLS")
+        end
         local loot, confirm, needRoll = v.encounterLoot, v.confirmDisenchant, v.mainSpecNeed
         if loot then
             ev("ENCOUNTER_LOOT_RECEIVED", loot.encounterID, loot.itemID, loot.itemLink, loot.quantity, loot.itemName, loot.fileName)
         end
         if confirm then ev("CONFIRM_DISENCHANT_ROLL", confirm.rollID, confirm.rollType) end
         if needRoll then ev("MAIN_SPEC_NEED_ROLL", needRoll.rollID, needRoll.roll, needRoll.isWinning) end
+    end
+    -- ItemDocumentation and SpellDocumentation supply payloads for incoming item notifications.
+    function fires.itemNotifications(v)
+        local changed, enchanted = v.changed, v.enchanted
+        if changed then ev("ITEM_CHANGED", changed.previousHyperlink, changed.newHyperlink) end
+        if enchanted then
+            local loc, item = enchanted.enchantedItem
+            if loc then
+                if loc.equipmentSlot then
+                    item = _G.ItemLocation:CreateFromEquipmentSlot(loc.equipmentSlot)
+                else
+                    item = _G.ItemLocation:CreateFromBagAndSlot(loc.bag, loc.slot)
+                end
+            end
+            ev("ENCHANT_SPELL_COMPLETED", enchanted.successful, item)
+        end
     end
     function fires.pvp(v, old)
         if activeBattlefield(v) ~= activeBattlefield(old) then ev("UPDATE_ACTIVE_BATTLEFIELD") end

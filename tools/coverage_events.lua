@@ -18,6 +18,11 @@ local function exercise(ctx)
     local function change(trigger, patch) action(trigger, ctx.character, patch) end
     collect("load", ctx.ns)
     action("render", ctx.advance, 1/32)
+    if C_Ping and C_Ping.SendMacroPing then
+        action("ping-settings", ctx.state, { ping = { cooldownMs = 500 } })
+        action("ping", C_Ping.SendMacroPing, { type = 1 })
+        action("ping-retry", C_Ping.SendMacroPing, { type = 1 })
+    end
     action("timer-start", ctx.state, { worldTimers = { [9] = { name = "Timer", elapsed = 0, type = 1 } } })
     action("timer-stop", ctx.state, { worldTimers = false })
     action("played", RequestTimePlayed)
@@ -89,7 +94,7 @@ local function exercise(ctx)
     change("bag-resize", { bags = { [0] = {}, [1] = { size = 8 } } })
     action("close-resized-bag", CloseBag, 1)
     local guard = "Creature-0-0-0-0-2-0000000002"
-    change("units", { player = { health = 50, maxHealth = 100, honor = 20, honorMax = 100, honorLevel = 2, level = 20, maxLevel = 50, pvpRank = 3, chargedPowerPoints = { 2 },
+    change("units", { player = { health = 50, maxHealth = 100, honor = 20, honorMax = 100, honorLevel = 2, level = 20, maxLevel = 50, pvpRank = 3, pvpName = "Scout", chargedPowerPoints = { 2 },
         screenshotFails = true, comboTargetGUID = guard, comboPoints = 2, percentMaxHealthAdjusted = 0.25,
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
@@ -241,7 +246,7 @@ local function exercise(ctx)
     end
     ctx.advance(0)
     collect("watch", ctx.ns)
-    change("quest-progress", { quests = { { id = 7, title = "Quest", isAutoComplete = true,
+    change("quest-progress", { quests = { { id = 7, title = "Quest", isAutoComplete = true, waypoint = { mapID = 84, x = .2, y = .3 },
         objectives = { { text = "Gather", done = true } } } } })
     change("questgiver", { player = { webTicket = false, level = 9, xp = 95, xpMax = 100 },
         questgiver = { active = { { id = 7, title = "Quest", rewardXP = 25, rewardMoney = 10, rewards = { 118 } } } } })
@@ -264,7 +269,8 @@ local function exercise(ctx)
         action("abandon", AbandonQuest)
     end
     change("shared-quest", { quests = { sharedQuest = { id = 413, title = "Shared Errand", name = "Guide" } } })
-    action("read", ctx.state, { itemText = { pages = { "First", "Second" } } })
+    action("read", ctx.state, { itemText = { pages = { "First", "Second" }, translationDelay = .1 } })
+    action("translated", ctx.advance, .1)
     action("next-page", ItemTextNextPage)
     assert(ItemTextGetText() == "Second")
     action("close-book", CloseItemText)
@@ -294,6 +300,7 @@ local function exercise(ctx)
     change("roll", { lootRolls = { { item = 2589, timeLeft = 5000, confirmReason = 1, lootHandle = 42 } } })
     action("roll-need", RollOnLoot, 1, 1)
     action("confirm-roll", ConfirmLootRoll, 1, 1)
+    change("incoming-item", { itemNotifications = { enchanted = { successful = true, enchantedItem = { equipmentSlot = 16 } } } })
     change("roll-batch-ended", { lootRolls = {} })
     if interface == 11509 then
         local row = { rollID = 9, players = { { name = "Roller" } } }
@@ -592,7 +599,8 @@ local function exercise(ctx)
         action("auction-favorite", C_AuctionHouse.SetFavoriteItem, itemKey, true)
         action("close-auction", C_AuctionHouse.CloseAuctionHouse)
     end
-    change("guild-leader", { guild = { name = "Guild", rankIndex = 0, tabard = { emblemFileID = 401 } } })
+    change("guild-leader", { guild = { name = "Guild", rankIndex = 0,
+        challenges = { { id = 2, current = 1, max = 3, description = "Runs" } }, tabard = { emblemFileID = 401 } } })
     if C_GuildInfo and C_GuildInfo.SetMOTD then
         action("guild-motd", C_GuildInfo.SetMOTD, "Welcome")
     end
@@ -606,6 +614,7 @@ local function exercise(ctx)
     end
     if RequestGuildChallengeInfo then
         action("guild-challenges", RequestGuildChallengeInfo)
+        action("guild-completion", ctx.state, { guildChallenge = { challengeType = 2, currentCount = 2, maxCount = 3, goldAwarded = 500 } })
     end
     if RequestGuildRewards then
         action("guild-rewards", RequestGuildRewards)
@@ -627,9 +636,9 @@ local function exercise(ctx)
     action("pet-stop", PetStopAttack)
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
-    change("move", { player = { portraitRevision = 0, guildInviteDeclineEnabled = false, moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
+    change("move", { player = { impulseID = 1, runes = { { type = 1, ready = false } }, portraitRevision = 0, guildInviteDeclineEnabled = false, moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
         incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
-    change("halt", { player = { portraitRevision = 1, guildInviteDeclineEnabled = true, companions = {} } })
+    change("halt", { player = { runes = { { type = 2, ready = true } }, portraitRevision = 1, guildInviteDeclineEnabled = true, companions = {} } })
     change("learn-companion", { player = { companions = { CRITTER = {
         { creatureID = 7, spellID = 8, name = "Companion", icon = "icon", active = false },
     } } } })
@@ -709,7 +718,12 @@ local function exercise(ctx)
         action("remove-appearance", ctx.state, { transmog = { sources = {} } })
     end
     if ctx.client == "forever" then
-        change("incoming-loot", { lootNotifications = {
+        change("bank-tabs", { bags = {
+            [Enum.BagIndex.Characterbanktab] = { slots = { [3] = 2589 } },
+            [Enum.BagIndex.Accountbanktab] = { slots = { [2] = 2592 } },
+        } })
+        change("incoming-item", { itemNotifications = { changed = { previousHyperlink = "item:2589", newHyperlink = "item:2592" } } })
+        change("incoming-loot", { lootNotifications = { cancelAll = true,
             encounterLoot = { encounterID = 112, itemID = 2589, itemLink = "item:2589", quantity = 2,
                 itemName = "Linen Cloth", fileName = "cloth" },
             confirmDisenchant = { rollID = 3, rollType = 3 },

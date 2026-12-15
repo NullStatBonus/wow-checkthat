@@ -6931,13 +6931,26 @@ return function(env)
             if type(v) ~= "table" or type(v.pages) ~= "table" or not v.pages[v.page or 1] then
                 error("itemText needs a pages list and a valid starting page", 0)
             end
-            S.itemText = copy(v)
-            S.itemText.page = v.page or 1
+            local delay = v.translationDelay
+            if delay ~= nil and (type(delay) ~= "number" or not (delay >= 0 and delay < math.huge)) then
+                error("itemText.translationDelay needs finite nonnegative seconds", 0)
+            end
+            local text = copy(v)
+            text.page = v.page or 1
+            S.itemText = text
+            if delay then
+                _G.C_Timer.After(delay, function()
+                    if S.itemText ~= text then return end
+                    text.translationDelay = nil
+                    event("ITEM_TEXT_READY")
+                end)
+                return { { "ITEM_TEXT_BEGIN", n = 1 }, { "ITEM_TEXT_TRANSLATION", delay, n = 2 } }
+            end
             return { { "ITEM_TEXT_BEGIN", n = 1 }, { "ITEM_TEXT_READY", n = 1 } }
         end
         local function turn(delta)
             local t = S.itemText
-            if not t or not t.pages[t.page + delta] then return end
+            if not t or t.translationDelay or not t.pages[t.page + delta] then return end
             t.page = t.page + delta
             fire("ITEM_TEXT_READY")
         end
@@ -11344,6 +11357,27 @@ return function(env)
     end)
     def("C_EventToastManager.RemoveCurrentToast", function() table.remove(S.toasts, 1) end)
     def("C_GuildInfo.GuildRoster", function() fire("GUILD_ROSTER_UPDATE", false) end)
+    -- GuildInfoDocumentation supplies the completion payload. Communities reads
+    -- the same count from the existing character guild challenge records.
+    capi.areas.guildChallenge = function(v)
+        local function integer(value, minimum)
+            return type(value) == "number" and value >= minimum and value % 1 == 0
+        end
+        if type(v) ~= "table" or not integer(v.challengeType, 1) or not integer(v.currentCount, 1)
+            or not integer(v.maxCount, 1) or v.currentCount > v.maxCount or not integer(v.goldAwarded, 0) then
+            error("guildChallenge needs valid challengeType, currentCount, maxCount and goldAwarded", 0)
+        end
+        local guild = (C() or {}).guild
+        for _, challenge in ipairs(guild and guild.challenges or {}) do
+            if challenge.id == v.challengeType then
+                if v.currentCount <= (challenge.current or 0) then return {} end
+                challenge.current, challenge.max = v.currentCount, v.maxCount
+                return { { "GUILD_CHALLENGE_COMPLETED", v.challengeType, v.currentCount, v.maxCount, v.goldAwarded, n = 5 },
+                    { "GUILD_CHALLENGE_UPDATED", n = 1 } }
+            end
+        end
+        return {}
+    end
     -- A countdown needs a group (wiki: API C_PartyInfo.DoCountdown); the start event follows.
     def("C_PartyInfo.DoCountdown", function(seconds)
         local c = C()

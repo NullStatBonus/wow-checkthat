@@ -521,6 +521,20 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Interaction and world fixtures
+
+On both clients, use `ctx.character` to supply an absolute `player.classTrialLogoutAt` on the GetTime clock, an explicit `pvp.numArenaOpponents` independent of known specs, or a new positive `player.impulseID`. Change a rune’s boolean `ready` between snapshots for a power update. Era also reports changes to its numeric `type`.
+
+- Set `ctx.state({ itemText = { pages = {"Text"}, translationDelay = 2 } })` to delay readiness by two seconds. Closing or replacing the book cancels the old notification.
+- For a matching row in `guild.challenges`, set `ctx.state({ guildChallenge = { challengeType = 2, currentCount = 2, maxCount = 3, goldAwarded = 500 } })`. The count advances once. The fixture leaves balances unchanged.
+- Use `ctx.character({ itemNotifications = { enchanted = { successful = true, enchantedItem = { equipmentSlot = 16 } } } })` for an enchant report. The location can also be a bag and slot or absent. Forever accepts `itemNotifications.changed` with `previousHyperlink` and `newHyperlink`. These messages report outcomes without rewriting gear. Forever’s `lootNotifications.cancelAll = true` clears active rolls before notifying listeners.
+
+Forever supports additional state in `ctx.character`.
+
+- For `interaction.type = Enum.PlayerInteractionType.IslandQueue`, supply `maxGroupSize` and `difficulties` rows with `difficultyId` and `previewRewardQuestId`. The island queue, Chromie Time, item interaction and contribution close methods each close only the matching interaction.
+- During a ContributionCollector interaction, `Contribute(id)` marks an active contribution pending if its configured result is Success. Supply the next `quests.contributions[id]` snapshot with `hasPending = false`, a result and the ID still in `quests.activeContributions` to deliver completion. The fixture does not award rewards or spend currency.
+- Supply `location.closestObjects[id] = { x = .1, y = .2, distance = 3 }` for object positions. Changing a quest’s `waypoint`, `player.pvpName`, `talents.selectedSpec` or bank tab slots notifies listeners. Use `Enum.BagIndex.Characterbanktab` and `Enum.BagIndex.Accountbanktab` as bag keys.
+
 ### Tooltip and collection updates
 
 At level 9 a tooltip request for an item in `uncachedItems` schedules `TOOLTIP_DATA_UPDATE` with a nil data instance ID when the item becomes readable. Requests for the same item before `ctx.advance(0)` share one notification. On Forever, `ctx.state({ tooltipData = { worldCursor = { id = 3, name = "Chest", anchorType = Enum.WorldCursorAnchorType.Cursor } } })` reports a hover. Clear the area to report departure.
