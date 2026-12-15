@@ -15346,48 +15346,56 @@ return function(env)
         end
         d.GetLFGDungeonRewardInfo = function(id, i) return reward(rewards(id), i) end
         d.GetLFGDungeonShortageRewardInfo = function(id, shortage, i) return reward(rewards(id, shortage), i) end
-        if client == "forever" then
+        do
+            -- Era exposes these names but has no enabled finder. Require an explicit
+            -- catalog so existing fixtures still report unresolved calls.
+            local function detail(name, read)
+                if client == "forever" then d[name] = read; return end
+                d[name] = function(...)
+                    if lfg().catalogDetails then return read(...) end
+                    if st.onEmpty then st.onEmpty(name, ...) end
+                end
+            end
             local function rewardLink(r, i)
                 local item = r and list(r.items)[i]
                 if item then return item.link end
             end
-            d.GetLFGDungeonRewardLink = function(id, i) return rewardLink(rewards(id), i) end
+            detail("GetLFGDungeonRewardLink", function(id, i) return rewardLink(rewards(id), i) end)
             -- Historical LFDFrame uses the dungeon ID in the cap bar tuple.
-            d.GetLFGDungeonRewardCapBarInfo = function(id)
+            detail("GetLFGDungeonRewardCapBarInfo", function(id)
                 local cap = (dungeon(id) or {}).rewardCap
                 if cap then
                     return cap.currencyID, id, cap.specificQuantity, cap.specificLimit,
                         cap.overallQuantity, cap.overallLimit, cap.periodPurseQuantity, cap.periodPurseLimit,
                         cap.purseQuantity, cap.purseLimit
                 end
-            end
-            d.GetLFGDungeonRewardCapInfo = function(id)
+            end)
+            detail("GetLFGDungeonRewardCapInfo", function(id)
                 local cap = (dungeon(id) or {}).rewardCap
                 if cap then
                     return cap.currencyID, cap.currencyQuantity, cap.specificQuantity, cap.specificLimit,
                         cap.overallQuantity, cap.overallLimit, cap.periodPurseQuantity, cap.periodPurseLimit,
                         cap.purseQuantity, cap.purseLimit, cap.isWeekly
                 end
-            end
-            d.GetLFGDungeonShortageRewardLink = function(id, shortage, i) return rewardLink(rewards(id, shortage), i) end
-            d.GetLFGDungeonNumEncounters = function(id)
+            end)
+            detail("GetLFGDungeonShortageRewardLink", function(id, shortage, i) return rewardLink(rewards(id, shortage), i) end)
+            detail("GetLFGDungeonNumEncounters", function(id)
                 local r = dungeon(id)
                 if not r then return end
                 local encounters, done = list(r.encounters), 0
                 for _, e in ipairs(encounters) do if e.killed then done = done + 1 end end
                 return #encounters, done
-            end
-            d.GetLFGDungeonEncounterInfo = function(id, i)
+            end)
+            detail("GetLFGDungeonEncounterInfo", function(id, i)
                 local e = list((dungeon(id) or {}).encounters)[i]
                 if e then return e.name, e.texture, e.killed == true end
-            end
-            d.GetRandomDungeonBestChoice = function() return lfg().bestChoice end
-            d.DungeonAppearsInRandomLFD = function(id) return (dungeon(id) or {}).randomCategory end
-            d.GetNumDungeonForRandomSlot = function(id)
+            end)
+            detail("GetRandomDungeonBestChoice", function() return lfg().bestChoice end)
+            detail("GetNumDungeonForRandomSlot", function(id)
                 local r = dungeon(id)
                 if r then return #list(r.pool) end
-            end
-            d.GetDungeonForRandomSlot = function(id, i) return list((dungeon(id) or {}).pool)[i] end
+            end)
+            detail("GetDungeonForRandomSlot", function(id, i) return list((dungeon(id) or {}).pool)[i] end)
         end
         do
             local function state()
@@ -15401,6 +15409,7 @@ return function(env)
                 return out
             end
             if client == "forever" then
+                d.DungeonAppearsInRandomLFD = function(id) return (dungeon(id) or {}).randomCategory end
                 d.GetBestRFChoice = function()
                     if _G.C_LFGInfo.IsLFREnabled() then return lfg().bestRaidChoice end
                 end
@@ -18996,6 +19005,36 @@ return function(env)
     function build.lfg(v)
         need(type(v) == "table", "lfg is { activities, results, dungeons, random, raids, queue, proposal, completion }")
         local out = copy(v)
+        if client == "era" then
+            need(out.catalogDetails == nil or type(out.catalogDetails) == "boolean", "lfg.catalogDetails needs a boolean")
+            if out.catalogDetails then
+                need(out.dungeons == nil or type(out.dungeons) == "table", "lfg.dungeons needs a map")
+                local function checkRewards(r)
+                    need(type(r) == "table", "dungeon rewards need a record")
+                    if r.items == nil then return end
+                    recordList(r.items, "dungeon reward items")
+                    for _, item in ipairs(r.items) do
+                        need(item.link == nil or type(item.link) == "string", "dungeon reward link needs a string")
+                    end
+                end
+                for id, row in pairs(out.dungeons or {}) do
+                    need(isID(id) and type(row) == "table", "dungeon details need records by ID")
+                    validateIDs("dungeon pool", row.pool)
+                    if row.encounters ~= nil then
+                        recordList(row.encounters, "dungeon encounters")
+                        for _, encounter in ipairs(row.encounters) do
+                            need(encounter.killed == nil or type(encounter.killed) == "boolean",
+                                "dungeon encounter killed needs a boolean")
+                        end
+                    end
+                    if row.rewards ~= nil then checkRewards(row.rewards) end
+                    if row.shortages ~= nil then
+                        recordList(row.shortages, "dungeon shortages")
+                        for _, shortage in ipairs(row.shortages) do checkRewards(shortage) end
+                    end
+                end
+            end
+        end
         if out.entryExpiration ~= nil then
             need(out.activeEntry == nil and (out.entryExpiration == "timeout" or out.entryExpiration == "tooManyPlayers"),
                 "lfg.entryExpiration needs timeout or tooManyPlayers without an active entry")
@@ -19171,6 +19210,8 @@ return function(env)
             references(out.choiceOrder, "lfg.choiceOrder", true)
             references(out.raidChoiceOrder, "lfg.raidChoiceOrder", true)
             if out.bestRaidChoice ~= nil then references({out.bestRaidChoice}, "lfg.bestRaidChoice") end
+        end
+        if client == "forever" or out.catalogDetails then
             if out.bestChoice ~= nil then references({out.bestChoice}, "lfg.bestChoice") end
             for _, row in pairs(list(out.dungeons)) do
                 if type(row) == "table" then

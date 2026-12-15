@@ -741,6 +741,8 @@ denies insecure calls. A simulated secure caller receives an unresolved
 result because the harness cannot establish value provenance. No native
 taint owner or live lifetime was measured.
 
+Both censuses include the nine catalog reads. Classic LFGFrame.xml passes dungeon, shortage and reward indices. Shared LFGFrame.lua reads encounter counts, boss names, kill flags, reward caps and random slot pools. Classic LFDFrame.lua reads the best choice. The bar tuple follows the existing historical LFDFrame convention and the encounter texture follows the proposal fixture. These are signature references only. Era requires explicit catalog details. CTProbe did not observe calls or active Era finder access.
+
 Both censuses expose the four finder preference calls. Shared LFGFrame.lua uses caller-owned checkbox and collapse maps and applies header changes to matching group IDs. The Era fixture uses these signatures only when the corresponding map is supplied. No Era panel activation, native defaults or persistence were observed. CTProbe reports dungeon and raid finders disabled on Era 71313.
 
 Era Classic QueueStatusFrame registers proposal, queue and role callbacks.
