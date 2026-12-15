@@ -1,6 +1,7 @@
 """Join the two-client offline and live checks without exporting player records."""
 from collections import Counter
 import json
+import math
 import os
 import re
 import sys
@@ -224,7 +225,45 @@ def calibration_groups(client):
             or (client == "era" and name not in ("M3", "M4", "I14", "I17", "S4", "S6", "S13"))}
 
 
-def gap_build(bundle, client):
+def rule_gap(data, build, rules, functions):
+    """M4 retains the first result. Only compare it with the same build and argument."""
+    invalid = data.get("invalid")
+    for field in ("active", "float"):
+        control = invalid.get(field) if isinstance(invalid, dict) else None
+        if not isinstance(control, dict) or not isinstance(control.get("err"), str) or not control["err"]:
+            return "missing"
+    rows = data["rules"]
+    if (not isinstance(rows, dict) or type(data.get("n")) is not int or data["n"] != len(rows)
+            or (rules is not None and rows.keys() != rules.keys())
+            or ("preservesFalse" in data and data["preservesFalse"] is not True)):
+        return "missing"
+    for name, row in rows.items():
+        if not isinstance(row, dict):
+            return "missing"
+        for field, api in (("active", "IsGameRuleActive"), ("float", "GetGameRuleAsFloat")):
+            value = row.get(field)
+            if field == "active":
+                # Old M4 folded false and errors together. Do not compare those rows.
+                if "preservesFalse" not in data and isinstance(value, dict) and value.keys() == {"err"} and value["err"] is True:
+                    continue
+                if type(value) is not bool:
+                    return "missing"
+            elif type(value) is not int and (type(value) is not float or not math.isfinite(value)):
+                return "missing"
+            if rules is None or not functions:
+                continue
+            sample = functions.get("C_GameRules." + api, {}).get(str(rules[name]))
+            if not isinstance(sample, dict) or sample.get("build") != build:
+                continue
+            if not valid_value(sample) or sample["n"] < 1:
+                return "missing"
+            values = sample["v"]
+            first = values.get("1") if isinstance(values, dict) else values[0] if values else None
+            if first != value or isinstance(first, bool) != isinstance(value, bool):
+                return "mismatch"
+
+
+def gap_build(bundle, client, rules=None, functions=None):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
     if any(row.get("sourceBuild", build) != build for rows in gaps.values() for row in rows.values()):
@@ -321,6 +360,10 @@ def gap_build(bundle, client):
                         or data["scrappable"] + data["notScrappable"] + data["scrapNil"] != data["items"]
                         or data["accountUntilEquip"] + data["accountNil"] > data["items"]):
                     return "missing"
+            if name == "M4":
+                issue = rule_gap(data, build, rules, functions)
+                if issue:
+                    return issue
             if name == "M1" and any(type(data.get(key)) is not int for key in (
                     "gameMinusLocalMinutes", "serverLocalMinusTimeSeconds", "serverMinusTimeSeconds",
                     "calendarMinusGameMinutes", "calendarWeekdayRange")):
@@ -379,8 +422,12 @@ def calibration_sources():
             return json.load(f)
     values = read("measured-values")["clients"]
     gaps = read("measured-gaps")["clients"]
-    builds = {cl: dict(census=read(cl)["build"], gaps=gap_build(gaps[cl], cl), values=value_build(values[cl]))
-              for cl in ct.CLIENT_ALIAS}
+    builds = {}
+    for cl in ct.CLIENT_ALIAS:
+        census = read(cl)
+        rules = census.get("enums", {}).get("GameRule", {}) if census["build"] == gaps[cl]["build"] else None
+        builds[cl] = dict(census=census["build"], values=value_build(values[cl]),
+                          gaps=gap_build(gaps[cl], cl, rules, values[cl].get("functions")))
     return builds, {cl: value_inventory(values[cl], builds[cl]["census"]) for cl in ct.CLIENT_ALIAS}
 
 

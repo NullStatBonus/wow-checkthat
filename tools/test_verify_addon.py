@@ -49,16 +49,20 @@ class Verification(unittest.TestCase):
             clients = {cl: {"build": "1", "functions": {"Read": {"": {"build": "1", "n": 0, "v": {}}}}}
                        for cl in ct.CLIENT_ALIAS}
             for cl in clients:
-                (root / (cl + ".json")).write_text(json.dumps({"build": "1"}))
+                census = json.loads((source / (cl + ".json")).read_text())
+                (root / (cl + ".json")).write_text(json.dumps({"build": "1", "enums": census["enums"]}))
                 for rows in gaps[cl]["gaps"].values():
                     for row in rows.values():
                         row.pop("sourceBuild", None)
                 gaps[cl]["build"] = "1"
 
-            def check(key=None, status=None):
+            def read_builds():
                 for filename, data in (("values", clients), ("gaps", gaps)):
                     (root / ("measured-" + filename + ".json")).write_text(json.dumps({"clients": data}))
-                self.builds = v.provenance()
+                return v.provenance()
+
+            def check(key=None, status=None):
+                self.builds = read_builds()
                 report = self.report()
                 self.assertTrue(report["offlinePassed"])
                 self.assertTrue(report["clients"]["forever"]["verified"])
@@ -66,6 +70,32 @@ class Verification(unittest.TestCase):
                 if key:
                     self.assertEqual(self.builds["era"][key], status)
 
+            rules = json.loads((source / "forever.json").read_text())["enums"]["GameRule"]
+            m4 = next(iter(gaps["forever"]["gaps"]["M4"].values()))["v"]
+
+            with patch.dict(m4, rules={"Other": {"float": 0, "active": True}}, n=1):
+                self.assertEqual(read_builds()["forever"]["gaps"], "missing")
+            with patch.dict(m4, preservesFalse=True):
+                self.assertEqual(v.rule_gap(m4, "1", rules, {}), "missing")
+            with patch.dict(m4, invalid={"active": {"err": "usage"}}):
+                self.assertEqual(v.rule_gap(m4, "1", rules, {}), "missing")
+            row = m4["rules"]["PvPRuleset"]
+            for bad in (False, float("nan"), float("inf"), None):
+                with patch.dict(row, float=bad):
+                    self.assertEqual(v.rule_gap(m4, "1", rules, {}), "missing")
+            with patch.dict(row, active=False):
+                template = dict(build="1", n=1, v={"1": False})
+                functions = {"C_GameRules.IsGameRuleActive": {str(rules["PvPRuleset"]): template}}
+                self.assertIsNone(v.rule_gap(m4, "1", rules, functions))
+                template["v"]["1"] = True
+                with patch.dict(clients["forever"]["functions"], functions):
+                    self.builds = read_builds()
+                    self.assertEqual(self.builds["forever"]["gaps"], "mismatch")
+                    self.assertFalse(self.report()["clients"]["forever"]["verified"])
+                template["v"]["1"] = 0
+                self.assertEqual(v.rule_gap(m4, "1", rules, functions), "mismatch")
+                template["build"] = "0"
+                self.assertIsNone(v.rule_gap(m4, "1", rules, functions))
             check()
             with patch.dict(clients["era"], functions={}):
                 check("values", "missing")
