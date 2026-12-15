@@ -228,4 +228,23 @@ test("isolated settings, audio and popup commands reach only the selected reader
     T.same(calls, { "W21", "P7", "W16" })
     T.eq(StaticPopupDialogs.CTPROBE_W16, nil)
 end)
+
+test("helper refresh records a handled fault without testing invalid securecall targets", function()
+    local st, G = session()
+    local saved = geterrorhandler()
+    SlashCmdList.CTPROBE("gaps helpers")
+    st.advance(2)
+    T.eq(geterrorhandler(), saved)
+    T.ok(G.db().M7)
+    local result = G.db().M7.v
+    T.ok(result.secureCallFunctionError.ok)
+    T.eq(result.securecallNil, nil)
+    T.eq(result.securecallNumber, nil)
+    T.eq(result.securecallMissingName, nil)
+    G.db().M7 = nil
+    H.stub(_G, "seterrorhandler", function() end)
+    SlashCmdList.CTPROBE("gaps helpers")
+    st.advance(2)
+    T.eq(G.db().M7, nil)
+end)
 finish()

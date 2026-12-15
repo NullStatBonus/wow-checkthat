@@ -2,6 +2,8 @@
 
 This is the collection guide for [#900](https://github.com/NullStatBonus/wow-checkthat/issues/900). The development probe passed offline tests. Native behavior remains unverified. Keep the saved file private. Skip any group already captured on this build. No RowCheck repeat is needed.
 
+**Setup** Use the six development folders from this directory. The regular deployment script copies CTProbe alone. The companions supply startup, dependency and reload observations. Keep CheckThat installed for the tick sound. For full coverage use a level 10 character and a level 1 character with default bindings. Missing prerequisites leave individual gaps open.
+
 **Before play** install and enable the current CTProbe, CTProbeGameType, CTProbeQuirks, CTProbeDepA, CTProbeDepB and CTProbeLoD folders before login. Leave CTProbeLoD unloaded until requested. Leave unrelated addons off. Use the same character and level for the main session. Older captures used an English client and a level 10 Mage. Keep the level 1 checks separate. Do not start inventory, collect, idle, or a full harvest. Stop on an error or disconnect. Keep the last saved checkpoint.
 
 ## Main character
@@ -30,8 +32,16 @@ Run one command at a time outside combat. Save with `/reload` after each result.
 - `/ctp gaps companions` checks startup and loads CTProbeLoD. Wait for chat. If prompted, reload and run the same command once more. Save again.
 - `/ctp gaps catalogs` reads game rules, console variables, maps and atlases.
 - `/ctp gaps widgets` checks private test widgets. Leave the UI open until the animation finishes.
+- `/ctp gaps helpers` checks Lua functions. It temporarily catches one intentional error and forwards unrelated errors.
+- `/ctp gaps contracts` checks frame protection and widget results. Leave the UI alone until the command finishes.
+- `/ctp gaps templates` checks template names that the previous build rejected. Wait for completion. Stop if chat reports unexpected creation.
+- `/ctp gaps controls` checks a dropdown and three sliders. Close menus before starting. A test menu may flash. Save before opening other menus.
+- `/ctp gaps panel` briefly opens and closes a test panel. Close other panels first.
+- `/ctp gaps editmode` starts with Edit Mode closed and no active encounter. Open Edit Mode within a minute. Wait for chat to confirm the reading. Close Edit Mode without changing your layout.
+- `/ctp gaps cache` checks an unavailable item and two tooltip calls. Wait about six seconds for the result.
+- `/ctp gaps tooltip` needs four equipped items, two items in the first 16 backpack slots and a helpful effect on your character. It records line counts, colors, item quality and dispel information. It discards tooltip text and item identities.
 - `/ctp gaps timing` measures data requests, tooltip updates and event counts. Stay still for about 22 seconds.
-- `/ctp gaps slots` checks cooldowns and spellbook slots. Leave an action slot empty and wait for your Hearthstone cooldown to end. The optional item check runs only if the Hearthstone is in the first backpack slot. Skip that part by leaving another item there.
+- `/ctp gaps slots` checks cooldowns and spellbook slots. Leave an action slot empty and wait for your Hearthstone cooldown to end. Put the Hearthstone in the first backpack slot before this check. Other items leave the item lookup unmeasured.
 - `/ctp gaps links` checks 18 fixed item links. Use a level 10 character. Skip this command if one is unavailable.
 - `/ctp gaps read W21` checks private Settings category tables. Leave Settings closed.
 - `/ctp gaps read W16` briefly shows and closes a test dialog. Use only with no other dialog open. Leave its buttons alone.
@@ -60,12 +70,17 @@ These are the 75 groups open at the start of the refresh. The table records what
 | Timing | M16 T1 T4 P9 | Keep each callback separate. Save before retrying a timeout. |
 | Widgets | W7 W11 W10 W9 | Private fonts, buttons, layouts and animation. |
 | Companions | H1 H2 H3 H5 H7 | GameType and Quirks startup, DepA and DepB across reload, LoD loaded through its reader twice across reload. |
-| Review native loading | H4 | Bulk load-on-demand calls remain isolated because of native crash risk. |
+| Review native loading | H4 | Excluded. Startup observations cannot recover the loader return values for 38 stock addons. Never use a bulk load for this refresh. |
 | Slots | U9 S1 S11 | First backpack slot only, no saved GUID. Compare empty action and spellbook results. |
 | Links | I20 | Require all 18 samples on a level 10 character. |
 | Individual reads | W21 W16 P7 | Private category methods, popup lifecycle and sound result shapes. |
-| Review error handling | M7 | Deliberate errors include a secure call. |
-| Review timing and item requests | I4 T2 T3 | Invalid item requests, invalid tooltip setters and potentially private tooltip text. |
-| Review UI | I17 W12 W15 W19 W23 W24 | Edit Mode closed and open, templates, controls and protected widget behavior. |
+| Helpers | M7 | One marked callback error. Excludes three invalid secure-call targets. |
+| Cache | I4 T2 | One failed request and its event sequence, then an uncached link and ID. No invalid bag, unit or spell setters. |
+| Tooltip | T3 | Anonymous shapes for equipment, backpack, two fixed spells and the first helpful aura. Additional lines are replay fixtures. |
+| Contracts | W19 W23 | Protection tuple and 215 explicit method outcomes across 14 widget types. No restricted snippets, getter discovery or setter trials. |
+| Templates | W12 | Only the 53 previously rejected names. One attempt per name with its original type. |
+| Controls | W15 | Legacy dropdown lifecycle and slider templates. No global frame count or context menu. |
+| Panel | W24 | Left panel state before, during and after display. No chat links or item reference tooltip. |
+| Edit Mode | I17 | Closed and open timeline, at most six stock preview events. Replay checks event queries. It cannot prove event creation or cancellation. |
 
 Use `ct gaps --src /path/to/CTProbe.lua --check` before importing. A saved reading establishes capture only. Verify its build, compare the required scenes and replay current observations independently. Keep raw saves outside Git.

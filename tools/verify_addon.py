@@ -564,6 +564,21 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 return "missing"
             if name == "I9" and row.get("sourceBuild", build) == "1.60.1.71346" and not complete_loot_window(data):
                 return "missing"
+            if fresh_forever and row.get("sourceBuild", build) == build:
+                if name == "W12":
+                    templates = data["templates"]
+                    if (not isinstance(templates, dict) or type(data.get("count")) is not int
+                            or data["count"] != len(templates)
+                            or sum(isinstance(t, dict) and bool(t.get("err")) for t in templates.values()) != 53):
+                        return "missing"
+                if name == "I20" and (type(data.get("missing")) is not int or data["missing"] != 0
+                                      or not isinstance(data["samples"], list) or len(data["samples"]) != 18):
+                    return "missing"
+                if name == "T3" and (not all(isinstance(data[k], dict) for k in fields)
+                                     or len(data["gear"]) != 4 or len(data["bags"]) != 2
+                                     or set(data["spells"]) != {"1459", "2061"}
+                                     or set(data["aura"]) != {"unitAura", "unitBuff"}):
+                    return "missing"
             if name == "W19":
                 issue = calibration_difference(data["protected"], dict(n=2, v=[True, True]))
                 if issue:

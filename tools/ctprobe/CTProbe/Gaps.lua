@@ -229,6 +229,13 @@ local batches = {
     bindings = { "C5" },
     slots = { "S1", "S11", "U9" },
     links = { "I20" },
+    contracts = { "W19", "W23" },
+    panel = { "W24" },
+    controls = { "W15" },
+    templates = { "W12" },
+    tooltip = { "T3" },
+    cache = { "I4", "T2" },
+    helpers = { "M7" },
     widgets = { "W7", "W11", "W10", "W9" },
     timing = { "M16", "T1", "T4", "P9" },
 }
@@ -242,6 +249,7 @@ function G.startBatch(name)
         if type(v) ~= "table" or v == G.WAIT or not next(v) or v.err or v.missing == true then return false end
         if id == "I20" then return v.missing == 0 and type(v.samples) == "table" and #v.samples == 18 end
         if id == "U9" then return v.itemIDByGUID and v.itemIDByGUID.v and v.itemIDByGUID.v[1] == 6948 end
+        if id == "M7" then return type(v.secureCallFunctionError) == "table" end
         if id == "W10" then return type(v.layouts) == "table" and next(v.layouts) ~= nil end
         return true
     end
@@ -267,7 +275,8 @@ function G.startBatch(name)
             return
         end
         local r = readers[id]
-        if r and r.kind == "async" and forClient(id) and not G.SOLO[id]
+        if r and r.kind == "async" and forClient(id)
+            and (not G.SOLO[id] or name == "panel" and id == "W24" or name == "controls" and id == "W15")
             and name ~= "baseline" and name ~= "starter" then
             -- A stop discards this callback. Wait for it to drain before starting
             -- any other reader that might use the same tooltip, timer or event.
@@ -294,7 +303,10 @@ function G.startBatch(name)
         end
         local value
         if r and r.kind == "idle" and forClient(id) and not G.SOLO[id] then
-            local ok, result = pcall(r.fn)
+            local fn = r.fn
+            if id == "T3" then fn = G.publicTooltip end
+            local ok, result
+            if id == "M7" then ok, result = pcall(fn, "refresh") else ok, result = pcall(fn) end
             if ok and valid(id, result) then value = result end
         end
         if value then G.put(id, value) else missing[#missing+1] = id end

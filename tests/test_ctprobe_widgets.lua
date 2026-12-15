@@ -104,4 +104,129 @@ test("empty layout snapshots stay open for retry", function()
     T.eq(G.db().W10, nil)
     T.eq(G.db().W9, nil)
 end)
+
+test("contracts capture protection and all 215 explicit getters without running restricted code or setter trials", function()
+    local st, G = session()
+    local executions, widgets = 0, {}
+    local create = CreateFrame
+    H.stub(_G, "CreateFrame", function(kind, name, parent, template)
+        local f = create(kind, name, parent, template)
+        if template == "SecureHandlerBaseTemplate" then f.Execute = function() executions = executions + 1 end end
+        widgets[#widgets+1] = f
+        return f
+    end)
+    SlashCmdList.CTPROBE("gaps contracts")
+    st.advance(4)
+    local db = G.db()
+    T.ok(db.W19)
+    T.same(db.W19.v.protected, { n = 2, v = { true, true } })
+    T.eq(executions, 0)
+    local count, types = 0, 0
+    for _, row in pairs(db.W23.v.types) do
+        types = types + 1
+        T.eq(row.setters, nil)
+        T.eq(row.methods, nil)
+        T.eq(row.getters.GetAlpha, nil)
+        T.ok(row.getters.GetScript.err)
+        for _ in pairs(row.getters) do count = count + 1 end
+    end
+    T.eq(types, 14)
+    T.eq(count, 215)
+    for _, w in ipairs(widgets) do T.ok(not w:IsShown()) end
+end)
+
+test("contracts stop between widgets and discard partial results", function()
+    local st, G = session()
+    G.put("W19", { protected = { n = 2, v = { true, true } } })
+    local create, count = CreateFrame, 0
+    H.stub(_G, "CreateFrame", function(...) count = count + 1; return create(...) end)
+    SlashCmdList.CTPROBE("gaps contracts")
+    T.ok(count > 0)
+    local started = count
+    SlashCmdList.CTPROBE("gaps stop")
+    st.advance(3)
+    T.eq(count, started)
+    T.eq(G.db().W23, nil)
+    T.eq(G.pendingBatch, nil)
+end)
+
+test("panel refresh leaves occupied slots and item links alone", function()
+    local st, G = session()
+    local busy, links = true, 0
+    H.stub(_G, "GetUIPanel", function(slot) if busy and slot == "center" then return UIParent end end)
+    H.stub(_G, "SetItemRef", function() links = links + 1 end)
+    SlashCmdList.CTPROBE("gaps panel")
+    st.advance(2)
+    T.eq(G.db().W24, nil)
+    T.eq(CTProbePanel, nil)
+    busy = false
+    SlashCmdList.CTPROBE("gaps panel")
+    st.advance(2)
+    T.ok(G.db().W24)
+    T.eq(links, 0)
+    T.eq(G.db().W24.v.afterShow.shown, true)
+    T.eq(CTProbePanel:IsShown(), false)
+    T.eq(UIPanelWindows.CTProbePanel, nil)
+end)
+test("focused tooltip command never falls back to the legacy text reader", function()
+    local st, G = session()
+    local called = 0
+    G.publicTooltip = function() called = called + 1; return G.WAIT end
+    G.readers.T3.fn = function() return { private = true } end
+    SlashCmdList.CTPROBE("gaps tooltip")
+    st.advance(2)
+    T.eq(called, 1)
+    T.eq(G.db().T3, nil)
+end)
+
+test("controls require a free list, avoid enumeration and ignore later dropdowns", function()
+    local st, G = session()
+    local enumerated = false
+    H.stub(_G, "EnumerateFrames", function() enumerated = true end)
+    local list = DropDownList1
+    list:Show()
+    SlashCmdList.CTPROBE("gaps controls")
+    st.advance(2)
+    T.ok(list:IsShown())
+    T.eq(G.db().W15, nil)
+    list:Hide()
+    SlashCmdList.CTPROBE("gaps controls")
+    st.advance(2)
+    T.ok(G.db().W15)
+    local result = G.db().W15.v
+    T.eq(enumerated, false)
+    T.eq(result.menu, nil)
+    T.eq(result.dropdown.owner, true)
+    T.eq(list:IsShown(), false)
+    T.ok(result.sliders.UISliderTemplate.minmax)
+    list:Show()
+    list:Hide()
+    T.same(result.dropdown.events, { "OnShow", "OnHide" })
+end)
+
+test("template refresh attempts only previously rejected types, once each and one per update", function()
+    local st, G = session()
+    local create, calls, seen, previous = CreateFrame, 0, {}, nil
+    H.stub(_G, "CreateFrame", function(kind, name, parent, template)
+        if template then
+            calls = calls + 1
+            seen[template] = (seen[template] or 0) + 1
+            if previous == GetTime() then seen.burst = true end
+            previous = GetTime()
+        end
+        return create(kind, name, parent, template)
+    end)
+    SlashCmdList.CTPROBE("gaps templates")
+    T.eq(calls, 1)
+    st.advance(5)
+    T.eq(calls, 53)
+    T.eq(seen.burst, nil)
+    T.eq(seen.CustomAuraButtonTemplate, nil)
+    local result = G.db().W12.v
+    T.eq(result.count, 53)
+    for template, entry in pairs(result.templates) do
+        T.eq(seen[template], 1)
+        T.ok(entry.err:find("forbidden frame", 1, true))
+    end
+end)
 finish()

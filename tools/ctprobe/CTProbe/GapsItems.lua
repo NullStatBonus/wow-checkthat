@@ -92,15 +92,24 @@ local function lineText(s)
     if s:find("<", 1, true) or nameLine(s) then return { redacted = true, len = #s } end
     return G.text(s)
 end
-local function colour(fs, getter)
+local function colour(fs, getter, shapeOnly)
     local ok, r, g, b = pcall(fs[getter], fs)
+    if shapeOnly then
+        local function channel(v) return type(v) == "number" and v >= 0 and v <= 1 end
+        if not ok or not channel(r) or not channel(g) or not channel(b) then error("invalid tooltip colour") end
+    end
     if ok and type(r) == "number" then return { round(r), round(g), round(b) } end
 end
 -- The lines of a tooltip: per line the left and right text and their colours.
-local function tipLines(tip, cap)
+local function tipLines(tip, cap, shapeOnly)
     local out = { lines = {} }
     local ok, n = pcall(tip.NumLines, tip)
-    out.numLines = ok and G.keep(n) or nil
+    if shapeOnly then
+        if not ok or type(n) ~= "number" or n < 1 or n > 12 or n % 1 ~= 0 then return end
+        out.numLines = n
+    else
+        out.numLines = ok and G.keep(n) or nil
+    end
     local name = tip:GetName()
     for i = 1, math.min(ok and tonumber(n) or 0, cap or 12) do
         local e = {}
@@ -108,9 +117,10 @@ local function tipLines(tip, cap)
             local fs = name and _G[name .. "Text" .. side .. i]
             if type(fs) == "table" and fs.GetText then
                 local okT, text = pcall(fs.GetText, fs)
+                if shapeOnly and not okT then return end
                 if okT and type(text) == "string" and text ~= "" then
-                    e[side:lower()] = lineText(text)
-                    e[side:lower() .. "Colour"] = fs.GetTextColor and colour(fs, "GetTextColor")
+                    e[side:lower()] = shapeOnly or lineText(text)
+                    e[side:lower() .. "Colour"] = colour(fs, "GetTextColor", shapeOnly)
                 end
             end
         end
@@ -668,7 +678,16 @@ end)
 G.onScenes(function()
     if type(EventRegistry) ~= "table" or type(EventRegistry.RegisterCallback) ~= "function" or G.client() ~= "forever" then return end
     EventRegistry:RegisterCallback("EditMode.Enter", function()
-        if CTProbeDB and CTProbeDB.gapsScenes then C_Timer.After(0.5, function() G.idleStage(function() end, { "I17" }) end) end
+        local function enabled()
+            if not CTProbeDB or not CTProbeDB.gapsScenes or G.batch then return false end
+            local saved = G.db().I17
+            return not (saved and saved.v and saved.v.readOnly)
+        end
+        if enabled() then
+            C_Timer.After(0.5, function()
+                if enabled() then G.idleStage(function() end, { "I17" }) end
+            end)
+        end
     end, G)
 end)
 
@@ -728,6 +747,7 @@ G.idle("T2", function()
     local out = {}
     out.uncachedLink = probeSet(t, "SetHyperlink", "item:9999999")
     out.uncachedItemId = probeSet(t, "SetItemByID", 9999999)
+    if G.batch then pcall(t.Hide, t); return out end
     local empty
     for slot = 1, 19 do
         local ok, id = raw("GetInventoryItemID", "player", slot)
@@ -759,7 +779,78 @@ local function tipOf(t, name, ...)
     if not r[1] then out.err = G.text(tostring(r[2])) end
     return out
 end
-G.idle("T3", function()
+local function publicTip(t, name, ...)
+    t:SetOwner(UIParent, "ANCHOR_NONE")
+    t:ClearLines()
+    local first = t[name](t, ...)
+    local row = tipLines(t, 12, true)
+    if not row or not row.lines[1].left then return end
+    if issecretvalue and issecretvalue(first) then return end
+    if first ~= nil and type(first) ~= "boolean" then return end
+    row.ret = first
+    return row
+end
+
+-- Keep only line presence, count, colour and a boolean result. Quality and
+-- dispel presence are independent inputs for the offline title checks.
+local function readPublicTooltip(t)
+    local gear, bags = {}, {}
+    for slot = 1, 19 do
+        local ok, quality = raw("GetInventoryItemQuality", "player", slot)
+        if ok and type(quality) == "number" and quality >= 0 and quality <= 8 and quality % 1 == 0 then
+            gear[#gear + 1] = { slot = slot, quality = quality }
+            if #gear == 4 then break end
+        end
+    end
+    local okN, slots = raw("C_Container.GetContainerNumSlots", 0)
+    if okN and type(slots) == "number" then
+        for slot = 1, math.min(slots, 16) do
+            local ok, info = raw("C_Container.GetContainerItemInfo", 0, slot)
+            local quality = ok and type(info) == "table" and info.quality
+            if type(quality) == "number" and quality >= 0 and quality <= 8 and quality % 1 == 0 then
+                bags[#bags + 1] = { slot = slot, quality = quality }
+                if #bags == 2 then break end
+            end
+        end
+    end
+    local ok, aura = raw("C_UnitAuras.GetAuraDataByIndex", "player", 1, "HELPFUL")
+    if #gear < 4 or #bags < 2 or not ok or type(aura) ~= "table" then return end
+    local hasDispel = type(aura.dispelName) == "string" and aura.dispelName ~= ""
+    local out = { gear = {}, bags = {}, spells = {}, aura = {} }
+    for _, item in ipairs(gear) do
+        local row = publicTip(t, "SetInventoryItem", "player", item.slot)
+        if not row then return end
+        row.quality = item.quality
+        out.gear[tostring(item.slot)] = row
+    end
+    for _, item in ipairs(bags) do
+        local row = publicTip(t, "SetBagItem", 0, item.slot)
+        if not row then return end
+        row.quality = item.quality
+        out.bags["0:" .. item.slot] = row
+    end
+    for _, id in ipairs({ 1459, 2061 }) do
+        local row = publicTip(t, "SetSpellByID", id)
+        if not row then return end
+        out.spells[tostring(id)] = row
+    end
+    out.aura.unitAura = publicTip(t, "SetUnitAura", "player", 1, "HELPFUL")
+    out.aura.unitBuff = publicTip(t, "SetUnitBuff", "player", 1)
+    if not out.aura.unitAura or not out.aura.unitBuff then return end
+    out.aura.unitAura.hasDispel, out.aura.unitBuff.hasDispel = hasDispel, hasDispel
+    return out
+end
+
+function G.publicTooltip()
+    local t = ownTip()
+    if not t then return G.WAIT end
+    local ok, out = pcall(readPublicTooltip, t)
+    pcall(t.Hide, t)
+    return ok and out or G.WAIT
+end
+
+G.idle("T3", function(public)
+    if public then return G.publicTooltip() end
     local t = ownTip()
     if not t then return { noTooltip = true } end
     local out = { gear = {}, bags = {}, spells = {}, aura = {} }

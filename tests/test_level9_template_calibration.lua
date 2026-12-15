@@ -20,7 +20,9 @@ for _, client in ipairs(W.BOTH) do
                 end
             end
             T.eq(count, capture.count)
-            T.ok(next(expected), "missing forbidden results")
+            for template in pairs(H.FORBIDDEN_TEMPLATES[name]) do
+                if template ~= template:lower() then T.ok(expected[template], "missing rejection of " .. template) end
+            end
         end, toc)
         T.same(actual, expected, name .. " W12 forbidden templates")
     end)

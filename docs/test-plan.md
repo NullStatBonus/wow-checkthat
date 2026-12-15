@@ -513,7 +513,7 @@ Use Forever 1.60.1.71346 outside combat. Follow the [collection guide](../tools/
 
 ## 20. Focused Forever slots and links (CTProbe)
 
-Use Forever 1.60.1.71346 outside combat with a level 10 character. Leave one action slot empty. Use a ready Hearthstone in the first backpack slot for the optional item check.
+Use Forever 1.60.1.71346 outside combat with a level 10 character. Leave one action slot empty. Put a ready Hearthstone in the first backpack slot for the item check.
 
 1. Type `/ctp gaps slots`.
    Check: the probe reports saved readings or names the missing group.
@@ -521,3 +521,35 @@ Use Forever 1.60.1.71346 outside combat with a level 10 character. Leave one act
 2. Type `/ctp gaps links`.
    Check: chat confirms completion only after all links are available.
    Log: I20 has 18 ordered samples and zero misses.
+
+## 21. Focused Forever widget and tooltip readings (CTProbe)
+
+Use Forever 1.60.1.71346 outside combat. Close all panels and menus. Use the [collection guide](../tools/ctprobe/forever-refresh.md) for save points and prerequisites.
+
+1. Type `/ctp gaps contracts`.
+   Check: the scan finishes without taking keyboard focus.
+   Log: W19 contains the protection tuple. W23 contains 215 calls on 14 types.
+2. Type `/ctp gaps templates`.
+   Check: the scan finishes without opening any window.
+   Log: W12 contains 53 separate errors.
+3. Type `/ctp gaps controls`.
+   Check: the test menu closes by itself.
+   Log: W15 contains the dropdown events and three slider results.
+4. Type `/ctp gaps panel`.
+   Check: the test panel closes by itself.
+   Log: W24 contains the panel state before, during and after display.
+5. With no active encounter, type `/ctp gaps editmode`.
+   Check: the probe asks you to open Edit Mode.
+   Log: the probe has no new I17 result yet.
+6. Open Edit Mode within one minute.
+   Check: the probe reports the result without changing your layout.
+   Log: I17 contains both snapshots and the readOnly flag.
+7. With Edit Mode closed, type `/ctp gaps cache`.
+   Check: the scan finishes with no tooltip left on screen.
+   Log: I4 records failed item events. T2 records the uncached link and ID.
+8. With four equipped items, two items in the first 16 backpack slots and a helpful effect, type `/ctp gaps tooltip`.
+   Check: the probe reports the result and hides its tooltip.
+   Log: T3 records line shapes without tooltip text.
+9. Type `/ctp gaps helpers`.
+   Check: the scan finishes without an error window.
+   Log: M7 records secureCallFunctionError and skips invalid function targets.

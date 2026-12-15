@@ -132,6 +132,35 @@ class Verification(unittest.TestCase):
             old = dict(build=older, gaps={"S4": {"a": {"v": nodes}}, "S13": {"b": {"v": hashes}}})
             self.assertEqual(v.gap_build(old, "forever"), older)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_current_forever_tree_profile_passes_verifier_and_replay(self):
+        # Simulate one recollection of S4, S6 and S13 on the current build.
+        forever = aligned_gaps()["forever"]
+        groups = ("S4", "S6", "S13")
+        profile = "MAGE-Gnome-10"
+        gaps = {gid: {profile: forever["gaps"][gid][profile]} for gid in groups}
+        bundle = dict(build=forever["build"], gaps=gaps)
+        with patch.dict(v.CALIBRATION_FIELDS, {gid: v.CALIBRATION_FIELDS[gid] for gid in groups}, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), forever["build"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            snapshot = folder / "snapshot.json"
+            snapshot.write_text(json.dumps({"clients": {"forever": bundle}}))
+            for gid in groups:
+                (folder / (gid + ".json")).write_text(json.dumps({
+                    "forever": dict(build=bundle["build"], gaps={gid: gaps[gid]})
+                }))
+            log = folder / "replay.log"
+            env = dict(os.environ, CT_CALIBRATION_DIR=tmp, CT_CALIBRATION_LOG=str(log),
+                       CT_PROFILE_SNAPSHOT=str(snapshot))
+            # The replay and static providers must read the same current bundle.
+            lua = ('package.loaded["checkthat.bundledSnapshot"] = os.getenv("CT_PROFILE_SNAPSHOT"); '
+                   'dofile("tests/test_level9_tree_calibration.lua")')
+            result = ct.run_luajit(["-e", lua], ct.ROOT, env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(set(log.read_text().splitlines()), {"forever " + gid for gid in groups})
+
     def test_inventory_distinguishes_partial_coverage_and_usable_templates(self):
         fresh = dict(n=0, v={}, build="2")
         older = dict(n=1, v=[False], build="1")
@@ -240,6 +269,28 @@ class Verification(unittest.TestCase):
             ):
                 with self.subTest(client=client, changes=changes), patch.dict(target, changes):
                     self.assertEqual(v.gap_build(bundle, client), expected)
+
+    def test_focused_forever_samples_require_complete_probe_sets(self):
+        bundle = aligned_gaps()["forever"]
+        def value(name):
+            return next(iter(bundle["gaps"][name].values()))["v"]
+
+        templates, links, tooltip = value("W12"), value("I20"), value("T3")
+        rejected = {name: row for name, row in templates["templates"].items() if row.get("err")}
+        self.assertEqual(len(rejected), 53)
+        templates.update(templates=rejected, count=len(rejected))
+        self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
+        for target, change in (
+            (templates, dict(templates=dict(list(rejected.items())[1:]), count=52)),
+            (templates, dict(count=True)),
+            (links, dict(samples=links["samples"][:-1])),
+            (links, dict(missing=1)),
+            (tooltip, dict(bags={"0:1": {}})),
+            (tooltip, dict(spells={"1": {}, "2": {}})),
+            (tooltip, dict(aura={"unitAura": {}})),
+        ):
+            with self.subTest(fields=list(change)), patch.dict(target, change):
+                self.assertEqual(v.gap_build(bundle, "forever"), "missing")
 
     def test_current_loot_requires_the_same_window_from_ready_to_close(self):
         bundle = aligned_gaps()["forever"]

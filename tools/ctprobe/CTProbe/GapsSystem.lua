@@ -743,7 +743,7 @@ G.idle("M6", function()
 end)
 
 -- M7: C-side helpers. Calls Clamp, Round, Lerp, tDeleteItem, wipe, strsplit, strtrim, strjoin and securecall with fixed arguments in pcall.
-G.idle("M7", function()
+G.idle("M7", function(mode)
     local out = {}
     local function add(label, fn, ...) out[label] = try(rawget(_G, fn) or G.resolve(fn), ...) end
     add("clampIn", "Clamp", 5, 0, 3); add("clampLow", "Clamp", -1, 0, 3); add("clampSwapped", "Clamp", 1, 3, 0); add("clampStrings", "Clamp", "a", 0, 3)
@@ -753,7 +753,12 @@ G.idle("M7", function()
     add("strsplitNumber", "strsplit", ",", 12); add("strsplitMulti", "strsplit", ",;", "a;b,c")
     add("strtrim", "strtrim", "  a  "); add("strtrimNil", "strtrim", nil); add("strtrimNumber", "strtrim", 5); add("strtrimChars", "strtrim", "xxaxx", "x")
     add("strjoin", "strjoin", ",", "a", "b"); add("strjoinNumbers", "strjoin", ",", 1, 2)
-    add("securecallNil", "securecall", nil); add("securecallNumber", "securecall", 5); add("securecallName", "securecall", "type", 1); add("securecallMissingName", "securecall", "CTProbeNoSuchFunction")
+    -- The focused refresh skips invalid targets: their native errors have no probe-owned marker.
+    if mode ~= "refresh" then
+        add("securecallNil", "securecall", nil); add("securecallNumber", "securecall", 5)
+    end
+    add("securecallName", "securecall", "type", 1)
+    if mode ~= "refresh" then add("securecallMissingName", "securecall", "CTProbeNoSuchFunction") end
     add("securecallFunction", "securecall", function(a) return a, a end, 7)
     local t = { 1, 2, 3, 2 }
     local r = try(rawget(_G, "tDeleteItem"), t, 2)
@@ -768,7 +773,27 @@ G.idle("M7", function()
     out.wipeNumber = try(rawget(_G, "wipe"), 5)
     add("tContains", "tContains", { 1, 2 }, 2); add("tIndexOf", "tIndexOf", { 1, 2 }, 2); add("tIndexOfMissing", "tIndexOf", { 1, 2 }, 9)
     add("copyTable", "CopyTable", { a = { 1 } }); add("mixin", "Mixin", {}, { a = 1 }); add("tInvert", "tInvert", { a = 1 })
-    add("secureCallFunctionError", "securecall", function() error("ctprobe test") end)
+    if mode ~= "refresh" then
+        add("secureCallFunctionError", "securecall", function() error("ctprobe test") end)
+        return out
+    end
+    local getHandler, setHandler = _G.geterrorhandler, _G.seterrorhandler
+    local secure = _G.securecall
+    if type(secure) == "function" and type(getHandler) == "function" and type(setHandler) == "function" then
+        local previous = getHandler()
+        if type(previous) == "function" then
+            local marker = "CTProbe M7 intentional securecall error"
+            local function scoped(err, ...)
+                if err ~= marker then return previous(err, ...) end
+            end
+            setHandler(scoped)
+            if getHandler() ~= scoped then return out end
+            local ok, result = pcall(try, secure, function() error(marker, 0) end)
+            if getHandler() == scoped then setHandler(previous) end
+            if not ok then error(result, 0) end
+            out.secureCallFunctionError = result
+        end
+    end
     return out
 end)
 

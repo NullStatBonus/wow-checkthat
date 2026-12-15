@@ -10,18 +10,28 @@ local function linesFor(row, title, dispel)
     for i, line in ipairs(row.lines) do
         local left = line.left ~= nil and (i == 1 and title or "Fixture left " .. i) or nil
         local right = line.right ~= nil and (i == 1 and dispel or "Fixture right " .. i) or nil
-        lines[i] = { left = left, right = right, leftColour = line.leftColour, rightColour = line.rightColour }
+        lines[i] = { left = left and true, right = right and true, leftColour = line.leftColour, rightColour = line.rightColour }
         if i > 1 then
             extra[i - 1] = { left = left, right = right, color = line.leftColour, rightColor = line.rightColour }
         end
     end
-    return { numLines = row.numLines, lines = lines, ret = row.ret }, extra
+    return { numLines = row.numLines, lines = lines, ret = row.ret, quality = row.quality, hasDispel = row.hasDispel }, extra
+end
+
+local function quality(row)
+    -- Historical captures omit quality metadata.
+    return row.quality or (row.lines[1].leftColour[1] == 0.118 and 2 or 1)
 end
 
 for _, client in ipairs(W.BOTH) do
     test(client[1] .. " CTProbe T3 inventory, bag, aura and spell tooltip shapes", function()
         W.final(function(ctx, st)
-            local observed = sample(st, "T3")
+            local observed, build = sample(st, "T3")
+            local historical = build ~= st.surface.build or client[1] == "era"
+            local aura = observed.aura.unitAura
+            local hasDispel = aura.hasDispel
+            if historical and hasDispel == nil then hasDispel = aura.lines[1].right ~= nil end
+            T.eq(type(hasDispel), "boolean")
             local spells = {}
             local items = { equipment = {}, bags = {}, auras = {}, spellbook = { tabs = { { spells = spells } } } }
             local expected = { gear = {}, bags = {}, aura = {}, spells = {} }
@@ -30,8 +40,9 @@ for _, client in ipairs(W.BOTH) do
                 local id = 900000 + tonumber(slot)
                 local tooltip
                 expected.gear[slot], tooltip = linesFor(row, title)
-                local quality = row.lines[1].leftColour[1] == 0.118 and 2 or 1
-                items.equipment[tonumber(slot)] = { id = id, name = title, quality = quality, tooltip = tooltip }
+                if not historical then T.eq(type(row.quality), "number") end
+                expected.gear[slot].quality = quality(row)
+                items.equipment[tonumber(slot)] = { id = id, name = title, quality = quality(row), tooltip = tooltip }
             end
             for key, row in pairs(observed.bags) do
                 local bag, slot = key:match("^(%d+):(%d+)$")
@@ -41,13 +52,17 @@ for _, client in ipairs(W.BOTH) do
                 expected.bags[key], tooltip = linesFor(row, title)
                 local container = items.bags[bag] or { size = 0, slots = {} }
                 container.size = math.max(container.size, slot)
-                container.slots[slot] = { id = 900100 + bag * 100 + slot, name = title, tooltip = tooltip }
+                if not historical then T.eq(type(row.quality), "number") end
+                expected.bags[key].quality = quality(row)
+                container.slots[slot] = { id = 900100 + bag * 100 + slot, name = title, quality = quality(row), tooltip = tooltip }
                 items.bags[bag] = container
             end
-            local title, dispel = "Fixture aura", "Magic"
+            local title, dispel = "Fixture aura", hasDispel and "Magic" or nil
             local tooltip
-            expected.aura.unitAura, tooltip = linesFor(observed.aura.unitAura, title, dispel)
+            expected.aura.unitAura, tooltip = linesFor(aura, title, dispel)
             expected.aura.unitBuff = linesFor(observed.aura.unitBuff, title, dispel)
+            if not historical then T.eq(type(observed.aura.unitBuff.hasDispel), "boolean") end
+            expected.aura.unitAura.hasDispel, expected.aura.unitBuff.hasDispel = hasDispel, hasDispel
             items.auras.player = { { spellId = 901000, name = title, dispelName = dispel, tooltip = tooltip } }
             for id, row in pairs(observed.spells) do
                 local name = "Fixture spell " .. id
@@ -57,7 +72,7 @@ for _, client in ipairs(W.BOTH) do
             end
             ctx.character(items)
 
-            local actual = readers()("T3")
+            local actual = readers()("T3", true)
             T.same(actual.gear, expected.gear, "inventory tooltips")
             T.same(actual.bags, expected.bags, "bag tooltips")
             T.same(actual.aura, expected.aura, "aura tooltips")

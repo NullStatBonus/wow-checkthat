@@ -39,6 +39,11 @@ Install by copying the `CTProbe` folder into the game's `Interface/AddOns` folde
 | `/ctp gaps catalogs`, `/ctp gaps widgets`, `/ctp gaps timing` | 900 | Run one [Forever group](forever-refresh.md) at a time. Stop discards pending results. Reload after a timeout. |
 | `/ctp gaps companions` | 900 | Read startup and load only CTProbeLoD. Repeat after reload if prompted. |
 | `/ctp gaps slots`, `/ctp gaps links` | 900 | Check empty action and spellbook slots, plus a Hearthstone in backpack slot 1 if present. Run links separately at level 10 for 18 fixed items. |
+| `/ctp gaps helpers` | 900 | Check Lua helper results. The probe handles its own intentional error and forwards unrelated messages. |
+| `/ctp gaps contracts`, `/ctp gaps templates` | 900 | Read frame protection, explicit widget outcomes or previously rejected template names. See [Forever refresh](forever-refresh.md) for limits. |
+| `/ctp gaps controls`, `/ctp gaps panel` | 900 | Close other menus and panels first. Each command checks its own UI separately. |
+| `/ctp gaps editmode` | 900 | Start with Edit Mode closed. Open it manually within 60 seconds. The probe reads stock previews. |
+| `/ctp gaps cache`, `/ctp gaps tooltip` | 900 | Separately check failed requests and anonymous tooltip shapes. The latter needs equipped gear, backpack items and a helpful effect. |
 | `/ctp gaps bindings` | 900 | Read a level 1 binding profile. Use only with default keys. |
 | `/ctp gaps watch` | 900 | Switch from general scenes to seven focused groups until reload or `/ctp gaps off`. A new login requires a new watch. |
 | `/ctp gaps items` | 900 | On Forever 1.60.1.71346, refresh only the 20,294 full item IDs in the bundled recording. Each batch reads up to eight IDs. Combat pauses the scan. Use `/ctp gaps stop` to pause, then `/reload` to save. Repeat the command on the same build to resume. |

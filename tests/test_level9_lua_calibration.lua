@@ -9,12 +9,24 @@ for _, client in ipairs(W.BOTH) do
         W.final(function(_, st)
             local replay = readers()
             T.same(replay("M6"), sample(st, "M6"), name .. " format")
-            -- In a test the default handler rethrows. Use a returning handler as in the probe.
             local saved = geterrorhandler()
-            seterrorhandler(function() end)
-            local helpers = replay("M7")
-            seterrorhandler(saved)
             local expected = sample(st, "M7")
+            local helpers = replay("M7", "refresh")
+            T.eq(geterrorhandler(), saved)
+            if expected.securecallNil then
+                -- Compare the original reader with every historical field, including invalid targets.
+                seterrorhandler(function() end)
+                local full = replay("M7")
+                seterrorhandler(saved)
+                for key, row in pairs(full) do
+                    if key == "securecallNil" or key == "securecallNumber" or key == "securecallMissingName" then
+                        T.eq(helpers[key], nil)
+                    else
+                        T.same(helpers[key], row, key)
+                    end
+                end
+                helpers = full
+            end
             if name == "era" then
                 -- The source file and local variable names differ in the Lua implementation.
                 for _, key in ipairs({ "clampStrings", "roundString", "lerpNil" }) do
@@ -37,4 +49,44 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
     end)
 end
+test("level 9: M7 forwards unrelated handler errors and restores the handler", function()
+    W.final(function()
+        local replay = readers()
+        local saved, native = geterrorhandler(), securecall
+        local seen = {}
+        local function handler(err)
+            seen[#seen + 1] = err
+            error(err, 0)
+        end
+        local setHandler = seterrorhandler
+        T.finally(function() setHandler(saved) end)
+        setHandler(handler)
+        H.stub(_G, "securecall", function(target, ...)
+            if type(target) == "function" and select("#", ...) == 0 then
+                geterrorhandler()("unrelated fault")
+            end
+            return native(target, ...)
+        end)
+        local result = replay("M7", "refresh").secureCallFunctionError
+        T.same(seen, { "unrelated fault" })
+        T.same(result, { ok = false, err = "unrelated fault" })
+        T.eq(geterrorhandler(), handler)
+    end, W.ERA)
+end)
+test("level 9: focused M7 respects a handler installed during the call", function()
+    W.final(function()
+        local saved, setHandler, native = geterrorhandler(), seterrorhandler, securecall
+        T.finally(function() setHandler(saved) end)
+        local function replacement() end
+        H.stub(_G, "securecall", function(target, ...)
+            if type(target) == "function" and select("#", ...) == 0 then
+                setHandler(replacement)
+                return
+            end
+            return native(target, ...)
+        end)
+        readers()("M7", "refresh")
+        T.eq(geterrorhandler(), replacement)
+    end, W.ERA)
+end)
 W.finish()

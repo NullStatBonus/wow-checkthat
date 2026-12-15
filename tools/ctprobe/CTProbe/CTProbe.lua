@@ -2882,6 +2882,7 @@ end
 SlashCmdList.CTPROBE = function(msg)
     if ctNS.gaps and ctNS.gaps.batch then
         if msg == "gaps stop" then
+            if ctNS.gaps.stopEditMode then ctNS.gaps.stopEditMode() end
             ctNS.gaps.batch = nil
             say("gaps: paused. Repeat the command to resume")
         else say("gaps: scan in progress. /ctp gaps stop to pause") end
@@ -2901,7 +2902,7 @@ SlashCmdList.CTPROBE = function(msg)
         return
     end
     local group = msg:match("^gaps (%a+)$")
-    local focused = group and (group == "watch" or group == "companions" or gaps().isBatch(group))
+    local focused = group and (group == "watch" or group == "companions" or group == "editmode" or gaps().isBatch(group))
     if focused or msg == "gaps items" or msg == "gaps nodes" then
         if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
             or ctNS.harvestingItems
@@ -2913,6 +2914,8 @@ SlashCmdList.CTPROBE = function(msg)
             CTProbeDB.gapsScenes = nil
             gaps().scenesOn(true)
             say("gaps: watching selected scenes until reload")
+        elseif group == "editmode" then
+            gaps().readEditMode()
         elseif group == "companions" then
             gaps().companions()
         elseif focused then
