@@ -21,11 +21,33 @@ test("Era specialization unlearn records the index without abandoning the profes
     end, W.ERA), "returned [true|0|2|Blacksmithing|Armorsmith|0|true]")
 end)
 
-test("Forever leaves specialization unlearn on its unmodeled legacy surface", function()
+test("Forever does not infer a specialization without a configured target", function()
     T.eq(W.withState(9, function(_, st)
         UnlearnSpecialization(2)
         return W.J(st.character.state().unlearnSpecializationRequest == nil)
     end, W.FOREVER), "returned [true]")
+end)
+
+test("Forever records the requested player or pet specialization without changing either", function()
+    W.withState(9, function(ctx, st)
+        ctx.character({
+            talents = { selectedSpec = 1, tabs = { { id = 62, name = "Arcane" }, { id = 63, name = "Fire" } } },
+            pet = { name = "Fox", specializations = { { id = 74, name = "Ferocity" } } },
+        })
+        local events = W.watch("PLAYER_TALENT_UPDATE", "PET_BAR_UPDATE")
+        UnlearnSpecialization(2, true)
+        UnlearnSpecialization(1, "pet")
+        UnlearnSpecialization(1, false, nil)
+        T.eq(ctx.character().unlearnSpecializationRequest, nil)
+        T.eq(select("#", UnlearnSpecialization(2, false)), 0)
+        T.same(ctx.character().unlearnSpecializationRequest, { specIndex = 2, isPet = false })
+        UnlearnSpecialization(1, true)
+        T.same(ctx.character().unlearnSpecializationRequest, { specIndex = 1, isPet = true })
+        T.eq(ctx.character().talents.selectedSpec, 1)
+        T.eq(ctx.character().pet.specializations[1].id, 74)
+        T.same(events, {})
+        T.eq(st.character.forReload().unlearnSpecializationRequest, nil)
+    end, W.FOREVER)
 end)
 
 W.finish()

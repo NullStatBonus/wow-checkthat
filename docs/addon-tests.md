@@ -720,7 +720,9 @@ On Forever, set `ctx.state({prototypeDialog={options={[31]={[2]=true},[8]={}}}})
 
 With `ctx.character({discord={enabled=true,authorized=true}})` on Forever, `C_Discord.RefreshAuth()` sets `discord.authRefreshRequested` until reload or fixture replacement. This models an attempt only. It preserves the supplied account state.
 
-In `ctx.character()`, Era records the specialization index in `unlearnSpecializationRequest`. Forever records `discord.authorizationRequested` and `discord.guildLobbyUpdateRequested`. These requests do not remove talents, authorize accounts or contact a service.
+In `ctx.character()`, Era records the specialization index in `unlearnSpecializationRequest`. On Forever, `UnlearnSpecialization(2,false)` records `{specIndex=2,isPet=false}` when `talents.tabs[2]` exists. Use `true` for an index in `pet.specializations`. Missing targets stay unresolved. Neither client changes the specialization. Both `ctx.character({reset=true})` and `ctx.reload()` clear specialization, channel silence, atlas and table inspection requests.
+
+Forever records `discord.authorizationRequested` and `discord.guildLobbyUpdateRequested`. These requests do not remove talents, authorize accounts or contact a service.
 
 Forever supports these optional inputs.
 

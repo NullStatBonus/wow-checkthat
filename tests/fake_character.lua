@@ -2335,6 +2335,16 @@ return function(env)
             end
             return (specs or {})[index]
         end
+        if client == "forever" then
+            -- The two-argument legacy signature distinguishes pet and player.
+            -- Only trace a request for a specialization in the supplied catalog.
+            d.UnlearnSpecialization = function(...)
+                local index, pet = ...
+                if select("#", ...) == 2 and isID(index) and type(pet) == "boolean" and talentSpec(index, false, pet) then
+                    S.unlearnSpecializationRequest = { specIndex = index, isPet = pet }
+                elseif st.onEmpty then st.onEmpty("UnlearnSpecialization", ...) end
+            end
+        end
         -- Legacy specialization queries return ordered spell ID and learned-level pairs.
         d.GetSpecializationSpells = function(index, inspect, pet)
             local spec, out = talentSpec(index, inspect, pet), {}
@@ -21944,6 +21954,16 @@ return function(env)
     -- mirrors is mirror. challenge and equipmentSets live in st.capi (tests/fake_capi_state.lua), beside the keystone and the set calls,
     -- and ctx.character passes them on.
     local FORWARD = { "challenge", "equipmentSets" }
+    local function clearRequests(state)
+        state.urlRequest, state.macroRequest = nil, nil
+        state.scriptRequest, state.clickBindingRequest = nil, nil
+        state.tableInspectRequest = nil
+        state.silenceRequests = nil
+        state.worldLootRequest, state.vehicleAimRequest = nil, nil
+        state.gmSurveyRequests, state.supportRequests = nil, nil
+        state.atlasMemberRequest = nil
+        state.unlearnSpecializationRequest = nil
+    end
     function api.set(spec)
         need(type(spec) == "table", "ctx.character takes a table such as { money = 5000, target = { name = \"Defias\" } }")
         -- A transition, never persistent state. Removing a cast alone cannot tell us its outcome.
@@ -22030,14 +22050,10 @@ return function(env)
             S.lastPointerX, S.lastPointerY = nil, nil
             local fresh = idle()
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following, S.sharedQuest = nil, nil, nil, nil, nil
-            S.urlRequest, S.macroRequest = nil, nil
-            S.scriptRequest, S.clickBindingRequest = nil, nil
-            S.worldLootRequest, S.vehicleAimRequest = nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
-            S.unlearnSpecializationRequest = nil
-            S.gmSurveyRequests, S.supportRequests = nil, nil
+            clearRequests(S)
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
         end
@@ -22081,13 +22097,7 @@ return function(env)
     function api.forReload()
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
-        snapshot.urlRequest, snapshot.macroRequest = nil, nil
-        snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
-        snapshot.tableInspectRequest = nil
-        snapshot.silenceRequests = nil
-        snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
-        snapshot.gmSurveyRequests, snapshot.supportRequests = nil, nil
-        snapshot.atlasMemberRequest = nil
+        clearRequests(snapshot)
         if snapshot.discord then snapshot.discord.authRefreshRequested = nil end
         if snapshot.pvp then snapshot.pvp.ratedQueueRequest = nil end
         local actions = snapshot.talents and snapshot.talents.legacyActions
