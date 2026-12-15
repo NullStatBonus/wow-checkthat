@@ -1377,7 +1377,8 @@ local function childrenOf(frames, self, regions)
     ix.n = #frames
     local out = {}
     for _, f in ipairs(ix.kids[self] or {}) do
-        if W[f] and not H.guessedKeys[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
+        -- The flattened template census includes nested keys. Only real XML children belong in the traversal.
+        if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
     end
     return unpack(out)
 end
@@ -3801,6 +3802,7 @@ end
 function H.applyGameData(st, game, generic)
     -- XML hidden="true" on the panel roots and inactive character pages.
     local hiddenPanels = { GameMenuFrame = true, SettingsPanel = true, KeyBindingFrame = true, BankFrame = true,
+        DropDownList1 = true, DropDownList2 = true, DropDownList3 = true,
         GossipFrame = true, BasicMessageDialog = true, FriendsFrame = true, LFGParentFrame = true, CharacterFrame = true, DeadlyDebuffFrame = true,
         ReputationFrame = true, PetPaperDollFrame = true, SkillFrame = true, HonorFrame = true,
         TokenFrame = true, PVPRankFrame = true, SkillsFrame = true, StatisticsFrame = true,

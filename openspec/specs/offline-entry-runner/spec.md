@@ -7455,3 +7455,14 @@ Level 9 calibration SHALL compare event and binding query results including arit
 #### Scenario: Multiple saved sessions
 - **WHEN** reload captures contain different starting counters
 - **THEN** replay checks each transition and rejects a stale build on any reading
+
+### Requirement: Replay the first dropdown open
+Level 9 SHALL start stock dropdown lists hidden and exclude census placeholders from child traversal.
+
+#### Scenario: Initialize and open a menu
+- **WHEN** an addon initializes a fresh dropdown, opens it and closes it
+- **THEN** the list emits OnShow followed by OnHide with no prior hide
+
+#### Scenario: Enumerate the dropdown template
+- **WHEN** an addon enumerates direct children on a fresh UIDropDownMenuTemplate
+- **THEN** only its button appears

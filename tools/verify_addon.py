@@ -99,10 +99,12 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
 CALIBRATION_FIELDS = {
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
-    "M16": ("calls", "events", "registered"), "T1": ("atOnce", "later"),
+    "M16": ("calls", "events", "registered"),
+    "S1": ("actionOld", "actionNew", "spellOld", "spellNew", "itemOld", "itemNew", "item6948"),
+    "T1": ("atOnce", "later"),
     "T2": ("uncachedItemId", "uncachedLink"), "T4": ("setHyperlink", "refresh"),
     "W6": ("ReputationFrame",), "W7": ("samples",), "W9": ("events",),
-    "W11": ("buttonPanel", "editBoxInput"), "W12": ("templates",),
+    "W11": ("buttonPanel", "editBoxInput"), "W12": ("templates",), "W15": ("dropdown",),
     "W16": ("events", "findVisible"), "W17": ("hover",), "W18": ("open",),
     "W19": ("protected",), "W23": ("types",), "W24": ("before", "afterShow", "afterHide"),
 }

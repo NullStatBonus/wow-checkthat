@@ -25,6 +25,42 @@ local function shape(frame)
 end
 
 for _, client in ipairs(W.BOTH) do
+    test("level 9 W15 " .. client[1] .. ": dropdown callbacks, placement and button contents", function()
+        W.final(function(_, st)
+            local drop = sample(st, "W15").dropdown
+            local dd = CreateFrame("Frame", nil, UIParent, "UIDropDownMenuTemplate")
+            T.same(shape(dd), drop.template)
+            local list, events, count = DropDownList1, {}, 0
+            list:HookScript("OnShow", function() events[#events+1] = "OnShow" end)
+            list:HookScript("OnHide", function() events[#events+1] = "OnHide" end)
+            UIDropDownMenu_Initialize(dd, function(owner, level)
+                count = count + 1
+                T.eq(owner == dd, drop.selfIsFrame)
+                if count == drop.inits then T.eq(level, drop.level) end
+                local a, b = UIDropDownMenu_CreateInfo(), UIDropDownMenu_CreateInfo()
+                T.same(a, drop.infoKeys)
+                a.text, a.value, a.func = "CTProbe A", 1, function() end
+                b.text, b.checked, b.func = "CTProbe B", true, function() end
+                UIDropDownMenu_AddButton(a, level)
+                UIDropDownMenu_AddButton(b, level)
+            end)
+            ToggleDropDownMenu(1, nil, dd, "cursor", 0, 0)
+            T.eq(count, drop.initsAfterToggle)
+            T.eq(list:IsShown(), drop.shown)
+            T.eq(list.numButtons, drop.numButtons)
+            T.eq(list:GetNumPoints(), drop.points)
+            T.eq(list:GetFrameStrata(), drop.strata)
+            T.ok(math.abs(list:GetHeight() - drop.height) < 0.001)
+            T.eq(UIDROPDOWNMENU_OPEN_MENU == dd, drop.owner)
+            T.eq(UIDROPDOWNMENU_MENU_LEVEL, drop.menuLevel)
+            local first = DropDownList1Button1
+            T.eq(first:GetText(), drop.button1.text)
+            T.eq(first:IsEnabled(), drop.button1.enabled)
+            CloseDropDownMenus()
+            T.same(events, drop.events)
+        end, client[2])
+    end)
+
     for _, spec in ipairs({
         { "buttonPanel", "Button", "UIPanelButtonTemplate" },
         { "editBoxInput", "EditBox", "InputBoxTemplate" },
