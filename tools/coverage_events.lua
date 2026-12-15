@@ -163,6 +163,34 @@ local function exercise(ctx)
         difficultyID = 1, instanceID = 5, groupSize = 4 } })
     change("flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = false } } } } })
     change("learn-flyout", { flyouts = { [12] = { slots = { { spellID = 78, isKnown = true } } } } })
+    if C_PetBattles and C_PetBattles.GetActivePet then
+        local battle = { [1] = { active = 1, {}, {} }, [2] = { active = 1, {} } }
+        action("pet-opening", ctx.state, { petBattle = battle })
+        battle.openingDone = true
+        action("pet-ready", ctx.state, { petBattle = battle })
+        battle[1].active, battle.playbackRound = 2, 1
+        action("pet-round", ctx.state, { petBattle = battle })
+        battle.over = true
+        action("pet-finish", ctx.state, { petBattle = battle })
+        action("pet-close", ctx.state, { petBattle = false })
+    end
+    if C_ChallengeMode and C_ChallengeMode.SlotKeystone then
+        local c = C_ChallengeMode
+        action("keystone-frame", ctx.state, { challenge = { frameOpen = true }, keystone = { mapID = 375, level = 8 } })
+        action("slot-key", c.SlotKeystone)
+        action("start-challenge", c.StartChallengeMode)
+        action("challenge-death", ctx.state, { challenge = { active = { mapID = 375, level = 8, deaths = 1, timeLost = 5 } } })
+        action("reset-challenge", c.Reset)
+        action("challenge-retry", ctx.state, { challenge = { active = { mapID = 375, level = 8 } } })
+        action("complete-challenge", ctx.state, { challenge = { completion = { mapChallengeModeID = 375, level = 8 } }, keystone = false })
+    end
+    if C_CovenantCallings then
+        action("calling-board", ctx.state, { progression = { covenantID = 1,
+            covenants = { { ID = 1, callingsUnlocked = true, callings = {} } },
+            soulbinds = { [6] = { covenantID = 1, unlocked = true } } } })
+        action("callings", C_CovenantCallings.RequestCallings)
+        action("soulbind", C_Soulbinds.ActivateSoulbind, 6)
+    end
     if C_Weather then
         action("rain", ctx.state, { weather = { type = Enum.WeatherType.Rain, intensity = 0.5 } })
         action("day-night", ctx.state, { dielCycle = not C_DateAndTime.IsDayTime() })

@@ -480,9 +480,18 @@ return function(env)
             need(target.mission == nil or type(target.mission) == "boolean", "spell.garrisonTarget.mission needs a boolean")
             need(target.equipmentName == nil or type(target.equipmentName) == "string" and target.equipmentName ~= "",
                 "spell.garrisonTarget.equipmentName needs a name")
-            local abilities = target.followerAbilities
-            if abilities ~= nil or target.followerTypeID ~= nil then
+            local abilities, castResults = target.followerAbilities, target.followerCastResults
+            if abilities ~= nil or castResults ~= nil or target.followerTypeID ~= nil then
                 need(isID(target.followerTypeID), "spell.garrisonTarget.followerTypeID needs a positive ID")
+            end
+            if castResults ~= nil then
+                local key = "spell.garrisonTarget.followerCastResults"
+                need(type(castResults) == "table", key.." needs follower IDs mapped to cast results")
+                for id, result in pairs(castResults) do
+                    need(type(id) == "string" and id ~= "", key.." needs follower ID strings")
+                    need(type(result) == "number" and result >= 0 and result <= 14 and result % 1 == 0,
+                        key.." needs FollowerAbilityCastResult values")
+                end
             end
             if abilities ~= nil then
                 need(type(abilities) == "table", "spell.garrisonTarget.followerAbilities needs follower IDs mapped to ability lists")
@@ -1109,6 +1118,12 @@ return function(env)
     -- ===== equipment =====
     local function worn(unit, slot)
         if lower(unit) ~= "player" then return nil end
+        local keys = S.bags[_G.KEYRING_CONTAINER]
+        if keys and keys.inventorySlots then
+            for button, inventory in pairs(keys.inventorySlots) do
+                if inventory == tonumber(slot) then return keys.slots[button] end
+            end
+        end
         local bag = tonumber(slot) and tonumber(slot) > 19 and S.bags[tonumber(slot) - 19]
         return bag and bag.item or S.equipment[tonumber(slot)]
     end
@@ -1300,6 +1315,11 @@ return function(env)
     -- keyring bag: Forever's Keyring enum also names the legacy -1 bank container.
     do
         local function ring() return bagOf(_G.Enum.BagIndex.Keyring) end
+        if client == "era" then
+            d.KeyRingButtonIDToInvSlotID = function(button)
+                return ((ring() or {}).inventorySlots or {})[button]
+            end
+        end
         d.IsKeyRingEnabled = function()
             if S.player.keyringEnabled ~= nil then return S.player.keyringEnabled == true end
             local b = ring()
@@ -3144,6 +3164,10 @@ return function(env)
         -- DiscordDocumentation and GuildControlUI_Discord_Update.
         local function discord() return S.discord or {} end
         local function server(index) return (discord().servers or {})[index] end
+        local function canManageDiscord()
+            return discord().enabled == true and discord().authorized == true and d.IsInGuild()
+                and (d.IsGuildLeader() or d["C_GuildInfo.IsGuildOfficer"]())
+        end
         d["C_Discord.IsEnabled"] = function() return discord().enabled == true end
         d["C_Discord.IsVoiceEnabled"] = function() return discord().voiceEnabled == true end
         d["C_Discord.GetDiscordUserID"] = function() return discord().userID end
@@ -3170,6 +3194,40 @@ return function(env)
         d["C_Discord.GetDiscordChannelName"] = function(index, channel)
             local row = server(index)
             return row and row.channels and row.channels[channel] or ""
+        end
+        d["C_Discord.UpdateDiscordServers"] = function()
+            if not canManageDiscord() or not S.discord.refreshedServers then return end
+            local rows = S.discord.refreshedServers
+            S.discord.refreshedServers = nil
+            if deepEq(rows, S.discord.servers or {}) then return end
+            S.discord.servers = rows
+            fire("DISCORD_SERVER_LIST_UPDATE")
+        end
+        d["C_Discord.GetServerLinkableChannels"] = function(index)
+            local row = server(index)
+            if not canManageDiscord() or not row or not row.linkableChannels
+                or deepEq(row.channels, row.linkableChannels) then return end
+            row.channels = copy(row.linkableChannels)
+            fire("DISCORD_SERVER_LIST_UPDATE")
+        end
+        d["C_Discord.GuildLink"] = function(index, channel)
+            local row = server(index)
+            local name = row and row.channels and row.channels[channel]
+            if not canManageDiscord() or not name or d["C_Discord.IsGuildChannelLinked"]() then return end
+            S.discord.linkedChannelName, S.discord.linkedServerName = name, row.name
+            fire("DISCORD_LINK_UPDATE")
+        end
+        d["C_Discord.GuildUnlink"] = function()
+            if not canManageDiscord() or not d["C_Discord.IsGuildChannelLinked"]() then return end
+            S.discord.linkedChannelName, S.discord.linkedServerName = nil, nil
+            fire("DISCORD_LINK_UPDATE")
+        end
+        d["C_Discord.SetGuildSetting"] = function(setting, enabled)
+            if not canManageDiscord() or not d["C_Discord.IsGuildChannelLinked"]() or type(enabled) ~= "boolean"
+                or setting ~= _G.Enum.DiscordGuildSettings.SeparateStream
+                or enabled == d["C_GuildInfo.IsDiscordStreamSeparate"]() then return end
+            S.guild.discordStreamSeparate = enabled
+            fire("DISCORD_GUILD_SETTINGS_UPDATE")
         end
     end
     -- GuildInfoDocumentation, Classic FriendsFrame and Communities/GuildRoster.
@@ -7195,6 +7253,9 @@ return function(env)
             local p = S.player
             if p.dead or p.ghost then return p.resurrectOffer end
         end
+        if client == "forever" then
+            d.CanPortGraveyard = function() return S.player.canPortGraveyard == true end
+        end
         d.ResurrectGetOfferer = function() return (offer() or {}).name end
         d.ResurrectHasTimer = function() return (offer() or {}).timer == true end
         d.ResurrectHasSickness = function() return (offer() or {}).sickness == true end
@@ -8304,6 +8365,15 @@ return function(env)
                 local target = garrisonTarget()
                 return target and target.equipmentName
             end
+            -- EventImplementation probes 0, and GarrisonSharedTemplates reads the specific result.
+            d.SpellCanTargetGarrisonFollower = function(followerID)
+                local target = garrisonTarget()
+                local results = target and target.followerCastResults
+                if not results then return false end
+                if followerID == 0 then return next(results) ~= nil end
+                local result = results[followerID]
+                return result == _G.Enum.FollowerAbilityCastResult.Success, result
+            end
             d.SpellCanTargetGarrisonFollowerAbility = function(followerID, abilityID)
                 local target = garrisonTarget()
                 local abilities = target and target.followerAbilities
@@ -8321,6 +8391,11 @@ return function(env)
             d.GetWorldMapActionButtonSpellInfo = function()
                 local spell = S.quests.mapActionSpell
                 if spell then return spell.spellID, spell.spellVisualKitID end
+            end
+            -- WorldMapActionButton starts quest targeting with the spell shown on the overlay.
+            d.ClickWorldMapActionButton = function()
+                local spell = bookSpell(d.GetWorldMapActionButtonSpellInfo())
+                if spell and spell.targetQuestIDs then cast(spell) end
             end
             d.SpellCanTargetQuest = function() return S.pendingSpell ~= nil and type(S.pendingSpell.targetQuestIDs) == "table" end
             d.IsQuestIDValidSpellTarget = function(id)
@@ -10706,19 +10781,51 @@ return function(env)
             pvp.afkReports = pvp.afkReports or {}
             table.insert(pvp.afkReports, member.rec.guid)
         end
+        d.GetPreviousArenaSeason = function()
+            return numberOrDefault(st, "GetPreviousArenaSeason", S.pvp and S.pvp.previousArenaSeason)
+        end
         if client == "forever" then
             -- Camelot/PVPRankFrame polls the current season and hides an unknown or expired countdown.
             d.GetCurrentArenaSeason = function()
                 local season = S.pvp and S.pvp.season
                 return type(season) == "number" and season or 0
             end
-            d.GetPreviousArenaSeason = function()
-                return numberOrDefault(st, "GetPreviousArenaSeason", S.pvp and S.pvp.previousArenaSeason)
-            end
             d["C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd"] = function()
                 local pvp = S.pvp
                 if not pvp or not pvp.seasonSecondsLeft then return 0 end
                 return math.max(0, math.ceil(pvp.seasonSecondsLeft - (now() - pvp.snapshotTime)))
+            end
+        end
+        if client == "era" then
+            d.GetCurrentArenaSeason = function()
+                return numberOrDefault(st, "GetCurrentArenaSeason", S.pvp and S.pvp.season)
+            end
+            -- Classic SlashCommandsOverrides and GameDialogDefs share these native reads.
+            local function arenaTeam(index)
+                local pvp = S.pvp
+                if pvp and pvp.arenaSeasonUsesTeams and isID(index) then
+                    return (pvp.arenaTeams or {})[index]
+                end
+            end
+            d.GetCurrentArenaSeasonUsesTeams = function()
+                return S.pvp and S.pvp.arenaSeasonUsesTeams
+            end
+            d.GetArenaTeam = function(index)
+                local team = arenaTeam(index)
+                if team then
+                    return team.name, team.size, team.rating, team.played, team.wins, team.seasonPlayed,
+                        team.seasonWins, team.playerPlayed, team.seasonPlayerPlayed, team.rank, team.playerRating,
+                        team.backgroundR, team.backgroundG, team.backgroundB, team.emblem, team.emblemR,
+                        team.emblemG, team.emblemB, team.border, team.borderR, team.borderG, team.borderB
+                end
+            end
+            d.GetArenaTeamRosterInfo = function(index, memberIndex)
+                local team = arenaTeam(index)
+                local member = team and team.roster and team.roster[memberIndex]
+                if member then
+                    return member.name, member.rank, member.level, member.class, member.online, member.played,
+                        member.wins, member.seasonPlayed, member.seasonWins, member.rating
+                end
             end
         end
         local function arena()
@@ -16713,7 +16820,7 @@ return function(env)
             need(seconds == nil or type(seconds) == "number" and seconds >= 0 and seconds < math.huge,
                 "player."..key.." needs nonnegative seconds")
         end
-        for _, key in ipairs({"noReleaseUntilCancelled", "cannotBeResurrected"}) do
+        for _, key in ipairs({"noReleaseUntilCancelled", "cannotBeResurrected", "canPortGraveyard"}) do
             need(out[key] == nil or type(out[key]) == "boolean", "player."..key.." needs a boolean")
         end
         need(out.resSicknessDuration == nil or type(out.resSicknessDuration) == "string",
@@ -16784,6 +16891,16 @@ return function(env)
         for bag, spec in pairs(v) do
             need(type(bag) == "number" and type(spec) == "table", "bag " .. tostring(bag) .. " is { size = n, slots = { [slot] = item } }")
             local b = { size = spec.size or (out[bag] and out[bag].size) or (bag == -1 and bankSlots() or 16), slots = {}, bagType = spec.bagType, name = spec.name, item = itemOf(spec.item) }
+            if client == "era" and bag == _G.KEYRING_CONTAINER and spec.inventorySlots ~= nil then
+                need(type(spec.inventorySlots) == "table", "keyring inventorySlots needs a button map")
+                local seen = {}
+                for slot, inventory in pairs(spec.inventorySlots) do
+                    need(isID(slot) and slot <= b.size and isID(inventory) and inventory > 19 and not seen[inventory],
+                        "keyring inventorySlots needs distinct inventory IDs for valid buttons")
+                    seen[inventory] = true
+                end
+                b.inventorySlots = copy(spec.inventorySlots)
+            end
             for slot, it in pairs(spec.slots or {}) do
                 need(type(slot) == "number" and slot >= 1 and slot <= b.size, ("bag %d slot %s is outside its %d slots"):format(bag, tostring(slot), b.size))
                 b.slots[slot] = itemOf(it)
@@ -17844,10 +17961,14 @@ return function(env)
             or (type(v.linkedChannelName) == "string" and v.linkedChannelName ~= ""
                 and type(v.linkedServerName) == "string" and v.linkedServerName ~= ""),
             "discord.linkedChannelName and linkedServerName need nonempty names together")
-        if v.servers ~= nil then recordList(v.servers, "discord.servers") end
-        for _, server in ipairs(v.servers or {}) do
-            need(type(server.name) == "string" and server.name ~= "", "discord.servers needs a server name at each index")
-            validateNames("discord server channels", server.channels)
+        for _, field in ipairs({ "servers", "refreshedServers" }) do
+            local rows = v[field]
+            if rows ~= nil then recordList(rows, "discord." .. field) end
+            for _, server in ipairs(rows or {}) do
+                need(type(server.name) == "string" and server.name ~= "", "discord." .. field .. " needs a server name at each index")
+                validateNames("discord server channels", server.channels)
+                validateNames("discord server linkableChannels", server.linkableChannels)
+            end
         end
         return copy(v)
     end
@@ -18001,6 +18122,37 @@ return function(env)
     end
     function build.pvp(v)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
+        need(v.arenaSeasonUsesTeams == nil or (client == "era" and type(v.arenaSeasonUsesTeams) == "boolean"),
+            "pvp.arenaSeasonUsesTeams needs an Era boolean")
+        if v.arenaTeams ~= nil then
+            need(client == "era" and type(v.arenaTeams) == "table", "pvp.arenaTeams needs an Era table keyed by team index")
+            for index, team in pairs(v.arenaTeams) do
+                need(isID(index) and type(team) == "table" and type(team.name) == "string"
+                    and team.name ~= "" and isID(team.size), "pvp.arenaTeams needs indexed records with name and size")
+                for _, key in ipairs({ "rating", "played", "wins", "seasonPlayed", "seasonWins", "playerPlayed",
+                    "seasonPlayerPlayed", "rank", "playerRating", "emblem", "border" }) do
+                    need(team[key] == nil or team[key] == 0 or isID(team[key]), "pvp.arenaTeams." .. key .. " needs a nonnegative integer")
+                end
+                for _, key in ipairs({ "backgroundR", "backgroundG", "backgroundB", "emblemR", "emblemG",
+                    "emblemB", "borderR", "borderG", "borderB" }) do
+                    local n = team[key]
+                    need(n == nil or (type(n) == "number" and n >= 0 and n <= 1), "pvp.arenaTeams." .. key .. " must be between 0 and 1")
+                end
+                if team.roster ~= nil then
+                    recordList(team.roster, "pvp.arenaTeams.roster")
+                    for _, member in ipairs(team.roster) do
+                        need(type(member.name) == "string" and member.name ~= "" and (member.rank == 0 or isID(member.rank)),
+                            "pvp.arenaTeams.roster needs members with name and rank")
+                        need(member.class == nil or type(member.class) == "string", "pvp.arenaTeams.roster.class needs a string")
+                        need(member.online == nil or type(member.online) == "boolean", "pvp.arenaTeams.roster.online needs a boolean")
+                        for _, key in ipairs({ "level", "played", "wins", "seasonPlayed", "seasonWins", "rating" }) do
+                            need(member[key] == nil or member[key] == 0 or isID(member[key]),
+                                "pvp.arenaTeams.roster." .. key .. " needs a nonnegative integer")
+                        end
+                    end
+                end
+            end
+        end
         need(v.numArenaOpponents == nil or v.numArenaOpponents == 0 or isID(v.numArenaOpponents),
             "pvp.numArenaOpponents needs a nonnegative integer")
         if v.rewardPacks ~= nil then

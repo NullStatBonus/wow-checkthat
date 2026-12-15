@@ -663,6 +663,12 @@ More facts of this group, one per line:
 
 ### Character and `C_*` state models
 
+The pet battle catalogs on both clients specify owner and round arguments. Shared PetBattleUI reads the active pet after a change. Forever ChallengesUI and ScenarioObjectiveTracker read completion and death counts. Era's measured challenge feature flag was false, so the keystone exercise runs only on Forever. Explicit simulations do not establish access on live realms.
+
+Era TextureUtil and ContainerFrame use kit names and keyring inventory IDs. The fixture supplies those mappings. Classic slash commands and game dialogs use arena team data. Historical PVPFrameBase supplies the team and roster tuples. Forever loads the actual ContainerFrame cache initializer. GuildControlUI, GhostFrame, WorldMapActionButton and GarrisonSharedTemplates supply the corresponding query and interaction shapes.
+
+The generated LegendaryCrafting, LevelSquish, CovenantCallings and ScenarioInfo contracts describe read results. RuneforgeUtil and ItemUtil read inventory data. The tower picker checks for an error string before showing a lock. An absent fixture returns nil. CTProbe observed locked callings on the sampled character. The coverage exercise supplies an unlocked fixture. No live server results or timing were measured.
+
 Both pins use GameDialogDefs and HardcoreFrames to pass GUID, name, class and level between screens. AccountSaveUI checks the start flag, error code and result with two paths. The harness models these transitions in memory. It does not establish server eligibility, write data or switch screens.
 
 Forever's DiscordDocumentation, GuildControlUI, Audio and ItemRefHandlers establish guild chat reads and numeric link IDs. Explicit fixtures exercise these shapes without granting restricted access in game. NameUtil uses the captured surname and link separators. Intl and LuaLocaleContextAPI specify sort key bytes without the final zero. The harness does not generate native collation tables.

@@ -422,6 +422,20 @@ return function(env)
     -- TextureUtilsDocumentation and CatalogShop. URL keys only select local assets.
     do
         area("textures", nil, {})
+        if client == "era" then
+            local setTextures = capi.areas.textures
+            capi.areas.textures = function(v)
+                if v and v.kits ~= nil then
+                    assert(type(v.kits) == "table", "textures.kits needs an ID map")
+                    for id, name in pairs(v.kits) do
+                        assert(nonnegativeInteger(id) and type(name) == "string" and name ~= "",
+                            "textures.kits needs kit names keyed by numeric ID")
+                    end
+                end
+                return setTextures(v)
+            end
+            def("GetUITextureKitInfo", function(id) return (S.textures.kits or {})[id] end)
+        end
         local function atlas(name)
             if type(name) ~= "string" then return end
             local key = name:lower()
@@ -4386,8 +4400,23 @@ return function(env)
         x.maps, x.affixes = maps, x.affixes or {}
         if type(x.active) == "number" then x.active = { mapID = x.active } end
         if x.active and x.active.leaverWarningSeconds then x.active.warningEndsAt = now() + x.active.leaverWarningSeconds end
+        local events = {}
+        if client == "forever" then
+            local prior, active = S.challenge.active, x.active
+            if x.frameOpen == true and S.challenge.frameOpen ~= true then
+                events[#events+1] = { "CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN", n = 1 }
+            end
+            if prior and active and prior.mapID == active.mapID and (prior.deaths or 0) ~= (active.deaths or 0) then
+                events[#events+1] = { "CHALLENGE_MODE_DEATH_COUNT_UPDATED", n = 1 }
+            end
+            if prior and prior.mapID and not active and x.completion and x.completion.mapChallengeModeID == prior.mapID
+                and (not prior.level or not x.completion.level or prior.level == x.completion.level)
+                and not sameValue(x.completion, S.challenge.completion) then
+                events[#events+1] = { "CHALLENGE_MODE_COMPLETED", n = 1 }
+            end
+        end
         S.challenge = x
-        return {}
+        return events
     end
     -- ONE equipment set store (ctx.state and ctx.character both name it): a list of { id, name, icon, items }, or { [setID] = { name, icon } }.
     capi.areas.equipmentSets = function(v)
@@ -4433,6 +4462,54 @@ return function(env)
         if not c then return nil end
         if kind == "bag" then local bag = c.bags[a]; return bag and bag.slots[b], kind, a, b end
         if kind == "equip" then return st.character.worn("player", a), kind, a end
+    end
+    if client == "forever" then
+        -- RuneforgeUtil, ItemUtil and ItemInteractionUI read power and item data.
+        -- Only explicit item fixtures determine Runeforge eligibility and cost.
+        area("runeforge", nil, {})
+        local setRuneforge = capi.areas.runeforge
+        capi.areas.runeforge = function(v)
+            if v == false then return setRuneforge(v) end
+            assert(type(v) == "table" and (v.powers == nil or type(v.powers) == "table"),
+                "runeforge needs an optional powers map or false")
+            for id, row in pairs(v.powers or {}) do
+                assert(nonnegativeInteger(id) and id > 0 and type(row) == "table", "runeforge powers need IDs and power records")
+                if row.slots ~= nil then
+                    checkedList(row.slots, function(name) return type(name) == "string" end, "runeforge slots need a list of names")
+                end
+            end
+            return setRuneforge(v)
+        end
+        local function itemData(loc)
+            local item = itemAt(loc)
+            local runeforge = item and item.runeforge
+            return type(runeforge) == "table" and runeforge or nil
+        end
+        local function power(id) return (S.runeforge.powers or {})[id] end
+        def("C_LegendaryCrafting.GetRuneforgePowerInfo", function(id)
+            local info = copy(power(id))
+            if not info then return nil end
+            info.runeforgePowerID, info.slots = id, info.slots or {}
+            return info
+        end)
+        def("C_LegendaryCrafting.GetRuneforgePowerSlots", function(id)
+            local row = power(id)
+            return copy(row and row.slots or {})
+        end)
+        for name, field in pairs({
+            IsRuneforgeLegendary = "legendary",
+            IsRuneforgeLegendaryMaxLevel = "maxLevel",
+            IsValidRuneforgeBaseItem = "validBase",
+        }) do
+            def("C_LegendaryCrafting." .. name, function(loc)
+                local row = itemData(loc)
+                return row ~= nil and row[field] == true
+            end)
+        end
+        def("C_LegendaryCrafting.GetRuneforgeLegendaryCost", function(loc)
+            local row = itemData(loc)
+            return copy(row and row.cost or {})
+        end)
     end
     if client == "forever" then
         -- ItemInteractionUIDocumentation and Blizzard_ItemInteractionUI:
@@ -8722,6 +8799,53 @@ return function(env)
     -- Expansion-specific character data. Catalogs are ordered, while learned ranks are keyed by ID.
     area("progression", nil, {})
     if client == "forever" then
+        local setProgression = capi.areas.progression
+        local function checkLevels(levels)
+            if levels == nil then return end
+            assert(type(levels) == "table", "level squish needs a level map")
+            for before, after in pairs(levels) do
+                assert(nonnegativeInteger(before) and nonnegativeInteger(after), "level squish needs nonnegative levels")
+            end
+        end
+        capi.areas.progression = function(v)
+            if v == false then return setProgression(v) end
+            assert(type(v) == "table", "progression needs a table or false")
+            local squish = v.levelSquish
+            if squish ~= nil then
+                assert(type(squish) == "table" and (squish.followersByCap == nil or type(squish.followersByCap) == "table"),
+                    "level squish needs player and follower conversions")
+                checkLevels(squish.player)
+                for cap, levels in pairs(squish.followersByCap or {}) do
+                    assert(nonnegativeInteger(cap), "level squish needs a nonnegative follower cap")
+                    checkLevels(levels)
+                end
+            end
+            local choice
+            for _, covenant in ipairs(v.covenants or {}) do
+                if covenant.ID == v.covenantID and nonnegativeInteger(covenant.ID) and covenant.ID > 0 then choice = covenant.ID end
+                if covenant.callings ~= nil then
+                    assert(type(covenant.callings) == "table", "covenant callings need BountyInfo by slot")
+                    for slot, row in pairs(covenant.callings) do
+                        assert(nonnegativeInteger(slot) and slot > 0 and type(row) == "table"
+                            and nonnegativeInteger(row.questID) and row.questID > 0 and nonnegativeInteger(row.factionID)
+                            and nonnegativeInteger(row.icon) and nonnegativeInteger(row.numObjectives)
+                            and (row.turninRequirementText == nil or type(row.turninRequirementText) == "string"),
+                            "covenant callings need BountyInfo by slot")
+                    end
+                end
+            end
+            local previous = S.progression.covenantID
+            local events = setProgression(v)
+            if choice and previous ~= choice then events[#events+1] = { "COVENANT_CHOSEN", choice, n = 2 } end
+            return events
+        end
+        def("C_LevelSquish.ConvertPlayerLevel", function(level)
+            return ((S.progression.levelSquish or {}).player or {})[level]
+        end)
+        def("C_LevelSquish.ConvertFollowerLevel", function(level, cap)
+            local conversions = (S.progression.levelSquish or {}).followersByCap or {}
+            return (conversions[cap] or {})[level]
+        end)
         -- PartyPoseUIDocumentation returns a record by pose ID or by map ID.
         -- The panels query extra action availability separately from the button label.
         local function findPartyPose(field, id)
@@ -8984,11 +9108,18 @@ return function(env)
         end)
         def("C_Covenants.GetCovenantData", function(id)
             local row = copy(covenant(id))
-            if row then row.activeSoulbindID, row.callingsUnlocked = nil, nil; return row end
+            if row then row.activeSoulbindID, row.callingsUnlocked, row.callings = nil, nil, nil; return row end
         end)
         def("C_CovenantCallings.AreCallingsUnlocked", function()
             return (covenant(S.progression.covenantID) or {}).callingsUnlocked == true
         end)
+        if client == "forever" then
+            -- The stock calling panel reads BountyInfo by slot, including holes.
+            def("C_CovenantCallings.RequestCallings", function()
+                local rows = (covenant(S.progression.covenantID) or {}).callings
+                if rows then fire("COVENANT_CALLINGS_UPDATED", copy(rows)) end
+            end)
+        end
         def("C_Soulbinds.GetActiveSoulbindID", function()
             return (covenant(S.progression.covenantID) or {}).activeSoulbindID or 0
         end)
@@ -10980,6 +11111,18 @@ return function(env)
                 type = s.type, area = s.area, uiTextureKit = s.uiTextureKit }
         end
         def("C_ScenarioInfo.GetScenarioInfo", scenarioInfo)
+        def("C_ScenarioInfo.GetJailersTowerTypeString", function(runType)
+            return ((S.scenario or {}).jailersTowerTypeNames or {})[runType]
+        end)
+        if client == "forever" then
+            local function tower() return (S.scenario or {}).jailersTower end
+            def("IsInJailersTower", function()
+                return tower() ~= nil or ((C() or {}).instance or {}).jailersTower == true
+            end)
+            def("GetJailersTowerLevel", function() return (tower() or {}).level or 0 end)
+            def("IsOnGroundFloorInJailersTower", function() return (tower() or {}).groundFloor == true end)
+            def("IsJailersTowerLayerTimeLocked", function(layer) return ((tower() or {}).lockedLayers or {})[layer] end)
+        end
         local setScenario = capi.areas.scenario
         local function finite(n) return type(n) == "number" and math.abs(n) < math.huge end
         local function criteriaByID(s)
@@ -11018,6 +11161,25 @@ return function(env)
         capi.areas.scenario = function(v)
             local old = S.scenario
             if type(v) ~= "table" then return applyScenario(v, old) end
+            local names = v.jailersTowerTypeNames
+            if names ~= nil then
+                assert(type(names) == "table", "scenario.jailersTowerTypeNames needs a run type map")
+                for id, name in pairs(names) do
+                    assert(nonnegativeInteger(id) and id <= _G.Enum.JailersTowerTypeMeta.MaxValue and type(name) == "string",
+                        "scenario.jailersTowerTypeNames needs a run type map")
+                end
+            end
+            local tower = v.jailersTower
+            if client == "forever" and tower ~= nil then
+                assert(type(tower) == "table" and (tower.level == nil or nonnegativeInteger(tower.level))
+                    and (tower.groundFloor == nil or type(tower.groundFloor) == "boolean")
+                    and (tower.lockedLayers == nil or type(tower.lockedLayers) == "table"),
+                    "scenario.jailersTower needs a level, groundFloor flag or locked layers")
+                for layer, reason in pairs(tower.lockedLayers or {}) do
+                    assert(nonnegativeInteger(layer) and layer > 0 and type(reason) == "string",
+                        "scenario.jailersTower.lockedLayers needs text by layer")
+                end
+            end
             local info = v.displayInfo
             if info ~= nil then
                 assert(type(info) == "table", "scenario.displayInfo needs a table")

@@ -1,0 +1,4 @@
+- [x] 1.1 Verify per-client native queries and stock bag initialization.
+- [x] 1.2 Test phase changes, repeated snapshots and mismatched results.
+- [x] 1.3 Exercise addon listeners and verify payload counts.
+- [x] 1.4 Check source overlap and document fixture limits.

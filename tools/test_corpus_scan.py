@@ -555,6 +555,9 @@ return function() return nil, nil, nil, nil, {
                  "UNIT_SPELLCAST_FAILED": [1], "ADDON_ACTION_FORBIDDEN": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"GET_ITEM_INFO_RECEIVED": ["item-info"], "ITEM_DATA_LOAD_RESULT": ["item-load"],
+                   "PET_BATTLE_OPENING_START": ["pet-opening"], "PET_BATTLE_OPENING_DONE": ["pet-ready"],
+                   "PET_BATTLE_PET_CHANGED": ["pet-round"], "PET_BATTLE_PET_ROUND_PLAYBACK_COMPLETE": ["pet-round"],
+                   "PET_BATTLE_OVER": ["pet-finish"], "PET_BATTLE_CLOSE": ["pet-close"],
                    "BARBER_SHOP_OPEN": ["barber-visit"], "BARBER_SHOP_CLOSE": ["barber-cancel"],
                    "AURA_DATA_PROVIDER_SWITCH": ["aura-edit", "aura-reset"],
                    "PLAYER_UPDATE_RESTING": ["leave-inn"], "UPDATE_EXHAUSTION": ["leave-inn"],
@@ -841,6 +844,11 @@ return function() return nil, nil, nil, nil, {
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
                 expected.update(DIEL_CYCLE_CHANGED=["day-night"], WEATHER_CHANGED=["rain"],
+                                COVENANT_CHOSEN=["calling-board"], SOULBIND_ACTIVATED=["soulbind"],
+                                CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN=["keystone-frame"],
+                                CHALLENGE_MODE_KEYSTONE_SLOTTED=["slot-key"], CHALLENGE_MODE_START=["start-challenge"],
+                                CHALLENGE_MODE_DEATH_COUNT_UPDATED=["challenge-death"], CHALLENGE_MODE_RESET=["reset-challenge"],
+                                CHALLENGE_MODE_COMPLETED=["complete-challenge"], COVENANT_CALLINGS_UPDATED=["callings"],
                                 GARRISON_SHOW_LANDING_PAGE=["mission-board"], GARRISON_HIDE_LANDING_PAGE=["leave-garrison"],
                                 GARRISON_MISSION_NPC_OPENED=["mission-board"], GARRISON_MISSION_NPC_CLOSED=["leave-board"],
                                 GARRISON_SHIPMENT_RECEIVED=["mission-offer"], GARRISON_RANDOM_MISSION_ADDED=["mission-offer"],

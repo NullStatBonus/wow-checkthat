@@ -118,6 +118,9 @@ function M.scan(text, file, byName)
         elseif not fname and file == "Blizzard_WorldMap/Vanilla/Blizzard_WorldMap.lua" then
             -- Each dropdown keeps its selection callbacks in a private block.
             fname = line:match("^%s+function%s+(WorldMap%w+Dropdown_OnShow)%s*%(")
+        elseif not fname and file == "Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua" then
+            -- The initializer shares the stock enumerators' private frame caches.
+            fname = line:match("^%s+(InitializeEnumerateContainerFrames)%s*=%s*function%s*%(")
         end
         if fname then add(fname)
         else

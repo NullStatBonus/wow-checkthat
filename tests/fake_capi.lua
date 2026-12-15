@@ -26,7 +26,31 @@ return function(env)
         warMode = false, petBattle = false, challengeMode = false }
     local api = {}
     local AREAS = { "gameRules", "specGroup", "numSpecGroups", "warMode", "petBattle", "challengeMode" }
-    local FIRES = { petBattle = "PET_BATTLE_OPENING_START", challengeMode = "CHALLENGE_MODE_START" }
+    local function petBattleEvents(out, previous, value)
+        if not value then
+            if previous then out[#out + 1] = { "PET_BATTLE_CLOSE", n = 1 } end
+            return
+        end
+        local before = type(previous) == "table" and previous or {}
+        local battle = type(value) == "table" and value or {}
+        local round = battle.playbackRound
+        if round ~= nil and not (type(round) == "number" and round >= 0 and round % 1 == 0) then
+            error("petBattle.playbackRound needs a nonnegative integer", 0)
+        end
+        for _, key in ipairs({ "openingDone", "over" }) do
+            if battle[key] ~= nil and type(battle[key]) ~= "boolean" then error("petBattle." .. key .. " needs a boolean", 0) end
+        end
+        if not previous then out[#out + 1] = { "PET_BATTLE_OPENING_START", n = 1 } end
+        if battle.openingDone and not before.openingDone then out[#out + 1] = { "PET_BATTLE_OPENING_DONE", n = 1 } end
+        for owner = 1, 2 do
+            local prior, active = (before[owner] or {}).active, (battle[owner] or {}).active
+            if prior and active and prior ~= active then out[#out + 1] = { "PET_BATTLE_PET_CHANGED", owner, n = 2 } end
+        end
+        if round and round ~= before.playbackRound then
+            out[#out + 1] = { "PET_BATTLE_PET_ROUND_PLAYBACK_COMPLETE", round, n = 2 }
+        end
+        if battle.over and not before.over then out[#out + 1] = { "PET_BATTLE_OVER", n = 1 } end
+    end
     -- Areas the second file (tests/fake_capi_state.lua) adds: name -> function(value) that applies it and returns events.
     api.areas = {}
     function api.set(spec)
@@ -49,6 +73,7 @@ return function(env)
                 end
                 if a == "gameRules" and type(v) ~= "table" then error("gameRules must be a table or false", 0) end
                 local previous = S[a]
+                if a == "petBattle" then petBattleEvents(out, previous, v) end
                 S[a] = copy(v)
                 if a == "specGroup" then
                     out[#out + 1] = { "ACTIVE_TALENT_GROUP_CHANGED", v, previous, n = 3 }
@@ -61,7 +86,7 @@ return function(env)
                     end
                     out[#out + 1] = { "GAME_RULES_CHANGED", n = 1 }
                 end
-                if FIRES[a] then out[#out + 1] = { a == "petBattle" and v == false and "PET_BATTLE_CLOSE" or FIRES[a], n = 1 } end
+                if a == "challengeMode" then out[#out + 1] = { "CHALLENGE_MODE_START", n = 1 } end
             end
         end
         for _, a in ipairs(extra) do

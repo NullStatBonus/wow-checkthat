@@ -521,6 +521,20 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Pet battle and challenge fixtures
+
+On either client, start a simulated pet battle with `ctx.state({ petBattle = { [1] = { active = 1 }, [2] = { active = 1 } } })`. Replace the snapshot with `openingDone = true`, then change a team's active index and set `playbackRound` to the completed round number. Set `over = true` for the result screen and `petBattle = false` to close. Choosing an action does not resolve the round. Both clients also accept `scenario.jailersTowerTypeNames` keyed by run type.
+
+On Era, `ctx.state` accepts `textures.kits[id]` for stock atlas formatting. Use `ctx.character` to map keyring button numbers to unique inventory slots in `bags[KEYRING_CONTAINER].inventorySlots`. Set `pvp.season` and `pvp.previousArenaSeason` separately. Team queries need `arenaSeasonUsesTeams = true` and [indexed team and roster rows](../tests/test_level9_arena_teams.lua).
+
+On Forever, use these optional snapshots.
+
+- Open the receptacle with `challenge.frameOpen = true`. Supply `keystone.mapID` and `level`, then call `C_ChallengeMode.SlotKeystone()` and `StartChallengeMode()` on the same namespace. Change `challenge.active.deaths` on the same map. Replace the active run with `completion` containing the matching mapChallengeModeID and level. Use the challenge API for a reset.
+- Supply `progression.covenantID` and matching `covenants` rows keyed by their ID field. Requesting callings returns the active row's explicit `callings` slots next frame. Supply exact conversions in `progression.levelSquish.player[oldLevel]` or `followersByCap[cap][oldLevel]`. Use `scenario.jailersTower` for level, groundFloor and lockedLayers messages.
+- Supply `runeforge.powers[id]` with slot names in state. Put `runeforge` flags legendary, maxLevel, validBase and a cost list on the exact inventory item in the character fixture.
+- Set `player.canPortGraveyard` independently of ghost state. Set `quests.mapActionSpell` to a known spell with targetQuestIDs. For follower targeting, supply `garrisonTarget.followerCastResults` by follower ID.
+- For simulated guild controls, supply `discord.refreshedServers` with name and linkableChannels. The fixture requires an enabled and authorized guild leader or officer. Refresh servers, request channels, then link by index. Changes stay local.
+
 ### Client service fixtures
 
 On both clients, set `ctx.state({ account = { save = { enabled = true } } })` before calling `C_AccountServices.SaveAccountData()`. A second request while busy fails. Supply the next save snapshot with `result = Enum.AccountExportResult.Success` and string fields `outputFolderPath` and `outputFilePath`, or an error result. Only an active request produces a completion. These are fixture strings. No files are written. Reincarnation calls retain the four character fields until stopped, without logging out or changing the character.
