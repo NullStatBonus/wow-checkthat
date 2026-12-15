@@ -3562,7 +3562,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         local widget = defaulted == true and name:match("^widgetMethods%.")
         local camera = widget or name == "GetUICameraInfo"
         local measurement = defaulted == "exact" or defaulted == "derived" or defaulted == "nearest"
-        local throughClient
+        local clientFrame
         for level = 3, 12 do -- 1 hear (onEmpty and onDefault tail-call it, leaving no frame), 2 the stub, 3 its caller
             local info = debug.getinfo(level, "S")
             if not info then break end
@@ -3573,15 +3573,17 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
                 and ("/" .. file:sub(#stockPrefix + 1)):match("/Blizzard_[^/]+/")
             -- Look through camera helpers to attribute their native calls to the caller.
             if model or stock then
-                throughClient = true
+                clientFrame = level
             elseif file:sub(1,1) == "@" and not (camera and (file:match("/Blizzard_SharedXML/[^/]+/ModelFrames%.lua$")
                 or file:match("tests/fake_shared_utils%.lua$") or file:match("tests/fake_uisource%.lua$"))) then
                 src = file
                 break
             end
         end
-        -- A measurement reached through client code needs a visible addon caller. Runner setup and direct test calls stop here.
-        if throughClient and not addonSource(src) then return end
+        -- Only an excluded test file can call a named namespace helper here.
+        -- A nil source classification means runner setup or an unrelated file.
+        local owner = addonSource(src)
+        if clientFrame and owner == nil then return end
         -- An alert may be displayed from a later event after the caller returned.
         -- The queue is modeled, but its missing setup still leaves the display unverified.
         local missingAlertSetup = src and src:match("tests/fake_alerts%.lua$") and name:match("^%w+Alert%w*System%.setUpFunction$")
@@ -3590,14 +3592,21 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         local eventGap = (type(defaulted) == "boolean" or defaulted == uiFailure) and
             ((src and (src:match("tests/fake_gameevent[%w_]*%.lua$") or src:match("/Blizzard_Game/%w+/EventImplementation%.lua$")))
                 or (defaulted == uiFailure and name:match("^GameEvent%.")))
-        if src and not missingAlertSetup and not eventGap and not addonSource(src) and not (src:find("tests/harness.lua", 1, true) or src:find("tools/entry_runner.lua", 1, true)) then
+        if src and not missingAlertSetup and not eventGap and not owner
+            and (clientFrame or not (src:find("tests/harness.lua", 1, true) or src:find("tools/entry_runner.lua", 1, true))) then
             -- LuaJIT may drop an addon helper's frame for "return SomeAPI()".
             -- Recover a named ctx.ns helper, never a direct API call with the same field name.
             if not namespace then return end
-            local call = debug.getinfo(2, "nf")
+            local call = debug.getinfo(clientFrame or 2, "nf")
             if call.namewhat ~= "field" and call.namewhat ~= "method" or call.name == name:match("[^.]+$") then return end
             local fn = rawget(namespace, call.name)
             if type(fn) ~= "function" or fn == call.func or not addonSource(debug.getinfo(fn, "S").source) then return end
+            if clientFrame then
+                -- The test may have called a stock API with the same field name as an addon helper.
+                for _, holder in next, _G do
+                    if type(holder) == "table" and rawget(holder, call.name) == call.func then return end
+                end
+            end
         end
         if defaulted == "mock" then
             local result = ...

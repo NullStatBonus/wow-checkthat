@@ -23,7 +23,8 @@ install(st, { UnitHasPowerType = { ["player,1"] = {
     build = "1.15.9.70576", n = 1, v = { ["1"] = 42 },
 } } })
 local counts = {}
-local stop = H.recordEmptyCalls(st, { "@/addon/" }, { "/tests/" }, counts)
+local ns = {}
+local stop = H.recordEmptyCalls(st, { "@/addon/" }, { "/tests/" }, counts, nil, ns)
 
 local function reader(source)
     return assert(loadstring([[
@@ -47,6 +48,12 @@ local unrelated = reader("@/other/Blizzard_SharedXML/Test.lua")
 local addon = caller("@/addon/Core.lua")
 local test = caller("@/addon/tests/test_read.lua")
 local runner = caller("@tools/entry_runner.lua")
+ns.weekly = assert(loadstring("return function(read) return read() end", "@/addon/Core.lua"))()
+local via = assert(loadstring("return function(t, read) local x = t.weekly(read); return x end",
+    "@/addon/tests/test_read.lua"))()
+assert(via(ns, stock) == 42)
+assert(via(ns, model) == 42)
+assert(via(ns, unrelated) == 42)
 assert(addon(model) == 42)
 assert(addon(stock) == 42)
 assert(addon(unrelated) == 42)
@@ -58,8 +65,8 @@ assert(reader("@/addon/Core.lua")() == 42)
 assert(reader("@/addon/tests/test_read.lua")() == 42)
 stop()
 local read = counts.UnitHasPowerType
-assert(read and read.exact == 3 and read.stale == 3,
-    "expected three stale exact addon answers, got " .. tostring(read and read.stale))
+assert(read and read.exact == 5 and read.stale == 5,
+    "expected five stale exact addon answers, got " .. tostring(read and read.stale))
 """
         run = subprocess.run(
             ["luajit", "-"], input=script, text=True, capture_output=True, cwd=ct.ROOT, check=False

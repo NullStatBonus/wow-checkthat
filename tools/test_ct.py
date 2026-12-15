@@ -1518,6 +1518,32 @@ UnitHasPowerType("player", "1")
         self.assertEqual(len(report["gateFailures"]), 2)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measurement_gate_tracks_namespace_tail_calls_through_client_helpers(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.GetSecondsUntilWeeklyReset() return 0 end -- same field as the direct test call
+function ns.weekly() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+function ns:weeklyMethod() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+""",
+            "tests/test_week.lua": """
+local ct = ...
+ct.test("weekly", function(ctx)
+    C_DateAndTime.GetSecondsUntilWeeklyReset()
+    ctx.ns.weekly()
+    ctx.ns:weeklyMethod()
+end)
+""",
+        }, bare=True)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        self.assertEqual(code, 1, err)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0)
+        for client, source in (("era", "unknown"), ("forever", "stale")):
+            self.assertEqual(report["measuredCalls"][client]["C_DateAndTime.GetSecondsUntilDailyReset"],
+                             {"derived": 2, source: 2})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_measured_answers_distinguish_exact_nearest_and_test_code(self):
         folder = self.folder({
             "Core.lua": 'local x = UnitHasPowerType("player", 1)\nlocal y = UnitHasPowerType("party3", 1)',
