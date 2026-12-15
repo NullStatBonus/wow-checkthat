@@ -12217,6 +12217,20 @@ return function(env)
             t.listingsRequested = true
             if t.distributionResult ~= nil then fire("TOKEN_DISTRIBUTIONS_UPDATED", t.distributionResult) end
         end)
+        def("C_WowTokenUI.ShouldDisplayInAuctionHouse", function()
+            return S.tokenMarket.displayInAH == true
+        end)
+        def("C_WowTokenUI.StartTokenSell", function(guid)
+            if type(guid) ~= "string" or guid == "" then error("Usage: C_WowTokenUI.StartTokenSell(tokenGUID)", 2) end
+            local t = S.tokenMarket
+            if not t.enabled then event("TOKEN_SELL_RESULT", _G.LE_TOKEN_RESULT_ERROR_DISABLED)
+            elseif t.pending then event("TOKEN_SELL_RESULT", _G.LE_TOKEN_RESULT_ERROR_TRANSACTION_IN_PROGRESS)
+            elseif t.sellError then event("TOKEN_SELL_RESULT", t.sellError)
+            elseif (t.guaranteedPrice or t.price or 0) > 0 then
+                t.pending, t.sellGUID, t.guaranteedPrice = true, guid, t.guaranteedPrice or t.price
+                event("TOKEN_SELL_CONFIRM_REQUIRED")
+            end
+        end)
         api("BuyToken", function()
             local t = S.tokenMarket
             if not t.enabled then fire("TOKEN_BUY_RESULT", _G.LE_TOKEN_RESULT_ERROR_DISABLED)

@@ -7929,9 +7929,23 @@ return function(env)
     d.GetNumAvailableQuests = function() return #listOf("available") end
     d.GetNumActiveQuests = function() return #listOf("active") end
     d.GetAvailableTitle = function(i) local q = listOf("available")[tonumber(i) or 0]; return q and q.title end
+    d.GetAvailableLevel = function(i) local q = listOf("available")[tonumber(i) or 0]; return q and q.level end
+    d.GetActiveLevel = function(i)
+        local q = listOf("active")[tonumber(i) or 0]
+        if not q then return nil end
+        if q.level ~= nil or q.id == nil then return q.level end
+        local _, logged = byId(q.id)
+        return logged and logged.level
+    end
     d.GetActiveTitle = function(i)
         local q = listOf("active")[tonumber(i) or 0]
-        return q and q.title
+        if not q then return nil end
+        local ready = q.completable
+        if ready == nil and q.id ~= nil then
+            local _, logged = byId(q.id)
+            if logged then ready = complete(logged) end
+        end
+        return q.title, ready == true
     end
     d.GetAvailableQuestInfo = function(i)
         local q = listOf("available")[tonumber(i) or 0]
@@ -15616,6 +15630,14 @@ return function(env)
     function build.quests(v)
         need(type(v) == "table", "quests is a list of { id =, title =, level =, objectives = {}, watched = true }")
         local out = {}
+        local shared = v.sharedQuest
+        if shared ~= nil then
+            need(type(shared) == "table" and isID(shared.id) and type(shared.title) == "string" and shared.title ~= ""
+                and type(shared.name) == "string" and shared.name ~= "",
+                "quests.sharedQuest needs id, title and name")
+            need(shared.level == nil or isID(shared.level), "quests.sharedQuest.level needs a positive integer")
+            out.sharedQuest = copy(shared)
+        end
         for i, q in ipairs(v) do
             need(type(q) == "table" and q.title, "quest " .. i .. " needs a title")
             out[i] = copy(q)
@@ -16934,6 +16956,13 @@ return function(env)
         end
         ev("QUEST_LOG_UPDATE")
         ev("UNIT_QUEST_LOG_CHANGED", "player")
+        local shared = v.sharedQuest
+        v.sharedQuest = nil
+        local previousOffer = S.sharedQuest
+        S.sharedQuest = shared
+        if shared and not deepEq(shared, previousOffer) then
+            ev("QUEST_ACCEPT_CONFIRM", shared.name, shared.title, shared.id)
+        end
     end
     function fires.flyouts(v, old)
         local ids = {}
@@ -17672,7 +17701,7 @@ return function(env)
             S.conversationsDeferred = nil
             S.lastPointerX, S.lastPointerY = nil, nil
             local fresh = idle()
-            S.lastTarget, S.lastEnemy, S.inviteRequest, S.following = nil, nil, nil, nil
+            S.lastTarget, S.lastEnemy, S.inviteRequest, S.following, S.sharedQuest = nil, nil, nil, nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.useAutoLootToggle = nil
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil

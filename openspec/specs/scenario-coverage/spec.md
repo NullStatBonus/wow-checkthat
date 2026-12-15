@@ -431,3 +431,10 @@ The event probe SHALL exercise the existing cursor path into the Era auction sel
 #### Scenario: Select cloth
 - **WHEN** the probe picks up cloth and selects it for sale
 - **THEN** the subscribed addon receives NEW_AUCTION_UPDATE
+
+### Requirement: Observe shared quest requests
+The event probe SHALL exercise shared quest confirmation on Era and Forever.
+
+#### Scenario: Receive an offer
+- **WHEN** a quest snapshot adds a shared offer
+- **THEN** the subscribed addon receives QUEST_ACCEPT_CONFIRM with sender, title and quest ID

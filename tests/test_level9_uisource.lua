@@ -16,6 +16,16 @@ local function uisClient(client, source, clock, inspect)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    test("token inbound: "..client.." partial source cannot publish unbound requests", function()
+        local dir = "Interface/AddOns/Blizzard_WowTokenUI/"
+        local root = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [dir.."Blizzard_WowTokenUI.toc"] = "Blizzard_WowTokenUIInbound.lua",
+            [dir.."Blizzard_WowTokenUIInbound.lua"] = "function WowTokenRedemptionFrame_ShowDialog() error('missing frame') end",
+        })
+        local st = uisClient(client, root)
+        T.eq(st.installedFrom.WowTokenRedemptionFrame_ShowDialog, nil)
+    end)
     test("store inbound: "..client.." incomplete source leaves the bridge unavailable", function()
         local dir = "Interface/AddOns/Blizzard_StoreUI/"
         local inbound = client == "era" and "Classic/Blizzard_StoreUIInbound.lua" or "Blizzard_Shared_StoreUIInbound.lua"
@@ -30,6 +40,44 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(st.capi.get().storeVisibility, nil)
     end)
     if H.uiSourceDir(client) then
+        test("token inbound: "..client.." stock dialog, balance, cancellation and error routing", function()
+            local env
+            local st = uisClient(client, H.uiSourceDir(client), {precise=true}, function(_, e) env = e end)
+            st.onUIFailure = function(path) error("client callback failed: "..path) end
+            for _, name in ipairs({"WowTokenRedemptionFrame_EscapePressed", "WowTokenRedemptionFrame_GetBalanceString",
+                "WowTokenRedemptionFrame_ShowDialog", "WowToken_IsWowTokenAuctionDialogShown", "RedeemFailed"}) do
+                T.eq(st.installedFrom[name], "blizzard-ui", name)
+            end
+            local rf = env.WowTokenRedemptionFrame
+            T.ok(rf, st.uiSource.late.skipped["Blizzard_WowTokenUI/Blizzard_WowTokenUI.lua"] or "not loaded")
+            T.eq(WowTokenRedemptionFrame_GetBalanceString(), "")
+            st.capi.set({tokenMarket = { balanceAmount = 15, currency = {regionID = 1, formatShort = "$%s"},
+                enabled = true, guaranteedPrice = 125000, priceLockDuration = 30 }})
+            T.eq(WowTokenRedemptionFrame_GetBalanceString(), "$15")
+            T.eq(WowTokenRedemptionFrame_EscapePressed(), false)
+            env.WowTokenRedemptionFrame:Show()
+            T.eq(WowTokenRedemptionFrame_EscapePressed(), true)
+            T.eq(env.WowTokenRedemptionFrame:IsShown(), false)
+            T.eq(st.capi.get().tokenMarket.redeemCancelled, true)
+            WowTokenRedemptionFrame_ShowDialog("UNKNOWN_DIALOG")
+            T.eq(env.WowTokenDialog:IsShown(), false)
+            WowTokenRedemptionFrame_ShowDialog("WOW_TOKEN_CREATE_AUCTION", 17)
+            T.eq(WowToken_IsWowTokenAuctionDialogShown(), true)
+            T.eq(env.WowTokenDialog.dialogData, 17)
+            WowTokenRedemptionFrame_ShowDialog("WOW_TOKEN_REDEEM_IN_PROGRESS")
+            T.eq(WowToken_IsWowTokenAuctionDialogShown(), false)
+            if client == "forever" then
+                WowTokenRedemptionFrame_ShowDialog("RAF_GAME_TIME_REDEEM_CONFIRMATION_SUB", 2)
+                T.eq(env.WowTokenDialog.dialogData, 2)
+                T.ok(env.WowTokenDialog.ConfirmationDesc:GetText())
+            end
+            local msg
+            H.stub(UIErrorsFrame,"AddMessage",function(_, text) msg = text end)
+            RedeemFailed(LE_TOKEN_RESULT_ERROR_DISABLED)
+            T.eq(msg, TOKEN_AUCTIONS_UNAVAILABLE)
+            T.ok(msg)
+            T.eq(rawget(_G, "C_WowTokenSecure"), nil)
+        end)
         test("store inbound: "..client.." stock requests stay on the private frame", function()
             local env
             local st = uisClient(client, H.uiSourceDir(client), nil, function(_, e) env = e end)

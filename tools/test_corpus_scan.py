@@ -746,6 +746,7 @@ return function() return nil, nil, nil, nil, {
                        OPEN_MASTER_LOOT_LIST=["open-master-loot"], PLAYER_CAMPING=["camp"], PLAYER_LOOT_SPEC_UPDATED=["loot-spec"],
                        PLAY_MOVIE=["movie-start"], STOP_MOVIE=["movie-stop"], SOUNDKIT_FINISHED=["sound-finish"],
                        SETTINGS_LOADED=["settings-loaded"], TOYS_UPDATED=["toy-filter"])
+        actions["QUEST_ACCEPT_CONFIRM"] = ["shared-quest"]
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()

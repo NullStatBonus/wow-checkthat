@@ -1035,6 +1035,44 @@ for _, toc in ipairs({ ERA, FOREVER }) do
         end, toc), "returned [true|45|true|1|122270|60|3|0|true|false|false|true|true|1|TOKEN_DISTRIBUTIONS_UPDATED|1]")
     end)
 
+    if H.uiSourceDir(toc == ERA and "era" or "forever") then
+        test("token sale: " .. toc .. " timed quote expires without a transaction", function()
+            T.eq(ok(9, function(ctx)
+                ctx.state({ tokenMarket = { enabled = true, price = 70000, priceLockDuration = 1 } })
+                C_WowTokenUI.StartTokenSell("Item-1")
+                ctx.advance(1.1)
+                local shown = WowToken_IsWowTokenAuctionDialogShown()
+                ctx.advance(1.1)
+                return J(shown, WowToken_IsWowTokenAuctionDialogShown(), ctx.state().tokenMarket.pending)
+            end, toc), "returned [true|false|nil]")
+        end)
+        test("token sale: " .. toc .. " stock dialog follows confirmation and auction close", function()
+            T.eq(ok(9, function(ctx)
+                ctx.state({ auctions = { open = true }, tokenMarket = { enabled = true, price = 70000, priceLockDuration = 10 } })
+                C_WowTokenUI.StartTokenSell("Item-1")
+                local shown = WowToken_IsWowTokenAuctionDialogShown()
+                local close = CloseAuctionHouse or C_AuctionHouse.CloseAuctionHouse
+                close()
+                ctx.advance(0)
+                return J(shown, WowToken_IsWowTokenAuctionDialogShown(), ctx.state().tokenMarket.pending)
+            end, toc), "returned [true|false|nil]")
+        end)
+    end
+    test("token sale: " .. toc .. " requests confirmation without posting or spending", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("TOKEN_SELL_CONFIRM_REQUIRED", "TOKEN_SELL_RESULT")
+            local ui = C_WowTokenUI
+            ctx.state({tokenMarket = { enabled = false }})
+            ui.StartTokenSell("Item-1")
+            ctx.state({tokenMarket = { enabled = true, displayInAH = true, price = 80, guaranteedPrice = 75 }})
+            local money = GetMoney()
+            ui.StartTokenSell("Item-1")
+            ui.StartTokenSell("Item-2")
+            local display = not ui.ShouldDisplayInAuctionHouse or ui.ShouldDisplayInAuctionHouse()
+            return J(display, ctx.state().tokenMarket.sellGUID, C_WowTokenPublic.GetGuaranteedPrice(), GetMoney() == money,
+                C_WowTokenPublic.GetNumListedAuctionableTokens(), table.concat(got, ","))
+        end, toc), "returned [true|Item-1|75|true|0|TOKEN_SELL_RESULT|2,TOKEN_SELL_CONFIRM_REQUIRED,TOKEN_SELL_RESULT|7]")
+    end)
     test("market census: " .. toc .. " token requests stop at confirmation and preserve the quoted price", function()
         T.eq(ok(9, function(ctx)
             local w = C_WowTokenPublic
@@ -3267,6 +3305,36 @@ test("level 9 bar-api: the quest giver, the quest log and a turn in answer from 
         return table.concat({ idle, a, b, c, d, e, table.concat(got, ",") }, "#")
     end, ERA), "returned [0|0|0|false|0#1|1|Wolves|Sacks|false|0|false|false|100#100|2|Linen Cloth||cffffffff|Hitem:2592::::::::60::::::::::|h[Wool Cloth]|h|r#0|2|0#200|true|nil#0|1|50|true#QUEST_DETAIL,QUEST_ACCEPTED|2|100,QUEST_FINISHED,QUEST_PROGRESS,QUEST_COMPLETE,PLAYER_MONEY,QUEST_TURNED_IN|200|0|50,QUEST_FINISHED]")
 end)
+
+W.both("level 9 quest offer levels and completion follow the indexed quests", function(ctx)
+    local idle = J(GetActiveLevel(1), GetAvailableLevel(1), GetActiveTitle(1))
+    ctx.character({
+        questgiver = {
+            available = { { id = 10, title = "Offer", level = 13 } },
+            active = { { id = 20, title = "Complete" }, { id = 30, title = "Pending", level = 8 } },
+        },
+        quests = { { id = 20, title = "Complete", level = 12, complete = true } },
+    })
+    return idle .. "#" .. J(GetAvailableLevel(1), GetActiveLevel(1), GetActiveTitle(1)) .. "#"
+        .. J(GetActiveLevel(2), GetActiveTitle(2)) .. "#" .. J(GetAvailableLevel(2), GetActiveLevel(3))
+end, "returned [nil|nil|nil#13|12|Complete|true#8|Pending|false#nil|nil]")
+
+W.both("level 9 replacing a shared quest snapshot withdraws the offer", function(ctx)
+    ctx.character({ quests = { sharedQuest = { id = 413, title = "Shared Errand", name = "Guide" } } })
+    ctx.character({ quests = {} })
+    ConfirmAcceptQuest()
+    return J(C_QuestLog.IsOnQuest(413))
+end, "returned [false]")
+
+W.both("level 9 a shared quest fires confirmation and can be accepted", function(ctx)
+    local got = watch("QUEST_ACCEPT_CONFIRM")
+    local shared = { id = 413, title = "Shared Errand", name = "Guide", level = 20 }
+    ctx.character({ quests = { sharedQuest = shared } })
+    ctx.character({ quests = { sharedQuest = shared } })
+    ConfirmAcceptQuest()
+    ConfirmAcceptQuest()
+    return J(table.concat(got, ","), C_QuestLog.IsOnQuest(413))
+end, "returned [QUEST_ACCEPT_CONFIRM|Guide|Shared Errand|413|true]")
 
 test("level 9 bar-api: a quest with a reward choice is not turned in without the choice; the quest log entry reads its rewards and XP", function()
     T.eq(ok(9, function(ctx)

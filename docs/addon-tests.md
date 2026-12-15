@@ -521,6 +521,26 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Token dialogs and shared quests
+
+Use `ctx.state({ tokenMarket = { enabled = true, price = 70000, priceLockDuration = 10 } })`
+to request a simulated sale with `C_WowTokenUI.StartTokenSell("Item-1")`.
+The price is in copper. Set `guaranteedPrice` to override the quote or
+`sellError` for a refusal. Forever reads `displayInAH` separately.
+With pinned UI source, the stock dialog handles confirmation requests,
+auction close and quote expiry. Supply the lock duration in seconds.
+No items or money change hands. For balance text, provide `balanceAmount`
+and `currency = { regionID = 1, formatShort = "$%s" }`. Private text
+formats are approximate. Use `subscription` and `minutesRemaining` for
+the game time preview.
+
+Supply `quests.sharedQuest = { id = 413, title = "Shared Errand", name = "Guide", level = 20 }`
+in `ctx.character` to request confirmation. Repeating a pending offer is
+silent. A replacement quest snapshot without the offer withdraws it.
+`ConfirmAcceptQuest()` consumes the pending offer once. Set `level` on
+each available or active giver row. An active row can use its logged
+quest for the level and completion flag.
+
 ### Quest progress and player queries
 
 Keep quest IDs stable across `ctx.character` snapshots. Objective changes notify quest watchers. Completing a quest marked `isAutoComplete` sends its ID once. Era treats a watched row as a hard watch unless `hardWatched = false`. Forever accepts `isStory`, `isBreadcrumb`, `expansion`, `poiBlobCount` and `hasLocalPOI` on logged and offered quests.

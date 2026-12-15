@@ -224,6 +224,7 @@ local function exercise(ctx)
         SetAbandonQuest()
         action("abandon", AbandonQuest)
     end
+    change("shared-quest", { quests = { sharedQuest = { id = 413, title = "Shared Errand", name = "Guide" } } })
     action("read", ctx.state, { itemText = { pages = { "First", "Second" } } })
     action("next-page", ItemTextNextPage)
     assert(ItemTextGetText() == "Second")

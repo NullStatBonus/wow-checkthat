@@ -194,7 +194,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
-    "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse", "Blizzard_StoreUI", "Blizzard_RestrictedAddOnEnvironment" }
+    "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse", "Blizzard_StoreUI", "Blizzard_WowTokenUI", "Blizzard_RestrictedAddOnEnvironment" }
 M.LATE_SKIP = {
     -- These files register input mode or group targeting on startup.
     ["Blizzard_Gamepad/Core.lua"] = true,
@@ -861,6 +861,7 @@ function M.sandbox(index, st, late, registrants)
         end
         return copy
     end
+    local tokenScope
     local pending = {}
     for _, id in ipairs(index.files) do pending[#pending + 1] = id end
     for _ = 1, 3 do
@@ -877,6 +878,39 @@ function M.sandbox(index, st, late, registrants)
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
             local ok, scope = nil, E
+            -- The token dialog and outbound helpers share a private environment.
+            -- Only the inbound and error scripts publish client globals.
+            if id == "Blizzard_WowTokenUI/Blizzard_WowTokenUI.lua" or id == "Blizzard_WowTokenUI/Blizzard_WowTokenUIOutbound.lua" then
+                if not tokenScope then
+                    local function market() return st.capi.get().tokenMarket end
+                    local function cancel() market().pending = nil end
+                    tokenScope = setmetatable({
+                        GetCurrentEnvironment = function() return tokenScope end,
+                        -- EnvironmentCleanup removes these private formats before the census.
+                        TOKEN_REDEEM_GAME_TIME_EXPIRATION_FORMAT = "%s - %s",
+                        TOKEN_REDEEM_GAME_TIME_RENEWAL_FORMAT = "%s - %s",
+                        TOKEN_REDEEM_BALANCE_FORMAT = "%s - %s",
+                        TOKEN_PRICE_LOCK_EXPIRE = "%d",
+                        securecall = function(name, ...)
+                            if type(_G[name]) == "function" then return _G.securecall(name, ...) end
+                        end,
+                        C_StoreSecure = { GetCurrencyInfo = function() return { sharedData = market().currency or {} } end },
+                        C_WowTokenSecure = {
+                            GetBalanceRedeemAmount = function() return market().balanceAmount or 0 end,
+                            GetGameTimeRedemptionInfo = function() return market().subscription == true, market().minutesRemaining or 0 end,
+                            GetBalanceRedemptionInfo = function()
+                                local t = market()
+                                return t.currentBalance or 0, t.balanceAmount or 0, t.balanceEnabled == true
+                            end,
+                            GetPriceLockDuration = function() return market().priceLockDuration or 0 end,
+                            CancelRedeem = function() market().redeemCancelled = true end,
+                            ConfirmSellToken = function(accept) if not accept then cancel() end end,
+                            ConfirmBuyToken = function(accept) if not accept then cancel() end end,
+                        },
+                    }, { __index = E })
+                end
+                scope = tokenScope
+            end
             local pollPerformance
             if chunk and id == "Blizzard_AddOnPerformance/AddOnPerformance.lua" then
                 -- Defer the stock ticker until a fixture supplies a message.
@@ -1030,7 +1064,7 @@ function M.sandbox(index, st, late, registrants)
         rawset(E,"RegisterGameMenuEscHandler",nil)
         rawset(E,"CVarCallbackRegistry",rawget(st.uiSource.env,"CVarCallbackRegistry"))
     end
-    return E, report
+    return E, report, tokenScope
 end
 
 -- Source files are fixed for a test process. Each load still runs the files in its own sandbox.
@@ -1062,7 +1096,9 @@ function M.load(st, folder, client, env, late)
         env.templates9 = env.templates9 or {}
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
-    local E, report = M.sandbox(index, st, late)
+    local E, report, tokenScope = M.sandbox(index, st, late)
+    local tokenReady = tokenScope and rawget(tokenScope, "WowTokenRedemptionFrame_OnAttributeChanged")
+        and rawget(tokenScope, "WowTokenOutbound") and rawget(E, "WowTokenRedemptionFrame_ShowDialog")
     -- Combat-log menus participate in the active menu manager.
     local combatLogMenu = late and rawget(E, "CreateCombatLogContextMenu")
     if combatLogMenu then
@@ -1283,6 +1319,7 @@ function M.load(st, folder, client, env, late)
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
+        if files[#files] == "Blizzard_WowTokenUI/Blizzard_WowTokenUIInbound.lua" and not tokenReady then value = nil end
         if files[#files]:match("^Blizzard_StoreUI/") and (name == "StoreFrame_OnAttributeChanged"
             or not rawget(E, "StoreFrame_OnAttributeChanged")) then value = nil end
         if name == "StaticPopupDialogs" or name == "SlashCmdList" or M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
@@ -1405,6 +1442,27 @@ function M.load(st, folder, client, env, late)
     if late and client == "forever" and st.installedFrom.CooldownViewerAlert_PlayAlert == "blizzard-ui" then
         rawset(E,"CooldownViewerAlert_PlayAlert",nil)
         rawset(E,"CooldownViewerSettings",nil)
+    end
+    if tokenReady then
+        local redemption = _G.CreateFrame("Frame", nil, _G.UIParent)
+        local dialog = _G.CreateFrame("Frame", nil, _G.UIParent)
+        redemption:Hide()
+        dialog:Hide()
+        rawset(E, "WowTokenRedemptionFrame", redemption)
+        rawset(E, "WowTokenDialog", dialog)
+        for _, key in ipairs({"Title", "Description", "ConfirmationDesc", "ConfirmationDescLine2", "PriceLabel", "CautionText"}) do
+            dialog[key] = dialog:CreateFontString()
+        end
+        dialog.CompletionIcon, dialog.CautionIcon = dialog:CreateTexture(), dialog:CreateTexture()
+        dialog.Spinner = _G.CreateFrame("Frame", nil, dialog)
+        dialog.Button1, dialog.Button2 = _G.CreateFrame("Button", nil, dialog), _G.CreateFrame("Button", nil, dialog)
+        redemption:SetScript("OnAttributeChanged", tokenScope.WowTokenRedemptionFrame_OnAttributeChanged)
+        dialog:SetScript("OnShow", tokenScope.WowTokenDialog_OnShow)
+        dialog:SetScript("OnHide", tokenScope.WowTokenDialog_OnHide)
+        dialog:SetScript("OnEvent", tokenScope.WowTokenDialog_OnEvent)
+        for _, name in ipairs({"TOKEN_SELL_CONFIRM_REQUIRED", "TOKEN_BUY_CONFIRM_REQUIRED", "AUCTION_HOUSE_CLOSED"}) do
+            dialog:RegisterEvent(name)
+        end
     end
     local storeAction = rawget(E, "StoreFrame_OnAttributeChanged")
     if storeAction and rawget(E, "StoreFrame_SetShown") then
