@@ -1794,6 +1794,121 @@ local function exercise(ctx)
             action("clear-item-for-conversion", interaction.ClearPendingItem)
         end
     end
+    if interface == 11509 and RequestInspectHonorData then
+        change("incoming-inspect-honor", { target = { name = "Scout", player = true, guid = "Player-1-4" },
+            pvp = { inspect = { session = { honorableKills = 7 } } } })
+        action("inspect-honor-target", NotifyInspect, "target")
+        action("request-inspect-honor", RequestInspectHonorData)
+        action("clear-inspect-honor-target", ClearInspectPlayer)
+    end
+    if interface == 16001 then
+        local party = C_PartyInfo
+        if party and party.StartInstanceAbandonVote then
+            change("incoming-instance-abandon-vote-rules", { group = { members = { { name = "Scout" }, { name = "Guide" } },
+                abandonVote = { duration = 4, cooldown = 10, votesRequired = 2 } } })
+            action("start-instance-abandon-vote", party.StartInstanceAbandonVote)
+            action("respond-instance-abandon-vote", party.SetInstanceAbandonVoteResponse, false)
+            action("expire-instance-abandon-vote", ctx.advance, 4)
+        end
+        local stats = ctx.character().stats
+        stats.speed, stats.combatText = 22, nil
+        change("incoming-speed-stat-update", { stats = stats })
+        local contribution = C_ContributionCollector
+        if contribution and contribution.Contribute then
+            local quests = ctx.character().quests
+            quests.activeContributions = { 7 }
+            quests.contributions = { [7] = { result = Enum.ContributionResult.Success, hasPending = false } }
+            change("incoming-contribution-collector", { quests = quests,
+                interaction = { type = Enum.PlayerInteractionType.ContributionCollector } })
+            action("submit-contribution", contribution.Contribute, 7)
+            change("incoming-contribution-result", { quests = quests })
+            action("close-contribution-collector", contribution.Close)
+        end
+    end
+    do
+        local club, finder, chat = C_Club, C_LFGList, C_ChatInfo
+        local guildType = Enum.ClubType.Guild
+        local previousSocial = ctx.character().social
+        change("incoming-guild-stream-marker", { social = { clubsEnabled = true, clubs = {
+            { clubId = 15, clubType = guildType, name = "Survey", streams = {
+                { streamId = 2, name = "General", viewMarker = 0 },
+            } },
+        } } })
+        if club.ShouldAllowClubType(guildType) then
+            action("advance-guild-stream-marker", club.AdvanceStreamViewMarker, 15, 2)
+        end
+        change("incoming-guild-stream-marker-reset", { social = previousSocial or false })
+
+        if chat.RequestCanLocalWhisperTarget then
+            local guid = "Player-44"
+            action("incoming-whisper-eligibility", ctx.state, { chat = {
+                whisperStatus = { [guid] = Enum.ChatWhisperTargetStatus.CanWhisper },
+            } })
+            action("request-whisper-eligibility", chat.RequestCanLocalWhisperTarget, guid)
+        end
+        if finder.ConfirmCensoredActiveEntry and finder.RevealCensoredActiveEntry
+            and finder.IsPremadeGroupFinderEnabled() then
+            change("incoming-censored-premade-listing", { lfg = { activeEntry = {
+                name = "Title", comment = "Text", censored = true,
+            } } })
+            action("confirm-censored-premade-listing", finder.ConfirmCensoredActiveEntry)
+            action("reveal-censored-premade-listing", finder.RevealCensoredActiveEntry)
+        end
+        if C_LFGInfo.IsLFREnabled() then
+            change("incoming-legacy-raid-search", { lfg = { legacySearch = {
+                browse = { typeID = 2, dungeonID = 64 },
+            } } })
+            action("join-legacy-raid-search", SearchLFGJoin, 2, 64)
+            action("leave-legacy-raid-search", SearchLFGLeave)
+        end
+    end
+    if C_ProductChoice and C_ProductChoice.MakeSelection then
+        local previous = ctx.state().account
+        local account = {}
+        for key, value in pairs(previous) do account[key] = value end
+        account.productChoices = { { id = 7, products = { { id = 9, name = "Reward" } } } }
+        action("incoming-product-choice", ctx.state, { account = account })
+        action("select-product-choice", C_ProductChoice.MakeSelection, 7, 9)
+        action("restore-account-after-product-choice", ctx.state, { account = previous })
+    end
+    if C_TransmogSets and C_TransmogSets.SetIsFavorite then
+        action("incoming-transmog-set", ctx.state, { transmog = { sets = { [2] = { name = "Trail Set" } } } })
+        action("favorite-transmog-set", C_TransmogSets.SetIsFavorite, 2, true)
+    end
+    if C_EventScheduler and C_EventScheduler.RequestEvents then
+        action("incoming-scheduled-event-response", ctx.state, { eventScheduler = { response = { scheduled = {} } } })
+        action("request-scheduled-events", C_EventScheduler.RequestEvents)
+    end
+    if interface == 16001 and C_RecentAllies and C_RecentAllies.TryRequestRecentAlliesData then
+        local previous = ctx.state().account
+        local account = {}
+        for key, value in pairs(previous) do account[key] = value end
+        account.allies = { enabled = true, ready = false, rows = {
+            { characterData = { guid = "Player-1-000001AA", fullName = "Ally-East" }, stateData = {}, interactionData = {} },
+        } }
+        action("incoming-recent-allies", ctx.state, { account = account })
+        action("request-recent-allies", C_RecentAllies.TryRequestRecentAlliesData)
+        action("set-recent-ally-note", C_RecentAllies.SetRecentAllyNote, "Player-1-000001AA", "Dungeon ally")
+        action("restore-account-after-recent-allies", ctx.state, { account = previous })
+    end
+    if C_QuestChoice and C_QuestChoice.CloseQuestChoice then
+        action("incoming-quest-choice", ctx.state, { questChoice = { question = "Choose your route", options = {
+            { id = 5, text = "Take the road" },
+        } } })
+        action("close-quest-choice", C_QuestChoice.CloseQuestChoice)
+    end
+    if PostAuction and ClickAuctionSellItemButton and CancelSell then
+        change("incoming-multisell-stock", { money = 100, bags = { [0] = { slots = {
+            [1] = { id = 81, name = "Cloth", count = 6 },
+        } } } })
+        action("incoming-multisell-deposit", ctx.state, { auctions = { open = true, deposits = { [81] = { 2 } } } })
+        action("pick-up-auction-stack", C_Container.PickupContainerItem, 0, 1)
+        action("select-auction-stack", ClickAuctionSellItemButton, nil, "LeftButton")
+        action("post-auction-stacks", PostAuction, 10, 30, 1, 2, 3)
+        action("cancel-auction-stacks", CancelSell)
+    end
+    action("request-quit", Quit)
+    action("cancel-quit", CancelLogout)
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

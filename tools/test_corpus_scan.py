@@ -1349,11 +1349,17 @@ return function() return nil, nil, nil, nil, {
             def also(event, *actions):
                 expected[event] = sorted(expected[event] + list(actions))
 
+            if client == "era":
+                also("CURSOR_CHANGED", "pick-up-auction-stack", "select-auction-stack")
+                also("AUCTION_HOUSE_SHOW", "incoming-multisell-deposit")
+                also("INSPECT_READY", "inspect-honor-target")
+                also("NEW_AUCTION_UPDATE", "post-auction-stacks", "select-auction-stack")
             also("UNIT_POWER_UPDATE", "incoming-player-report-submitted")
             also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-tabard-vendor")
             also("SOCIAL_QUEUE_UPDATE", "incoming-who-directory")
             also("LFG_LIST_ACTIVE_ENTRY_UPDATE", "list-premade")
             if client == "forever":
+                also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-contribution-collector")
                 also("CURSOR_CHANGED", "add-item-to-scrapping-machine", "pick-up-scrappable-item")
                 also("COMBAT_TEXT_UPDATE", "incoming-sturdiness", "incoming-sturdiness-reset")
                 also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-scrapping-machine")
@@ -1396,6 +1402,9 @@ return function() return nil, nil, nil, nil, {
             self.assertIn("UPDATE_GM_STATUS", catalog["payloadUnchecked"])
             # Check unused callbacks against the full manifest without adding usage weights.
             paths = {
+                "advance-guild-stream-marker": "STREAM_VIEW_MARKER_UPDATED",
+                "favorite-transmog-set": "TRANSMOG_SETS_UPDATE_FAVORITE",
+                "request-quit": "PLAYER_QUITING",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1488,10 +1497,31 @@ return function() return nil, nil, nil, nil, {
                 "commentator-reset": "COMMENTATOR_RESET_SETTINGS",
             }
             if client == "era":
+                paths.update({
+                    "cancel-auction-stacks": "AUCTION_MULTISELL_FAILURE",
+                    "close-quest-choice": "QUEST_CHOICE_CLOSE",
+                    "incoming-quest-choice": "QUEST_CHOICE_UPDATE",
+                    "post-auction-stacks": "AUCTION_MULTISELL_START AUCTION_MULTISELL_UPDATE",
+                    "request-inspect-honor": "INSPECT_HONOR_UPDATE",
+                    "select-product-choice": "PRODUCT_CHOICE_UPDATE",
+                })
                 paths["incoming-loot"] += " LOOT_HISTORY_AUTO_SHOW"
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
                 paths.update({
+                    "confirm-censored-premade-listing": "LFG_LIST_CENSORED_ACTIVE_ENTRY_UPDATE",
+                    "expire-instance-abandon-vote": "INSTANCE_ABANDON_VOTE_FINISHED",
+                    "incoming-speed-stat-update": "SPEED_UPDATE",
+                    "join-legacy-raid-search": "UPDATE_LFG_LIST",
+                    "leave-legacy-raid-search": "UPDATE_LFG_LIST",
+                    "request-recent-allies": "RECENT_ALLIES_DATA_READY",
+                    "request-scheduled-events": "EVENT_SCHEDULER_UPDATE",
+                    "request-whisper-eligibility": "CAN_LOCAL_WHISPER_TARGET_RESPONSE",
+                    "respond-instance-abandon-vote": "INSTANCE_ABANDON_VOTE_UPDATED",
+                    "reveal-censored-premade-listing": "LFG_LIST_REVEALED_CENSORED_ACTIVE_ENTRY",
+                    "set-recent-ally-note": "RECENT_ALLY_DATA_UPDATED",
+                    "start-instance-abandon-vote": "INSTANCE_ABANDON_VOTE_STARTED",
+                    "submit-contribution": "CONTRIBUTION_COLLECTOR_PENDING",
                     "incoming-dungeon-party": "LFG_BOOT_PROPOSAL_UPDATE LFG_COOLDOWNS_UPDATED LFG_OFFER_CONTINUE",
                     "incoming-dungeon-reward": "LFG_COMPLETION_REWARD",
                     "incoming-dungeon-role-check": "LFG_ROLE_CHECK_UPDATE",
