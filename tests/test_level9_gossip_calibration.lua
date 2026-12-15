@@ -20,9 +20,12 @@ for _, client in ipairs(W.BOTH) do
             sample(st, "I13", function(session)
                 for variant, observation in pairs(session) do
                     local gossip = { text = string.rep("x", observation.textLength), options = {}, availableQuests = {}, activeQuests = {} }
+                    T.eq(#observation.options.rows, math.min(6, observation.options.count), "I13 recorded options")
                     for i = 1, observation.options.count do
                         local row = observation.options.rows[i]
-                        gossip.options[i] = { gossipOptionID = i, orderIndex = row and row.orderIndex, icon = row and row.icon, name = "Option " .. i }
+                        if row then T.eq(type(row.gossipOptionID), "number", "I13 option ID") end
+                        gossip.options[i] = { gossipOptionID = row and row.gossipOptionID or i,
+                            orderIndex = row and row.orderIndex, icon = row and row.icon, name = "Option " .. i }
                     end
                     for i = 1, observation.available.count do
                         gossip.availableQuests[i] = { questID = i, title = "Quest " .. i }
@@ -35,19 +38,9 @@ for _, client in ipairs(W.BOTH) do
                     ctx.advance(0)
                     T.ok(actual, "GOSSIP_SHOW")
                     T.eq(actual.variant, variant)
-                    -- The stored rows omit option names. Substitute synthetic IDs on
-                    -- both sides, and compare the measured fields without the name.
-                    local expected = {}
-                    for key, value in pairs(observation) do expected[key] = value end
-                    expected.options = { count = observation.options.count, rows = {} }
-                    for i, row in ipairs(observation.options.rows) do
-                        local expectedRow = {}
-                        for key, value in pairs(row) do expectedRow[key] = value end
-                        expectedRow.gossipOptionID = i
-                        expected.options.rows[i] = expectedRow
-                        actual.value.options.rows[i].name = nil
-                    end
-                    T.same(actual.value, expected, name .. " I13 " .. variant)
+                    -- The probe omits names. Keep the recorded IDs distinct from row indices.
+                    for _, row in ipairs(actual.value.options.rows) do row.name = nil end
+                    T.same(actual.value, observation, name .. " I13 " .. variant)
                     seen[variant] = true
                 end
             end)

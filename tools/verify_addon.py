@@ -550,6 +550,10 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                         if len(counts) != 3 or any(type(n) is not int or n < 0 for n in counts):
                             return "missing"
                         options, available, active = counts
+                        recorded = menu["options"].get("rows")
+                        if (not isinstance(recorded, list) or len(recorded) != min(options, 6)
+                                or any(not isinstance(r, dict) or type(r.get("gossipOptionID")) is not int for r in recorded)):
+                            return "missing"
                         if variant != ("options" if options else "quests" if available or active else "empty"):
                             return "missing"
             return "missing" if ct.missing_scenes(client, name, rows.values()) else None

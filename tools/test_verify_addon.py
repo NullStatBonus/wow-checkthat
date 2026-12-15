@@ -75,6 +75,18 @@ class Verification(unittest.TestCase):
             rows["other"]["v"]["quests"] = vendor
             self.assertEqual(v.gap_build(bundle, "forever"), "missing")
 
+    def test_gossip_requires_recorded_option_ids_up_to_probe_limit(self):
+        for client, bundle in aligned_gaps().items():
+            menus = bundle["gaps"]["I13"].values()
+            options = next(r["v"]["options"]["options"] for r in menus if "options" in r["v"])
+            rows = options["rows"]
+            with patch.dict(v.CALIBRATION_FIELDS, {"I13": ("options",)}, clear=True):
+                self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+                for bad in (rows[:-1], [dict(rows[0], gossipOptionID=True), *rows[1:]],
+                            [{k: v for k, v in rows[0].items() if k != "gossipOptionID"}, *rows[1:]]):
+                    with self.subTest(client=client, count=len(bad)), patch.dict(options, rows=bad):
+                        self.assertEqual(v.gap_build(bundle, client), "missing")
+
     def test_current_sessions_must_independently_supply_all_scenes(self):
         for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
             with self.subTest(build=current):
