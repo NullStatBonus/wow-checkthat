@@ -343,6 +343,8 @@ Both builds accept `ctx.state` with `adventureMap.followerTypeID` or an `archaeo
 
 On Forever, seed offers with `ctx.character({questgiver={available={{id=7, title="Scout", adventure=true, normalizedX=.2, normalizedY=.5}}}})`. Add `zoneChoice=true` for a zone choice. Use `ctx.state({adventureMap={mapID=91, insets={{mapID=17, detailTiles={71,84}}}}, adventureJournal={canBeShown=true, pages={{{title="Scout", action="AJ_QUEST_LOG_OPEN", questID=7, uiMapID=9}}}}})`. Map inset and tile indices start at one. The journal page offset starts at zero. Supply up to three suggestions per page in the desired order.
 
+Both clients expose the trial boost query flag in `ctx.state().characterServices.trialBoostResultRequested` and read `GetFlexRaidDungeonInfo(index)` from `lfg.flexRaids`. Forever accepts `characterServices.upgradeTiers`. Era accepts `account.suppressedProducts` and quest `rewardArenaPoints`. Era countdown queries record `worldCountdownRequest` only.
+
 For legacy catalog reads on either client, supply `lfg.scenarioChoiceOrder`, `lfg.randomScenarios` or `lfg.flexRaids` as lists of IDs in `lfg.dungeons`. Optional `bestScenarioChoice` and `bestFlexRaidChoice` must belong to their respective random and flex lists. Missing lists keep the calls unresolved. No queue or panel activation follows.
 
 On Era, supply `lfg.selected` as a map of category IDs to ordered lists of distinct known dungeon IDs for pending selections. An empty map opts in. The disabled finder queues stay disabled.

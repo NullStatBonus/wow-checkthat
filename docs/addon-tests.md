@@ -1120,6 +1120,10 @@ At level 9, set these fields with `ctx.character`. Both clients support them unl
 - Forever reads `questItemRanges[itemID]` on the target unit. False marks a compatible item outside range. Omit incompatible items. Set `quests.contributions[id]` with `rewardQuestID`, `awaitingRewardQuestData`, and the applicable `currencyID` and `currencyAmount` or `itemID` and `itemCount`.
 - On Forever, start a roll on a loot slot with `masterRoll = { rollID = 7, timeLeft = 90 }`. Calling `CancelMasterLootRoll(slot)` removes the active roll and leaves the item.
 
+On either client, `C_SharedCharacterServices.QueryClassTrialBoostResult()` sets `ctx.state().characterServices.trialBoostResultRequested`. It does not grant a boost. On Forever, supply `ctx.state({characterServices={upgradeTiers={[2]={unlockAll=false,spells={13,71},name="Trial",talentTier=0}}}})`. The tier query returns those four fields in order and copies the optional spell list.
+
+On Era, set `account.suppressedProducts` in `ctx.state` and `rewardArenaPoints` on an offered quest in `ctx.character`. Both take nonnegative integers. Missing values stay unresolved. Inspect `ctx.state().worldCountdownRequest` after a countdown query for the requested timer type. No countdown starts.
+
 For Forever upgrade queries use `ctx.state({ characterServices = { upgradeExpansionLevel = 10, showUpgradeBanner = true, demonHunterAvailable = true } })`. These values describe the test account only.
 
 ### Companion and interface state
@@ -1402,7 +1406,7 @@ ctx.character({ lfg = {
 } })
 ```
 
-`GetScenariosChoiceOrder(out)` refills an optional table. `GetNumRandomScenarios()` counts the separate random list. `GetRandomScenarioInfo(1)` returns the ID, name, type, subtype and level bounds. `GetRandomScenarioBestChoice()` reads the supplied best ID. In this example `GetNumFlexRaidDungeons()` returns 1 and `GetBestFlexRaidChoice()` returns nil. To model an eligible choice, set `bestFlexRaidChoice = 8`. Omit a list to keep its queries unresolved. An empty list represents a known empty catalog. No panel opens or queue starts.
+`GetScenariosChoiceOrder(out)` refills an optional table. `GetNumRandomScenarios()` counts the separate random list. `GetRandomScenarioInfo(1)` returns the ID, name, type, subtype and level bounds. `GetRandomScenarioBestChoice()` reads the supplied best ID. `GetFlexRaidDungeonInfo(1)` reads the same six fields from the flex list. In this example `GetNumFlexRaidDungeons()` returns 1 and `GetBestFlexRaidChoice()` returns nil. To model an eligible choice, set `bestFlexRaidChoice = 8`. Omit a list to keep its queries unresolved. An empty list represents a known empty catalog. No panel opens or queue starts.
 
 For pending selections on Era, supply `ctx.character({lfg={selected={},dungeons={[11]={category=1}}}})`. After `SetLFGDungeon(1,11)`, inspect `ctx.character().lfg.selected[1]`. Known IDs appear once in insertion order. `ClearAllLFGDungeons(1)` clears only category 1. Neither call changes preferences, joins a queue or enables a finder. Without `selected`, the calls stay unresolved.
 

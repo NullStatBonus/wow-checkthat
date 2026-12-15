@@ -142,6 +142,8 @@ local function questRewards(q)
     need(q.poiBlobCount == nil or q.poiBlobCount == 0 or isID(q.poiBlobCount), "quest.poiBlobCount needs a nonnegative integer")
     need(q.poiObjective == nil or (type(q.poiObjective) == "number" and math.abs(q.poiObjective) < math.huge
         and q.poiObjective % 1 == 0), "quest.poiObjective needs an integer")
+    need(q.rewardArenaPoints == nil or q.rewardArenaPoints == 0 or isID(q.rewardArenaPoints),
+        "quest.rewardArenaPoints needs a nonnegative integer")
     need(q.rewardTalentPoints == nil or q.rewardTalentPoints == 0 or isID(q.rewardTalentPoints),
         "quest.rewardTalentPoints needs a nonnegative integer")
     if q.rewardSkill then
@@ -9072,7 +9074,7 @@ return function(env)
             for _, key in ipairs({ "rewards", "choices", "rewardXP", "rewardMoney", "required", "requiredMoney", "requiredCurrencies",
                 "description", "objectiveText", "rewardText", "rewardHonor", "rewardTitle", "frequency", "weekly", "daily",
                 "rewardSpells", "showRewards", "rewardData", "trivial", "suggestedGroup", "criteriaSpell",
-                "rewardArtifactXP", "artifactCategory", "rewardSkill", "rewardTalentPoints", "hideRequiredItems", "reputationRewards", "choiceCurrencies",
+                "rewardArtifactXP", "artifactCategory", "rewardSkill", "rewardTalentPoints", "rewardArenaPoints", "hideRequiredItems", "reputationRewards", "choiceCurrencies",
                 "rewardSpellInfo", "rewardCurrencies", "rewardFavor", "rewardFavorRemaining", "hasShortExpirationWarning", "shouldToastCompletion" }) do
                 if q[key] == nil then q[key] = logged[key] end
             end
@@ -9216,6 +9218,12 @@ return function(env)
                 local _, q = byId(id)
                 if q and q.x ~= nil and q.y ~= nil then return complete(q) == true, q.x, q.y, q.poiObjective end
                 return nil
+            end
+            -- QuestInfo 3.3.5 reads arena points from the current offer.
+            d.GetRewardArenaPoints = function()
+                local points = (current() or {}).rewardArenaPoints
+                if points ~= nil then return points end
+                if st.onEmpty then st.onEmpty("GetRewardArenaPoints") end
             end
             d.GetRewardTalentPoints = function() return (current() or {}).rewardTalentPoints or 0 end
             d.GetNumRewardCurrencies = function() return #((current() or {}).rewardCurrencies or {}) end
@@ -15482,12 +15490,14 @@ return function(env)
                 catalog("GetScenariosChoiceOrder", "scenarioChoiceOrder", function(ids, out) return refill(out, ids) end)
                 catalog("GetNumRandomScenarios", "randomScenarios", function(ids) return #ids end)
                 catalog("GetRandomScenarioBestChoice", "randomScenarios", function() return lfg().bestScenarioChoice end)
-                catalog("GetRandomScenarioInfo", "randomScenarios", function(ids, index)
+                local function catalogInfo(ids, index)
                     local id = ids[index]
                     local row = dungeon(id)
-                    -- ScenarioFinder_Shared reads these six fields in order.
+                    -- ScenarioFinder_Shared and FlexRaidFrame 5.4.8 consume the same six fields.
                     if row then return id, row.name, row.typeID, row.subtypeID, row.minLevel, row.maxLevel end
-                end)
+                end
+                catalog("GetRandomScenarioInfo", "randomScenarios", catalogInfo)
+                catalog("GetFlexRaidDungeonInfo", "flexRaids", catalogInfo)
                 catalog("GetNumFlexRaidDungeons", "flexRaids", function(ids) return #ids end)
                 catalog("GetBestFlexRaidChoice", "flexRaids", function() return lfg().bestFlexRaidChoice end)
             end

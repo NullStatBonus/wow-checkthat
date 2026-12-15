@@ -500,6 +500,28 @@ return function(env)
         area("characterServices", nil, {})
         local function state() return S.characterServices end
         if client == "forever" then
+            -- LevelUpDisplay 7.3.5 reads the tier and iterates its spell IDs.
+            local setServices = capi.areas.characterServices
+            capi.areas.characterServices = function(v)
+                assert(v == false or type(v) == "table", "characterServices needs a table or false")
+                if v and v.upgradeTiers ~= nil then
+                    assert(type(v.upgradeTiers) == "table", "upgradeTiers needs a tier map")
+                    for index, tier in pairs(v.upgradeTiers) do
+                        assert(nonnegativeInteger(index) and type(tier) == "table" and type(tier.unlockAll) == "boolean"
+                            and type(tier.name) == "string" and nonnegativeInteger(tier.talentTier), "upgradeTiers needs tier records")
+                        if tier.spells ~= nil then
+                            checkedList(tier.spells, function(id) return nonnegativeInteger(id) and id > 0 end,
+                                "upgradeTiers needs a list of spell IDs")
+                        end
+                    end
+                end
+                return setServices(v)
+            end
+            def("GetSpellsForCharacterUpgradeTier", function(index)
+                local tier = (state().upgradeTiers or {})[index]
+                if tier then return tier.unlockAll, copy(tier.spells), tier.name, tier.talentTier end
+                if st.onEmpty then st.onEmpty("GetSpellsForCharacterUpgradeTier", index) end
+            end)
             -- ExpansionDocumentation and CharacterSelect's account upgrade panel.
             -- With no fixture, preserve the existing typed answers.
             def("GetUpgradeExpansionLevel", function()
@@ -581,6 +603,8 @@ return function(env)
         function c.AssignHCTDistribution(realm, guid, district, validate)
             return assign((state().transfers or {}).HCT, guid, validate)
         end
+        -- CharacterCreate 8.2.0 asks for a result. No service response is implied.
+        function shared.QueryClassTrialBoostResult() state().trialBoostResultRequested = true end
         function shared.GetLastSeenCharacterUpgradePopup() return state().upgradeSeen or 0 end
         function shared.SetCharacterUpgradePopupSeen(expansion) state().upgradeSeen = expansion end
         function shared.GetLastSeenExpansionTrialPopup() return state().trialSeen or 0 end
@@ -2567,6 +2591,10 @@ return function(env)
             if v ~= false and (type(v) ~= "table" or (v.save ~= nil and type(v.save) ~= "table")) then
                 error("st.capi.set: account must be a table with an optional save table, or false", 0)
             end
+            if client == "era" then
+                assert(not v or v.suppressedProducts == nil or nonnegativeInteger(v.suppressedProducts),
+                    "account.suppressedProducts needs a nonnegative integer")
+            end
             assert(not v or v.kioskEnabled == nil or type(v.kioskEnabled) == "boolean",
                 "account.kioskEnabled needs a boolean")
             local kiosk = v and v.kioskSession
@@ -2717,6 +2745,11 @@ return function(env)
         elseif client == "era" then
             -- Classic ProductChoice.lua reads ordered choices with ordered product rows.
             local function choices() return S.account.productChoices or {} end
+            -- FriendsFrame 8.2.0 reads the suppressed count separately from available choices.
+            def("C_ProductChoice.GetNumSuppressed", function()
+                if S.account.suppressedProducts ~= nil then return S.account.suppressedProducts end
+                if st.onEmpty then st.onEmpty("C_ProductChoice.GetNumSuppressed") end
+            end)
             def("C_ProductChoice.GetChoices", function()
                 local ids = {}
                 for i, choice in ipairs(choices()) do ids[i] = choice.id end
@@ -12622,6 +12655,12 @@ return function(env)
             end
         end
         return {}
+    end
+    if client == "era" then
+        -- Timer.lua 8.2.0 requests a refresh by timer type, independently of the party countdown.
+        def("QueryWorldCountdownTimer", function(kind)
+            if nonnegativeInteger(kind) then S.worldCountdownRequest = kind end
+        end)
     end
     -- A countdown needs a group (wiki: API C_PartyInfo.DoCountdown); the start event follows.
     def("C_PartyInfo.DoCountdown", function(seconds)
