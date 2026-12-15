@@ -230,6 +230,39 @@ class CoverageTest(unittest.TestCase):
             {"event": event, "trigger": "wrong", "index": 5, "expected": "number?", "received": "boolean"},
         ])
 
+    def test_callback_kinds_match_each_build_without_coercing_tokens(self):
+        rows = ("bag\tBAG_UPDATE\t1\tstring\n"
+                "aura\tUNIT_AURA\t2\tstring,number\n"
+                "plate\tNAME_PLATE_UNIT_ADDED\t1\tstring\n"
+                "engage\tCANCEL_PLAYER_COUNTDOWN\t2\tnil,boolean\n"
+                "secret\tCANCEL_PLAYER_COUNTDOWN\t2\tsecret,boolean\n"
+                "cancel\tCANCEL_PLAYER_COUNTDOWN\t2\tnumber,boolean\n")
+        weights = {line.split("\t")[1]: [1] for line in rows.splitlines()}
+        with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)):
+            for client in ("era", "forever"):
+                report = cov.event_delivery(client, weights)
+                self.assertEqual(report["payloadTypeMismatches"], [
+                    {"event": "BAG_UPDATE", "trigger": "bag", "index": 1, "expected": "BagIndex", "received": "string"},
+                    {"event": "CANCEL_PLAYER_COUNTDOWN", "trigger": "cancel", "index": 1, "expected": "WOWGUID", "received": "number"},
+                    {"event": "UNIT_AURA", "trigger": "aura", "index": 2, "expected": "UnitAuraUpdateInfo", "received": "number"},
+                ])
+                self.assertEqual(report["payloadNilGUIDs"], [
+                    {"event": "CANCEL_PLAYER_COUNTDOWN", "trigger": "engage", "index": 1}])
+                self.assertIn("NAME_PLATE_UNIT_ADDED", report["payloadTypeUnchecked"])
+                self.assertIn("CANCEL_PLAYER_COUNTDOWN", report["payloadTypeUnchecked"])
+
+    def test_enum_evidence_requires_matching_build_and_numeric_census(self):
+        rows = "bag\tBAG_UPDATE\t1\tstring\n"
+        manifest = {"build": "1", "fieldKinds": {"BagIndex": "Enumeration"},
+                    "events": {"BAG_UPDATE": {"required": 1, "payload": 1, "types": ["BagIndex"]}}}
+        for build, values in (("2", {"Bank": -1}), ("1", {}), ("1", {"Bank": True})):
+            with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)), \
+                    mock.patch.object(cov.json, "load", side_effect=[
+                        {"interface": 11509, "build": build, "enums": {"BagIndex": values}}, manifest]):
+                report = cov.event_delivery("era", {"BAG_UPDATE": [1]})
+            self.assertEqual(report["payloadTypeUnchecked"], ["BAG_UPDATE"])
+            self.assertEqual(report["payloadTypeMismatches"], [])
+
     def test_earlier_event_manifest_has_no_type_evidence(self):
         rows = "roll\tCONFIRM_LOOT_ROLL\t3\tnumber,number,number\n"
         with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)), \
@@ -1193,6 +1226,9 @@ return function() return nil, nil, nil, nil, {
             report = cov.event_delivery(client, weights)
             self.assertEqual(report["payloadMismatches"], [])
             self.assertEqual(report["payloadTypeMismatches"], [])
+            self.assertEqual([(r["event"], r["index"]) for r in report["payloadNilGUIDs"]], [
+                ("CANCEL_PLAYER_COUNTDOWN", 1), ("PLAYER_SOFT_INTERACT_CHANGED", 1),
+                ("UNIT_SPELLCAST_CHANNEL_STOP", 4), ("UNIT_SPELLCAST_EMPOWER_STOP", 5)])
             self.assertNotIn("CONFIRM_LOOT_ROLL", report["payloadTypeUnchecked"])
             self.assertIn("UNIT_SPELLCAST_SUCCEEDED", report["payloadTypeUnchecked"])
             self.assertEqual(report["payloadUnchecked"], [])

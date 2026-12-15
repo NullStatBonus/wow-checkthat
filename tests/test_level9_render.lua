@@ -37,6 +37,22 @@ for _, client in ipairs({{"era",11509,W.ERA},{"forever",16001,W.FOREVER}}) do
         T.ok(r.ok, r.steps[#r.steps].detail)
     end)
 
+    test(client[1].." event signatures preserve nil slots and hide secret GUID types", function()
+        local function exercise(ctx)
+            ctx.character({ secrets = { identity = true }, softinteract = { name="Scout", guid="Creature-1" } })
+            for _, row in ipairs(ctx.ns.received) do
+                if row.name == "PLAYER_SOFT_INTERACT_CHANGED" then
+                    T.eq(row.types, client[1] == "forever" and "nil,secret" or "nil,string")
+                    return
+                end
+            end
+            error("missing soft interaction")
+        end
+        local r = W.Runner.run({toc="tests/fixtures/EventProbe/EventProbe.toc", level=9, steps={{hook="exercise"}}},
+            {interface=client[2], hooks={exercise=exercise}})
+        T.ok(r.ok, r.steps[#r.steps].detail)
+    end)
+
     test(client[1].." manual render delivery consumes the pending notification", function()
         T.eq(W.ok(9, function(ctx)
             local got = W.watch("FIRST_FRAME_RENDERED")

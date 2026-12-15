@@ -19,7 +19,7 @@ local function lines(cmd)
 end
 local function q(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 
-local events, documented = {}, 0
+local events, documented, declarations, used = {}, 0, {}, {}
 local docDir = src .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated"
 for _, file in ipairs(lines("ls " .. q(docDir) .. "/*.lua")) do
     local chunk = assert(loadfile(file))
@@ -27,11 +27,17 @@ for _, file in ipairs(lines("ls " .. q(docDir) .. "/*.lua")) do
     setfenv(chunk, { APIDocumentation = { AddDocumentationTable = function(_, t) tables[#tables + 1] = t end } })
     if pcall(chunk) then
         for _, t in ipairs(tables) do
+            for _, decl in ipairs(t.Tables or {}) do
+                if decl.Name and (decl.Type == "Structure" or decl.Type == "Enumeration") then
+                    declarations[decl.Name] = decl.Type
+                end
+            end
             for _, e in ipairs(t.Events or {}) do
                 if e.LiteralName and not events[e.LiteralName] then
                     local payload, required, types = 0, 0, {}
                     for _, p in ipairs(e.Payload or {}) do
                         payload = payload + 1
+                        if p.Type then used[p.Type] = true end
                         types[payload] = (p.Type or "unknown") .. (p.Nilable and "?" or "")
                         if not p.Nilable then required = payload end
                     end
@@ -78,6 +84,9 @@ local head = { format = 1, revision = 2, client = client, build = major and (maj
     source = "Gethe/wow-ui-source " .. commit }
 local out = { "{" }
 for _, k in ipairs({ "format", "revision", "client", "build", "interface", "source" }) do out[#out + 1] = ("  %s: %s,"):format(J(k), J(head[k])) end
+local fieldKinds = {}
+for name in pairs(used) do fieldKinds[name] = declarations[name] end
+if next(fieldKinds) then out[#out + 1] = '  "fieldKinds": ' .. J(fieldKinds) .. ',' end
 out[#out + 1] = '  "events": {'
 local names = {}
 for n in pairs(events) do names[#names + 1] = n end

@@ -334,7 +334,17 @@ def event_delivery(client, usage):
     triggers, mismatches, unchecked = {}, set(), set()
     primitive = {"number": "number", "luaIndex": "number", "cstring": "string", "string": "string",
                  "bool": "boolean", "boolean": "boolean", "table": "table"}
-    wrong_types, unchecked_types = set(), set()
+    # Metadata alone does not establish how an enum crosses the Lua boundary.
+    # Nameplate callbacks in particular carry unit tokens despite UnitTokenType.
+    if manifest["build"] == surface["build"]:
+        for alias, declaration in manifest.get("fieldKinds", {}).items():
+            if declaration == "Structure":
+                primitive[alias] = "table"
+            elif declaration == "Enumeration" and alias != "UnitTokenType":
+                values = surface.get("enums", {}).get(alias)
+                if values and all(type(v) is int for v in values.values()):
+                    primitive[alias] = "number"
+    wrong_types, unchecked_types, nil_guids = set(), set(), set()
     for line in run.stdout.splitlines():
         trigger, name, count, *signature = line.split("\t")
         if name not in weights:
@@ -355,7 +365,17 @@ def event_delivery(client, usage):
         types = spec.get("types", [])
         for i, received in enumerate(actual, 1):
             expected = types[i - 1] if i <= len(types) else ""
-            kind = primitive.get(expected.rstrip("?"))
+            if received == "secret":
+                unchecked_types.add(name)
+                continue
+            alias = expected.rstrip("?")
+            kind = primitive.get(alias)
+            if alias == "WOWGUID":
+                if received == "nil" and expected == "WOWGUID":
+                    # Stock handlers accept absent GUIDs in some circumstances (#875).
+                    nil_guids.add((name, trigger, i))
+                else:
+                    kind = "string"
             if not kind:
                 unchecked_types.add(name)
             elif received != kind and not (received == "nil" and expected.endswith("?")):
@@ -370,6 +390,8 @@ def event_delivery(client, usage):
             "withoutInboundShare": share(sum(weights[name] for name in triggers.keys() - inbound), total),
             "payloadUnchecked": sorted(unchecked),
             "payloadTypeUnchecked": sorted(unchecked_types),
+            "payloadNilGUIDs": [{"event": name, "trigger": trigger, "index": i}
+                                for name, trigger, i in sorted(nil_guids)],
             "payloadTypeMismatches": [
                 {"event": name, "trigger": trigger, "index": i, "expected": expected, "received": received}
                 for name, trigger, i, expected, received in sorted(wrong_types)],
@@ -501,8 +523,10 @@ def report(client, families, result, prev, top_rows):
                          % (pct(delivery["withoutInboundShare"]), len(delivery["inboundOnly"])))
             lines.append("  Callback argument counts: %d mismatches, %d names without a documented range."
                          % (len(delivery["payloadMismatches"]), len(delivery["payloadUnchecked"])))
-            lines.append("  Callback argument types: %d primitive mismatches, %d names with unchecked fields."
+            lines.append("  Callback argument types: %d mismatches, %d names with unchecked fields."
                          % (len(delivery.get("payloadTypeMismatches", [])), len(delivery.get("payloadTypeUnchecked", []))))
+            if delivery.get("payloadNilGUIDs"):
+                lines.append("  Required GUID fields received as nil: %d to review." % len(delivery["payloadNilGUIDs"]))
             lines.append("  Use eventSequence to check your addon's handlers. This probe does not verify live behavior.")
     lines.append("  top uncovered (uses, category, name, class, source):")
     for uses, cat, name, cls, src in top_rows:
