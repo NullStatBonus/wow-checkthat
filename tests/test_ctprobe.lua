@@ -150,7 +150,7 @@ test("inventory pass: stopping a new scan preserves previous completed evidence 
 end)
 
 test("behavior keeps its own build and survives a reload", function()
-    probe({ widgets = true, level8 = true, level9 = true })
+    probe({ widgets = true, gameData = true, level8 = true, level9 = true })
     SlashCmdList.CTPROBE("behavior")
     local db, trace = CTProbeDB, CTProbeDB.measure.behavior
     local version, build, _, interface = GetBuildInfo()

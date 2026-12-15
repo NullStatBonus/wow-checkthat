@@ -39,7 +39,7 @@ end
 
 local written = {}
 local function dryRun(client)
-    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
+    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, gameData = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
     local G = pns.gaps
     -- plant the private names
     H.stub(_G, "UnitName", function(u) if u == "player" then return SECRET.name, nil end if u == "target" then return SECRET.other, nil end end)
@@ -148,7 +148,7 @@ end)
 
 -- Review fixes (reader safety): each test breaks if the reader goes back to the old behaviour.
 local function session(client)
-    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
+    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, gameData = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
     fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false)
     return st, fire, pns.gaps, pns
 end
@@ -452,6 +452,7 @@ test("P7 plays the tick once and I17 reads and cancels the timeline events in on
     H.stub(_G, "PlaySoundFile", function(path, ...) if tostring(path):find("tick.ogg", 1, true) then ticks = ticks + 1 end return play(path, ...) end)
     G.readers.P7.fn()
     T.eq(ticks, 1, "the tick plays once")
+    H.stub(_G, "EditModeManagerFrame", { IsShown = function() return false end })
     local calls = {}
     H.stub(_G, "C_EncounterTimeline", {
         AddEditModeEvents = function() calls[#calls + 1] = "add" end,

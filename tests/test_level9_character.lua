@@ -2041,19 +2041,27 @@ for _, client in ipairs({ "era", "forever" }) do
         end)
 
         test("game event start: restricted auction closes, crafting only reports restriction", function()
-            menuClient(true)
+            local st = menuClient(true)
             local limited, trace = true, {}
             H.stub(_G, "GameLimitedMode_IsActive", function() return limited end)
             H.stub(UIErrorsFrame, "AddExternalErrorMessage", function(_, message) trace[#trace+1] = message end)
             H.stub(C_AuctionHouse, "CloseAuctionHouse", function() trace[#trace+1] = "close" end)
-            H.stub(_G, "ShowAuctionHouseFrame", function() trace[#trace+1] = "auction" end)
-            H.stub(_G, "ShowProfessionsCustomerOrdersFrame", function() trace[#trace+1] = "orders" end)
+            if st.installedFrom.ShowAuctionHouseFrame == "blizzard-ui" then
+                -- Stock handlers resolve their own bootstrap functions. Observe the panel load boundary.
+                H.stub(_G, "LoadAddOnWithErrorHandling", function(name)
+                    trace[#trace+1] = name
+                    return false
+                end)
+            else
+                H.stub(_G, "ShowAuctionHouseFrame", function() trace[#trace+1] = "Blizzard_AuctionHouseUI" end)
+                H.stub(_G, "ShowProfessionsCustomerOrdersFrame", function() trace[#trace+1] = "Blizzard_ProfessionsCustomerOrders" end)
+            end
             GameEvent.HandleAuctionHouseShow()
             GameEvent.HandleCraftingOrdersShowCustomer()
             limited = false
             GameEvent.HandleAuctionHouseShow()
             GameEvent.HandleCraftingOrdersShowCustomer()
-            T.same(trace, {ERR_FEATURE_RESTRICTED_TRIAL, "close", ERR_FEATURE_RESTRICTED_TRIAL, "auction", "orders"})
+            T.same(trace, {ERR_FEATURE_RESTRICTED_TRIAL, "close", ERR_FEATURE_RESTRICTED_TRIAL, "Blizzard_AuctionHouseUI", "Blizzard_ProfessionsCustomerOrders"})
         end)
 
         test("game event start: guild handoff takes precedence and sickness time is dialog data", function()

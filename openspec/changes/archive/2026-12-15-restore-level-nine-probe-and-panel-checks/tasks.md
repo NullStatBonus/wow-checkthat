@@ -1,0 +1,3 @@
+- [x] 1.1 Reproduce startup failures on both clients and the Forever panel trace failure.
+- [x] 1.2 Restore level 9 dry runs and isolate the closed timeline case.
+- [x] 1.3 Verify restricted and unrestricted callbacks with both provider configurations.
