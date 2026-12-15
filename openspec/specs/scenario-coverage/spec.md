@@ -582,3 +582,10 @@ The level 9 coverage exercise SHALL use addon listeners for pet battle transitio
 #### Scenario: Covenant fixture
 - **WHEN** the selected covenant changes to a known ID and supplies calling slots
 - **THEN** the listener observes the choice and the requested calling reply
+
+### Requirement: Observe session and bonus roll callbacks
+The event probe SHALL exercise damage meter resets on both clients and distinguish incoming Forever bonus rolls from simulated rewards.
+
+#### Scenario: An item roll has no currency ID
+- **WHEN** a Forever fixture reports an item bonus roll without currency
+- **THEN** the addon receives nine arguments with nil at position seven and no inventory award

@@ -52,6 +52,7 @@ local function exercise(ctx)
         action("keyboard", ctx.state, { inputInterfaceStyle = Enum.InputDeviceInterfaceType.Mkb })
         action("player-swing", ctx.state, { playerSwing = { swingDuration = 2.5, swingType = Enum.PlayerSwingType.OffHand } })
         action("cooldowns-loaded", ctx.state, { cooldownViewer = { [8] = { spellID = 20 } } })
+        action("cooldown-hotfix", ctx.state, { cooldownViewerHotfix = { [8] = { spellID = 20, name = "Revised" } } })
         action("cooldown-override", ctx.state, { cooldownViewer = { [8] = { spellID = 20, overrideSpellID = 21 } } })
     end
     action("toast", ctx.state, { toasts = { { title = "Ready" } } })
@@ -75,7 +76,10 @@ local function exercise(ctx)
         action("world-hover", ctx.state, { tooltipData = { worldCursor = { name = "Chest", anchorType = Enum.WorldCursorAnchorType.Cursor } } })
         action("world-leave", ctx.state, { tooltipData = false })
     end
+    local locked = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
     ctx.combat(true)
+    local ok, err = pcall(locked.Hide, locked)
+    assert(not ok and tostring(err):find("protected frame", 1, true), "expected combat lockdown")
     ctx.combat(false)
     collect("combat", ctx.ns)
     ctx.modifier("shift", true)
@@ -199,16 +203,25 @@ local function exercise(ctx)
         local g = C_Garrison
         local board = { landingPageShown = true, atMissionNPC = true, missionNPCFollowerTypeID = 1,
             followers = { { followerID = "a", followerTypeID = 1 }, { followerID = "b", followerTypeID = 1 } },
+            abilities = { [12] = { name = "Tracker", isTrait = true, icon = 7, description = "Trail" } },
+            recruiter = { traits = { 12 }, candidates = { { followerID = "x", garrFollowerID = 8, name = "Scout",
+                followerTypeID = 1, abilities = { 12 } } } },
+            currentTreeID = 40, sites = { [3] = {} }, trees = {
+                { treeID = 40, garrisonType = 3, talents = { { id = 41, researchDuration = 1 } } } },
             missions = {}, shipmentsReceived = 0, shipmentContainerID = 2,
             shipments = { { containerID = 2, shipmentCapacity = 3, duration = 3600 } } }
         action("mission-board", ctx.state, { garrison = board })
-        board.missions[1] = { missionID = 7, followerTypeID = 1, isRandom = true, durationSeconds = 3600 }
+        board.missions[1] = { missionID = 7, followerTypeID = 1, isRandom = true, durationSeconds = 1 }
         board.shipmentsReceived = 1
         action("mission-offer", ctx.state, { garrison = board })
         action("follower-categories", g.RequestClassSpecCategoryInfo)
         action("dismiss-follower", g.RemoveFollower, "b")
         action("assign-mission", g.AddFollowerToMission, 7, "a")
         action("send-mission", g.StartMission, 7)
+        action("recruits", g.GenerateRecruits, 0, 12)
+        action("hire", g.RecruitFollower, 1)
+        action("research", g.ResearchTalent, 41, 1)
+        action("board-tick", ctx.advance, 1)
         action("leave-board", g.CloseMissionNPC)
         action("shipments", g.RequestLandingPageShipmentInfo)
         action("place-order", g.RequestShipmentCreation, 1)
@@ -228,6 +241,10 @@ local function exercise(ctx)
     change("explore", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true,
         maps = { [1429] = { pois = { { areaPoiID = 11 } },
             explored = { { areaID = 8, left = 0, top = 0, right = 1, bottom = 1 } } } } } })
+    change("meter-session", { encounters = { damageMeter = { currentID = 7, running = true, sessions = {
+        { sessionID = 7, durationSeconds = 8, metrics = { [Enum.DamageMeterType.DamageDone] = { { sourceCreatureID = 4, totalAmount = 60 } } } },
+    } } } })
+    action("meter-reset", C_DamageMeter.ResetAllCombatSessions)
     change("engage", { encounters = { bosses = { { name = "Keeper", guid = "Creature-0-0-0-0-300-0000000001" } },
         lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2 } } })
     change("victory", { encounters = { lifecycle = { encounterID = 42, encounterName = "Keeper", difficultyID = 2, groupSize = 2,
@@ -291,7 +308,7 @@ local function exercise(ctx)
             action("track-achievement", AddTrackedAchievement, 7)
             a.tracked = { 7 }
         else
-            action("content-list", ctx.state, {contentTracking = {}})
+            action("tracked-list", ctx.state, { contentTracking = { tracked = { [Enum.ContentTrackingType.Achievement] = { [6] = true } } } })
             action("track-achievement", C_ContentTracking.StartTracking, Enum.ContentTrackingType.Achievement, 7)
         end
         criterion.completed, criterion.quantity = true, 1
@@ -372,10 +389,15 @@ local function exercise(ctx)
         action("resolve-roll", ctx.state, { lootHistory = { row } })
     else
         local drop = { lootListKey = 3, rollInfos = { { roll = 12 } } }
-        local patch = { lootHistory = { encounters = { [7] = { drop } } } }
+        local patch = { lootHistory = { encounters = { [7] = { drop } },
+            encounterInfos = { { encounterID = 7, encounterName = "Keeper", startTime = 0, duration = 60 } } } }
         action("history", ctx.state, patch)
         drop.rollInfos[1].roll = 72
         action("resolve-roll", ctx.state, patch)
+        action("history-select", ctx.state, { lootHistoryEncounter = 7 })
+        action("incoming-loot", ctx.state, { bonusRoll = { started = true, result = {
+            typeIdentifier = "item", itemLink = "item:2589", quantity = 1, specID = 71, sex = 2,
+            personalLootToast = false, isSecondaryResult = true, corrupted = false } } })
         action("clear-history", ctx.state, { lootHistory = false })
     end
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })

@@ -555,6 +555,9 @@ return function() return nil, nil, nil, nil, {
                  "UNIT_SPELLCAST_FAILED": [1], "ADDON_ACTION_FORBIDDEN": [1], "NO_SUCH_EVENT": [0],
                  "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
         actions = {"GET_ITEM_INFO_RECEIVED": ["item-info"], "ITEM_DATA_LOAD_RESULT": ["item-load"],
+                   "ADDON_ACTION_BLOCKED": ["combat"],
+                   "DAMAGE_METER_CURRENT_SESSION_UPDATED": ["meter-session"],
+                   "DAMAGE_METER_COMBAT_SESSION_UPDATED": ["meter-session"], "DAMAGE_METER_RESET": ["meter-reset"],
                    "PET_BATTLE_OPENING_START": ["pet-opening"], "PET_BATTLE_OPENING_DONE": ["pet-ready"],
                    "PET_BATTLE_PET_CHANGED": ["pet-round"], "PET_BATTLE_PET_ROUND_PLAYBACK_COMPLETE": ["pet-round"],
                    "PET_BATTLE_OVER": ["pet-finish"], "PET_BATTLE_CLOSE": ["pet-close"],
@@ -849,11 +852,18 @@ return function() return nil, nil, nil, nil, {
                                 CHALLENGE_MODE_KEYSTONE_SLOTTED=["slot-key"], CHALLENGE_MODE_START=["start-challenge"],
                                 CHALLENGE_MODE_DEATH_COUNT_UPDATED=["challenge-death"], CHALLENGE_MODE_RESET=["reset-challenge"],
                                 CHALLENGE_MODE_COMPLETED=["complete-challenge"], COVENANT_CALLINGS_UPDATED=["callings"],
+                                COOLDOWN_VIEWER_TABLE_HOTFIXED=["cooldown-hotfix"],
+                                TRACKED_ACHIEVEMENT_LIST_CHANGED=["tracked-list"],
+                                LOOT_HISTORY_GO_TO_ENCOUNTER=["history-select"],
+                                GARRISON_MISSION_FINISHED=["board-tick"], GARRISON_TALENT_UPDATE=["board-tick"],
+                                GARRISON_RECRUITMENT_FOLLOWERS_GENERATED=["recruits"], GARRISON_RECRUIT_FOLLOWER_RESULT=["hire"],
+                                GARRISON_TALENT_RESEARCH_STARTED=["research"],
+                                GARRISON_FOLLOWER_ADDED=["hire"], GARRISON_TALENT_COMPLETE=["board-tick"],
                                 GARRISON_SHOW_LANDING_PAGE=["mission-board"], GARRISON_HIDE_LANDING_PAGE=["leave-garrison"],
                                 GARRISON_MISSION_NPC_OPENED=["mission-board"], GARRISON_MISSION_NPC_CLOSED=["leave-board"],
                                 GARRISON_SHIPMENT_RECEIVED=["mission-offer"], GARRISON_RANDOM_MISSION_ADDED=["mission-offer"],
                                 GARRISON_FOLLOWER_CATEGORIES_UPDATED=["follower-categories"],
-                                GARRISON_FOLLOWER_REMOVED=["dismiss-follower"], GARRISON_MISSION_LIST_UPDATE=["send-mission"],
+                                GARRISON_FOLLOWER_REMOVED=["dismiss-follower"], GARRISON_MISSION_LIST_UPDATE=["board-tick", "send-mission"],
                                 GARRISON_LANDINGPAGE_SHIPMENTS=["shipments"], SHIPMENT_UPDATE=["place-order"])
                 expected.update(ADVENTURE_MAP_OPEN=["adventure-map"], ADVENTURE_MAP_CLOSE=["adventure-close"],
                                 PVP_ROLE_POPUP_SHOW=["arena"], PVP_ROLE_POPUP_HIDE=["battleground"],
@@ -880,7 +890,7 @@ return function() return nil, nil, nil, nil, {
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])
                 expected.update(PLAYER_MAP_CHANGED=["zone"], WORLD_CURSOR_TOOLTIP_UPDATE=["world-hover", "world-leave"],
                                 UPDATE_ACTIVE_BATTLEFIELD=["bg-entry", "bg-exit", "match-leave", "match-start"],
-                                SOCIAL_QUEUE_UPDATE=["account-friends"], CONTENT_TRACKING_LIST_UPDATE=["content-list"],
+                                SOCIAL_QUEUE_UPDATE=["account-friends"], CONTENT_TRACKING_LIST_UPDATE=["tracked-list"],
                                 TRAIT_CONFIG_CREATED=["new-config"], TRAIT_CONFIG_DELETED=["delete-config"],
                                 TRAIT_TREE_CHANGED=["commit-failure-setup"],
                                 TRANSMOG_COLLECTION_SOURCE_ADDED=["collect-appearance"],
@@ -928,7 +938,7 @@ return function() return nil, nil, nil, nil, {
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
                 expected["ITEM_CHANGED"] = ["incoming-item"]
                 client_inbound.add("ITEM_CHANGED")
-                for name in ("CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED", "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL"):
+                for name in ("BONUS_ROLL_STARTED", "BONUS_ROLL_RESULT", "CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED", "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL"):
                     expected[name] = ["incoming-loot"]
                     client_inbound.add(name)
             weights = usage.copy()

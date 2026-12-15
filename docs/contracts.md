@@ -661,6 +661,16 @@ More facts of this group, one per line:
 - **Offline taint, `ADDON_ACTION_BLOCKED`, and state-driver conditionals (#477):** `H.taint` tracks table-field taint on `C_*` namespaces (`issecurevariable(tbl, k)` returns `false, "Addon"` after replacement even if restored; `hooksecurefunc` leaves the field secure and runs its post-hook with `issecure() == false`). Calling a protected frame method in combat records `st.blockedActions` and fires `ADDON_ACTION_BLOCKED("Addon", method)` before raising the combat error. `SecureCmdOptionParse` / `RegisterStateDriver` evaluate `[exists]`, `[harm]`, `[help]`, `[dead]`, `[group]` (`:party`, `:raid`), `[mounted]`, `[stealth]`, `[form:N]`/`[stance:N]` (plus `no*` negations and `@unit`/`target=unit`), and `ctx.character(...)` re-resolves registered state drivers.
 - **Interactive dropdown, slider, chat edit box, and Blizzard LoD (#403, #404):** At level 9, `DropDownList<level>Button<n>:Click()` runs `info.func` and closes menus unless `keepShownOnClick`; `UIDropDownMenu_Refresh` and `UIDropDownMenu_SetSelectedName`/`GetSelectedName`/`GetSelectedID` are modeled; `DropdownButton` adds `OpenMenu`/`CloseMenu`/`Pick`/`Rotate`/`UpdateSelections`; `MinimalSliderWithSteppersMixin` adds `OnLoad` (creating `Slider`/`Back`/`Forward` steppers) and `UpdateStepperStates`; `ChatEdit_ActivateChat` activates the chat edit box for `ChatEdit_InsertLink`. `C_AddOns.LoadAddOn` answers `true` and fires `ADDON_LOADED` for known `Blizzard_*` load-on-demand UI addons, and seeds sibling LoD saved variables from `savedVariables` when provided.
 
+### Roster queries and session notifications
+
+Era 11509 exposes legacy roster, craft and watch calls. Their fixtures use the
+census, recorded signatures and historical Classic UI callers. Forever 16001
+uses the generated loot, loot history, cooldown viewer and tracking contracts.
+The bonus roll result preserves nine arguments including the optional currency
+ID in position seven. The event probe checks delivery to an addon for these
+paths, timed garrison operations on Forever, and combat lockdown and damage
+meter resets on both clients. Native timing and server outcomes remain unmeasured.
+
 ### Character and `C_*` state models
 
 The pet battle catalogs on both clients specify owner and round arguments. Shared PetBattleUI reads the active pet after a change. Forever ChallengesUI and ScenarioObjectiveTracker read completion and death counts. Era's measured challenge feature flag was false, so the keystone exercise runs only on Forever. Explicit simulations do not establish access on live realms.

@@ -3139,6 +3139,21 @@ return function(env)
     area("contentTracking", "CONTENT_TRACKING_LIST_UPDATE", {})
     if client == "forever" then
         local setContentTracking = capi.areas.contentTracking
+        local function achievements(catalog)
+            local tracked = type(catalog.tracked) == "table" and catalog.tracked
+            local rows = tracked and tracked[_G.Enum.ContentTrackingType.Achievement]
+            return type(rows) == "table" and rows or {}
+        end
+        local function achievementMembershipChanged(before, after)
+            local old, new = achievements(before), achievements(after)
+            for id, on in pairs(old) do
+                if on and not new[id] then return true end
+            end
+            for id, on in pairs(new) do
+                if on and not old[id] then return true end
+            end
+            return false
+        end
         local function collectUpdates(events, name, before, after)
             local updates = {}
             -- Existing catalogs get notifications for rows that arrive, change or go away.
@@ -3178,6 +3193,9 @@ return function(env)
             end
             collectUpdates(events, "TRACKABLE_INFO_UPDATE", before.entries, after.entries)
             collectUpdates(events, "TRACKING_TARGET_INFO_UPDATE", before.targets, after.targets)
+            if achievementMembershipChanged(before, after) then
+                events[#events + 1] = { "TRACKED_ACHIEVEMENT_LIST_CHANGED", n = 1 }
+            end
             return events
         end
     end
@@ -8044,6 +8062,28 @@ return function(env)
         local pl = it and it.players and it.players[tonumber(p)]
         if pl then return pl.name, pl.class, pl.rollType, pl.roll, pl.isWinner == true, pl.isMe == true end
     end)
+    if client == "forever" then
+        -- LootDocumentation and GroupLootFrame: the fixture delivers the
+        -- server's signals without choosing or granting a reward.
+        capi.areas.bonusRoll = function(v)
+            if type(v) ~= "table" or (v.started ~= nil and type(v.started) ~= "boolean") then
+                error("bonusRoll needs a table with optional started and result fields", 0)
+            end
+            local events, r = {}, v.result
+            if v.started then events[#events + 1] = { "BONUS_ROLL_STARTED", n = 1 } end
+            if r ~= nil then
+                if type(r) ~= "table" or type(r.typeIdentifier) ~= "string" or type(r.itemLink) ~= "string"
+                    or not nonnegativeInteger(r.quantity) or not nonnegativeInteger(r.specID) or not nonnegativeInteger(r.sex)
+                    or type(r.personalLootToast) ~= "boolean" or type(r.isSecondaryResult) ~= "boolean" or type(r.corrupted) ~= "boolean"
+                    or (r.currencyID ~= nil and not nonnegativeInteger(r.currencyID)) then
+                    error("bonusRoll.result needs the documented result fields", 0)
+                end
+                events[#events + 1] = { "BONUS_ROLL_RESULT", r.typeIdentifier, r.itemLink, r.quantity, r.specID, r.sex,
+                    r.personalLootToast, r.currencyID, r.isSecondaryResult, r.corrupted, n = 10 }
+            end
+            return events
+        end
+    end
     if client == "era" then
         -- Classic LootHistory uses history indices, independent of the current loot window.
         local function masterLootRow(i, p)
@@ -8157,6 +8197,13 @@ return function(env)
                 end
                 return nil
             end)
+            capi.areas.lootHistoryEncounter = function(id)
+                if not nonnegativeInteger(id) then error("lootHistoryEncounter needs an encounter ID", 0) end
+                if d["C_LootHistory.GetInfoForEncounter"](id) then
+                    return { { "LOOT_HISTORY_GO_TO_ENCOUNTER", id, n = 2 } }
+                end
+                return {}
+            end
             def("C_LootHistory.GetLootHistoryTime", now)
             def("C_LootHistory.GetSortedDropsForEncounter", function(encounterID)
                 local rows = dropsFor(encounterID)
@@ -11655,6 +11702,14 @@ return function(env)
             for _, base in ipairs(changed) do
                 events[#events + 1] = { "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED", base, current[base], n = 3 }
             end
+            return events
+        end
+        -- A hotfix replaces the catalog before the settings data provider refreshes.
+        capi.areas.cooldownViewerHotfix = function(rows)
+            if type(rows) ~= "table" then error("cooldownViewerHotfix needs a cooldown catalog", 0) end
+            if sameValue(S.cooldownViewer, rows) then return {} end
+            local events = capi.areas.cooldownViewer(rows)
+            events[#events + 1] = { "COOLDOWN_VIEWER_TABLE_HOTFIXED", n = 1 }
             return events
         end
         -- GroupBuffFilter uses the static spell key, display rank and flags as distinct values.

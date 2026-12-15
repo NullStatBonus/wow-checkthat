@@ -521,6 +521,26 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Roster, recipe and quest fixtures
+
+On Era, set `pvp.arenaSeasonUsesTeams=true` and supply `arenaTeams` inside `pvp`.
+Each team has its own `roster`, `captain` flag and `rosterSelection`. Use
+`pvp.inspectArenaTeams` for inspected players. Set `craft.open=true` and provide
+`craft.slots` and recipes with `invSlot` and `available` to combine slot and
+makeable filters. Trade skill recipes accept `itemStats` as ordered text lines.
+
+Era quest watches sort by map and squared distance (`distanceSq`). Moving
+watches preserves the log order. Supply an explicit `OFFER` popup for a visible
+quest to open its offer. Both clients read `specialItem.charges` (defaults to
+count) and `specialItem.showItemWhenComplete`.
+
+On Forever, pass `cooldownViewerHotfix` to `ctx.state` with a replacement cooldown
+catalog. Changes to `contentTracking.tracked[Enum.ContentTrackingType.Achievement]`
+notify achievement listeners. Set `lootHistoryEncounter` to an ID in
+`lootHistory.encounterInfos` to select an encounter. Supply `bonusRoll.started=true`
+or a `bonusRoll.result` with the documented result fields to simulate incoming
+notifications. These notifications do not award loot.
+
 ### Pet battle and challenge fixtures
 
 On either client, start a simulated pet battle with `ctx.state({ petBattle = { [1] = { active = 1 }, [2] = { active = 1 } } })`. Replace the snapshot with `openingDone = true`, then change a team's active index and set `playbackRound` to the completed round number. Set `over = true` for the result screen and `petBattle = false` to close. Choosing an action does not resolve the round. Both clients also accept `scenario.jailersTowerTypeNames` keyed by run type.

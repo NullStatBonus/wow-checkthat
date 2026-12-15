@@ -1907,15 +1907,63 @@ return function(env)
     end
     -- ObjectiveTracker sorts on zone changes. Keep the log order within each group of watched quests.
     d["C_QuestLog.SortQuestWatches"] = function() S.quests.watchMap = _G.C_Map.GetBestMapForUnit("player") end
-    local function watched()
-        local out, others = {}, {}
+    local function watched(sortByDistance)
+        local out, others, order = {}, {}, S.quests.watchOrder
+        local positions = order and {}
         for i, q in ipairs(S.quests) do
             if q.watched and not q.header then
+                if positions then positions[q] = i end
                 if S.quests.watchMap and q.mapID ~= S.quests.watchMap then others[#others + 1] = i else out[#out + 1] = i end
             end
         end
+        if sortByDistance then
+            local function distance(i)
+                local q = S.quests[i]
+                local n = q.distanceSq
+                if q.onContinent ~= false and type(n) == "number" and n >= 0 then return n end
+                return math.huge
+            end
+            local function closer(i, j)
+                local x, y = distance(i), distance(j)
+                if x == y then return i < j end
+                return x < y
+            end
+            table.sort(out, closer)
+            table.sort(others, closer)
+        end
         for _, i in ipairs(others) do out[#out + 1] = i end
-        return out
+        if not order then return out end
+        local ordered = {}
+        for _, q in ipairs(order) do
+            if positions[q] then ordered[#ordered + 1] = positions[q]; positions[q] = nil end
+        end
+        for _, i in ipairs(out) do
+            if positions[S.quests[i]] then ordered[#ordered + 1] = i end
+        end
+        return ordered
+    end
+    if client == "era" then
+        local function saveWatchOrder(rows)
+            for n, i in ipairs(rows) do rows[n] = S.quests[i] end
+            S.quests.watchOrder = rows
+        end
+        -- The historical tracker swaps watch indices, independently of quest log rows.
+        d.ShiftQuestWatches = function(from, to)
+            local rows = watched()
+            if not rows[from] or not rows[to] or from == to then return end
+            rows[from], rows[to] = rows[to], rows[from]
+            saveWatchOrder(rows)
+        end
+        d.SortQuestWatches = function()
+            local before = watched()
+            S.quests.watchOrder = nil
+            d["C_QuestLog.SortQuestWatches"]()
+            local after = watched(true)
+            local changed = false
+            for n, i in ipairs(after) do if before[n] ~= i then changed = true; break end end
+            saveWatchOrder(after)
+            return changed
+        end
     end
     d.GetQuestSortIndex = function(row)
         local i = questRow(row, true)
@@ -1961,7 +2009,11 @@ return function(env)
         if not (q and q.id) then local _; _, q = byId(id) end
         if q and q.id then return ("|cffffff00|Hquest:%d:%d|h[%s]|h|r"):format(q.id, q.level or level, q.title) end
     end
-    d.GetQuestLogSpecialItemInfo = function(i) local q = logEntry(i); local it = q and q.specialItem and itemOf(q.specialItem); if it then return it.link, it.texture, it.count end end
+    d.GetQuestLogSpecialItemInfo = function(i)
+        local q = logEntry(i)
+        local it = q and itemOf(q.specialItem)
+        if it then return it.link, it.texture, it.charges or it.count, it.showItemWhenComplete end
+    end
 
     -- ===== spellbook, known spells =====
     local function book()
@@ -8977,6 +9029,22 @@ return function(env)
                 if p.id == id then table.remove(S.quests.popups, i); return end
             end
         end
+        if client == "era" then
+            -- The historical tracker passes a visible row and clears the popup separately.
+            d.ShowQuestOffer = function(index)
+                local q = logEntry(index)
+                if not q or q.header or not q.id then return end
+                for _, popup in ipairs(S.quests.popups or {}) do
+                    if popup.id == q.id and popup.kind == "OFFER" then
+                        local offer = copy(q)
+                        offer.fromAreaTrigger = nil
+                        giver().current = offer
+                        fire("QUEST_DETAIL")
+                        return
+                    end
+                end
+            end
+        end
         d["C_QuestLog.IsQuestFlaggedCompletedOnAccount"] = function(id)
             return (S.quests.accountCompleted or {})[id] == true or d["C_QuestLog.IsQuestFlaggedCompleted"](id)
         end
@@ -9870,16 +9938,52 @@ return function(env)
     local function crafts()
         local craft = S.craft
         local rows = craft and craft.recipes or {}
-        if client ~= "era" or not craft or not craft.hasHeaders then return rows end
+        if client ~= "era" or not craft then return rows end
+        local slot, makeable = craft.slotFilter or 0, craft.makeable
+        if not craft.hasHeaders and slot == 0 and not makeable then return rows end
         local visible, hidden = {}, false
         for _, row in ipairs(rows) do
             if row.header then hidden = row.expanded == false end
-            if row.header or not hidden then visible[#visible + 1] = row end
+            if row.header or (not hidden and (slot == 0 or row.invSlot == slot)
+                and (not makeable or (row.available or 0) > 0)) then
+                visible[#visible + 1] = row
+            end
         end
         return visible
     end
     if client == "era" then
         d.GetCraftName = function() return S.craft and S.craft.name end
+        d.GetCraftSkillLine = function(i)
+            local craft = S.craft
+            if craft and craft.open == true and type(i) == "number" and i > 0 then return craft.name end
+        end
+        d.CraftIsEnchanting = function()
+            local craft = S.craft
+            return craft ~= nil and craft.open == true and craft.enchanting == true
+        end
+        -- The legacy Enchanting dropdown selects one inventory slot. Index zero selects all slots.
+        local function update(craft, rows)
+            if type(craft.selected) == "number" then craft.selected = rows[craft.selected] end
+            fire("CRAFT_UPDATE")
+        end
+        d.GetCraftFilter = function(i)
+            return d.CraftIsEnchanting() and i == (S.craft.slotFilter or 0)
+        end
+        d.SetCraftFilter = function(i)
+            local craft = S.craft
+            if not d.CraftIsEnchanting() or i == (craft.slotFilter or 0)
+                or (i ~= 0 and not (craft.slots or {})[i]) then return end
+            local rows = crafts()
+            craft.slotFilter = i
+            update(craft, rows)
+        end
+        d.CraftOnlyShowMakeable = function(on)
+            local craft = S.craft
+            if not d.CraftIsEnchanting() or type(on) ~= "boolean" or (craft.makeable == true) == on then return end
+            local rows = crafts()
+            craft.makeable = on
+            update(craft, rows)
+        end
         local function expand(i, expanded)
             local craft = S.craft
             if not craft then return end
@@ -9890,10 +9994,7 @@ return function(env)
                     changed = true
                 end
             end
-            if changed then
-                if type(craft.selected) == "number" then craft.selected = rows[craft.selected] end
-                fire("CRAFT_UPDATE")
-            end
+            if changed then update(craft, rows) end
         end
         d.CollapseCraftSkillLine = function(i) expand(i, false) end
         d.ExpandCraftSkillLine = function(i) expand(i, true) end
@@ -9999,6 +10100,10 @@ return function(env)
         filters("SubClass", "subClasses", "subFilter")
         filters("InvSlot", "invSlots", "slotFilter")
         if client == "era" then
+            d.GetTradeSkillItemStats = function(i)
+                local r = recipes()[tonumber(i) or 0]
+                if r and not r.header and r.itemStats then return unpack(r.itemStats) end
+            end
             local function changed() fire("TRADE_SKILL_FILTER_UPDATE") end
             d.GetTradeSkillItemNameFilter = function() return S.tradeskill.nameFilter or "" end
             d.SetTradeSkillItemNameFilter = function(name) S.tradeskill.nameFilter = name; changed() end
@@ -10800,12 +10905,14 @@ return function(env)
             d.GetCurrentArenaSeason = function()
                 return numberOrDefault(st, "GetCurrentArenaSeason", S.pvp and S.pvp.season)
             end
-            -- Classic SlashCommandsOverrides and GameDialogDefs share these native reads.
-            local function arenaTeam(index)
+            -- PVPFrameBase and InspectPVPFrame read separate arena team snapshots.
+            local function arenaTeams()
                 local pvp = S.pvp
-                if pvp and pvp.arenaSeasonUsesTeams and isID(index) then
-                    return (pvp.arenaTeams or {})[index]
-                end
+                return pvp and pvp.arenaSeasonUsesTeams and pvp.arenaTeams or nil
+            end
+            local function arenaTeam(index)
+                local teams = arenaTeams()
+                return teams and isID(index) and teams[index] or nil
             end
             d.GetCurrentArenaSeasonUsesTeams = function()
                 return S.pvp and S.pvp.arenaSeasonUsesTeams
@@ -10825,6 +10932,53 @@ return function(env)
                 if member then
                     return member.name, member.rank, member.level, member.class, member.online, member.played,
                         member.wins, member.seasonPlayed, member.seasonWins, member.rating
+                end
+            end
+            d.GetArenaTeamIndexBySize = function(size)
+                local found
+                for index, team in pairs(arenaTeams() or {}) do
+                    if team.size == size and (not found or index < found) then found = index end
+                end
+                return found
+            end
+            d.IsInArenaTeam = function()
+                local teams = arenaTeams()
+                if teams then return next(teams) ~= nil end
+            end
+            d.IsArenaTeamCaptain = function(index)
+                local team = arenaTeam(index)
+                return team and team.captain
+            end
+            d.GetNumArenaTeamMembers = function(index, showOffline)
+                local team = arenaTeam(index)
+                local roster = team and team.roster
+                if not roster then return nil end
+                if showOffline == true or showOffline == 1 then return #roster end
+                local count = 0
+                for _, member in ipairs(roster) do
+                    if member.online == nil then return nil end
+                    if member.online then count = count + 1 end
+                end
+                return count
+            end
+            d.GetArenaTeamRosterSelection = function(index)
+                local team = arenaTeam(index)
+                return team and team.rosterSelection
+            end
+            d.SetArenaTeamRosterSelection = function(index, memberIndex)
+                local team = arenaTeam(index)
+                if team and team.roster and isID(memberIndex) and team.roster[memberIndex] then
+                    team.rosterSelection = memberIndex
+                end
+            end
+            d.GetInspectArenaTeamData = function(index)
+                local pvp = S.pvp
+                local teams = pvp and pvp.arenaSeasonUsesTeams and pvp.inspectArenaTeams
+                local team = teams and isID(index) and teams[index]
+                if team then
+                    return team.name, team.size, team.rating, team.played, team.wins, team.playerPlayed,
+                        team.playerRating, team.backgroundR, team.backgroundG, team.backgroundB, team.emblem,
+                        team.emblemR, team.emblemG, team.emblemB, team.border, team.borderR, team.borderG, team.borderB
                 end
             end
         end
@@ -16966,11 +17120,18 @@ return function(env)
             need(q.isReplayQuest == nil or type(q.isReplayQuest) == "boolean", "quest.isReplayQuest needs a boolean")
             out[i] = copy(q)
             questRewards(out[i])
-            if type(q.specialItem) == "table" and q.specialItem.cooldown ~= nil then
-                itemOf(q.specialItem)
-                local duration = q.specialItem.cooldown
-                need(type(duration) == "number" and duration > 0 and duration < math.huge,
-                    "quest.specialItem.cooldown needs positive seconds")
+            if type(q.specialItem) == "table" then
+                local item = q.specialItem
+                need(item.charges == nil or item.charges == 0 or isID(item.charges),
+                    "quest.specialItem.charges needs a nonnegative integer")
+                need(item.showItemWhenComplete == nil or type(item.showItemWhenComplete) == "boolean",
+                    "quest.specialItem.showItemWhenComplete needs a boolean")
+                if item.cooldown ~= nil then
+                    itemOf(item)
+                    local duration = item.cooldown
+                    need(type(duration) == "number" and duration > 0 and duration < math.huge,
+                        "quest.specialItem.cooldown needs positive seconds")
+                end
             end
             if q.timeLeft ~= nil then
                 need(type(q.timeLeft) == "number" and q.timeLeft >= 0, "quest.timeLeft is seconds remaining")
@@ -17890,6 +18051,7 @@ return function(env)
         for _, r in ipairs(t.recipes or {}) do
             need(type(r) == "table", "tradeskill recipes must be tables")
             if r.header then t.hasHeaders = true end
+            validateNames("tradeskill.itemStats", r.itemStats)
             if r.cooldown then
                 need(type(r.cooldown) == "number" and r.cooldown >= 0, "tradeskill cooldown must be nonnegative seconds")
                 r.readyAt = now() + r.cooldown
@@ -18064,7 +18226,18 @@ return function(env)
         if type(out.current) == "table" then questRewards(out.current) end
         return out
     end
-    build.craft = build.tradeskill
+    function build.craft(v)
+        local craft = build.tradeskill(v)
+        if client == "era" then
+            for _, key in ipairs({ "enchanting", "makeable" }) do
+                need(craft[key] == nil or type(craft[key]) == "boolean", "craft." .. key .. " needs a boolean")
+            end
+            local slot = craft.slotFilter
+            need(slot == nil or slot == 0 or isID(slot) and type(craft.slots) == "table" and craft.slots[slot],
+                "craft.slotFilter needs zero or an existing slot")
+        end
+        return craft
+    end
     build.trainer = tableArea("trainer is { greeting, trainerType, services = { { name, category, cost } } }")
     function build.lootRolls(v)
         need(type(v) == "table", "lootRolls is a list of { item = id, timeLeft = ms, canNeed = true, bop = true }")
@@ -18124,35 +18297,42 @@ return function(env)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
         need(v.arenaSeasonUsesTeams == nil or (client == "era" and type(v.arenaSeasonUsesTeams) == "boolean"),
             "pvp.arenaSeasonUsesTeams needs an Era boolean")
-        if v.arenaTeams ~= nil then
-            need(client == "era" and type(v.arenaTeams) == "table", "pvp.arenaTeams needs an Era table keyed by team index")
-            for index, team in pairs(v.arenaTeams) do
+        local function validateArenaTeams(teams, field)
+            if teams == nil then return end
+            need(client == "era" and type(teams) == "table", field .. " needs an Era table keyed by team index")
+            for index, team in pairs(teams) do
                 need(isID(index) and type(team) == "table" and type(team.name) == "string"
-                    and team.name ~= "" and isID(team.size), "pvp.arenaTeams needs indexed records with name and size")
+                    and team.name ~= "" and isID(team.size), field .. " needs indexed records with name and size")
                 for _, key in ipairs({ "rating", "played", "wins", "seasonPlayed", "seasonWins", "playerPlayed",
                     "seasonPlayerPlayed", "rank", "playerRating", "emblem", "border" }) do
-                    need(team[key] == nil or team[key] == 0 or isID(team[key]), "pvp.arenaTeams." .. key .. " needs a nonnegative integer")
+                    need(team[key] == nil or team[key] == 0 or isID(team[key]), field .. "." .. key .. " needs a nonnegative integer")
                 end
                 for _, key in ipairs({ "backgroundR", "backgroundG", "backgroundB", "emblemR", "emblemG",
                     "emblemB", "borderR", "borderG", "borderB" }) do
                     local n = team[key]
-                    need(n == nil or (type(n) == "number" and n >= 0 and n <= 1), "pvp.arenaTeams." .. key .. " must be between 0 and 1")
+                    need(n == nil or (type(n) == "number" and n >= 0 and n <= 1), field .. "." .. key .. " must be between 0 and 1")
                 end
+                need(team.captain == nil or type(team.captain) == "boolean", field .. ".captain needs a boolean")
+                need(team.rosterSelection == nil or (type(team.roster) == "table"
+                    and isID(team.rosterSelection) and team.roster[team.rosterSelection] ~= nil),
+                    field .. ".rosterSelection needs an existing member index")
                 if team.roster ~= nil then
-                    recordList(team.roster, "pvp.arenaTeams.roster")
+                    recordList(team.roster, field .. ".roster")
                     for _, member in ipairs(team.roster) do
                         need(type(member.name) == "string" and member.name ~= "" and (member.rank == 0 or isID(member.rank)),
-                            "pvp.arenaTeams.roster needs members with name and rank")
-                        need(member.class == nil or type(member.class) == "string", "pvp.arenaTeams.roster.class needs a string")
-                        need(member.online == nil or type(member.online) == "boolean", "pvp.arenaTeams.roster.online needs a boolean")
+                            field .. ".roster needs members with name and rank")
+                        need(member.class == nil or type(member.class) == "string", field .. ".roster.class needs a string")
+                        need(member.online == nil or type(member.online) == "boolean", field .. ".roster.online needs a boolean")
                         for _, key in ipairs({ "level", "played", "wins", "seasonPlayed", "seasonWins", "rating" }) do
                             need(member[key] == nil or member[key] == 0 or isID(member[key]),
-                                "pvp.arenaTeams.roster." .. key .. " needs a nonnegative integer")
+                                field .. ".roster." .. key .. " needs a nonnegative integer")
                         end
                     end
                 end
             end
         end
+        validateArenaTeams(v.arenaTeams, "pvp.arenaTeams")
+        validateArenaTeams(v.inspectArenaTeams, "pvp.inspectArenaTeams")
         need(v.numArenaOpponents == nil or v.numArenaOpponents == 0 or isID(v.numArenaOpponents),
             "pvp.numArenaOpponents needs a nonnegative integer")
         if v.rewardPacks ~= nil then

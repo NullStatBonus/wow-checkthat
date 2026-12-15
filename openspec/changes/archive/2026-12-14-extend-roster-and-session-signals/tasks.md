@@ -1,0 +1,3 @@
+- [x] 1.1 Test and implement roster, recipe and quest paths.
+- [x] 1.2 Exercise notification delivery and validate payloads.
+- [x] 1.3 Check pinned source overlap and document fixture limits.
