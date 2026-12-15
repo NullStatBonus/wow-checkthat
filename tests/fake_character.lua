@@ -6228,7 +6228,21 @@ return function(env)
             return inGroup(1) and leader() and toRaid ~= inRaid() and (toRaid or #S.group.members <= 4)
         end
         d["C_PartyInfo.AllowedToDoPartyConversion"] = allowed
-        d["C_PartyInfo.ConvertToRaid"] = function() if allowed(true) then S.group.type = "raid"; changed() end end
+        local function convertToRaid()
+            if not allowed(true) then return end
+            S.group.type = "raid"
+            changed()
+        end
+        d["C_PartyInfo.ConvertToRaid"] = function()
+            if not allowed(true) then return end
+            -- QuestSession.lua shows a confirmation before a synced party converts.
+            local session = _G.C_QuestSession
+            if client == "forever" and session and session.HasJoined and session.HasJoined() then
+                fire("CONVERT_TO_RAID_CONFIRMATION")
+                return
+            end
+            convertToRaid()
+        end
         d["C_PartyInfo.ConvertToParty"] = function()
             if not allowed(false) then return end
             S.group.type, S.group.everyoneAssist = "party", false
@@ -6378,7 +6392,7 @@ return function(env)
             end
             d.UnitInAnyGroup = function(unit) return entryOf(unit) ~= nil end
             d.ConvertToRaid, d.ConvertToParty = d["C_PartyInfo.ConvertToRaid"], d["C_PartyInfo.ConvertToParty"]
-            api("ConfirmConvertToRaid", d.ConvertToRaid)
+            api("ConfirmConvertToRaid", convertToRaid)
             api("ConfirmLeaveParty", d.LeaveParty)
             api("ConfirmRequestInviteFromUnit", d.RequestInviteFromUnit)
             local function canInvite()
@@ -19106,6 +19120,7 @@ return function(env)
         if p ~= nil then
             need(type(p) == "table", "lockouts.pending must be a table")
             p.expiresAt, p.response = deadline(p.duration, "pending.duration"), nil
+            need(p.enforceTime == nil or type(p.enforceTime) == "boolean", "lockouts.pending.enforceTime must be boolean")
             need(p.extending == nil or type(p.extending) == "boolean", "lockouts.pending.extending must be boolean")
             if p.encounters == nil then p.encounters = {} end
             need(type(p.encounters) == "table", "lockouts.pending.encounters must be a list")
@@ -20764,6 +20779,10 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        local streaming = (v.net or {}).streaming or 0
+        if streaming ~= ((old.net or {}).streaming or 0) and (streaming == 0 or isID(streaming) and streaming <= 3) then
+            ev("STREAMING_ICON", streaming)
+        end
         if type(v.toys) == "table" and type(old.toys) == "table" then
             local learned = {}
             for id, owned in pairs(v.toys) do
@@ -21444,6 +21463,10 @@ return function(env)
         if client == "forever" and v.selectedSpec ~= nil and v.selectedSpec ~= old.selectedSpec then
             ev("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
         end
+        if v.wipePending == true and old.wipePending ~= true and v.masterInRange == true
+            and (v.wipeCost == 0 or isID(v.wipeCost)) and (v.wipeRespecType == 0 or isID(v.wipeRespecType)) then
+            ev("CONFIRM_TALENT_WIPE", v.wipeCost, v.wipeRespecType)
+        end
         -- SpecializationInfoDocumentation supplies the pet flag for a reported reset.
         if v.involuntaryReset then ev("TALENTS_INVOLUNTARILY_RESET", v.involuntaryReset == "pet") end
         if v.failedLearn == "talent" then ev("PLAYER_LEARN_TALENT_FAILED") end
@@ -21518,7 +21541,45 @@ return function(env)
             for _, id in ipairs(ids) do ev(event, id) end
         end
         notifyRecords("TRAIT_TREE_CHANGED", old.trees, v.trees)
-        if client == "era" then notifyRecords("TRAIT_NODE_ENTRY_UPDATED", old.entries, v.entries) end
+        notifyRecords("TRAIT_NODE_ENTRY_UPDATED", old.entries, v.entries)
+        notifyRecords("TRAIT_COND_INFO_CHANGED", old.conditions, v.conditions)
+        local configIDs = {}
+        for id, cfg in pairs(list(v.configs)) do
+            if isID(id) and type(cfg) == "table" and type(list(old.configs)[id]) == "table" then
+                configIDs[#configIDs + 1] = id
+            end
+        end
+        table.sort(configIDs)
+        local partialFields = {
+            canPurchaseRank = "boolean", canRefundRank = "boolean", isAvailable = "boolean",
+            isVisible = "boolean", ranksPurchased = "number", activeRank = "number", currentRank = "number",
+            meetsEdgeRequirements = "boolean", isCascadeRepurchasable = "boolean",
+            activeEntryID = "number", subTreeActive = "boolean",
+        }
+        for _, id in ipairs(configIDs) do
+            local before, after = old.configs[id], v.configs[id]
+            notifyRecords("TRAIT_COND_INFO_CHANGED", before.conditions, after.conditions)
+            notifyRecords("TRAIT_SUB_TREE_CHANGED", before.subTrees, after.subTrees)
+            local nodeIDs = {}
+            for nodeID, row in pairs(list(after.nodes)) do
+                local previous = list(before.nodes)[nodeID]
+                if isID(nodeID) and type(previous) == "table" and type(row) == "table"
+                    and not deepEq(previous, row) then
+                    nodeIDs[#nodeIDs + 1] = nodeID
+                end
+            end
+            table.sort(nodeIDs)
+            for _, nodeID in ipairs(nodeIDs) do
+                local previous, row = before.nodes[nodeID], after.nodes[nodeID]
+                local partial, reconstructed = {}, copy(previous)
+                for field, kind in pairs(partialFields) do
+                    if type(row[field]) == kind and row[field] ~= previous[field] then
+                        partial[field], reconstructed[field] = row[field], row[field]
+                    end
+                end
+                if deepEq(reconstructed, row) then ev("TRAIT_NODE_CHANGED_PARTIAL", nodeID, partial) end
+            end
+        end
     end
     function fires.actionbars(v, old)
         local seen, order = {}, {}
@@ -21545,7 +21606,32 @@ return function(env)
             ev("ACTIONBAR_UPDATE_USABLE")
         end
     end
+    function fires.lockouts(v, old)
+        -- EncounterInfoDocumentation. The event selects the dialog mode, not its payload.
+        local boot = (v.bootAt or 0) > now()
+        local wasBoot = (old.bootAt or 0) > now()
+        if boot ~= wasBoot then ev(boot and "INSTANCE_BOOT_START" or "INSTANCE_BOOT_STOP") end
+
+        local function mode(lock)
+            if lock and lock.response == nil and lock.expiresAt > now() then
+                return lock.enforceTime == false and "INSTANCE_LOCK_WARNING" or "INSTANCE_LOCK_START"
+            end
+        end
+        local current, previous = mode(v.pending), mode(old.pending)
+        if current ~= previous then ev(current or "INSTANCE_LOCK_STOP") end
+    end
     function fires.group(g, old)
+        -- PartyInfoDocumentation. The consumer reads the pending confirmation queue.
+        local previousConfirmations = {}
+        for _, row in ipairs(list(old.confirmations or S.player.confirmations)) do
+            if type(row) == "table" and isID(row.id) then previousConfirmations[row.id] = true end
+        end
+        for _, row in ipairs(list(g.confirmations or S.player.confirmations)) do
+            if type(row) == "table" and isID(row.id) and not previousConfirmations[row.id] then
+                ev("GROUP_INVITE_CONFIRMATION")
+                break
+            end
+        end
         if old.partyGUID and not g.members then ev("GROUP_LEFT", old.category, old.partyGUID) end
         if g.partyGUID and not old.members then ev("GROUP_FORMED", g.category, g.partyGUID) end
         ev("GROUP_ROSTER_UPDATE"); ev("PARTY_MEMBERS_CHANGED"); ev("RAID_ROSTER_UPDATE")
@@ -22210,6 +22296,16 @@ return function(env)
             return indexed
         end
         if old.clubsEnabled and v.clubsEnabled then
+            if type(old.clubAvatars) == "table" and type(v.clubAvatars) == "table" then
+                local kinds = {}
+                for _, kind in pairs(_G.Enum.ClubType) do kinds[#kinds + 1] = kind end
+                table.sort(kinds)
+                for _, kind in ipairs(kinds) do
+                    if not deepEq(old.clubAvatars[kind] or {}, v.clubAvatars[kind] or {}) then
+                        ev("AVATAR_LIST_UPDATED", kind)
+                    end
+                end
+            end
             if old.clubsPending and not v.clubsPending and type(v.clubs) == "table" then
                 ev("INITIAL_CLUBS_LOADED")
             end

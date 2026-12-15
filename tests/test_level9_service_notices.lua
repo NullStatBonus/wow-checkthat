@@ -1,0 +1,56 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+W.both("bonus prompt availability and failure never grant rewards", function(ctx)
+    local events = W.watch("BONUS_ROLL_ACTIVATE", "BONUS_ROLL_DEACTIVATE", "BONUS_ROLL_FAILED", "BONUS_ROLL_RESULT")
+    local money = GetMoney()
+    ctx.state({ bonusRoll = { active = true } })
+    ctx.state({ bonusRoll = { active = true } })
+    ctx.state({ bonusRoll = { active = false } })
+    T.raises(function() ctx.state({ bonusRoll = { active = 1 } }) end, "bonusRoll")
+    T.raises(function() ctx.state({ bonusRoll = { failed = true, result = {} } }) end, "bonusRoll")
+    ctx.state({ bonusRoll = { failed = true } })
+    T.eq(GetMoney(), money)
+    T.same(events, { "BONUS_ROLL_ACTIVATE", "BONUS_ROLL_DEACTIVATE", "BONUS_ROLL_FAILED" })
+end, "returned []", nil, true)
+
+W.both("client diagnostics retain macro, save and system payloads", function(ctx)
+    local events = W.watch("MACRO_ACTION_BLOCKED", "MACRO_ACTION_FORBIDDEN", "SAVED_VARIABLES_TOO_LARGE", "SYSMSG")
+    ctx.state({ incomingMacro = { call = "UseAction()", forbidden = false } })
+    ctx.state({ incomingMacro = { call = "UseAction()", forbidden = true } })
+    ctx.state({ incomingSaveFailure = "Example" })
+    ctx.state({ incomingSystem = { text = "Ready", r = 0, g = .5, b = 1 } })
+    T.raises(function() ctx.state({ incomingMacro = { call = "UseAction()" } }) end, "incomingMacro")
+    T.raises(function() ctx.state({ incomingSystem = { text = "Bad", r = 2, g = 0, b = 0 } }) end, "incomingSystem")
+    T.raises(function() ctx.state({ incomingSaveFailure = "" }) end, "incomingSaveFailure")
+    T.same(events, { "MACRO_ACTION_BLOCKED|UseAction()", "MACRO_ACTION_FORBIDDEN|UseAction()",
+        "SAVED_VARIABLES_TOO_LARGE|Example", "SYSMSG|Ready|0|0.5|1" })
+end, "returned []", nil, true)
+
+W.both("report replies are typed independently of protected submission", function(ctx)
+    local events = W.watch("REPORT_PLAYER_RESULT", "PLAYER_REPORT_SUBMITTED")
+    local result, kind = Enum.SendReportResult.GeneralError, Enum.ReportType.Chat
+    ctx.state({ incomingReportResult = { result = result, reportType = kind } })
+    T.raises(function() ctx.state({ incomingReportResult = { result = 12345, reportType = kind } }) end, "incomingReportResult")
+    T.raises(function() ctx.state({ incomingReportResult = { result = result, reportType = -1 } }) end, "incomingReportResult")
+    T.same(events, { "REPORT_PLAYER_RESULT|" .. result .. "|" .. kind })
+end, "returned []", nil, true)
+
+W.both("streaming status reports transitions and club avatars refresh by type", function(ctx)
+    local events = W.watch("STREAMING_ICON", "AVATAR_LIST_UPDATED")
+    local kind = Enum.ClubType.Character
+    local function change(status, list)
+        ctx.character({ player = { net = { streaming = status } }, social = { clubsEnabled = true,
+            clubAvatars = { [kind] = list } } })
+    end
+    change(0, {})
+    change(2, { 7 })
+    T.eq(GetFileStreamingStatus(), 2)
+    T.eq(C_Club.GetAvatarIdList(kind)[1], 7)
+    change(2, { 7 })
+    change(0, { 7 })
+    table.sort(events)
+    T.same(events, { "AVATAR_LIST_UPDATED|" .. kind, "STREAMING_ICON|0", "STREAMING_ICON|2" })
+end, "returned []", nil, true)
+
+W.finish()

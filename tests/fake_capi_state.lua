@@ -8685,7 +8685,14 @@ return function(env)
             if type(v) ~= "table" or (v.started ~= nil and type(v.started) ~= "boolean") then
                 error("bonusRoll needs a table with optional started and result fields", 0)
             end
+            if (v.active ~= nil and type(v.active) ~= "boolean") or (v.failed ~= nil and type(v.failed) ~= "boolean")
+                or (v.failed and v.result ~= nil) then
+                error("bonusRoll needs boolean active and failed flags and cannot both fail and grant a result", 0)
+            end
             local events, r = {}, v.result
+            if v.active ~= nil and v.active ~= S.bonusRollActive then
+                events[#events + 1] = { v.active and "BONUS_ROLL_ACTIVATE" or "BONUS_ROLL_DEACTIVATE", n = 1 }
+            end
             if v.started then events[#events + 1] = { "BONUS_ROLL_STARTED", n = 1 } end
             if r ~= nil then
                 if type(r) ~= "table" or type(r.typeIdentifier) ~= "string" or type(r.itemLink) ~= "string"
@@ -8697,6 +8704,9 @@ return function(env)
                 events[#events + 1] = { "BONUS_ROLL_RESULT", r.typeIdentifier, r.itemLink, r.quantity, r.specID, r.sex,
                     r.personalLootToast, r.currencyID, r.isSecondaryResult, r.corrupted, n = 10 }
             end
+            if v.failed then events[#events + 1] = { "BONUS_ROLL_FAILED", n = 1 } end
+            if v.active ~= nil then S.bonusRollActive = v.active end
+            if v.failed or r then S.bonusRollActive = nil end
             return events
         end
     end
@@ -12922,6 +12932,21 @@ return function(env)
         for k in pairs(v) do assert(k == "addon" or k == "call", "unknown incomingForbidden field") end
         return { { "ADDON_ACTION_FORBIDDEN", v.addon, v.call, n = 3 } }
     end
+    capi.areas.incomingMacro = function(v)
+        assert(type(v) == "table" and type(v.call) == "string" and v.call ~= "" and type(v.forbidden) == "boolean",
+            "incomingMacro needs a call string and forbidden boolean")
+        return { { v.forbidden and "MACRO_ACTION_FORBIDDEN" or "MACRO_ACTION_BLOCKED", v.call, n = 2 } }
+    end
+    capi.areas.incomingSaveFailure = function(addon)
+        assert(type(addon) == "string" and addon ~= "", "incomingSaveFailure needs an addon name")
+        return { { "SAVED_VARIABLES_TOO_LARGE", addon, n = 2 } }
+    end
+    capi.areas.incomingSystem = function(v)
+        local function color(n) return type(n) == "number" and n >= 0 and n <= 1 end
+        assert(type(v) == "table" and type(v.text) == "string" and v.text ~= "" and color(v.r) and color(v.g) and color(v.b),
+            "incomingSystem needs text and r, g, b in the range 0 to 1")
+        return { { "SYSMSG", v.text, v.r, v.g, v.b, n = 5 } }
+    end
     -- Resolve the error type against this build's game strings before notifying UIErrorsFrame.
     capi.areas.incomingInfo = function(v)
         assert(type(v) == "table" and type(v.id) == "number" and v.id > 0 and v.id % 1 == 0,
@@ -12970,6 +12995,14 @@ return function(env)
     -- global string keys. Category membership and order come from the fixture.
     do
         area("report", nil, {})
+        capi.areas.incomingReportResult = function(v)
+            local function valid(enum, id)
+                for _, value in pairs(enum) do if id == value then return true end end
+            end
+            assert(type(v) == "table" and valid(_G.Enum.SendReportResult, v.result) and valid(_G.Enum.ReportType, v.reportType),
+                "incomingReportResult needs a SendReportResult and ReportType")
+            return { { "REPORT_PLAYER_RESULT", v.result, v.reportType, n = 3 } }
+        end
         local function api(name, fn) def("C_ReportSystem." .. name, fn) end
         local function guidOf(loc)
             if type(loc) ~= "table" then return end
@@ -14575,7 +14608,16 @@ return function(env)
     end
     -- Store and auction UI reread the cached token price after receiving the
     -- result code. Both are explicit snapshots, including failures without a price.
-    area("tokenMarket", nil, {})
+    S.tokenMarket = {}
+    capi.areas.tokenMarket = function(v)
+        assert(v == false or type(v) == "table", "tokenMarket needs a table or false")
+        assert(v == false or v.statusChanged == nil or type(v.statusChanged) == "boolean",
+            "tokenMarket.statusChanged needs a boolean")
+        S.tokenMarket = v == false and {} or copy(v)
+        S.tokenMarket.statusChanged = nil
+        -- The auction views reread the status and poll interval on this notice.
+        return v and v.statusChanged and { { "TOKEN_STATUS_CHANGED", n = 1 } } or {}
+    end
     def("C_WowTokenPublic.GetCurrentMarketPrice", function() return S.tokenMarket.price end)
     def("C_WowTokenPublic.UpdateMarketPrice", function()
         if S.tokenMarket.result ~= nil then fire("TOKEN_MARKET_PRICE_UPDATED", S.tokenMarket.result) end

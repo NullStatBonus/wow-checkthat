@@ -1372,7 +1372,9 @@ return function() return nil, nil, nil, nil, {
                 also("NEW_AUCTION_UPDATE", "post-auction-stacks", "select-auction-stack")
             also("QUEST_DETAIL", "select-quest-for-item-refresh")
             also("GOSSIP_CLOSED", "incoming-gossip-code-withdrawn")
-            also("UNIT_POWER_UPDATE", "incoming-native-language")
+            also("UNIT_POWER_UPDATE", "incoming-native-language", "incoming-download")
+            if client == "era":
+                also("TRAIT_NODE_ENTRY_UPDATED", "incoming-seed-trait-config", "incoming-update-trait-config")
             also("AUCTION_HOUSE_SHOW", "incoming-auction-delivery-delay")
             also("AUCTION_HOUSE_CLOSED", "incoming-auction-delivery-close")
             if client == "era":
@@ -1447,7 +1449,7 @@ return function() return nil, nil, nil, nil, {
                 "block-at-capacity": "BN_BLOCK_FAILED_TOO_MANY",
                 "incoming-chat-disconnect": "CHAT_SERVER_DISCONNECTED",
                 "incoming-chat-reconnect": "CHAT_SERVER_RECONNECTED",
-                "incoming-community-roster-change": "CLUB_MEMBER_ADDED CLUB_MEMBER_PRESENCE_UPDATED",
+                "incoming-community-roster-change": "CLUB_MEMBER_ADDED CLUB_MEMBER_PRESENCE_UPDATED AVATAR_LIST_UPDATED",
                 "incoming-community-invitation": "CLUB_INVITATION_ADDED_FOR_SELF",
                 "incoming-community-removal-and-finder-status": "CLUB_REMOVED_MESSAGE CLUB_FINDER_ENABLED_OR_DISABLED",
                 "incoming-voice-channel-refresh": "VOICE_CHAT_CHANNEL_DISPLAY_NAME_CHANGED "
@@ -1494,6 +1496,24 @@ return function() return nil, nil, nil, nil, {
                 "incoming-gossip-code-prompt": "GOSSIP_ENTER_CODE",
                 "incoming-gossip-map-pin": "DYNAMIC_GOSSIP_POI_UPDATED",
                 "incoming-quest-offer-item-change": "QUEST_ITEM_UPDATE",
+                "incoming-bonus-enabled": "BONUS_ROLL_ACTIVATE",
+                "incoming-bonus-disabled": "BONUS_ROLL_DEACTIVATE",
+                "incoming-bonus-failure": "BONUS_ROLL_FAILED",
+                "incoming-pending-talent-wipe": "CONFIRM_TALENT_WIPE",
+                "incoming-pending-group-invite": "GROUP_INVITE_CONFIRMATION",
+                "incoming-instance-boot-lock": "INSTANCE_BOOT_START INSTANCE_LOCK_START",
+                "incoming-instance-lock-warning": "INSTANCE_BOOT_STOP INSTANCE_LOCK_WARNING",
+                "incoming-instance-lock-cleared": "INSTANCE_LOCK_STOP",
+                "incoming-blocked-macro": "MACRO_ACTION_BLOCKED",
+                "incoming-forbidden-macro": "MACRO_ACTION_FORBIDDEN",
+                "incoming-report-result": "REPORT_PLAYER_RESULT",
+                "incoming-save-limit": "SAVED_VARIABLES_TOO_LARGE",
+                "incoming-download": "STREAMING_ICON",
+                "incoming-system-message": "SYSMSG",
+                "token-listed-distributions": "TOKEN_DISTRIBUTIONS_UPDATED",
+                "token-market-price": "TOKEN_MARKET_PRICE_UPDATED",
+                "incoming-token-market-status": "TOKEN_STATUS_CHANGED",
+                "incoming-update-trait-config": "TRAIT_COND_INFO_CHANGED TRAIT_NODE_CHANGED_PARTIAL TRAIT_SUB_TREE_CHANGED",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1597,6 +1617,8 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
                 paths["incoming-alternative-language"] += " CAN_PLAYER_SPEAK_LANGUAGE_CHANGED"
+                paths["quest-sync-convert-raid"] = "CONVERT_TO_RAID_CONFIRMATION"
+                paths["incoming-update-trait-config"] += " TRAIT_NODE_ENTRY_UPDATED"
                 paths["collect-appearance"] += " TRANSMOG_COSMETIC_COLLECTION_SOURCE_ADDED"
                 paths.update({
                     "confirm-censored-premade-listing": "LFG_LIST_CENSORED_ACTIVE_ENTRY_UPDATE",

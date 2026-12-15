@@ -28,6 +28,13 @@ local function exercise(ctx)
     change("incoming-ping", { location = { minimapPing = { unitTarget = "player", x = 0.2, y = -0.1 } } })
     action("incoming-diagnostic", ctx.state, { incomingWarning = "Example exceeded its execution limit",
         incomingForbidden = { addon = "Example", call = "UseAction()" } })
+    action("incoming-blocked-macro", ctx.state, { incomingMacro = { call = "UseAction()", forbidden = false } })
+    action("incoming-forbidden-macro", ctx.state, { incomingMacro = { call = "UseAction()", forbidden = true } })
+    action("incoming-save-limit", ctx.state, { incomingSaveFailure = "Example" })
+    action("incoming-system-message", ctx.state, { incomingSystem = { text = "Ready", r = 0, g = .5, b = 1 } })
+    action("incoming-report-result", ctx.state, { incomingReportResult = {
+        result = Enum.SendReportResult.GeneralError, reportType = Enum.ReportType.Chat,
+    } })
     if C_Ping and C_Ping.SendMacroPing then
         action("ping-settings", ctx.state, { ping = { cooldownMs = 500 } })
         action("ping", C_Ping.SendMacroPing, { type = 1 })
@@ -475,6 +482,9 @@ local function exercise(ctx)
         action("history-select", ctx.state, { lootHistoryEncounter = 7 })
         action("clear-history", ctx.state, { lootHistory = false })
     end
+    action("incoming-bonus-enabled", ctx.state, { bonusRoll = { active = true } })
+    action("incoming-bonus-disabled", ctx.state, { bonusRoll = { active = false } })
+    action("incoming-bonus-failure", ctx.state, { bonusRoll = { failed = true } })
     action("incoming-loot", ctx.state, { bonusRoll = { started = true, result = {
         typeIdentifier = "item", itemLink = "item:2589", quantity = 1, specID = 71, sex = 2,
         personalLootToast = false, isSecondaryResult = true, corrupted = false } } })
@@ -1048,6 +1058,10 @@ local function exercise(ctx)
     end
     do
         local player = ctx.character().player
+        local net = player.net
+        player.net = { streaming = 2 }
+        change("incoming-download", { player = player })
+        player.net = net
         player.reportSubmittedGUID = "Player-1-901"
         change("incoming-player-report-submitted", { player = player })
     end
@@ -1959,7 +1973,9 @@ local function exercise(ctx)
             members = { { memberId = 3, name = "Scout", presence = 3 } } }
         local social = { clubsEnabled = true, clubs = { club }, finder = { enabled = true } }
         change("incoming-club-list-pending", { social = { clubsEnabled = true, clubsPending = true } })
+        social.clubAvatars = {}
         change("incoming-initial-club-list", { social = social })
+        social.clubAvatars[Enum.ClubType.Character] = { 7 }
         club.members[1].presence = 1
         club.members[2] = { memberId = 4, name = "Guide", presence = 1 }
         change("incoming-community-roster-change", { social = social })
@@ -2089,6 +2105,42 @@ local function exercise(ctx)
             { graveyardID = 40, position = { x = .1, y = .2 }, name = "North", isGraveyardSelectable = true },
         } } },
     } })
+    do
+        local function traitSnapshot(enabled)
+            return { traits = { configs = { [12] = {
+                nodes = { [44] = { ID = 44, isAvailable = enabled } },
+                subTrees = { [45] = { isActive = enabled } },
+                conditions = { [46] = { isMet = enabled } },
+            } }, entries = { [47] = { definitionID = enabled and 50 or 51 } } } }
+        end
+        change("incoming-seed-trait-config", traitSnapshot(true))
+        change("incoming-update-trait-config", traitSnapshot(false))
+        change("incoming-pending-talent-wipe", { talents = {
+            wipePending = true, wipeCost = 100, wipeRespecType = 0, masterInRange = true,
+        } })
+    end
+    action("incoming-token-market-setup", ctx.state, { tokenMarket = {
+        enabled = true, displayInAH = true, pollTimeSeconds = 45, price = 100,
+        result = LE_TOKEN_RESULT_SUCCESS, distributionResult = LE_TOKEN_RESULT_SUCCESS,
+    } })
+    action("token-market-price", C_WowTokenPublic.UpdateMarketPrice)
+    action("token-listed-distributions", C_WowTokenPublic.UpdateListedAuctionableTokens)
+    action("incoming-token-market-status", ctx.state, { tokenMarket = {
+        enabled = true, displayInAH = true, pollTimeSeconds = 60, statusChanged = true,
+    } })
+    action("incoming-token-market-reset", ctx.state, { tokenMarket = false })
+    change("incoming-pending-group-invite", {group = {members = {{name = "Scout"}}, player = {leader = true}, confirmations = {
+        {id = 17, name = "Guest", guid = "Player-1-17", confirmationType = LE_INVITE_CONFIRMATION_REQUEST},
+    }}})
+    change("incoming-instance-boot-lock", {lockouts = {boot = 61, pending = {duration = 20}}})
+    change("incoming-instance-lock-warning", {lockouts = {pending = {duration = 20, enforceTime = false}}})
+    change("incoming-instance-lock-cleared", {lockouts = false})
+    if interface == 16001 then
+        action("incoming-quest-sync-joined", ctx.state, {questSession = {exists = true, joined = true}})
+        action("quest-sync-convert-raid", C_PartyInfo.ConvertToRaid)
+        action("incoming-quest-sync-clear", ctx.state, {questSession = {}})
+    end
+    change("incoming-group-cleared", {group = false})
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

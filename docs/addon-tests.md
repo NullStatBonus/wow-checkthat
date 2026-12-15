@@ -378,6 +378,25 @@ For a failure, replace the final update with `ctx.state({voicePlayback={utteranc
 
 Changes to `voice.pttPressed`, `voice.silenced`, `voice.speakForMeAllowed` and `voice.speakForMe` update their respective listeners. Provider selection affects speech availability and activity. Set `pushToTalkSetting` on an existing channel for its separate string callback.
 
+## Party and service callbacks
+
+At level 9, use consecutive `ctx.character` snapshots to exercise changes. Keep unrelated fields when replacing a snapshot.
+
+- Add a new ID to `group.confirmations` for an invite prompt. Set `lockouts={boot=61,pending={duration=20}}` for boot and lock notices. Set `pending.enforceTime=false` for a warning. Clear with `lockouts=false`. On Forever, set `ctx.state({questSession={joined=true}})` before a valid party leader calls `C_PartyInfo.ConvertToRaid()`. Complete the prompt with `C_PartyInfo.ConfirmConvertToRaid()`.
+- Set `talents={wipePending=true,masterInRange=true,wipeCost=100,wipeRespecType=0}` for a reset prompt. Edit existing `traits.configs[id]` conditions, subTrees or entries for refreshes. A partial node callback requires that all edits to the node fit the documented partial fields, such as a change to `activeRank`.
+- Change `player.net.streaming` between 0 and 3. With `social.clubsEnabled=true`, start with `clubAvatars={}` in social and add `clubAvatars[Enum.ClubType.Character]={7}` for a list update.
+
+Use `ctx.state` for explicit service notices. Set `bonusRoll.active` to true or false to toggle eligibility. Set `bonusRoll.failed=true` without a result to report failure. Set `tokenMarket={enabled=true,displayInAH=true,pollTimeSeconds=60,statusChanged=true}` to notify listeners once. Use `C_WowTokenPublic.UpdateMarketPrice()` and `C_WowTokenPublic.UpdateListedAuctionableTokens()` for the configured query responses.
+
+Each call below delivers one notice. These calls do not run macros, write files or submit reports.
+
+```lua
+ctx.state({incomingMacro={call="UseAction()",forbidden=false}}) -- true selects FORBIDDEN
+ctx.state({incomingSaveFailure="Example"})
+ctx.state({incomingSystem={text="Ready",r=0,g=0.5,b=1}})
+ctx.state({incomingReportResult={result=Enum.SendReportResult.GeneralError,reportType=Enum.ReportType.Chat}})
+```
+
 ## Gameplay callbacks
 
 Supply consecutive `ctx.character` snapshots for these transitions.
