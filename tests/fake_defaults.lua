@@ -1763,18 +1763,25 @@ return function(env)
         -- PaperDollFrame.lua:419). The base stats of a naked Human Warrior at the profile's level: level 1 is 23 Strength, 20 Agility,
         -- 22 Stamina, 20 Intellect, 21 Spirit; each level adds a fixed step (chosen). No buff, no gear. Another unit has no stats (gap U1).
         -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1): the call answers four numbers (stat, effective stat, positive buff, negative buff), so the
-        -- shape matches; the values of the two measured races and classes differ from this Human Warrior and the race was not saved, so they stay chosen (gap U1).
+        -- shape matches; the default progression is a chosen estimate, independent of measured profiles (gap U1).
         local STAT1, STEP = { 23, 20, 22, 20, 21 }, { 1.5, 1, 1.5, 0.5, 0.5 }
         d.UnitStat = function(u, id)
             id = tonumber(id)
             if not isPlayer(u) or not id or not STAT1[id] then return end
-            local v = math.floor(STAT1[id] + STEP[id] * (level - 1))
+            local lvl = st.character and st.character.state().player.level or level
+            if st.onChosen then st.onChosen("UnitStat") end
+            local v = math.floor(STAT1[id] + STEP[id] * (lvl - 1))
             return v, v, 0, 0
         end
         -- UnitDefense(unit) -> base, modifier (wiki: API UnitDefense; PaperDollFrame.lua:635), no bonus. Measured on Era 1.15.9 (CTProbe v19, gap U2):
         -- 1 for a level 1 Warrior and 45 for a level 10 Hunter, so five for each level above the first and at least 1 (the two readings; the other levels
         -- are chosen, gap U2). Forever has no UnitDefense (the harness installs it only where the client has the name).
-        d.UnitDefense = function(u) if isPlayer(u) then return math.max(1, (level - 1) * 5), 0 end end
+        d.UnitDefense = function(u)
+            if not isPlayer(u) then return end
+            local lvl = st.character and st.character.state().player.level or level
+            if lvl ~= 1 and lvl ~= 10 and st.onChosen then st.onChosen("UnitDefense") end
+            return math.max(1, (lvl - 1) * 5), 0
+        end
         -- No unread mail (Blizzard_Minimap Minimap.lua:510 shows the mail icon only when HasNewMail() is true; the wiki has no page).
         d.HasNewMail = function() return false end
         d.IsMetaKeyDown = function() return false end

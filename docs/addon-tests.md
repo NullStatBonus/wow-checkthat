@@ -301,6 +301,7 @@ A skipped, filtered, missing, duplicated, failed or unchecked case fails the gat
 
 At level 9, register addon handlers before you change a fixture. Assert the value read inside each handler. These transitions simulate client behavior. Their timing and order have not been measured in game.
 
+- Set each entry in `stats.attributes` to a number for an unmodified stat or four finite numbers in order, for example `{25, 30, 6, -1}` for base, effective, bonus and penalty. Unspecified attributes use estimates at the current player level. On Era, `stats.defense` accepts a base value or a pair of base and modifier. Set `instance.hasWorldTier=true` to change the eleventh result of `GetInstanceInfo()` from false.
 - Change `stats.attributes`, `stats.attackSpeed` or `stats.rating` to exercise `UNIT_STATS`, `UNIT_ATTACK_SPEED` or `COMBAT_RATING_UPDATE`. Repeating a snapshot leaves those events quiet.
 - An accepted player cast sends `UNIT_SPELLCAST_SENT` before start or instant success. Match the cast GUID across callbacks. A pending target does not send a request.
 - Add an unknown ID to `spellbook.tabs[i].spells` to exercise `LEARNED_SPELL_IN_SKILL_LINE`. The first matching tab supplies the skill line index. Change an existing spell's `disabled`, `passive` or `noMana` flag to change usability. Change the number or identity of `player.forms` to refresh the shapeshift list.

@@ -70,7 +70,10 @@ class Verification(unittest.TestCase):
                 self.assertEqual(v.gap_build(forever, "forever"), "missing")
             with patch.dict(next(iter(readings["I7"].values()))["v"], PLAYER_INTERACTION_MANAGER_FRAME_SHOW={}):
                 check("gaps", "missing")
-            for group in ("I3", "I7", "I9", "I10", "I19", "I20", "U9", "M6", "M7", "M8"):
+            with patch.dict(forever["gaps"], U4={"one": {"err": "secret number value"}}):
+                self.assertEqual(v.gap_build(forever, "forever"), "missing")
+            for group in ("I3", "I7", "I9", "I10", "I19", "I20", "U1", "U2", "U3", "U4", "U9",
+                          "U11", "U13", "U14", "M6", "M7", "M8"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):
                     check("gaps", "missing")
             with patch.dict(readings["W6"], duplicate=next(iter(readings["W6"].values()))):

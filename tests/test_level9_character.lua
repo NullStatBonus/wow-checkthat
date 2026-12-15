@@ -7099,7 +7099,7 @@ for _,toc in ipairs({ERA,FOREVER}) do
             local _,kind,heroic,_,_,_,toggle,_,_,size=GetDifficultyInfo(6)
             return J(select("#",GetLegacyRaidDifficultyID()),GetLegacyRaidDifficultyID() or "empty",
                 select(10,GetDifficultyInfo(1))==5,kind,heroic,toggle,size,GetDifficultyInfo(9999)==nil)
-        end,toc),toc==ERA and "returned [0|empty|true|raid|true|4|25|true]" or "returned [1|0|true|raid|true|4|25|true]")
+        end,toc),toc==ERA and "returned [1|empty|true|raid|true|4|25|true]" or "returned [1|0|true|raid|true|4|25|true]")
     end)
     test("raid difficulty: "..toc.." legacy selections stay separate and follow leader permissions",function()
         T.eq(ok(9,function(ctx)
@@ -7472,7 +7472,7 @@ test("level 9 character: money, rest, instance, stats and the player's own healt
             stats = { crit = 7.5, dodge = 5, meleeHaste = 3 }, player = { health = 40, maxHealth = 200, power = 10, level = 33 } })
         return J(GetMoney(), IsResting(), J(GetRestState()), J(IsInInstance()), J(GetInstanceInfo()), GetCritChance(), GetDodgeChance(), GetMeleeHaste(), UnitHealth("player"), UnitHealthMax("player"),
             UnitPower("player"), UnitLevel("player"), UnitIsDeadOrGhost("player"), table.concat(got, ","))
-    end, ERA), "returned [12345|false|2|Normal|1|true|party|Deadmines|party|1|Normal|5|0|false|36|5|nil|7.5|5|3|40|200|10|33|false|UNIT_HEALTH|player,PLAYER_MONEY]")
+    end, ERA), "returned [12345|false|2|Normal|1|true|party|Deadmines|party|1|Normal|5|0|false|36|5|nil|false|7.5|5|3|40|200|10|33|false|UNIT_HEALTH|player,PLAYER_MONEY]")
 end)
 
 for _, toc in ipairs({ERA, FOREVER}) do

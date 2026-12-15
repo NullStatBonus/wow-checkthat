@@ -342,6 +342,8 @@ On both clients, quest log and questgiver rows can include `rewardSpells={133}` 
 
 Replacing `bags` or `equipment` with `ctx.character` creates new item instances. This clears a pickup from the replaced storage unless the same update supplies a cursor. Use `C_Container.PickupContainerItem` or `PickupInventoryItem` to give the cursor an exact source for `C_Cursor.GetCursorItem()`.
 
+For level 9 buff checks, supply `ctx.character({stats={attributes={{25,30,6,-1}}}})` to set the first stat, effective value, bonus and penalty. A single number still sets an unmodified stat.
+
 Level 9 directional targeting requires `ctx.character` input with `targetConeAngle` and candidate `targetBearing` values in radians. Selection on finish and nearest-unit ranking are simulator assumptions. Native priority and timing are unverified.
 
 At level 9, `hooksecurefunc` raises an error before it replaces a client function marked `SecureHooksAllowed=false` on the matching build. For example, both clients forbid hooks on `Mixin`. An addon's own table can still define and hook a method with that name. A successful offline hook does not establish live permission.

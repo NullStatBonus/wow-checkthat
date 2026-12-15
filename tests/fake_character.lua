@@ -968,7 +968,7 @@ return function(env)
         if curve then return curve:Evaluate(ratio) end
         return ratio
     end, 0)
-    onUnit("UnitPowerType", function(r) local id, token = powerOf(r); return id, token end)
+    onUnit("UnitPowerType", function(r) local id, token = powerOf(r); return id, token, nil, nil, nil end)
     onUnit("UnitIsDead", function(r) return r.dead and true or false end, false)
     onUnit("UnitIsGhost", function(r) return r.ghost and true or false end, false)
     onUnit("UnitIsDeadOrGhost", function(r) return (r.dead or r.ghost) and true or false end, false)
@@ -1267,10 +1267,10 @@ return function(env)
     d.GetInstanceInfo = function()
         local i = S.instance
         if not i then
-            return "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0, 0, nil -- the idle answer of tests/fake_defaults.lua
+            return "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0, 0, nil, false -- U11: hasWorldTier follows the optional dungeon ID
         end
         return i.name or "Instance", i.type or "party", i.difficultyID or 1, i.difficultyName or "Normal", i.maxPlayers or 5,
-            i.dynamicDifficulty or 0, i.isDynamic and true or false, i.instanceID or 1, i.groupSize or 5, i.lfgDungeonID
+            i.dynamicDifficulty or 0, i.isDynamic and true or false, i.instanceID or 1, i.groupSize or 5, i.lfgDungeonID, i.hasWorldTier == true
     end
     d.IsActiveBattlefieldArena = function() local i = S.instance; return i ~= nil and i.type == "arena" or false, nil end
     d.IsArenaSkirmish = function() local i = S.instance; return i ~= nil and i.skirmish and true or false end
@@ -5018,7 +5018,10 @@ return function(env)
     def("UnitXPMax", function(before, u)
         if lower(u) == "player" then
             if S.player.xpMax then return S.player.xpMax end
-            if S.player.level then return XP_MEASURED[S.player.level] or S.player.level * 1000 end
+            if S.player.level then
+                if not XP_MEASURED[S.player.level] and st.onChosen then st.onChosen("UnitXPMax") end
+                return XP_MEASURED[S.player.level] or S.player.level * 1000
+            end
         end
         if before then return before(u) end
     end)
@@ -5037,12 +5040,14 @@ return function(env)
     def("UnitStat", function(before, u, id)
         local a = S.stats and S.stats.attributes
         local v = lower(u) == "player" and a and a[tonumber(id)]
+        if type(v) == "table" then return unpack(v, 1, 4) end
         if v then return v, v, 0, 0 end
         if before then return before(u, id) end
     end)
     def("UnitDefense", function(before, u)
         local v = lower(u) == "player" and S.stats and S.stats.defense
-        if v then return v[1] or v, v[2] or 0 end
+        if type(v) == "number" then return v, 0 end
+        if v then return v[1], v[2] or 0 end
         if before then return before(u) end
     end)
     onUnit("UnitGetIncomingHeals", function(r) return r.incomingHeal or 0 end)
@@ -6233,9 +6238,9 @@ return function(env)
                 end
                 if S.player[key] then return S.player[key] end
                 if legacy then
-                    -- CTProbe U11 reports no values on Era and zero on Forever.
+                    -- CTProbe U11 reports one nil on Era and zero on Forever.
                     if client == "forever" then return 0 end
-                    return
+                    return nil
                 end
                 if before then return before() end
             end, not legacy)
@@ -20194,6 +20199,7 @@ return function(env)
     function build.instance(v)
         need(type(v) == "table", "instance is { name =, type = \"party\", difficultyID =, maxPlayers =, instanceID = }")
         need(v.loading == nil or type(v.loading) == "boolean", "instance.loading needs a boolean")
+        need(v.hasWorldTier == nil or type(v.hasWorldTier) == "boolean", "instance.hasWorldTier needs a boolean")
         need(v.differentFromParty == nil or type(v.differentFromParty) == "boolean",
             "instance.differentFromParty needs a boolean")
         local daily, raid = v.dailyResetSeconds, v.raidReset
@@ -20218,6 +20224,18 @@ return function(env)
     end
     function build.stats(v)
         need(type(v) == "table", "stats is { crit =, dodge =, parry =, block =, meleeHaste =, expertise = }")
+        if v.attributes ~= nil then
+            local function finite(n) return type(n) == "number" and math.abs(n) < math.huge end
+            need(type(v.attributes) == "table", "stats.attributes needs a stat table")
+            for _, row in pairs(v.attributes) do
+                if type(row) == "table" then
+                    for i = 1, 4 do need(finite(row[i]), "stats.attributes needs four finite numbers") end
+                    for i in pairs(row) do need(isID(i) and i <= 4, "stats.attributes needs four finite numbers") end
+                else
+                    need(finite(row), "stats.attributes needs a finite number or a stat tuple")
+                end
+            end
+        end
         for _, key in ipairs({ "corruption", "corruptionResistance" }) do
             local n = v[key]
             need(n == nil or type(n) == "number" and math.abs(n) < math.huge, "stats." .. key .. " needs a finite number")

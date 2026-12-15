@@ -27,11 +27,18 @@ local function calibration(path)
         local rows = assert(client.gaps[id], label .. " missing measurement")
         local key = next(rows)
         assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
+        local observed = false
         for _, reading in pairs(rows) do
             assert((reading.sourceBuild or client.build) == surface.build, label .. " observation build mismatch")
-            assert(reading.v ~= nil, label .. " missing observation")
-            if replay then replay(reading.v) end
+            if reading.v ~= nil then
+                observed = true
+                if replay then replay(reading.v) end
+            else
+                assert(id == "U4" and surface.client == "forever" and type(reading.err) == "string"
+                    and reading.err:find("secret number value", 1, true), label .. " missing observation")
+            end
         end
+        assert(observed, label .. " missing observation")
         if log then
             local file = assert(open(log, "a"))
             assert(file:write(label, "\n"))

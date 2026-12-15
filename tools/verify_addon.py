@@ -114,6 +114,11 @@ CALIBRATION_FIELDS = {
     "I10": ("pickup1", "pickup2", "putdownEmpty"),
     "I19": ("bow", "gun", "mace", "potion", "sword", "wand"),
     "I20": ("samples",),
+    "U1": ("stats",), "U2": ("defense",), "U3": ("xp", "xpMax", "exhaustion"),
+    "U4": ("health", "healthMax", "power", "powerMax", "powerType"),
+    "U11": ("raid", "dungeon", "legacyRaid", "instanceInfo"),
+    "U13": ("max", "forExpansion", "levelTable"),
+    "U14": ("lootMethod", "inGroup", "inRaid", "members"),
     "U9": ("itemIDByGUID", "itemIDByBadGUID"),
     "M6": ("positional", "positionalWidth", "nilArg", "badSpec"),
     "M7": ("clampStrings", "lerpNil", "roundString", "tIndexOfMissing", "wipeNil", "secureCallFunctionError"),
@@ -148,9 +153,12 @@ def gap_build(bundle, client):
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "putdownEmpty" in r["v"]}
             if client == "forever" and not any(r["v"].get("putdownSame") for r in rows.values()):
                 return "missing"
+        if name == "U4" and client == "forever" and rows:
+            rows = {k: r for k, r in rows.items() if not (
+                r.get("v") is None and isinstance(r.get("err"), str) and "secret number value" in r["err"])}
         if not rows:
             return "missing"
-        if len(rows) > 1 and name not in ("H3", "H5", "H10", "I10", "W17", "W18"):
+        if len(rows) > 1 and name not in ("H3", "H5", "H10", "I10", "U1", "U2", "U4", "W17", "W18"):
             return "ambiguous"
         for row in rows.values():
             data = row.get("v")
