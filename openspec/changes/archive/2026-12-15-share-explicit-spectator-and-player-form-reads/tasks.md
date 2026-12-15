@@ -1,0 +1,4 @@
+- [x] Check both inventories and pinned UI callers.
+- [x] Test explicit target reads, requests, missing values, validation and reload.
+- [x] Check form selection against the player and a different target.
+- [x] Document which assumptions lower confidence.

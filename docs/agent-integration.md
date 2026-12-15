@@ -599,7 +599,7 @@ Use `challenge.season`, `displaySeason`, `rewardSeason`, `seasonScores`, `histor
 
 Level 9 `ctx.state` accepts a `commentator` snapshot with `maps[].instances[].teams[].players`, `camera`, `history` and `settings`. Supply `unitToken` and player or pet data for slot lookups. Use `ctx.character` with `pvp.match` for dampening.
 
-Forever level 9 uses the explicit `pvp.spectator` flag for spectator requests. Supply `pvp.spectateTarget` for name and slot quality reads. Inspect `pvp.spectateRequest` for intent and supply server outcomes separately.
+Level 9 on both clients uses the explicit `pvp.spectator` flag for spectator requests. Supply `pvp.spectateTarget` for name and slot quality reads. Inspect `pvp.spectateRequest` for intent and supply server outcomes separately. Requests and target reads limit confidence to PARTIAL. On Era, the legacy `WantsAlteredForm()` query uses an explicit `player.wantsAlteredForm` boolean as chosen evidence.
 
 Forever level 9 accepts `garrison.monument` in `ctx.state` for trophy catalog, preview and selection checks. Supply explicit `listResult`, `selectionResult` and `saveResult` booleans for callbacks. This does not load the excluded garrison panel.
 

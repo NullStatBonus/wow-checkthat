@@ -1718,6 +1718,16 @@ return function(env)
         local r = unitRec(u)
         return r ~= nil and r.wantsAlteredForm == true
     end
+    if client == "era" then
+        -- Classic MountCollection uses the no-argument form for the player preview.
+        d.WantsAlteredForm = function(...)
+            if select("#", ...) == 0 and type(S.player.wantsAlteredForm) == "boolean" then
+                if st.onChosen then st.onChosen("WantsAlteredForm") end
+                return d["C_UnitAuras.WantsAlteredForm"]("player")
+            end
+            if st.onEmpty then st.onEmpty("WantsAlteredForm", ...) end
+        end
+    end
     d.UnitAuraSlots = function(u, f, max) local s = slots(u, f, max); return nil, unpack(s) end
     d["C_UnitAuras.GetAuraSlots"] = d.UnitAuraSlots
     d.UnitAuraBySlot = function(u, slot) return tuple(auraList(u)[slot]) end
@@ -11400,32 +11410,36 @@ return function(env)
             if client == "era" then return spectator end
             return spectator == true
         end
-        if client == "forever" then
-            -- EventToastManager, SpectateFrame and WoWLabs ActionButtonOverrides
-            -- give call shapes only. Requests never activate a mode or pick a player.
-            local function spectate(name, active, fn)
+        do
+            -- Forever callers supply the shapes. Neither client enters a mode or selects a target.
+            local function spectate(name, active, arity, resolve)
                 local path = "C_SpectatingUI." .. name
                 d[path] = function(...)
                     local pvp = S.pvp
-                    if pvp and pvp.spectator == active then return fn(pvp, ...) end
-                    if st.onDefault then st.onDefault(path, ...) end
+                    if pvp and pvp.spectator == active and (client == "forever" or select("#", ...) == arity) then
+                        local value, request = resolve(pvp, ...)
+                        if request or value ~= nil then
+                            if st.onChosen then st.onChosen(path) end
+                            if request then pvp.spectateRequest = request; return end
+                            return value
+                        end
+                    end
+                    local miss = st.onDefault
+                    if client == "era" then miss = st.onEmpty end
+                    if miss then miss(path, ...) end
                 end
             end
-            spectate("StartSpectating", false, function(pvp) pvp.spectateRequest = "start" end)
-            spectate("LeaveSpectateMode", true, function(pvp) pvp.spectateRequest = "leave" end)
-            spectate("SpectateChange", true, function(pvp, forward)
-                if type(forward) == "boolean" then
-                    pvp.spectateRequest = forward and "next" or "previous"
-                elseif st.onDefault then st.onDefault("C_SpectatingUI.SpectateChange", forward) end
+            spectate("StartSpectating", false, 0, function() return nil, "start" end)
+            spectate("LeaveSpectateMode", true, 0, function() return nil, "leave" end)
+            spectate("SpectateChange", true, 1, function(_, forward)
+                if type(forward) == "boolean" then return nil, forward and "next" or "previous" end
             end)
-            spectate("GetSpectateTargetInfo", true, function(pvp)
+            spectate("GetSpectateTargetInfo", true, 0, function(pvp)
                 if pvp.spectateTarget then return { targetName = pvp.spectateTarget.targetName } end
-                if st.onDefault then st.onDefault("C_SpectatingUI.GetSpectateTargetInfo") end
             end)
-            spectate("GetSpectatingPlayerSpellItemQuality", true, function(pvp, slot)
+            spectate("GetSpectatingPlayerSpellItemQuality", true, 1, function(pvp, slot)
                 local quality = pvp.spectateTarget and pvp.spectateTarget.qualityBySlot
-                if quality and quality[slot] ~= nil then return quality[slot] end
-                if st.onDefault then st.onDefault("C_SpectatingUI.GetSpectatingPlayerSpellItemQuality", slot) end
+                if quality then return quality[slot] end
             end)
         end
         d.GetNumBattlegroundTypes = function() return #catalog() end
@@ -20111,7 +20125,7 @@ return function(env)
         need(out.mapIconScale == nil or type(out.mapIconScale) == "number"
             and out.mapIconScale > 0 and out.mapIconScale < math.huge, "pvp.mapIconScale needs a positive finite number")
         need(out.spectator == nil or type(out.spectator) == "boolean", "pvp.spectator needs a boolean")
-        if client == "forever" and out.spectateTarget ~= nil then
+        if out.spectateTarget ~= nil then
             local t = out.spectateTarget
             need(type(t) == "table" and type(t.targetName) == "string" and (t.qualityBySlot == nil
                 or type(t.qualityBySlot) == "table"), "pvp.spectateTarget needs a targetName and optional qualityBySlot map")
@@ -22211,7 +22225,7 @@ return function(env)
         local snapshot = copy(S, seen)
         clearRequests(snapshot)
         if snapshot.discord then snapshot.discord.authRefreshRequested = nil end
-        if snapshot.pvp then snapshot.pvp.ratedQueueRequest = nil end
+        if snapshot.pvp then snapshot.pvp.ratedQueueRequest, snapshot.pvp.spectateRequest = nil, nil end
         local actions = snapshot.talents and snapshot.talents.legacyActions
         if actions then actions.requests = nil end
         for item, guid in pairs(st.itemGUIDs) do

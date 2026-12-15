@@ -790,7 +790,9 @@ no signature. On a quest row, a `criteriaUpdate` with `specificTreeID`,
 `ClearBattlemaster()` clears the selected battleground and preserves queues.
 Set `pvp.spectator` to true or false for the spectating query on either
 client. An absent flag returns nil on Era and false on Forever.
-On Forever, set `pvp.spectator=false` explicitly to record a start request. For an active spectator, supply `ctx.character({pvp={spectator=true,spectateTarget={targetName="Scout",qualityBySlot={[16]=3}}}})`. Slot zero is valid. Missing qualities remain unresolved. Read `ctx.character().pvp.spectateRequest` for the last request (`start`, `next`, `previous` or `leave`). Supply the next PvP snapshot to change the target or stop spectating. Requests do not change game mode or generate server replies.
+On either client, set `pvp.spectator=false` explicitly to record a start request. For an active spectator, supply `ctx.character({pvp={spectator=true,spectateTarget={targetName="Scout",qualityBySlot={[16]=3}}}})`. Slot zero is valid. Missing qualities remain unresolved. Read `ctx.character().pvp.spectateRequest` for the last request (`start`, `next`, `previous` or `leave`). Supply the next PvP snapshot to change the target or stop spectating. Requests do not change game mode or generate server replies. Reload clears the request. The target and request APIs use chosen conventions from Forever UI code and limit confidence to PARTIAL on both clients.
+
+On Era, set `player.wantsAlteredForm` to true or false to test the legacy `WantsAlteredForm()` player preview fallback. It shares the player value with `C_UnitAuras.WantsAlteredForm("player")`. An omitted preference leaves the global query unanswered.
 
 On Era, `QuestPOIGetQuestIDByIndex(1)` reads the first ID in the selected map's `GetQuestPOIs` list, including quests under collapsed headers. Use `QuestPOIGetQuestIDByVisibleIndex` for visible rows. On Forever, `ClearAutoAcceptQuestSound()` removes the configured sound kit for future requests. It leaves active sound handles alone. Set `sounds.autoAcceptQuestSoundKitID` again to restore playback. Both operations use chosen behavior and limit confidence to PARTIAL.
 

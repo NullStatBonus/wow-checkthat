@@ -59,7 +59,7 @@ test("Forever PvP lists see new fixture data when notified", function()
 end)
 
 test("Forever spectator requests leave responses to the next snapshot", function()
-    W.withState(9, function(ctx)
+    W.withState(9, function(ctx, st)
         local api = C_SpectatingUI
         local mode = C_GameRules.IsPlunderstorm()
         ctx.character({ pvp = { spectator = false } })
@@ -84,6 +84,7 @@ test("Forever spectator requests leave responses to the next snapshot", function
         T.eq(api.GetSpectateTargetInfo().targetName, "Scout")
         api.LeaveSpectateMode()
         T.eq(ctx.character().pvp.spectateRequest, "leave")
+        T.eq(st.character.forReload().pvp.spectateRequest, nil)
         T.eq(api.IsSpectating(), true)
         ctx.character({ pvp = { spectator = false } })
         T.eq(api.IsSpectating(), false)
