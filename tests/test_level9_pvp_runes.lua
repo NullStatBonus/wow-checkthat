@@ -67,4 +67,33 @@ W.both("rune readiness reports only changed slots in order", function(ctx)
     return table.concat(seen,",")
 end, "returned [RUNE_POWER_UPDATE|2|true,RUNE_POWER_UPDATE|3|false]")
 
+test("Forever rune type snapshots deliver slot changes without a type getter", function()
+    W.ok(9, function(ctx)
+        local events = W.watch("RUNE_TYPE_UPDATE")
+        local runes = { [4] = { type = 1 } }
+        ctx.character({ player = { runes = runes } })
+        runes[4].type = 2
+        ctx.character({ player = { runes = runes } })
+        ctx.character({ player = { runes = runes } })
+        ctx.character({ player = { runes = { [4] = {} } } })
+        T.same(events, { "RUNE_TYPE_UPDATE|4" })
+        T.eq(GetRuneType, nil)
+    end, FOREVER)
+end)
+
+test("Forever restricted rune changes keep both payloads secret", function()
+    W.ok(9, function(ctx)
+        ctx.character({ secrets = { all = true }, player = { runes = { { type = 1, ready = true } } } })
+        local frame, seen = CreateFrame("Frame"), {}
+        frame:RegisterEvent("RUNE_TYPE_UPDATE")
+        frame:RegisterEvent("RUNE_POWER_UPDATE")
+        frame:SetScript("OnEvent", function(_, event, ...)
+            seen[event] = select("#", ...)
+            for i = 1, seen[event] do T.ok(issecretvalue((select(i, ...)))) end
+        end)
+        ctx.character({ player = { runes = { { type = 2, ready = false } } } })
+        T.same(seen, { RUNE_TYPE_UPDATE = 1, RUNE_POWER_UPDATE = 2 })
+    end, FOREVER)
+end)
+
 W.finish()

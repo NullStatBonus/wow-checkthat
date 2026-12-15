@@ -587,6 +587,10 @@ no taint owner to report. For simulated stock callers the value check stays
 unresolved. `dropsecretaccess()` disables the immediate function's
 `canaccesssecrets()` result while leaving sibling functions unchanged.
 
+On Era, start with `ctx.character({traits={glyphSlots={}}})`. Set `glyphSlots={[2]=101}`, change spell 101 to 102, then supply an empty map. Listeners receive `GLYPH_ADDED`, `GLYPH_UPDATED` and `GLYPH_REMOVED` for slot 2. Both snapshots must include a map. A new `traits.glyphUseSpellID` sends `USE_GLYPH` independently. These fixtures leave the glyph UI and spellbook unchanged.
+
+On either build, change `player.runes[2].type` between numeric values to send `RUNE_TYPE_UPDATE` for slot 2. A change between boolean `ready` values sends `RUNE_POWER_UPDATE` with the slot and readiness. Forever has no `GetRuneType`. With `secrets.all=true`, Forever hides both callbacks’ arguments.
+
 On Era, change `talents.selectedSpec` between distinct unlocked tabs in the
 same active group. Both specialization callbacks see the new selection.
 To exercise generic configuration changes, start with `traits.configs={}`.

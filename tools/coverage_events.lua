@@ -651,6 +651,16 @@ local function exercise(ctx)
         change("new-config", { traits = traits })
         traits.configs[5] = nil
         change("delete-config", { traits = traits })
+        traits.glyphSlots = {}
+        change("glyph-slots", { traits = traits })
+        traits.glyphUseSpellID = 101
+        change("use-glyph", { traits = traits })
+        traits.glyphUseSpellID, traits.glyphSlots[2] = nil, 101
+        change("add-glyph", { traits = traits })
+        traits.glyphSlots[2] = 102
+        change("change-glyph", { traits = traits })
+        traits.glyphSlots[2] = nil
+        change("remove-glyph", { traits = traits })
         change("specialization", { talents = { selectedSpec = 2, tabs = tabs } })
     end
     if C_Traits.CommitConfig then

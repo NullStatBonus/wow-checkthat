@@ -19155,6 +19155,15 @@ return function(env)
     end
     function build.traits(v)
         need(type(v) == "table", "traits is { activeConfigID, configs, nodes, entries, definitions, trees, bySpec, lastSelected, currencies, pvpTalents, talents }")
+        if client == "era" then
+            if v.glyphSlots ~= nil then
+                need(type(v.glyphSlots) == "table", "traits.glyphSlots needs a slot map")
+                for slot, id in pairs(v.glyphSlots) do
+                    need(isID(slot) and isID(id), "traits.glyphSlots needs positive slot and spell IDs")
+                end
+            end
+            need(v.glyphUseSpellID == nil or isID(v.glyphUseSpellID), "traits.glyphUseSpellID needs a spell ID")
+        end
         local garden = v.ardenwealdGarden
         if garden ~= nil then
             need(client == "forever" and type(garden) == "table", "traits.ardenwealdGarden needs a Forever garden record")
@@ -20094,11 +20103,13 @@ return function(env)
             table.sort(slots)
             for _, index in ipairs(slots) do
                 local rune, prior = v.runes[index], old.runes[index]
-                if client == "era" and rune.type ~= nil and prior.type ~= nil and rune.type ~= prior.type then
-                    ev("RUNE_TYPE_UPDATE", index)
+                local secret = isSecRestricted(client, S)
+                local slot = secret and makeSecret(index) or index
+                if rune.type ~= nil and prior.type ~= nil and rune.type ~= prior.type then
+                    ev("RUNE_TYPE_UPDATE", slot)
                 end
                 if rune.ready ~= nil and prior.ready ~= nil and rune.ready ~= prior.ready then
-                    ev("RUNE_POWER_UPDATE", index, rune.ready)
+                    ev("RUNE_POWER_UPDATE", slot, secret and makeSecret(rune.ready) or rune.ready)
                 end
             end
         end
@@ -20635,6 +20646,26 @@ return function(env)
         if v.involuntarySpecChange then ev("SPEC_INVOLUNTARILY_CHANGED", v.involuntarySpecChange == "pet") end
     end
     function fires.traits(v, old)
+        -- Era GlyphInfo records spell use separately from slot changes.
+        if client == "era" then
+            if v.glyphUseSpellID and v.glyphUseSpellID ~= old.glyphUseSpellID then
+                ev("USE_GLYPH", v.glyphUseSpellID)
+            end
+            local current, previous = v.glyphSlots, old.glyphSlots
+            if current and previous then
+                local changed = {}
+                for slot, id in pairs(current) do
+                    if previous[slot] ~= id then changed[#changed + 1] = slot end
+                end
+                for slot in pairs(previous) do
+                    if not current[slot] then changed[#changed + 1] = slot end
+                end
+                table.sort(changed)
+                for _, slot in ipairs(changed) do
+                    ev(not current[slot] and "GLYPH_REMOVED" or previous[slot] and "GLYPH_UPDATED" or "GLYPH_ADDED", slot)
+                end
+            end
+        end
         if client == "forever" and not deepEq(v.bySpec or {}, old.bySpec or {}) then ev("TRAIT_CONFIG_LIST_UPDATED") end
         if client == "era" and type(old.configs) == "table" and type(v.configs) == "table" then
             -- Era can read generic configurations through C_Traits independently of class loadouts.

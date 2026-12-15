@@ -792,7 +792,7 @@ return function() return nil, nil, nil, nil, {
             UPDATE_WEB_TICKET=["web-ticket"],
             ITEM_TEXT_TRANSLATION=["read"], GUILD_CHALLENGE_COMPLETED=["guild-completion"],
             GUILD_CHALLENGE_UPDATED=["guild-challenges", "guild-completion"],
-            PLAYER_IMPULSE_APPLIED=["move"], RUNE_POWER_UPDATE=["halt"],
+            PLAYER_IMPULSE_APPLIED=["move"], RUNE_POWER_UPDATE=["halt"], RUNE_TYPE_UPDATE=["halt"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
             PORTRAITS_UPDATED=["halt"], FACTION_STANDING_CHANGED=["standing"], SPELL_UPDATE_USES=["spell-usability"],
@@ -965,7 +965,8 @@ return function() return nil, nil, nil, nil, {
                 expected.update(PREVIEW_TALENT_PRIMARY_TREE_CHANGED=["preview-tree"], PREVIEW_TALENT_POINTS_CHANGED=["preview-player"],
                                 PREVIEW_PET_TALENT_POINTS_CHANGED=["preview-pet"], PET_TALENT_UPDATE=["learn-pet"])
                 expected["ARENA_TEAM_INVITE_REQUEST"] = ["incoming-arena"]
-                expected["RUNE_TYPE_UPDATE"] = ["halt"]
+                expected.update(GLYPH_ADDED=["add-glyph"], GLYPH_UPDATED=["change-glyph"],
+                                GLYPH_REMOVED=["remove-glyph"], USE_GLYPH=["use-glyph"])
                 expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
                 expected["NEW_AUCTION_UPDATE"] = ["auction-sell"]
                 expected["CURSOR_CHANGED"] = ["auction-pickup", "auction-sell"] + expected["CURSOR_CHANGED"]
