@@ -72,6 +72,55 @@ print("1 passed")
     end
 end)
 
+test("run.lua falls back to getconf when nproc and sysctl are unavailable", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local function command(name, body)
+        local file = assert(io.open(dir .. "/" .. name, "w"))
+        file:write("#!/bin/sh\n", body, "\n")
+        file:close()
+        assert(os.execute("chmod +x '" .. dir .. "/" .. name .. "'") == 0)
+    end
+    command("nproc", "exit 1")
+    command("sysctl", "exit 1")
+    command("getconf", '[ "$1" = _NPROCESSORS_ONLN ] && echo 12')
+    command("xargs", 'echo "$2" > "' .. dir .. '/jobs"; PATH=${PATH#*:} exec xargs "$@"')
+    local env = "CT_JOBS= PATH='" .. dir .. "':$PATH "
+    for args, expected in pairs({ test_pattern = "8", ["-j 1 test_pattern"] = "1" }) do
+        local out, code = run(args, env)
+        T.eq(code, 0, out)
+        local file = assert(io.open(dir .. "/jobs"))
+        T.eq(file:read("*l"), expected)
+        file:close()
+    end
+end)
+
+test("calibration jobs use fresh inputs and keep worker changes isolated", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for i = 1, 3 do
+        local file = assert(io.open(dir .. "/test_" .. i .. "_calibration.lua", "w"))
+        file:write([[
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+local root = assert(os.getenv("CT_CALIBRATION_DIR"))
+assert(root ~= "stale" and root ~= "")
+local sample = W.calibration()
+local st = { surface = { client = "era", build = H.clientSurface("era", ".").build } }
+local row = sample(st, "U7")
+assert(row.n == 2)
+row.n = 0
+assert(W.calibration()(st, "U7").n == 2)
+T.raises(function() sample(st, "../U7") end, "missing measurement")
+print("1 passed")
+]])
+        file:close()
+    end
+    local out, code = run("-j 2", "CT_TEST_DIR='" .. dir .. "' CT_CALIBRATION_DIR=stale ")
+    T.eq(code, 0, out)
+    T.ok(out:find("3 test file(s), 0 failed", 1, true), out)
+end)
+
 test("run.lua fails and names a test file that never reports a result", function()
     local dir = io.popen("mktemp -d"):read("*l")
     T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)

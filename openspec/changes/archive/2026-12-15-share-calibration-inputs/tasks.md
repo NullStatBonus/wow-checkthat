@@ -1,0 +1,3 @@
+- [x] Test CPU discovery fallback and explicit worker limits.
+- [x] Isolate and verify temporary calibration inputs.
+- [x] Compare replay logs, test totals and elapsed time with the prior runner.

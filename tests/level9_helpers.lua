@@ -15,13 +15,20 @@ local function calibration(path)
     local open = io.open
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
-    local f = assert(io.open(path or "tools/clients/measured-gaps.json", "r"))
-    local text = f:read("*a")
-    f:close()
-    local clients = assert(ns.Json.Decode(text)).clients
+    local source = "tools/clients/measured-gaps.json"
+    local dir = (not path or path == source) and os.getenv("CT_CALIBRATION_DIR")
+    local function decode(file)
+        local f = assert(open(file, "rb"), "missing measurement: " .. file)
+        local text = f:read("*a")
+        f:close()
+        return assert(ns.Json.Decode(text))
+    end
+    local clients = not dir and decode(path or source).clients
     return function(st, id, replay)
         local surface = st.surface
-        local client = assert(clients[surface.client], "missing calibration client")
+        assert(id:match("^[A-Z]+%d+$"), "missing measurement: " .. id)
+        local data = clients or decode(dir .. "/" .. id .. ".json")
+        local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
         assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
         local rows = assert(client.gaps[id], label .. " missing measurement")
