@@ -43,7 +43,9 @@ for _, client in ipairs(W.BOTH) do
             local sawSame, sawEmpty = false, false
             sample(st, "I10", function(session)
                 if not session.putdownEmpty then return end
-                T.same(session.putdownEmpty, session.pickup2)
+                local joined = session.pickup2 == nil
+                T.same(session.putdownEmpty, session.pickup2 or session.pickup1)
+                if joined then T.ok(session.putdownSame, "I10 joined return") end
                 if session.putdownSame then T.same(session.putdownSame, session.pickup1) end
                 for index, trace in ipairs({ session.pickup1, session.pickup2 }) do
                     local same, empty = false, false
@@ -51,16 +53,18 @@ for _, client in ipairs(W.BOTH) do
                         if row.event == "CURSOR_CHANGED" and row.cursor == "item" then
                             local returned = move(ctx, frame, trace, i)
                             move(ctx, frame, trace, i, true)
+                            if joined and not returned then T.ok(same, "I10 return before transfer") end
                             if returned then same = true else empty = true end
                         end
                     end
-                    if index == 2 then
+                    if index == 2 or joined then
                         T.ok(empty, "I10 drop in another slot")
                         sawEmpty = true
-                    elseif session.putdownSame then
+                    end
+                    if index == 1 and session.putdownSame then
                         T.ok(same, "I10 return to original slot")
                         sawSame = true
-                    else
+                    elseif index == 1 then
                         T.ok(same or empty, "I10 first pickup")
                     end
                 end

@@ -269,6 +269,19 @@ class Verification(unittest.TestCase):
                 return ct.run_luajit(["tests/test_level9_storage_calibration.lua", "forever I10"], ct.ROOT, env=env)
             result = replay()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # A same-slot unlock can arrive before the cursor clears, so the
+            # probe may save both complete moves under the first pickup.
+            def combined(trace):
+                return dict(pickup1=trace, putdownSame=trace, putdownEmpty=trace)
+            with patch.dict(moves, combined(same + empty), clear=True), \
+                    patch.dict(v.CALIBRATION_FIELDS, {"I10": v.CALIBRATION_FIELDS["I10"]}, clear=True):
+                self.assertEqual(v.gap_build(data, "forever"), bundle["build"])
+                result = replay()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for trace in (same, empty + same, same + same, same + empty[:-1]):
+                    with patch.dict(moves, combined(trace), clear=True):
+                        self.assertEqual(v.gap_build(data, "forever"), "missing")
+                        self.assertNotEqual(replay().returncode, 0)
             for change in (dict(pickup1=empty, putdownSame=empty), dict(pickup2=same, putdownEmpty=same),
                            dict(pickup1=same[:-1], putdownSame=same[:-1])):
                 with patch.dict(moves, change):

@@ -1,0 +1,1 @@
+- [x] Reproduce the held cursor and replay both real profiles. Reject truncated, reversed and duplicate movements.

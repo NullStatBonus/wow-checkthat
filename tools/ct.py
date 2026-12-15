@@ -4527,13 +4527,20 @@ REQUIRED_SCENES = {"I13": ("options",), "C7": ("SAY",), "U6": ("dead", "friendly
 FOREVER_SCENES = {"I13": ("quests", "empty"), "C7": ("CHANNEL", "SYSTEM", "YELL"), "U6": ("player", "tapped")}
 
 
-def item_moves_complete(client, data):
+def item_moves_complete(data, *, require_return):
     if not isinstance(data, dict):
         return False
     first, second = data.get("pickup1"), data.get("pickup2")
+    if second is None and isinstance(first, list) and first == data.get("putdownSame") == data.get("putdownEmpty"):
+        # Older probes could keep both movements in one burst after a same-slot unlock.
+        locks = [(r.get("event"), r.get("args")) for r in first
+                 if isinstance(r, dict) and r.get("event") in ("ITEM_LOCKED", "ITEM_UNLOCKED")]
+        return ([event for event, _ in locks] == ["ITEM_LOCKED", "ITEM_UNLOCKED"] * 2
+                and all(isinstance(args, list) and len(args) == 2 for _, args in locks)
+                and locks[0][1] == locks[1][1] and locks[2][1] != locks[3][1])
     return bool(isinstance(first, list) and first and isinstance(second, list) and second
                 and second == data.get("putdownEmpty")
-                and (first == data.get("putdownSame") or client == "era" and "putdownSame" not in data))
+                and (first == data.get("putdownSame") or not require_return and "putdownSame" not in data))
 
 
 def missing_scenes(client, gid, rows):
@@ -4564,7 +4571,7 @@ def gap_readiness(found, client):
         eligible = [r for c, r in chars.items() if r.get("sourceBuild", build) == build
                     and (g["category"] != "C" or c.endswith("-1"))]
         if g["id"] == "I10":
-            eligible = [r for r in eligible if item_moves_complete(client, r.get("v"))]
+            eligible = [r for r in eligible if item_moves_complete(r.get("v"), require_return=client == "forever")]
         if g["id"] in PROFILE_SCENES:
             fields = PROFILE_SCENES[g["id"]] + PROFILE_EXTRAS.get((client, g["id"]), ())
             eligible = [r for r in eligible if isinstance(r.get("v"), dict)

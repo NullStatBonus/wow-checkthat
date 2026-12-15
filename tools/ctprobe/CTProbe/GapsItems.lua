@@ -548,7 +548,8 @@ G.scene("I10", { events = { "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED",
     elseif e == "ITEM_UNLOCKED" and type(a[1]) == "number" and type(a[2]) == "number" and holdBag ~= nil then
         local variant = (a[1] == holdBag and a[2] == holdSlot) and "putdownSame" or "putdownEmpty"
         G.put("I10", burstSeq, variant)
-        if not (ok and kind == "item") then holdBag, holdSlot = nil, nil end
+        -- The same-slot unlock can precede the cursor clearing on Forever.
+        if variant == "putdownSame" or not (ok and kind == "item") then holdBag, holdSlot = nil, nil end
     elseif e == "CURSOR_CHANGED" and a[1] == true and not (ok and kind == "item") then
         -- Cursor returned to default; keep holdBag/holdSlot briefly if ITEM_UNLOCKED follows in the same frame/tick.
         -- If no unlock arrived within 5s the next burst resets it anyway.

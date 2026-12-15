@@ -32,7 +32,7 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 Skip this section if all seven scenes are already saved on this build. Start with a movable bag item and an empty bag slot. Type `/ctp gaps play`. This replaces the watch. The probe briefly inserts a test link into the active empty chat box and removes it. It sends no messages.
 
 1. Pick up the item and put it back in the same slot. Wait six seconds.
-2. Move the same item to the empty slot. Leave it there until the probe stops. I10 needs both moves on one character at the same level.
+2. Move the same item to the empty slot. Leave it there until the probe stops. I10 needs both moves on one character at the same level. If an older probe grouped them together, check the saved events with `ct gaps --preview` before repeating them.
 3. Point at the black CTProbe box. It disappears.
 4. Open the world map for a second, then close it.
 5. Open an empty chat box, wait a second without typing, then press Escape.

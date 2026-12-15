@@ -187,6 +187,26 @@ test("play keeps the first two item moves while waiting for other scenes", funct
     T.eq(item.pickup3, nil)
 end)
 
+test("a same-slot unlock before the cursor clears ends the held pickup", function()
+    local st, G = session()
+    local cursor = "item"
+    H.stub(_G, "GetCursorInfo", function() return cursor end)
+    SlashCmdList.CTPROBE("gaps play")
+    G.onScene("ITEM_LOCKED", 3, 5)
+    st.advance(6)
+    G.onScene("ITEM_UNLOCKED", 3, 5)
+    cursor = nil
+    G.onScene("CURSOR_CHANGED", true)
+    st.advance(6)
+    G.onScene("ITEM_LOCKED", 0, 5)
+    G.onScene("ITEM_UNLOCKED", 5, 1)
+    local item = G.db().I10.v
+    T.ok(item.pickup2)
+    T.eq(item.putdownSame, item.pickup1)
+    T.eq(item.putdownEmpty, item.pickup2)
+    T.eq(#item.pickup1, 3)
+end)
+
 test("H10 ignores missing or stale startup evidence before changing the error handler", function()
     local _, G = session()
     local calls = 0

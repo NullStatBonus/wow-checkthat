@@ -174,7 +174,7 @@ CALIBRATION_FIELDS = {
     "I6": ("items",),
     **ct.PROFILE_SCENES,
     "I9": ("ready", "opened", "order"),
-    "I10": ("pickup1", "pickup2", "putdownEmpty"),
+    "I10": ("pickup1", "putdownEmpty"),
     "I12": ("azerite", "engraving", "equipmentSets", "lootHistory", "lossOfControl", "mounts", "mythicPlus", "scenario", "toys"),
     "I15": ("cvars", "enemy", "friendly", "size"),
     "I16": ("month", "dayEvents", "petSources", "petTypes", "numPets"),
@@ -591,7 +591,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
         if name == "I10" and rows:
             # Older sessions captured default-cursor noise or a partial pickup only.
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "putdownEmpty" in r["v"]}
-            if not any(ct.item_moves_complete(client, r["v"]) for r in rows.values()):
+            if (any(not ct.item_moves_complete(r["v"], require_return=False) for r in rows.values())
+                    or client == "forever" and not any(r["v"].get("putdownSame") for r in rows.values())):
                 return "missing"
         if name == "U4" and client == "forever" and rows:
             rows = {k: r for k, r in rows.items() if not (
