@@ -1408,6 +1408,12 @@ return function() return nil, nil, nil, nil, {
             also("UNIT_POWER_UPDATE", "incoming-banked-trial-experience", "incoming-player-transition-reset",
                  "incoming-trial-and-soft-target-setup")
             also("PLAYER_SOFT_INTERACT_CHANGED", "incoming-player-transition-reset", "incoming-trial-and-soft-target-setup")
+            also("PLAYER_HOUSE_LIST_UPDATED", "housing-purchase-plot")
+            also("HOUSE_PLOT_ENTERED", "housing-finder-reserve")
+            also("HOUSE_EDITOR_MODE_CHANGED", "decor-basic-mode", "decor-customize-mode", "decor-expert-mode",
+                 "housing-layout-editor-enter", "housing-layout-editor-leave", "housing-layout-mode")
+            if client == "forever":
+                also("HOUSE_EDITOR_MODE_CHANGED", "housing-blueprint-import-room")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
             also("MERCHANT_CLOSED", "incoming-item-merchant-close")
@@ -1871,6 +1877,7 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-corpse-instance"] += " CORPSE_POSITION_UPDATE"
                 paths["incoming-corpse-moved"] = "CORPSE_POSITION_UPDATE"
                 paths["incoming-corpse-skinned"] += " CORPSE_POSITION_UPDATE"
+            self.assertHousingCallbacks(client, catalog)
             for action, names in paths.items():
                 for event in names.split():
                     self.assertIn(action, catalog["triggers"].get(event, []), (client, event))
@@ -1919,6 +1926,95 @@ return function() return nil, nil, nil, nil, {
 
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def assertHousingCallbacks(self, client, catalog):
+        # These operations run against explicit offline records on both clients.
+        checks = {
+            "incoming-housing-services-fixture": "HOUSING_SERVICES_AVAILABILITY_UPDATED",
+            "incoming-housing-catalog-update": (
+                "HOUSE_EDITOR_AVAILABILITY_CHANGED HOUSING_MARKET_AVAILABILITY_UPDATED "
+                "HOUSING_CATALOG_CATEGORY_UPDATED HOUSING_CATALOG_SUBCATEGORY_UPDATED"),
+            "housing-request-others": "VIEW_HOUSES_LIST_RECIEVED",
+            "housing-request-characters": "PLAYER_CHARACTER_LIST_UPDATED",
+            "housing-request-level-rewards": "RECEIVED_HOUSE_LEVEL_REWARDS",
+            "housing-finder-request-list": "NEIGHBORHOOD_LIST_UPDATED",
+            "housing-finder-request-data": "HOUSE_FINDER_NEIGHBORHOOD_DATA_RECIEVED",
+            "housing-finder-search-friend": "B_NET_NEIGHBORHOOD_LIST_UPDATED",
+            "housing-finder-decline": "DECLINE_NEIGHBORHOOD_INVITATION_RESPONSE",
+            "housing-finder-reserve": "HOUSE_RESERVATION_RESPONSE_RECIEVED HOUSE_INFO_UPDATED",
+            "housing-purchase-plot": "PURCHASE_PLOT_RESULT NEIGHBORHOOD_MAP_DATA_UPDATED",
+            "housing-cornerstone-close": "CLOSE_PLOT_CORNERSTONE",
+            "housing-current-info": "CURRENT_HOUSE_INFO_RECIEVED",
+            "housing-save-settings": "CURRENT_HOUSE_INFO_UPDATED",
+            "housing-neighborhood-request-info": "NEIGHBORHOOD_INFO_UPDATED",
+            "housing-neighborhood-invite": "NEIGHBORHOOD_INVITE_RESPONSE",
+            "housing-neighborhood-request-invites": "PENDING_NEIGHBORHOOD_INVITES_RECIEVED",
+            "housing-neighborhood-cancel-invite": "CANCEL_NEIGHBORHOOD_INVITE_RESPONSE",
+            "housing-neighborhood-promote": "UPDATE_BULLETIN_BOARD_MEMBER_TYPE",
+            "housing-neighborhood-request-roster": "UPDATE_BULLETIN_BOARD_ROSTER",
+            "housing-neighborhood-rename": "NEIGHBORHOOD_NAME_UPDATED",
+            "housing-initiative-request-info": "NEIGHBORHOOD_INITIATIVE_UPDATED",
+            "housing-initiative-request-log": "INITIATIVE_ACTIVITY_LOG_UPDATED",
+            "housing-initiative-track": "INITIATIVE_TASKS_TRACKED_LIST_CHANGED INITIATIVE_TASKS_TRACKED_UPDATED",
+            "housing-neighborhood-validate-name": "NEIGHBORHOOD_NAME_VALIDATED",
+            "housing-neighborhood-validate-size": "NEIGHBORHOOD_GUILD_SIZE_VALIDATED",
+            "housing-charter-create": "OPEN_NEIGHBORHOOD_CHARTER",
+            "housing-charter-request-signature": "OPEN_NEIGHBORHOOD_CHARTER_SIGNATURE_REQUEST",
+            "housing-charter-confirm": "CREATE_NEIGHBORHOOD_RESULT",
+            "housing-charter-confirmation-close": "CLOSE_CHARTER_CONFIRMATION_UI",
+            "housing-charter-creation-close": "CLOSE_CREATE_CHARTER_NEIGHBORHOOD_UI",
+            "housing-guild-neighborhood-creation-close": "CLOSE_CREATE_GUILD_NEIGHBORHOOD_UI",
+            "housing-charter-sign": "ADD_NEIGHBORHOOD_CHARTER_SIGNATURE",
+            "decor-grid-visibility": "HOUSING_DECOR_GRID_VISIBILITY_STATUS_CHANGED",
+            "decor-grid-snap": "HOUSING_DECOR_GRID_SNAP_STATUS_CHANGED",
+            "decor-free-placement": "HOUSING_DECOR_FREE_PLACE_STATUS_CHANGED",
+            "decor-preview-enter": "HOUSING_DECOR_PREVIEW_STATE_CHANGED",
+            "decor-preview-exit": "HOUSING_DECOR_PREVIEW_STATE_CHANGED",
+            "decor-preview-delete": "HOUSING_DECOR_PREVIEW_LIST_UPDATED",
+            "decor-place": "HOUSING_STORAGE_ENTRY_UPDATED HOUSING_STORAGE_UPDATED HOUSING_NUM_DECOR_PLACED_CHANGED",
+            "decor-precision-submode": "HOUSING_DECOR_PRECISION_SUBMODE_CHANGED",
+            "decor-commit-dye": "HOUSING_DECOR_CUSTOMIZATION_CHANGED",
+            "decor-return-to-storage": "HOUSING_DECOR_REMOVED HOUSING_STORAGE_ENTRY_UPDATED HOUSING_NUM_DECOR_PLACED_CHANGED",
+            "decor-destroy-from-storage": "HOUSING_STORAGE_ENTRY_UPDATED HOUSING_STORAGE_UPDATED",
+            "decor-inspect-enter": "HOUSING_INSPECT_MODE_STATE_UPDATED",
+            "decor-inspect-exit": "HOUSING_INSPECT_MODE_STATE_UPDATED",
+            "decor-fixture-select": "HOUSING_SET_FIXTURE_RESPONSE",
+            "decor-core-fixture-select": "HOUSING_SET_FIXTURE_RESPONSE HOUSING_CORE_FIXTURE_CHANGED",
+            "decor-exterior-hide": "HOUSE_EXTERIOR_DECOR_HIDDEN_CHANGED",
+            "decor-fixture-clear-selection": "HOUSING_FIXTURE_HOVER_CHANGED HOUSING_FIXTURE_POINT_SELECTION_CHANGED",
+            "housing-layout-mode-failure": "HOUSE_EDITOR_MODE_CHANGE_FAILURE",
+            "housing-layout-viewed-floor": "HOUSING_LAYOUT_VIEWED_FLOOR_CHANGED",
+            "housing-layout-drag": "HOUSING_LAYOUT_DRAG_TARGET_CHANGED",
+            "housing-layout-invalid-move": "HOUSING_LAYOUT_ROOM_MOVE_INVALID",
+            "housing-layout-move": "HOUSING_LAYOUT_ROOM_MOVED",
+            "housing-layout-remove-room": "HOUSING_LAYOUT_ROOM_REMOVED HOUSING_LAYOUT_ROOM_SELECTION_CHANGED",
+            "housing-layout-floorplan": "HOUSING_LAYOUT_FLOORPLAN_SELECTION_CHANGED",
+            "housing-layout-deselect-door": "HOUSING_LAYOUT_DOOR_SELECTION_CHANGED",
+        }
+        forever = {
+            "housing-finder-ignore": "IGNORE_NEIGHBORHOOD_RESPONSE",
+            "incoming-blueprints": "HOUSING_BLUEPRINTS_AVAILABILITY_CHANGED",
+            "housing-blueprint-collection-failure": "HOUSING_BLUEPRINT_COLLECTION_FAILURE",
+            "housing-blueprint-collection": "HOUSING_BLUEPRINT_COLLECTION_RECEIVED",
+            "housing-blueprint-missing-contents": "HOUSING_BLUEPRINT_CONTENTS_FAILURE",
+            "housing-blueprint-contents": "HOUSING_BLUEPRINT_CONTENTS_RECEIVED",
+            "housing-blueprint-import-interior": "HOUSING_BLUEPRINT_IMPORT_STARTED HOUSING_BLUEPRINT_IMPORT_SUCCESS",
+        }
+        for operation in ("delete", "export", "rename", "import"):
+            name = "HOUSING_BLUEPRINT_" + operation.upper()
+            forever["housing-blueprint-" + operation + "-failure"] = name + "_FAILURE"
+            if operation != "import":
+                forever["housing-blueprint-" + operation] = name + "_SUCCESS"
+        if client == "forever":
+            checks.update(forever)
+        else:
+            for names in forever.values():
+                for event in names.split():
+                    self.assertNotIn(event, catalog["triggers"])
+        for action, names in checks.items():
+            for event in names.split():
+                self.assertIn(action, catalog["triggers"].get(event, []), (client, event))
+                self.assertEqual(event in catalog["inboundOnly"], action.startswith("incoming-"), event)
+
     def test_event_catalog_is_separate_from_modeled_delivery(self):
         for client in ("era", "forever"):
             names = ["PLAYER_LOGIN", "PLAYER_LOGOUT", "BAG_UPDATE", "NO_SUCH_EVENT", "ACTIVE_COMBAT_CONFIG_CHANGED"]

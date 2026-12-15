@@ -626,7 +626,7 @@ Level 9 `ctx.state` accepts `catalogShop` with `enabled`, `categories[].sections
 
 On Forever, supply `delves.entrance.tiers`, `companions[id]`, `previews[item][context]` and `eligible[unit]` for delve queries. Set `progression.soulbindForge` and `soulbinds[id].tree.nodes` within progression for conduit editing. Supply `challenge.weekly` with `interaction`, `available`, `generated`, `activities[].claimID`, `progress` and `combined` for the chest. Progress arrays follow display order. Mythic+ upgrades use `challenge.rewards[level].weekly`.
 
-Level 9 `ctx.state` accepts `housing` with `enabled`, `inside`, `onPlot`, `owned`, `neighborhoods` and `initiative`. Set `inside` for a house or plot and `onPlot` for the exterior. Supply `layout.rooms[guid]`, `exterior`, `blueprints`, `catalog.entries` and `decor[guid]` for editor checks. Catalog searches complete synchronously. Fixture results cannot establish live permissions or placement validity.
+Level 9 `ctx.state` accepts `housing` with `enabled`, `inside`, `onPlot`, `owned`, `neighborhoods` and `initiative`. Set `inside` for a house or plot and `onPlot` for the exterior. Supply `layout.rooms[guid]`, `exterior`, `blueprints`, `catalog.entries` and `decor[guid]` for editor checks. Catalog searches complete synchronously. Fixture results cannot establish live permissions or placement validity. Compare consecutive enabled snapshots to test market, editor and catalog refreshes. Storage changes identify the affected record, entry type and variant. Only Forever exposes blueprint requests.
 
 Use `challenge.season`, `displaySeason`, `rewardSeason`, `seasonScores`, `history` and `maps` for challenge queries. Mark completed history rows with their season and `thisWeek` or `lastWeek`.
 

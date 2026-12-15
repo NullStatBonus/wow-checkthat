@@ -514,7 +514,181 @@ local function exercise(ctx)
         action("housing-enter", h.VisitHouse, "N", "H", 1)
         action("housing-edit", C_HouseEditor.EnterHouseEditor)
         action("housing-leave", h.ReturnAfterVisitingHouse)
-        action("housing-reset", ctx.state, { housing = false })
+        local snapshot = { enabled = true, inside = true, houseGUID = "H",
+            editorReady = false, catalog = { categories = {}, subcategories = {} } }
+        action("incoming-housing-catalog", ctx.state, { housing = snapshot })
+        snapshot.market, snapshot.editorReady = true, true
+        snapshot.catalog.categories[4] = { name = "Lighting" }
+        snapshot.catalog.subcategories[6] = { name = "Lamps", parentCategoryID = 4 }
+        action("incoming-housing-catalog-update", ctx.state, { housing = snapshot })
+        action("incoming-housing-reset", ctx.state, { housing = false })
+    end
+    do
+        local h, n, i = C_Housing, C_HousingNeighborhood, C_NeighborhoodInitiative
+        local district = { neighborhoodGUID = "N", neighborhoodName = "Glen", ownerGUID = "P",
+            plots = { { plotID = 5, plotName = "Hill", ownerType = 0, houseGUID = "H" } },
+            roster = { { playerGUID = "P", residentType = 2 }, { playerGUID = "Q", residentType = 0 } } }
+        action("incoming-housing-services-fixture", ctx.state, { housing = { enabled = true, expansion = true,
+            playerGUID = "P", playerName = "Example", neighborhoodGUID = "N", neighborhoods = { district },
+            characters = { { playerGUID = "P", playerName = "Example" } },
+            others = { Friend = { { houseGUID = "G", neighborhoodGUID = "N", plotID = 2 } } },
+            friends = { { name = "Friend", neighborhoods = { district } } },
+            invitation = { neighborhoodGUID = "M" }, rewards = { [2] = { { asset = 12 } } },
+            initiative = { enabled = true, active = "N", level = 20, requiredLevel = 15,
+                neighborhoods = { N = { title = "Build", tasks = { { ID = 3, taskName = "Gather" } } } },
+                logs = { N = { taskActivity = { { taskID = 3 } } } } },
+            guildSizeValid = true, charter = { neighborhoodGUID = "C" } } })
+        action("housing-request-others", h.GetOthersOwnedHouses, "Friend")
+        action("housing-request-characters", h.RequestPlayerCharacterList)
+        action("housing-request-level-rewards", h.GetHouseLevelRewardsForLevel, 2)
+        action("housing-finder-request-list", h.HouseFinderRequestNeighborhoods)
+        action("housing-finder-request-data", h.RequestHouseFinderNeighborhoodData, "N", "Glen")
+        action("housing-finder-search-friend", h.SearchBNetFriendNeighborhoods, "Friend")
+        action("housing-finder-decline", h.HouseFinderDeclineNeighborhoodInvitation)
+        action("housing-finder-reserve", h.HouseFinderRequestReservationAndPort, "N", 5)
+        action("housing-purchase-plot", n.TryPurchasePlot)
+        action("housing-cornerstone-close", n.OnCornerstoneClosed)
+        action("housing-current-info", h.RequestCurrentHouseInfo)
+        action("housing-save-settings", h.SaveHouseSettings, "P", 7)
+        action("housing-neighborhood-request-info", n.RequestNeighborhoodInfo)
+        action("housing-neighborhood-invite", n.InvitePlayerToNeighborhood, "Friend")
+        action("housing-neighborhood-request-invites", n.RequestPendingNeighborhoodInvites)
+        action("housing-neighborhood-cancel-invite", n.CancelInviteToNeighborhood, "Friend")
+        action("housing-neighborhood-promote", n.PromoteToManager, "Q")
+        action("housing-neighborhood-request-roster", n.RequestNeighborhoodRoster)
+        action("housing-neighborhood-rename", h.TryRenameNeighborhood, "Vale")
+        if h.HouseFinderIgnoreNeighborhood then action("housing-finder-ignore", h.HouseFinderIgnoreNeighborhood, "N") end
+        action("housing-initiative-request-info", i.RequestNeighborhoodInitiativeInfo)
+        action("housing-initiative-request-log", i.RequestInitiativeActivityLog)
+        action("housing-initiative-track", i.AddTrackedInitiativeTask, 3)
+        action("housing-neighborhood-validate-name", h.ValidateNeighborhoodName, "Garden")
+        action("housing-neighborhood-validate-size", h.ValidateCreateGuildNeighborhoodSize)
+        action("housing-charter-create", h.CreateNeighborhoodCharter, "Garden")
+        action("housing-charter-request-signature", h.OnRequestSignatureClicked)
+        action("housing-charter-confirm", h.OnCharterConfirmationAccepted)
+        action("housing-charter-confirmation-close", h.OnCharterConfirmationClosed)
+        action("housing-charter-creation-close", h.OnCreateCharterNeighborhoodClosed)
+        action("housing-guild-neighborhood-creation-close", h.OnCreateGuildNeighborhoodClosed)
+        action("incoming-housing-charter-signature-fixture", ctx.state, { housing = { enabled = true, playerGUID = "Q", playerName = "Friend",
+            charter = { neighborhoodGUID = "C", neighborhoodName = "Garden", ownerGUID = "P", requiredSignatures = 1 } } })
+        action("housing-charter-sign", h.OnSignCharterClicked, "P")
+        action("incoming-housing-services-reset", ctx.state, { housing = false })
+    end
+    do
+        local editor, mode = C_HouseEditor, Enum.HouseEditorMode
+        local decor, basic, expert = C_HousingDecor, C_HousingBasicMode, C_HousingExpertMode
+        local catalog, customize, inspect = C_HousingCatalog, C_HousingCustomizeMode, C_HousingInspectMode
+        local variant = { recordID = 9, entryType = Enum.HousingCatalogEntryType.Decor, variantIdentifier = 0 }
+        action("incoming-decor-setup", ctx.state, { housing = { enabled = true, inside = true, houseGUID = "H",
+            editorMode = mode.BasicDecor, gridVisible = false, freePlace = false, gridSnap = true, previewState = false,
+            catalog = { entries = { { recordID = 9, name = "Lamp", totalNumStored = 2, canCustomize = true,
+                dyeSlots = { { ID = 1 } } } }, previewCart = { P = { productID = 99 } } },
+            decor = { P = { decorID = 9, preview = true } },
+        } })
+        action("decor-grid-visibility", basic.SetGridVisible, true)
+        action("decor-grid-snap", basic.SetGridSnapEnabled, false)
+        action("decor-free-placement", basic.SetFreePlaceEnabled, true)
+        action("decor-preview-enter", decor.EnterPreviewState)
+        action("decor-preview-exit", decor.ExitPreviewState)
+        action("decor-preview-delete", catalog.DeletePreviewCartDecor, "P")
+        action("decor-pick-from-storage", basic.StartPlacingNewDecor, variant)
+        action("decor-place", basic.FinishPlacingNewDecor)
+        local guid = decor.GetAllPlacedDecor()[1].decorGUID
+        action("decor-expert-mode", editor.ActivateHouseEditorMode, mode.ExpertDecor)
+        action("decor-precision-submode", expert.SetPrecisionSubmode, Enum.HousingPrecisionSubmode.Rotate)
+        action("decor-customize-mode", editor.ActivateHouseEditorMode, mode.Customize)
+        action("decor-select-for-dye", decor.SetPlacedDecorEntrySelected, guid, true)
+        action("decor-preview-dye", customize.ApplyDyeToSelectedDecor, 1, 14)
+        action("decor-commit-dye", customize.CommitDyesForSelectedDecor)
+        action("decor-basic-mode", editor.ActivateHouseEditorMode, mode.BasicDecor)
+        action("decor-return-to-storage", decor.RemovePlacedDecorEntry, guid)
+        action("decor-destroy-from-storage", catalog.DestroyEntry, variant, false)
+        action("decor-inspect-enter", inspect.EnterInspectMode)
+        action("decor-inspect-exit", inspect.ExitInspectMode)
+
+        local exterior, door = C_HouseExterior, Enum.HousingFixtureType.Door
+        local detach = Enum.HousingFixtureDecorAction.Detach
+        action("incoming-decor-exterior-setup", ctx.state, { housing = { enabled = true, inside = true, onPlot = true,
+            editorMode = mode.ExteriorCustomization, exterior = { selectedPoint = 19, hoveredFixtureGUID = "F",
+                points = { [19] = { selectedFixtureID = 7, fixtureOptions = { { fixtureID = 7 }, { fixtureID = 8 } } } },
+                core = { [door] = { selectedStyleFixtureID = 11, styleOptions = { { fixtureID = 11 }, { fixtureID = 12 } } } },
+            },
+        } })
+        action("decor-fixture-select", exterior.SelectFixtureOption, 8, detach)
+        action("decor-core-fixture-select", exterior.SelectCoreFixtureOption, 12, detach)
+        action("decor-exterior-hide", exterior.SetExteriorDecorHidden, true)
+        action("decor-fixture-clear-selection", exterior.CancelActiveExteriorEditing)
+        action("incoming-decor-reset", ctx.state, { housing = false })
+    end
+    if C_Housing and C_HouseEditor and C_HousingLayout then
+        local editor, layout = C_HouseEditor, C_HousingLayout
+        local modes, results = Enum.HouseEditorMode, Enum.HousingResult
+        local house = {
+            enabled = true, inside = true, houseGUID = "H",
+            modeFailures = { [modes.Layout] = results.PermissionDenied },
+            layout = { baseRoomGUID = "Base", viewedFloor = 0, selectedRoomGUID = "Side",
+                rooms = {
+                    Base = { roomID = 1, floor = 0, components = { [3] = {} } },
+                    Side = { roomID = 2, floor = 1, components = { [1] = {} } },
+                } },
+        }
+        action("incoming-housing-layout", ctx.state, { housing = house })
+        action("housing-layout-editor-enter", editor.EnterHouseEditor)
+        action("housing-layout-mode-failure", editor.ActivateHouseEditorMode, modes.Layout)
+
+        house.modeFailures, house.editorMode = nil, modes.BasicDecor
+        action("incoming-housing-layout-ready", ctx.state, { housing = house })
+        action("housing-layout-mode", editor.ActivateHouseEditorMode, modes.Layout)
+        action("housing-layout-viewed-floor", layout.SetViewedFloor, 1)
+        action("housing-layout-drag", layout.StartDrag)
+        action("housing-layout-invalid-move", layout.MoveDraggedRoom, 1, "Base", 4)
+        action("housing-layout-move", layout.MoveDraggedRoom, 1, "Base", 3)
+        action("housing-layout-remove-room", layout.RemoveRoom, "Side")
+        action("housing-layout-floorplan", layout.SelectFloorplan, 7)
+
+        house.editorMode, house.layout.selectedRoomGUID = modes.Layout, nil
+        house.layout.selectedDoor = { roomGUID = "Base", componentID = 3 }
+        action("incoming-housing-door-selection", ctx.state, { housing = house })
+        action("housing-layout-deselect-door", layout.DeselectRoomOrDoor)
+        action("housing-layout-editor-leave", editor.LeaveHouseEditor)
+        if C_HousingInspectMode then
+            action("housing-inspect-enter", C_HousingInspectMode.EnterInspectMode)
+            action("housing-inspect-exit", C_HousingInspectMode.ExitInspectMode)
+        end
+
+        local blueprint = C_HousingBlueprint
+        if blueprint then
+            local kinds = Enum.HousingBlueprintType
+            house.editorMode, house.layout.selectedDoor = nil, nil
+            house.blueprints = { availability = results.PermissionDenied }
+            action("incoming-blueprint-collection-failure", ctx.state, { housing = house })
+            action("housing-blueprint-collection-failure", blueprint.RequestBlueprintCollection)
+            house.blueprints = {
+                groups = { { name = "Blueprints", entries = {
+                    { blueprintID = 9, name = "Hall", blueprintType = kinds.Room, shareCode = "room", roomID = 8 },
+                    { blueprintID = 10, name = "Home", blueprintType = kinds.Interior, shareCode = "home" },
+                } } },
+                contents = {
+                    room = { contentGroups = {}, blockingRequirementFlags = 0 },
+                    home = { contentGroups = {}, blockingRequirementFlags = 0, layout = house.layout },
+                },
+                nextExport = { blueprintID = 11, shareCode = "base" },
+            }
+            action("incoming-blueprints", ctx.state, { housing = house })
+            action("housing-blueprint-collection", blueprint.RequestBlueprintCollection)
+            action("housing-blueprint-missing-contents", blueprint.RequestBlueprintContentsForContext, "missing", "H")
+            action("housing-blueprint-contents", blueprint.RequestBlueprintContentsForContext, "room", "H")
+            action("housing-blueprint-rename-failure", blueprint.RenameBlueprint, 99, "Study")
+            action("housing-blueprint-rename", blueprint.RenameBlueprint, 9, "Study")
+            action("housing-blueprint-delete-failure", blueprint.DeleteBlueprint, 99)
+            action("housing-blueprint-export-failure", blueprint.ExportRoomBlueprint, "Base", "Missing")
+            action("housing-blueprint-export", blueprint.ExportRoomBlueprint, "Base", "Base")
+            action("housing-blueprint-import-failure", blueprint.StartImportRoomBlueprint, "missing")
+            action("housing-blueprint-import-room", blueprint.StartImportRoomBlueprint, "room")
+            action("housing-blueprint-import-interior", blueprint.ImportBlueprint, "home")
+            action("housing-blueprint-delete", blueprint.DeleteBlueprint, 9)
+        end
+        action("incoming-housing-layout-fixture-end", ctx.state, { housing = false })
     end
     change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
     if C_CurrencyInfo.RequestCurrencyDataForAccountCharacters then

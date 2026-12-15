@@ -10895,11 +10895,40 @@ return function(env)
                 "housing.acquiredItem needs a HousingItemToastType, itemName and optional icon file ID")
             h.acquiredItem = nil
         end
+        local previous, events = S.housing, {}
+        local editor = d["C_HouseEditor.GetHouseEditorAvailability"]
+        local blueprint = d["C_HousingBlueprint.GetFeatureAvailability"]
+        local oldStatus, oldBlueprint = editor(), blueprint and blueprint()
         S.housing = h
-        if h.enabled == true and item then
-            return { { "NEW_HOUSING_ITEM_ACQUIRED", item.itemType, item.itemName, item.icon, n = 4 } }
+        if (previous.enabled == true) ~= (h.enabled == true) then
+            events[#events + 1] = { "HOUSING_SERVICES_AVAILABILITY_UPDATED", n = 1 }
+        elseif h.enabled == true then
+            if (previous.market == true) ~= (h.market == true) then
+                events[#events + 1] = { "HOUSING_MARKET_AVAILABILITY_UPDATED", n = 1 }
+            end
+            if previous.inside and h.inside and oldStatus ~= editor() then
+                events[#events + 1] = { "HOUSE_EDITOR_AVAILABILITY_CHANGED", n = 1 }
+            end
+            if blueprint and oldBlueprint ~= blueprint() then
+                events[#events + 1] = { "HOUSING_BLUEPRINTS_AVAILABILITY_CHANGED", n = 1 }
+            end
+            local function updates(field, name)
+                local old, new = (previous.catalog or {})[field], (h.catalog or {})[field]
+                if type(old) ~= "table" or type(new) ~= "table" then return end
+                local ids = {}
+                for id, row in pairs(new) do
+                    if nonnegativeInteger(id) and not sameValue(old[id], row) then ids[#ids + 1] = id end
+                end
+                table.sort(ids)
+                for _, id in ipairs(ids) do events[#events + 1] = { name, id, n = 2 } end
+            end
+            updates("categories", "HOUSING_CATALOG_CATEGORY_UPDATED")
+            updates("subcategories", "HOUSING_CATALOG_SUBCATEGORY_UPDATED")
         end
-        return {}
+        if h.enabled == true and item then
+            events[#events + 1] = { "NEW_HOUSING_ITEM_ACQUIRED", item.itemType, item.itemName, item.icon, n = 4 }
+        end
+        return events
     end
     def("C_Housing.IsHousingServiceEnabled", function() return S.housing.enabled == true end)
     def("C_Housing.IsInsideHouseOrPlot", function() return S.housing.inside == true end)
@@ -11526,6 +11555,7 @@ return function(env)
             v.numStored = (v.numStored or 0) - loose
             local ids = instances(row, v, true)
             for j = 1, n - loose do decor()[ids[j]] = nil end
+            fire("HOUSING_STORAGE_ENTRY_UPDATED", identifier(row, v))
             fire("HOUSING_STORAGE_UPDATED")
         end
         local function category(group, field, id)
@@ -11760,6 +11790,8 @@ return function(env)
             obj.stored, obj.roomGUID = true, nil
             unselect(guid)
             fire("HOUSING_DECOR_REMOVED", guid)
+            local row = entry(obj.decorID)
+            if row then fire("HOUSING_STORAGE_ENTRY_UPDATED", identifier(row, obj)) end
             changed()
         end
         d.RemoveSelectedDecor = function() d.RemovePlacedDecorEntry(house().selectedDecorGUID) end
@@ -11866,6 +11898,7 @@ return function(env)
                     productID = (c.GetMarketInfoForDecor(row.recordID) or {}).productID }
             end
             d.SetPlacedDecorEntrySelected(guid, true)
+            if not pending.preview then fire("HOUSING_STORAGE_ENTRY_UPDATED", identifier(row, obj)) end
             changed()
         end
         b.RotateDecor = function(amount)

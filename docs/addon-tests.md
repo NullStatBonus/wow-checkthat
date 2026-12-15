@@ -723,6 +723,22 @@ item notification, use `ctx.state({housing={enabled=true, acquiredItem={itemType
 The icon is optional. The notification is consumed once per supplied snapshot
 and grants no item. Use `ctx.state({housing=false})` to reset the fixture.
 
+The level 9 housing service is an offline fixture. The client snapshots do not confirm live access. Check the service query again when `HOUSING_SERVICES_AVAILABILITY_UPDATED` fires. To test updates while it stays enabled, keep the fields you need in each snapshot.
+
+```lua
+local house = { enabled = true, inside = true, editorReady = false,
+    catalog = { categories = {}, subcategories = {} } }
+ctx.state({ housing = house })
+house.market, house.editorReady = true, true
+house.catalog.categories[4] = { name = "Lighting" }
+house.catalog.subcategories[6] = { name = "Lamps", parentCategoryID = 4 }
+ctx.state({ housing = house })
+```
+
+The second snapshot changes market and editor availability and reports category 4 and subcategory 6. Unchanged rows produce no further notifications. Forever also reports changes to `blueprints.availability` through `HOUSING_BLUEPRINTS_AVAILABILITY_CHANGED`.
+
+Place a stored decoration, return it to storage or destroy a stored entry in the fixture to test `HOUSING_STORAGE_ENTRY_UPDATED`. The callback carries `entryType`, `recordID` and `variantIdentifier`. Use that key with `C_HousingCatalog.GetCatalogEntryInfo` to read the updated total. Preview placement does not consume stored items.
+
 On both pinned clients, create `ModelSceneControlFrameTemplate` and let the parent initialize its buttons. Calling `OnLoad` directly on the rotate or reset button raises an error because the base mixin has no such method. The template does not register these child methods as load scripts.
 
 At level 9, `hooksecurefunc` raises an error before it replaces a client function marked `SecureHooksAllowed=false` on the matching build. For example, both clients forbid hooks on `Mixin`. An addon's own table can still define and hook a method with that name. A successful offline hook does not establish live permission.
