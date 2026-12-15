@@ -570,6 +570,8 @@ Use `challenge.season`, `displaySeason`, `rewardSeason`, `seasonScores`, `histor
 
 Level 9 `ctx.state` accepts a `commentator` snapshot with `maps[].instances[].teams[].players`, `camera`, `history` and `settings`. Supply `unitToken` and player or pet data for slot lookups. Use `ctx.character` with `pvp.match` for dampening.
 
+Forever level 9 accepts `garrison.monument` in `ctx.state` for trophy catalog, preview and selection checks. Supply explicit `listResult`, `selectionResult` and `saveResult` booleans for callbacks. This does not load the excluded garrison panel.
+
 Forever `ctx.state` accepts `garrison` with `sites`, `followers`, `followerTypes`, `abilities`, `recruiter`, `missions`, `shipments` and `trees`. Use recruited `followerID` values in a mission's `followers` array. Supply `durationSeconds`, `success`, `bonusRollSuccess` or `autoCombatResult` for deterministic outcomes.
 
 Level 9 `ctx.state` accepts numeric or named `gameRules` keys. Use `currentRecordID` and `modes` rows with `recordID`, `mode`, `classes` and `display`. Set `ctx.character` input under `input.gamepad`. Supply `devices[id].raw`, zero-based `buttonNames` and `axisNames`, and `configs` keyed by vendor and product in each row's `configID`. Call `ApplyConfigs` to apply raw mappings.

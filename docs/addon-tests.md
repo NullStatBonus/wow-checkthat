@@ -1012,6 +1012,7 @@ Forever character snapshots support these fields.
 Forever state snapshots support these fields.
 
 - Set `weather = { type = Enum.WeatherType.Rain, intensity = 0.5 }`. A boolean `dielCycle` overrides the clock's day flag. Changing the visible `scenario.tieredEntranceSpells` list refreshes the tracker.
+- To test Forever trophy calls without opening the excluded panel, use `ctx.state({garrison={monument={selectedID=21,trophies={{id=21,name="First",lockCode=MATCH_CONDITION_SUCCESS}},listResult=true,selectionResult=true,saveResult=true}}})`. Each optional result supplies a success or failure callback for the corresponding request. Omit it to leave the request unresolved. Index the list from one. Use trophy IDs for preview and selection. A row can supply a numeric `lockReason`. Locked previews change only `previewID`. Revert restores the saved appearance. Only an unlocked save with a true result changes `selectedID`.
 - Under `garrison`, set `landingPageShown`, `atMissionNPC` and `missionNPCFollowerTypeID`. Increase `shipmentsReceived` between snapshots for one receipt callback. Add an available mission with a new missionID, followerTypeID and `isRandom = true` to an existing missions list to announce it.
 - Supply `progression.partyPoses` with partyPoseID, mapID, presentation fields and optional hasExtraAction. Ambiguous lookups return nil.
 - Set `locale.sortKeys[localeID][strength][text]` to collation bytes without a zero terminator. A locale context uses its own keys. Comparisons use supplied keys when both texts have one.

@@ -3819,10 +3819,62 @@ return function(env)
             return not (m.inProgress or m.canBeCompleted or m.completed or m.isCombatAlly) and m.available ~= false
         end
         if client == "forever" then
+            -- The excluded GarrisonMonumentUI supplies caller shapes only. No
+            -- panel or service is started. Replies require explicit outcomes.
+            local function checkMonument(m)
+                assert(type(m) == "table", "garrison.monument needs a record")
+                local ids = {}
+                checkedList(m.trophies, function(row)
+                    if type(row) ~= "table" or not nonnegativeInteger(row.id) or row.id == 0 or ids[row.id] then return false end
+                    ids[row.id] = true
+                    return nonnegativeInteger(row.lockCode) and type(row.name) == "string"
+                        and (row.lockReason == nil or nonnegativeInteger(row.lockReason))
+                end, "garrison.monument needs ordered trophies with distinct IDs, lock codes and names")
+                for _, key in ipairs({ "selectedID", "previewID" }) do
+                    assert(m[key] == nil or ids[m[key]], "garrison.monument needs a known " .. key)
+                end
+                for _, key in ipairs({ "listResult", "selectionResult", "saveResult" }) do
+                    assert(m[key] == nil or type(m[key]) == "boolean", "garrison.monument needs a boolean " .. key)
+                end
+            end
+            local function trophy(name, fn, result)
+                local path = "C_Trophy.Monument" .. name
+                def(path, function(...)
+                    local m = S.garrison.monument
+                    if m and (not result or m[result] ~= nil) then return fn(m, ...) end
+                    if st.onDefault then st.onDefault(path, ...) end
+                end)
+            end
+            local function byID(m, id)
+                for _, row in ipairs(m.trophies) do if row.id == id then return row end end
+            end
+            trophy("GetCount", function(m) return #m.trophies end)
+            trophy("GetSelectedTrophyID", function(m) return m.selectedID end)
+            trophy("GetTrophyInfoByIndex", function(m, index)
+                local r = m.trophies[index]
+                if r then return r.id, r.lockCode, r.lockReason, r.name end
+            end)
+            trophy("LoadList", function(m)
+                event("GARRISON_MONUMENT_LIST_LOADED", m.listResult)
+            end, "listResult")
+            trophy("LoadSelectedTrophyID", function(m)
+                event("GARRISON_MONUMENT_SELECTED_TROPHY_ID_LOADED", m.selectionResult)
+            end, "selectionResult")
+            trophy("ChangeAppearanceToTrophyID", function(m, id)
+                if byID(m, id) then m.previewID = id end
+            end)
+            trophy("RevertAppearanceToSaved", function(m) m.previewID = m.selectedID end)
+            trophy("SaveSelection", function(m, id)
+                local row = byID(m, id)
+                if not row or row.lockCode ~= global("MATCH_CONDITION_SUCCESS") then return end
+                if m.saveResult then m.selectedID, m.previewID = id, id end
+                event("GARRISON_MONUMENT_REPLACED", m.saveResult)
+            end, "saveResult")
             local setGarrison = capi.areas.garrison
             capi.areas.garrison = function(value)
                 local before, nextState = S.garrison, value or {}
                 assert(type(nextState) == "table", "garrison needs a table or false")
+                if nextState.monument ~= nil then checkMonument(nextState.monument) end
                 local kind, received = nextState.missionNPCFollowerTypeID, nextState.shipmentsReceived
                 assert(kind == nil or nonnegativeInteger(kind), "garrison needs a numeric missionNPCFollowerTypeID")
                 assert(received == nil or nonnegativeInteger(received), "garrison needs a nonnegative shipmentsReceived count")
