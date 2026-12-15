@@ -5249,8 +5249,9 @@ local function recordedGaps(jns, client, build)
     if not build then return end
     if not harvestCache.recordedGaps then
         local snapshot = hostPackage.loaded["checkthat.staticSnapshot"]
-        local f = hostIo.open(snapshot or here .. "/../tools/clients/measured-gaps.json", "rb")
-        if snapshot then assert(f, "missing static snapshot") end
+        local bundled = hostPackage.loaded["checkthat.bundledSnapshot"]
+        local f = hostIo.open(snapshot or bundled or here .. "/../tools/clients/measured-gaps.json", "rb")
+        if snapshot or bundled then assert(f, "missing static snapshot") end
         if not f then return end
         local text = f:read("*a")
         f:close()

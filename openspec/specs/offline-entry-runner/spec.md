@@ -7748,3 +7748,12 @@ The confidence report SHALL exclude synchronous template initialization gaps fro
 #### Scenario: Addon constructs a tooltip
 - **WHEN** the test calls a named addon helper that creates or tail-returns a tooltip
 - **THEN** missing initialization providers remain visible in the confidence report
+
+### Requirement: Shared recordings for addon test workers
+
+The addon test runner SHALL share the relevant bundled recording groups across workers for each requested client without changing build checks or test results.
+
+#### Scenario: Multiple test files target both clients
+- **WHEN** an addon has two test files that read a recorded item on Era and Forever
+- **THEN** workers for each client share one temporary projection and return the same results as the full recording bundle
+- **AND** seeded clean controls continue to read the full bundle

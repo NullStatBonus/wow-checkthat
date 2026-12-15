@@ -2364,6 +2364,22 @@ def test_workers(jobs, tasks):
     return max(1, min(workers, len(tasks)))
 
 
+def addon_snapshots(directory, clients):
+    # Only recordedGaps in tests/harness.lua consumes this bundle during addon tests.
+    with open(os.path.join(ROOT, "tools/clients/measured-gaps.json"), encoding="utf-8") as f:
+        bundle = json.load(f)["clients"]
+    paths = {}
+    for name in clients:
+        data = bundle[name]
+        groups = {key: data["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13") if key in data["gaps"]}
+        snapshot = {"clients": {name: {"build": data["build"], "gaps": groups}}}
+        path = os.path.join(directory, name + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
+        paths[name] = path
+    return paths
+
+
 def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
@@ -2416,6 +2432,14 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     workers = test_workers(jobs, tasks)
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
+        snapshots = {}
+        if not static_snapshot:
+            try:
+                snapshots = addon_snapshots(d, tocs)
+            except (OSError, KeyError, TypeError, ValueError):
+                # Let the harness read a missing, partial or malformed bundle as before.
+                pass
+
         def run_one(idx, cl, path):
             job = os.path.join(d, "job_%d.json" % idx)
             out = os.path.join(d, "result_%d.json" % idx)
@@ -2425,6 +2449,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
             if static_snapshot:
                 payload["staticSnapshot"] = static_snapshot
+            elif cl in snapshots:
+                payload["bundledSnapshot"] = snapshots[cl]
             if isinstance(check_scenarios, dict):
                 if cl in require_ui_source:
                     payload["sourceScenarios"] = dict.fromkeys(check_scenarios.get(cl, {}), True)

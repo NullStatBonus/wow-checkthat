@@ -2257,7 +2257,7 @@ class SeededTest(unittest.TestCase):
         original = json.loads((root / "tools/clients/measured-gaps.json").read_text())["clients"]
         folder = root / "tests/fixtures/Seeded/SeedTests"
         with tempfile.TemporaryDirectory() as tmp:
-            snapshots = cs.seed_snapshots(Path(tmp))
+            snapshots = ct.addon_snapshots(tmp, cs.CLIENTS)
             for client in cs.CLIENTS:
                 snapshot = Path(snapshots[client])
                 data = json.loads(snapshot.read_text())
@@ -2287,6 +2287,7 @@ class SeededTest(unittest.TestCase):
 
         def run(folder, *, jobs, name=None, client=None, **kwargs):
             if name is None:
+                self.assertEqual(Path(kwargs["static_snapshot"]).name, "measured-gaps.json")
                 return original(folder, jobs=jobs, **kwargs)
             self.assertEqual(jobs, 1)
             self.assertIn(client, ("era", "forever"))

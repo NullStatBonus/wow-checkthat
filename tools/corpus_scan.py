@@ -601,20 +601,6 @@ def verdict(control, rows, case, diagnostic):
     return "detected" if rows[0]["detail"].endswith(": " + diagnostic) else "wrong diagnostic"
 
 
-def seed_snapshots(directory):
-    # Only recordedGaps in tests/harness.lua consumes this bundle during addon tests.
-    clients = json.loads((Path(HERE) / "clients/measured-gaps.json").read_text(encoding="utf-8"))["clients"]
-    paths = {}
-    for name in CLIENTS:
-        data = clients[name]
-        groups = {key: data["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13") if key in data["gaps"]}
-        snapshot = {"clients": {name: {"build": data["build"], "gaps": groups}}}
-        path = directory / (name + ".json")
-        path.write_text(json.dumps(snapshot, separators=(",", ":"), allow_nan=False), encoding="utf-8")
-        paths[name] = str(path)
-    return paths
-
-
 def seeded_report(jobs, sources=(), local=()):
     """Run both clients. Opt in to configured UI source by client name."""
     import ct
@@ -667,7 +653,8 @@ def _seeded_report(jobs, sources, local):
         folder = root / "SeedTests"
         core = folder / "Core.lua"
         original = core.read_text(encoding="utf-8")
-        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, force_errors=True, require_ui_source=sources)
+        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, force_errors=True, require_ui_source=sources,
+                               static_snapshot=os.path.join(HERE, "clients/measured-gaps.json"))
         controls = {(r["client"], r["scenario"]): r["status"] for r in ct.scenario_report(clean, required)}
         loaded_controls = clean.get("uiSourceProviders", {})
         confidence = ct.confidence_report(clean)
@@ -676,7 +663,7 @@ def _seeded_report(jobs, sources, local):
             report["clients"][c] = {"source": "enabled" if c in sources else "skipped",
                                      "build": clean["builds"].get(c), "confidence": confidence.get(c),
                                      "expected": len(SEEDS), "executed": 0, "detected": 0, "missed": [], "cases": {}}
-        snapshots = seed_snapshots(Path(tmp))
+        snapshots = ct.addon_snapshots(tmp, clients)
         # Finish all edits before launching workers. Each client sees only its assigned fault.
         tasks = []
         for case, (before, after, diagnostic) in SEEDS.items():

@@ -1026,6 +1026,29 @@ class AddonTests(unittest.TestCase):
         return code, buf.getvalue(), err.getvalue()
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_workers_share_only_their_clients_bundled_readings(self):
+        folder = self.folder({"tests/test_" + name + ".lua":
+            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(2589)), 13) end)'
+            for name in ("a", "b")}, bare=True)
+        run, paths = ct.run_luajit, {}
+
+        def inspect(cmd, *args):
+            job = json.loads(Path(cmd[-1]).read_text())
+            snapshot = Path(job["bundledSnapshot"])
+            cl = job["client"]
+            self.assertEqual(paths.setdefault(cl, snapshot), snapshot)
+            self.assertEqual(list(json.loads(snapshot.read_text())["clients"]), [cl])
+            return run(cmd, *args)
+
+        with unittest.mock.patch.object(ct, "run_luajit", inspect):
+            result = ct.addon_tests(folder, jobs=2)
+        self.assertEqual(set(paths), {"era", "forever"})
+        self.assertFalse(any(path.exists() for path in paths.values()))
+        self.assertEqual([row["ok"] for row in result["results"]], [True] * 4, result["results"])
+        full = os.path.join(ROOT, "tools/clients/measured-gaps.json")
+        self.assertEqual(result["results"], ct.addon_tests(folder, jobs=2, static_snapshot=full)["results"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_ui_source_counts_in_junit(self):
         from xml.etree import ElementTree as ET
         env = dict(CT_UI_SOURCE_ERA=os.path.join(ROOT, "tests/fixtures/UISource"), CT_UI_SOURCE_FOREVER="/missing")
