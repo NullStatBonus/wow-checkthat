@@ -74,7 +74,8 @@ def check_pilot(data, plan, *, live=False, pins=None):
     expected = ct.merge_sections(ct.load_yaml(str(pilot / "plans" / "row.yaml")))
     if (plan != expected or data.get("addon") != "RowCheck" or data.get("version") != "0.1.0"
             or data.get("verified") is not live or data.get("replayPassed") is not True
-            or data.get("seededControlsPassed") is not True or not counts_match(data, strictFailures=0)):
+            or data.get("seededControlsPassed") is not True
+            or not counts_match(data, strictFailures=0, conflictingRevisions=0, unreadableRevisions=0)):
         sys.exit("Invalid RowCheck claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
     builds, inventories = verify_addon.calibration_sources()
@@ -105,17 +106,22 @@ def check_pilot(data, plan, *, live=False, pins=None):
                  if not s.get("clients") or flavor in s["clients"]]
         if result.get("verified") is not live or result.get("unresolved") != ([] if live else steps):
             sys.exit(f"Invalid RowCheck {client} live check status")
+        if (result.get("offlinePassed") is not True or not counts_match(result, strictFailures=0)
+                or any(result.get(k) != [] for k in ("openConflicts", "pendingSteps", "pendingEnd",
+                                                     "pendingCalibration", "unlinked", "unknownSteps"))):
+            sys.exit(f"Incomplete RowCheck {client} offline evidence")
+        evidence = result.get("evidence", {})
+        probe = result.get("probe", {})
         if live:
-            probe = result.get("probe", {})
-            evidence = result.get("evidence", {})
-            if (result.get("offlinePassed") is not True or not counts_match(result, strictFailures=0)
-                    or probe.get("status") != "matched" or probe.get("build") != expected_build
+            if (probe.get("status") != "matched" or probe.get("build") != expected_build
                     or probe.get("differences") != [] or probe.get("provenanceDifferences") != []
-                    or any(result.get(k) != [] for k in ("openConflicts", "pendingSteps", "pendingEnd",
-                                                          "pendingCalibration", "unlinked", "unknownSteps"))
                     or set(evidence) != set(steps) or any("matched" not in states
                         or any(ct.evidence_conflict(s) for s in states) for states in evidence.values())):
                 sys.exit(f"Incomplete RowCheck {client} live evidence")
+        elif (probe != {"status": "missing"} or result.get("completeRunWriters") != []
+              or evidence != {sid: ["missing"] for sid in steps}
+              or result.get("observations") != {sid: [] for sid in steps}):
+            sys.exit(f"Unexpected RowCheck {client} live evidence in offline report")
         rows = result.get("scenarios", [])
         cases = required[client]
         if (not clean_controls(result.get("confidence", {}), cases)
@@ -168,13 +174,38 @@ def check_guide(guide, data, plan):
             sys.exit(f"Invalid RowCheck {client} guide steps or instructions")
 
 
+def check_bundle(root):
+    """Check the actual files, including same-version builds with different simulation data."""
+    source = Path(ct.ROOT)
+    inputs = subprocess.check_output(["make", "--no-print-directory", "-s", "toolkit-inputs"],
+                                     cwd=source, text=True).splitlines()
+    expected = set()
+    for name in inputs:
+        path = source / name
+        if path.is_dir():
+            expected.update(p.relative_to(source) for p in path.rglob("*") if p.is_file())
+        else:
+            expected.add(Path(name))
+    packed = {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
+    version = Path("VERSION")
+    expected.add(version)
+    for name in sorted(packed & expected):
+        content = (ct.tools_version() + "\n").encode() if name == version else (source / name).read_bytes()
+        if (root / name).read_bytes() != content:
+            sys.exit(f"Packaged file differs from checkout: {name}")
+    if packed - expected:
+        sys.exit(f"Unexpected packaged file: {min(packed - expected)}")
+    if expected - packed:
+        sys.exit("Missing packaged files: " + ", ".join(map(str, sorted(expected - packed))))
+
+
 def main(archives, *, ui_source=False):
-    if len(archives) != 1:
-        sys.exit("Expected exactly one toolkit ZIP")
     out = Path.cwd() / "build" / ("row-pinned" if ui_source else "row-offline")
     # Never pair a failed run with an earlier guide or report.
     for name in ("report.json", "plan.ct", "guide.txt"):
         (out / name).unlink(missing_ok=True)
+    if len(archives) != 1:
+        sys.exit("Expected exactly one toolkit ZIP")
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(archives[0]) as archive:
             archive.extractall(tmp)
@@ -186,14 +217,7 @@ def main(archives, *, ui_source=False):
             sys.exit("Packaged guidance differs from checkout: " + ", ".join(changed))
         root = Path(tmp) / "ct-test-plan" / "ct"
         addon = root / "examples" / "RowCheck"
-        def pilot_files(folder):
-            return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*")
-                    if p.is_file() and p.suffix in {".lua", ".toc", ".json", ".yaml"}}
-        source = pilot_files(Path(ct.ROOT) / "examples" / "RowCheck")
-        packed = pilot_files(addon)
-        for path in sorted(source.keys() | packed.keys()):
-            if source.get(path) != packed.get(path):
-                sys.exit(f"Packaged RowCheck differs from checkout: {path}")
+        check_bundle(root)
         # Ignore Python environment overrides and user site packages.
         report = Path(tmp) / "report.json"
         guide = Path(tmp) / "guide.txt"

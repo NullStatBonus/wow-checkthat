@@ -508,3 +508,19 @@ The handoff SHALL limit continuation to unresolved checks without an unopposed m
 #### Scenario: A new probe arrives before a run closes
 - **WHEN** all checks match in an open run on the simulator build and the probe reports a newer build
 - **THEN** the guide requests the saved completion and withholds verification and repeat checks
+
+### Requirement: Verify the toolkit runtime before replay
+
+The gate SHALL compare every packaged runtime file and the version stamp against the checkout before launching the pilot. An offline report SHALL leave all pilot observations absent on both clients.
+
+#### Scenario: Same version with changed simulator data
+- **WHEN** a toolkit contains a different recording, harness or seeded fixture
+- **THEN** the gate rejects the toolkit before launching its runner
+
+#### Scenario: Offline report contains a recorded pass
+- **WHEN** an offline report includes a matched live observation despite leaving the step unresolved
+- **THEN** the gate rejects that report
+
+#### Scenario: Wrong number of ZIP files
+- **WHEN** archive selection finds zero or multiple ZIP files
+- **THEN** the gate fails and clears prior handoff artifacts for that mode

@@ -6128,6 +6128,20 @@ class ReleaseWorkflow(unittest.TestCase):
                     verify_toolkit.main([archive])
                 run.assert_not_called()
 
+    def test_packaged_runtime_drift_stops_before_simulation(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            archive = Path(d) / "drift.zip"
+            for name in ("tests/harness.lua", "tools/clients/measured-gaps.json",
+                         "tests/fixtures/Seeded/SeedTests/Core.lua", "VERSION", "tests/fake_obsolete.lua"):
+                with self.subTest(name=name), zipfile.ZipFile(archive, "w") as z:
+                    self.add_guides(z)
+                    z.writestr("ct-test-plan/ct/" + name, "stale")
+                with self.subTest(name=name), unittest.mock.patch.object(subprocess, "call", return_value=1) as run:
+                    with self.assertRaisesRegex(SystemExit, re.escape(name)):
+                        verify_toolkit.main([archive])
+                    run.assert_not_called()
+
     def test_packaged_skill_drift_stops_before_simulation(self):
         import verify_toolkit
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
@@ -6217,15 +6231,19 @@ class ReleaseWorkflow(unittest.TestCase):
                         unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
         seeds = dict(expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence=clean(cases))
         data = dict(addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
-                    seededControlsPassed=True, strictFailures=0, clients={})
+                    seededControlsPassed=True, strictFailures=0, unreadableRevisions=0, conflictingRevisions=0, clients={})
         for client in ct.CLIENT_ALIAS:
             scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],
                             matchedEvents=[dict(event="ADDON_LOADED", source="simulator")] * 2)
+            steps = ["row.select", "row.reload", "row.saved", "row.restore"]
             data["clients"][client] = dict(offlinePassed=True, verified=False, confidence=clean(["row.restore"]),
+                                           strictFailures=0, unlinked=[], unknownSteps=[], openConflicts=[], pendingEnd=[],
+                                           pendingSteps=[], pendingCalibration=[], completeRunWriters=[], probe={"status": "missing"},
+                                           evidence={sid: ["missing"] for sid in steps}, observations={sid: [] for sid in steps},
                                            measurementInventory=inventories[client], builds=builds[client], alignedBuilds=True, attributedCalls=True, measuredCalls={},
                                            required=1, exercised=1, scenarios=[scenario],
                                            seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
-                                           unresolved=["row.select", "row.reload", "row.saved", "row.restore"])
+                                           unresolved=steps)
         verify_toolkit.check_pilot(data, plan)
         pins = {"era": "a" * 40, "forever": "b" * 40}
         pinned = copy.deepcopy(data)
@@ -6251,6 +6269,11 @@ class ReleaseWorkflow(unittest.TestCase):
                 verify_toolkit.check_pilot(broken, plan, pins=pins)
         for path, value in (("verified", True), ("replayPassed", False), ("seededControlsPassed", False),
                             ("clients.era.verified", True), ("clients.forever.required", 0),
+                            ("clients.era.strictFailures", 1), ("clients.forever.unlinked", ["row.saved"]),
+                            ("clients.era.evidence", {sid: ["matched"] for sid in steps}), ("clients.forever.probe.status", "matched"),
+                            ("clients.era.pendingSteps", ["row.restore"]), ("clients.era.completeRunWriters", ["1.4.0"]),
+                            ("clients.forever.observations", {sid: [{"verdict": "pass"}] for sid in steps}),
+                            ("unreadableRevisions", 1), ("conflictingRevisions", 1),
                             ("clients.era.scenarios", []), ("clients.forever.confidence.level", "PARTIAL"),
                             ("clients.era.seeds.cases.background", "survived"), ("clients.forever.seeds.executed", 0),
                             ("clients.forever.unresolved", []), ("clients.era.seeds.cases", {}),
@@ -6301,6 +6324,19 @@ class ReleaseWorkflow(unittest.TestCase):
             self.assertEqual(upload["uses"], "actions/upload-artifact@v4")
             self.assertEqual(upload["with"]["path"].splitlines(), ["build/row-offline/report.json", "build/row-offline/guide.txt", "build/row-offline/plan.ct"])
 
+    def test_toolkit_gate_clears_stale_handoffs_even_without_one_archive(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            for pinned, target in ((False, "row-offline"), (True, "row-pinned")):
+                folder = Path(d) / "build" / target
+                folder.mkdir(parents=True)
+                for inputs in ([], ["a.zip", "b.zip"]):
+                    for name in ("plan.ct", "guide.txt", "report.json"):
+                        (folder / name).write_text("old")
+                    with self.assertRaisesRegex(SystemExit, "exactly one"):
+                        verify_toolkit.main(inputs, ui_source=pinned)
+                    self.assertEqual(list(folder.iterdir()), [])
+
     def test_toolkit_gate_cannot_fall_back_to_checkout_files(self):
         with tempfile.TemporaryDirectory() as d:
             archive = Path(d) / "broken.zip"
@@ -6314,6 +6350,14 @@ class ReleaseWorkflow(unittest.TestCase):
             self.assertFalse((Path(d) / "build/row-offline/report.json").exists())
             duplicate = subprocess.run(cmd + [str(archive)], cwd=d, text=True, capture_output=True)
             self.assertIn("exactly one", duplicate.stderr)
+
+    def check_synthetic_report(self, archive, message):
+        # These tiny archives exercise the subprocess and output checks after bundle comparison.
+        import verify_toolkit
+        with unittest.mock.patch.object(verify_toolkit, "check_bundle"), \
+                unittest.mock.patch.object(Path, "cwd", return_value=archive.parent), \
+                self.assertRaisesRegex(SystemExit, message):
+            verify_toolkit.main([archive])
 
     def test_toolkit_gate_requires_fresh_results_from_both_clients(self):
         with tempfile.TemporaryDirectory() as d:
@@ -6329,10 +6373,7 @@ class ReleaseWorkflow(unittest.TestCase):
                 with zipfile.ZipFile(archive, "w") as z:
                     self.add_guides(z)
                     z.writestr("ct-test-plan/ct/tools/ct.py", script)
-                result = subprocess.run([sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), str(archive)],
-                                        cwd=d, text=True, capture_output=True)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("two-client", result.stderr)
+                self.check_synthetic_report(archive, "two-client")
                 self.assertEqual(old.exists(), bool(script))
                 self.assertFalse((old.parent / "guide.txt").exists())
                 self.assertFalse((old.parent / "plan.ct").exists())
@@ -6350,10 +6391,7 @@ pathlib.Path(sys.argv[sys.argv.index("--out")+1]).write_text({report!r})
 pathlib.Path("guide.txt").write_text("RowCheck 0.1.0   bad")
 pathlib.Path("plan.ct").write_text({ct.encode(good())!r})
 """)
-            result = subprocess.run([sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), str(archive)],
-                                    cwd=d, text=True, capture_output=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("digest", result.stderr)
+            self.check_synthetic_report(archive, "digest")
 
     def test_publish_steps_and_their_conditions(self):
         wf = self.workflow()

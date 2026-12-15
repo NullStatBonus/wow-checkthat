@@ -71,6 +71,9 @@ class Candidate(unittest.TestCase):
         self.pins = {"era": "a" * 40, "forever": "b" * 40}
         for client, row in data["clients"].items():
             row.update(verified=False, uiSourcePin=self.pins[client], unresolved=list(row["evidence"]))
+            row.update(probe={"status": "missing"}, completeRunWriters=[],
+                       evidence={sid: ["missing"] for sid in row["unresolved"]},
+                       observations={sid: [] for sid in row["unresolved"]})
             row["confidence"]["uiSourceProviders"] = 42
             row["seeds"]["source"] = "enabled"
             row["seeds"]["confidence"]["uiSourceProviders"] = 40

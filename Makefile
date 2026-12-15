@@ -1,4 +1,4 @@
-.PHONY: test test-fast test-lua test-uisource test-py test-py-fast test-rego gates hooks verify build builtin check install-skill build-plugin build-toolkit mutate
+.PHONY: test test-fast test-lua test-uisource test-py test-py-fast test-rego gates hooks verify build builtin check install-skill build-plugin build-toolkit toolkit-inputs mutate
 
 PY := .venv/bin/python
 # JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
@@ -97,6 +97,9 @@ BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/verif
 # clients' event lists (offline level 4) and tools/clients their surfaces (level 5). Census manifests stay local and
 # are never bundled. tools/ctprobe is the development addon that records what the game answers (/ctp record <call>). examples/HelloCT is the starter addon (its README has the commands).
 BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tools/ctprobe tests/fixtures/Seeded examples/HelloCT examples/RowCheck
+
+toolkit-inputs:
+	@printf '%s\n' $(BUNDLE) $(BUNDLE_DIR)
 
 install-skill:
 	@AGENT="$(AGENT)" SKILL_DIR="$(SKILL_DIR)" BIN_DIR="$(BIN_DIR)" SKILL_NO_VENV="$$SKILL_NO_VENV" sh tools/install-skill.sh "$(BUNDLE)" "$(BUNDLE_DIR)"
