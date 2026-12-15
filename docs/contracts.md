@@ -664,6 +664,12 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Era UIParent defines an empty `MacroFrame_SaveMacro` at startup.
+`Blizzard_MacroUI_Classic.toc` loads the editor through its XML and
+replaces the function on demand. The runner checks editor creation
+and save dispatch.
+The startup inventory continues to report the empty function.
+
 Era build 71313 returned true and an empty reason for cooldown viewer
 availability and six sources for the sampled transmog query. Both pins
 document cooldown catalog, override and transmog source callbacks.
@@ -697,7 +703,11 @@ uses a supplied queue on Era and a local join on Forever.
 Era UnitDocumentation and the loaded BuffFrame and AuraUtil support the
 player token for specialization changes. SharedTalentFrame handles tree,
 entry, node, currency and configuration changes. Snapshot differences model
-tree and entry changes. Purchase and commit callbacks use the existing
+tree and entry changes. Era SharedTraitsDocumentation specifies a new
+configuration record, a deleted ID and an empty list-update payload.
+The harness infers these transitions from complete generic configurations
+and pairs the empty active-specialization event with a player spec change.
+Purchase and commit callbacks use the existing
 trait draft. Live timing and talent panel availability are unmeasured.
 
 Era PaperDollInfoDocumentation gives the group index and role for

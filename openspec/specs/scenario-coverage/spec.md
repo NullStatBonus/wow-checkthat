@@ -779,3 +779,10 @@ The observer SHALL exercise the existing queue removal API with dungeon finder a
 #### Scenario: Remove the supplied queue
 - **WHEN** LeaveSingleLFG removes the supplied Era queue
 - **THEN** the observer records LFG_UPDATE and LFG_QUEUE_STATUS_UPDATE
+
+### Requirement: Observe Era generic configs and active selection
+The observer SHALL exercise Era generic config additions, deletions and active player specialization changes.
+
+#### Scenario: Change unlocked specialization
+- **WHEN** a snapshot selects a different unlocked specialization in the same group
+- **THEN** the observer sees both the player unit event and the active specialization event

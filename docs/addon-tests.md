@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+With pinned Era UI source, call `MacroFrame_LoadUI()` to load the stock
+macro editor. The editor replaces the empty save function before
+`ADDON_LOADED`. Without the stock TOC, the runner reports the addon load
+without creating editor frames. Check the arguments to `EditMacro` for
+save requests. Fixture readback can still return the original body (#863).
+
 Both clients start with the simulated housing service off. To test an incoming
 item notification, use `ctx.state({housing={enabled=true, acquiredItem={itemType=Enum.HousingItemToastType.Decor, itemName="Chair", icon=42}}})`.
 The icon is optional. The notification is consumed once per supplied snapshot
@@ -534,7 +540,11 @@ unresolved. `dropsecretaccess()` disables the immediate function's
 `canaccesssecrets()` result while leaving sibling functions unchanged.
 
 On Era, change `talents.selectedSpec` between distinct unlocked tabs in the
-same active group. The player specialization callback sees the new selection.
+same active group. Both specialization callbacks see the new selection.
+To exercise generic configuration changes, start with `traits.configs={}`.
+Add a row keyed by its `ID` with `type=Enum.TraitConfigType.Generic`,
+`name`, `treeIDs` and `usesSharedActionBars`. Remove it in a later snapshot.
+Each changed set sends one list update after the creation or deletion callbacks.
 For trait changes, supply consecutive `traits.trees` or `traits.entries` maps
 keyed by ID. An empty map removes the previous records. Changed IDs arrive
 in ascending order within each map. See the [draft and commit examples](../tests/test_level9_era_trait_signals.lua)

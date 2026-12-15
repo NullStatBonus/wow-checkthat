@@ -1916,7 +1916,9 @@ function Runner.run(spec, opts)
             Blizzard_TimeManager = true, Blizzard_TokenUI = true, Blizzard_TradeSkillUI = true, Blizzard_TrainerUI = true,
             Blizzard_VoidStorageUI = true, Blizzard_WeeklyRewards = true,
         }
-        if BLIZZARD_LOD[n] then
+        -- Era's Macro UI replaces its save placeholder when the pinned XML creates MacroFrame.
+        local stockToc = n == "Blizzard_MacroUI" and cur.st.stockMacroUIToc
+        if BLIZZARD_LOD[n] and not stockToc then
             if inspect then return { name = n, fields = { loadondemand = "1" } } end
             curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
             lodSeen[n:lower()] = true
@@ -1934,12 +1936,13 @@ function Runner.run(spec, opts)
             for _, x in ipairs(runWarnings) do if x == w then return end end
             runWarnings[#runWarnings + 1] = w
         end
-        local root = folder:match("^(.*)[/\\][^/\\]+$") or ".."
+        local root = stockToc and stockToc:match("^(.*)/Blizzard_MacroUI/[^/]+$")
+            or folder:match("^(.*)[/\\][^/\\]+$") or ".."
         local ldeps
         -- Reads the folder as the runner: addon code runs with io hidden, so it is back for this (a hook's call already has it).
         local function prepare()
             local dfolder = root .. "/" .. n
-            local dtoc = H.pickToc(dfolder, n, surface.client)
+            local dtoc = stockToc or H.pickToc(dfolder, n, surface.client)
             if not dtoc then return "MISSING" end
             if inspect then return { name = n, fields = H.tocFields(dtoc) or {}, deps = dependencies(dtoc) } end
             if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end

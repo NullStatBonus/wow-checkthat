@@ -1089,6 +1089,9 @@ return function() return nil, nil, nil, nil, {
                 client_inbound.add(name)
             if client == "era":
                 expected.update(TALENT_GROUP_ROLE_CHANGED=["talent-role"],
+                                ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
+                                TRAIT_CONFIG_CREATED=["new-config"], TRAIT_CONFIG_DELETED=["delete-config"],
+                                TRAIT_CONFIG_LIST_UPDATED=["delete-config", "new-config"],
                                 LFG_UPDATE=["leave-queue"], LFG_QUEUE_STATUS_UPDATE=["leave-queue", "queue-snapshot"],
                                 TRAIT_TREE_CHANGED=["commit-failure-setup"],
                                 TRAIT_NODE_ENTRY_UPDATED=["commit-failure-setup"],

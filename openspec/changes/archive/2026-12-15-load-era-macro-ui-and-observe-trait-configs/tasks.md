@@ -1,0 +1,3 @@
+- [x] 1.1 Test Era trait and active spec snapshots.
+- [x] 1.2 Exercise generic creation and removal in the observer.
+- [x] 1.3 Verify pinned macro editor load and source-free fallback.

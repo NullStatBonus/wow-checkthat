@@ -693,6 +693,10 @@ end
 function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local index = { files = {}, byName = {}, text = {}, tutorials = {}, hooks = {} }
+    if late and client == "era" then
+        local toc = folder .. "/Blizzard_MacroUI/Blizzard_MacroUI_Classic.toc"
+        if readFile(toc) then index.macroUIToc = toc end
+    end
     if not late then
         -- Class identity depends on the factory's private registry. Load the
         -- active library before either client's fallback creates a root.
@@ -1412,6 +1416,7 @@ function M.load(st, folder, client, env, late)
         indexes[key] = index
     end
     if not late then st.modifiedClicks = index.modifiedClicks end
+    if late then st.stockMacroUIToc = index.macroUIToc end
     if late and env and st.surface and st.surface.game and st.surface.game.templateNames then
         local known = st.surface.templates8 or {}
         local wanted = {}

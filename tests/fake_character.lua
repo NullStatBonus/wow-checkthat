@@ -20557,6 +20557,7 @@ return function(env)
                 and before.isUnlocked ~= false and after.isUnlocked ~= false
                 and (before.id or old.selectedSpec) ~= (after.id or v.selectedSpec) then
                 ev("PLAYER_SPECIALIZATION_CHANGED", "player")
+                ev("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
             end
         end
         if client == "era" and group == (old.activeGroup or 1) and not v.selectedSpec and not old.selectedSpec then
@@ -20580,6 +20581,36 @@ return function(env)
     end
     function fires.traits(v, old)
         if client == "forever" and not deepEq(v.bySpec or {}, old.bySpec or {}) then ev("TRAIT_CONFIG_LIST_UPDATED") end
+        if client == "era" and type(old.configs) == "table" and type(v.configs) == "table" then
+            -- Era can read generic configurations through C_Traits independently of class loadouts.
+            local function genericConfig(id, row)
+                if not isID(id) or type(row) ~= "table" or row.ID ~= id or row.type ~= _G.Enum.TraitConfigType.Generic
+                    or type(row.name) ~= "string" or type(row.treeIDs) ~= "table"
+                    or type(row.usesSharedActionBars) ~= "boolean" then return false end
+                local count = 0
+                for index, treeID in pairs(row.treeIDs) do
+                    if not isID(index) or index > #row.treeIDs or not isID(treeID) then return false end
+                    count = count + 1
+                end
+                return count == #row.treeIDs
+            end
+            local created, deleted = {}, {}
+            for id, row in pairs(v.configs) do
+                if not old.configs[id] and genericConfig(id, row) then created[#created + 1] = id end
+            end
+            for id, row in pairs(old.configs) do
+                if not v.configs[id] and genericConfig(id, row) then deleted[#deleted + 1] = id end
+            end
+            table.sort(created)
+            table.sort(deleted)
+            for _, id in ipairs(created) do
+                local row = v.configs[id]
+                ev("TRAIT_CONFIG_CREATED", { ID = id, type = row.type, name = row.name,
+                    treeIDs = copy(row.treeIDs), usesSharedActionBars = row.usesSharedActionBars })
+            end
+            for _, id in ipairs(deleted) do ev("TRAIT_CONFIG_DELETED", id) end
+            if #created > 0 or #deleted > 0 then ev("TRAIT_CONFIG_LIST_UPDATED") end
+        end
         if client == "forever" and isID(v.activeConfigID) and v.activeConfigID ~= old.activeConfigID then
             ev("ACTIVE_COMBAT_CONFIG_CHANGED", v.activeConfigID)
         end

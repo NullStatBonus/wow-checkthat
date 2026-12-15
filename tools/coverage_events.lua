@@ -641,8 +641,13 @@ local function exercise(ctx)
         end
     else
         local tabs = { { id = 71 }, { id = 72 } }
-        change("traits", { talents = { selectedSpec = 1, tabs = tabs },
-            traits = { trees = { [7] = { nodes = { 8 } } }, entries = { [11] = { definitionID = 10 } } } })
+        local traits = { configs = {}, trees = { [7] = { nodes = { 8 } } }, entries = { [11] = { definitionID = 10 } } }
+        change("traits", { talents = { selectedSpec = 1, tabs = tabs }, traits = traits })
+        traits.configs[5] = { ID = 5, type = Enum.TraitConfigType.Generic, name = "Example",
+            treeIDs = { 7 }, usesSharedActionBars = false }
+        change("new-config", { traits = traits })
+        traits.configs[5] = nil
+        change("delete-config", { traits = traits })
         change("specialization", { talents = { selectedSpec = 2, tabs = tabs } })
     end
     if C_Traits.CommitConfig then
