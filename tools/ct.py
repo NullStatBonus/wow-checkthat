@@ -3063,14 +3063,23 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                 if not rec or (rec.get("verdict") == "deselected" and not rec.get("attempts")):
                     continue
                 finished = _pos(run.get("endedAt"))
+                category = categories.get(sid)
+                selection_conflict = ((rid in orders and orders[rid][sid] != 1)
+                                      or (category and run.get("cat", {}).get(sid, category) != category)
+                                      or (category and "selected" in run and run["selected"].get(category) is not True))
+                attempts = rec.get("attempts") or []
                 if not finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
-                    # The handoff can resume unfinished cards. They supply no verdict for drift.
-                    if pending_steps is not None and run.get("targetVersion") == version and run.get("planDigest") == digest:
-                        active = (rec.get("attempts") or [{}])[-1]
-                        if active.get("build", run.get("build")) == build:
+                    # Only a current, consistently selected card can be resumed.
+                    attempt = attempts[-1] if attempts else {}
+                    if (run.get("targetVersion") != version or run.get("planDigest") != digest
+                            or attempt.get("build", run.get("build")) != build):
+                        continue
+                    if not selection_conflict:
+                        if pending_steps is not None:
                             pending_steps.add(sid)
-                    continue
-                attempt = next((a for a in reversed(rec.get("attempts") or []) if a.get("verdict")), {})
+                        continue
+                else:
+                    attempt = next((a for a in reversed(attempts) if a.get("verdict")), {})
                 row = {"client": fl, "step": sid, "run": rid, "attempt": attempt.get("n"), "predicted": prediction["predicted"]}
                 rows.append(row)
                 if run.get("targetVersion") != version:
@@ -3087,10 +3096,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                     assertions = step.get("assertions") or []
                     outcomes = attempt.get("outcomes") or []
                     required = [i for i, a in enumerate(assertions) if not a.get("diagnostic")]
-                    category = categories.get(sid)
-                    if ((rid in orders and orders[rid][sid] != 1)
-                            or (category and run.get("cat", {}).get(sid, category) != category)
-                            or (category and "selected" in run and run["selected"].get(category) is not True)):
+                    if selection_conflict:
                         row["status"] = "selection-conflict"
                     elif attempt.get("evidence") == "contradicts" or attempt.get("claimed", result) != result and result == "fail":
                         row["status"] = "contradicted"

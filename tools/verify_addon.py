@@ -122,13 +122,13 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         observed = probe.get("build") or build
         pending = evidence if observed == build else ct.drift_evidence(
             {flavor: predicted}, runs, plan, version, {cl: observed}, pending_steps=unfinished)
-        waiting = {r["step"] for r in pending["rows"] if r["status"] == "open-matched"}
+        waiting = {r["step"] for source in (evidence, pending) for r in source["rows"] if r["status"] == "open-matched"}
         finished = {r["step"] for r in pending["rows"] if r["status"] == "matched"}
         disputed = step_conflicts | {r["step"] for r in pending["rows"] if ct.evidence_conflict(r["status"])}
         calibration = [sid for sid in unresolved if sid in finished and sid not in disputed]
         retry = {r["step"] for source in (evidence, pending) for r in source["rows"]
                  if r["status"].startswith("open-") and ct.evidence_conflict(r["status"])}
-        resume = [sid for sid in steps if sid in unfinished] if unresolved else []
+        resume = [sid for sid in unresolved if sid in unfinished and sid not in calibration and sid not in waiting]
         pending_end = [] if retry or resume else [sid for sid in unresolved if sid in waiting and sid not in disputed and sid not in finished]
         current = bool(build and all(v == build for v in provenance.values()))
         attributed = current_calls(got["measuredCalls"][cl]) and (block is None or current_calls(block["measuredCalls"]))

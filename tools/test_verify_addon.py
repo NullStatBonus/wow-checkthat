@@ -657,6 +657,57 @@ end)
         finished["endedAt"] = None
         self.assertNotIn("row.restore", self.report()["clients"]["era"]["pendingEnd"])
 
+    def test_pending_selection_conflict_is_not_a_card_to_resume(self):
+        for client in ("era", "forever"):
+            finished = self.runs[client + "-private"]
+            sid = "row.restore"
+            current = dict(finished, endedAt=None, steps={sid: dict(verdict="pending", attempts=[])},
+                           order=[sid], selected={"rows": True}, cat={sid: "rows"})
+            with patch.dict(self.runs, current=current):
+                self.assertTrue(self.report()["verified"])
+                for change in (dict(order=[]), dict(order=[sid, sid]), dict(selected={}), dict(cat={sid: "other"})):
+                    with self.subTest(client=client, change=change), patch.dict(current, change):
+                        report = self.report()
+                        row = report["clients"][client]
+                        self.assertFalse(report["verified"])
+                        self.assertIn("open-selection-conflict", row["evidence"][sid])
+                        self.assertEqual(row["pendingSteps"], [])
+                        with tempfile.TemporaryDirectory() as d:
+                            v.write_handoff(d, self.plan, report, self.got)
+                            guide = (Path(d) / "guide.txt").read_text()
+                            self.assertIn("selection", guide)
+                            self.assertNotIn("/ct tracker", guide)
+                            self.assertNotIn("/ct end", guide)
+                        with patch.dict(current, build="old"):
+                            self.assertTrue(self.report()["verified"])
+
+    def test_newer_probe_does_not_erase_open_matches_on_the_simulator_build(self):
+        run = self.runs["era-private"]
+        run["endedAt"] = None
+        self.probes["era"] = dict(status="incompatible", build="2")
+        report = self.report()
+        self.assertFalse(report["verified"])
+        self.assertEqual(report["clients"]["era"]["pendingEnd"], list(run["steps"]))
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("collect", guide)
+            self.assertNotIn("/ct focus", guide)
+            self.assertNotIn("/ct import", guide)
+
+    def test_split_evidence_does_not_request_already_finished_cards(self):
+        finished = self.runs["forever-private"]
+        del finished["steps"]["row.restore"]
+        self.runs["open"] = dict(finished, endedAt=None, steps={
+            sid: dict(verdict="pending", attempts=[]) for sid in ("row.select", "row.restore")})
+        report = self.report()
+        self.assertEqual(report["clients"]["forever"]["pendingSteps"], ["row.restore"])
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("row.restore", guide)
+            self.assertNotIn("row.select", guide)
+
     def test_handoff_prioritizes_open_conflict_before_ending_a_run(self):
         run = self.runs["era-private"]
         run["endedAt"] = None
