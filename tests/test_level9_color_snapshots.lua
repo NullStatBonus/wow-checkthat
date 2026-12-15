@@ -47,4 +47,44 @@ test("invalid color snapshots preserve Forever overrides and publish no partial 
     end, W.FOREVER)
 end)
 
+test("Forever refreshes item quality markup on visible history lines", function()
+    W.ok(9, function(ctx)
+        local frame = CreateFrame("Frame")
+        local line, hidden = frame:CreateFontString(), frame:CreateFontString()
+        local markup = "|cnIQ3:Rare|r ||cnIQ2:escaped|r |cnIQ99:unknown|r |cnI||Q1:broken|r"
+        line:SetText(markup)
+        hidden:SetFormattedText("%s", markup)
+        local initial = ctx.itemTextColors(line)
+        local rgb = C_ColorOverrides.GetColorForQuality(3)
+        T.same(initial, { [3] = { rgb.r, rgb.g, rgb.b } })
+        local chat = { visibleLines = { line, hidden }, scrollOffset = 2,
+            historyBuffer = { GetEntryAtIndex = function(_, i) return i == 3 end } }
+        local key = Enum.ColorOverride.ItemQualityRare
+        ctx.state({ colorOverrides = { [key] = { .25, .75, .125 } } })
+        T.same(ctx.itemTextColors(line), initial)
+        ScrollingMessageFrameMixin.OnColorsUpdated(chat)
+        local resolved = ctx.itemTextColors(line)
+        T.same(resolved, { [3] = { .25, .75, .125 } })
+        resolved[3][1] = 1
+        T.eq(ctx.itemTextColors(line)[3][1], .25)
+        T.same(ctx.itemTextColors(hidden), initial)
+        T.eq(line:GetText(), markup)
+        T.same({ line:GetTextColor() }, { 1, 1, 1, 1 })
+        ctx.state({ colorOverrides = false })
+        line:OnColorsUpdated()
+        T.same(ctx.itemTextColors(line), initial)
+        line:SetText("plain")
+        T.same(ctx.itemTextColors(line), {})
+        T.raises(function() ctx.itemTextColors(frame) end, "FontString")
+    end, W.FOREVER)
+end)
+
+test("Era does not infer item color markup from Forever", function()
+    W.ok(9, function(ctx)
+        local line = CreateFrame("Frame"):CreateFontString()
+        line:SetText("|cnIQ3:Rare|r")
+        T.raises(function() ctx.itemTextColors(line) end, "Forever")
+    end, W.ERA)
+end)
+
 W.finish()

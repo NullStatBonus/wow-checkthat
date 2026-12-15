@@ -14018,8 +14018,14 @@ return function(env)
             if rgb then return _G.CreateColor(rgb[1], rgb[2], rgb[3], 1) end
         end
         def("C_ColorOverrides.GetDefaultColorForQuality", defaultColor)
+        function st.itemQualityRGB(quality)
+            local keys = rawget(_G, "ITEM_QUALITY_OVERRIDES")
+            local key = type(keys) == "table" and rawget(keys, quality)
+            return S.colorOverrides and S.colorOverrides[key] or (st.surface.qualityColors or {})[tostring(quality)]
+        end
         def("C_ColorOverrides.GetColorForQuality", function(quality)
-            return override(_G.ITEM_QUALITY_OVERRIDES[quality]) or defaultColor(quality)
+            local rgb = st.itemQualityRGB(quality)
+            if rgb then return _G.CreateColor(rgb[1], rgb[2], rgb[3], 1) end
         end)
         def("C_ColorOverrides.GetColorOverrideInfo", function(key)
             local color = override(key)

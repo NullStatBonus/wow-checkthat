@@ -689,6 +689,7 @@ end
 local mouseMethods = {MouseDown=scriptedMouse("MouseDown"), MouseUp=scriptedMouse("MouseUp"),
     FocusEnter=scriptedFocus("OnEnter"), FocusExit=scriptedFocus("OnLeave")}
 local function implementation(frames,k)
+    if k == "OnColorsUpdated" and not (frames.surface and frames.surface.client == "forever") then return nil end
     if frames.returns and frames.returns[k] and mouseMethods[k] then return mouseMethods[k] end
     return X[k]
 end
@@ -996,10 +997,40 @@ local function byteOffset(text, pos)
     while pos > 0 and text:sub(pos + 1, pos + 1):match("[\128-\191]") do pos = pos - 1 end
     return pos
 end
+-- ColorManager.GetFormattedStringForItemQuality uses |cnIQ<number>:.
+-- Cache resolved RGB triples separately from the source text and base color.
+function X.OnColorsUpdated(self)
+    local frames = rawget(self, "_frames8")
+    local resolve = frames and frames.st and frames.st.itemQualityRGB
+    if not resolve then return end
+    local text, colors = rawget(self, "text")
+    if type(text) == "string" and text:find("|cnIQ", 1, true) then
+        for digits in text:gsub("||", " "):gmatch("|cnIQ(%d+):") do
+            local quality = tonumber(digits)
+            local rgb = resolve(quality)
+            if rgb then
+                colors = colors or {}
+                colors[quality] = { rgb[1], rgb[2], rgb[3] }
+            end
+        end
+    end
+    if colors or W[self] and W[self].itemTextColors then ws(self).itemTextColors = colors end
+end
+function M.itemTextColors(frames, font)
+    assert(frames.surface.client == "forever", "itemTextColors needs Forever")
+    assert(kindOf(font) == "fontstring" and rawget(font, "_frames8") == frames, "expected a FontString from this client")
+    local result = {}
+    for quality, rgb in pairs(ws(font).itemTextColors or {}) do
+        result[quality] = { rgb[1], rgb[2], rgb[3] }
+    end
+    return result
+end
 function X.SetText(self, v)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
     self.text = v
-    if kindOf(self) == "editbox" then
+    local kind = kindOf(self)
+    if kind == "fontstring" then X.OnColorsUpdated(self) end
+    if kind == "editbox" then
         local t = slots(self)
         t.selection, t.cursor = nil, #tostring(v or "")
     end

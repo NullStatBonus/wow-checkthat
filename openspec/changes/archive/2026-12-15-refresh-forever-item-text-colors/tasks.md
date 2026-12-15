@@ -1,0 +1,3 @@
+- [x] 1.1 Check census evidence and both client sources.
+- [x] 1.2 Reproduce missing resolution and malformed escape handling.
+- [x] 1.3 Verify visible history refresh, resets, copy isolation, text geometry and Era limits.
