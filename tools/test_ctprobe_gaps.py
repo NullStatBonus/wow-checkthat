@@ -302,11 +302,15 @@ class Importer(unittest.TestCase):
         import argparse, contextlib, io
         out = os.path.join(self.dir.name, "measured-gaps.json")
         with open(out, "w", encoding="utf-8") as fh:
-            json.dump({"format": 1, "clients": {"era": {"build": "1.15.8.1", "gaps": {"M1": {"WARRIOR-Human-60": {"v": 1}}}}}}, fh)
+            json.dump({"format": 1, "clients": {
+                "era": {"build": "1.15.8.1", "gaps": {"M1": {"WARRIOR-Human-60": {"v": 1}}}},
+                "forever": {"build": "1.60.1.71309", "gaps": {"W6": {"one": {"v": 1}}}},
+            }}, fh)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(self.ct.cmd_gaps(argparse.Namespace(src=self.src, out=out, check=False)), 0)
         with open(out, encoding="utf-8") as fh:
             data = json.load(fh)
+        self.assertEqual(data["clients"]["forever"]["gaps"]["W6"]["one"]["sourceBuild"], "1.60.1.71309")
         self.assertEqual(sorted(data["clients"]["era"]["gaps"]), ["M1", "U1", "U3", "U6"])
         self.assertEqual(data["clients"]["era"]["build"], "1.15.9.71313")
         self.assertEqual(data["clients"]["era"]["gaps"]["M1"]["WARRIOR-Human-60"]["sourceBuild"], "1.15.8.1")

@@ -82,20 +82,57 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
     return report
 
 
+# Inputs consumed by the level 9 calibration replays on both clients. Only
+# multi-session replays can choose between multiple character observations.
+CALIBRATION_FIELDS = {
+    "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
+    "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
+    "M16": ("calls", "events", "registered"), "T1": ("atOnce", "later"),
+    "T2": ("uncachedItemId", "uncachedLink"), "T4": ("setHyperlink", "refresh"),
+    "W6": ("ReputationFrame",), "W7": ("samples",), "W9": ("events",),
+    "W11": ("buttonPanel", "editBoxInput"), "W12": ("templates",),
+    "W16": ("events", "findVisible"), "W17": ("hover",), "W18": ("open",),
+    "W19": ("protected",), "W23": ("types",),
+}
+
+
+def gap_build(bundle):
+    build = bundle["build"]
+    gaps = bundle.get("gaps", {})
+    if any(row.get("sourceBuild", build) != build for rows in gaps.values() for row in rows.values()):
+        return "mixed"
+    for name, fields in CALIBRATION_FIELDS.items():
+        rows = gaps.get(name)
+        if not rows:
+            return "missing"
+        if len(rows) > 1 and name not in ("H3", "H5", "W17", "W18"):
+            return "ambiguous"
+        for row in rows.values():
+            data = row.get("v")
+            if not isinstance(data, dict) or any(
+                    not isinstance(data.get(field), (dict, list)) or not data[field] for field in fields):
+                return "missing"
+    return build
+
+
+def value_build(bundle):
+    # A recorded zero-return call is data. Empty template maps and error-only rows are not.
+    for templates in bundle.get("functions", {}).values():
+        for row in templates.values():
+            n = row.get("n")
+            if type(n) is int and 0 <= n <= ct.VALUE_MAX_RETURNS and isinstance(row.get("v", {}), (dict, list)):
+                return bundle["build"]
+    return "missing"
+
+
 def provenance():
     def read(name):
         with open(os.path.join(ct.ROOT, "tools", "clients", name + ".json"), encoding="utf-8") as f:
             return json.load(f)
     values = read("measured-values")["clients"]
     gaps = read("measured-gaps")["clients"]
-    def gap_build(bundle):
-        build = bundle["build"]
-        if any(row.get("sourceBuild", build) != build
-               for rows in bundle.get("gaps", {}).values() for row in rows.values()):
-            return "mixed"
-        return build
-
-    return {cl: dict(census=read(cl)["build"], values=values[cl]["build"], gaps=gap_build(gaps[cl]))
+    return {cl: dict(census=read(cl)["build"], gaps=gap_build(gaps[cl]),
+                     values=value_build(values[cl]))
             for cl in ct.CLIENT_ALIAS}
 
 

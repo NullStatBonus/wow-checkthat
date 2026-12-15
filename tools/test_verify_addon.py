@@ -15,19 +15,52 @@ import verify_addon as v
 
 
 class Verification(unittest.TestCase):
-    def test_mixed_gap_readings_cannot_claim_build_alignment(self):
+    def test_calibration_bundles_need_actual_observations_for_live_credit(self):
+        source = Path(ct.ROOT) / "tools/clients"
+        gaps = json.loads((source / "measured-gaps.json").read_text())["clients"]
         with tempfile.TemporaryDirectory() as tmp, patch.object(ct, "ROOT", tmp):
             root = Path(tmp) / "tools/clients"
             root.mkdir(parents=True)
-            clients = {cl: {"build": "1.2.3.4"} for cl in ct.CLIENT_ALIAS}
+            clients = {cl: {"build": "1", "functions": {"Read": {"": {"n": 0, "v": {}}}}}
+                       for cl in ct.CLIENT_ALIAS}
             for cl in clients:
-                (root / (cl + ".json")).write_text(json.dumps(clients[cl]))
-            (root / "measured-values.json").write_text(json.dumps({"clients": clients}))
-            clients["era"]["gaps"] = {"W6": {"example": {"sourceBuild": "1.2.3.3", "v": {}}}}
-            (root / "measured-gaps.json").write_text(json.dumps({"clients": clients}))
-            self.assertEqual(v.provenance()["era"]["gaps"], "mixed")
-            self.assertEqual(v.provenance()["forever"]["gaps"], "1.2.3.4")
+                (root / (cl + ".json")).write_text(json.dumps({"build": "1"}))
+                for rows in gaps[cl]["gaps"].values():
+                    for row in rows.values():
+                        row.pop("sourceBuild", None)
+                gaps[cl]["build"] = "1"
 
+            def check(key=None, status=None):
+                for filename, data in (("values", clients), ("gaps", gaps)):
+                    (root / ("measured-" + filename + ".json")).write_text(json.dumps({"clients": data}))
+                self.builds = v.provenance()
+                report = self.report()
+                self.assertTrue(report["offlinePassed"])
+                self.assertTrue(report["clients"]["forever"]["verified"])
+                self.assertEqual(report["verified"], key is None)
+                if key:
+                    self.assertEqual(self.builds["era"][key], status)
+
+            check()
+            with patch.dict(clients["era"], functions={}):
+                check("values", "missing")
+            with patch.dict(clients["era"], functions={"Read": {"": {}}}):
+                check("values", "missing")
+            with patch.dict(gaps["era"], gaps={}):
+                check("gaps", "missing")
+            readings = gaps["era"]["gaps"]
+            with patch.dict(readings, W6={}):
+                check("gaps", "missing")
+            with patch.dict(readings, W6={"one": {"v": {"FriendsFrame": {}}}}):
+                check("gaps", "missing")
+            with patch.dict(readings, W7={"one": {"v": {"samples": "failed"}}}):
+                check("gaps", "missing")
+            with patch.dict(readings, H6={"one": {"error": "failed"}}):
+                check("gaps", "missing")
+            with patch.dict(readings["W6"], duplicate=next(iter(readings["W6"].values()))):
+                check("gaps", "ambiguous")
+            with patch.dict(next(iter(readings["H5"].values())), sourceBuild="older"):
+                check("gaps", "mixed")
 
     def setUp(self):
         self.plan = ct.merge_sections(ct.load_yaml(os.path.join(ct.ROOT, "examples/RowCheck/plans/row.yaml")))

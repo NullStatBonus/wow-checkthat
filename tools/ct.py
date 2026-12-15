@@ -4346,12 +4346,13 @@ def _merge_gaps(path, found):
         if not isinstance(old, dict) or old.get("format") not in (1, GAPS_FORMAT) or not isinstance(old.get("clients"), dict):
             raise ValueError("unsupported gap bundle")
         data.update(old, format=GAPS_FORMAT)
+    # The format applies to both clients even when this import updates only one.
+    for bundle in data["clients"].values():
+        for chars in bundle["gaps"].values():
+            for reading in chars.values():
+                reading.setdefault("sourceBuild", bundle["build"])
     for client, rec in found.items():
         have = data["clients"].setdefault(client, {"gaps": {}, "build": rec["build"]})
-        # Format 1 stored only the bundle build. Preserve that attribution before advancing it.
-        for chars in have["gaps"].values():
-            for reading in chars.values():
-                reading.setdefault("sourceBuild", have["build"])
         have["build"] = max(have["build"], rec["build"], key=_gap_build)
         for gid, chars in rec["gaps"].items():
             rows = have["gaps"].setdefault(gid, {})
