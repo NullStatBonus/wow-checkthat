@@ -20016,6 +20016,13 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        -- EclipseBarFrame recognizes these directions in the legacy native payload.
+        if client == "era" and v.eclipseDirection ~= old.eclipseDirection then
+            local valid = { sun = true, moon = true, none = true }
+            if valid[v.eclipseDirection] and valid[old.eclipseDirection] then
+                ev("ECLIPSE_DIRECTION_CHANGE", v.eclipseDirection)
+            end
+        end
         -- ExpansionTrial's listener reads the optional fifth argument only for a trial upgrade.
         if old.expansion ~= nil and v.expansion ~= nil then
             local account, previous = v.accountExpansion or v.expansion, old.accountExpansion or old.expansion
@@ -21411,7 +21418,6 @@ return function(env)
         if old.activeEntry and v.entryExpiration then
             ev(v.entryExpiration == "timeout" and "LFG_LIST_ENTRY_EXPIRED_TIMEOUT" or "LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS")
         end
-        local finder = client == "forever" and _G.C_LFGInfo.IsLFDEnabled()
         local offer = v.backfill
         if offer and _G.CanPartyLFGBackfill() and not deepEq(offer, old.backfill) then
             ev("LFG_OFFER_CONTINUE", offer.name, offer.id, offer.typeID)
@@ -21430,7 +21436,8 @@ return function(env)
             elseif v.proposalResult == "succeeded" then ev("LFG_PROPOSAL_SUCCEEDED")
             else ev("LFG_PROPOSAL_DONE") end
         end
-        if finder and not deepEq(v.random or {}, old.random or {}) then ev("LFG_UPDATE_RANDOM_INFO") end
+        -- Catalog reads are independent of local queue access.
+        if not deepEq(v.random or {}, old.random or {}) then ev("LFG_UPDATE_RANDOM_INFO") end
         if v.readyCheck and old.readyCheck then ev("LFG_READY_CHECK_UPDATE")
         elseif v.readyCheck then ev("LFG_READY_CHECK_SHOW", v.readyCheck.isRequeue == true)
         elseif old.readyCheck then ev("LFG_READY_CHECK_HIDE") end

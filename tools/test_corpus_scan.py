@@ -1043,8 +1043,7 @@ return function() return nil, nil, nil, nil, {
                                 ACCOUNT_MONEY=["account-withdrawal"],
                                 GUILDBANKBAGSLOTS_CHANGED=["bank", "query-bank"], GUILDBANKFRAME_OPENED=["bank"],
                                 GUILDBANKFRAME_CLOSED=["close-bank"])
-                expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"],
-                                LFG_UPDATE_RANDOM_INFO=["finder", "leave-finder"])
+                expected.update(LFG_UPDATE=["queue-dungeon"], LFG_QUEUE_STATUS_UPDATE=["queue-dungeon"])
                 expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
                 expected.update(UNIT_POWER_POINT_CHARGE=["questgiver", "units"], PLAYER_PVP_FLAG_CHANGED=["death", "pvp"])
                 expected.update(SUPER_TRACKING_CHANGED=["supertrack-quest"], PLAYER_SWING_RANGE_UPDATE=["attack-target"],
@@ -1074,6 +1073,7 @@ return function() return nil, nil, nil, nil, {
                             TRANSMOG_COLLECTION_SOURCE_REMOVED=["remove-appearance"],
                             COOLDOWN_VIEWER_DATA_LOADED=["cooldowns-loaded"],
                             COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED=["cooldown-override"])
+            expected["LFG_UPDATE_RANDOM_INFO"] = ["finder", "leave-finder"]
             expected["NEW_PET_ADDED"] = ["pet-collection"]
             expected.update(SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
                             SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
@@ -1088,7 +1088,7 @@ return function() return nil, nil, nil, nil, {
                 expected[name] = ["incoming-loot"]
                 client_inbound.add(name)
             if client == "era":
-                expected.update(TALENT_GROUP_ROLE_CHANGED=["talent-role"],
+                expected.update(ECLIPSE_DIRECTION_CHANGE=["halt"], TALENT_GROUP_ROLE_CHANGED=["talent-role"],
                                 ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
                                 TRAIT_CONFIG_CREATED=["new-config"], TRAIT_CONFIG_DELETED=["delete-config"],
                                 TRAIT_CONFIG_LIST_UPDATED=["delete-config", "new-config"],

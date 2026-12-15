@@ -833,9 +833,9 @@ local function exercise(ctx)
     action("pet-stop", PetStopAttack)
     action("start-attack", AttackTarget)
     action("stop-attack", StopAttack)
-    change("move", { player = { impulseID = 1, runes = { { type = 1, ready = false } }, portraitRevision = 0, guildInviteDeclineEnabled = false, moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
+    change("move", { player = { eclipseDirection = GetEclipseDirection and "sun" or nil, impulseID = 1, runes = { { type = 1, ready = false } }, portraitRevision = 0, guildInviteDeclineEnabled = false, moving = true, stealthed = true, afk = true, xpDisabled = true, weaponEnchants = { main = { id = 123 } }, powerBarID = 3, displayID = 22, phaseReason = 1,
         incomingRes = true, actionBar = { bonusOffset = 1, extra = true, override = true } } })
-    change("halt", { player = { runes = { { type = 2, ready = true } }, portraitRevision = 1, guildInviteDeclineEnabled = true, companions = {} } })
+    change("halt", { player = { eclipseDirection = GetEclipseDirection and "moon" or nil, runes = { { type = 2, ready = true } }, portraitRevision = 1, guildInviteDeclineEnabled = true, companions = {} } })
     change("learn-companion", { player = { companions = { CRITTER = {
         { creatureID = 7, spellID = 8, name = "Companion", icon = "icon", active = false },
     } } } })
@@ -872,7 +872,7 @@ local function exercise(ctx)
         local enabled = C_LFGInfo.IsLFDEnabled()
         local function finder(trigger, row)
             row.dungeons = { [11] = { name = "Cave", category = 1 } }
-            if enabled then row.random = { 11 } end
+            row.random = { 11 }
             change(trigger, { lfg = row })
         end
         finder("finder", {})

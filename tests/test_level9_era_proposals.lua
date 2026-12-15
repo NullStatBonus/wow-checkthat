@@ -45,4 +45,27 @@ test("Era queue removal publishes the empty queue before both callbacks", functi
     end, W.ERA)
 end)
 
+test("Era random dungeon snapshots publish the ordered pool without enabling the finder", function()
+    W.ok(9, function(ctx)
+        local seen, listener = {}, CreateFrame("Frame")
+        listener:RegisterEvent("LFG_UPDATE_RANDOM_INFO")
+        listener:SetScript("OnEvent", function(_, _, ...)
+            T.eq(select("#", ...), 0)
+            local count = GetNumRandomDungeons()
+            seen[#seen + 1] = { count, (GetLFGRandomDungeonInfo(1)) }
+        end)
+        local pool = { dungeons = { [11] = { category = 1 }, [22] = { category = 1 } }, random = { 11, 22 } }
+        ctx.character({ lfg = pool })
+        ctx.character({ lfg = pool })
+        T.raises(function() ctx.character({ lfg = { random = { 33 } } }) end, "known dungeon")
+        pool.random = { 22, 11 }
+        ctx.character({ lfg = pool })
+        ctx.character({ lfg = false })
+        ctx.character({ lfg = false })
+        T.same(seen, { { 2, 11 }, { 2, 22 }, { 0 } })
+        T.eq(C_LFGInfo.IsLFDEnabled(), false)
+        T.eq(GetLFGMode(1), nil)
+    end, W.ERA)
+end)
+
 W.finish()

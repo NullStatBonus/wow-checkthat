@@ -743,6 +743,15 @@ Era Classic QueueStatusFrame registers proposal, queue and role callbacks.
 The fixture uses the existing queue and proposal snapshots for delivery.
 CTProbe reports both dungeon and raid finders disabled on 71313. The probe
 uses a supplied queue on Era and a local join on Forever.
+Era LFGInfoDocumentation declares no arguments for `LFG_UPDATE_RANDOM_INFO`.
+Addons read the random dungeon catalog on both clients. A fixture change
+signals the new order independently of queue access.
+
+Era UnitDocumentation specifies one direction string for
+`ECLIPSE_DIRECTION_CHANGE`. The historical Cata EclipseBarFrame recognizes
+`sun`, `moon` and `none`. Only Era exposes `GetEclipseDirection` in the
+two censuses. This models explicit direction changes without loading that UI.
+Neither callback has a live timing sample.
 
 Era UnitDocumentation and the loaded BuffFrame and AuraUtil support the
 player token for specialization changes. SharedTalentFrame handles tree,

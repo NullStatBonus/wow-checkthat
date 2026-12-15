@@ -793,3 +793,10 @@ The coverage report SHALL identify W23 as the source of the idle widget reads an
 #### Scenario: Compare the later Forever capture
 - **WHEN** the two Frame getters agree with the independent 71346 capture
 - **THEN** their comparison records agreement and their W23 provider remains modeled
+
+### Requirement: Observe catalog and direction changes
+Event coverage SHALL exercise fixture changes through the character runner.
+
+#### Scenario: Era listener delivery
+- **WHEN** the probe changes Eclipse direction and supplies then removes a random dungeon pool
+- **THEN** the listener observes one direction argument and zero catalog arguments on each respective callback

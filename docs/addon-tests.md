@@ -523,6 +523,8 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On Era, set `ctx.character({ player = { eclipseDirection = "sun" } })` and change the direction to `"moon"` or `"none"`. Only changes between these three values fire `ECLIPSE_DIRECTION_CHANGE`. The listener can read the new direction with `GetEclipseDirection()`. Forever lacks this getter.
+
 On both clients, type into the visible
 `LFGListingFrame.ActivityView.Comment.EditBox` with `ctx.type`.
 Posting or updating a premade listing carries the user edit into
@@ -1336,7 +1338,7 @@ Use `group.worldPVP` to identify a world PvP group. Valid battleground AFK reque
 
 ### Group finder, gamepad and loot fixtures
 
-Use `ctx.character({ lfg = ... })` at level 9. On either client, supply a known dungeon and a proposal. Calling `AcceptProposal()` records the local response. Replace the proposal with `proposalResult = "succeeded"` or `"failed"` on the next finder snapshot to model the server result. Clearing a pending proposal without a result delivers `LFG_PROPOSAL_DONE`. On Forever, a change to the random dungeon ID list refreshes random dungeon information. On Era, snapshots exercise the queue status callbacks while dungeon and raid finder access stays disabled.
+Use `ctx.character({ lfg = ... })` at level 9. On either client, supply a known dungeon and a proposal. Calling `AcceptProposal()` records the local response. Replace the proposal with `proposalResult = "succeeded"` or `"failed"` on the next finder snapshot to model the server result. Clearing a pending proposal without a result delivers `LFG_PROPOSAL_DONE`. On either client, set `lfg.random = { 11 }` with dungeon 11 in `lfg.dungeons`. Adding, reordering or removing IDs fires `LFG_UPDATE_RANDOM_INFO` after `GetLFGRandomDungeonInfo` reflects the new order. On Era, snapshots exercise the queue status callbacks while dungeon and raid finder access stays disabled.
 
 Set `input.device` to `"gamepad"` and back to `"keyboard"` or `"mouse"` to exercise hotkey refreshes. The harness uses `input.gamepad.enabled` for cursor capability. Free look and cursor control have separate switches. On Forever, removing a temporary CVar reveals its saved value.
 
