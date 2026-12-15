@@ -1,0 +1,3 @@
+- [x] 1.1 Check pinned documentation and census on both clients.
+- [x] 1.2 Test consumption, denial, reset and unresolved calls.
+- [x] 1.3 Implement allowance checks and document limits.

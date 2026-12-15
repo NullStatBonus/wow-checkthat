@@ -517,6 +517,7 @@ return function(env)
         end)
     end
     def("C_Widget.IsWidget", function(o) return type(o) == "table" and rawget(o, "_frames8") == st.frames end)
+    local limitedInput
     -- UISystemVisibilityManager, LimitedInput, InterfaceFileManifest and CurveUtil documentation.
     -- Keep the typed fallback for absent fixtures. The stock data and idle policies are unmeasured.
     do
@@ -546,9 +547,10 @@ return function(env)
                 if values[id] ~= nil then return values[id] end
                 return fallback(path, false, id)
             end)
+            return function() return values end
         end
         booleanMap("systemVisibility", "C_SystemVisibilityManager.IsSystemVisible", 0, "SYSTEM_VISIBILITY_CHANGED")
-        booleanMap("limitedInput", "C_LimitedInput.LimitedInputAllowed", 3)
+        limitedInput = booleanMap("limitedInput", "C_LimitedInput.LimitedInputAllowed", 3)
 
         local interfaceArtFiles
         capi.areas.interfaceArtFiles = function(input)
@@ -1802,6 +1804,10 @@ return function(env)
         local function secureCaller(info)
             return not st.taintedExec and info ~= nil and info.source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
         end
+        local function block(name, reason)
+            st.blockedActions = st.blockedActions or {}
+            st.blockedActions[#st.blockedActions + 1] = { action = name, restriction = reason }
+        end
         -- These protected functions deny addon callers even outside combat.
         -- The native effects of secure calls are unknown and remain unresolved.
         for _, name in ipairs({ "SetMoveEnabled", "SetTurnEnabled", "Stuck", "PortGraveyard" }) do
@@ -1810,10 +1816,37 @@ return function(env)
                     env.onDefault(name, ...)
                     return
                 end
-                st.blockedActions = st.blockedActions or {}
-                st.blockedActions[#st.blockedActions + 1] = { action = name, secureOnly = true }
+                block(name, "secureOnly")
             end)
         end
+        -- InputDocumentation and LimitedInputDocumentation. Account for a supplied
+        -- gamepad input allowance without dispatching input or moving the cursor.
+        local function limited(name, kind, valid, second)
+            def(name, function(...)
+                local allowed = limitedInput()
+                if secureCaller(debug.getinfo(2, "S")) or not valid(...)
+                    or allowed[kind] == nil or (second and allowed[second] == nil) then
+                    env.onDefault(name, ...)
+                    return
+                end
+                if not allowed[kind] or (second and not allowed[second]) then
+                    block(name, "limitedInput")
+                    return
+                end
+                allowed[kind] = false
+                if second then allowed[second] = false end
+            end)
+        end
+        local function button(b)
+            return b == "LeftButton" or b == "RightButton" or b == "MiddleButton" or b == "Button4" or b == "Button5"
+        end
+        local function number(n) return type(n) == "number" and math.abs(n) < math.huge end
+        local kind = _G.Enum.LimitedInputType
+        limited("SetCursorPosition", kind.MouseMove, function(x, y) return number(x) and number(y) end)
+        limited("SimulateMouseWheel", kind.MouseWheel, number)
+        limited("SimulateMouseDown", kind.MouseDown, button)
+        limited("SimulateMouseUp", kind.MouseUp, button)
+        limited("SimulateMouseClick", kind.MouseDown, button, kind.MouseUp)
         def("forceinsecure", function() st.taintedExec = true end)
         def("issecure", function() return secureCaller(debug.getinfo(2, "S")) end)
         -- The wiki specifies the immediate function for these two APIs.

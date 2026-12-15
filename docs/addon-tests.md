@@ -579,6 +579,8 @@ and grants no item. Use `ctx.state({housing=false})` to reset the fixture.
 
 At level 9, call `ctx.assertClean()` to catch addon attempts to use `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` or `PortGraveyard`. The check includes attempts during addon loading and outside combat. It reports the count and first blocked action even with `allowTaint=true`. The harness performs no movement, death or transport. Calls from simulated secure stock code remain unresolved.
 
+Supply one gamepad event’s allowances with `ctx.state({limitedInput={[Enum.LimitedInputType.MouseWheel]=true}})`. After `SimulateMouseWheel(1)`, `C_LimitedInput.LimitedInputAllowed(Enum.LimitedInputType.MouseWheel)` returns false. A second attempt fails `ctx.assertClean()`. Supply a new map to reset allowances or `limitedInput=false` to clear them. `SetCursorPosition`, `SimulateMouseDown` and `SimulateMouseUp` consume MouseMove, MouseDown and MouseUp respectively. `SimulateMouseClick` requires both down and up. The harness sends no input and leaves the cursor in place.
+
 On both clients, `forceinsecure()` makes the current execution path
 insecure, including nested calls. Secure calls, event handlers, timers and
 runner steps restore the previous status on return. This models explicit

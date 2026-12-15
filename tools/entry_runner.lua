@@ -1562,7 +1562,7 @@ function Runner.run(spec, opts)
                     local blocked = cur.st.blockedActions
                     local kind = "combat"
                     for _, action in ipairs(blocked) do
-                        if action.secureOnly then kind = "protected"; break end
+                        if action.restriction then kind = "protected"; break end
                     end
                     error(("ctx.assertClean: %d blocked %s action(s), first: %s"):format(#blocked, kind, tostring(blocked[1].action)), 2)
                 end
