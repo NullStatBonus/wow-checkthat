@@ -19468,6 +19468,13 @@ return function(env)
     end
     function build.social(v)
         need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
+        for _, club in ipairs(list(v.clubs)) do
+            if type(club) == "table" and club.streamsPending ~= nil then
+                need(type(club.streamsPending) == "boolean" and (isID(club.clubId)
+                    or type(club.clubId) == "string" and club.clubId ~= ""),
+                    "streamsPending needs a boolean and a club ID")
+            end
+        end
         if v.joinConfirmations ~= nil then
             need(type(v.joinConfirmations) == "table", "social.joinConfirmations needs a game account ID map")
             for id, row in pairs(v.joinConfirmations) do
@@ -22018,6 +22025,19 @@ return function(env)
         emit("UNIT_THREAT_SITUATION_UPDATE", changedActors)
     end
     function fires.social(v, old)
+        -- CommunitiesFrame reads the new list by club ID, including an empty result.
+        if old.clubsEnabled and v.clubsEnabled then
+            local waiting = {}
+            for _, club in ipairs(list(old.clubs)) do
+                if type(club) == "table" and club.streamsPending then waiting[club.clubId] = true end
+            end
+            for _, club in ipairs(list(v.clubs)) do
+                if type(club) == "table" and waiting[club.clubId] and not club.streamsPending and type(club.streams) == "table" then
+                    waiting[club.clubId] = nil
+                    ev("CLUB_STREAMS_LOADED", club.clubId)
+                end
+            end
+        end
         if quickJoinEnabled(v) or quickJoinEnabled(old) then
             local function groups(social)
                 local rows = {}

@@ -1,0 +1,3 @@
+- [x] Report catalog references separately.
+- [x] Exercise existing services and cover scene and club callbacks.
+- [x] Compare both pinned traces, check overlap and document limits.

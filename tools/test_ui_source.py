@@ -39,6 +39,31 @@ class UISourceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "event manifest"):
                     ui.gap_evidence(root, "era", root, {}, {}, {}, scope)
 
+    def test_unused_event_evidence_preserves_usage_rows_and_separates_xml(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "era-inventory.csv").write_text("category,name,class,source,deferredBy\n")
+            (root / "A.lua").write_text('f:RegisterEvent("UNIT_MANA")\nf:RegisterEvent([=[CONSOLE_LOG]=])')
+            (root / "B.lua").write_text('-- "CONSOLE_MESSAGE"\nf:RegisterEvent("CONSOLE_LOG")')
+            (root / "C.xml").write_text("""<Ui xmlns="urn:test">
+                <Button text="CONSOLE_MESSAGE"><Scripts><OnLoad><![CDATA[
+                self:RegisterEvent("CONSOLE_LOG") -- "CONSOLE_MESSAGE"
+                ]]></OnLoad></Scripts></Button></Ui>""")
+            used = {"active": ["UNIT_MANA"], "deferredBy": {}, "restrictedBy": {}}
+            catalog = {"active": ["UNIT_MANA", "CONSOLE_LOG"], "deferredBy": {"CONSOLE_MESSAGE": "gate"},
+                       "restrictedBy": {}}
+            ui.report_calls(root, "era", root, {"A.lua": "loaded", "C.xml": "loaded"}, used, catalog_scope=catalog)
+            with (root / "era-event-gap-evidence.csv").open() as stream:
+                self.assertEqual([r["name"] for r in csv.DictReader(stream)], ["UNIT_MANA"])
+            with (root / "era-catalog-event-gap-evidence.csv").open() as stream:
+                rows = {r["name"]: r for r in csv.DictReader(stream)}
+            self.assertEqual(set(rows), {"UNIT_MANA", "CONSOLE_LOG", "CONSOLE_MESSAGE"})
+            self.assertEqual([rows["CONSOLE_LOG"][k] for k in ("loadedReferences", "otherReferences", "xmlHandlers")],
+                             ["A.lua", "B.lua", "C.xml"])
+            self.assertEqual(rows["CONSOLE_LOG"]["addonFamilies"], "0")
+            self.assertEqual([rows["CONSOLE_MESSAGE"][k] for k in ("scope", "gate", "otherReferences", "xmlHandlers")],
+                             ["deferred", "gate", "", ""])
+
     def test_loaded_calls_distinguish_methods_and_ignore_declarations_and_literals(self):
         code = """
             -- Missing()

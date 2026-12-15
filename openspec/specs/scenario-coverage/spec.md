@@ -1037,3 +1037,10 @@ The inventory SHALL retain unobserved events in the catalog when a matching fals
 #### Scenario: Guild bank cash flow
 - **WHEN** bank tab actions are disabled
 - **THEN** the tab note update can be deferred while shared guild log events stay active
+
+### Requirement: Catalog event reference evidence
+The pinned source scan SHALL report unobserved catalog events separately from addon listener gaps and distinguish loaded Lua, other Lua and XML references.
+
+#### Scenario: Unused template
+- **WHEN** an XML template references an unobserved catalog event
+- **THEN** the report includes the XML reference without granting event delivery credit

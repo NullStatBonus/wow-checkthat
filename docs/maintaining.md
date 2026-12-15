@@ -169,6 +169,8 @@ The `otherCallers` column lists candidate calls in Lua files outside the loaded 
 
 The `verifiedAfterLoad` column records separately tested replacements. On Era the level 9 runner opens Blizzard_MacroUI and checks that the pinned save function dispatches one edit across two saves. A post-hook observes `EditMacro` and the probe reads the updated fixture body by slot and name. Missing source, a failed dispatch or a skipped probe cannot supply this evidence. The startup classification stays unchanged. An empty cell means no verified replacement.
 
+Use `<client>-catalog-event-gap-evidence.csv` for the wider event catalog, including events with no known addon listeners. It separates loaded Lua, other Lua and XML references. XML can include unused virtual templates. Check actual delivery in the listener trace.
+
 Use `<client>-event-gap-evidence.csv` to review unobserved events by addon family count, scope, gate and payload contract. A blank argument count means unknown. Registration alone supplies no payload contract. References are exact Lua string literals outside comments and generated API documentation. The two path columns distinguish files loaded during bootstrap from the rest of the pin. They can include inactive branches and omit dynamic names or XML handlers. Check the trigger and feature gate before adding a simulator action. References never count as delivered events.
 
 These are static candidates. They do not show whether a branch ran, whether a method belongs to a particular widget or whether a feature is enabled. Aliases, dynamic lookups, XML and indirect callbacks can escape the scan. Neither file changes coverage credit.

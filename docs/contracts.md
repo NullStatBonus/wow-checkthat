@@ -812,6 +812,8 @@ request APIs. Explicit notifications test listener delivery only. Forever
 1.60.1.71346 exposes both requests. The simulator checks their separate
 currency and auction paths. Only events used by the scanned addons enter the weighted report. Live activation and timing remain unmeasured.
 
+Era 1.15.9.71313 and Forever 1.60.1.71346 both declare a unique, zero-argument `UI_MODEL_SCENE_INFO_UPDATED` in UIModelInfoDocumentation. ModelPreviewFrame refreshes the visible display. ClubDocumentation gives `CLUB_STREAMS_LOADED` one club ID and CommunitiesFrame checks the selected club. CTProbe lists the getters without direct samples. The harness delivers these callbacks after a scene catalog change or explicit pending club stream completion. Native timing and batching remain unmeasured.
+
 The Era 1.15.9.71313 and Forever 1.60.1.71346 CTProbe inventories report Club Finder disabled. Both matching zero-argument samples report the encounter timeline unavailable. Era also reports disabled challenge mode and guild bank and no Recent Allies support. Forever reports no Recruit A Friend support and unavailable Trading Post. The corresponding generated event declarations identify service-specific actions. CommunitiesFrame listens for Club Finder availability changes. Shared MoneyFrame uses guild log and money events. Those signals stay in scope.
 
 Both pinned UnitDocumentation files specify one synchronous direction string for

@@ -1349,6 +1349,16 @@ return function() return nil, nil, nil, nil, {
             def also(event, *actions):
                 expected[event] = sorted(expected[event] + list(actions))
 
+            also("UNIT_POWER_UPDATE", "incoming-player-report-submitted")
+            also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-tabard-vendor")
+            also("SOCIAL_QUEUE_UPDATE", "incoming-who-directory")
+            also("LFG_LIST_ACTIVE_ENTRY_UPDATE", "list-premade")
+            if client == "forever":
+                also("CURSOR_CHANGED", "add-item-to-scrapping-machine", "pick-up-scrappable-item")
+                also("COMBAT_TEXT_UPDATE", "incoming-sturdiness", "incoming-sturdiness-reset")
+                also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-scrapping-machine")
+                also("GOSSIP_CLOSED", "restore-gossip-after-refresh")
+                also("LFG_ROLE_CHECK_SHOW", "incoming-dungeon-reward", "incoming-dungeon-role-check")
             also("UNIT_POWER_UPDATE", "enter-spirit-healer-range", "incoming-alternative-language",
                  "incoming-support-status", "incoming-support-status-reset", "incoming-travel-reset",
                  "incoming-travel-summon", "incoming-vehicle-indicator")
@@ -1386,6 +1396,23 @@ return function() return nil, nil, nil, nil, {
             self.assertIn("UPDATE_GM_STATUS", catalog["payloadUnchecked"])
             # Check unused callbacks against the full manifest without adding usage weights.
             paths = {
+                "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
+                "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
+                "who-search": "WHO_LIST_UPDATE",
+                "request-premade-activities": "LFG_LIST_AVAILABILITY_UPDATE",
+                "select-premade-roles": "LFG_LIST_ROLE_UPDATE",
+                "apply-to-premade": "LFG_LIST_APPLICATION_STATUS_UPDATED",
+                "refresh-premade-applicants": "LFG_LIST_APPLICANT_LIST_UPDATED",
+                "incoming-premade-expiry": "LFG_LIST_ENTRY_EXPIRED_TIMEOUT LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
+                "restart-graphics": "GX_RESTARTED",
+                "notched-display-mode": "NOTCHED_DISPLAY_MODE_CHANGED",
+                "open-settings-panel": "SETTINGS_PANEL_OPEN",
+                "incoming-player-report-submitted": "PLAYER_REPORT_SUBMITTED",
+                "incoming-tabard-can-save": "TABARD_CANSAVE_CHANGED",
+                "save-tabard": "TABARD_SAVE_PENDING",
+                "filter-mount-collection": "MOUNT_JOURNAL_SEARCH_UPDATED",
+                "upgrade-heirloom": "HEIRLOOMS_UPDATED HEIRLOOM_UPGRADE_TARGETING_CHANGED",
+                "use-bind-on-action-item": "ACTION_WILL_BIND_ITEM",
                 "console-font": "CONSOLE_FONT_SIZE_CHANGED",
                 "console-message": "CONSOLE_MESSAGE",
                 "console-log": "CONSOLE_LOG",
@@ -1465,6 +1492,25 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
                 paths.update({
+                    "incoming-dungeon-party": "LFG_BOOT_PROPOSAL_UPDATE LFG_COOLDOWNS_UPDATED LFG_OFFER_CONTINUE",
+                    "incoming-dungeon-reward": "LFG_COMPLETION_REWARD",
+                    "incoming-dungeon-role-check": "LFG_ROLE_CHECK_UPDATE",
+                    "select-dungeon-roles": "LFG_ROLE_UPDATE",
+                    "confirm-dungeon-roles": "LFG_ROLE_CHECK_ROLE_CHOSEN",
+                    "decline-dungeon-roles": "LFG_ROLE_CHECK_DECLINED",
+                    "incoming-sturdiness": "STURDINESS_UPDATE",
+                    "gamepad-free-look-hover": "GAME_PAD_ALLOW_HOVER_EVENTS_WITH_FREE_LOOK_CHANGED",
+                    "refresh-gossip-options": "GOSSIP_OPTIONS_REFRESHED",
+                    "incoming-external-event-url": "EXTERNAL_EVENT_URL_CHANGED",
+                    "launch-fixture-external-event-url": "EXTERNAL_EVENT_LAUNCH_URL_RESULT",
+                    "incoming-preferred-play-settings": "PREFERRED_PLAY_SETTINGS_UPDATED",
+                    "incoming-client-scene": "CLIENT_SCENE_OPENED",
+                    "incoming-client-scene-end": "CLIENT_SCENE_CLOSED",
+                    "apply-mount-equipment": "MOUNT_EQUIPMENT_APPLY_RESULT",
+                    "add-item-to-scrapping-machine": "SCRAPPING_MACHINE_ITEM_ADDED SCRAPPING_MACHINE_PENDING_ITEM_CHANGED",
+                    "remove-item-from-scrapping-machine": "SCRAPPING_MACHINE_ITEM_REMOVED",
+                    "incoming-item-interaction-charge": "ITEM_INTERACTION_CHARGE_INFO_UPDATED",
+                    "select-item-for-conversion": "ITEM_INTERACTION_ITEM_SELECTION_UPDATED",
                     "guild-tab-name": "GUILDBANK_UPDATE_TABS",
                     "guild-tab-read": "GUILDBANK_UPDATE_TEXT",
                     "guild-tab-note": "GUILDBANK_TEXT_CHANGED",

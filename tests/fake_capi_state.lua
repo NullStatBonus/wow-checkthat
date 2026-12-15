@@ -6867,7 +6867,15 @@ return function(env)
                     and type(f.max) == "number" and f.min > 0 and f.min <= f.default and f.default <= f.max
                     and f.max < math.huge, "invalid modelInfo.fov limits")
             end
-            return set(v)
+            -- ModelPreviewFrame refreshes the displayed scene once for a catalog change.
+            local old = S.modelInfo
+            local events = set(v)
+            for _, field in ipairs({ "scenes", "actors", "displays", "cameras" }) do
+                if not sameValue(old[field] or {}, S.modelInfo[field] or {}) then
+                    return { { "UI_MODEL_SCENE_INFO_UPDATED", n = 1 } }
+                end
+            end
+            return events
         end
     end
     def("GetCameraFOVDefaults", function()

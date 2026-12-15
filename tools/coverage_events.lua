@@ -1005,6 +1005,11 @@ local function exercise(ctx)
         action("spirit-heal-wave", ctx.advance, 2)
         change("incoming-travel-reset", { player = beforeTravel })
     end
+    do
+        local player = ctx.character().player
+        player.reportSubmittedGUID = "Player-1-901"
+        change("incoming-player-report-submitted", { player = player })
+    end
     change("place-totem", { player = { totems = { { name = "Ward" } }, multiCastTotemSpells = { { 40, 41 } } } })
     if C_LFGList.IsPremadeGroupFinderEnabled() then
         change("search-error", { lfg = { searchFailure = "timeout" } })
@@ -1584,7 +1589,7 @@ local function exercise(ctx)
         local social = { connected = true, clubsEnabled = true,
             friendsOfFriends = { [80] = { { friendID = 81, accountName = "Scout", isMutual = true } } },
             clubInvites = { { invitationId = 71, club = { clubId = 7, clubType = 1, name = "Visitors" } } },
-            clubs = { { clubId = 8, clubType = 1, name = "Survey", memberCount = 2,
+            clubs = { { clubId = 8, clubType = 1, name = "Survey", memberCount = 2, streamsPending = true,
                 privileges = { kickableRoleIds = { 4 } },
                 members = { { memberId = 1, isSelf = true, role = 1, assignableRoles = { 2 } },
                     { memberId = 2, role = 4 } } } } }
@@ -1593,6 +1598,10 @@ local function exercise(ctx)
             social.socialUIEnabled = true
         end
         change("incoming-service-catalog", { social = social })
+
+        social.clubs[1].streamsPending = nil
+        social.clubs[1].streams = { { streamId = 1, name = "General" } }
+        change("incoming-club-stream-list", { social = social })
         action("request-friends-of-friends", BNRequestFOFInfo, 80)
         action("decline-community-invitation", C_Club.DeclineInvitation, 7)
         action("assign-community-role", C_Club.AssignMemberRole, 8, 1, 2)
@@ -1633,6 +1642,157 @@ local function exercise(ctx)
             action("submit-required-guild-rename", SubmitRequiredGuildRename, "Field Log")
         end
         change("incoming-service-guild-reset", { guild = previous.guild or false })
+    end
+    action("incoming-model-scene-data", ctx.state, { modelInfo = {
+        scenes = { [4] = { modelSceneType = 1, modelActorsIDs = { 7 } } }, actors = { [7] = { name = "Preview" } },
+    } })
+    do
+        change("incoming-who-directory", { social = { whoDirectory = { { fullName = "Scout", level = 42 } } } })
+        C_FriendList.SetWhoToUi(true)
+        action("who-search", C_FriendList.SendWho, "Scout")
+        C_FriendList.SetWhoToUi(false)
+        change("incoming-who-reset", { social = false })
+        if C_LFGList.IsPremadeGroupFinderEnabled() then
+            local activities = { [7] = { fullName = "Hall", categoryID = 2 } }
+            change("incoming-premade-catalog", { lfg = { pendingActivities = activities,
+                results = { { searchResultID = 4, name = "Scout's group", activityIDs = { 7 } } } } })
+            action("request-premade-activities", C_LFGList.RequestAvailableActivities)
+            action("select-premade-roles", C_LFGListRoles.SetRoles, { tank = false, healer = false, dps = true })
+            action("apply-to-premade", C_LFGList.ApplyToGroup, 4, false, false, true)
+            for _, reason in ipairs({ "timeout", "tooManyPlayers" }) do
+                change("incoming-premade-listing", { lfg = { activities = activities } })
+                action("list-premade", C_LFGList.CreateListing, { activityIDs = { 7 } })
+                if reason == "timeout" then action("refresh-premade-applicants", C_LFGList.RefreshApplicants) end
+                change("incoming-premade-expiry", { lfg = { entryExpiration = reason } })
+            end
+        end
+        if C_LFGInfo.IsLFDEnabled() then
+            local dungeons = { [11] = { name = "Cave", category = 1 } }
+            change("incoming-dungeon-party", { group = { lfg = true, members = { invitation } },
+                lfg = { dungeons = dungeons, partyID = 11, backfill = { name = "Cave", id = 11, typeID = 1 },
+                    deserterExpiration = GetTime() + 30, bootProposal = { targetName = invitation.name } } })
+            change("incoming-dungeon-reward", { lfg = { dungeons = dungeons,
+                completion = { id = 11 }, roleCheck = { slots = { 11 } } } })
+            change("incoming-dungeon-role-check", { lfg = { dungeons = dungeons,
+                roleCheck = { slots = { 11 } } } })
+            action("select-dungeon-roles", SetLFGRoles, false, false, false, true)
+            action("confirm-dungeon-roles", CompleteLFGRoleCheck, true)
+            change("incoming-dungeon-role-check", { lfg = { dungeons = dungeons, roleCheck = { slots = { 11 } } } })
+            action("decline-dungeon-roles", CompleteLFGRoleCheck, false)
+            change("incoming-dungeon-reset", { group = false })
+        end
+        change("incoming-finder-reset", { lfg = false })
+    end
+    do
+        action("restart-graphics", RestartGx)
+        local notch = GetCVar("NotchedDisplayMode")
+        action("notched-display-mode", SetCVar, "NotchedDisplayMode", notch == "0" and "1" or "0")
+        if notch then action("restore-notched-display-mode", SetCVar, "NotchedDisplayMode", notch) end
+        action("open-settings-panel", C_SettingsUtil.OpenSettingsPanel, 12, "Example")
+
+        if GetSturdiness then
+            local stats = ctx.character().stats
+            local previous = stats.sturdiness
+            stats.sturdiness = 3
+            change("incoming-sturdiness", { stats = stats })
+            stats.sturdiness = previous
+            change("incoming-sturdiness-reset", { stats = stats })
+        end
+
+        local interaction = ctx.character().interaction
+        local tabard = Enum.PlayerInteractionType.GuildTabardVendor
+        change("open-tabard-vendor", { interaction = { type = tabard, tabardCanSave = false, tabardCost = 100000 } })
+        change("incoming-tabard-can-save", { interaction = { type = tabard, tabardCanSave = true, tabardCost = 100000 } })
+        local model = CreateFrame("TabardModel")
+        action("save-tabard", model.Save, model)
+        action("close-tabard-vendor", CloseTabardCreation)
+        change("restore-tabard-interaction", { interaction = interaction or false })
+
+        if C_GamePad and C_GamePad.SetAllowHoverEventsWithFreeLook then
+            local hover = C_GamePad.GetAllowHoverEventsWithFreeLook()
+            action("gamepad-free-look-hover", C_GamePad.SetAllowHoverEventsWithFreeLook, not hover)
+            action("restore-gamepad-free-look-hover", C_GamePad.SetAllowHoverEventsWithFreeLook, hover)
+        end
+        if C_GossipInfo.RefreshOptions then
+            local gossip = ctx.character().gossip
+            change("open-gossip-for-refresh", { gossip = { options = { { name = "Train" } } } })
+            action("refresh-gossip-options", C_GossipInfo.RefreshOptions)
+            change("restore-gossip-after-refresh", { gossip = gossip or false })
+        end
+        if C_ExternalEventURL and C_ExternalEventURL.CanShow then
+            local location = ctx.character().location
+            local minimap = location.minimap or {}
+            local previous = minimap.externalEvent
+            minimap.externalEvent = { canShow = true, hasURL = true, isNew = true, launchResult = false }
+            location.minimap = minimap
+            change("incoming-external-event-url", { location = location })
+            action("launch-fixture-external-event-url", C_ExternalEventURL.LaunchURL)
+            minimap.externalEvent = previous
+            change("incoming-external-event-url-reset", { location = location })
+        end
+        if interface == 16001 then
+            local previous = ctx.state().account
+            local account = {}
+            for key, value in pairs(previous) do account[key] = value end
+            account.preferredPlay = { loaded = true, preferredLocaleID = 2 }
+            action("incoming-preferred-play-settings", ctx.state, { account = account })
+            action("restore-preferred-play-settings", ctx.state, { account = previous })
+        end
+        if C_ClientScene and C_ClientScene.IsSceneTypeActive then
+            action("incoming-client-scene", ctx.state, { clientScene = Enum.ClientSceneType.DefaultSceneType })
+            action("incoming-client-scene-end", ctx.state, { clientScene = false })
+        end
+    end
+    do
+        local mounts = C_MountJournal
+        if mounts and mounts.SetSearch then
+            action("filter-mount-collection", mounts.SetSearch, "Horse")
+        end
+        local heirlooms = C_Heirloom
+        if heirlooms and heirlooms.UpgradeHeirloom
+            and (not C_HeirloomInfo or not C_HeirloomInfo.HeirloomsAvailable or C_HeirloomInfo.HeirloomsAvailable()) then
+            action("incoming-heirloom-upgrade-target", ctx.state, { account = {
+                heirlooms = { [11] = true }, pendingHeirloomUpgrade = { [11] = true },
+                heirloomCatalog = { [11] = { name = "Helm", maxUpgradeLevel = 1 } },
+            } })
+            action("upgrade-heirloom", heirlooms.UpgradeHeirloom, 11)
+        end
+        local function stock(label, item)
+            local bags = ctx.character().bags
+            bags[0].slots = { item }
+            change(label, { bags = bags })
+        end
+        if mounts and mounts.ApplyMountEquipment then
+            action("incoming-mount-equipment", ctx.state, { mounts = { equipmentUnlockLevel = UnitLevel("player") } })
+            stock("mount-equipment-in-bag", { id = 501, mountEquipment = true })
+            if mounts.MountEquipmentAvailable() then
+                action("apply-mount-equipment", mounts.ApplyMountEquipment, ItemLocation:CreateFromBagAndSlot(0, 1))
+            end
+        end
+        if C_Container and C_Container.UseContainerItem and C_Item.ActionBindsItem then
+            stock("bind-on-action-item-in-bag", { id = 2589, confirmEvent = "ACTION_WILL_BIND_ITEM" })
+            action("use-bind-on-action-item", C_Container.UseContainerItem, 0, 1)
+            action("confirm-bind-on-action-item", C_Item.ActionBindsItem)
+        end
+        local scrap = C_ScrappingMachineUI
+        if scrap and scrap.DropPendingScrapItemFromCursor then
+            stock("scrappable-item-in-bag", { id = 2589, scrappable = true })
+            action("incoming-scrapping-machine", ctx.state, { scrappingMachine = { name = "Recycler", spellID = 42 } })
+            change("incoming-scrapping-interaction", { interaction = { type = Enum.PlayerInteractionType.ScrappingMachine } })
+            action("pick-up-scrappable-item", C_Container.PickupContainerItem, 0, 1)
+            action("add-item-to-scrapping-machine", scrap.DropPendingScrapItemFromCursor, 0)
+            action("remove-item-from-scrapping-machine", scrap.RemoveItemToScrap, 0)
+            action("close-scrapping-machine", scrap.CloseScrappingMachine)
+        end
+        local interaction = C_ItemInteraction
+        if interaction and interaction.SetPendingItem then
+            stock("conversion-item-in-bag", 2589)
+            action("incoming-item-interaction-charge", ctx.state, { itemInteraction = {
+                info = { titleText = "Convert" }, charge = { newChargeAmount = 2, rechargeRate = 86400, timeToNextCharge = 20 },
+            } })
+            action("select-item-for-conversion", interaction.SetPendingItem, ItemLocation:CreateFromBagAndSlot(0, 1))
+            action("clear-item-for-conversion", interaction.ClearPendingItem)
+        end
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)

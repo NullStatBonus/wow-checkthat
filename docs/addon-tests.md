@@ -851,6 +851,10 @@ On both clients, `RunScript` leaves the supplied text in
 records `targetToken`, `button` and `modifiers` in `clickBindingRequest`.
 Neither request executes. Reset and reload clear the traces.
 
+On either client, change one or more `modelInfo` tables (`scenes`, `actors`, `displays`, `cameras`) through `ctx.state` to receive one `UI_MODEL_SCENE_INFO_UPDATED()`. Repeating the snapshot or changing only `uiCameras` does nothing.
+
+To test `CLUB_STREAMS_LOADED(7)`, apply `ctx.character({social={clubsEnabled=true,clubs={{clubId=7,streamsPending=true}}}})`. In the next snapshot replace `streamsPending=true` with `streams={}` or a populated list. The listener can read the new list with `C_Club.GetStreams(7)`. An initial list alone does not signal completion.
+
 On Era, use `ctx.state({ incomingAccountCurrency = true })` or
 `ctx.state({ incomingAuctionReplication = true })` to test a listener for
 `ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED` or `REPLICATE_ITEM_LIST_UPDATE`.
