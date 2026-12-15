@@ -137,7 +137,7 @@ local function exercise(ctx)
         action("close-choice", C_PlayerChoice.OnUIClosed)
     end
     action("difficulty", SetDungeonDifficultyID, 2)
-    change("enter-building", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true } })
+    change("enter-building", { location = { wmoChunk = "Inn", farsightFocus = "Window", zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true } })
     change("explore", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true,
         maps = { [1429] = { pois = { { areaPoiID = 11 } },
             explored = { { areaID = 8, left = 0, top = 0, right = 1, bottom = 1 } } } } } })
@@ -342,6 +342,9 @@ local function exercise(ctx)
     action("decline-friend", BNDeclineFriendInvite, 7)
     change("channels", { channels = { { name = "General", memberList = "Scout" }, { name = "Club", clubId = 7, streamId = 9 } } })
     action("channel-list", ListChannelByName, "General")
+    change("channel-roster", { channels = {
+        { name = "General", memberList = "Scout", roster = { { name = "Scout" } }, count = 7, moderator = true },
+        { name = "Club", clubId = 7, streamId = 9 }, passwordRequests = { "Private" } } })
     do
         local channel = { channelID = 71, channelType = 2, isActive = true, members = { { memberID = 7 } } }
         local state = { voice = { enabled = true, loggedIn = true, transcriptionAllowed = true, channels = { channel } } }

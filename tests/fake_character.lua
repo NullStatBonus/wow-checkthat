@@ -344,6 +344,32 @@ local function averageItemLevel(items)
     return math.floor(sum / 16 * 100 + 0.5) / 100
 end
 
+local function lower(u) return type(u) == "string" and u:lower() or nil end
+local function findChatChannel(rows, which)
+    local name = lower(which)
+    for i, row in ipairs(rows) do
+        if i == tonumber(which) or type(row) == "table" and name
+            and (name == lower(row.name) or name == lower(row.shortcut)) then
+            return row, i
+        end
+    end
+end
+-- ChannelList and ChannelRoster index display rows. ChatFrameUtil uses
+-- the fourth return as the local channel number, skipping headers.
+local function channelDisplayRows(list)
+    if not list.display then return list end
+    local rows, seen = {}, {}
+    for _, entry in ipairs(list.display) do
+        local row = type(entry) == "table" and entry or findChatChannel(list, entry)
+        if row and not seen[row] then rows[#rows + 1], seen[row] = row, true end
+    end
+    for _, row in ipairs(list) do if not seen[row] then rows[#rows + 1], seen[row] = row, true end end
+    return rows
+end
+local function bnetFriendsListEnabled(social)
+    return social.friendsListSupported ~= false and social.featuresEnabled == true and social.friendsListEnabled ~= false
+end
+
 return function(env)
     local st, client = env.st, env.client
     local p = env.profile or {}
@@ -375,7 +401,6 @@ return function(env)
         if wrapOnly then force[path] = true end
     end
     local function now() local f = rawget(_G, "GetTime"); return type(f) == "function" and f() or 0 end
-    local function lower(u) return type(u) == "string" and u:lower() or nil end
     -- A cast (feat/bar-defaults2): { name, spellID, duration, elapsed, channel, stages, hold, notInterruptible }; the start time is when it was set.
     local function normalizeCast(c)
         if type(c) ~= "table" or type(c.name) ~= "string" or type(c.duration) ~= "number" or c.duration <= 0 then
@@ -424,7 +449,7 @@ return function(env)
         validatePowerByType(spec.powerByType)
         validateMobThreat(spec.threatByMob)
         validateHealthAdjustment(spec.percentMaxHealthAdjusted)
-        for _, key in ipairs({ "hasLoot", "canLoot", "lootInteraction" }) do
+        for _, key in ipairs({ "hasLoot", "canLoot", "lootInteraction", "alliedRace", "heritageArmorUnlocked", "mouseoverHighlight" }) do
             need(spec[key] == nil or type(spec[key]) == "boolean", who .. "." .. key .. " needs a boolean")
         end
         local object = spec.worldLootObject
@@ -753,6 +778,13 @@ return function(env)
     d.IsTargetLoose = function() return (S.target or {}).loose == true end
     d.GetCollapsingStarCost = function() return S.player.collapsingStarCost or 0 end
     onUnit("UnitIsVisible", function() return true end, false)
+    if client == "forever" then
+        onUnit("UnitHasMouseoverHighlight", function(r) return r.mouseoverHighlight == true end, false)
+        d.UnitAlliedRaceInfo = function(unit)
+            local r = unitRec(unit) or {}
+            return r.alliedRace == true, r.heritageArmorUnlocked == true
+        end
+    end
     onUnit("UnitPlayerControlled", function(r) return r.player and true or false end, false)
     onUnit("UnitClassification", function(r) return r.classification or "normal" end)
     onUnit("UnitCreatureType", function(r) return r.creatureType or (r.player and "Humanoid" or nil) end)
@@ -3665,6 +3697,13 @@ return function(env)
     -- texts follow it unless the state gives them. x and y are the position on that map (0 to 1, y down); the world position comes
     -- from the map's rectangle (C_Map.GetWorldPosFromMapPos) and goes back to any other map of the same instance.
     local function loc() return S.location or {} end
+    if client == "forever" then
+        -- UnitDocumentation allows no return when a creature cannot be located.
+        d.ClosestUnitPosition = function(creatureID)
+            local row = (loc().closestUnits or {})[creatureID]
+            if row then return row.x, row.y, row.distance end
+        end
+    end
     local function externalEvent(location)
         local minimap = location.minimap
         if type(minimap) == "table" then return minimap.externalEvent end
@@ -6842,6 +6881,15 @@ return function(env)
             local r = (S.player.functionCPU or {})[fn] or {}
             return includeChildren and r.totalMS or r.ms or 0, r.calls or 0
         end
+        d.GetCurrentEventID = function()
+            local sample = S.player.eventCPU
+            if sample and sample.ids then return sample.ids[st.currentEvent] end
+        end
+        d.GetEventTime = function(index)
+            local sample = S.player.eventCPU
+            local row = sample and sample.profiles and sample.profiles[index]
+            if row then return row.totalElapsedTime, row.numExecutedHandlers, row.slowestHandlerName, row.slowestHandlerTime end
+        end
         d.GetEventCPUUsage = function()
             local sample = S.player.eventCPU or {}
             return sample.ms or 0, sample.calls or 0
@@ -7600,6 +7648,21 @@ return function(env)
         end
     end
 
+    -- Legacy companion queries are present in both censuses. Keep idle answers without an explicit catalog.
+    def("GetNumCompanions", function(before, kind)
+        local catalog = S.player.companions
+        if catalog and (kind == "MOUNT" or kind == "CRITTER") then return #(catalog[kind] or {}) end
+        if before then return before(kind) end
+    end)
+    def("GetCompanionInfo", function(before, kind, index)
+        local catalog = S.player.companions
+        if catalog then
+            local row = (catalog[kind] or {})[index]
+            if row then return row.creatureID, row.name, row.spellID, row.icon, row.active end
+        elseif before then
+            return before(kind, index)
+        end
+    end)
     -- ===== the pet (wiki: API GetPetActionInfo, GetPetActionCooldown, PetHasActionBar, HasPetSpells, GetPetExperience) =====
     -- pet = { name =, actions = { { name =, texture =, isToken =, active =, autoCastAllowed =, autoCastEnabled =, spellID = } }, spells = n, xp =, xpMax = }
     d.IsPetActive = function() return S.pet ~= nil end
@@ -10944,10 +11007,7 @@ return function(env)
         -- ChatInfoDocumentation.lua and ChatChannelInfo distinguish the local list
         -- index from a zone channel ID. Only the local index changes in a swap.
         local function channel(which)
-            local name = lower(which)
-            for i, c in ipairs(S.channels or {}) do
-                if i == tonumber(which) or name and (name == lower(c.name) or name == lower(c.shortcut)) then return c, i end
-            end
+            return findChatChannel(S.channels or {}, which)
         end
         d.ListChannelByName = function(which)
             local c, i = channel(which)
@@ -10973,19 +11033,7 @@ return function(env)
         do
             local function api(name, fn) d["C_ChatInfo." .. name] = fn end
             local function chat() return st.capi.get().chat end
-            -- ChannelList and ChannelRoster index display rows. ChatFrameUtil uses
-            -- the fourth return as the local channel number, skipping headers.
-            local function display()
-                local list = S.channels or {}
-                if not list.display then return list end
-                local rows, seen = {}, {}
-                for _, entry in ipairs(list.display) do
-                    local row = type(entry) == "table" and entry or channel(entry)
-                    if row and not seen[row] then rows[#rows + 1], seen[row] = row, true end
-                end
-                for _, row in ipairs(list) do if not seen[row] then rows[#rows + 1] = row end end
-                return rows
-            end
+            local function display() return channelDisplayRows(S.channels or {}) end
             d.GetNumDisplayChannels = function()
                 if not S.channels and st.onChosen then st.onChosen("GetNumDisplayChannels") end
                 return #display()
@@ -11218,7 +11266,16 @@ return function(env)
                 d.RemoveChatWindowChannel(id, c.name)
                 if c.shortcut then d.RemoveChatWindowChannel(id, c.shortcut) end
             end
+            -- ChannelList compares CHANNEL_LEFT to the button's old display index.
+            local displayIndex
+            for index = 1, d.GetNumDisplayChannels() do
+                if select(4, d.GetChannelDisplayInfo(index)) == i then
+                    displayIndex = index
+                    break
+                end
+            end
             table.remove(S.channels, i)
+            if displayIndex then fire("CHANNEL_LEFT", displayIndex, c.name) end
             fire("CHANNEL_UI_UPDATE")
         end
         d.LoggingChat = function(flag)
@@ -11456,6 +11513,21 @@ return function(env)
     end
     d["C_ClassTrial.IsClassTrialCharacter"] = function() return S.player.classTrial == true end
     d.IsGMClient = function() return S.player.gmClient == true end
+    -- Ticket queries expose only explicit fixture values. The ticket events have no payload.
+    d.GMQuickTicketSystemEnabled = function() return S.player.gmQuickTicketEnabled end
+    d.GMQuickTicketSystemThrottled = function() return S.player.gmQuickTicketThrottled end
+    d.GMItemRestorationButtonEnabled = function() return S.player.gmItemRestorationEnabled end
+    d.GMRequestPlayerInfo = function(name)
+        local info = S.player.gmPlayerInfo and S.player.gmPlayerInfo[name]
+        if info ~= nil then _G.C_Timer.After(0, function() fire("GM_PLAYER_INFO", name, info) end) end
+    end
+    -- An explicit delivery moment models one survey reply. The client never opens an external survey.
+    d["C_WowSurvey.TriggerSurveyServe"] = function(moment)
+        if moment ~= nil and S.player.surveyDeliveryMoment == moment then
+            S.player.surveyDeliveryMoment = nil
+            _G.C_Timer.After(0, function() fire("SURVEY_DELIVERED") end)
+        end
+    end
     -- HelpFrame requests server state. Only fixtures supply replies in the offline client.
     d.GetGMStatus = function()
         local status = S.player.gmStatus
@@ -11499,6 +11571,8 @@ return function(env)
     -- Expansion (wiki: API GetExpansionLevel; Blizzard_UIParent: MAX_PLAYER_LEVEL_TABLE[expansionLevel])
     do
         local function expansion() return S.player.expansion or rawget(_G, "LE_EXPANSION_LEVEL_CURRENT") end
+        d.CanUpgradeToCurrentExpansion = function() return S.player.canUpgradeExpansion == true end
+        d.DoesCurrentLocaleSellExpansionLevels = function() return S.player.regionSellsExpansions == true end
         d.GetExpansionLevel = function() return expansion() end
         d.ClassicExpansionAtMost = function(n) local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e <= tonumber(n) end
         d.GetAccountExpansionLevel = function() return S.player.accountExpansion or expansion() end
@@ -12611,7 +12685,7 @@ return function(env)
             api("AreRealIDFriendsEnabled", function() return (social().self or {}).isRealIDEnabled == true end)
             api("IsBattleNetFriendsListSupported", function() return social().friendsListSupported ~= false end)
             api("IsBattleNetFriendsListEnabled", function()
-                return social().friendsListSupported ~= false and d.BNFeaturesEnabled() and social().friendsListEnabled ~= false
+                return bnetFriendsListEnabled(social())
             end)
             for name, key in pairs({ AreFriendTagsEnabled = "friendTagsEnabled", AreTitleFriendsEnabled = "titleFriendsEnabled",
                 AreTitleFriendCustomNamesEnabled = "titleFriendCustomNamesEnabled", AreHighResTexturesInstalled = "highResTextures",
@@ -15825,6 +15899,24 @@ return function(env)
             need(v[key] == nil or isID(v[key]), "player." .. key .. " needs a positive integer")
         end
         need(v.selectedRealmName == nil or type(v.selectedRealmName) == "string", "player.selectedRealmName needs a string")
+        if v.companions ~= nil then
+            need(type(v.companions) == "table", "player.companions needs companion lists by type")
+            for kind, rows in pairs(v.companions) do
+                need((kind == "MOUNT" or kind == "CRITTER") and type(rows) == "table",
+                    "player.companions accepts MOUNT and CRITTER lists")
+                local count = 0
+                for index, row in pairs(rows) do
+                    need(isID(index) and type(row) == "table" and isID(row.creatureID) and isID(row.spellID)
+                        and type(row.name) == "string" and type(row.icon) == "string" and type(row.active) == "boolean",
+                        "player.companions rows need creatureID, spellID, name, icon and active")
+                    count = count + 1
+                end
+                for index = 1, count do need(rows[index] ~= nil, "player.companions needs dense lists") end
+            end
+        end
+        for _, key in ipairs({ "alliedRace", "heritageArmorUnlocked", "mouseoverHighlight" }) do
+            need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
+        end
         for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion" }) do
             local value = v[key]
             need(value == nil or value == 0 or isID(value), "player." .. key .. " needs a nonnegative integer")
@@ -15849,6 +15941,24 @@ return function(env)
         local seconds = v.expansionTrialRemainingSeconds
         need(seconds == nil or seconds == 0 or isID(seconds),
             "player.expansionTrialRemainingSeconds needs a nonnegative integer")
+        for _, key in ipairs({"gmQuickTicketEnabled", "gmQuickTicketThrottled", "gmItemRestorationEnabled"}) do
+            need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
+        end
+        if v.gmPlayerInfo ~= nil then
+            need(type(v.gmPlayerInfo) == "table", "player.gmPlayerInfo needs a table")
+            for name, info in pairs(v.gmPlayerInfo) do
+                need(type(name) == "string" and name ~= "" and type(info) == "string",
+                    "player.gmPlayerInfo needs player names and string replies")
+            end
+        end
+        if v.surveyDeliveryMoment ~= nil then
+            local moments = _G.Enum and _G.Enum.SurveyDeliveryMoment or {}
+            local supported = false
+            for _, moment in pairs(moments) do
+                if moment == v.surveyDeliveryMoment then supported = true; break end
+            end
+            need(supported, "player.surveyDeliveryMoment needs a client-supported enum value")
+        end
         local status = v.gmStatus
         need(status == nil or type(status) == "number" and status % 1 == 0, "player.gmStatus needs an integer")
         local ticket = v.webTicket
@@ -15914,6 +16024,18 @@ return function(env)
             need(type(sample.ms) == "number" and sample.ms >= 0 and sample.ms < math.huge,
                 "player.eventCPU.ms needs a finite nonnegative number")
             need(sample.calls == 0 or isID(sample.calls), "player.eventCPU.calls needs a nonnegative integer")
+            need(sample.ids == nil or type(sample.ids) == "table", "player.eventCPU.ids needs an event map")
+            for name, id in pairs(sample.ids or {}) do
+                need(type(name) == "string" and (id == 0 or isID(id)), "player.eventCPU.ids needs numeric event IDs")
+            end
+            need(sample.profiles == nil or type(sample.profiles) == "table", "player.eventCPU.profiles needs a table")
+            for index, row in pairs(sample.profiles or {}) do
+                need((index == 0 or isID(index)) and type(row) == "table" and type(row.slowestHandlerName) == "string"
+                    and (row.numExecutedHandlers == 0 or isID(row.numExecutedHandlers)), "invalid player.eventCPU.profiles record")
+                for _, key in ipairs({ "totalElapsedTime", "slowestHandlerTime" }) do
+                    need(type(row[key]) == "number" and row[key] >= 0 and row[key] < math.huge, "invalid event time "..key)
+                end
+            end
         end
         local e = rawget(_G, "Enum")
         if type(v.profiler) == "table" and v.profiler.message ~= nil then
@@ -16298,6 +16420,20 @@ return function(env)
         end
         for _, k in ipairs({ "mapID", "x", "y", "facing" }) do need(v[k] == nil or type(v[k]) == "number", "location." .. k .. " is a number") end
         for _, k in ipairs({ "zone", "subzone", "minimapZone" }) do need(v[k] == nil or type(v[k]) == "string", "location." .. k .. " is text") end
+        for _, key in ipairs({ "wmoChunk", "farsightFocus" }) do
+            need(v[key] == nil or (type(v[key]) == "string" and v[key] ~= ""), "location." .. key .. " needs a nonempty string")
+        end
+        if client == "forever" and v.closestUnits ~= nil then
+            need(type(v.closestUnits) == "table", "location.closestUnits needs a creature ID map")
+            for id, row in pairs(v.closestUnits) do
+                need(isID(id) and type(row) == "table", "location.closestUnits needs positive creature IDs and rows")
+                for _, key in ipairs({ "x", "y", "distance" }) do
+                    local n = row[key]
+                    need(type(n) == "number" and math.abs(n) < math.huge and (key ~= "distance" or n >= 0),
+                        "location.closestUnits needs finite x, y and nonnegative distance")
+                end
+            end
+        end
         local event = externalEvent(v)
         if event ~= nil then
             need(type(event) == "table", "location.minimap.externalEvent is a table")
@@ -17015,6 +17151,16 @@ return function(env)
                 seen[key] = true
             end
         end
+        if v.passwordRequests ~= nil then
+            need(type(v.passwordRequests) == "table", "channels.passwordRequests must be a list")
+            local seen = {}
+            for _, name in ipairs(v.passwordRequests) do
+                need(type(name) == "string" and name:find("%S"), "channels.passwordRequests needs channel names")
+                local key = lower(name)
+                need(not seen[key], "channels.passwordRequests has a duplicate channel name")
+                seen[key] = true
+            end
+        end
         return copy(v)
     end
     function build.mirror(v) need(type(v) == "table", "mirror is a list of { timer = \"BREATH\", value =, maxvalue =, scale =, paused =, label = }"); return copy(v) end
@@ -17142,6 +17288,15 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if v.gmQuickTicketEnabled ~= nil and v.gmQuickTicketEnabled ~= old.gmQuickTicketEnabled then
+            ev("QUICK_TICKET_SYSTEM_STATUS")
+        end
+        if v.gmQuickTicketThrottled ~= nil and v.gmQuickTicketThrottled ~= old.gmQuickTicketThrottled then
+            ev("QUICK_TICKET_THROTTLE_CHANGED")
+        end
+        if v.gmItemRestorationEnabled ~= nil and v.gmItemRestorationEnabled ~= old.gmItemRestorationEnabled then
+            ev("ITEM_RESTORATION_BUTTON_STATUS")
+        end
         local prompts = v.spellConfirmations
         if prompts and prompts ~= old.spellConfirmations then
             for _, row in ipairs(prompts) do
@@ -17404,6 +17559,8 @@ return function(env)
         end
         if v.mapID ~= old.mapID or v.zone ~= old.zone then ev("ZONE_CHANGED_NEW_AREA") end
         if v.subzone ~= old.subzone then ev("ZONE_CHANGED") end
+        if v.wmoChunk ~= old.wmoChunk then ev("NEW_WMO_CHUNK") end
+        if v.farsightFocus ~= old.farsightFocus then ev("PLAYER_FARSIGHT_FOCUS_CHANGED") end
         if type(v.indoors) == "boolean" and type(old.indoors) == "boolean" and v.indoors ~= old.indoors then
             ev("ZONE_CHANGED_INDOORS")
         end
@@ -17866,7 +18023,46 @@ return function(env)
     end
     function fires.bindings() ev("UPDATE_BINDINGS") end
     function fires.channels(v, old)
+        -- ChatInfoDocumentation uses the display index, including preceding headers.
+        local previousRows, currentNames = {}, {}
+        for _, row in ipairs(old) do
+            local key = type(row) == "table" and lower(row.name)
+            if key then previousRows[key] = row end
+        end
+        for _, row in ipairs(v) do
+            local key = type(row) == "table" and lower(row.name)
+            if key then currentNames[key] = true end
+        end
+        for index, row in ipairs(channelDisplayRows(old)) do
+            local key = type(row) == "table" and lower(row.name)
+            if key and previousRows[key] == row and not currentNames[key] then
+                ev("CHANNEL_LEFT", index, row.name)
+            end
+        end
         ev("CHANNEL_UI_UPDATE")
+        for index = 1, #channelDisplayRows(v) do
+            local name, _, _, id, count, active = d.GetChannelDisplayInfo(index)
+            local row, previous = v[id], previousRows[lower(name)]
+            if row and previous then
+                if count ~= (previous.count or #(previous.roster or {})) then
+                    ev("CHANNEL_COUNT_UPDATE", index, count)
+                end
+                if not deepEq(row.roster or {}, previous.roster or {}) then
+                    ev("CHANNEL_ROSTER_UPDATE", index, #(row.roster or {}))
+                end
+                local wasActive = previous.active
+                if wasActive == nil then wasActive = not previous.disabled end
+                if active ~= wasActive or (row.owner == true) ~= (previous.owner == true)
+                    or (row.moderator == true) ~= (previous.moderator == true) then
+                    ev("CHANNEL_FLAGS_UPDATED", index)
+                end
+            end
+        end
+        local passwords = {}
+        for _, name in ipairs(old.passwordRequests or {}) do passwords[lower(name)] = true end
+        for _, name in ipairs(v.passwordRequests or {}) do
+            if not passwords[lower(name)] then ev("CHANNEL_PASSWORD_REQUEST", name) end
+        end
         local previous = {}
         for _, invite in ipairs(old.invites or {}) do previous[lower(invite.channel)] = lower(invite.inviter) end
         for _, invite in ipairs(v.invites or {}) do
@@ -18006,6 +18202,20 @@ return function(env)
         if client == "forever" and quickJoinEnabled(v) ~= quickJoinEnabled(old) then
             ev("SOCIAL_UI_SOCIAL_QUEUE_SYSTEM_STATUS_UPDATED")
         end
+        if client == "forever" then
+            if (v.legacyFriends ~= false) ~= (old.legacyFriends ~= false) then
+                ev("LEGACY_FRIEND_SYSTEM_STATUS_UPDATED")
+            end
+            if bnetFriendsListEnabled(v) ~= bnetFriendsListEnabled(old) then
+                ev("SOCIAL_UI_FRIENDS_LIST_SYSTEM_STATUS_UPDATED")
+            end
+            if (v.friendTagsEnabled == true) ~= (old.friendTagsEnabled == true) then
+                ev("BATTLE_NET_FRIEND_TAG_ENABLED_STATUS_UPDATED")
+            end
+            if (v.titleFriendCustomNamesEnabled == true) ~= (old.titleFriendCustomNamesEnabled == true) then
+                ev("BATTLE_NET_TITLE_FRIEND_CUSTOM_NAME_ENABLED_STATUS_UPDATED")
+            end
+        end
         if not deepEq(v.friends, old.friends) then ev("FRIENDLIST_UPDATE") end
         if not deepEq(v.bnet, old.bnet) then ev("BN_FRIEND_LIST_SIZE_CHANGED") end
         if v.connected == true and old.connected ~= true then
@@ -18020,12 +18230,16 @@ return function(env)
         if old.connected == true then
             local previous = {}
             for _, row in ipairs(old.bnet or {}) do
-                if isID(row.bnetAccountID) then previous[row.bnetAccountID] = bnOnline(row) end
+                if isID(row.bnetAccountID) then previous[row.bnetAccountID] = row end
             end
-            for _, row in ipairs(v.bnet or {}) do
+            for index, row in ipairs(v.bnet or {}) do
                 local id = row.bnetAccountID
-                if previous[id] ~= nil and previous[id] ~= bnOnline(row) then
-                    ev(previous[id] and "BN_FRIEND_ACCOUNT_OFFLINE" or "BN_FRIEND_ACCOUNT_ONLINE", id, false)
+                local before = previous[id]
+                if before and not deepEq(row, before) then
+                    ev("BN_FRIEND_INFO_CHANGED", index)
+                    if bnOnline(before) ~= bnOnline(row) then
+                        ev(bnOnline(before) and "BN_FRIEND_ACCOUNT_OFFLINE" or "BN_FRIEND_ACCOUNT_ONLINE", id, false)
+                    end
                 end
             end
         end

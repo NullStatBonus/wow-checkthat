@@ -238,6 +238,7 @@ local bootstrap = {
     "Blizzard_AchievementUI", "Blizzard_Professions", "Blizzard_ProfessionsCustomerOrders", "Blizzard_NewPlayerExperience",
     "Blizzard_CooldownBroadcaster", "Blizzard_Transmog", "Blizzard_ChromieTimeUI",
     "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI",
+    "Blizzard_AdventureMap", "Blizzard_AlliedRacesUI", "Blizzard_LegacySystem",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
 M.LATE_SET.Blizzard_StatusTrayManager = true
@@ -585,7 +586,8 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_MawBuffs" or addon == "Blizzard_TieredEntranceTraits" then
                   include = client == "forever"
               elseif addon == "Blizzard_ArchaeologyUI" then
-                  include = client == "forever" and filename == "Blizzard_ArchaeologyUI.lua"
+                  include = client == "forever" and (filename == "Blizzard_ArchaeologyUI.lua"
+                      or filename == "Blizzard_ArchaeologyUI_Bootstrap.lua")
               elseif addon == "Blizzard_PlayerChoice" then
                   include = client == "forever" and (filename == "Blizzard_PlayerChoiceOptionBase.lua"
                       or filename:match("^Blizzard_PlayerChoice%w+Template%.lua$") or filename == "Blizzard_PlayerChoiceTimer.lua"
@@ -950,7 +952,9 @@ function M.sandbox(index, st, late, registrants)
             end
             if id == "Blizzard_WeeklyRewards/Blizzard_WeeklyRewards_Bootstrap.lua"
                 or id == "Blizzard_Professions/Blizzard_Professions_Bootstrap.lua"
-                or id == "Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrders_Bootstrap.lua" then
+                or id == "Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrders_Bootstrap.lua"
+                or id == "Blizzard_AlliedRacesUI/Blizzard_AlliedRacesUI_Bootstrap.lua"
+                or id == "Blizzard_ArchaeologyUI/Blizzard_ArchaeologyUI.lua" then
                 -- The loaded panels and their visibility hooks belong to the active client.
                 scope = setmetatable({
                     ShowUIPanel = function(...) return _G.ShowUIPanel(...) end,

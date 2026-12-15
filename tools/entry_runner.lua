@@ -763,7 +763,7 @@ function Runner.run(spec, opts)
     end
 
     -- Fires an event at each frame that registered it. Returns the number of frames, or nil and the error.
-    local function dispatch(source, ev, ...)
+    local function deliverEvent(source, ev, ...)
         local fired, observed = 0, false
         if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then
             cur.st.inWorld = ev == "PLAYER_ENTERING_WORLD"
@@ -829,6 +829,15 @@ function Runner.run(spec, opts)
             end
         end
         return fired
+    end
+    local function dispatch(source, ev, ...)
+        if not l9 then return deliverEvent(source, ev, ...) end
+        local st = cur.st
+        local previous = st.currentEvent
+        st.currentEvent = ev
+        local count, err = deliverEvent(source, ev, ...)
+        st.currentEvent = previous
+        return count, err
     end
     local function fire(...) return dispatch("simulator", ...) end
     local function login(reloading)

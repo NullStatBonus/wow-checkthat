@@ -521,6 +521,21 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Client data and diagnostics
+
+Use `ctx.character` on both clients to supply these snapshots.
+
+- For nested callbacks, set `player.eventCPU={ms=7,calls=2,ids={BAG_UPDATE=41},profiles={[41]={totalElapsedTime=7,numExecutedHandlers=2,slowestHandlerName="Inventory",slowestHandlerTime=5}}}`. Supply event IDs and profile indices independently. A nested callback restores the previous event on return. `ResetCPUUsage()` clears the samples.
+- Set `player.canUpgradeExpansion` and `player.regionSellsExpansions` independently. Supply `player.companions.MOUNT` or `CRITTER` rows with `creatureID`, `name`, `spellID`, `icon` and `active`. Set `achievements[id].numRewards` for the count. A positive reward item ID alone implies one reward.
+- Set `player.gmQuickTicketEnabled`, `gmQuickTicketThrottled` and `gmItemRestorationEnabled` for ticket status changes. Use `gmClient=true` and `gmPlayerInfo[name]` for a player information reply. A matching `surveyDeliveryMoment` supplies one survey. Advance one tick for replies.
+- Change `location.wmoChunk` or `location.farsightFocus` for world notifications. Change a channel's `count`, `roster` or moderator status, or set `channels.passwordRequests={"Private"}`. Leave notifications use the prior display index. Changes to an existing `social.bnet` friend use the new index.
+
+Use `ctx.state({modelInfo={fov={default=90,min=60,max=100}}})` for camera limits in degrees. Supply `ctx.state` with a `console` record containing optional `collections`, `scripts` and `colors` indexed by ID. A collection has a name, optional unique tag and ordered elements with either `collectionID` or `consoleScriptID`. Script records contain `name`, `help`, `params`, `script` and `isLuaScript`. Scripts remain inert. Colors use `r`, `g` and `b` between zero and one.
+
+On Forever, use `location.closestUnits[creatureID]={x=0.3,y=0.5,distance=12}` and unit fields `alliedRace`, `heritageArmorUnlocked` and `mouseoverHighlight`. Set `social.legacyFriends`, `friendsListEnabled`, `friendTagsEnabled` and `titleFriendCustomNamesEnabled` to exercise service changes. Supply `scenario.tieredEntrance=true` and `tieredEntranceSpells` through `ctx.state`. An archaeology race's `current.artifactIndex` identifies its active project. Map counts use the configured dig sites.
+
+For Forever item selection, use `ctx.state({itemInteraction={info={titleText="Convert"},spellID=191,charge={newChargeAmount=2,rechargeRate=86400,timeToNextCharge=20}}})`. Set the item's `conversion.currencyCost={currencyID=160,amount=12}` or `conversion.valid=false`. Selecting the same location twice clears it. This fixture does not perform a conversion.
+
 ### Client prompts and research
 
 On both clients, add `playerName`, `displayTime` in seconds and `enableBossEmoteWarningSound` to an incoming `RAID_BOSS_EMOTE` or `RAID_BOSS_WHISPER` chat line to receive a separate warning. Omit all three for chat alone.

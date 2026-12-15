@@ -4176,6 +4176,58 @@ return function(env)
         if kind == "equip" then return st.character.worn("player", a), kind, a end
     end
     if client == "forever" then
+        -- ItemInteractionUIDocumentation and Blizzard_ItemInteractionUI:
+        -- selection events carry the location being selected or toggled off.
+        local interaction, pendingItem = {}, nil
+        local function chargeInfo()
+            return interaction.charge or { newChargeAmount = 0, rechargeRate = 0, timeToNextCharge = 0 }
+        end
+        capi.areas.itemInteraction = function(v)
+            if v == false then v = {} end
+            if type(v) ~= "table" or (v.info ~= nil and type(v.info) ~= "table")
+                or (v.spellID ~= nil and type(v.spellID) ~= "number") or (v.charge ~= nil and
+                    (type(v.charge) ~= "table" or type(v.charge.newChargeAmount) ~= "number"
+                    or type(v.charge.rechargeRate) ~= "number" or type(v.charge.timeToNextCharge) ~= "number")) then
+                error("st.capi.set: itemInteraction must contain valid info, spellID and charge fields, or be false", 0)
+            end
+            local old = chargeInfo()
+            interaction = copy(v)
+            if not interaction.info then pendingItem = nil end
+            local charge = chargeInfo()
+            if old.newChargeAmount ~= charge.newChargeAmount or old.rechargeRate ~= charge.rechargeRate
+                or old.timeToNextCharge ~= charge.timeToNextCharge then
+                return { { "ITEM_INTERACTION_CHARGE_INFO_UPDATED", n = 1 } }
+            end
+            return {}
+        end
+        def("C_ItemInteraction.GetItemInteractionInfo", function() return copy(interaction.info) end)
+        def("C_ItemInteraction.GetChargeInfo", function() return copy(chargeInfo()) end)
+        def("C_ItemInteraction.GetItemInteractionSpellId", function() return interaction.spellID or 0 end)
+        def("C_ItemInteraction.GetItemConversionCurrencyCost", function(loc)
+            local item = itemAt(loc)
+            return copy(item and item.conversion and item.conversion.currencyCost) or { currencyID = 0, amount = 0 }
+        end)
+        local function clearPendingItem()
+            local previous = pendingItem
+            pendingItem = nil
+            if previous then event("ITEM_INTERACTION_ITEM_SELECTION_UPDATED", previous) end
+        end
+        def("C_ItemInteraction.ClearPendingItem", clearPendingItem)
+        def("C_ItemInteraction.SetPendingItem", function(loc)
+            if not loc then clearPendingItem(); return true end
+            local item, kind, a, b = itemAt(loc)
+            if not interaction.info or not item or (item.conversion and item.conversion.valid == false) then return false end
+            local location = kind == "bag" and _G.ItemLocation:CreateFromBagAndSlot(a, b)
+                or _G.ItemLocation:CreateFromEquipmentSlot(a)
+            if pendingItem and pendingItem:IsEqualTo(location) then clearPendingItem(); return true end
+            pendingItem = location
+            local update = kind == "bag" and _G.ItemLocation:CreateFromBagAndSlot(a, b)
+                or _G.ItemLocation:CreateFromEquipmentSlot(a)
+            event("ITEM_INTERACTION_ITEM_SELECTION_UPDATED", update)
+            return true
+        end)
+    end
+    if client == "forever" then
         -- ItemDocumentation and GameDialogDefs: the confirmation has no payload.
         -- Seed the server's pending item explicitly. The dialog owns its accept and cancel actions.
         local pending
@@ -5910,9 +5962,89 @@ return function(env)
         end
     end
 
+    -- ConsoleScriptCollectionDocumentation. Scripts are inert metadata, never executed.
+    do
+        local function id(n) return type(n) == "number" and n >= 0 and n % 1 == 0 end
+        local function channel(n) return type(n) == "number" and n >= 0 and n <= 1 end
+        area("console", nil, {})
+        local set = capi.areas.console
+        capi.areas.console = function(v)
+            if v == false then return set(v) end
+            assert(type(v) == "table", "console needs a record")
+            local tags = {}
+            for key, row in pairs(v.collections or {}) do
+                assert(id(key) and type(row) == "table" and type(row.name) == "string", "invalid console collection")
+                if row.tag ~= nil then
+                    assert(type(row.tag) == "string" and not tags[row.tag], "console needs unique string tags")
+                    tags[row.tag] = true
+                end
+                for _, e in ipairs(row.elements or {}) do
+                    assert(type(e) == "table" and ((id(e.consoleScriptID) and e.collectionID == nil)
+                        or (id(e.collectionID) and e.consoleScriptID == nil)), "invalid console element")
+                end
+            end
+            for key, row in pairs(v.scripts or {}) do
+                assert(id(key) and type(row) == "table" and type(row.name) == "string" and type(row.help) == "string"
+                    and type(row.script) == "string" and type(row.params) == "string" and type(row.isLuaScript) == "boolean",
+                    "invalid console script record")
+            end
+            for key, c in pairs(v.colors or {}) do
+                assert(id(key) and type(c) == "table" and channel(c.r) and channel(c.g) and channel(c.b), "invalid console color")
+            end
+            return set(v)
+        end
+        local function data(id, row)
+            if row then return { ID = id, name = row.name } end
+        end
+        def("C_ConsoleScriptCollection.GetCollectionDataByID", function(id)
+            return data(id, (S.console.collections or {})[id])
+        end)
+        def("C_ConsoleScriptCollection.GetCollectionDataByTag", function(tag)
+            if type(tag) ~= "string" then return end
+            for id, row in pairs(S.console.collections or {}) do
+                if row.tag == tag then return data(id, row) end
+            end
+        end)
+        def("C_ConsoleScriptCollection.GetElements", function(id)
+            local row = (S.console.collections or {})[id]
+            return copy(row and row.elements or {})
+        end)
+        def("C_ConsoleScriptCollection.GetScriptData", function(id)
+            local row = (S.console.scripts or {})[id]
+            if row then
+                local result = copy(row)
+                result.ID = id
+                return result
+            end
+            if st.onDefault then st.onDefault("C_ConsoleScriptCollection.GetScriptData", id) end
+        end)
+        def("ConsoleGetColorFromType", function(kind)
+            local c = (S.console.colors or {})[kind]
+            if c then return _G.CreateColor(c.r, c.g, c.b, 1) end
+            if st.onDefault then st.onDefault("ConsoleGetColorFromType", kind) end
+        end)
+    end
     -- ModelSceneMixin and ModelSceneActorMixin register frame identities,
     -- independently of immutable scene, camera and display records.
     area("modelInfo", nil, {})
+    do
+        local set = capi.areas.modelInfo
+        capi.areas.modelInfo = function(v)
+            if v and v.fov ~= nil then
+                local f = v.fov
+                assert(type(f) == "table" and type(f.min) == "number" and type(f.default) == "number"
+                    and type(f.max) == "number" and f.min > 0 and f.min <= f.default and f.default <= f.max
+                    and f.max < math.huge, "invalid modelInfo.fov limits")
+            end
+            return set(v)
+        end
+    end
+    def("GetCameraFOVDefaults", function()
+        local fov = S.modelInfo.fov
+        if fov then return fov.default, fov.min, fov.max end
+        if st.onDefault then st.onDefault("GetCameraFOVDefaults") end
+        return 0, 0, 0
+    end)
     def("GetUICameraInfo", function(id)
         local r = (S.modelInfo.uiCameras or {})[id]
         if not r then
@@ -10486,6 +10618,21 @@ return function(env)
                     assert(count == #icons, "scenario icons need consecutive indices")
                 end
             end
+            if client == "forever" then
+                assert(v.tieredEntrance == nil or type(v.tieredEntrance) == "boolean",
+                    "scenario.tieredEntrance needs a boolean")
+                local spells = v.tieredEntranceSpells
+                if spells ~= nil then
+                    assert(type(spells) == "table", "scenario.tieredEntranceSpells needs a list of spell IDs")
+                    local count = 0
+                    for index, id in pairs(spells) do
+                        assert(finite(index) and index >= 1 and index <= #spells and index % 1 == 0
+                            and finite(id) and id > 0 and id % 1 == 0, "scenario.tieredEntranceSpells needs a list of spell IDs")
+                        count = count + 1
+                    end
+                    assert(count == #spells, "scenario.tieredEntranceSpells needs a list of spell IDs")
+                end
+            end
             local old = S.scenario
             local events = setScenario(v)
             if client == "forever" and type(old) == "table" and old.scenarioID == v.scenarioID
@@ -10513,6 +10660,15 @@ return function(env)
                 themeColor = color and _G.CreateColor(color.r, color.g, color.b, 1) }
         end)
         if client == "forever" then
+            def("C_ScenarioInfo.IsTieredEntranceScenario", function()
+                return (S.scenario or {}).tieredEntrance == true
+            end)
+            def("C_ScenarioInfo.GetTieredEntranceActiveSpells", function()
+                if d["C_ScenarioInfo.IsTieredEntranceScenario"]() then
+                    return copy(S.scenario.tieredEntranceSpells)
+                end
+                return nil
+            end)
             def("C_ScenarioInfo.GetScenarioIconInfo", function(mapID)
                 local icons = ((S.scenario or {}).iconsByMap or {})[mapID]
                 if icons then return copy(icons) end
@@ -10597,6 +10753,15 @@ return function(env)
             if p then return p.actualValue, p.percentValue, p.percentValueString end
         end)
     end
+
+    def("GetAchievementNumRewards", function(id)
+        local achievements = (C() or {}).achievements or {}
+        local row = type(id) == "number" and achievements[id]
+        if type(row) ~= "table" then return 0 end
+        local count = row.numRewards
+        if type(count) == "number" and count >= 0 and count % 1 == 0 then return count end
+        return type(row.rewardItemID) == "number" and row.rewardItemID > 0 and 1 or 0
+    end)
 
     -- Blizzard_UIWidgetManager.lua: a snapshot refresh enumerates the set, while a single
     -- Stock ScriptedAnimationEffects replaces numeric enums with callbacks in place.
@@ -15007,6 +15172,16 @@ return function(env)
         def("GetSelectedArtifactInfo", function()
             local a = selected()
             if a then return info(a) end
+        end)
+        def("GetActiveArtifactByRace", function(index, project)
+            local a = artifact(race(index))
+            if a and (project == nil or project == a.artifactIndex) then
+                local name, description, rarity, icon, spellDescription, sockets, bgTexture = info(a)
+                return name, description, rarity, icon, spellDescription, sockets, bgTexture
+            end
+        end)
+        def("ArchaeologyMapUpdateAll", function(mapID)
+            return #_G.C_ResearchInfo.GetDigSitesForMap(mapID)
         end)
         local function progress()
             local a = not artifactIndex and selected()
