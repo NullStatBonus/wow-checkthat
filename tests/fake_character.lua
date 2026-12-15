@@ -455,8 +455,14 @@ return function(env)
         validatePowerByType(spec.powerByType)
         validateMobThreat(spec.threatByMob)
         validateHealthAdjustment(spec.percentMaxHealthAdjusted)
-        for _, key in ipairs({ "hasLoot", "canLoot", "lootInteraction", "alliedRace", "heritageArmorUnlocked", "mouseoverHighlight" }) do
+        for _, key in ipairs({ "hasLoot", "canLoot", "lootInteraction", "alliedRace", "heritageArmorUnlocked", "mouseoverHighlight", "visible" }) do
             need(spec[key] == nil or type(spec[key]) == "boolean", who .. "." .. key .. " needs a boolean")
+        end
+        if spec.questItemRanges ~= nil then
+            need(type(spec.questItemRanges) == "table", who .. ".questItemRanges needs a table")
+            for id, inRange in pairs(spec.questItemRanges) do
+                need(isID(id) and type(inRange) == "boolean", who .. ".questItemRanges needs item IDs and booleans")
+            end
         end
         local object = spec.worldLootObject
         if object ~= nil and type(object) ~= "boolean" then
@@ -783,7 +789,7 @@ return function(env)
     end, false)
     d.IsTargetLoose = function() return (S.target or {}).loose == true end
     d.GetCollapsingStarCost = function() return S.player.collapsingStarCost or 0 end
-    onUnit("UnitIsVisible", function() return true end, false)
+    onUnit("UnitIsVisible", function(r) return r.visible ~= false end, false)
     if client == "forever" then
         onUnit("UnitHasMouseoverHighlight", function(r) return r.mouseoverHighlight == true end, false)
         d.UnitAlliedRaceInfo = function(unit)
@@ -2872,7 +2878,16 @@ return function(env)
     end
     d.GetProfessionInfo = function(i)
         local r = S.professions[PROF_KEYS[i] or ""]
-        if r then return r.name, r.icon or QM, r.rank or 0, r.max or 0, r.numAbilities or 0, r.spellOffset or 0, r.skillLine or 0, r.modifier or 0, 0, 0 end
+        if r then
+            local name, icon, rank, max = r.name, r.icon or QM, r.rank or 0, r.max or 0
+            local abilities, offset, skillLine, modifier = r.numAbilities or 0, r.spellOffset or 0, r.skillLine or 0, r.modifier or 0
+            local specialization, specializationOffset = r.specializationIndex or 0, r.specializationOffset or 0
+            -- Legacy rows omit the optional skill line name. The profession book falls back to the rank title.
+            if r.skillLineName ~= nil then
+                return name, icon, rank, max, abilities, offset, skillLine, modifier, specialization, specializationOffset, r.skillLineName
+            end
+            return name, icon, rank, max, abilities, offset, skillLine, modifier, specialization, specializationOffset
+        end
     end
     -- Classic addresses the visible list by row. Keep the selection on the recipe across list changes.
     local function recipes()
@@ -8262,6 +8277,42 @@ return function(env)
             if q and not q.header then return q end
         end
         if client == "forever" then
+            -- QuestItemUseDocumentation. A range entry also marks a compatible item.
+            d["C_QuestItemUse.CanUseQuestItemOnObject"] = function(location, unit, checkRange)
+                local target = unitRec(unit)
+                if not target or not target.questItemRanges then
+                    if st.onDefault then st.onDefault("C_QuestItemUse.CanUseQuestItemOnObject", location, unit, checkRange) end
+                    return false
+                end
+                local id = location and _G.C_Item.GetItemID(location)
+                local inRange = target.questItemRanges[id]
+                return inRange ~= nil and (not checkRange or inRange)
+            end
+            -- ContributionCollectorDocumentation and Blizzard_Contribution's reward resource tooltip.
+            local function contribution(id) return (S.quests.contributions or {})[id] end
+            d["C_ContributionCollector.GetRewardQuestID"] = function(id)
+                local row = contribution(id)
+                return numberOrDefault(st, "C_ContributionCollector.GetRewardQuestID", row and row.rewardQuestID, id)
+            end
+            d["C_ContributionCollector.IsAwaitingRewardQuestData"] = function(id)
+                local row = contribution(id)
+                if row and row.awaitingRewardQuestData ~= nil then return row.awaitingRewardQuestData end
+                if st.onDefault then st.onDefault("C_ContributionCollector.IsAwaitingRewardQuestData", id) end
+                return false
+            end
+            for kind, count in pairs({ Currency = "currencyAmount", Item = "itemCount" }) do
+                local field = kind:lower() .. "ID"
+                local name = "C_ContributionCollector.GetRequiredContribution" .. kind
+                d[name] = function(id)
+                    local row = contribution(id)
+                    if row then
+                        if row[field] then return row[field], row[count] end
+                        return
+                    end
+                    if st.onDefault then st.onDefault(name, id) end
+                    return 0, 0
+                end
+            end
             -- QuestMapFrame refreshes the map icons after changing the POI map.
             d.QuestPOIUpdateIcons = function()
                 if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
@@ -12052,7 +12103,30 @@ return function(env)
         function d.GetTabardCreationCost()
             return tabardInteraction(S.interaction) and S.interaction.tabardCost or 0
         end
+        -- Both legacy signatures return optional paths. Vendor previews can also use numeric file IDs.
+        d.GetTabardInfo = function()
+            local info = S.player.tabardInfo
+            if info then return info.backgroundUpper, info.backgroundLower, info.emblemUpper end
+            if st.onDefault then st.onDefault("GetTabardInfo") end
+        end
+        local function previewFile(key)
+            local r = S.interaction
+            return tabardInteraction(r) and r.tabardPreview and r.tabardPreview[key] or nil
+        end
+        local function previewTexture(key)
+            return function(_, texture)
+                local file = previewFile(key)
+                if file then texture:SetTexture(file) end
+            end
+        end
         local tabardModel = {
+            GetUpperBackgroundFileName = function() return previewFile("upperBackground") or (client == "era" and "" or 0) end,
+            GetLowerBackgroundFileName = function() return previewFile("lowerBackground") or (client == "era" and "" or 0) end,
+            GetUpperBorderFile = function() return previewFile("upperBorder") or 0 end,
+            GetLowerBorderFile = function() return previewFile("lowerBorder") or 0 end,
+            GetUpperEmblemFileName = function() return previewFile("upperEmblem") or "" end,
+            GetUpperEmblemTexture = previewTexture("upperEmblem"),
+            GetLowerEmblemTexture = previewTexture("lowerEmblem"),
             IsGuildTabard = function() return active(_G.Enum.PlayerInteractionType.GuildTabardVendor) end,
             CanSaveTabardNow = function() return tabardCanSave(S.interaction) end,
             Save = function()
@@ -12061,6 +12135,11 @@ return function(env)
                 fire("TABARD_SAVE_PENDING")
             end,
         }
+        if client == "era" then
+            tabardModel.GetLowerEmblemFileName = function() return previewFile("lowerEmblem") or "" end
+        else
+            tabardModel.GetLowerEmblemFile = function() return previewFile("lowerEmblem") or 0 end
+        end
         env.widgets9.tabardmodel = tabardModel
         env.widgets9["census9:tabardmodel"] = tabardModel
         d["C_PlayerInteractionManager.ConfirmationInteraction"] = function(kind)
@@ -16019,6 +16098,13 @@ return function(env)
     end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        if v.tabardInfo ~= nil then
+            need(type(v.tabardInfo) == "table", "player.tabardInfo needs file paths")
+            for _, key in ipairs({"backgroundUpper", "backgroundLower", "emblemUpper"}) do
+                need(v.tabardInfo[key] == nil or type(v.tabardInfo[key]) == "string",
+                    "player.tabardInfo." .. key .. " needs a file path")
+            end
+        end
         validateMobThreat(v.threatByMob)
         validateHealthAdjustment(v.percentMaxHealthAdjusted)
         need(v.comboTargetGUID == nil or (type(v.comboTargetGUID) == "string" and v.comboTargetGUID ~= ""),
@@ -16407,6 +16493,20 @@ return function(env)
                 out[key] = copy(v[key])
             end
         end
+        if v.contributions ~= nil then
+            need(type(v.contributions) == "table", "quests.contributions needs a table keyed by contribution ID")
+            for id, row in pairs(v.contributions) do
+                need(isID(id) and type(row) == "table", "quests.contributions needs a row per contribution ID")
+                need(row.rewardQuestID == nil or isID(row.rewardQuestID), "quests.contributions.rewardQuestID needs a quest ID")
+                need(row.awaitingRewardQuestData == nil or type(row.awaitingRewardQuestData) == "boolean",
+                    "quests.contributions.awaitingRewardQuestData needs a boolean")
+                for field, count in pairs({ currencyID = "currencyAmount", itemID = "itemCount" }) do
+                    need((row[field] == nil and row[count] == nil) or (isID(row[field]) and isID(row[count])),
+                        "quests.contributions needs positive integers for " .. field .. " and " .. count)
+                end
+            end
+            out.contributions = copy(v.contributions)
+        end
         out.dailyCompleted = v.dailyCompleted
         out.selected = v.selected
         return out
@@ -16436,7 +16536,12 @@ return function(env)
         end
         return out
     end
-    function build.talents(v) need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }"); return copy(v) end
+    function build.talents(v)
+        need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }")
+        need(v.involuntaryReset == nil or v.involuntaryReset == "player" or v.involuntaryReset == "pet",
+            "talents.involuntaryReset needs player or pet")
+        return copy(v)
+    end
     function build.actionbars(v)
         need(type(v) == "table", "actionbars is a table of slot to { type = \"spell\", id = n }")
         local out = {}
@@ -16659,6 +16764,11 @@ return function(env)
         end
         local out = { buttons = {}, clickedButton = v.clickedButton, zoom = v.zoom, initialZoom = v.zoom, mouselooking = v.mouselooking, gamepad = copy(v.gamepad) }
         out.device = v.device
+        if v.alternateLanguage ~= nil then
+            need(type(v.alternateLanguage) == "string" and v.alternateLanguage:match("^[A-Z][A-Z_]*$"),
+                "input.alternateLanguage needs an input language token")
+            out.alternateLanguage = v.alternateLanguage
+        end
         if v.fieldSizes then
             need(type(v.fieldSizes) == "table", "input.fieldSizes maps font string names to byte limits")
             for name, size in pairs(v.fieldSizes) do
@@ -16741,6 +16851,15 @@ return function(env)
             "interaction.expiresAt needs a finite virtual time")
         local cost = v.guildCharterCost
         need(cost == nil or (type(cost) == "number" and cost >= 0 and cost % 1 == 0), "interaction.guildCharterCost needs integer copper")
+        if v.tabardPreview ~= nil then
+            need(type(v.tabardPreview) == "table", "interaction.tabardPreview needs tabard file fields")
+            for _, key in ipairs({ "upperBackground", "lowerBackground", "upperEmblem", "lowerEmblem", "upperBorder", "lowerBorder" }) do
+                local value = v.tabardPreview[key]
+                local path = key == "upperEmblem" or (client == "era" and key ~= "upperBorder" and key ~= "lowerBorder")
+                need(value == nil or (path and type(value) == "string") or (not path and isID(value)),
+                    "interaction.tabardPreview." .. key .. (path and " needs a file path" or " needs a file ID"))
+            end
+        end
         local tabardCost = v.tabardCost
         need(tabardCost == nil or (type(tabardCost) == "number" and tabardCost >= 0 and tabardCost % 1 == 0),
             "interaction.tabardCost needs integer copper")
@@ -17087,7 +17206,22 @@ return function(env)
     function build.money(v) need(type(v) == "number" and v >= 0, "money is a number of copper"); return v end
     function build.reputation(v) need(type(v) == "table", "reputation is { factions = { { name =, standingID =, min =, max =, value = } }, watched = index }"); return copy(v) end
     function build.skills(v) need(type(v) == "table", "skills is a list of { name =, rank =, max =, header = true }"); return copy(v) end
-    function build.professions(v) need(type(v) == "table", "professions is { prof1 = { name =, rank =, max = }, prof2, archaeology, fishing, cooking }"); return copy(v) end
+    function build.professions(v)
+        need(type(v) == "table", "professions is { prof1 = { name =, rank =, max = }, prof2, archaeology, fishing, cooking }")
+        for _, key in ipairs(PROF_KEYS) do
+            local row = v[key]
+            if row then
+                need(type(row) == "table", "professions." .. key .. " needs a table")
+                for _, field in ipairs({ "specializationIndex", "specializationOffset" }) do
+                    need(row[field] == nil or row[field] == 0 or isID(row[field]),
+                        "professions." .. key .. "." .. field .. " needs a nonnegative integer")
+                end
+                need(row.skillLineName == nil or type(row.skillLineName) == "string",
+                    "professions." .. key .. ".skillLineName needs text")
+            end
+        end
+        return copy(v)
+    end
     function build.tradeskill(v)
         need(type(v) == "table", "tradeskill is { name =, rank =, max =, recipes = { { name =, reagents = { { id, count } } } } }")
         local t = copy(v)
@@ -17353,6 +17487,8 @@ return function(env)
     end
     function build.trade(v)
         need(type(v) == "table" and copper(v.playerMoney or 0) and copper(v.targetMoney or 0), "trade holds playerMoney and targetMoney in copper")
+        need(v.canBecomeBoundForTrade == nil or type(v.canBecomeBoundForTrade) == "boolean",
+            "trade.canBecomeBoundForTrade needs a boolean")
         local trade = copy(v)
         if trade.request then need(type(trade.request) == "string", "trade.request is the name of the sender") end
         for slot, item in pairs(trade.playerItems or {}) do
@@ -17389,6 +17525,18 @@ return function(env)
             end
         end
         if changed or not deepEq(v.playerItems or {}, old.playerItems or {}) then ev("TRADE_UPDATE") end
+        if v.canBecomeBoundForTrade ~= nil and v.canBecomeBoundForTrade ~= old.canBecomeBoundForTrade then
+            ev("TRADE_POTENTIAL_BIND_ENCHANT", v.canBecomeBoundForTrade)
+        end
+        if client == "forever" then
+            for slot = 1, _G.TRADE_ENCHANT_SLOT do
+                local item, prev = (v.playerItems or {})[slot], (old.playerItems or {})[slot]
+                if item and item.canLoseTransmog == true and type(item.link) == "string"
+                    and (not prev or prev.link ~= item.link or prev.canLoseTransmog ~= true) then
+                    ev("TRADE_POTENTIAL_REMOVE_TRANSMOG", item.link, slot)
+                end
+            end
+        end
     end
     function fires.money() ev("PLAYER_MONEY") end
     function fires.input(v, old)
@@ -17883,7 +18031,12 @@ return function(env)
         end
     end
     function fires.known() ev("SPELLS_CHANGED") end
-    function fires.talents() ev("PLAYER_TALENT_UPDATE"); ev("CHARACTER_POINTS_CHANGED", 0) end
+    function fires.talents(v)
+        ev("PLAYER_TALENT_UPDATE")
+        ev("CHARACTER_POINTS_CHANGED", 0)
+        -- SpecializationInfoDocumentation supplies the pet flag for a reported reset.
+        if v.involuntaryReset then ev("TALENTS_INVOLUNTARILY_RESET", v.involuntaryReset == "pet") end
+    end
     function fires.traits(v, old)
         if client == "forever" and not deepEq(v.bySpec or {}, old.bySpec or {}) then ev("TRAIT_CONFIG_LIST_UPDATED") end
         if client == "forever" and isID(v.activeConfigID) and v.activeConfigID ~= old.activeConfigID then
@@ -18047,6 +18200,9 @@ return function(env)
     function fires.guild(v, old)
         ev("PLAYER_GUILD_UPDATE", "player")
         ev("GUILD_ROSTER_UPDATE", false)
+        if not deepEq(v.tabard, old.tabard) or not deepEq(v.tabardFiles, old.tabardFiles) then
+            ev("GUILDTABARD_UPDATE")
+        end
         if v.name == old.name and type(v.motd) == "string" and v.motd ~= old.motd then
             ev("GUILD_MOTD", v.motd)
         end

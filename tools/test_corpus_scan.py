@@ -655,6 +655,8 @@ return function() return nil, nil, nil, nil, {
             UPDATE_WEB_TICKET=["web-ticket"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
+            TALENTS_INVOLUNTARILY_RESET=["talents"], GUILDTABARD_UPDATE=["guild-leader", "leave-guild"],
+            TRADE_POTENTIAL_BIND_ENCHANT=["change-trade-offer"],
             TRADE_MONEY_CHANGED=["change-trade-offer"], TRADE_UPDATE=["change-trade-offer"],
             TRADE_TARGET_ITEM_CHANGED=["change-trade-offer"], UPDATE_INVENTORY_ALERTS=["repair", "repair-funds"],
             BAG_CONTAINER_UPDATE=["bag-resize", "inventory", "merchant", "socket-items"],
@@ -817,6 +819,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
+                expected["TRADE_POTENTIAL_REMOVE_TRANSMOG"] = ["change-trade-offer"]
                 expected.update(AVOIDANCE_UPDATE=["stats"], LIFESTEAL_UPDATE=["stats"],
                                 TALKINGHEAD_REQUESTED=["dialogue"], TALKINGHEAD_CLOSE=["end-dialogue"],
                                 PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],

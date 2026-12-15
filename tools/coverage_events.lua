@@ -199,7 +199,7 @@ local function exercise(ctx)
         change(outcome, { castResult = { unit = "player", outcome = outcome,
             interruptedBy = outcome == "interrupted" and "Creature-1" or nil } })
     end
-    change("talents", { talents = { tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } } } } })
+    change("talents", { talents = { involuntaryReset = "player", tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } } } } })
     action("talent-groups", ctx.state, { numSpecGroups = 2 })
     action("talent-group", C_SpecializationInfo.SetActiveSpecGroup, 2)
     change("skills", { skills = { { name = "Cooking", rank = 10, max = 75 } } })
@@ -540,7 +540,8 @@ local function exercise(ctx)
     action("cancel-trade-request", CancelTrade)
     change("another-trade-request", { trade = { request = "Visitor" } })
     action("open-trade", BeginTrade)
-    change("change-trade-offer", { trade = { playerItems = { 2589 }, targetMoney = 3, targetItems = { { id = 2592, name = "Cloth" } }, offerChanged = true } })
+    change("change-trade-offer", { trade = { canBecomeBoundForTrade = true,
+        playerItems = { { id = 2589, canLoseTransmog = true, link = "|Hitem:2589|h[Cloth]|h" } }, targetMoney = 3, targetItems = { { id = 2592, name = "Cloth" } }, offerChanged = true } })
     action("remove-trade-item", ClickTradeButton, 1)
     action("trade-money", C_TradeInfo.SetTradeMoney, 1)
     action("accept-trade", AcceptTrade)
@@ -565,7 +566,7 @@ local function exercise(ctx)
         action("auction-favorite", C_AuctionHouse.SetFavoriteItem, itemKey, true)
         action("close-auction", C_AuctionHouse.CloseAuctionHouse)
     end
-    change("guild-leader", { guild = { name = "Guild", rankIndex = 0 } })
+    change("guild-leader", { guild = { name = "Guild", rankIndex = 0, tabard = { emblemFileID = 401 } } })
     if C_GuildInfo and C_GuildInfo.SetMOTD then
         action("guild-motd", C_GuildInfo.SetMOTD, "Welcome")
     end

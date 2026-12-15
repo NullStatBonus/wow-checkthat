@@ -453,6 +453,17 @@ return function(env)
     do
         area("characterServices", nil, {})
         local function state() return S.characterServices end
+        if client == "forever" then
+            -- ExpansionDocumentation and CharacterSelect's account upgrade panel.
+            -- With no fixture, preserve the existing typed answers.
+            def("GetUpgradeExpansionLevel", function()
+                local level = state().upgradeExpansionLevel
+                if type(level) == "number" and level >= 0 and level % 1 == 0 then return level end
+                return 0
+            end)
+            def("ShouldShowExpansionUpgradeBanner", function() return state().showUpgradeBanner == true end)
+            def("IsDemonHunterAvailable", function() return state().demonHunterAvailable == true end)
+        end
         local c, shared = {}, {}
         function c.CapitalizeCharName(name)
             return name:sub(1, 1):upper() .. name:sub(2):lower()
@@ -7733,6 +7744,19 @@ return function(env)
             event("LOOT_HISTORY_ROLL_COMPLETE")
         end)
     elseif client == "forever" then
+        -- The public cancellation argument is the loot slot, not the roll ID.
+        def("CancelMasterLootRoll", function(slot)
+            if type(slot) ~= "number" then return end
+            local c = C()
+            local item = c and c.loot and c.loot[slot]
+            local request = item and not item.looted and item.masterRoll
+            local id = request and request.rollID
+            local active = id and c.lootRolls and c.lootRolls[id]
+            local source = active and active.item and active.item.masterRoll
+            if not source or source.rollID ~= id then return end
+            c.lootRolls[id] = nil
+            event("CANCEL_LOOT_ROLL", id)
+        end)
         def("C_Loot.GetLootRollDuration", function(id)
             local rolls = (C() or {}).lootRolls
             local roll = rolls and rolls[tonumber(id)]

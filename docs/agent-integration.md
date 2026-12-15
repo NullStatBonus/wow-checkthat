@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 97
+doc: 98
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 98 | See [trade warnings and character data](addon-tests.md#trade-warnings-and-character-data) for tabard previews, input language, quest items and upgrade state. |
 | doc 97 | See [companion and interface state](addon-tests.md#companion-and-interface-state) for journal links, client settings, finder results and combat callbacks. |
 | doc 96 | See [client data and diagnostics](addon-tests.md#client-data-and-diagnostics) for event profiles, console data, ticket replies, world changes and item selection. |
 | doc 95 | Use [client prompts and research](addon-tests.md#client-prompts-and-research) for boss warnings, spell confirmation, binding, PvP and archaeology. |

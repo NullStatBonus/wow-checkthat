@@ -601,7 +601,8 @@ function M.index(folder, client, late)
                   include = client == "forever" and (filename == "GarrisonBaseUtils.lua"
                       or filename == "GarrisonFollowerTooltip.lua" or filename == "FloatingGarrisonFollowerTooltip.lua")
               elseif addon == "Blizzard_SettingsDefinitions_Shared" then
-                  include = client == "forever" and (rel == "AccessibilitySettingsPreview.lua" or rel == "Mainline/QuestTextPreview.lua")
+                  include = rel == "Mac.lua" or (client == "forever"
+                      and (rel == "AccessibilitySettingsPreview.lua" or rel == "Mainline/QuestTextPreview.lua"))
               elseif addon == "Blizzard_SettingsDefinitions_Frame" then
                   include = rel == "ActionBars.lua" or rel == "Keybindings.lua"
                       or rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"

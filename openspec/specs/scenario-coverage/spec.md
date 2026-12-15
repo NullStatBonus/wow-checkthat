@@ -510,3 +510,10 @@ The observer SHALL use state changes and journal calls for companion, interface 
 
 - **WHEN** a snapshot changes a base spell's override
 - **THEN** a listener receives the base spell ID and its new override
+
+### Requirement: Observe trade warnings and character updates
+The observer SHALL exercise trade warnings, tabard changes and involuntary talent resets through character fixtures.
+
+#### Scenario: Trade item appearance warning
+- **WHEN** a Forever trade offer adds an item flagged for appearance loss
+- **THEN** the observer records the warning from the trade change

@@ -246,11 +246,12 @@ end
 
 -- Text (wiki: API FontString GetStringWidth, GetStringHeight, GetNumLines, IsTruncated; unmeasured, chosen (gap W7)): half the font size for each
 -- character, a line the font size high; a fixed width with word wrap breaks the text into lines.
+local NAMED_COLOR = "|cn[%a_][%w_]*:"
 local function textOf(self)
     local t = rawget(self, "text")
     if W[self] and W[self].buttonLabel then t = W[self].buttonLabel:GetText() end
     if t == nil then return "" end
-    return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub(NAMED_COLOR, ""):gsub("|r", ""))
 end
 local function fontSize(self)
     local f = W[self] and W[self].font
@@ -340,6 +341,15 @@ local function input(self)
     local frames = rawget(self, "_frames8")
     local character = frames and frames.st and frames.st.character
     return character and character.state().input or {}
+end
+-- The chat edit box reads the new input language when this script runs.
+function X.GetInputLanguage(self) return slots(self).inputLanguage or "ROMAN" end
+function X.ToggleInputLanguage(self)
+    local current = X.GetInputLanguage(self)
+    local nextLanguage = current == "ROMAN" and input(self).alternateLanguage or "ROMAN"
+    if nextLanguage == current then return end
+    slots(self).inputLanguage = nextLanguage
+    runScript(self, "OnInputLanguageChanged", nextLanguage)
 end
 function X.IsInIMECompositionMode(self) return focused == self and input(self).composing == true end
 function X.IsDraggingThumb(self)
@@ -872,10 +882,12 @@ local function textRows(self)
     end
     while i <= #s do
         local c = s:sub(i,i)
+        local colorEnd = c == "|" and select(2, s:find("^"..NAMED_COLOR,i))
         if c == "\n" then
             finish(i)
             i = i+1
         elseif c == "|" and s:find("^|c%x%x%x%x%x%x%x%x",i) then i = i+10
+        elseif colorEnd then i = colorEnd+1
         elseif c == "|" and s:sub(i,i+1) == "|r" then i = i+2
         else
             if #row >= limit then finish(i) end
@@ -1569,14 +1581,13 @@ function X.GetItemModifiedAppearanceID(self, id) return ((slots(self).outfit or 
 function X.GetSpellItemEnchantmentID(self, id) return ((slots(self).outfit or {})[id] or {}).illusionID or 0 end
 
 -- Measured (gap W23): a new widget answers true to CanChangeProtectedState (false only for a protected frame in combat) and IsObjectLoaded,
--- and its highest frame level is its own level; an edit box reads ROMAN for GetInputLanguage.
+-- and its highest frame level is its own level.
 X.CanChangeProtectedState = function(self)
     local inCombat = type(rawget(_G, "InCombatLockdown")) == "function" and _G.InCombatLockdown()
     return not (inCombat and type(self.IsProtected) == "function" and self:IsProtected())
 end
 X.IsObjectLoaded = function() return true end
 X.GetHighestFrameLevel = function(self) return levelOf(self) end
-X.GetInputLanguage = function() return "ROMAN" end
 X.GetOnUpdateMode = function() return 1 end
 X.GetFontObjectForAlphabet = function(self) local v = slots(self).FontObject; return v and v[1] or nil end
 local function scrollRange(self, h)

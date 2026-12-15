@@ -521,6 +521,19 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Trade warnings and character data
+
+At level 9, set these fields with `ctx.character`. Both clients support them unless marked Forever.
+
+- Set `trade.canBecomeBoundForTrade` to a boolean to report an enchant warning change. Forever also reads `canLoseTransmog = true` and `link` on a player trade item.
+- Change `guild.tabard` or `guild.tabardFiles` to notify listeners. Set `player.tabardInfo` with paths for `backgroundUpper`, `backgroundLower` and `emblemUpper`. During a guild tabard vendor interaction, `interaction.tabardPreview` supplies upper and lower textures such as `upperBackground`, `lowerBorder` and `upperEmblem`.
+- Set a unit’s `visible` flag, or report a talent reset with `talents.involuntaryReset = "player"` or `"pet"`. Profession rows accept `specializationIndex`, `specializationOffset` and optional `skillLineName`.
+- Set `input.alternateLanguage = "KOREAN"` to toggle individual edit boxes between ROMAN and KOREAN. Named color tags leave the source text intact and add no width.
+- Forever reads `questItemRanges[itemID]` on the target unit. False marks a compatible item outside range. Omit incompatible items. Set `quests.contributions[id]` with `rewardQuestID`, `awaitingRewardQuestData`, and the applicable `currencyID` and `currencyAmount` or `itemID` and `itemCount`.
+- On Forever, start a roll on a loot slot with `masterRoll = { rollID = 7, timeLeft = 90 }`. Calling `CancelMasterLootRoll(slot)` removes the active roll and leaves the item.
+
+For Forever upgrade queries use `ctx.state({ characterServices = { upgradeExpansionLevel = 10, showUpgradeBanner = true, demonHunterAvailable = true } })`. These values describe the test account only.
+
 ### Companion and interface state
 
 On both clients, use `CallCompanion("MOUNT", 1)` or `CallCompanion("CRITTER", 1)` with a [companion catalog](#client-data-and-diagnostics). Add `mountID` or `petID` to a row to share eligibility and selection with the corresponding journal. The journal controls active state for linked rows. Use `DismissCompanion` with the type to clear selection.
