@@ -10,7 +10,7 @@ Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to
 
 For evidence-sensitive runs, add `--require-current-measurements` to `ct test`. Review `measuredCalls` per client. Zero attributed answers provide no measured behavior evidence. Keep required scenario and confidence checks in place.
 
-Check `uiSourceProviders` per client in `ct test --confidence --format json` and the `ct offline` JUnit properties. Zero means a configured load installed no providers. An absent count gives no source coverage evidence. Investigate `uiSourceErrors` before relying on a result. A positive count alone cannot verify the pin or the behavior of a particular helper.
+For the source comparison, use `ct test --ui-source --client era --format json` from the addon folder. Use `--client forever` for Forever or omit the client to check all supported TOCs. The flag verifies each selected checkout and requires providers on every test load. Keep legacy tests in the packaged run or select a separate level 9 test directory with `--tests`. Record the `uiSourcePin` in each client’s confidence result. Check `uiSourceProviders` per client in the JSON and the `ct offline` JUnit properties. Zero means a configured load installed no providers. An absent count gives no source coverage evidence. Investigate `uiSourceErrors` before relying on a result. A positive count alone cannot verify the pin or the behavior of a particular helper.
 
 When both local pins are available, use `ct verify-addon --ui-source` for a second two-client verification. Require `uiSourcePin`, positive provider counts on each client and `seeds.source` equal to `enabled`. The default verification ignores local source paths. Flow replay uses the plain harness in both modes.
 

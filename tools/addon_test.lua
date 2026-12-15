@@ -130,7 +130,7 @@ for _, t in ipairs(tests) do
         local checks = job.checkScenarios and t.options.scenario and {}
         local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
         local matched = sequence and {}
-        local rok, r = pcall(Runner.run, spec, { eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = out.measuredCalls, chosenDefaults = out.chosenDefaults, mockAnswers = out.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = out.measuredCalls, chosenDefaults = out.chosenDefaults, mockAnswers = out.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
             failOnError = foe, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
@@ -141,7 +141,7 @@ for _, t in ipairs(tests) do
         else
             out.interface = out.interface or r.interface
             out.build = out.build or r.build
-            if job.sourceScenarios and job.sourceScenarios[t.options.scenario] and not r.uiSourceProviders then
+            if (job.uiSource or (job.sourceScenarios and job.sourceScenarios[t.options.scenario])) and not r.uiSourceProviders then
                 out.uiSourceProviders = 0
             elseif r.uiSourceProviders then
                 out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)

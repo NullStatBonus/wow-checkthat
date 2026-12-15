@@ -83,7 +83,7 @@ Run repository verification targets and these checks. See `reference.md` for com
 1. `$PY $CT/tools/ct.py validate <plan> --strict --addon-src <addon folder>` (omit `--addon-src` if unavailable), then `$PY $CT/tools/ct.py compile <plan> -o <file>.ct`. Resolve errors and investigate warnings.
 2. `$PY $CT/tools/ct.py replay-flow <plan> [--hooks <file>.lua]`. Reuse trusted hooks with `ct verify-addon`. Report missing LuaJIT, fix failures and check revisit warnings against step text.
 3. `$PY $CT/tools/ct.py lines <plan> --addon-src <addon folder>` to verify every asserted log line and fact key exists in the addon's Lua source (check misses and `partly found` patterns by hand).
-4. Before level 9 tests, check Blizzard UI Lua per `offline.md`. For `offline:` blocks: `$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`.
+4. For level 9, check Blizzard UI Lua with `ct test --ui-source` per `offline.md`. For `offline:` blocks: `$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`.
 5. Independent card review against `$CT/CheckThat/UI/Card.lua` (Run button, checkboxes, copy boxes, chat text) and the rubric in `reference.md`. Use a fresh reviewer or second model when available.
 6. Show coverage (`$PY $CT/tools/ct.py coverage <plan...> --addon-src <addon folder>`), foundation checks (if applicable), and any earlier run's plan version vs what changed since. Repeat affected gates and rebuild `build/<name>.ct` after edits.
 

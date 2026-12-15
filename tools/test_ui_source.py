@@ -258,6 +258,8 @@ class UISourceTest(unittest.TestCase):
                     with self.subTest(key=key), mock.patch.dict(ui.os.environ, {k: v for k, v in paths.items() if k != key}):
                         with self.assertRaisesRegex(ValueError, key):
                             ui.verified_pins()
+                        selected = [c for c in pins if "CT_UI_SOURCE_" + c.upper() != key]
+                        self.assertEqual(ui.verified_pins(selected), {c: pins[c][1] for c in selected})
                 with mock.patch.dict(ui.os.environ, paths):
                     self.assertEqual(ui.verified_pins(), {client: pin for client, (_, pin) in pins.items()})
                     path = Path(paths["CT_UI_SOURCE_FOREVER"])

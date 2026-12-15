@@ -1060,6 +1060,37 @@ class AddonTests(unittest.TestCase):
             self.assertGreater(int(props["uiSourceProviders.era"]), 0)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_ui_source_gate_requires_each_selected_load(self):
+        import ui_source
+        from xml.etree import ElementTree as ET
+        folder = self.folder({"tests/test_source.lua": 'local ct=...; ct.test("stock", function(ctx) ctx.eq(ctx.uiSourceInstalled("Square"), true) end)'}, bare=True)
+        source = os.path.relpath(os.path.join(ROOT, "tests/fixtures/UISource"))
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=source, CT_UI_SOURCE_FOREVER=""):
+            args = (folder, "--ui-source", "--client", "era")
+            with unittest.mock.patch.object(ui_source, "verified_pins", return_value={"era": "a" * 40}) as pins:
+                code, out, err = self.run_test(*args, "--format", "json")
+                self.assertEqual(code, 0, err + out)
+                self.assertEqual(list(pins.call_args.args[0]), ["era"])
+                data = json.loads(out)
+                self.assertEqual(data["format"], 8)
+                self.assertEqual(data["confidence"]["era"]["uiSourcePin"], "a" * 40)
+                self.assertGreater(data["confidence"]["era"]["uiSourceProviders"], 0)
+                code, out, err = self.run_test(*args, "--format", "junit")
+                props = {p.get("name"): p.get("value") for p in ET.fromstring(out).find("properties")}
+                self.assertEqual(props["uiSourcePin.era"], "a" * 40)
+                with open(os.path.join(folder, "tests/test_source.lua"), "a") as f:
+                    f.write('; ct.test("legacy", {level=8}, function() end)')
+                code, out, err = self.run_test(*args, "--format", "json")
+                self.assertEqual(code, 1, err + out)
+                self.assertEqual(json.loads(out)["failed"], 0)
+                self.assertIn("Blizzard UI", json.loads(out)["gateFailures"][0])
+            with unittest.mock.patch.object(ct, "run_luajit") as runner:
+                code, _, err = self.run_test(folder, "--ui-source", "--client", "forever")
+                self.assertEqual(code, 2)
+                self.assertIn("CT_UI_SOURCE_FOREVER", err)
+                runner.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_requested_ui_source_reports_per_client_fallback(self):
         addon = os.path.join(ROOT, "examples", "HelloCT")
         with tempfile.TemporaryDirectory() as tmp:
@@ -1093,6 +1124,10 @@ class AddonTests(unittest.TestCase):
         root = os.path.dirname(folder)
         with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=root, CT_UI_SOURCE_FOREVER=root):
             code, out, err = self.run_test(folder, "--format", "json", "--confidence", "--strict")
+            with unittest.mock.patch("ui_source.verified_pins", return_value={"era": "a" * 40, "forever": "b" * 40}):
+                status, source_out, source_err = self.run_test(folder, "--format", "json", "--ui-source")
+                self.assertEqual(status, 1, source_err)
+                self.assertEqual(len(json.loads(source_out)["gateFailures"]), 2)
         self.assertEqual(code, 1, err)
         data = json.loads(out)
         self.assertNotIn("private argument", out)
@@ -3471,7 +3506,7 @@ class PlanSkill(unittest.TestCase):
         self.assertIn("Blizzard UI Lua", main)
         with open(os.path.join(skill_dir, "offline.md"), encoding="utf-8") as guide:
             offline = guide.read()
-        for term in ("--prepare era", "--prepare forever", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors"):
+        for term in ("--prepare era", "--prepare forever", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors", "ct test --ui-source", "uiSourcePin"):
             self.assertIn(term, offline)
         self.assertLess(len(main.split()), 1800, "SKILL.md must stay compact under progressive disclosure")
         self.assertNotIn("Read `$CT/docs/test-plan.md`", main)

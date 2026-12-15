@@ -2380,7 +2380,7 @@ def addon_snapshots(directory, clients):
     return paths
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2400,6 +2400,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         if client not in tocs:
             raise ValueError("%s has no TOC for %s (its TOCs are for %s)" % (folder, client, ", ".join(sorted(tocs))))
         tocs = {client: tocs[client]}
+    pins = {}
+    if pin_ui_source:
+        import ui_source
+        pins = ui_source.verified_pins(tocs)
     if tests:   # a repo that keeps its tests outside the folder it ships
         tests_dir = os.path.realpath(tests)
         if not os.path.isdir(tests_dir):
@@ -2447,6 +2451,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
                                          "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
+            if cl in pins:
+                payload["uiSource"] = os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()])
             if static_snapshot:
                 payload["staticSnapshot"] = static_snapshot
             elif cl in snapshots:
@@ -2565,7 +2571,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
             "measuredCalls": measured, "mockAnswers": mocks,
             "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
-            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "builds": builds, "handledErrors": handled,
+            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
 
@@ -2677,6 +2683,7 @@ def confidence_report(got):
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
             **({"uiSourceProviders": providers} if providers is not None else {}),
+            **({"uiSourcePin": got["uiSourcePins"][cl]} if cl in got.get("uiSourcePins", {}) else {}),
             **({"uiSourceErrors": ui_errors} if ui_errors else {}),
             **({"mockAnswers": mocks} if mocks else {}),
             **({"chosenDefaults": chosen} if chosen else {}),
@@ -2691,6 +2698,8 @@ def confidence_text(conf):
         chosen_txt = ", %d chosen defaults" % len(c["chosenDefaults"]) if c.get("chosenDefaults") else ""
         lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults%s, %d guessed keys, %d nil reads, %d handled errors)" % (
             cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), chosen_txt, len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        if "uiSourcePin" in c:
+            lines.append("    Blizzard UI commit: " + c["uiSourcePin"])
         if "uiSourceProviders" in c:
             lines.append("    Minimum Blizzard UI providers installed per level 9 load: %d" % c["uiSourceProviders"])
         if c.get("uiSourceErrors"):
@@ -2793,8 +2802,10 @@ def test_junit(got, strict_failures=None):
     suite = ET.Element("testsuite", name="ct test", tests=str(total), failures=str(failed), skipped="0")
     builds = got.get("builds") or {}
     measured = got.get("measuredCalls") or {}
-    if builds or any(measured.values()):
+    if builds or any(measured.values()) or got.get("uiSourcePins"):
         props = ET.SubElement(suite, "properties")
+        for cl, pin in sorted(got.get("uiSourcePins", {}).items()):
+            ET.SubElement(props, "property", name="uiSourcePin." + cl, value=pin)
         for cl, b in sorted(builds.items()):
             ET.SubElement(props, "property", name=_xml_safe("build." + cl), value=_xml_safe(b))
         if builds:
@@ -6468,6 +6479,7 @@ def main(argv=None):
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every selected test load")
     p.add_argument("--require-current-measurements", action="store_true",
                    help="fail when an attributed measured answer uses a nearest template, contains a redaction or lacks a matching client build")
     p.add_argument("--require-scenarios", metavar="FILE", help="require a JSON map of client to scenario to named assertion labels and optional event sequences")
@@ -6682,9 +6694,9 @@ def main(argv=None):
         def _run_once():
             try:
                 required = scenario_requirements(a.require_scenarios) if a.require_scenarios else {}
-                audit = bool(a.confidence or a.confidence_min or required or a.require_current_measurements)
+                audit = bool(a.confidence or a.confidence_min or required or a.require_current_measurements or a.ui_source)
                 got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
-                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit)
+                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit, pin_ui_source=a.ui_source)
             except (ValueError, OSError) as e:
                 print("error:", e, file=sys.stderr); return 2
             res = got["results"]
@@ -6711,6 +6723,10 @@ def main(argv=None):
                     readings.append(label)
                     if a.require_current_measurements and (approximate_calls({api: counts}) or not current_calls({api: counts})):
                         gates.append(label + " requires current exact or derived answers")
+            if a.ui_source:
+                for client, row in conf.items():
+                    if not _pos(row.get("uiSourceProviders")) or row.get("uiSourceErrors"):
+                        gates.append(f"{client} requires Blizzard UI providers without source errors on every test load")
             if a.confidence_min:
                 for client, c in conf.items():
                     if CONFIDENCE_RANK.get(c["level"], 0) < CONFIDENCE_RANK[a.confidence_min]:
@@ -6745,6 +6761,8 @@ def main(argv=None):
                     payload.update(format=7, measuredCalls=measured)
                 if any("failedCheck" in row for row in scenarios):
                     payload["format"] = 7
+                if a.ui_source:
+                    payload["format"] = 8
                 if gates:
                     payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"

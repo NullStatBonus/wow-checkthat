@@ -54,10 +54,11 @@ def verify_checkout(path, pin, build):
         raise ValueError(f"{path}: no Blizzard UI Lua files")
 
 
-def verified_pins():
-    """Return both census pins after verifying the configured local UI sources."""
+def verified_pins(clients=None):
+    """Verify selected local UI checkouts, or both for two-client verification."""
     pins = {}
-    for client, (_, pin) in PINS.items():
+    for client in PINS if clients is None else clients:
+        _, pin = PINS[client]
         key = "CT_UI_SOURCE_" + client.upper()
         source = os.environ.get(key)
         if not source or not (Path(source) / ".git").exists():
