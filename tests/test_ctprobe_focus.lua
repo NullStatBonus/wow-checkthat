@@ -157,4 +157,75 @@ test("watch saves one complete loot window and ignores later closing events", fu
     T.eq(row.order[3].event, "LOOT_CLOSED")
     T.ok(CTProbeDB.gapsStatus.I9_order)
 end)
+
+test("slots check only the first backpack slot for a Hearthstone and require an empty action", function()
+    local st, G = session()
+    local guidCalls, empty, item = 0, false, 2589
+    H.stub(C_Container, "GetContainerItemID", function(bag, slot)
+        T.eq(bag, 0); T.eq(slot, 1)
+        return item
+    end)
+    H.stub(C_Container, "GetContainerNumSlots", function() return 16 end)
+    H.stub(C_Item, "GetItemGUID", function() guidCalls = guidCalls + 1; return "Item-000-abcdef12" end)
+    H.stub(C_Item, "GetItemIDByGUID", function(guid) if guid == "Item-000-abcdef12" then return 6948 end end)
+    H.stub(_G, "HasAction", function() return not empty end)
+    SlashCmdList.CTPROBE("gaps slots")
+    st.advance(4)
+    T.eq(guidCalls, 0)
+    T.eq(G.db().U9, nil)
+    T.eq(G.db().S1, nil)
+    T.ok(G.db().S11)
+    empty, item = true, 6948
+    SlashCmdList.CTPROBE("gaps slots")
+    st.advance(4)
+    T.eq(guidCalls, 1)
+    T.eq(G.db().U9.v.guid, nil)
+    T.eq(G.db().U9.v.itemIDByGUID.v[1], 6948)
+    T.ok(G.db().S1.v.actionNew)
+end)
+
+test("link refresh requires level ten, paces requests and rejects partial answers", function()
+    local st, G = session()
+    local level, count, missing = 9, 0, true
+    H.stub(_G, "UnitLevel", function() return level end)
+    H.stub(C_Item, "RequestLoadItemDataByID", function() count = count + 1 end)
+    H.stub(C_Item, "GetItemInfo", function(id)
+        if not missing or id ~= 6948 then return "Item", "item:" .. id, 1 end
+    end)
+    SlashCmdList.CTPROBE("gaps links")
+    T.eq(count, 0)
+    level = 10
+    SlashCmdList.CTPROBE("gaps links")
+    T.eq(count, 1)
+    SlashCmdList.CTPROBE("gaps stop")
+    st.advance(1)
+    T.eq(count, 1)
+    SlashCmdList.CTPROBE("gaps links")
+    st.advance(4)
+    T.eq(count, 19)
+    T.eq(G.db().I20, nil)
+    missing = false
+    SlashCmdList.CTPROBE("gaps links")
+    st.advance(4)
+    T.eq(#G.db().I20.v.samples, 18)
+end)
+
+test("isolated settings, audio and popup commands reach only the selected reader", function()
+    local st, G = session()
+    local calls = {}
+    for id, reader in pairs(G.readers) do
+        local fn = reader.fn
+        if fn then reader.fn = function(...)
+            calls[#calls+1] = id
+            return fn(...)
+        end end
+    end
+    for _, id in ipairs({ "W21", "P7", "W16" }) do
+        SlashCmdList.CTPROBE("gaps read " .. id)
+        st.advance(1)
+        T.ok(G.db()[id] and G.db()[id].v, id)
+    end
+    T.same(calls, { "W21", "P7", "W16" })
+    T.eq(StaticPopupDialogs.CTPROBE_W16, nil)
+end)
 finish()

@@ -154,21 +154,24 @@ G.scene("U8", {
 
 -- U9: C_Item.GetItemGUID of the first bag item (digits masked) and C_Item.GetItemIDByGUID of it. Needs one item in the bags.
 G.idle("U9", function()
+    if G.batch and C_Container.GetContainerItemID(0, 1) ~= 6948 then return G.WAIT end
     local make = ItemLocation and ItemLocation.CreateFromBagAndSlot
     if type(make) ~= "function" or type(G.resolve("C_Item.GetItemGUID")) ~= "function" then return { missing = true } end
     local slots = G.resolve("C_Container.GetContainerNumSlots") or GetContainerNumSlots
     if type(slots) ~= "function" then return { missing = true, noContainerApi = true } end
     local tries = 0
-    for bag = 0, 4 do
+    for bag = 0, G.batch and 0 or 4 do
         local ok, n = pcall(slots, bag)
-        for slot = 1, ok and tonumber(n) or 0 do
+        local count = ok and tonumber(n) or 0
+        for slot = 1, G.batch and math.min(count, 1) or count do
             tries = tries + 1
             if tries > 120 then return { noItem = true, tries = tries } end
             local okLoc, loc = pcall(make, ItemLocation, bag, slot)
             if okLoc and loc then
                 local okG, guid = pcall(C_Item.GetItemGUID, loc)
                 if okG and type(guid) == "string" and guid ~= "" then
-                    local out = { guid = G.mask(guid), guidLen = #guid }
+                    local out = { guidLen = #guid }
+                    if not G.batch then out.guid = G.mask(guid) end
                     out.itemIDByGUID = G.ret("C_Item.GetItemIDByGUID", guid)
                     out.itemIDByBadGUID = G.ret("C_Item.GetItemIDByGUID", "Item-0-0-0")
                     return out
@@ -248,10 +251,12 @@ end)
 
 -- S1: the idle cooldown answers: GetSpellCooldown (and C_Spell) of an unknown id, GetActionCooldown of an empty slot, GetItemCooldown of an item id.
 G.idle("S1", function()
-    local slot = 120
+    local slot
     if type(HasAction) == "function" then
         for i = 1, 120 do local ok, has = pcall(HasAction, i); if ok and not has then slot = i; break end end
     end
+    if not slot and G.batch then return G.WAIT end
+    slot = slot or 120
     return {
         spellOld = G.ret("GetSpellCooldown", 999999999),
         spellNew = txRet("C_Spell.GetSpellCooldown", nil, 999999999),

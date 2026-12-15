@@ -510,3 +510,14 @@ Use Forever 1.60.1.71346 outside combat. Follow the [collection guide](../tools/
 5. On a level 1 character with default keys, type `/ctp gaps bindings`.
    Check: the scan finishes without changing any keys.
    Log: C5 contains the binding rows.
+
+## 20. Focused Forever slots and links (CTProbe)
+
+Use Forever 1.60.1.71346 outside combat with a level 10 character. Leave one action slot empty. Use a ready Hearthstone in the first backpack slot for the optional item check.
+
+1. Type `/ctp gaps slots`.
+   Check: the probe reports saved readings or names the missing group.
+   Log: S1 and S11 record cooldown and spellbook results. U9 records the lookup result without the GUID.
+2. Type `/ctp gaps links`.
+   Check: chat confirms completion only after all links are available.
+   Log: I20 has 18 ordered samples and zero misses.

@@ -830,8 +830,12 @@ end)
 G.async("I20", function(finish)
     local ids = { 6948, 2589, 2592, 118, 25, 2504, 4540, 1210, 1206, 12404, 14047, 6265, 12940, 12939, 13262, 19019, 17182, 7005 }
     local request = C_Item and C_Item.RequestLoadItemDataByID
-    if type(request) == "function" then for _, id in ipairs(ids) do pcall(request, id) end end
-    C_Timer.After(1.5, later(finish, function()
+    local batch = G.batch
+    local function interrupted()
+        return batch and (G.batch ~= batch or G.pendingBatch ~= finish or InCombatLockdown())
+    end
+    local function readLinks()
+        if interrupted() then finish(nil) return end
         local out = { samples = {}, missing = 0 }
         local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
         for _, id in ipairs(ids) do
@@ -843,5 +847,19 @@ G.async("I20", function(finish)
             else out.missing = out.missing + 1 end
         end
         finish(out)
-    end))
+    end
+    local function readLater() C_Timer.After(1.5, later(finish, readLinks)) end
+    if G.pendingBatch == finish and type(request) == "function" then
+        local index = 1
+        local function step()
+            if interrupted() then finish(nil) return end
+            pcall(request, ids[index])
+            index = index + 1
+            if ids[index] then C_Timer.After(0, step) else readLater() end
+        end
+        step()
+    else
+        if type(request) == "function" then for _, id in ipairs(ids) do pcall(request, id) end end
+        readLater()
+    end
 end)

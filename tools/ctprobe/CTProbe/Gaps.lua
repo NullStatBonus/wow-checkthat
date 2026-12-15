@@ -227,16 +227,21 @@ local batches = {
     starter = { "U2", "U4", "U12", "S2", "I12" },
     catalogs = { "M4", "C3", "M3", "M17" },
     bindings = { "C5" },
+    slots = { "S1", "S11", "U9" },
+    links = { "I20" },
     widgets = { "W7", "W11", "W10", "W9" },
     timing = { "M16", "T1", "T4", "P9" },
 }
 function G.isBatch(name) return batches[name] ~= nil end
 function G.startBatch(name)
+    if name == "links" and UnitLevel("player") ~= 10 then say("links: requires level 10") return end
     if (name == "starter" or name == "bindings") and UnitLevel("player") ~= 1 then say(name .. ": requires level 1") return end
     local key, build, db, missing = G.charKey(), G.build(), G.db(), {}
     local index = 0
     local function valid(id, v)
         if type(v) ~= "table" or v == G.WAIT or not next(v) or v.err or v.missing == true then return false end
+        if id == "I20" then return v.missing == 0 and type(v.samples) == "table" and #v.samples == 18 end
+        if id == "U9" then return v.itemIDByGUID and v.itemIDByGUID.v and v.itemIDByGUID.v[1] == 6948 end
         if id == "W10" then return type(v.layouts) == "table" and next(v.layouts) ~= nil end
         return true
     end

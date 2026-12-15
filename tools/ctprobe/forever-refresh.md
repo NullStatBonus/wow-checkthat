@@ -31,6 +31,11 @@ Run one command at a time outside combat. Save with `/reload` after each result.
 - `/ctp gaps catalogs` reads game rules, console variables, maps and atlases.
 - `/ctp gaps widgets` checks private test widgets. Leave the UI open until the animation finishes.
 - `/ctp gaps timing` measures data requests, tooltip updates and event counts. Stay still for about 22 seconds.
+- `/ctp gaps slots` checks cooldowns and spellbook slots. Leave an action slot empty and wait for your Hearthstone cooldown to end. The optional item check runs only if the Hearthstone is in the first backpack slot. Skip that part by leaving another item there.
+- `/ctp gaps links` checks 18 fixed item links. Use a level 10 character. Skip this command if one is unavailable.
+- `/ctp gaps read W21` checks private Settings category tables. Leave Settings closed.
+- `/ctp gaps read W16` briefly shows and closes a test dialog. Use only with no other dialog open. Leave its buttons alone.
+- `/ctp gaps read P7` can play one tick on the Master channel. Run only with CheckThat installed and the volume comfortable.
 - `/ctp gaps items` checks 20,294 full item IDs. Wait for completion. If it stops for a missing answer, save and resume once. Keep the partial file if it stops again.
 - `/ctp gaps nodes` reads only the class tree IDs and node lists. Do not use the deep S4 reader.
 - `/ctp gaps read S13` reads tree hashes. Use the same character as the node check after saving its result.
@@ -56,8 +61,11 @@ These are the 75 groups open at the start of the refresh. The table records what
 | Widgets | W7 W11 W10 W9 | Private fonts, buttons, layouts and animation. |
 | Companions | H1 H2 H3 H5 H7 | GameType and Quirks startup, DepA and DepB across reload, LoD loaded through its reader twice across reload. |
 | Review native loading | H4 | Bulk load-on-demand calls remain isolated because of native crash risk. |
-| Review state and catalog reads | U9 S1 S11 M7 | Item GUID, action and spell slots, invalid arguments. |
-| Review timing and item requests | I4 I20 P7 T2 T3 | Separate cache state, sound, timing and tooltip callbacks. |
-| Review UI | I17 W12 W15 W16 W19 W21 W23 W24 | Edit Mode closed and open, templates, controls and protected widget behavior. |
+| Slots | U9 S1 S11 | First backpack slot only, no saved GUID. Compare empty action and spellbook results. |
+| Links | I20 | Require all 18 samples on a level 10 character. |
+| Individual reads | W21 W16 P7 | Private category methods, popup lifecycle and sound result shapes. |
+| Review error handling | M7 | Deliberate errors include a secure call. |
+| Review timing and item requests | I4 T2 T3 | Invalid item requests, invalid tooltip setters and potentially private tooltip text. |
+| Review UI | I17 W12 W15 W19 W23 W24 | Edit Mode closed and open, templates, controls and protected widget behavior. |
 
 Use `ct gaps --src /path/to/CTProbe.lua --check` before importing. A saved reading establishes capture only. Verify its build, compare the required scenes and replay current observations independently. Keep raw saves outside Git.
