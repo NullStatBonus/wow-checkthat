@@ -852,7 +852,15 @@ local function tipSync(tip)
     end
     rawset(tip, "_regions", math.max(upto, #lines))
 end
+local function cancelTipFade(tip)
+    local state = W[tip]
+    if state and state.fadeTimer then
+        state.fadeTimer:Cancel()
+        state.fadeTimer = nil
+    end
+end
 local function tipReset(tip)
+    cancelTipFade(tip)
     local had = #tip.lines > 0 or rawget(tip, "_item") ~= nil
     local frames = rawget(tip, "_frames")
     if frames and frames.l9 and (rawget(tip, "_item") or rawget(tip, "_spell") or rawget(tip, "_unit") or rawget(tip, "processingInfo")) then
@@ -1043,9 +1051,19 @@ TOOLTIP9 = {
         l.left = tostring(l.left or "") .. tostring(text)
         tipSync(self)
     end,
-    -- FadeOut answers nothing and leaves a shown tooltip shown at alpha 1, at once and 2 seconds later (measured, CTProbe v19, Era 1.15.9 and
-    -- Forever 1.60.1, gap T1: a private GameTooltipTemplate tooltip; the global GameTooltip's own fade timer is not measured).
-    FadeOut = function(self) end,
+    -- T1 on Forever 71427 saw a private tooltip shown immediately and hidden
+    -- after two seconds. Use that upper bound, without inventing intermediate alpha.
+    FadeOut = function(self)
+        local frames = rawget(self, "_frames")
+        if not self.shown or self == GameTooltip or not (frames and frames.surface
+            and frames.surface.client == "forever" and C_Timer.NewTimer) then return end
+        cancelTipFade(self)
+        local state = ws(self)
+        state.fadeTimer = C_Timer.NewTimer(2, function()
+            state.fadeTimer = nil
+            self:Hide()
+        end)
+    end,
     -- RefreshData() asks for the tooltip data again, so the post calls of the item run once more (measured, CTProbe v19, Forever 1.60.1, gap T4:
     -- 1 call after SetHyperlink, 2 after RefreshData). Era has no such method (the surface lists it only where the client has it).
     RefreshData = function(self)
@@ -1090,6 +1108,7 @@ TOOLTIP9 = {
         if s then return s.name, s.id end
     end,
     Show = function(self)
+        cancelTipFade(self)
         if #self.lines > 0 or ws(self).allowEmpty ~= false then setShown(self, true) end
     end,
     SetAllowShowWithNoLines = function(self, allow) ws(self).allowEmpty = allow end,

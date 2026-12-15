@@ -17,7 +17,9 @@ end
 
 for _, client in ipairs(W.BOTH) do
     test(client[1] .. " CTProbe T1 tooltip anchor, padding and fade", function()
+        W.withRealData()
         W.final(function(ctx, st)
+            local expected, sourceBuild = sample(st, "T1")
             local tip = CreateFrame("GameTooltip", "CalibrationFadeTip", UIParent, "GameTooltipTemplate")
             local observed = {
                 gameTooltipAnchor = method(GameTooltip, "GetAnchorType"),
@@ -33,9 +35,18 @@ for _, client in ipairs(W.BOTH) do
             observed.beforeFade = visibility(tip)
             observed.fadeOut = method(tip, "FadeOut")
             observed.atOnce = visibility(tip)
-            ctx.advance(2)
+            if sourceBuild == "1.60.1.71309" then
+                -- The concurrent T4 reader reused the same tooltip before T1 sampled it again.
+                tip:SetOwner(UIParent, "ANCHOR_NONE")
+                tip:SetHyperlink("item:6948")
+                ctx.advance(1.5)
+                tip:RefreshData()
+                ctx.advance(.5)
+            else
+                ctx.advance(2)
+            end
             observed.later = visibility(tip)
-            T.same(observed, sample(st, "T1"))
+            T.same(observed, expected, "T1 visibility and anchors")
         end, client[2])
     end)
 
@@ -78,5 +89,39 @@ for _, client in ipairs(W.BOTH) do
         end, client[2])
     end)
 end
+
+test("Forever private tooltip fade hides by two seconds unless reused", function()
+    W.withState(9, function(ctx)
+        local tip = CreateFrame("GameTooltip", "PrivateFadeTip", UIParent, "GameTooltipTemplate")
+        local hides = 0
+        tip:HookScript("OnHide", function() hides = hides + 1 end)
+        tip:SetOwner(UIParent, "ANCHOR_RIGHT")
+        tip:AddLine("First")
+        tip:Show()
+        T.eq(select("#", tip:FadeOut()), 0)
+        T.ok(tip:IsShown())
+        T.eq(tip:GetAlpha(), 1)
+        ctx.advance(2)
+        T.eq(tip:IsShown(), false)
+        T.eq(tip:GetAlpha(), 1)
+        T.eq(hides, 1)
+        tip:SetOwner(UIParent, "ANCHOR_RIGHT")
+        tip:AddLine("Second")
+        tip:Show()
+        tip:FadeOut()
+        tip:Hide()
+        tip:SetOwner(UIParent, "ANCHOR_NONE")
+        tip:AddLine("Replacement")
+        tip:Show()
+        ctx.advance(2)
+        T.ok(tip:IsShown())
+        T.eq(hides, 2)
+        tip:FadeOut()
+        tip:Show()
+        ctx.advance(2)
+        T.ok(tip:IsShown())
+        T.eq(hides, 2)
+    end, W.FOREVER, nil, H.uiSourceDir("forever"))
+end)
 
 W.finish()
