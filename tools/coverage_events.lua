@@ -511,10 +511,18 @@ local function exercise(ctx)
     action("mail-send", SendMail, "Recipient", "Subject", "Body")
     if C_Mail and C_Mail.SetOpeningAll then action("mail-open-all", C_Mail.SetOpeningAll, true) end
     action("close-mail", CloseMail)
+    if C_TooltipComparison and C_TooltipComparison.CompareItem then
+        GameTooltip:SetBagItem(0, 2)
+        action("compare-item", GameTooltip_ShowCompareItem, GameTooltip, UIParent)
+        GameTooltip:Hide()
+    end
     action("bind-equipment", C_Item.EquipItemByName, 991001, 5)
     action("decline-bind", CancelPendingEquip, 5)
     local guild = { name = "Guild" }
-    if C_GuildBank.IsGuildBankEnabled() then guild.bank = { tabs = { { name = "Supplies" } } } end
+    if C_GuildBank.IsGuildBankEnabled() then
+        guild.bank = { money = 100, canWithdraw = true, withdrawLimit = 10, canEditTabInfo = true,
+            tabs = { { name = "Supplies", canUpdateText = true } } }
+    end
     change("guild", { guild = guild })
     action("click", ctx.click, CreateFrame("Button", nil, UIParent), "LeftButton")
     action("track", ctx.state, { tracking = { { name = "Herbs", active = true } } })
@@ -543,7 +551,14 @@ local function exercise(ctx)
     end
     action("close-personal-bank", ctx.state, { bank = { open = false } })
     change("bank", { interaction = { type = Enum.PlayerInteractionType.GuildBanker } })
-    if C_GuildBank.IsGuildBankEnabled() then action("query-bank", QueryGuildBankTab, 1) end
+    if C_GuildBank.IsGuildBankEnabled() then
+        action("query-bank", QueryGuildBankTab, 1)
+        action("guild-tab-name", SetGuildBankTabInfo, 1, "Food", 134400)
+        action("guild-tab-note", SetGuildBankText, 1, "Supplies")
+        action("guild-tab-read", QueryGuildBankText, 1)
+        action("guild-tab-log", QueryGuildBankLog, 1)
+        action("guild-withdraw", WithdrawGuildBankMoney, 5)
+    end
     action("close-bank", CloseGuildBankFrame)
     action("save-set", C_EquipmentSet.CreateEquipmentSet, "Travel", 132345)
     action("equip-set", C_EquipmentSet.UseEquipmentSet, C_EquipmentSet.GetEquipmentSetID("Travel"))
@@ -948,6 +963,48 @@ local function exercise(ctx)
         player.selfResurrectOptions = nil
         change("incoming-self-resurrection", { player = player })
     end
+    do
+        local player = ctx.character().player
+        local gm = ctx.character().player
+        gm.gmClient, gm.gmStatus = true, GMTICKET_QUEUE_STATUS_ENABLED
+        gm.gmPlayerInfo = { ["Scout-Realm"] = "Details" }
+        gm.gmQuickTicketEnabled, gm.gmQuickTicketThrottled, gm.gmItemRestorationEnabled = true, true, true
+        gm.surveyDeliveryMoment = Enum.SurveyDeliveryMoment.ProfessionTable
+        change("incoming-support-status", { player = gm })
+        action("request-gm-player-info", GMRequestPlayerInfo, "Scout-Realm")
+        action("request-gm-status", GetGMStatus)
+        action("request-survey", C_WowSurvey.TriggerSurveyServe, gm.surveyDeliveryMoment)
+        change("incoming-support-status-reset", { player = player })
+    end
+    do
+        local beforeTravel = ctx.character().player
+        local player = ctx.character().player
+        player.seats = {
+            { occupantName = player.name, controlType = "Root", canSwitchSeats = true },
+            { occupantName = "Guest", controlType = "None", ejectable = true, canSwitchSeats = true },
+        }
+        player.vehicle = true
+        player.vehicleIndicator = { id = 8, texture = 123, positions = { { seat = 2, x = .25, y = .5 } } }
+        change("incoming-vehicle-indicator", { player = player })
+        action("eject-passenger", EjectPassengerFromSeat, 2)
+        action("leave-indicated-vehicle", VehicleExit)
+
+        player = ctx.character().player
+        player.languages = { { name = "Orcish", id = 1 }, { name = "Taur-ahe", id = 3 } }
+        player.defaultLanguageID, player.alternativeDefaultLanguageID = 1, 3
+        change("incoming-alternative-language", { player = player })
+        player.summon = { timeLeft = 5, reason = 1, areaName = "Hall", summoner = "Guide", skippingStartExperience = true }
+        change("incoming-travel-summon", { player = player })
+        action("cancel-travel-summon", C_SummonInfo.CancelSummon)
+
+        player = ctx.character().player
+        player.summon = nil
+        player.ghost, player.health, player.areaSpiritHealTime = true, 0, 2
+        change("enter-spirit-healer-range", { player = player })
+        action("accept-spirit-heal", AcceptAreaSpiritHeal)
+        action("spirit-heal-wave", ctx.advance, 2)
+        change("incoming-travel-reset", { player = beforeTravel })
+    end
     change("place-totem", { player = { totems = { { name = "Ward" } }, multiCastTotemSpells = { { 40, 41 } } } })
     if C_LFGList.IsPremadeGroupFinderEnabled() then
         change("search-error", { lfg = { searchFailure = "timeout" } })
@@ -1039,6 +1096,8 @@ local function exercise(ctx)
     end
     action("appearance-catalog", ctx.state, { transmog = { sources = {} } })
     action("collect-appearance", ctx.state, { transmog = { sources = { [9] = { visualID = 3, isCollected = true } } } })
+    action("favorite-appearance", C_TransmogCollection.SetIsAppearanceFavorite, 3, true)
+    action("refresh-appearances", C_TransmogCollection.UpdateUsableAppearances)
     action("remove-appearance", ctx.state, { transmog = { sources = {} } })
     if ctx.client == "forever" then
         change("bank-tabs", { bags = {
@@ -1350,6 +1409,230 @@ local function exercise(ctx)
             action("stable-favorite-setup", ctx.state, { stable = { [3] = { name = "Howl" } } })
             action("favorite-stable-pet", C_StableInfo.SetPetFavorite, 3, true)
         end
+    end
+    do
+        action("console-font", ConsoleSetFontHeight, 16)
+        action("console-message", ConsoleEcho, "Example")
+        action("console-log", C_Log.LogMessage, "Example")
+        action("preview-texture", ctx.state, { textures = { urls = { fixture = 345 } } })
+        action("resolve-texture", C_Texture.SetURLTexture, CreateFrame("Frame"):CreateTexture(), "fixture")
+        action("report-preview", ctx.state, { report = { texture = 234 } })
+        action("report-screenshot", C_ReportSystem.TakeReportScreenshot)
+        local outfit = C_TransmogOutfitInfo
+        if outfit and outfit.GetMaxNumberOfUsableOutfits() > 0 then
+            action("outfit-wardrobe", ctx.state, { transmog = {
+                equippedOutfitID = 1, outfits = { [1] = { name = "Day" }, [2] = { name = "Night" } },
+                sources = { [25] = { visualID = 3, isCollected = true, categoryID = 11 } },
+                outfitSlots = { [12] = { options = { { type = 3, name = "Option" } } } },
+            } })
+            action("new-outfit", outfit.AddNewOutfit, "Travel", 134400)
+            action("view-outfit", outfit.ChangeViewedOutfit, 2)
+            action("display-outfit", outfit.ChangeDisplayedOutfit, 2)
+            action("outfit-situation", outfit.UpdatePendingSituation, { situationID = 2, specID = 3 }, true)
+            action("outfit-secondary", outfit.SetSecondarySlotState, 1, true)
+            action("outfit-option", outfit.SetViewedOptionForSlot, 12, 3)
+            action("outfit-preview", outfit.SetPendingTransmog, 1, 0, 0, 25, 1)
+            action("outfit-apply", outfit.CommitAndApplyAllPending, false)
+        end
+    end
+    do
+        if C_AuctionHouse and C_AuctionHouse.StartCommoditiesPurchase then
+            local a = C_AuctionHouse
+            change("commodity-funds", { money = 50 })
+            action("incoming-commodity-listings", ctx.state, { auctions = { open = true, pageSize = 1, rows = {
+                { itemID = 71, unitPrice = 4, quantity = 2 }, { itemID = 71, unitPrice = 8, quantity = 3 },
+            } } })
+            action("commodity-search", a.SendSearchQuery, a.MakeItemKey(71), {}, true)
+            action("commodity-more", a.RequestMoreCommoditySearchResults, 71)
+            action("commodity-unavailable-quote", a.StartCommoditiesPurchase, 71, 6)
+            action("commodity-quote", a.StartCommoditiesPurchase, 71, 3)
+            action("commodity-buy", a.ConfirmCommoditiesPurchase, 71, 3)
+            action("commodity-stale-confirmation", a.ConfirmCommoditiesPurchase, 71, 3)
+            action("close-auction", a.CloseAuctionHouse)
+        end
+
+        if C_CraftingOrders and C_CraftingOrders.ParseCustomerOptions then
+            local a = C_CraftingOrders
+            change("order-recipe", { tradeskill = { name = "Tailoring", recipes = {
+                { recipeID = 77, skillLineAbilityID = 7, learned = true, item = 88 },
+            } } })
+            action("incoming-crafting-orders", ctx.state, { orders = {
+                options = { { skillLineAbilityID = 7, spellID = 77, canUse = true } },
+                rows = { { orderID = 2, orderType = 2, profession = 3, spellID = 77 },
+                    { orderID = 3, orderType = 2, profession = 3, spellID = 77 } },
+            } })
+            action("orders-open-customer", a.OpenCustomerCraftingOrders)
+            action("orders-customer-options", a.ParseCustomerOptions)
+            action("orders-customer-favorite", a.SetCustomerOptionFavorited, 77, true)
+            action("orders-place", a.PlaceNewOrder, { skillLineAbilityID = 7, orderType = 0, orderDuration = 1 })
+            action("orders-cancel", a.CancelOrder, 1)
+            action("orders-close-customer", a.CloseCustomerCraftingOrders)
+            action("orders-open-crafter", a.OpenCrafterCraftingOrders)
+            action("orders-claim", a.ClaimOrder, 2, 3)
+            action("orders-release", a.ReleaseOrder, 2, 3)
+            action("orders-claim", a.ClaimOrder, 2, 3)
+            action("orders-craft", C_TradeSkillUI.CraftRecipe, 77, 1, nil, nil, 2)
+            action("orders-fulfill", a.FulfillOrder, 2, "Ready", 3)
+            action("orders-reject", a.RejectOrder, 3, "", 3)
+            action("orders-close-crafter", a.CloseCrafterCraftingOrders)
+        end
+
+        local s = C_ItemSocketInfo
+        if s and s.CompleteSocketing then
+            local state = ctx.character()
+            state.equipment[5] = { id = 80, socketTypes = { "Red" }, refundable = true }
+            state.equipment[6] = { id = 81, socketTypes = { "Red" } }
+            state.bags[0] = { slots = { { id = 82, gemType = "Red", bound = true } } }
+            change("socket-confirmation-items", { equipment = state.equipment, bags = state.bags })
+            action("socket-refund-open", SocketInventoryItem, 5)
+            action("socket-refund-gem", C_Container.PickupContainerItem, 0, 1)
+            action("socket-refund-preview", s.ClickSocketButton, 1)
+            action("socket-refund-confirmation", s.AcceptSockets)
+            action("socket-close-refund", s.CloseSocketInfo)
+            action("socket-bind-open", SocketInventoryItem, 6)
+            action("socket-bind-gem", C_Container.PickupContainerItem, 0, 1)
+            action("socket-bind-preview", s.ClickSocketButton, 1)
+            action("socket-bind-confirmation", s.AcceptSockets)
+            action("socket-lock-source", C_Item.LockItem, ItemLocation:CreateFromBagAndSlot(0, 1))
+            action("socket-locked-confirmation", s.CompleteSocketing)
+            action("socket-close-bind", s.CloseSocketInfo)
+            action("socket-unlock-source", C_Item.UnlockItem, ItemLocation:CreateFromBagAndSlot(0, 1))
+        end
+
+        local c = C_CurrencyInfo
+        if c and c.RequestCurrencyFromAccountCharacter then
+            change("incoming-currency-balances", { currencies = {
+                list = { { id = 7, name = "Coins", count = 5, max = 10,
+                    isAccountTransferable = true, transferPercentage = 80 } },
+                account = { { currencyID = 7, characterGUID = "Alt", characterName = "Other", quantity = 7 } },
+            } })
+            action("currency-transfer-balances", c.RequestCurrencyDataForAccountCharacters)
+            action("currency-transfer-rejected", c.RequestCurrencyFromAccountCharacter, "Alt", 7, 6)
+            action("currency-transfer-complete", c.RequestCurrencyFromAccountCharacter, "Alt", 7, 5)
+        end
+
+        local u = C_ItemUpgrade
+        if u and u.SetItemUpgradeFromLocation then
+            local bags = ctx.character().bags
+            bags[0].slots = {
+                { id = 97, name = "Ring", itemLevel = 10, upgrade = { upgradeLevelInfos = {
+                    { upgradeLevel = 1 }, { upgradeLevel = 2, moneyCost = 3, itemLevelIncrement = 2 },
+                    { upgradeLevel = 3, moneyCost = 6, itemLevelIncrement = 5 },
+                } } },
+            }
+            change("upgrade-item", { money = 8, bags = bags })
+            action("upgrade-select", u.SetItemUpgradeFromLocation, ItemLocation:CreateFromBagAndSlot(0, 1))
+            action("upgrade-too-expensive", u.UpgradeItem, 2)
+            action("upgrade-affordable", u.UpgradeItem, 1)
+            action("upgrade-clear", u.ClearItemUpgrade)
+        end
+
+        local b = C_BlackMarket
+        if b and b.RequestItems then
+            change("black-market-funds", { money = 100 })
+            action("incoming-black-market-listings", ctx.state, { blackMarket = { open = true, items = {
+                { marketID = 7, minBid = 20, bidResult = 0 },
+            } } })
+            action("black-market-request", b.RequestItems)
+            action("black-market-bid", b.ItemPlaceBid, 7, 20)
+            action("black-market-close", b.Close)
+        end
+    end
+    do
+        local first = { name = "Guide", guid = "Player-1-901", player = true, distance = 5 }
+        local second = { name = "Scout", guid = "Player-1-902", player = true, distance = 7 }
+        change("follow-target", { target = first })
+        action("follow-guide", FollowUnit, "target")
+        change("next-follow-target", { target = second })
+        action("follow-scout", FollowUnit, "target")
+
+        if TriggerTutorial then
+            local enabled = GetCVar("showTutorials")
+            action("enable-tutorials", SetCVar, "showTutorials", "1")
+            action("trigger-tutorial", TriggerTutorial, 1)
+            action("restore-tutorial-setting", SetCVar, "showTutorials", enabled)
+        end
+
+        change("incoming-battleground-ready", { lfg = { readyCheck = { battlegroundName = "Basin" } } })
+        change("incoming-battleground-ready-update", { lfg = { readyCheck = { battlegroundName = "Gulch" } } })
+        action("decline-battleground-ready", CompleteLFGReadyCheck, false)
+        change("incoming-battleground-ready-again", { lfg = { readyCheck = { battlegroundName = "Basin" } } })
+        action("accept-battleground-ready", CompleteLFGReadyCheck, true)
+
+        if AttachGlyphToSpell then
+            local traits = ctx.character().traits
+            traits.glyphs = { pending = { name = "New glyph", spellIDs = { [10] = true } } }
+            change("pending-glyph", { traits = traits })
+            action("attach-glyph", AttachGlyphToSpell, 10)
+        end
+        if C_UnitAuras.SetHiddenGroupBuffs then
+            action("hide-group-buff", C_UnitAuras.SetHiddenGroupBuffs, { 78 })
+            action("set-group-buff-alert", C_UnitAuras.SetGroupBuffVisualAlerts, { { spellID = 78, visualValue = 2 } })
+        end
+        if ctx.client == "forever" then
+            local location = ctx.character().location
+            location.archaeologyFind = { numFindsCompleted = 2, totalFinds = 6, researchBranchID = 3 }
+            change("incoming-archaeology-find", { location = location })
+            local quests = ctx.character().quests
+            quests.treasurePickerCacheFlush = true
+            change("incoming-treasure-picker-flush", { quests = quests })
+        end
+    end
+    do
+        local previous = ctx.character()
+        local scout = "Player-1-81"
+        local social = { connected = true, clubsEnabled = true,
+            friendsOfFriends = { [80] = { { friendID = 81, accountName = "Scout", isMutual = true } } },
+            clubInvites = { { invitationId = 71, club = { clubId = 7, clubType = 1, name = "Visitors" } } },
+            clubs = { { clubId = 8, clubType = 1, name = "Survey", memberCount = 2,
+                privileges = { kickableRoleIds = { 4 } },
+                members = { { memberId = 1, isSelf = true, role = 1, assignableRoles = { 2 } },
+                    { memberId = 2, role = 4 } } } } }
+        if interface == 16001 then
+            social.friendInviteNames = { [scout] = "Scout#1234" }
+            social.socialUIEnabled = true
+        end
+        change("incoming-service-catalog", { social = social })
+        action("request-friends-of-friends", BNRequestFOFInfo, 80)
+        action("decline-community-invitation", C_Club.DeclineInvitation, 7)
+        action("assign-community-role", C_Club.AssignMemberRole, 8, 1, 2)
+        action("remove-community-member", C_Club.KickMember, 8, 2)
+        if social.friendInviteNames and C_BattleNet.BNCheckBattleTagInviteToRecentAlly then
+            action("verify-recent-ally-invite", C_BattleNet.BNCheckBattleTagInviteToRecentAlly, scout)
+        end
+        change("incoming-service-catalog-reset", { social = previous.social or false })
+
+        local guild = { name = "Survey", rankIndex = 0, isOfficer = true, ranks = { "Leader", "Member" },
+            members = { { name = "Scout", guid = scout, rankIndex = 1 } } }
+        if C_Discord and C_Discord.SetGuildSetting then
+            change("incoming-discord-status", { guild = guild, discord = { enabled = true, authorized = true,
+                refreshedServers = { { name = "Survey", linkableChannels = { "Raids" } } } } })
+            action("refresh-discord-servers", C_Discord.UpdateDiscordServers)
+            action("request-discord-channels", C_Discord.GetServerLinkableChannels, 1)
+            action("link-guild-discord", C_Discord.GuildLink, 1, 1)
+            action("separate-guild-discord-stream", C_Discord.SetGuildSetting, Enum.DiscordGuildSettings.SeparateStream, true)
+            action("unlink-guild-discord", C_Discord.GuildUnlink)
+            change("incoming-discord-status-reset", { discord = previous.discord or false })
+        end
+        -- Exercise the Forever rename workflow. Era uses the required-rename prompt below.
+        if interface == 16001 then
+            change("incoming-guild-leadership", { guild = guild })
+            action("transfer-guild-leadership", GuildSetLeader, "Scout")
+            if C_GuildInfo.RequestRenameStatus then
+                guild.rename = { isNameChangeEnabled = true, refundEligibleEndTime = GetTime() + 30 }
+                change("incoming-guild-rename-status", { guild = guild })
+                action("request-guild-rename-status", C_GuildInfo.RequestRenameStatus)
+                action("check-guild-rename", C_GuildInfo.RequestRenameNameCheck, "Field Notes")
+                action("request-guild-rename", C_GuildInfo.RequestGuildRename, "Field Notes")
+                action("request-guild-rename-refund", C_GuildInfo.RequestGuildRenameRefund)
+            end
+        end
+        if SubmitRequiredGuildRename then
+            guild.renameRequired = true
+            change("incoming-required-guild-rename", { guild = guild })
+            action("submit-required-guild-rename", SubmitRequiredGuildRename, "Field Log")
+        end
+        change("incoming-service-guild-reset", { guild = previous.guild or false })
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)

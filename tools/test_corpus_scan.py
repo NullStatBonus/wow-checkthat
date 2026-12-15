@@ -1323,6 +1323,36 @@ return function() return nil, nil, nil, nil, {
                              "CONFIRM_DISENCHANT_ROLL", "MAIN_SPEC_NEED_ROLL", "QUEST_LOOT_RECEIVED", "QUEST_CURRENCY_LOOT_RECEIVED"):
                     expected[name] = ["incoming-loot"]
                     client_inbound.add(name)
+            # Each additional state transition must preserve the prior action paths.
+            def also(event, *actions):
+                expected[event] = sorted(expected[event] + list(actions))
+
+            also("UNIT_POWER_UPDATE", "enter-spirit-healer-range", "incoming-alternative-language",
+                 "incoming-support-status", "incoming-support-status-reset", "incoming-travel-reset",
+                 "incoming-travel-summon", "incoming-vehicle-indicator")
+            also("CURSOR_CHANGED", "socket-bind-gem", "socket-bind-preview", "socket-refund-gem", "socket-refund-preview")
+            also("SOCKET_INFO_UPDATE", "socket-bind-open", "socket-bind-preview", "socket-refund-open", "socket-refund-preview")
+            also("SOCKET_INFO_CLOSE", "socket-close-bind", "socket-close-refund")
+            also("INCOMING_SUMMON_CHANGED", "cancel-travel-summon", "enter-spirit-healer-range", "incoming-travel-summon")
+            also("SOCIAL_QUEUE_UPDATE", "incoming-service-catalog", "incoming-service-catalog-reset")
+            also("BN_CONNECTED", "incoming-service-catalog")
+            also("BN_DISCONNECTED", "incoming-service-catalog-reset")
+            also("GUILD_ROSTER_UPDATE", "incoming-required-guild-rename", "incoming-service-guild-reset")
+            for event in ("UPDATE_VEHICLE_ACTIONBAR", "VEHICLE_UPDATE"):
+                also(event, "incoming-vehicle-indicator", "leave-indicated-vehicle")
+            for event in ("UNIT_EXITING_VEHICLE", "UNIT_EXITED_VEHICLE"):
+                also(event, "leave-indicated-vehicle")
+            also("PLAYER_UNGHOST", "spirit-heal-wave")
+            also("LFG_READY_CHECK_SHOW", "incoming-battleground-ready", "incoming-battleground-ready-again")
+            if client == "era":
+                also("UNIT_HEALTH_FREQUENT", "enter-spirit-healer-range", "incoming-travel-reset", "spirit-heal-wave")
+            else:
+                also("GUILD_ROSTER_UPDATE", "incoming-discord-status", "incoming-guild-leadership",
+                     "incoming-guild-rename-status", "transfer-guild-leadership")
+                also("ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED", "currency-transfer-balances")
+                also("CURRENCY_TRANSFER_LOG_UPDATE", "currency-transfer-balances", "currency-transfer-complete")
+                also("AUCTION_HOUSE_SHOW", "incoming-commodity-listings")
+                also("TRANSMOG_COLLECTION_SOURCE_ADDED", "outfit-wardrobe")
             weights = usage.copy()
             weights.update({name: [1] for name in expected})
             report = cov.event_delivery(client, weights, inventory=True)
@@ -1330,8 +1360,45 @@ return function() return nil, nil, nil, nil, {
             self.assertEqual(catalog["payloadMismatches"], [])
             self.assertEqual(catalog["payloadTypeMismatches"], [])
             self.assertEqual(catalog["payloadNilGUIDs"], report["payloadNilGUIDs"])
+            # Both catalogs list the status event without a payload declaration.
+            self.assertIn("UPDATE_GM_STATUS", catalog["payloadUnchecked"])
             # Check unused callbacks against the full manifest without adding usage weights.
             paths = {
+                "console-font": "CONSOLE_FONT_SIZE_CHANGED",
+                "console-message": "CONSOLE_MESSAGE",
+                "console-log": "CONSOLE_LOG",
+                "resolve-texture": "URL_TEXTURE_REQUEST_RESULT",
+                "report-screenshot": "REPORT_SCREENSHOT_READY",
+                "favorite-appearance": "TRANSMOG_COLLECTION_ITEM_FAVORITE_UPDATE",
+                "refresh-appearances": "TRANSMOG_COLLECTION_ITEM_UPDATE",
+                "socket-refund-confirmation": "SOCKET_INFO_REFUNDABLE_CONFIRM",
+                "socket-bind-confirmation": "SOCKET_INFO_BIND_CONFIRM",
+                "socket-locked-confirmation": "SOCKET_INFO_FAILURE",
+                "black-market-request": "BLACK_MARKET_ITEM_UPDATE",
+                "black-market-bid": "BLACK_MARKET_BID_RESULT",
+                "black-market-close": "BLACK_MARKET_CLOSE",
+                "follow-guide": "AUTOFOLLOW_BEGIN",
+                "follow-scout": "AUTOFOLLOW_END AUTOFOLLOW_BEGIN",
+                "incoming-vehicle-indicator": "PLAYER_GAINS_VEHICLE_DATA",
+                "eject-passenger": "VEHICLE_PASSENGERS_CHANGED",
+                "leave-indicated-vehicle": "PLAYER_LOSES_VEHICLE_DATA",
+                "incoming-alternative-language": "ALTERNATIVE_DEFAULT_LANGUAGE_CHANGED",
+                "incoming-travel-summon": "CONFIRM_SUMMON",
+                "enter-spirit-healer-range": "AREA_SPIRIT_HEALER_IN_RANGE",
+                "spirit-heal-wave": "AREA_SPIRIT_HEALER_OUT_OF_RANGE",
+                "trigger-tutorial": "TUTORIAL_TRIGGER",
+                "incoming-battleground-ready-update": "LFG_READY_CHECK_UPDATE",
+                "decline-battleground-ready": "LFG_READY_CHECK_DECLINED",
+                "accept-battleground-ready": "LFG_READY_CHECK_PLAYER_IS_READY",
+                "request-friends-of-friends": "BN_REQUEST_FOF_SUCCEEDED",
+                "decline-community-invitation": "CLUB_INVITATION_REMOVED_FOR_SELF",
+                "assign-community-role": "CLUB_MEMBER_ROLE_UPDATED CLUB_SELF_MEMBER_ROLE_UPDATED",
+                "remove-community-member": "CLUB_MEMBER_REMOVED",
+                "incoming-support-status": "QUICK_TICKET_SYSTEM_STATUS QUICK_TICKET_THROTTLE_CHANGED ITEM_RESTORATION_BUTTON_STATUS",
+                "request-gm-player-info": "GM_PLAYER_INFO",
+                "request-gm-status": "UPDATE_GM_STATUS",
+                "request-survey": "SURVEY_DELIVERED",
+                "submit-required-guild-rename": "REQUIRED_GUILD_RENAME_RESULT",
                 "barber-zoom": "BARBER_SHOP_CAMERA_VALUES_UPDATED",
                 "barber-apply": "BARBER_SHOP_APPEARANCE_APPLIED BARBER_SHOP_RESULT",
                 "mail-attach": "MAIL_LOCK_SEND_ITEMS",
@@ -1376,6 +1443,60 @@ return function() return nil, nil, nil, nil, {
                 paths["incoming-pvp-offers"] += " ARENA_TEAM_ROSTER_UPDATE"
             else:
                 paths.update({
+                    "guild-tab-name": "GUILDBANK_UPDATE_TABS",
+                    "guild-tab-read": "GUILDBANK_UPDATE_TEXT",
+                    "guild-tab-note": "GUILDBANK_TEXT_CHANGED",
+                    "guild-tab-log": "GUILDBANKLOG_UPDATE",
+                    "guild-withdraw": "GUILDBANK_UPDATE_MONEY GUILDBANK_UPDATE_WITHDRAWMONEY",
+                    "compare-item": "TOOLTIP_SHOW_ITEM_COMPARISON",
+                    "new-outfit": "TRANSMOG_OUTFITS_CHANGED",
+                    "view-outfit": "VIEWED_TRANSMOG_OUTFIT_CHANGED",
+                    "display-outfit": "TRANSMOG_DISPLAYED_OUTFIT_CHANGED",
+                    "outfit-situation": "VIEWED_TRANSMOG_OUTFIT_SITUATIONS_CHANGED",
+                    "outfit-secondary": "VIEWED_TRANSMOG_OUTFIT_SECONDARY_SLOTS_CHANGED",
+                    "outfit-option": "VIEWED_TRANSMOG_OUTFIT_SLOT_OPTION_CHANGED",
+                    "outfit-preview": "VIEWED_TRANSMOG_OUTFIT_SLOT_REFRESH",
+                    "outfit-apply": "VIEWED_TRANSMOG_OUTFIT_SLOT_SAVE_SUCCESS",
+                    "commodity-search": "COMMODITY_SEARCH_RESULTS_UPDATED",
+                    "commodity-more": "COMMODITY_SEARCH_RESULTS_ADDED",
+                    "commodity-unavailable-quote": "COMMODITY_PRICE_UNAVAILABLE",
+                    "commodity-quote": "COMMODITY_PRICE_UPDATED",
+                    "commodity-buy": "COMMODITY_PURCHASE_SUCCEEDED COMMODITY_PURCHASED",
+                    "commodity-stale-confirmation": "COMMODITY_PURCHASE_FAILED",
+                    "orders-open-customer": "CRAFTINGORDERS_SHOW_CUSTOMER",
+                    "orders-customer-options": "CRAFTINGORDERS_CUSTOMER_OPTIONS_PARSED",
+                    "orders-customer-favorite": "CRAFTINGORDERS_CUSTOMER_FAVORITES_CHANGED",
+                    "orders-place": "CRAFTINGORDERS_ORDER_PLACEMENT_RESPONSE",
+                    "orders-cancel": "CRAFTINGORDERS_ORDER_CANCEL_RESPONSE",
+                    "orders-close-customer": "CRAFTINGORDERS_HIDE_CUSTOMER",
+                    "orders-open-crafter": "CRAFTINGORDERS_SHOW_CRAFTER",
+                    "orders-claim": "CRAFTINGORDERS_CLAIMED_ORDER_ADDED CRAFTINGORDERS_CLAIM_ORDER_RESPONSE",
+                    "orders-release": "CRAFTINGORDERS_CLAIMED_ORDER_REMOVED CRAFTINGORDERS_RELEASE_ORDER_RESPONSE",
+                    "orders-craft": "CRAFTINGORDERS_CLAIMED_ORDER_UPDATED CRAFTINGORDERS_CRAFT_ORDER_RESPONSE",
+                    "orders-fulfill": "CRAFTINGORDERS_FULFILL_ORDER_RESPONSE",
+                    "orders-reject": "CRAFTINGORDERS_REJECT_ORDER_RESPONSE",
+                    "orders-close-crafter": "CRAFTINGORDERS_HIDE_CRAFTER",
+                    "currency-transfer-rejected": "CURRENCY_TRANSFER_FAILED",
+                    "currency-transfer-complete": "CURRENCY_TRANSFER_INITIATED CURRENCY_TRANSFER_SUCCESS",
+                    "upgrade-select": "ITEM_UPGRADE_MASTER_SET_ITEM",
+                    "upgrade-too-expensive": "ITEM_UPGRADE_FAILED",
+                    "upgrade-affordable": "ITEM_UPGRADE_MASTER_UPDATE",
+                    "attach-glyph": "ACTIVATE_GLYPH",
+                    "hide-group-buff": "HIDDEN_GROUP_BUFFS_CHANGED",
+                    "set-group-buff-alert": "GROUP_BUFF_VISUAL_ALERTS_CHANGED",
+                    "incoming-archaeology-find": "ARCHAEOLOGY_FIND_COMPLETE",
+                    "incoming-treasure-picker-flush": "TREASURE_PICKER_CACHE_FLUSH",
+                    "incoming-service-catalog": "SOCIAL_UI_SYSTEM_STATUS_UPDATED",
+                    "verify-recent-ally-invite": "CONFIRM_BATTLE_NET_FRIEND_INVITE_SHOW",
+                    "incoming-discord-status": "DISCORD_STATUS_UPDATE",
+                    "refresh-discord-servers": "DISCORD_SERVER_LIST_UPDATE",
+                    "link-guild-discord": "DISCORD_LINK_UPDATE",
+                    "separate-guild-discord-stream": "DISCORD_GUILD_SETTINGS_UPDATE",
+                    "transfer-guild-leadership": "GUILD_RANKS_UPDATE_ACTIVE_PLAYER",
+                    "request-guild-rename-status": "GUILD_RENAME_STATUS_UPDATE",
+                    "check-guild-rename": "GUILD_RENAME_NAME_CHECK",
+                    "request-guild-rename": "REQUESTED_GUILD_RENAME_RESULT",
+                    "request-guild-rename-refund": "GUILD_RENAME_REFUND_RESULT",
                     "close-mail": "MAIL_OPEN_ALL_CANCELED",
                     "change-trade-offer": "PLAYER_TRADE_CURRENCY TRADE_CURRENCY_CHANGED",
                     "auction-more": "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
