@@ -1365,7 +1365,7 @@ local function exercise(ctx)
         empoweredItems = { [92] = { tiers = { { unlockLevel = 3, azeritePowerIDs = { 11, 12 } } } } },
         essences = { { ID = 7, unlocked = true, valid = true } },
         milestones = { { ID = 40, slot = 0, requiredLevel = 3, canUnlock = true } } }
-    action("heart", ctx.state, { azerite = heart })
+    action("incoming-heart", ctx.state, { azerite = heart })
     heart.xp, heart.level = 3, 3
     action("heart-progress", ctx.state, { azerite = heart })
     action("select-power", C_AzeriteEmpoweredItem.SelectPower, { equipmentSlotIndex = 1 }, 11)
@@ -2576,7 +2576,7 @@ local function exercise(ctx)
     end
     if C_AzeriteEssence and C_AzeriteEssence.SetPendingActivationEssence then
         local e = C_AzeriteEssence
-        action("essence-forge-fixture", ctx.state, { azerite = { atForge = true,
+        action("incoming-essence-forge-fixture", ctx.state, { azerite = { atForge = true,
             essences = { { ID = 7, unlocked = true, valid = true }, { ID = 8, unlocked = true, valid = false } },
             milestones = { { ID = 40, slot = 0, unlocked = true } },
         } })
@@ -2622,6 +2622,72 @@ local function exercise(ctx)
         mission.rewardsByID["M-1"] = { { itemID = 42, quantity = 3 } }
         action("incoming-garrison-progression-and-rewards", ctx.state, { garrison = garrison })
         action("incoming-garrison-interactions-closed", ctx.state, { garrison = false })
+    end
+    action("enable-taxi-benchmark", SetTaxiBenchmarkMode, true)
+    action("disable-taxi-benchmark", SetTaxiBenchmarkMode, false)
+    action("enable-low-level-raid", SetAllowLowLevelRaid, true)
+    action("disable-low-level-raid", SetAllowLowLevelRaid, false)
+    change("incoming-daily-instance", { instance = { name = "Keep", type = "party", instanceID = 123,
+        dailyResetSeconds = 60, differentFromParty = true }, group = { members = { { name = "Scout" } } } })
+    change("incoming-raid-instance", { instance = { name = "Hall", type = "raid", instanceID = 124,
+        raidReset = { seconds = 93799, locked = true, extended = true } }, group = false })
+    action("incoming-adventure-map-open", ctx.state, { adventureMap = { followerTypeID = 3, mapID = 91 } })
+    if C_AdventureMap then
+        action("incoming-adventure-insets", ctx.state, { adventureMap = { mapID = 91,
+            insets = { { mapID = 17, title = "Fort" } } } })
+        local offer = { id = 7, title = "Scout", adventure = true }
+        change("incoming-adventure-offers", { questgiver = { available = { offer } } })
+        offer.description = "Scout the fort."
+        change("incoming-adventure-quest-details", { questgiver = { available = { offer } } })
+    end
+    action("incoming-adventure-map-close", ctx.state, { adventureMap = false })
+    local journalLoot = { itemID = 29 }
+    local journal = { instanceID = 5, difficulty = 2,
+        tiers = { { instances = { { id = 5, loot = { journalLoot } } } } } }
+    change("incoming-journal-catalog", { journal = journal })
+    action("journal-difficulty", EJ_SetDifficulty, 3)
+    journal.difficulty = 3
+    journalLoot.name, journalLoot.link = "Ring", "item:29"
+    change("incoming-journal-loot-data", { journal = journal })
+    if C_AdventureMap then
+        change("incoming-archaeology-final-find", { location = { archaeologyFind = {
+            numFindsCompleted = 3, totalFinds = 3, researchBranchID = 12,
+        } } })
+    end
+    do
+        local azerite = { location = { equipmentSlotIndex = 2 }, itemID = 158075, enabled = false,
+            essences = { { ID = 7, rank = 1 } } }
+        action("incoming-azerite-before", ctx.state, { azerite = azerite })
+        azerite.enabled, azerite.atForge = true, true
+        azerite.essences[1].rank = 2
+        azerite.lootedEmpoweredItemLink = "item:92"
+        action("incoming-azerite-changes", ctx.state, { azerite = azerite })
+        action("incoming-azerite-reset", ctx.state, { azerite = false })
+        local dyes = { categories = { { ID = 1, name = "Cool" } },
+            colors = { { ID = 2, dyeColorCategoryID = 1, numOwned = 0 } } }
+        action("incoming-dye-catalog", ctx.state, { dyes = dyes })
+        dyes.categories[1].name, dyes.colors[1].numOwned = "Warm", 2
+        action("incoming-dye-changes", ctx.state, { dyes = dyes })
+        action("incoming-dye-reset", ctx.state, { dyes = false })
+    end
+    do
+        local blackMarket = ctx.state().blackMarket
+        action("incoming-black-market-open", ctx.state, { blackMarket = { open = true,
+            items = { { marketID = 7, itemID = 2589 } } } })
+        action("incoming-black-market-bid-notices", ctx.state, { blackMarket = { open = true,
+            items = { { marketID = 7, itemID = 2589 } }, notices = {
+                outbid = { marketID = 7, itemID = 2589 }, won = { marketID = 8, itemID = 6948 },
+            } } })
+        action("incoming-black-market-unavailable", ctx.state, { blackMarket = { notices = { unavailable = true } } })
+        action("incoming-black-market-reset", ctx.state, { blackMarket = blackMarket })
+    end
+    if C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo then
+        local auctions = ctx.state().auctions
+        action("incoming-auction-item-key-info", ctx.state, { auctions = {
+            rows = { { itemID = 2589, auctionID = 1, itemKeyInfo = { itemName = "Linen Cloth" } } },
+            notices = { itemKeyInfoReceivedID = 2589 },
+        } })
+        action("incoming-auction-item-key-info-reset", ctx.state, { auctions = auctions })
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)

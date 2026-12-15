@@ -378,6 +378,22 @@ For a failure, replace the final update with `ctx.state({voicePlayback={utteranc
 
 Changes to `voice.pttPressed`, `voice.silenced`, `voice.speakForMeAllowed` and `voice.speakForMe` update their respective listeners. Provider selection affects speech availability and activity. Set `pushToTalkSetting` on an existing channel for its separate string callback.
 
+## Instance, map and service callbacks
+
+At level 9, call `SetTaxiBenchmarkMode` or `SetAllowLowLevelRaid` with a boolean. Each change sends one enable or disable event. Repeating the value sends none.
+
+Use `ctx.character` to enter a named instance. Supply `instanceID` and `type` to distinguish entries. Give the instance `dailyResetSeconds` for a daily welcome. For a raid use `raidReset = { seconds = 93799, locked = true, extended = true }`. Era reports days, hours, minutes and a lock flag. Forever reports seconds and lock and extension flags. With a group, set `differentFromParty = true` to signal a mismatch. Finish loading before expecting a welcome. A resize alone does not repeat it.
+
+Change journal difficulty with `EJ_SetDifficulty`. Complete the selected instance's loot row with a name or link in the next journal snapshot. Close an open Adventure Map with `ctx.state({ adventureMap = false })`. On Forever, change its `insets` or update `questgiver.available` entries marked `adventure = true` while open. Completing the last `location.archaeologyFind` also signals digsite completion on Forever.
+
+Use successive `ctx.state` snapshots for the following service callbacks.
+
+- Open `blackMarket` with `open = true`. Its one-shot `notices` accept `outbid` and `won` rows with `marketID` and `itemID`, or `unavailable = true`. On Forever, use `auctions.notices.itemKeyInfoReceivedID` when item metadata arrives.
+- Change dye category or color rows by ID in `dyes.categories` or `dyes.colors`.
+- Set `azerite.location` to an existing item and change its equipment status, `enabled`, `atForge` or essence ranks. Set `lootedEmpoweredItemLink` for a loot notice. Clear the link before repeating the same drop.
+
+These fixtures exercise addon reactions. They do not establish access to a live service or measure server timing.
+
 ## Calendar and auction responses
 
 At level 9, use `ctx.state` with these fields. Keep other rows you need when replacing a snapshot.

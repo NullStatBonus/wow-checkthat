@@ -79,14 +79,24 @@ return function(env)
     end
     -- Both pins document the open notification. Only Forever exposes the map API.
     capi.areas.adventureMap = function(v)
+        local old = S.adventureMap
         if client == "era" then
             if v ~= false and (type(v) ~= "table" or not nonnegativeInteger(v.followerTypeID)) then
                 error("adventureMap needs a numeric followerTypeID or false", 0)
             end
+            S.adventureMap = v and { followerTypeID = v.followerTypeID } or nil
         else
             S.adventureMap = v and copy(v) or nil
         end
-        if v and v.followerTypeID then return { { "ADVENTURE_MAP_OPEN", v.followerTypeID, n = 2 } } end
+        local events = {}
+        if v and v.followerTypeID then events[1] = { "ADVENTURE_MAP_OPEN", v.followerTypeID, n = 2 } end
+        if old and not v then
+            events[1] = { "ADVENTURE_MAP_CLOSE", n = 1 }
+        elseif client == "forever" and old and v
+            and not sameValue(old.insets or {}, v.insets or {}) then
+            events[#events + 1] = { "ADVENTURE_MAP_UPDATE_INSETS", n = 1 }
+        end
+        return events
     end
     if client == "forever" then
         capi.areas.clientScene = function(kind)
@@ -1064,6 +1074,9 @@ return function(env)
                 for _, key in ipairs({ "newBidID", "expiredID" }) do
                     assert(notices[key] == nil or auctionQuantity(notices[key]), "auctions.notices." .. key .. " needs an auction ID")
                 end
+                assert(notices.itemKeyInfoReceivedID == nil
+                    or (client == "forever" and auctionQuantity(notices.itemKeyInfoReceivedID)),
+                    "auctions.notices.itemKeyInfoReceivedID needs a Forever item ID")
                 assert(notices.scriptDeprecated == nil or type(notices.scriptDeprecated) == "boolean",
                     "auctions.notices.scriptDeprecated needs a boolean")
                 local notification, formatted = notices.notification, notices.formatted
@@ -1101,6 +1114,9 @@ return function(env)
                 if notices.newBidID then events[#events + 1] = { "AUCTION_HOUSE_NEW_BID_RECEIVED", notices.newBidID, n = 2 } end
                 if notices.expiredID then events[#events + 1] = { "AUCTION_HOUSE_AUCTIONS_EXPIRED", notices.expiredID, n = 2 } end
                 if notices.scriptDeprecated then events[#events + 1] = { "AUCTION_HOUSE_SCRIPT_DEPRECATED", n = 1 } end
+                if notices.itemKeyInfoReceivedID then
+                    events[#events + 1] = { "ITEM_KEY_ITEM_INFO_RECEIVED", notices.itemKeyInfoReceivedID, n = 2 }
+                end
                 if notices.notification ~= nil then
                     events[#events + 1] = { "AUCTION_HOUSE_SHOW_NOTIFICATION", notices.notification, n = 2 }
                 end
@@ -6988,6 +7004,23 @@ return function(env)
         local function find(rows, id)
             for _, row in ipairs(rows or {}) do if row.ID == id then return row end end
         end
+        local setDyes = capi.areas.dyes
+        capi.areas.dyes = function(v)
+            local before = S.dyes
+            local events = setDyes(v)
+            if v == false then return events end
+            local function changes(field, name)
+                if not before[field] then return end
+                for _, row in ipairs(v[field] or {}) do
+                    if nonnegativeInteger(row.ID) and not sameValue(find(before[field], row.ID), row) then
+                        events[#events + 1] = { name, row.ID, n = 2 }
+                    end
+                end
+            end
+            changes("categories", "DYE_COLOR_CATEGORY_UPDATED")
+            changes("colors", "DYE_COLOR_UPDATED")
+            return events
+        end
         local function owned(row) return row ~= nil and (row.numOwned or 0) > 0 end
         local function ids(rows, onlyOwned, field, value)
             local result = {}
@@ -9488,6 +9521,7 @@ return function(env)
         -- belongs to the item ID, but selections travel with the physical item.
         local setAzerite = capi.areas.azerite
         local activeItem
+        local equipped = false
         local function eventLocation(loc)
             local kind, a, b = locOf(loc)
             if kind == "bag" and type(a) == "number" and a % 1 == 0 and nonnegativeInteger(b) and b > 0 then
@@ -9498,9 +9532,20 @@ return function(env)
             end
         end
         capi.areas.azerite = function(v)
-            if v == false then activeItem = nil; return setAzerite(v) end
+            local before, previous, wasEquipped = S.azerite, activeItem, equipped
+            if v == false then
+                activeItem, equipped = nil, false
+                local events = setAzerite(v)
+                if wasEquipped then events[#events + 1] = { "AZERITE_EMPOWERED_ITEM_EQUIPPED_STATUS_CHANGED", false, n = 2 } end
+                if before and before.enabled ~= false then
+                    events[#events + 1] = { "AZERITE_ITEM_ENABLED_STATE_CHANGED", false, n = 2 }
+                end
+                return events
+            end
             assert(type(v) == "table" and (v.xp == nil or nonnegativeInteger(v.xp))
                 and (v.level == nil or nonnegativeInteger(v.level)), "azerite needs valid xp and level or false")
+            local lootLink = v.lootedEmpoweredItemLink
+            assert(lootLink == nil or (type(lootLink) == "string" and lootLink ~= ""), "azerite loot notice needs an item link")
             local unlocked = {}
             if v.unlockedEmpoweredItemsInfo ~= nil then
                 checkedList(v.unlockedEmpoweredItemsInfo, function(row)
@@ -9511,11 +9556,37 @@ return function(env)
                     unlocked[i] = { unlockedItem = eventLocation(row.unlockedItem), tierIndex = row.tierIndex }
                 end
             end
-            local before, previous = S.azerite, activeItem
             local loc = eventLocation(azeriteLocation(v))
-            activeItem = v.enabled ~= false and itemAt(loc) or nil
-            if activeItem and v.itemID ~= nil and v.itemID ~= activeItem.id then activeItem = nil end
+            local item = itemAt(loc)
+            if item and v.itemID ~= nil and v.itemID ~= item.id then item = nil end
+            equipped = item ~= nil and locOf(loc) == "equip"
+            local enabled = v.enabled ~= false
+            activeItem = enabled and item or nil
             local events = setAzerite(v)
+            if equipped ~= wasEquipped then
+                events[#events + 1] = { "AZERITE_EMPOWERED_ITEM_EQUIPPED_STATUS_CHANGED", equipped, n = 2 }
+            end
+            if enabled ~= (before and before.enabled ~= false or false) then
+                events[#events + 1] = { "AZERITE_ITEM_ENABLED_STATE_CHANGED", enabled, n = 2 }
+            end
+            if before and before.essences then
+                local oldRanks = {}
+                for _, row in ipairs(before.essences) do
+                    if nonnegativeInteger(row.ID) and nonnegativeInteger(row.rank) then oldRanks[row.ID] = row.rank end
+                end
+                for _, row in ipairs(v.essences or {}) do
+                    if nonnegativeInteger(row.ID) and nonnegativeInteger(row.rank)
+                        and row.rank ~= (oldRanks[row.ID] or 0) then
+                        events[#events + 1] = { "AZERITE_ESSENCE_CHANGED", row.ID, row.rank, n = 3 }
+                    end
+                end
+            end
+            if v.atForge == true and (not before or before.atForge ~= true) then
+                events[#events + 1] = { "AZERITE_ESSENCE_FORGE_OPEN", n = 1 }
+            end
+            if lootLink and (not before or before.lootedEmpoweredItemLink ~= lootLink) then
+                events[#events + 1] = { "AZERITE_EMPOWERED_ITEM_LOOTED", lootLink, n = 2 }
+            end
             if not before or not activeItem or activeItem ~= previous then return events end
             if before.xp ~= nil and v.xp ~= nil and before.xp ~= v.xp then
                 events[#events + 1] = { "AZERITE_ITEM_EXPERIENCE_CHANGED", loc, before.xp, v.xp, n = 4 }
@@ -14940,7 +15011,34 @@ return function(env)
     end
     -- BlackMarketUI uses one-based list indexes and a distinct auction ID.
     -- The hot item and the list share one bid record.
-    area("blackMarket", nil, {})
+    S.blackMarket = {}
+    capi.areas.blackMarket = function(v)
+        local b, events = copy(v or {}), {}
+        local notices = b.notices
+        if notices ~= nil and notices ~= false then
+            assert(type(notices) == "table", "blackMarket.notices needs a table or false")
+            for _, key in ipairs({ "outbid", "won" }) do
+                local entry = notices[key]
+                assert(entry == nil or (type(entry) == "table"
+                    and auctionQuantity(entry.marketID) and auctionQuantity(entry.itemID)),
+                    "blackMarket.notices." .. key .. " needs a market ID and item ID")
+            end
+            assert(notices.unavailable == nil or type(notices.unavailable) == "boolean",
+                "blackMarket.notices.unavailable needs a boolean")
+        end
+        b.notices = nil
+        if b.open and not S.blackMarket.open then
+            events[#events + 1] = { "BLACK_MARKET_OPEN", n = 1 }
+        end
+        S.blackMarket = b
+        if notices then
+            local outbid, won = notices.outbid, notices.won
+            if outbid then events[#events + 1] = { "BLACK_MARKET_OUTBID", outbid.marketID, outbid.itemID, n = 3 } end
+            if won then events[#events + 1] = { "BLACK_MARKET_WON", won.marketID, won.itemID, n = 3 } end
+            if notices.unavailable then events[#events + 1] = { "BLACK_MARKET_UNAVAILABLE", n = 1 } end
+        end
+        return events
+    end
     do
         local function api(name, fn) def("C_BlackMarket." .. name, fn) end
         local function items()

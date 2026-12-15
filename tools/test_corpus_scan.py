@@ -1414,6 +1414,9 @@ return function() return nil, nil, nil, nil, {
                  "housing-layout-editor-enter", "housing-layout-editor-leave", "housing-layout-mode")
             if client == "forever":
                 also("HOUSE_EDITOR_MODE_CHANGED", "housing-blueprint-import-room")
+            also("ADVENTURE_MAP_OPEN", "incoming-adventure-map-open")
+            if client == "forever":
+                also("ADVENTURE_MAP_CLOSE", "incoming-adventure-map-close")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
             also("MERCHANT_CLOSED", "incoming-item-merchant-close")
@@ -1597,6 +1600,21 @@ return function() return nil, nil, nil, nil, {
                 "incoming-soft-target-interaction": "PLAYER_SOFT_TARGET_INTERACTION",
                 "incoming-banked-trial-experience": "PLAYER_TRIAL_XP_UPDATE",
                 "incoming-trial-money-cap": "TRIAL_CAP_REACHED_MONEY",
+                "enable-taxi-benchmark": "ENABLE_TAXI_BENCHMARK",
+                "disable-taxi-benchmark": "DISABLE_TAXI_BENCHMARK",
+                "enable-low-level-raid": "ENABLE_LOW_LEVEL_RAID",
+                "disable-low-level-raid": "DISABLE_LOW_LEVEL_RAID",
+                "incoming-daily-instance": "DAILY_RESET_INSTANCE_WELCOME ENTERED_DIFFERENT_INSTANCE_FROM_PARTY",
+                "incoming-raid-instance": "RAID_INSTANCE_WELCOME",
+                "journal-difficulty": "EJ_DIFFICULTY_UPDATE",
+                "incoming-journal-loot-data": "EJ_LOOT_DATA_RECIEVED",
+                "incoming-azerite-before": "AZERITE_EMPOWERED_ITEM_EQUIPPED_STATUS_CHANGED",
+                "incoming-azerite-changes": "AZERITE_EMPOWERED_ITEM_LOOTED AZERITE_ESSENCE_CHANGED "
+                                            "AZERITE_ESSENCE_FORGE_OPEN AZERITE_ITEM_ENABLED_STATE_CHANGED",
+                "incoming-dye-changes": "DYE_COLOR_CATEGORY_UPDATED DYE_COLOR_UPDATED",
+                "incoming-black-market-open": "BLACK_MARKET_OPEN",
+                "incoming-black-market-bid-notices": "BLACK_MARKET_OUTBID BLACK_MARKET_WON",
+                "incoming-black-market-unavailable": "BLACK_MARKET_UNAVAILABLE",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1865,6 +1883,11 @@ return function() return nil, nil, nil, nil, {
                     "incoming-garrison-interactions-closed": "GARRISON_INVASION_UNAVAILABLE GARRISON_SHIPYARD_NPC_CLOSED",
                     "incoming-garrison-progression-and-rewards": (
                         "GARRISON_FOLLOWER_DURABILITY_CHANGED GARRISON_FOLLOWER_XP_CHANGED GARRISON_MISSION_REWARD_INFO"),
+                    "incoming-adventure-quest-details": "ADVENTURE_MAP_QUEST_UPDATE",
+                    "incoming-adventure-insets": "ADVENTURE_MAP_UPDATE_INSETS",
+                    "incoming-adventure-offers": "ADVENTURE_MAP_UPDATE_POIS",
+                    "incoming-archaeology-final-find": "ARTIFACT_DIGSITE_COMPLETE",
+                    "incoming-auction-item-key-info": "ITEM_KEY_ITEM_INFO_RECEIVED",
                     "journal-quest": "AJ_QUEST_LOG_OPEN",
                     "map-quest-lines": "QUESTLINE_UPDATE",
                     "incoming-tutorial-combat": "TUTORIAL_COMBAT_EVENT",
@@ -1874,6 +1897,7 @@ return function() return nil, nil, nil, nil, {
             self.assertIn("incoming-speech-disabled", catalog["triggers"][speech])
             self.assertEqual(speech in catalog["inboundOnly"], client == "era")
             if client == "era":
+                paths["incoming-adventure-map-close"] = "ADVENTURE_MAP_CLOSE"
                 paths["incoming-corpse-instance"] += " CORPSE_POSITION_UPDATE"
                 paths["incoming-corpse-moved"] = "CORPSE_POSITION_UPDATE"
                 paths["incoming-corpse-skinned"] += " CORPSE_POSITION_UPDATE"

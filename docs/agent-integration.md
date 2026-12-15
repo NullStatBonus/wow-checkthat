@@ -283,6 +283,7 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 - Review `chosenDefaults` in the confidence report. Test each relevant assumption with explicit inputs or a measured answer before relying on it.
 - For Forever [relative imports](addon-tests.md#request-traces-and-client-services), list the exporting Lua file first in the TOC. Test the returned value and its use in the consumer.
 - When testing a mount unlock, add a newly collected mount ID. Replacing a list with the same collected IDs produces no unlock callback. For quest abandonment check the quest ID on both clients and the replay flag on Forever.
+- For [instance, map and service callbacks](addon-tests.md#instance-map-and-service-callbacks), supply reset times and service responses explicitly. Keep live availability and timing separate from offline callback coverage.
 - For [calendar and auction responses](addon-tests.md#calendar-and-auction-responses), distinguish a dropped query from a failed response. Forever browse callbacks supply a nil item key. Item searches supply a key.
 - Use [collection and service notices](addon-tests.md#collection-and-service-notices) to test social errors and token prompts on both builds. Forever also supports pet battle changes, scene unlocks and Runeforge updates. Seed the prior snapshot before testing a change.
 - For [equipment warnings and server notices](addon-tests.md#equipment-warnings-and-server-notices), keep an item in its source slot through the confirmation. Supply inbound auction, chat and overflow notices explicitly.

@@ -7339,3 +7339,17 @@ Level 9 SHALL keep housing disabled by default and report changes to supplied se
 #### Scenario: Blueprint response coverage
 - **WHEN** the inventory exercises the local blueprint API on Forever
 - **THEN** it distinguishes successful and failed responses without crediting Era with those callbacks
+
+### Requirement: Instance and service listener payloads
+
+Level 9 SHALL deliver build-specific instance welcomes and documented preference, map, journal, market, dye and Azerite callbacks from the matching fixture transitions or explicit responses.
+
+#### Scenario: Raid entry after loading
+
+- **WHEN** a named raid with reset data finishes loading
+- **THEN** Era listeners receive split time and a lock flag and Forever listeners receive seconds and both flags
+
+#### Scenario: Market response
+
+- **WHEN** a black market snapshot supplies a winning bid notice
+- **THEN** listeners receive the market and item IDs with the updated snapshot available

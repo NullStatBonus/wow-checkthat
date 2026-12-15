@@ -4904,7 +4904,12 @@ return function(env)
         d.IsFlyableArea = function() return loc().flyable == true end
         d.IsAdvancedFlyableArea = function() return loc().advancedFlyable == true end
         d.GetTaxiBenchmarkMode = function() return S.taxiBenchmark == true end
-        d.SetTaxiBenchmarkMode = function(enable) S.taxiBenchmark = enable == true end
+        d.SetTaxiBenchmarkMode = function(enable)
+            enable = enable == true
+            if d.GetTaxiBenchmarkMode() == enable then return end
+            S.taxiBenchmark = enable
+            st.fireEvent(enable and "ENABLE_TAXI_BENCHMARK" or "DISABLE_TAXI_BENCHMARK")
+        end
         d.SetTaxiMap = function(texture)
             local id = loc().taxiMapID
             local file = id and layer(id).taxiTexture
@@ -13318,7 +13323,12 @@ return function(env)
         end
         return false
     end
-    d.EJ_SetDifficulty = function(id) ej().difficulty = id end
+    d.EJ_SetDifficulty = function(id)
+        local j = ej()
+        if j.difficulty == id then return end
+        j.difficulty = id
+        if type(id) == "number" then fire("EJ_DIFFICULTY_UPDATE", id) end
+    end
 
     -- Abandoning a quest (wiki: API SetAbandonQuest uses the selected quest log entry, API AbandonQuest removes it)
     d.SetAbandonQuest = function() S.quests.abandon = S.quests.selected end
@@ -13498,7 +13508,12 @@ return function(env)
     d.SetAutoDeclineGuildInvites = function(v) S.player.autoDeclineGuild = v and true or false end
     d.GetAutoDeclineGuildInvites = function() return S.player.autoDeclineGuild and true or false end
     d.GetAllowLowLevelRaid = function() return S.player.allowLowLevelRaid == true end
-    d.SetAllowLowLevelRaid = function(allow) S.player.allowLowLevelRaid = allow == true end
+    d.SetAllowLowLevelRaid = function(enable)
+        enable = enable == true
+        if d.GetAllowLowLevelRaid() == enable then return end
+        S.player.allowLowLevelRaid = enable
+        st.fireEvent(enable and "ENABLE_LOW_LEVEL_RAID" or "DISABLE_LOW_LEVEL_RAID")
+    end
 
     -- ===== data from the census and Blizzard's source =====
     -- The classes the client has, in class id order: the census's LOCALIZED_CLASS_NAMES_MALE lists them.
@@ -20148,6 +20163,17 @@ return function(env)
     function build.instance(v)
         need(type(v) == "table", "instance is { name =, type = \"party\", difficultyID =, maxPlayers =, instanceID = }")
         need(v.loading == nil or type(v.loading) == "boolean", "instance.loading needs a boolean")
+        need(v.differentFromParty == nil or type(v.differentFromParty) == "boolean",
+            "instance.differentFromParty needs a boolean")
+        local daily, raid = v.dailyResetSeconds, v.raidReset
+        if daily ~= nil or raid ~= nil then
+            need(type(v.name) == "string" and v.name ~= "", "instance.name required for a reset")
+            need(daily == nil or daily == 0 or isID(daily), "instance.dailyResetSeconds needs nonnegative whole seconds")
+            need(raid == nil or v.type == "raid" and type(raid) == "table"
+                and (raid.seconds == 0 or isID(raid.seconds)) and type(raid.locked) == "boolean"
+                and (raid.extended == nil or type(raid.extended) == "boolean"),
+                "instance.raidReset needs a raid, whole seconds and boolean lock flags")
+        end
         local timer = v.startTimer
         if timer ~= nil then
             need(v.type == "pvp" and type(timer) == "table" and isID(timer.total)
@@ -21307,6 +21333,7 @@ return function(env)
             if find then
                 v.archaeologyFind = nil
                 ev("ARCHAEOLOGY_FIND_COMPLETE", find.numFindsCompleted, find.totalFinds, find.researchBranchID)
+                if find.numFindsCompleted == find.totalFinds then ev("ARTIFACT_DIGSITE_COMPLETE", find.researchBranchID) end
             end
             -- SuperTrackedFrame registers the native region lifecycle and arrival events.
             local nav, prior = v.navigation or {}, old.navigation or {}
@@ -21905,13 +21932,24 @@ return function(env)
     end
     function fires.currencies() ev("CURRENCY_DISPLAY_UPDATE") end
     function fires.cursor(v, old) cursorChanged(ev, v, old) end
-    function fires.instance(v, old)
+    function fires.instance(v, old, present)
         if v.loading then
             if not old.loading then
                 ev("LOADING_SCREEN_ENABLED")
                 ev("PLAYER_LEAVING_WORLD")
             end
             return
+        end
+        if S.instance and (not present or old.loading or v.instanceID ~= old.instanceID or v.type ~= old.type) then
+            if v.dailyResetSeconds then ev("DAILY_RESET_INSTANCE_WELCOME", v.name, v.dailyResetSeconds) end
+            local r = v.raidReset
+            if r and client == "forever" then
+                ev("RAID_INSTANCE_WELCOME", v.name, r.seconds, r.locked and 1 or 0, r.extended and 1 or 0)
+            elseif r then
+                ev("RAID_INSTANCE_WELCOME", v.name, math.floor(r.seconds / 86400), math.floor(r.seconds / 3600) % 24,
+                    math.floor(r.seconds / 60) % 60, r.locked and 1 or 0)
+            end
+            if v.differentFromParty and inGroup() then ev("ENTERED_DIFFERENT_INSTANCE_FROM_PARTY") end
         end
         local entered = v.type == "pvp" and (old.loading or old.type ~= "pvp" or v.instanceID ~= old.instanceID)
         if old.startTimer and (entered or not v.startTimer) then
@@ -21990,6 +22028,27 @@ return function(env)
         end
     end
     function fires.questgiver(v, old)
+        if client == "forever" and st.capi.get().adventureMap then
+            -- AM_QuestOfferDataProvider refreshes for quest details and for a changed pin list.
+            local function offers(giver)
+                local byID, pins = {}, {}
+                for _, q in ipairs(giver.available or {}) do
+                    if q.adventure and isID(q.id) then
+                        byID[q.id] = q
+                        pins[#pins + 1] = { q.id, q.normalizedX, q.normalizedY, q.insetIndex, q.zoneChoice == true }
+                    end
+                end
+                return byID, pins
+            end
+            local previous, previousPins = offers(old)
+            local _, pins = offers(v)
+            for _, q in ipairs(v.available or {}) do
+                if q.adventure and previous[q.id] and not deepEq(previous[q.id], q) then
+                    ev("ADVENTURE_MAP_QUEST_UPDATE", q.id)
+                end
+            end
+            if not deepEq(previousPins, pins) then ev("ADVENTURE_MAP_UPDATE_POIS") end
+        end
         local offer, prior = v.current, old.current
         if type(offer) == "table" and type(prior) == "table" and offer.id and offer.id == prior.id then
             for _, key in ipairs({ "choices", "rewards", "required" }) do
@@ -22000,6 +22059,30 @@ return function(env)
             end
         end
         ev("QUEST_GREETING")
+    end
+    function fires.journal(v, old)
+        -- EncounterJournal_OnEvent refreshes a loot row when its item data arrives.
+        if not v.instanceID or v.instanceID ~= old.instanceID then return end
+        local function loot(j)
+            for _, tier in ipairs(j.tiers or {}) do
+                for _, instance in ipairs(tier.instances or {}) do
+                    if instance.id == j.instanceID then return instance.loot or {} end
+                end
+            end
+            return {}
+        end
+        local prior, reported = {}, {}
+        for _, row in ipairs(loot(old)) do
+            if isID(row.itemID) then prior[row.lootID or row.itemID] = row end
+        end
+        for _, row in ipairs(loot(v)) do
+            local before = prior[row.lootID or row.itemID]
+            if before and before.itemID == row.itemID and not reported[row.itemID]
+                and ((not before.name and type(row.name) == "string") or (not before.link and type(row.link) == "string")) then
+                reported[row.itemID] = true
+                ev("EJ_LOOT_DATA_RECIEVED", row.itemID)
+            end
+        end
     end
     function fires.lootRolls(v, old)
         local active, ended = {}, {}
