@@ -849,6 +849,56 @@ test("bootstrap scope: Forever kiosk forwards entry only after a successful load
     T.same(entry, { false, true })
 end)
 
+test("bootstrap scope: Forever progression interactions use their stock addon loaders", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    st.onUIFailure = function(path) error("source call failed: " .. path, 0) end
+    local panels = {
+        {"AzeriteRespecFrame_LoadUI", "AzeriteRespec", "AzeriteRespecFrame", "Blizzard_AzeriteRespecUI"},
+        {"ContributionCollectionFrame_LoadUI", "ContributionCollector", "ContributionCollectionFrame", "Blizzard_Contribution"},
+        {"ObliterumForgeFrame_LoadUI", "ObliterumForge", "ObliterumForgeFrame", "Blizzard_ObliterumUI"},
+        {"ScrappingMachineFrame_LoadUI", "ScrappingMachine", "ScrappingMachineFrame", "Blizzard_ScrappingMachineUI"},
+        {"CovenantRenown_LoadUI", "Renown", "CovenantRenownFrame", "Blizzard_CovenantRenown"},
+        {"CovenantSanctum_LoadUI", "CovenantSanctum", "CovenantSanctumFrame", "Blizzard_CovenantSanctum", "InteractionStarted"},
+        {"SoulbindViewer_LoadUI", "Soulbind", "SoulbindViewer", "Blizzard_Soulbinds", "Open"},
+    }
+    local requested, shown, name, panel
+    H.stub(_G, "LoadAddOnWithErrorHandling", function(addon)
+        requested = addon
+        if not panel then return false, "DISABLED" end
+        _G[name] = panel
+        return true
+    end)
+    H.stub(_G, "ShowUIPanel", function(frame) if frame then frame:Show() end end)
+    local manager = Mixin(CreateFrame("Frame"), PlayerInteractionFrameManagerMixin)
+    for _, spec in ipairs(panels) do
+        local api, interaction, panelName, addon, showMethod = unpack(spec)
+        T.eq(st.installedFrom[api], "blizzard-ui", api)
+        T.eq(_G[panelName], nil, panelName)
+        name, panel = panelName, nil
+        H.stub(_G, name, nil)
+        T.same({_G[api]()}, {false, "DISABLED"}, api)
+        T.eq(requested, addon)
+        panel = CreateFrame("Frame")
+        panel:Hide()
+        if showMethod then panel[showMethod] = function(self) shown = self end end
+        requested, shown = nil, nil
+        manager:ShowFrame(Enum.PlayerInteractionType[interaction])
+        T.eq(requested, addon, interaction)
+        if showMethod then T.eq(shown, panel, interaction)
+        else T.eq(panel:IsShown(), true, interaction) end
+    end
+    T.eq(st.installedFrom.ToggleCovenantRenown, "blizzard-ui")
+    local renown = CovenantRenownFrame
+    panel = nil
+    ToggleCovenantRenown()
+    T.eq(renown:IsShown(), true)
+    name, panel = "CovenantRenownFrame", renown
+    ToggleCovenantRenown()
+    T.eq(renown:IsShown(), false)
+end)
+
 test("bootstrap scope: Forever tutorial initialization uses the loaded NPE addon", function()
     local source = H.uiSourceDir("forever")
     if not source then return end

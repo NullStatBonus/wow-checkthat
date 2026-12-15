@@ -18,6 +18,9 @@ local function exercise(ctx)
     local function change(trigger, patch) action(trigger, ctx.character, patch) end
     collect("load", ctx.ns)
     action("render", ctx.advance, 1/32)
+    change("incoming-ping", { location = { minimapPing = { unitTarget = "player", x = 0.2, y = -0.1 } } })
+    action("incoming-diagnostic", ctx.state, { incomingWarning = "Example exceeded its execution limit",
+        incomingForbidden = { addon = "Example", call = "UseAction()" } })
     if C_Ping and C_Ping.SendMacroPing then
         action("ping-settings", ctx.state, { ping = { cooldownMs = 500 } })
         action("ping", C_Ping.SendMacroPing, { type = 1 })
@@ -91,6 +94,9 @@ local function exercise(ctx)
     change("inventory", { bags = { [0] = { slots = { { id = 2589, isNew = true } } }, [1] = {} },
         money = 100, equipment = { [16] = 25, [1] = { id = 12640, itemLevel = 48, durability = 20, maxDurability = 30 } } })
     action("clear-new", C_NewItems.RemoveNewItem, 0, 1)
+    action("incoming-item", ctx.state, { itemPrompt = { event = "TRADE_REPLACE_ENCHANT",
+        location = ItemLocation:CreateFromEquipmentSlot(16), existing = "Old", replacement = "New" } })
+    action("cancel-enchant", ctx.state, { itemPrompt = false })
     action("pickup", C_Container.PickupContainerItem, 0, 1)
     action("return-item", C_Container.PickupContainerItem, 0, 1)
     action("pickup-for-delete", C_Container.PickupContainerItem, 0, 1)
@@ -713,6 +719,9 @@ local function exercise(ctx)
     action("close-trade", CloseTrade)
     change("trainer", { trainer = { open = true, services = { { spellID = 17, category = "available" } } } })
     change("trainer-name", { trainer = { open = true, services = { { spellID = 17, name = "Skill", category = "available" } } } })
+    action("trainer-select", SelectTrainerService, 1)
+    change("trainer-description", { trainer = { open = true, services = {
+        { spellID = 17, name = "Skill", category = "available", description = "Train skill" } } } })
     action("learn-skill", BuyTrainerService, 1)
     action("close-trainer", CloseTrainer)
     action("auction-open", ctx.state, { auctions = { open = true } })

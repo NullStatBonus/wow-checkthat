@@ -523,6 +523,29 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients, `RunScript` leaves the supplied text in
+`ctx.character().scriptRequest`. On Forever, `C_ClickBindings.ExecuteBinding`
+records `targetToken`, `button` and `modifiers` in `clickBindingRequest`.
+Neither request executes. Reset and reload clear the traces.
+
+To test an addon's response to a client diagnostic, use
+`ctx.state({incomingWarning="Example exceeded its execution limit"})` or
+`ctx.state({incomingForbidden={addon="Example",call="UseAction()"}})`.
+Each delivery reaches registered listeners, including repeat warnings.
+These fixtures cannot establish whether the client would issue a warning
+or forbid a particular call.
+
+On both tracks, `location.minimapPing={unitTarget="party1",x=0.2,y=-0.1}`
+delivers one callback in unit, y, x order. Change `player.looking` or
+`player.turning` to exercise start and stop events. Select an open trainer
+service, then update its description under the same spell ID. On Era,
+change `craft.recipes` while the window stays open to trigger a refresh.
+
+On Forever, change `location.minimap.questBlobs[questID]` between true
+and false to exercise boundary callbacks. Supply
+`talents={failedLearn="talent",failedTalentIDs={417,304},locked=true}`
+to read the failure list during the callback. Clearing it preserves the lock.
+
 Read `ctx.character().macroRequest` after `RunMacro`, `C_Macro.RunMacroText`
 or `StopMacro`. The last request has kind `run`, `text` or `stop` and retains
 the supplied macro or text and button. `ctx.character().urlRequest` holds

@@ -5952,3 +5952,18 @@ Level 9 SHALL use explicit position rows on both clients, Era roster requests an
 #### Scenario: Pending scrap changes
 - **WHEN** a Forever test removes pending items in bulk
 - **THEN** the observer sees a single pending change after the removal and the items remain in inventory
+
+### Requirement: Inert script requests and typed client replies
+Level 9 SHALL record script and supported click binding requests without execution and deliver validated diagnostic, movement, minimap and service updates.
+
+#### Scenario: A warning repeats
+- **WHEN** two identical client warnings arrive
+- **THEN** a registered listener receives both texts in order
+
+#### Scenario: A service description arrives
+- **WHEN** an open trainer refreshes the description of the selected spell
+- **THEN** the selection follows that spell and the trainer description callback fires
+
+#### Scenario: Talent failure inspection
+- **WHEN** a Forever test clears supplied failure IDs
+- **THEN** the list is empty and the configured talent lock remains unchanged

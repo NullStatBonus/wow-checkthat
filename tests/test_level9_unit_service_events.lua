@@ -1,0 +1,75 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+W.both("minimap ping fixtures emit one callback in unit y x order per ping", function(ctx)
+    local seen = {}
+    local listener = CreateFrame("Frame")
+    listener:RegisterEventCallback("MINIMAP_PING", function(_, unit, y, x)
+        seen[#seen + 1] = W.J(unit, y, x)
+    end)
+    local ping = { unitTarget = "party1", x = 12, y = -8 }
+    ctx.character({ location = { minimapPing = ping } })
+    ctx.character({ location = { zone = "Elwynn Forest" } })
+    ctx.character({ location = { minimapPing = ping } })
+    T.raises(function()
+        ctx.character({ location = { minimapPing = { unitTarget = "party1", x = 12 } } })
+    end, "location.minimapPing")
+    return table.concat(seen, ",")
+end, "returned [party1|-8|12,party1|-8|12]")
+
+W.both("looking and turning fire only on player state changes", function(ctx)
+    local seen = W.watch("PLAYER_STARTED_LOOKING", "PLAYER_STOPPED_LOOKING",
+        "PLAYER_STARTED_TURNING", "PLAYER_STOPPED_TURNING")
+    ctx.character({ player = { looking = true, turning = true } })
+    ctx.character({ player = { looking = true, turning = true } })
+    ctx.character({ player = { looking = false, turning = true } })
+    ctx.character({ player = { turning = false } })
+    T.raises(function()
+        ctx.character({ player = { looking = "yes" } })
+    end, "player.looking")
+    return table.concat(seen, ",")
+end, "returned [PLAYER_STARTED_LOOKING,PLAYER_STARTED_TURNING,PLAYER_STOPPED_LOOKING,PLAYER_STOPPED_TURNING]")
+
+test("Forever minimap ping payload uses the existing secret-value restriction", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ secrets = { all = true } })
+        local seen
+        local listener = CreateFrame("Frame")
+        listener:RegisterEventCallback("MINIMAP_PING", function(_, unit, y, x)
+            seen = W.J(issecretvalue(unit), issecretvalue(y), issecretvalue(x))
+        end)
+        ctx.character({ location = { minimapPing = { unitTarget = "party1", x = 12, y = -8 } } })
+        return seen
+    end, W.FOREVER), "returned [true|true|true]")
+end)
+
+test("Forever quest blob changes refresh each changed quest in ID order", function()
+    T.eq(W.ok(9, function(ctx)
+        local seen = W.watch("PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED")
+        ctx.character({ location = { minimap = { questBlobs = { [10] = true } } } })
+        local first = C_Minimap.IsInsideQuestBlob(10)
+        local blobs = { [12] = true, [10] = false, [11] = false }
+        ctx.character({ location = { minimap = { questBlobs = blobs } } })
+        ctx.character({ location = { minimap = { questBlobs = blobs } } })
+        ctx.character({ location = {} })
+        T.raises(function()
+            ctx.character({ location = { minimap = { questBlobs = { [12] = 1 } } } })
+        end, "location.minimap.questBlobs")
+        return W.J(first, C_Minimap.IsInsideQuestBlob(12), table.concat(seen, ","))
+    end, W.FOREVER), "returned [true|false|PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED|10|true,"
+        .. "PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED|10|false,PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED|12|true,"
+        .. "PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED|12|false]")
+end)
+
+W.both("unit form change follows shapeshift actions", function(ctx)
+    ctx.character({ player = { forms = { { name = "Bear", spellID = 5487, formID = 5 } } } })
+    local seen = W.watch("UNIT_FORM_CHANGED")
+    CastShapeshiftForm(1)
+    local changed = GetShapeshiftFormID()
+    CastShapeshiftForm(1)
+    CancelShapeshiftForm()
+    CancelShapeshiftForm()
+    return W.J(changed, GetShapeshiftForm(), table.concat(seen, ","))
+end, "returned [5|0|UNIT_FORM_CHANGED|player,UNIT_FORM_CHANGED|player]")
+
+W.finish()

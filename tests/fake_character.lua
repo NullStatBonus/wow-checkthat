@@ -7965,6 +7965,7 @@ return function(env)
             S.player.form = index
             for i, form in ipairs(forms()) do form.active = i == index end
             fire("UPDATE_SHAPESHIFT_FORM")
+            fire("UNIT_FORM_CHANGED", "player")
         end
         d.CastShapeshiftForm = function(index)
             index = tonumber(index)
@@ -16495,6 +16496,14 @@ return function(env)
                 fire("ACTIVATE_GLYPH", id)
             end
 
+            -- Historical TalentUI reads the failure list during PLAYER_LEARN_TALENT_FAILED,
+            -- then clears it explicitly. Forever retains these native calls.
+            d.GetFailedTalentIDs = function() return copy((S.talents or {}).failedTalentIDs or {}) end
+            d.ClearFailedTalentIDs = function()
+                if S.talents then S.talents.failedTalentIDs = nil end
+            end
+            d.AreTalentsLocked = function() return (S.talents or {}).locked end
+
             spec("GetPvpTalentSlotInfo", function(index)
                 local tr = traits()
                 local slot = copy(list(tr.pvpTalentSlots)[index])
@@ -17292,6 +17301,9 @@ return function(env)
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
         need(v.impulseID == nil or isID(v.impulseID), "player.impulseID needs a positive integer")
+        for _, key in ipairs({ "looking", "turning" }) do
+            need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
+        end
         if v.runes ~= nil then
             need(type(v.runes) == "table", "player.runes needs a table")
             for index, rune in pairs(v.runes) do
@@ -17858,6 +17870,11 @@ return function(env)
     function build.talents(v)
         need(type(v) == "table", "talents is { tabs = { { name =, talents = { { name =, rank =, maxRank =, tier =, column = } } } }, unspent = n }")
         validateIDs("talents.activationSpells", v.activationSpells)
+        if v.failedTalentIDs ~= nil or v.locked ~= nil then
+            need(client == "forever", "talents.failedTalentIDs and talents.locked need Forever")
+            validateIDs("talents.failedTalentIDs", v.failedTalentIDs)
+            need(v.locked == nil or type(v.locked) == "boolean", "talents.locked needs a boolean")
+        end
         local clear = v.clearInfo
         if clear ~= nil then
             need(type(clear) == "table", "talents.clearInfo needs a resource record")
@@ -17989,6 +18006,24 @@ return function(env)
     function build.location(v)
         need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
         need(v.drivable == nil or type(v.drivable) == "boolean", "location.drivable needs a boolean")
+        if v.minimapPing ~= nil then
+            local ping = v.minimapPing
+            need(type(ping) == "table" and type(ping.unitTarget) == "string" and ping.unitTarget ~= ""
+                and type(ping.x) == "number" and math.abs(ping.x) < math.huge
+                and type(ping.y) == "number" and math.abs(ping.y) < math.huge,
+                "location.minimapPing needs a unitTarget and finite x and y")
+        end
+        if client == "forever" and v.minimap ~= nil then
+            need(type(v.minimap) == "table", "location.minimap needs a table")
+            local blobs = v.minimap.questBlobs
+            if blobs ~= nil then
+                need(type(blobs) == "table", "location.minimap.questBlobs needs a quest ID map")
+                for id, inside in pairs(blobs) do
+                    need(isID(id) and type(inside) == "boolean",
+                        "location.minimap.questBlobs needs quest IDs mapped to booleans")
+                end
+            end
+        end
         if client == "forever" and v.archaeologyFind ~= nil then
             local find = v.archaeologyFind
             need(type(find) == "table" and isID(find.totalFinds) and isID(find.researchBranchID)
@@ -19353,6 +19388,12 @@ return function(env)
         if (not v.afk) ~= (not old.afk) or (not v.dnd) ~= (not old.dnd) then ev("PLAYER_FLAGS_CHANGED", "player") end
         if not deepEq(v.weaponEnchants or {}, old.weaponEnchants or {}) then ev("WEAPON_ENCHANT_CHANGED") end
         if (not v.moving) ~= (not old.moving) then ev(v.moving and "PLAYER_STARTED_MOVING" or "PLAYER_STOPPED_MOVING") end
+        if (v.looking == true) ~= (old.looking == true) then
+            ev(v.looking and "PLAYER_STARTED_LOOKING" or "PLAYER_STOPPED_LOOKING")
+        end
+        if (v.turning == true) ~= (old.turning == true) then
+            ev(v.turning and "PLAYER_STARTED_TURNING" or "PLAYER_STOPPED_TURNING")
+        end
         if v.impulseID and v.impulseID ~= old.impulseID then ev("PLAYER_IMPULSE_APPLIED") end
         local bar, prior = v.actionBar or {}, old.actionBar or {}
         if (bar.bonusOffset or 0) ~= (prior.bonusOffset or 0) then ev("UPDATE_BONUS_ACTIONBAR") end
@@ -19573,7 +19614,31 @@ return function(env)
     function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
     function fires.markers() ev("RAID_TARGET_UPDATE") end
     function fires.location(v, old)
+        -- MinimapDocumentation specifies callback payload order: unit, y, x.
+        local ping = v.minimapPing
+        if ping then
+            v.minimapPing = nil
+            if isSecRestricted(client, S) then
+                ev("MINIMAP_PING", makeSecret(ping.unitTarget), makeSecret(ping.y), makeSecret(ping.x))
+            else
+                ev("MINIMAP_PING", ping.unitTarget, ping.y, ping.x)
+            end
+        end
         if client == "forever" then
+            -- ObjectiveTracker refreshes the quest whose minimap blob boundary was crossed.
+            local blobs = (v.minimap or {}).questBlobs or {}
+            local prior = (old.minimap or {}).questBlobs or {}
+            local changed = {}
+            for id, inside in pairs(blobs) do
+                if inside and not prior[id] then changed[#changed + 1] = id end
+            end
+            for id, inside in pairs(prior) do
+                if inside and not blobs[id] then changed[#changed + 1] = id end
+            end
+            table.sort(changed)
+            for _, id in ipairs(changed) do
+                ev("PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED", id, blobs[id] == true)
+            end
             local gliding, canGlide = glideState(v)
             local wasGliding, couldGlide = glideState(old)
             if canGlide ~= couldGlide then ev("PLAYER_CAN_GLIDE_CHANGED", canGlide) end
@@ -19970,6 +20035,17 @@ return function(env)
         if (v.open == true) ~= (old.open == true) then
             ev(v.open == true and "TRAINER_SHOW" or "TRAINER_CLOSED")
         elseif v.open == true then
+            -- The trainer refreshes the selected row in response to a description update.
+            local selected = old.selected
+            if v.selected == nil and type(selected) == "table" and isID(selected.spellID) then
+                for _, row in ipairs(v.services or {}) do
+                    if row.category ~= "header" and row.spellID == selected.spellID then
+                        v.selected = row
+                        if selected.description ~= row.description then ev("TRAINER_DESCRIPTION_UPDATE") end
+                        break
+                    end
+                end
+            end
             -- TrainerDocumentation marks this payload-free event unique. Match pending names by spell ID across row changes.
             local pendingNames = {}
             for _, row in ipairs(old.services or {}) do
@@ -19984,7 +20060,11 @@ return function(env)
         end
     end
     function fires.craft(v, old)
-        if (v.open == true) ~= (old.open == true) then ev(v.open == true and "CRAFT_SHOW" or "CRAFT_CLOSE") end
+        if (v.open == true) ~= (old.open == true) then
+            ev(v.open == true and "CRAFT_SHOW" or "CRAFT_CLOSE")
+        elseif client == "era" and v.open == true and not deepEq(v.recipes or {}, old.recipes or {}) then
+            ev("CRAFT_UPDATE")
+        end
     end
     function fires.mail(v, old)
         if v.open and not old.open then ev("MAIL_SHOW")
@@ -20778,6 +20858,7 @@ return function(env)
             local fresh = idle()
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following, S.sharedQuest = nil, nil, nil, nil, nil
             S.urlRequest, S.macroRequest = nil, nil
+            S.scriptRequest, S.clickBindingRequest = nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
@@ -20825,6 +20906,7 @@ return function(env)
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
         snapshot.urlRequest, snapshot.macroRequest = nil, nil
+        snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
         for item, guid in pairs(st.itemGUIDs) do
             if seen[item] then ids[seen[item]] = guid end
         end

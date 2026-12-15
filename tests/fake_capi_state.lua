@@ -12083,6 +12083,18 @@ return function(env)
     -- line ID is distinct from a chat channel index or a community stream ID.
     area("chat", nil, {})
     capi.areas.incomingChat = st.character.incomingChat
+    -- ScriptWarnings and RestrictedActions report client diagnostics independently
+    -- of the harness's own protected-call checks.
+    capi.areas.incomingWarning = function(text)
+        assert(type(text) == "string" and text ~= "", "incomingWarning needs warning text")
+        return { { "LUA_WARNING", text, n = 2 } }
+    end
+    capi.areas.incomingForbidden = function(v)
+        assert(type(v) == "table" and type(v.addon) == "string" and v.addon ~= ""
+            and type(v.call) == "string" and v.call ~= "", "incomingForbidden needs addon and call strings")
+        for k in pairs(v) do assert(k == "addon" or k == "call", "unknown incomingForbidden field") end
+        return { { "ADDON_ACTION_FORBIDDEN", v.addon, v.call, n = 3 } }
+    end
     -- Resolve the error type against this build's game strings before notifying UIErrorsFrame.
     capi.areas.incomingInfo = function(v)
         assert(type(v) == "table" and type(v.id) == "number" and v.id > 0 and v.id % 1 == 0,

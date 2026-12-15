@@ -1806,6 +1806,18 @@ return function(env)
     def("StopMacro", function()
         S().macroRequest = { kind = "stop" }
     end)
+    -- SlashCommands sends script text to FrameScript. Keep it opaque.
+    def("RunScript", function(text)
+        if type(text) == "string" then S().scriptRequest = text end
+    end)
+    -- SecureTemplates dispatches a resolved unit, button and modifier mask.
+    if client == "forever" then
+        def("C_ClickBindings.ExecuteBinding", function(targetToken, button, modifiers)
+            if type(targetToken) == "string" and type(button) == "string" and type(modifiers) == "number" then
+                S().clickBindingRequest = { targetToken = targetToken, button = button, modifiers = modifiers }
+            end
+        end)
+    end
 
     -- Measured (CTProbe v21, gap C2; tools/clients/macro-icons.json): GetMacroIcons and GetMacroItemIcons append the game's full picker icon list in
     -- real picker order to the given table and return it (Era: 1,106 / 4,532; Forever: 2,688 / 25,038).

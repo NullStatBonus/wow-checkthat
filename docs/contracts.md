@@ -663,6 +663,22 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+FrameScript and SlashCommands supply the script text signature. Forever
+SecureTemplates passes a unit token, button and modifier mask to ClickBindings.
+The harness records those arguments without executing scripts or bindings.
+ScriptWarnings and RestrictedActions define the warning text and forbidden
+call payloads. The coverage probe counts supplied diagnostics, minimap pings
+and item prompts separately as inbound fixtures. Only the selected trainer
+description change in this group derives from a service update.
+
+Both pins document unit form and movement callbacks and the Minimap ping
+order. Forever wraps restricted ping values and reports quest blob boundaries.
+The Forever talent census and historical 9.2.7 TalentUI failure handler support
+reading and clearing talent IDs. Native failure conditions remain unmeasured.
+The pinned Forever interaction manager supplies entry points for Azerite
+respec, contributions, Obliterum, scrapping, Covenant Renown, Covenant Sanctum
+and Soulbinds. Loader tests use stand-in panels after a successful load.
+
 Both pins use SecureTemplates for macro dispatch, SlashCommands for stop
 requests and GameDialogDefs for indexed URLs. URL and UIMacros documentation
 describe restricted calls. Offline traces establish only the supplied arguments.

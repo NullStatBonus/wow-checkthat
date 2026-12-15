@@ -257,7 +257,8 @@ def event_delivery(client, usage):
             unchecked.add(name)
         elif not spec["required"] <= int(count) <= spec["payload"]:
             mismatches.add((name, trigger, int(count)))
-    inbound = {name for name, actions in triggers.items() if actions <= {"incoming-chat", "incoming-addon", "incoming-loot", "incoming-item", "incoming-arena"}}
+    inbound = {name for name, actions in triggers.items() if actions <= {
+        "incoming-chat", "incoming-addon", "incoming-loot", "incoming-item", "incoming-arena", "incoming-diagnostic", "incoming-ping"}}
     total = sum(weights.values())
     return {"interface": surface["interface"], "build": surface["build"],
             "names": len(weights), "observed": len(triggers),
