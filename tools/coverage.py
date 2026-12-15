@@ -338,7 +338,7 @@ def write_revision_evidence(out, captures):
             writer.writerow(fields + scopes)
 
 
-def event_delivery(client, usage):
+def event_delivery(client, usage, *, inventory=False):
     """Count each used event once even when several simulator actions reach the fixture."""
     with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
         surface = json.load(f)
@@ -347,7 +347,18 @@ def event_delivery(client, usage):
     weights = {name: row[0] for name, row in usage.items() if row[0]}
     with open(os.path.join(HERE, "events", client + ".json"), encoding="utf-8") as f:
         manifest = json.load(f)
-    catalog = manifest["events"]
+    rows = run.stdout.splitlines()
+    report = _event_report(client, surface, manifest, weights, rows)
+    if inventory:
+        if (manifest.get("client") != client or manifest["build"] != surface["build"]
+                or manifest.get("interface") != surface["interface"]):
+            raise ValueError(f"{client} event catalog does not match client build {surface['build']}")
+        report["catalog"] = _event_report(client, surface, manifest, dict.fromkeys(manifest["events"], 1), rows)
+    return report
+
+
+def _event_report(client, surface, manifest, weights, rows):
+    catalog = manifest["events"].copy()
     references = {}
     # The generated lists only show registration. ExpansionTrial consumes an optional fifth field.
     expansion = "UPDATE_EXPANSION_LEVEL"
@@ -369,7 +380,7 @@ def event_delivery(client, usage):
                 if values and all(type(v) is int for v in values.values()):
                     primitive[alias] = "number"
     wrong_types, unchecked_types, nil_guids = set(), set(), set()
-    for line in run.stdout.splitlines():
+    for line in rows:
         trigger, name, count, *signature = line.split("\t")
         if name not in weights:
             continue
@@ -543,6 +554,10 @@ def report(client, families, result, prev, top_rows):
                 gaps = result["inventoryScope"]["eventGaps"]
                 lines.append("  Unobserved events: %d active, %d deferred, %d restricted."
                              % (len(gaps["active"]), len(gaps["deferredBy"]), len(gaps["restrictedBy"])))
+            if "catalog" in delivery:
+                catalog = delivery["catalog"]
+                lines.append("  Event catalog including unused names: %d/%d received, %d only through inbound fixtures."
+                             % (catalog["observed"], catalog["names"], len(catalog["inboundOnly"])))
             lines.append("  Without inbound message fixtures: %s weighted by use (%d names reached only by inbound fixtures)."
                          % (pct(delivery["withoutInboundShare"]), len(delivery["inboundOnly"])))
             lines.append("  Callback argument counts: %d mismatches, %d names without a documented range."
@@ -561,7 +576,7 @@ def report(client, families, result, prev, top_rows):
 def main(argv=None, *, ui_files=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--client", choices=("era", "forever"), action="append")
-    p.add_argument("--inventory", action="store_true", help="include unused census APIs in separate inventory CSVs")
+    p.add_argument("--inventory", action="store_true", help="include unused census APIs in CSVs and the full event catalog in JSON")
     p.add_argument("--check-base", metavar="DIR", help="only check for standalone API regressions against DIR")
     p.add_argument("--usage", default=USAGE)
     p.add_argument("--top", type=int, default=25)
@@ -626,11 +641,12 @@ def main(argv=None, *, ui_files=None):
         result = measure(usage, client, classes)
         if args.inventory:
             result["inventoryScope"] = scope
-        if usage.get("events"):
-            result["eventDelivery"] = event_delivery(client, usage["events"])
+        if args.inventory or usage.get("events"):
+            result["eventDelivery"] = event_delivery(client, usage.get("events", {}), inventory=args.inventory)
             if args.inventory:
-                scope["eventGaps"] = event_gaps(surface["build"], result["eventDelivery"]["unobserved"],
-                                                capture, measured[client]["functions"])
+                delivery = result["eventDelivery"]
+                for key, observations in (("eventGaps", delivery), ("catalogEventGaps", delivery["catalog"])):
+                    scope[key] = event_gaps(surface["build"], observations["unobserved"], capture, measured[client]["functions"])
         result["target"] = target(usage, classes, args.min_families)
         result["items"] = {"%s\t%s" % k: v[0] for k, v in sorted(classes.items())}
         path = os.path.join(args.out, client + ".json")

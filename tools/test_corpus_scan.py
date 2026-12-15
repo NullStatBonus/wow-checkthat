@@ -222,6 +222,31 @@ class CoverageTest(unittest.TestCase):
             capture["value"][restriction] = invalid
             self.assertEqual(cov.event_gaps("1", missing, capture, {})["active"], missing)
 
+    def test_catalog_keeps_unused_events_separate_and_runs_listener_once(self):
+        rows = ("load\tPLAYER_LOGIN\t0\t\nload\tPLAYER_LOGIN\t0\t\n"
+                "incoming-extra\tBAG_UPDATE\t0\t\nload\tUNKNOWN\t0\t\n")
+        with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)) as run:
+            used = cov.event_delivery("era", {"PLAYER_LOGIN": [9], "UNKNOWN": [1]}, inventory=True)
+        run.assert_called_once()
+        self.assertEqual((used["names"], used["observed"], used["payloadMismatches"]), (2, 2, []))
+        catalog = used["catalog"]
+        self.assertEqual(catalog["observed"], 2)
+        self.assertEqual(catalog["names"], len(catalog["unobserved"]) + 2)
+        self.assertEqual(catalog["inboundOnly"], ["BAG_UPDATE"])
+        self.assertEqual(catalog["withoutInboundShare"], cov.share(1, catalog["names"]))
+        self.assertNotIn("UNKNOWN", catalog["triggers"])
+        self.assertEqual([m["event"] for m in catalog["payloadMismatches"]], ["BAG_UPDATE"])
+        self.assertIn("PLAYER_LOGOUT", catalog["unobserved"])
+
+    def test_catalog_requires_matching_identity_even_with_no_usage(self):
+        surface = {"client": "era", "interface": 11509, "build": "1"}
+        for key, value in (("client", "forever"), ("interface", 16001), ("build", "2")):
+            manifest = {**surface, key: value, "events": {}}
+            with self.subTest(key=key), mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout="")), \
+                    mock.patch.object(cov.json, "load", side_effect=[surface, manifest]):
+                with self.assertRaisesRegex(ValueError, "event catalog"):
+                    cov.event_delivery("era", {}, inventory=True)
+
     def test_event_payload_checks_cover_every_callback_and_optional_arguments(self):
         rows = ("cast\tUNIT_SPELLCAST_CHANNEL_STOP\t4\ncast\tUNIT_SPELLCAST_CHANNEL_STOP\t5\n"
                 "cast\tUNIT_SPELLCAST_CHANNEL_STOP\t3\nload\tPLAYER_LOGIN\t1\n"
