@@ -6645,7 +6645,7 @@ Level 9 SHALL maintain distinct pending dungeon IDs in insertion order per suppl
 - **THEN** the call remains unresolved
 
 ### Requirement: Track frozen table identity and snapshot changes
-Level 9 SHALL recognize a marked table by identity and report changes to its metatable or nonweak shallow contents at clean checks. The freeze operation SHALL retain its defaulted classification.
+Level 9 SHALL recognize a marked table by identity and report changes to its metatable or surviving shallow contents at clean checks. The freeze operation SHALL retain its defaulted classification.
 
 #### Scenario: Repeated freeze after overwrite
 - **WHEN** an addon replaces an existing field and freezes the same table again
@@ -6654,6 +6654,11 @@ Level 9 SHALL recognize a marked table by identity and report changes to its met
 #### Scenario: Delegated assignment
 - **WHEN** a preexisting new-index handler forwards a write to a different table
 - **THEN** the original table stays clean
+
+#### Scenario: Weak entries
+- **WHEN** collection removes an unreferenced weak entry from a frozen table
+- **THEN** the snapshot allows its collection and the clean check passes
+- **AND** replacing a retained entry still fails the check
 
 ### Requirement: Read explicit legacy service results
 Level 9 SHALL expose supplied flexible raid rows on both clients, tier spell lists on Forever and offer arena points and suppressed product counts on Era. Trial boost and Era countdown requests SHALL record intent without granting or starting anything.

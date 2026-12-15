@@ -43,25 +43,22 @@ return function(env)
         function env.markFrozen(t)
             if type(t) ~= "table" or frozen[t] then return end
             local mt = meta(t)
-            local snapshot = { mt = mt }
-            frozen[t] = snapshot
-            if mt and rawget(mt, "__mode") then return end -- do not pin weak entries
-            local fields = {}
+            -- Mirror weakness only. Never copy addon handlers onto the snapshot.
+            local mode = mt and rawget(mt, "__mode")
+            local fields = type(mode) == "string" and setmetatable({}, { __mode = mode }) or {}
             for k, v in next, t do fields[k] = v end
-            snapshot.fields = fields
+            frozen[t] = { mt = mt, fields = fields }
         end
         def("table.isfrozen", function(t) return frozen[t] ~= nil end)
         function st.frozenTableChanged()
             for t, snapshot in next, frozen do
                 if not rawequal(meta(t), snapshot.mt) then return true end
                 local fields = snapshot.fields
-                if fields then
-                    for k, v in next, fields do
-                        local value = rawget(t, k)
-                        if not rawequal(v, value) and not (v ~= v and value ~= value) then return true end
-                    end
-                    for k in next, t do if fields[k] == nil then return true end end
+                for k, v in next, fields do
+                    local value = rawget(t, k)
+                    if not rawequal(v, value) and not (v ~= v and value ~= value) then return true end
                 end
+                for k in next, t do if fields[k] == nil then return true end end
             end
             return false
         end

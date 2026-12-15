@@ -338,7 +338,7 @@ At level 9, `hooksecurefunc` raises an error before it replaces a client functio
 
 Level 9 on both clients checks for retained secret keys on tables marked `DisallowSecretKeys` at `ctx.assertClean()`, including with `allowTaint=true`. Keep Era’s `SetTableSecurityOption` and Forever’s `settablesecurity` defaulted. Native access restrictions need live evidence.
 
-Level 9 tracks frozen table identity. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak contents and changes undone before the check escape detection. Keep `table.freeze` unresolved for native write errors and ownership checks.
+Level 9 tracks frozen table identity. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak snapshots allow collection. Collected entries and changes undone before the check escape detection. Keep `table.freeze` unresolved for native write errors and ownership checks.
 
 At level 9, `ctx.assertClean()` reports insecure calls to `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` and `PortGraveyard` even outside combat. Allowing taint does not suppress blocked actions. Secure execution effects remain unresolved.
 
