@@ -4,9 +4,9 @@ This is the collection guide for [#900](https://github.com/NullStatBonus/wow-che
 
 Build 71427 uses the 71346 item ID list. Each build needs its own readings. Starting an item scan on a different build replaces unfinished progress. Completed readings stay separate.
 
-**Setup** Use the six development folders from this directory. The regular deployment script copies CTProbe alone. The companions supply startup, dependency and reload observations. Keep CheckThat installed for the tick sound. For full coverage use a level 10 character and a level 1 character with default bindings. Missing prerequisites leave individual gaps open.
+**Setup** Use the six development folders from this directory. The regular deployment script copies CTProbe alone. The companions supply startup, dependency and reload observations. Keep CheckThat installed for the tick sound. For full coverage use a level 10 character and a level 1 character with your existing bindings. Missing prerequisites leave individual gaps open.
 
-**Before play** install and enable the current CTProbe, CTProbeGameType, CTProbeQuirks, CTProbeDepA, CTProbeDepB and CTProbeLoD folders before login. Leave CTProbeLoD unloaded until requested. Leave unrelated addons off. Use the same character and level for the main session. Older captures used an English client and a level 10 Mage. Keep the level 1 checks separate. Do not start inventory, collect, idle, or a full harvest. Stop on an error or disconnect. Keep the last saved checkpoint.
+**Before play** install and enable the current CTProbe, CTProbeGameType, CTProbeQuirks, CTProbeDepA, CTProbeDepB and CTProbeLoD folders before login. Keep the CTProbeLoD box checked in the AddOns list for the test character. The game waits to run its code until the companions command requests it. Do not load it manually. Leave unrelated addons off. Use the same character and level for the main session. Older captures used an English client and a level 10 Mage. Keep the level 1 checks separate. Do not start inventory, collect, idle, or a full harvest. Stop on an error or disconnect. Keep the last saved checkpoint.
 
 ## Main character
 
@@ -29,7 +29,7 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 ## Additional scenes for a new build
 
-Skip this section if all seven scenes are already saved on this build. Start with a movable bag item and an empty bag slot. Type `/ctp gaps play`. This replaces the watch. The probe briefly inserts a test link into the active empty chat box and removes it. It sends no messages.
+Skip this section if all seven scenes are already saved on this build. Start with a movable bag item and an empty bag slot. Type `/ctp gaps play`. This replaces the watch. The probe briefly inserts a test link into a focused, visible, empty chat box. It removes only the exact test link. If the text changes or a link remains, press Escape. It sends no messages.
 
 1. Pick up the item and put it back in the same slot. Wait six seconds.
 2. Move the same item to the empty slot. Leave it there until the probe stops. I10 needs both moves on one character at the same level. If an older probe grouped them together, check the saved events with `ct gaps --preview` before repeating them.

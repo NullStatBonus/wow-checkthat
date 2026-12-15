@@ -770,29 +770,34 @@ local function chatReading(box)
     G.refresh()
     local out = {}
     local active = pk(pcall(function() return ChatEdit_GetActiveWindow() end))
-    -- The player's own chat box is touched only when it is the active window and empty: a typed text or a "/w Name " is never read or changed.
     if not (active[1] and isObject(box) and active[2] == box) then return nil end
-    local typed = type(box.GetText) == "function" and select(2, pcall(box.GetText, box)) or ""
-    if type(typed) ~= "string" or typed ~= "" then return nil end
+    if type(box.GetText) ~= "function" or type(box.SetText) ~= "function" then return nil end
     out.getActive = active[1] and (isObject(active[2]) and { object = objType(active[2]), name = G.text(tostring(first(active[2], "GetName"))), isThisBox = active[2] == box } or scalar(active[2])) or { missing = true }
     local ut = G.resolve("ChatFrameUtil.GetActiveWindow")
     out.frameUtilActive = type(ut) == "function" and (select(2, pcall(ut)) == active[2]) or { missing = true }
-    if not isObject(box) then out.noBox = true; return out end
     for _, m in ipairs({ "Insert", "SetText", "GetText", "SetFocus", "HasFocus", "GetCursorPosition", "SetCursorPosition", "AddHistoryLine", "GetNumLetters", "HighlightText" }) do
         out[m] = type(box[m]) == "function"
     end
     out.shown = first(box, "IsShown")
     out.hasFocus = first(box, "HasFocus")
     out.chatType = first(box, "GetAttribute", "chatType")
-    local before_s = type(box.GetText) == "function" and select(2, pcall(box.GetText, box)) or ""
-    if type(before_s) ~= "string" then before_s = "" end
+    if out.shown ~= true or out.hasFocus ~= true then return nil end
+    local readable, before = pcall(box.GetText, box)
+    if not readable or before ~= "" then return nil end
     local fn = G.resolve("ChatEdit_InsertLink") or G.resolve("ChatFrameUtil.InsertLink")
     if type(fn) == "function" then
         local r = pk(pcall(fn, CHAT_LINK))
-        out.insert = r[1] and { n = r.n - 1, v = { scalar(r[2]) } } or { err = G.text(tostring(r[2]):sub(1, 100)) }
-        local after_s = select(2, pcall(box.GetText, box))
-        if type(after_s) ~= "string" then after_s = "" end
-        out.textBefore = #before_s
+        -- A hook can replace the draft during insertion. Only remove our exact link.
+        local ok, after_s = pcall(box.GetText, box)
+        if not ok or (after_s ~= CHAT_LINK and after_s ~= "") then return nil end
+        if after_s == CHAT_LINK then
+            if not pcall(box.SetText, box, "") then return nil end
+            local checked, remaining = pcall(box.GetText, box)
+            if not checked or remaining ~= "" then return nil end
+        end
+        if not r[1] then return nil end
+        out.insert = { n = r.n - 1, v = { scalar(r[2]) } }
+        out.textBefore = 0
         out.textAfter = #after_s
         out.hasLink = after_s:find("item:6948", 1, true) ~= nil
         out.hasHyperlinkMarkup = after_s:find("|H", 1, true) ~= nil
@@ -801,7 +806,6 @@ local function chatReading(box)
     else
         out.insert = { missing = true }
     end
-    pcall(box.SetText, box, "") -- the probe text goes: the box was empty before
     return out
 end
 G.chatReading = chatReading

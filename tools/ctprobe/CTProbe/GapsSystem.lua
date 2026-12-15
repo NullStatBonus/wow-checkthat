@@ -175,7 +175,9 @@ local function readLoD(finish)
     local out = { loadedBefore = G.ret("C_AddOns.IsAddOnLoaded", "CTProbeLoD"), lod = G.ret("C_AddOns.IsAddOnLoadOnDemand", "CTProbeLoD"),
         globalBefore = own(type(rawget(_G, "CTProbeLoD"))) }
     if type(rawget(_G, "CTProbeLoD")) ~= "table" then out.load = loadAddon("CTProbeLoD") end
-    if finish and not (out.load and out.load.v and out.load.v[1] == true) then return G.WAIT end
+    if finish and not (out.load and out.load.v and out.load.v[1] == true) then
+        return G.WAIT, out.load and out.load.v and out.load.v[2]
+    end
     h5Pending = true
     -- Written a second later, and only when the counter says a /reload came between two loads (loads of 2 or more): until then the gap stays open.
     C_Timer.After(1, function()
@@ -286,7 +288,7 @@ function G.companions()
 
     local batch, key, build = {}, G.charKey(), G.build()
     G.batch = batch
-    local ok = pcall(G.readers.H5.fn, function(value, reload)
+    local ok, _, reason = pcall(G.readers.H5.fn, function(value, reload)
         if G.batch ~= batch then return end
         G.batch = nil
         if key ~= G.charKey() or build ~= G.build() then say("companions: build or character changed. Scan stopped") return end
@@ -297,8 +299,11 @@ function G.companions()
     end)
     if not ok or not h5Pending then
         G.batch = nil
-        missing[#missing + 1] = "H5"
-        report()
+        if ok and reason == "DISABLED" then
+            say("companions: enable CTProbeLoD for this character, then /reload and repeat /ctp gaps companions")
+        else
+            say("companions: CTProbeLoD did not load. Check that it is enabled for this character. /reload to save other readings")
+        end
     end
 end
 

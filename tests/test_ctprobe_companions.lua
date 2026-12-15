@@ -80,7 +80,9 @@ test("failed, preloaded and stopped LoD attempts leave H5 open", function()
     C_AddOns.LoadAddOn = function() return false, "DISABLED" end
     SlashCmdList.CTPROBE("gaps companions")
     st.advance(2)
-    T.ok(CP.has("missing H5"))
+    T.ok(CP.has("enable CTProbeLoD for this character"))
+    T.ok(not CP.has("missing H5"))
+    T.eq(G.batch, nil)
     T.eq(G.db().H5, nil)
     C_AddOns.LoadAddOn = load
     SlashCmdList.CTPROBE("gaps companions")
@@ -92,6 +94,22 @@ test("failed, preloaded and stopped LoD attempts leave H5 open", function()
     T.ok(CP.has("waiting for reload: H5"))
     T.eq(CTProbeLoDDB.loads, 2)
     T.eq(G.db().H5, nil)
+end)
+
+test("companions distinguish disabled and unknown failures without exposing loader text", function()
+    local _, G = session(nil, 1, 2)
+    C_AddOns.LoadAddOn = function() return nil, "private error detail" end
+    SlashCmdList.CTPROBE("gaps companions")
+    T.ok(CP.has("CTProbeLoD did not load"))
+    T.ok(not CP.has("private error detail"))
+    T.ok(not CP.has("enable CTProbeLoD"))
+    T.eq(G.batch, nil)
+    C_AddOns.LoadAddOn = function() return nil, "DISABLED" end
+    SlashCmdList.CTPROBE("gaps companions")
+    T.ok(CP.has("enable CTProbeLoD for this character"))
+    T.eq(G.db().H5, nil)
+    T.eq(CTProbeLoDDB.loads, 1)
+    T.eq(G.batch, nil)
 end)
 
 finish()

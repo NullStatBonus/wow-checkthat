@@ -903,3 +903,14 @@ Level 9 SHALL preserve historical CVar metadata and explicit item links when rep
 #### Scenario: Replay an extended tooltip
 - **WHEN** T4 runs for Forever 71427
 - **THEN** the replay supplies the two synthetic footer rows only with consistent T3 evidence for the same build and profile
+
+### Requirement: Safe chat and companion collection
+CTProbe SHALL preserve player drafts and distinguish a disabled load-on-demand companion from an unknown loader failure.
+
+#### Scenario: Disabled companion
+- **WHEN** the focused companion load returns DISABLED
+- **THEN** chat identifies CTProbeLoD and asks the player to enable it for the character while H5 stays incomplete
+
+#### Scenario: Draft changes
+- **WHEN** the chat box cannot be verified as empty and focused or a hook replaces the inserted link
+- **THEN** the probe leaves the draft untouched and records no successful insertion

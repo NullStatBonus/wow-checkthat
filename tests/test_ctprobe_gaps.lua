@@ -332,6 +332,41 @@ test("W18 touches the chat box only when it is the active window and empty, and 
     T.eq(e.text, "", "the box is empty again")
 end)
 
+test("W18 skips unreadable, unfocused and uncleanable chat boxes", function()
+    local _, _, G = session("forever")
+    local b = { GetObjectType = function() return "EditBox" end, IsShown = function() return true end,
+        HasFocus = function() return true end, SetText = function() error("unexpected write") end }
+    H.stub(_G, "ChatEdit_GetActiveWindow", function() return b end)
+    local writes = 0
+    H.stub(_G, "ChatEdit_InsertLink", function() writes = writes + 1 end)
+    for _, read in ipairs({ false, function() return nil end, function() error("unreadable") end }) do
+        b.GetText = read
+        T.eq(G.chatReading(b), nil)
+    end
+    b.GetText = function() return "" end
+    b.HasFocus = function() return false end
+    T.eq(G.chatReading(b), nil)
+    b.HasFocus = function() return true end
+    b.SetText = nil
+    T.eq(G.chatReading(b), nil)
+    T.eq(writes, 0)
+end)
+
+test("W18 preserves a replacement draft and discards failed cleanup", function()
+    local _, _, G = session("forever")
+    local b = { text = "", GetObjectType = function() return "EditBox" end, IsShown = function() return true end,
+        HasFocus = function() return true end, GetText = function(self) return self.text end,
+        SetText = function(self, text) self.text = text end }
+    H.stub(_G, "ChatEdit_GetActiveWindow", function() return b end)
+    H.stub(_G, "ChatEdit_InsertLink", function() b.text = "replacement draft"; return true end)
+    T.eq(G.chatReading(b), nil)
+    T.eq(b.text, "replacement draft")
+    b.text = ""
+    b.SetText = function() error("blocked") end
+    H.stub(_G, "ChatEdit_InsertLink", function(link) b.text = link; return true end)
+    T.eq(G.chatReading(b), nil)
+end)
+
 test("M10 reads a forced budget run that stopped before \"budget: done\" (Classic Era)", function()
     local _, _, G = session("era")
     CTProbeDB.log = { "1.00 combat=false budget: start, cap 30000 ms per stage",

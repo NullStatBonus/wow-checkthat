@@ -498,8 +498,8 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1 build 713
 
 Use Forever 1.60.1 build 71346 or 71427 outside combat. Follow the [collection guide](../tools/ctprobe/forever-refresh.md) for companion setup and save points. Run only missing groups.
 
-1. Type `/ctp gaps companions`.
-   Check: chat reports saved results or asks for a reload and repeat.
+1. With CTProbeLoD checked for this character, type `/ctp gaps companions`.
+   Check: chat reports saved results or asks for a reload and repeat. If disabled, chat tells you to enable CTProbeLoD.
    Log: H1, H2, H3, H5 and H7 appear after the required reloads.
 2. Type `/ctp gaps catalogs`.
    Check: chat reports saved results or identifies a missing group.
