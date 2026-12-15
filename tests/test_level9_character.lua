@@ -8437,6 +8437,39 @@ for _, toc in ipairs({ ERA, FOREVER }) do
         end, toc), "returned [0|UPDATE_INVENTORY_ALERTS,BAG_CONTAINER_UPDATE,UPDATE_INVENTORY_ALERTS]")
     end)
 end
+test("storage events: Forever maps only explicit character bank flag slots", function()
+    ok(9, function(ctx)
+        local index, api = Enum.BagIndex, C_Container
+        local tab, flag = index.CharacterBankTab_2, Enum.BagSlotFlags.DisableAutoSort
+        ctx.character({ bags = { [tab] = { bankFlagSlot = 4 } } })
+        local seen = watch("BANK_BAG_SLOT_FLAGS_UPDATED", "BAG_SLOT_FLAGS_UPDATED", "BANK_TAB_SETTINGS_UPDATED")
+        local callback = CreateFrame("Frame")
+        local states = {}
+        callback:RegisterEvent("BANK_BAG_SLOT_FLAGS_UPDATED")
+        callback:SetScript("OnEvent", function(_, _, slot, ...)
+            T.eq(select("#", ...), 0)
+            T.eq(slot, 4)
+            states[#states + 1] = api.GetBagSlotFlag(tab, flag)
+        end)
+        api.SetBagSlotFlag(tab, flag, true)
+        api.SetBagSlotFlag(tab, flag, true)
+        api.SetBagSlotFlag(tab, flag, false)
+        T.same(states, { true, false })
+        T.same(seen, { "BANK_BAG_SLOT_FLAGS_UPDATED|4", "BANK_BAG_SLOT_FLAGS_UPDATED|4" })
+        for _, bad in ipairs({ 0, 1.5, "7", false }) do
+            T.raises(function() ctx.character({ bags = { [tab] = { bankFlagSlot = bad } } }) end, "bankFlagSlot")
+        end
+        for _, bag in ipairs({ index.Bag_1, index.ReagentBag, index.AccountBankTab_1 }) do
+            T.raises(function() ctx.character({ bags = { [bag] = { bankFlagSlot = 1 } } }) end, "bankFlagSlot")
+        end
+        api.SetBagSlotFlag(tab, flag, true)
+        T.eq(#states, 3)
+        ctx.character({ bags = { [tab] = {} } })
+        api.SetBagSlotFlag(tab, flag, false)
+        T.eq(seen[4], "BAG_SLOT_FLAGS_UPDATED|" .. tab)
+    end, FOREVER)
+end)
+
 test("storage events: bank bags use relative slots on Era", function()
     T.eq(ok(9, function()
         local got = watch("BANK_BAG_SLOT_FLAGS_UPDATED", "BAG_SLOT_FLAGS_UPDATED")

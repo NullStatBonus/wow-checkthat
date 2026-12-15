@@ -1062,6 +1062,8 @@ A `selectedSpec` override suppresses this comparison.
 
 On either client, start a simulated pet battle with `ctx.state({ petBattle = { [1] = { active = 1 }, [2] = { active = 1 } } })`. Replace the snapshot with `openingDone = true`, then change a team's active index and set `playbackRound` to the completed round number. Set `over = true` for the result screen and `petBattle = false` to close. Choosing an action does not resolve the round. Both clients also accept `scenario.jailersTowerTypeNames` keyed by run type.
 
+On Forever, use `ctx.character({bags={[Enum.BagIndex.CharacterBankTab_1]={bankFlagSlot=1}}})` before changing a flag with `C_Container.SetBagSlotFlag`. The listener receives `BANK_BAG_SLOT_FLAGS_UPDATED(1)` immediately and can read the new flag. Repeating the same value stays silent. Choose a positive integer slot for a character bank tab. The example slot is synthetic. Omit the mapping to keep `BAG_SLOT_FLAGS_UPDATED`.
+
 On Era, `ctx.state` accepts `textures.kits[id]` for stock atlas formatting. Use `ctx.character` to map keyring button numbers to unique inventory slots in `bags[KEYRING_CONTAINER].inventorySlots`. Set `pvp.season` and `pvp.previousArenaSeason` separately. Team queries need `arenaSeasonUsesTeams = true` and [indexed team and roster rows](../tests/test_level9_arena_teams.lua).
 
 On Forever, use these optional snapshots.

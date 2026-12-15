@@ -1128,7 +1128,6 @@ return function() return nil, nil, nil, nil, {
                 expected["ARENA_TEAM_INVITE_REQUEST"] = ["incoming-arena"]
                 expected.update(GLYPH_ADDED=["add-glyph"], GLYPH_UPDATED=["change-glyph"],
                                 GLYPH_REMOVED=["remove-glyph"], USE_GLYPH=["use-glyph"])
-                expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
                 expected["NEW_AUCTION_UPDATE"] = ["auction-sell"]
                 expected["CURSOR_CHANGED"] = ["auction-pickup", "auction-sell"] + expected["CURSOR_CHANGED"]
                 expected["BAG_CONTAINER_UPDATE"] = sorted(["craft"] + expected["BAG_CONTAINER_UPDATE"])
@@ -1137,6 +1136,7 @@ return function() return nil, nil, nil, nil, {
                                 UNIT_HEALTH_FREQUENT=["bind-setup", "death", "questgiver", "recover", "units"])
                 expected.update(HEARTHSTONE_BOUND=["bind"], TRADE_SKILL_SHOW=["profession"], CRAFT_SHOW=["craft"],
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
+            expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
             expected["QUEST_POI_UPDATE"] = ["refresh-poi"]
             expected["UPDATE_EXPANSION_LEVEL"] = ["expansion-unlocked"]
             if client == "era":

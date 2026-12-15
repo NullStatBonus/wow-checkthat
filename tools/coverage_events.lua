@@ -101,7 +101,10 @@ local function exercise(ctx)
     SetCVar("autoLootDefault", "1")
     ctx.advance(0)
     collect("settings", ctx.ns)
-    change("inventory", { bags = { [0] = { slots = { { id = 2589, isNew = true } } }, [1] = {} },
+    local inventoryBags = { [0] = { slots = { { id = 2589, isNew = true } } }, [1] = {} }
+    local bankTab = Enum.BagIndex.CharacterBankTab_1
+    if bankTab then inventoryBags[bankTab] = { bankFlagSlot = 1 } end
+    change("inventory", { bags = inventoryBags,
         money = 100, equipment = { [16] = 25, [1] = { id = 12640, itemLevel = 48, durability = 20, maxDurability = 30 } } })
     action("clear-new", C_NewItems.RemoveNewItem, 0, 1)
     action("incoming-item", ctx.state, { itemPrompt = { event = "TRADE_REPLACE_ENCHANT",
@@ -114,8 +117,8 @@ local function exercise(ctx)
     action("cancel-delete", ClearCursor)
     action("bag-search", C_Container.SetItemSearch, "cloth")
     action("bag-filter", C_Container.SetBagSlotFlag, 1, 1, true)
-    if C_Container.IsBagSlotFlagEnabledOnOtherBankBags then
-        action("bank-filter", C_Container.SetBagSlotFlag, NUM_BAG_SLOTS + 1, 1, true)
+    if bankTab or C_Container.IsBagSlotFlagEnabledOnOtherBankBags then
+        action("bank-filter", C_Container.SetBagSlotFlag, bankTab or NUM_BAG_SLOTS + 1, 1, true)
     end
     C_Container.PickupContainerItem(0, 1)
     ctx.advance(0)

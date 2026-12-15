@@ -6955,8 +6955,12 @@ return function(env)
         if (flags[flag] or false) ~= enabled then
             flags[flag] = enabled or nil
             local offset = _G.NUM_BAG_SLOTS
+            local slot = S.bags[bag] and S.bags[bag].bankFlagSlot
             if client == "era" and bag > offset and bag <= offset + _G.NUM_BANKBAGSLOTS then
-                fire("BANK_BAG_SLOT_FLAGS_UPDATED", bag - offset)
+                slot = bag - offset
+            end
+            if slot then
+                fire("BANK_BAG_SLOT_FLAGS_UPDATED", slot)
             else
                 fire("BAG_SLOT_FLAGS_UPDATED", bag)
             end
@@ -18679,6 +18683,13 @@ return function(env)
         for bag, spec in pairs(v) do
             need(type(bag) == "number" and type(spec) == "table", "bag " .. tostring(bag) .. " is { size = n, slots = { [slot] = item } }")
             local b = { size = spec.size or (out[bag] and out[bag].size) or (bag == -1 and bankSlots() or 16), slots = {}, bagType = spec.bagType, name = spec.name, item = itemOf(spec.item) }
+            -- Forever documents a slot but does not specify how to convert a tab ID.
+            if client == "forever" and spec.bankFlagSlot ~= nil then
+                local index = _G.Enum.BagIndex
+                need(isID(bag) and bag >= index.CharacterBankTab_1 and bag <= index.CharacterBankTab_9
+                    and isID(spec.bankFlagSlot), "bankFlagSlot needs a positive slot on a character bank tab")
+                b.bankFlagSlot = spec.bankFlagSlot
+            end
             if client == "era" and bag == _G.KEYRING_CONTAINER and spec.inventorySlots ~= nil then
                 need(type(spec.inventorySlots) == "table", "keyring inventorySlots needs a button map")
                 local seen = {}
