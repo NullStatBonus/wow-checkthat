@@ -286,7 +286,7 @@ local function runChunks(chunks, name, ns, st)
         local path = exports and chunks[chunk]
         local previous, directory = st.moduleExports, st.moduleDirectory
         st.moduleExports, st.moduleDirectory = exports, path and (path:match("^.*/") or "")
-        local ok, e = pcall(chunk, name, ns)
+        local ok, e = st.pathCall(pcall, chunk, name, ns)
         st.moduleExports, st.moduleDirectory = previous, directory
         if not ok then return false, tostring(e) end
         if path then exports[path] = e end
@@ -791,7 +791,7 @@ function Runner.run(spec, opts)
                 local fn = not row.removed and cur.st.eventFunction(row.cb)
                 if fn and (not row.unit or row.unit == (...)) then
                     if opts.eventSequence and not observed then observed = addonHandler(fn) end
-                    local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, fn, nil, ...)
+                    local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, nil, ...)
                     if not ok then return nil, tostring(err) end
                 end
             end
@@ -802,7 +802,7 @@ function Runner.run(spec, opts)
             if l9 and type(evs) == "table" and type(evs[ev]) == "function" and forUnit then
                 local fn = evs[ev]
                 if opts.eventSequence and not observed then observed = addonHandler(fn) end
-                local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
+                local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
                 if not ok then return nil, tostring(err) end
                 if not rawget(f, "_blizzard") then fired = fired + 1 end
             elseif type(evs) == "table" and (evs[ev] or evs[H.state9.ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
@@ -815,14 +815,14 @@ function Runner.run(spec, opts)
                         if event == ev and addonHandler(handler) then observed = true end
                     end
                 end
-                local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
+                local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
                 st.providerDelivered = previous
                 if not rawget(f, "_blizzard") then fired = fired + 1 end -- level 7: Blizzard's ChatFrame1 is not one of the addon's frames
                 if not ok then return nil, tostring(err) end
                 if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
                     for _, hook in ipairs(f.hooks.OnEvent or {}) do
                         if opts.eventSequence and not observed then observed = addonHandler(hook) end
-                        ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
+                        ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
                         if not ok then return nil, tostring(err) end
                     end
                 end
@@ -1850,7 +1850,7 @@ function Runner.run(spec, opts)
     end
     local function runHook(name, args, counts, mocks)
         lend()
-        local r = pack(pcall(hooks[name], ctxFor(counts, mocks), unpack(args, 1, #args)))
+        local r = pack(cur.st.pathCall(pcall, hooks[name], ctxFor(counts, mocks), unpack(args, 1, #args)))
         giveBack()
         return r
     end
@@ -2135,7 +2135,7 @@ function Runner.run(spec, opts)
                         add(i, "call", false, ("entry %s.%s is not registered"):format(tostring(step.call.addon), tostring(step.call.entry)))
                     else
                         local args = step.call.args or {}
-                        local r = pack(pcall(fn, unpack(args, 1, #args)))
+                        local r = pack(cur.st.pathCall(pcall, fn, unpack(args, 1, #args)))
                         if step.throws ~= nil then
                             if r[1] then add(i, "call", false, "expected a throw, got " .. show({ n = r.n - 1, unpack(r, 2, r.n) }))
                             elseif tostring(r[2]):find(step.throws, 1, true) then add(i, "call", true, tostring(r[2]))

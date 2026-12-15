@@ -543,6 +543,11 @@ item notification, use `ctx.state({housing={enabled=true, acquiredItem={itemType
 The icon is optional. The notification is consumed once per supplied snapshot
 and grants no item. Use `ctx.state({housing=false})` to reset the fixture.
 
+On both clients, `forceinsecure()` makes the current execution path
+insecure, including nested calls. Secure calls, event handlers, timers and
+runner steps restore the previous status on return. This models explicit
+taint only. The simulator cannot track every transfer through Lua values.
+
 An ordinary addon call to `issecurevalue` returns false. The simulator has
 no taint owner to report. For simulated stock callers the value check stays
 unresolved. `dropsecretaccess()` disables the immediate function's
@@ -1212,6 +1217,11 @@ At level 9, use `ctx.state({ combatHit = { target = "player", amount = 42, schoo
 to report a hit. Supply `attacker` and `partyKill = true` for a killing blow.
 Both unit tokens must resolve. Repeating the hit reports another event.
 Health snapshots and combat log history do not imply hits.
+
+With pinned Forever UI source, call `CombatLogInbound.GenerateMessage` with
+filter settings and supplied event fields to preview text and RGB values.
+See [cast and melee examples](../tests/test_level9_combat_log_preview.lua).
+The preview does not read protected history or change event access.
 
 Looting an item signals its destination bag. Resizing an open equipped
 bag reports the old bag closed. To test a deletion request offline, pick

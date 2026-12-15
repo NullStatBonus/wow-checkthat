@@ -523,6 +523,12 @@ Vanilla and Camelot binding XML pair movement and turn commands. UnitDocumentati
 
 VehicleSeatIndicator checks both seats before a switch. VehicleDocumentation lists VEHICLE_PASSENGERS_CHANGED. The simulator assumes cycling wraps by slot index and treats the root seat as control. The client census contains the legacy raid profile copy functions. Current stock controls do not confirm their edge cases. The simulation compares options and position against one saved copy.
 
+Forever ChatConfigFrame calls `CombatLogInbound.GenerateMessage` for previews.
+The source loader runs the private CombatLogBase helpers, the formatting
+portion of CombatLogProcessor and the inbound bridge. It omits processor
+startup, event registration and outbound dispatch. Synthetic cast and melee
+examples verify formatted links and colors. No live preview was sampled.
+
 Both combat log scripts define CreateCombatLogContextMenu outside the loaded menu section. The loader includes this function without link registration. Forever Blizzard_ButtonPulse supplies its own update frame. Source signature comments and explicit override instructions identify empty extension points in action buttons, aura tooltips, frame rate display, map pins and player choices. Their empty bodies receive no behavior credit.
 
 Forever 1.60.1.71346 marks load-on-demand entry scripts with `[Bootstrap]` in the addon TOC.
@@ -691,6 +697,13 @@ is incoming data. These observations establish no live housing availability.
 Both censuses list `C_SpectatingUI.IsSpectating`. The Forever Escape handler
 reads the boolean. Era shares the explicit arena spectator flag. No live
 sample establishes the Era idle result.
+
+Both pins call [forceinsecure](https://warcraft.wiki.gg/wiki/API_forceinsecure)
+before invoking handlers in SecureTemplates. Level 9 applies explicit taint
+to nested calls. [Secure calls](https://warcraft.wiki.gg/wiki/Securecall)
+restore the caller's previous state. The harness uses the same boundary
+for script callbacks, chunks and runner steps. Native table restrictions
+remain unresolved (#864). The model does not establish live taint propagation.
 
 [Secret access](https://warcraft.wiki.gg/wiki/API:canaccesssecrets) and
 [relinquishing access](https://warcraft.wiki.gg/wiki/API:dropsecretaccess)

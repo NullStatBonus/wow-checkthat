@@ -1802,6 +1802,7 @@ return function(env)
         local function secureCaller(info)
             return not st.taintedExec and info ~= nil and info.source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
         end
+        def("forceinsecure", function() st.taintedExec = true end)
         def("issecure", function() return secureCaller(debug.getinfo(2, "S")) end)
         -- The wiki specifies the immediate function for these two APIs.
         def("dropsecretaccess", function()

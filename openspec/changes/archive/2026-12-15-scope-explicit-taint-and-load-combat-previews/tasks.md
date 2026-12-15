@@ -1,0 +1,3 @@
+- [x] 1.1 Verify explicit taint in nested calls, callbacks, errors and subsequent steps.
+- [x] 1.2 Load the pinned preview formatter and test cast and melee output.
+- [x] 1.3 Check the Era boundary and existing call and timer behavior.

@@ -181,6 +181,7 @@ M.TOC_SUFFIX = { era = { "_Vanilla", "_Classic" }, forever = { "_Mainline", "_Ca
 -- FCF_OpenNewWindow, AnimateTexCoords, UiMapPoint, HelpPlate). Only their Lua runs, no XML builds a frame, so a function of theirs that needs a
 -- frame the fake client lacks answers nothing, as the census stub did (see the pcall in M.load).
 M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame", "Blizzard_ChatFrameBase", "Blizzard_UIParent", "Blizzard_CombatLog",
+    "Blizzard_CombatLogBase", "Blizzard_CombatLogProcessor",
     "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_HelpFrame", "Blizzard_ObjectAPI", "Blizzard_ActionBar",
     "Blizzard_PrivateAurasUI", "Blizzard_AuraContainer",
     "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
@@ -785,6 +786,10 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
                   include = rel == "SecureHoverDriver.lua" or rel == "RestrictedInfrastructure.lua"
                       or rel == "RestrictedExecution.lua"
+              elseif addon == "Blizzard_CombatLogBase" then
+                  include = client == "forever"
+              elseif addon == "Blizzard_CombatLogProcessor" then
+                  include = client == "forever" and (rel == addon .. ".lua" or rel == addon .. "Inbound.lua")
               elseif addon == "Blizzard_CombatLog" then
                   include = rel == (client == "era" and "Classic/" or "Mainline/") .. "Blizzard_CombatLog.lua"
               elseif addon == "Blizzard_DelvesCompanionConfiguration" then
@@ -869,7 +874,12 @@ function M.index(folder, client, late)
                     -- Keep only the XML action handler. Never run store setup or checkout.
                     text = text:match("(function StoreFrame_OnAttributeChanged%b().-\nend)")
                 end
-                if text and addon == "Blizzard_CombatLog" then
+                if text and addon == "Blizzard_CombatLogProcessor" and rel == addon .. ".lua" then
+                    -- Keep the preview formatter in isolation. The live processor registers
+                    -- secure event handlers and reads protected combat-log entries.
+                    local head, removed, preview = text:match("^(.-)\n(function CombatLogProcessor:OnLoad.-)(local EventTemplateFormats = .-)\nCombatLogProcessor:OnLoad%b();")
+                    text = preview and (head .. "\n" .. removed:gsub("[^\n]", "") .. preview .. "\n")
+                elseif text and addon == "Blizzard_CombatLog" then
                     -- Keep the menu closures together, without resetting filters,
                     -- creating frames or replacing chat handlers. Preserve line numbers.
                     local start = text:find("-- Creates the action menu popup", 1, true)
@@ -1131,7 +1141,7 @@ function M.sandbox(index, st, late, registrants)
         end
         return copy
     end
-    local tokenScope
+    local tokenScope, combatLogScope
     local pending = {}
     for _, id in ipairs(index.files) do pending[#pending + 1] = id end
     for _ = 1, 3 do
@@ -1148,6 +1158,26 @@ function M.sandbox(index, st, late, registrants)
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
             local ok, scope = nil, E
+            if id:match("^Blizzard_CombatLogBase/") or id == "Blizzard_CombatLogProcessor/Blizzard_CombatLogProcessor.lua" then
+                if not combatLogScope then
+                    combatLogScope = setmetatable({ GetCurrentEnvironment = function() return combatLogScope end },
+                        { __index = E })
+                end
+                scope = combatLogScope
+            elseif id == "Blizzard_CombatLogProcessor/Blizzard_CombatLogProcessorInbound.lua" then
+                -- The inbound file captures the formatter scope before publishing its bridge.
+                scope = setmetatable({
+                    GetCurrentEnvironment = function() return combatLogScope end,
+                    SwapToGlobalEnvironment = function()
+                        local processor = combatLogScope and rawget(combatLogScope, "CombatLogProcessor")
+                        if not (processor and type(processor.GenerateMessage) == "function"
+                            and rawget(combatLogScope, "CombatLogUtil") and rawget(combatLogScope, "COMBATLOG_DEFAULT_COLORS")
+                            and rawget(combatLogScope, "COMBATLOG_FILTER_ME") and rawget(combatLogScope, "COMBAT_LOG_POWER_TYPE_STRINGS")) then
+                            error("combat log preview dependencies unavailable")
+                        end
+                    end,
+                }, { __index = E, __newindex = E })
+            end
             if id == "Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua" then
                 -- Panel commands use the active social UI and its frame state.
                 scope = setmetatable({}, { __newindex = E, __index = function(_, key)

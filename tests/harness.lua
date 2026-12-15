@@ -2795,6 +2795,15 @@ end
 function H.stubClient(opts)
     opts = opts or {}
     local st = { frames = {}, said = {}, combat = false, macros = {} }
+    -- A secure call or engine callback inherits the current path. Explicit
+    -- forceinsecure taint must not escape back to its caller, even on error.
+    local function restorePath(previous, ...)
+        st.taintedExec = previous
+        return ...
+    end
+    function st.pathCall(protect, ...)
+        return restorePath(st.taintedExec, protect(...))
+    end
     local surface = opts.client
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
     st.frames.surface, st.surface = surface, surface
@@ -3081,9 +3090,10 @@ end
     local function secureDone(ok, ...)
         if ok then return ... end
         st.errors[#st.errors + 1] = tostring((...))
-        handler((...))
+        local handled, err = st.pathCall(pcall, handler, (...))
+        if not handled then error(err, 0) end
     end
-    local function secureRun(fn, ...) return secureDone(pcall(fn, ...)) end
+    local function secureRun(fn, ...) return secureDone(st.pathCall(pcall, fn, ...)) end
     _G.securecall = function(f, ...)
         if type(f) == "string" then f = rawget(_G, f) end
         return secureRun(f, ...)
@@ -4183,16 +4193,16 @@ function H.clock(st, clock)
         local function onUpdate(elapsed)
             -- StaticPopup registers a separate tick for dialogs hidden by their parents.
             if st.shownPopups and #st.shownPopups > 0 then
-                local ok, err = H.budgeted(st.scriptBudget, _G.StaticPopup_UpdateAll, elapsed)
+                local ok, err = st.pathCall(H.budgeted, st.scriptBudget, _G.StaticPopup_UpdateAll, elapsed)
                 if not ok and not firstErr then firstErr = tostring(err) end
             end
             for _, f in ipairs(st.frames) do -- ipairs: a frame an OnUpdate script makes runs from the next frame
                 local fn = f.scripts.OnUpdate
                 if fn and visible(f) then
-                    local ok, err = H.budgeted(st.scriptBudget, fn, f, elapsed)
+                    local ok, err = st.pathCall(H.budgeted, st.scriptBudget, fn, f, elapsed)
                     if not ok and not firstErr then firstErr = tostring(err) end
                     for _, hook in ipairs(f.hooks.OnUpdate or {}) do
-                        ok, err = H.budgeted(st.scriptBudget, hook, f, elapsed)
+                        ok, err = st.pathCall(H.budgeted, st.scriptBudget, hook, f, elapsed)
                         if not ok and not firstErr then firstErr = tostring(err) end
                     end
                 end
@@ -4217,7 +4227,7 @@ function H.clock(st, clock)
                 if not (h and h.cancelled) then
                     st.now = math.max(st.now, best.due)
                     ran = ran + 1
-                    local ok, err = H.budgeted(st.scriptBudget, best.fn, h)
+                    local ok, err = st.pathCall(H.budgeted, st.scriptBudget, best.fn, h)
                     if not ok and not firstErr then firstErr = tostring(err) end
                     if h and not h.cancelled then
                         if h.left then h.left = h.left - 1 end
