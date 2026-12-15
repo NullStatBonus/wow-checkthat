@@ -12508,6 +12508,19 @@ return function(env)
             "exceptionRequests needs an empty table or false")
         S.exceptionRequests = v ~= false and {} or nil
     end
+    -- API:addframetext. Never attach frame text to reports. Capacity and overflow behavior are fixture choices.
+    capi.areas.frameText = function(v)
+        if v == false then S.frameText = nil; return end
+        assert(type(v) == "table" and nonnegativeInteger(v.capacity) and v.capacity > 0 and v.capacity <= 65536,
+            "frameText needs a capacity from 1 to 65536 bytes")
+        S.frameText = { capacity = v.capacity, text = "" }
+    end
+    def("addframetext", function(text)
+        local buffer = S.frameText
+        if not buffer or type(text) ~= "string" or (_G.issecretvalue and _G.issecretvalue(text)) then return end
+        if #buffer.text + #text > buffer.capacity then buffer.text = "" end
+        if #text <= buffer.capacity then buffer.text = buffer.text .. text end
+    end)
     def("ProcessExceptionClient", function(detail, message, framesToSkip)
         local requests = S.exceptionRequests
         if not requests or #requests >= 50 then return end

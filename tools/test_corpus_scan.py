@@ -249,7 +249,11 @@ class CoverageTest(unittest.TestCase):
                                ("tableMethods", "Class_PerksProgramActivitiesOpenWatcher.__instanceDict.OnEncounterJournalTabOpened")}
         capture = {"build": "1", "match": {gate: [False]}}
         self.assertEqual(cov.deferred_features("1", names, capture), hidden)
+        events = ["PERKS_PROGRAM_CURRENCY_REFRESH", "CURRENCY_DISPLAY_UPDATE", "PERKS_ACTIVITIES_TRACKED_UPDATED"]
+        self.assertEqual(cov.event_gaps("1", events, capture, {})["active"], events[1:])
+        self.assertEqual(cov.event_gaps("2", events, capture, {})["active"], events)
         capture["match"][gate] = [True]
+        self.assertEqual(cov.event_gaps("1", events, capture, {})["active"], events)
         self.assertEqual(cov.deferred_features("1", names, capture), {})
 
     def test_gap_work_keeps_unverified_empty_bodies_and_unknowns_open(self):
@@ -454,13 +458,14 @@ class CoverageTest(unittest.TestCase):
     def test_probe_counts_a_nothing_source_as_defaulted(self):
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels"),
                                     ("api", "GetResSicknessDuration"), ("api", "BuyGuildBankTab"), ("api", "RunScript"),
-                                    ("api", "MouseOverrideCinematicDisable"), ("api", "GetCurrentEnvironment"),
+                                    ("api", "ClearOutage"), ("api", "MouseOverrideCinematicDisable"), ("api", "GetCurrentEnvironment"),
                                     ("api", "GetStatisticsCategoryList")])
         self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetResSicknessDuration")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "BuyGuildBankTab")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "RunScript")], ("modeled", "fake_final.lua"))
-        self.assertEqual(got[("api", "MouseOverrideCinematicDisable")], ("defaulted", "fake_typed.lua (nothing)"))
+        self.assertEqual(got[("api", "ClearOutage")], ("defaulted", "fake_typed.lua (nothing)"))
+        self.assertEqual(got[("api", "MouseOverrideCinematicDisable")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetCurrentEnvironment")], ("modeled", "fake_final.lua"))
         self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("modeled", "fake_guildachievements.lua"))
         self.assertEqual(got[("api", "GetNumDisplayChannels")], ("modeled", "character-state"))
@@ -570,7 +575,7 @@ return function() return nil, nil, nil, nil, {
                          for hook in ("OnEnter", "OnLeave"))
             if client == "forever":
                 empty.append(("tableMethods", "GameEvent.HandleUpdateBattlefieldStatus"))
-            script = ("api", "MouseOverrideCinematicDisable")
+            script = ("api", "ClearOutage")
             broken = [("tableMethods", name + ".OnLoad") for name in
                       ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
             got = cov.probe(client, keys + [template, button_hook, script] + items + controls + maps + empty + broken)

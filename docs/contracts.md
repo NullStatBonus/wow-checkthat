@@ -663,6 +663,12 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both CinematicFrame and MovieFrame XML files enable the mouse override when the cancel dialog opens and disable it on hide. CinematicDocumentation defaults the argument to false. The [frame text reference](https://warcraft.wiki.gg/wiki/API:addframetext) describes a bounded buffer across frames. The opt-in capacity and overflow rule are offline choices. The simulator produces no crash dump.
+
+The [resistance query](https://warcraft.wiki.gg/wiki/API:ResistancePercent) and Forever UnitDocumentation give the input order. No curve is inferred. PlayerScriptDocumentation supplies separate boolean queries for insanity and splash display. The Mainline PvP panel supplies rated join signatures only. Camelot excludes the panel.
+
+Forever CTProbe build 1.60.1.71346 reports the Trading Post unavailable. All pinned listeners for `PERKS_PROGRAM_CURRENCY_REFRESH` belong to Blizzard_PerksProgram, whose TOC excludes Camelot. The report defers that signal alone. Shared currency and activity updates remain in scope.
+
 Both StoreUI variants register `UPDATE_EXPANSION_LEVEL`. The [event reference](https://warcraft.wiki.gg/wiki/Event:UPDATE_EXPANSION_LEVEL) gives four level arguments and an optional trial flag. Forever ExpansionTrial reads that flag. The snapshot trigger is inferred. Neither build has a measured timing contract.
 
 CompactUnitFramesDocumentation declares a synchronous zero-argument profile load event. Both CompactRaidFrameManager setters update settings without signaling a completed load. Era SpecializationInfoDocumentation and Deprecated_Specialization_Vanilla describe the inspection query. The 2.5.4 UnitPopup supplies an arena team name when selecting a report target. The simulator stores only that selection.

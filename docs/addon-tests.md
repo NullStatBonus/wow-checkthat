@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients, inspect `ctx.character().cinematic.mouseOverride` after a cancel dialog changes the cinematic mouse override. This records the switch without changing playback or controlling the mouse.
+
+For local diagnostic tests, enable `ctx.state({frameText={capacity=256}})`. Calls to `addframetext` append to `ctx.state().frameText.text` across frames. Choose 1–65536 bytes. Overflow clears the old text, and an entry larger than the buffer is discarded. Use synthetic text only. Set `frameText=false` to clear and disable capture.
+
+Forever reads `player.insane` and `splashScreen.canShow` independently of power and menu access. With `pvp.ratedAllowed=true` and the corresponding `pvp.options.ratedSoloShuffle` or `ratedBattlegrounds` flag enabled, the rated join calls set `pvp.ratedQueueRequest` to `soloShuffle` or `battleground`. Queue state still comes from snapshots.
+
 On either client, supply `player.expansion` in two consecutive player snapshots. A change to that level or to `player.accountExpansion` sends `UPDATE_EXPANSION_LEVEL` with the current pair followed by the previous pair. The account level defaults to the player level. Raising the account level while switching `expansionTrial` from true to false adds a fifth argument of true.
 
 Set `raidProfiles.loaded=false`, then provide `raidProfiles={loaded=true,{name="Group"}}` to test profile loading. A setting change alone leaves the load callback quiet.
@@ -655,8 +661,8 @@ to display a name for friend verification. Changing location visibility with
 On Forever, supply `player.specialSplashScreen`, `stats.corruption`,
 `stats.corruptionResistance` and `stats.corruptionEffects` as needed. Each
 effect has a name, description and minimum corruption (`minCorruption`).
-Set `stats.resistancePercent[casterLevel][resistance]` for each observed pair.
-Unspecified pairs retain the offline default of zero.
+On both clients, set `stats.resistancePercent[casterLevel][resistance]` for each observed pair.
+Unspecified pairs return zero on Forever and no value on Era.
 
 On either client, `C_WowSurvey.OpenSurvey()` sets `ctx.state().surveyOpenRequested`
 without opening a browser. On Forever, an eligible `progression.partyPoses`

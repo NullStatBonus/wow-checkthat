@@ -721,3 +721,10 @@ The coverage report SHALL identify the source for a reviewed expansion update ra
 #### Scenario: Optional trial flag
 - **WHEN** a reviewed expansion callback supplies four or five arguments
 - **THEN** the report accepts the count and links its reference while other counts remain mismatches
+
+### Requirement: Trading Post currency event scope
+Coverage SHALL defer the vendor currency refresh on matching disabled Trading Post evidence only.
+
+#### Scenario: Vendor is unavailable
+- **WHEN** the active build reports Trading Post availability false
+- **THEN** shared currency and activity updates stay active and the raw vendor gap stays visible

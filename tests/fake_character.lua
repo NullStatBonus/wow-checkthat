@@ -1179,11 +1179,12 @@ return function(env)
         d.GetCorruption = stat("corruption", 0)
         d.GetCorruptionResistance = stat("corruptionResistance", 0)
         d.GetNegativeCorruptionEffectInfo = function() return copy(S.stats.corruptionEffects or {}) end
-        -- UnitDocumentation names both inputs but does not publish the client curve.
-        d.ResistancePercent = function(resistance, casterLevel)
-            local byResistance = (S.stats.resistancePercent or {})[casterLevel]
-            return byResistance and byResistance[resistance] or 0
-        end
+    end
+    -- UnitDocumentation and API:ResistancePercent name both inputs but do not publish the curve.
+    d.ResistancePercent = function(resistance, casterLevel)
+        local byResistance = (S.stats.resistancePercent or {})[casterLevel]
+        if byResistance and byResistance[resistance] ~= nil then return byResistance[resistance] end
+        if client == "forever" then return 0 end
     end
     d.GetLootSpecialization = function() return S.player.lootSpecID or 0 end
     -- UnitPopup keeps client loot-spec capability separate from the active specialization.
@@ -1204,6 +1205,9 @@ return function(env)
     d.GetGameTime = function() local t = S.time or {}; return t.hour or 12, t.minute or 0 end
     st.inWorld = st.loggedIn
     d.IsPlayerInWorld = function() return st.inWorld end
+    if client == "forever" then
+        d.IsInsane = function() return S.player.insane == true end
+    end
     d.GetSessionTime = function() return st.now and st.now - st.sessionStart or 0 end
     d.GetRealmID = function() return (S.player.realmID) or 1 end
     d.GetNativeRealmID = function() return S.player.nativeRealmID or d.GetRealmID() end
@@ -5375,6 +5379,12 @@ return function(env)
     -- CinematicDocumentation. A cancellable in-world scene and an opening cinematic
     -- have separate checks in Gamepad/UI/CinematicMovie.lua. StopCinematic shares this state.
     d.InCinematic = function() return (S.cinematic or {}).playing == true end
+    -- CinematicFrame and MovieFrame toggle the override when the cancel dialog opens and closes.
+    d.MouseOverrideCinematicDisable = function(value)
+        if value ~= nil and type(value) ~= "boolean" then return end
+        S.cinematic = S.cinematic or {}
+        S.cinematic.mouseOverride = value == true
+    end
     d.IsInCinematicScene = function() return (S.cinematic or {}).scene == true end
     d.CanCancelScene = function() return d.IsInCinematicScene() and S.cinematic.canBeCancelled == true end
     d.CancelScene = function() if d.CanCancelScene() then S.cinematic.scene = false end end
@@ -11945,6 +11955,15 @@ return function(env)
             end
             api("GetSkirmishInfo", function(bracket) return copy(rows("skirmishes")[bracket]) end)
             if client == "forever" then
+                -- The rated PvP join button sends a no-argument request. Queues come from snapshots.
+                local function requestRatedQueue(option, queueKind, ...)
+                    local snapshot = p()
+                    if select("#", ...) ~= 0 or snapshot.ratedAllowed ~= true
+                        or not snapshot.options or snapshot.options[option] ~= true then return end
+                    snapshot.ratedQueueRequest = queueKind
+                end
+                d.JoinRatedSoloShuffle = function(...) requestRatedQueue("ratedSoloShuffle", "soloShuffle", ...) end
+                d.JoinRatedBattlefield = function(...) requestRatedQueue("ratedBattlegrounds", "battleground", ...) end
                 -- HonorFrame_Queue passes the selected arena ID. Only snapshots supply queues.
                 d.JoinSkirmish = function(arenaID, ...)
                     if select("#", ...) ~= 0 or not isID(arenaID)
@@ -13550,6 +13569,7 @@ return function(env)
                 if numRerolls() > 0 then S.interaction.rerollRequested = true end
             end
             -- SplashScreenDocumentation and the GameMenu callback.
+            d.SplashFrameCanBeShown = function() return (S.splashScreen or {}).canShow == true end
             d["C_SplashScreen.RequestLatestSplashScreen"] = function(fromGameMenu)
                 local splash = S.splashScreen
                 local info = splash and splash.canView and copy(splash.info) or nil
@@ -17768,6 +17788,8 @@ return function(env)
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
         end
         need(v.handheld == nil or type(v.handheld) == "boolean", "player.handheld needs a boolean")
+        need(v.insane == nil or (client == "forever" and type(v.insane) == "boolean"),
+            "player.insane needs a boolean on Forever")
         for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion", "seasonDisplayID", "portraitRevision" }) do
             local value = v[key]
             need(value == nil or value == 0 or isID(value), "player." .. key .. " needs a nonnegative integer")
@@ -18761,6 +18783,7 @@ return function(env)
     end
     function build.splashScreen(v)
         need(type(v) == "table" and type(v.canView) == "boolean", "splashScreen.canView needs a boolean")
+        need(v.canShow == nil or type(v.canShow) == "boolean", "splashScreen.canShow needs a boolean")
         need(v.info == nil or type(v.info) == "table", "splashScreen.info needs a table")
         return copy(v)
     end
