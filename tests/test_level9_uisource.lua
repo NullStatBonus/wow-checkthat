@@ -16,7 +16,65 @@ local function uisClient(client, source, clock, inspect)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    test("store inbound: "..client.." incomplete source leaves the bridge unavailable", function()
+        local dir = "Interface/AddOns/Blizzard_StoreUI/"
+        local inbound = client == "era" and "Classic/Blizzard_StoreUIInbound.lua" or "Blizzard_Shared_StoreUIInbound.lua"
+        local root = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [dir.."Blizzard_StoreUI.toc"] = inbound,
+            [dir..inbound] = "function StoreFrame_SetShown(shown) StoreFrame:SetAttribute('action', shown) end",
+        })
+        local st = uisClient(client, root)
+        T.eq(st.installedFrom.StoreFrame_SetShown, nil)
+        T.raises(function() C_StorePublic.EventStoreUISetShown(true, {}) end, "contextKey")
+        T.eq(st.capi.get().storeVisibility, nil)
+    end)
     if H.uiSourceDir(client) then
+        test("store inbound: "..client.." stock requests stay on the private frame", function()
+            local env
+            local st = uisClient(client, H.uiSourceDir(client), nil, function(_, e) env = e end)
+            T.eq(st.installedFrom.StoreFrame_SetShown, "blizzard-ui")
+            local frame = rawget(env, "StoreFrame")
+            T.ok(frame and not StoreFrame_IsShown())
+            T.eq(StoreFrame_EscapePressed(), false)
+            StoreFrame_SetShown(true, 17)
+            StoreFrame_SetShown(true, 17)
+            T.eq(StoreFrame_IsShown(), true)
+            T.eq(frame:GetAttribute("contextkey"), client == "forever" and "17" or nil)
+            T.same(st.capi.get().storeVisibility, { { shown = true, contextKey = client == "forever" and "17" or nil } })
+            frame.ErrorFrame:Show()
+            T.eq(StoreFrame_EscapePressed(), true)
+            T.eq(StoreFrame_IsShown(), true)
+            frame.ErrorFrame:Hide()
+            T.eq(StoreFrame_EscapePressed(), true)
+            T.eq(StoreFrame_IsShown(), false)
+            local requests = {}
+            frame:HookScript("OnAttributeChanged", function(_, key) requests[#requests+1] = key end)
+            StoreFrame_PreviewFrameIsShown(true)
+            StoreFrame_CheckForFree("PLAYER_LOGIN")
+            StoreFrame_SetTokenCategory()
+            StoreFrame_OpenGamesCategory()
+            StoreFrame_SetGamesCategory()
+            StoreFrame_SetServicesCategory()
+            StoreFrame_SelectBoost(2, "test", "Player-1")
+            StoreFrame_SelectGameTimeProduct()
+            T.same(requests, { "previewframeshown", "checkforfree", "settokencategory", "opengamescategory",
+                "setgamescategory", "setservicescategory", "selectboost", "selectgametime" })
+            T.same(frame:GetAttribute("selectboost"), { boostType = 2, reason = "test", guid = "Player-1" })
+            if client == "era" then
+                StoreFrame_OpenGameTimeCategory()
+                StoreFrame_SelectActivateProduct("Player-1")
+                T.eq(requests[9], "opengametimecategory")
+                T.eq(frame:GetAttribute("selectactivateproduct"), "Player-1")
+            else
+                StoreFrame_SelectSubscriptionProduct()
+                T.eq(frame:GetAttribute("selectsubscription"), true)
+            end
+            StoreFrame_SetShown(true)
+            StoreFrame_SetShown(false)
+            T.eq(st.capi.get().storeVisibility[3].shown, false)
+            T.eq(StoreFrame_IsShown(), false)
+        end)
         test("Battle.net client atlas: "..client.." resolves available clients and falls back to App",function()
             local st = uisClient(client,H.uiSourceDir(client))
             T.eq(st.installedFrom.BNet_GetBattlenetClientAtlas,"blizzard-ui")

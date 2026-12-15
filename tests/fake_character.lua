@@ -4611,6 +4611,10 @@ return function(env)
         d.GetCameraZoom = function() return S.input and camera().zoom or 0 end
         d.CameraZoomIn = function(amount) zoom(camera(), -(amount or 1)) end
         d.CameraZoomOut = function(amount) zoom(camera(), amount or 1) end
+        d.CenterCamera = function()
+            local input = camera()
+            input.yaw, input.pitch = 0, 0
+        end
         d.FlipCameraYaw = function(angle)
             local input = camera()
             input.yaw = ((input.yaw or 0) + angle) % 360

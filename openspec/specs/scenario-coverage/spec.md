@@ -424,3 +424,10 @@ The event probe SHALL exercise loot window updates, interaction requests, pet re
 #### Scenario: Receive interaction requests
 - **WHEN** a dead player receives a resurrection offer and later visits a spirit healer as a ghost
 - **THEN** the probe records separate resurrection and XP loss prompts
+
+### Requirement: Observe Era auction selection
+The event probe SHALL exercise the existing cursor path into the Era auction sell slot.
+
+#### Scenario: Select cloth
+- **WHEN** the probe picks up cloth and selects it for sale
+- **THEN** the subscribed addon receives NEW_AUCTION_UPDATE

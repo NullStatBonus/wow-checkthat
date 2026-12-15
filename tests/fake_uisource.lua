@@ -194,7 +194,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_SettingsDefinitions_Shared",
     "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game",
-    "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse", "Blizzard_RestrictedAddOnEnvironment" }
+    "Blizzard_GameMenuEsc", "Blizzard_ButtonPulse", "Blizzard_StoreUI", "Blizzard_RestrictedAddOnEnvironment" }
 M.LATE_SKIP = {
     -- These files register input mode or group targeting on startup.
     ["Blizzard_Gamepad/Core.lua"] = true,
@@ -536,6 +536,9 @@ function M.index(folder, client, late)
               local include = true
               if compatibility[addon] then
                   include = rel == compatibility[addon] or (addon == "Blizzard_Deprecated" and rel == clickAliases)
+              elseif addon == "Blizzard_StoreUI" then
+                  include = rel == (client == "era" and "Classic/Blizzard_StoreUIInbound.lua" or "Blizzard_Shared_StoreUIInbound.lua")
+                      or rel == (client == "era" and "Vanilla/Blizzard_StoreUISecure.lua" or "Blizzard_Shared_StoreUISecure.lua")
               elseif addon == "Blizzard_BNet" then
                   include = filename:lower() == "bnetshared.lua"
               elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
@@ -601,6 +604,10 @@ function M.index(folder, client, late)
                     -- The pinned TOCs and the shared file use different casing.
                     path = folder .. "/" .. addon .. "/BnetShared.lua"
                     text = readFile(path)
+                end
+                if text and addon == "Blizzard_StoreUI" and filename:match("StoreUISecure%.lua$") then
+                    -- Keep only the XML action handler. Never run store setup or checkout.
+                    text = text:match("(function StoreFrame_OnAttributeChanged%b().-\nend)")
                 end
                 if text and addon == "Blizzard_CombatLog" then
                     -- Keep the menu closures together, without resetting filters,
@@ -1276,6 +1283,8 @@ function M.load(st, folder, client, env, late)
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
+        if files[#files]:match("^Blizzard_StoreUI/") and (name == "StoreFrame_OnAttributeChanged"
+            or not rawget(E, "StoreFrame_OnAttributeChanged")) then value = nil end
         if name == "StaticPopupDialogs" or name == "SlashCmdList" or M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function"
@@ -1396,6 +1405,27 @@ function M.load(st, folder, client, env, late)
     if late and client == "forever" and st.installedFrom.CooldownViewerAlert_PlayAlert == "blizzard-ui" then
         rawset(E,"CooldownViewerAlert_PlayAlert",nil)
         rawset(E,"CooldownViewerSettings",nil)
+    end
+    local storeAction = rawget(E, "StoreFrame_OnAttributeChanged")
+    if storeAction and rawget(E, "StoreFrame_SetShown") then
+        -- Private XML endpoints for the stock inbound bridge. Category and
+        -- product requests stop at the frame attribute boundary.
+        local function hidden(parent)
+            local frame = _G.CreateFrame("Frame", nil, parent)
+            frame:Hide()
+            return frame
+        end
+        local frame = hidden(_G.UIParent)
+        frame.ErrorFrame = hidden(frame)
+        rawset(E, "StoreFrame", frame)
+        rawset(E, "StoreConfirmationFrame", hidden(frame))
+        rawset(E, "ServicesLogoutPopup", hidden(_G.UIParent))
+        frame:SetScript("OnAttributeChanged", function(self, name, value)
+            if name == "action" then storeAction(self, name, value) end
+        end)
+        frame:SetScript("OnShow", function(self) self:SetAttribute("isshown", true) end)
+        frame:SetScript("OnHide", function(self) self:SetAttribute("isshown", false) end)
+        frame:SetAttribute("isshown", false)
     end
     -- ItemRef must dispatch through the same handler registry and click hook an addon can modify.
     if late and st.installedFrom.SetItemRef == "blizzard-ui" then

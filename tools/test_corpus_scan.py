@@ -755,6 +755,8 @@ return function() return nil, nil, nil, nil, {
                                 LOOT_HISTORY_ROLL_CHANGED=["resolve-roll"], LOOT_HISTORY_ROLL_COMPLETE=["resolve-roll"])
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
                 expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
+                expected["NEW_AUCTION_UPDATE"] = ["auction-sell"]
+                expected["CURSOR_CHANGED"] = ["auction-pickup", "auction-sell"] + expected["CURSOR_CHANGED"]
                 expected["BAG_CONTAINER_UPDATE"] = ["craft"] + expected["BAG_CONTAINER_UPDATE"]
                 expected["PLAYERBANKBAGSLOTS_CHANGED"] = ["bank-slot"]
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"],

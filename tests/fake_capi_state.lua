@@ -1112,6 +1112,7 @@ return function(env)
                 if not a.open then return end
                 a.open = false
                 a.pending, a.requests, a.query, a.sell, a.selection, a.browse = nil, nil, nil, nil, nil, nil
+                a.post, a.postWarning = nil, nil
                 fire("AUCTION_HOUSE_CLOSED")
             end)
             local function cancelCost(r)
@@ -1144,7 +1145,46 @@ return function(env)
             end)
             def("GetAuctionSellItemInfo", function()
                 local r = S.auctions.sell
-                if r then return r.name, r.texture, r.count, r.qualityID, r.usable, r.price, r.pricePerUnit, r.stackCount, r.totalCount, r.itemID end
+                if r then
+                    if r.guid then
+                        return r.name, r.texture, r.count, r.qualityID, r.usable, r.price, r.pricePerUnit,
+                            r.stackCount, r.totalCount, r.itemID, r.guid
+                    end
+                    return r.name, r.texture, r.count, r.qualityID, r.usable, r.price, r.pricePerUnit, r.stackCount, r.totalCount, r.itemID
+                end
+            end)
+            local function sellSource(sell)
+                local from = sell and sell.from
+                local bag = from and C().bags[from.bag]
+                local item = bag and bag.slots[from.slot]
+                if item == (sell and sell.item) then return item, bag end
+            end
+            def("ClickAuctionSellItemButton", function()
+                local a, c = S.auctions, C()
+                if a.open ~= true or a.post then return end
+                local cur = c.cursor
+                if cur then
+                    local from = cur.type == "item" and cur.from
+                    if not from or not from.bag or from.bag < 0 or from.bag > 4 then return end
+                    local item = st.character.cursorSource(cur, false)
+                    if not item or item.locked or item.bound or item.isBound or item.canAuction == false then return end
+                    local sell = copy(item)
+                    sell.count = cur.split or item.count
+                    sell.item, sell.from, sell.itemID, sell.qualityID = item, from, item.id, item.quality
+                    sell.stackCount, sell.totalCount = item.maxStack or item.count, item.count
+                    a.sell = sell
+                    global("ClearCursor")()
+                elseif a.sell then
+                    local sell = a.sell
+                    a.sell = nil
+                    if sellSource(sell) then
+                        d["C_Container.PickupContainerItem"](sell.from.bag, sell.from.slot)
+                    end
+                else
+                    return
+                end
+                a.postWarning = nil
+                event("NEW_AUCTION_UPDATE")
             end)
             def("GetAuctionDeposit", function(duration, _, _, stackSize, stacks)
                 local sell = S.auctions.sell
@@ -1152,6 +1192,75 @@ return function(env)
                 stackSize, stacks = stackSize or sell.count, stacks or 1
                 if not auctionQuantity(stackSize) or not auctionQuantity(stacks) then return 0 end
                 return auctionDeposit(sell.itemID, duration, stackSize * stacks) or 0
+            end)
+            -- Legacy callers pass the duration alone. The current UI calls GetAuctionDeposit.
+            def("CalculateAuctionDeposit", function(duration) return d.GetAuctionDeposit(duration) end)
+            def("GetAuctionHouseDepositRate", function() return S.auctions.depositRate or 5 end)
+            def("CancelSell", function()
+                local a = S.auctions
+                local post = a.post
+                a.post, a.postWarning = nil, nil
+                if post and post.stacks > 1 then event("AUCTION_MULTISELL_FAILURE") end
+            end)
+            local function completePost(post)
+                local a, c = S.auctions, C()
+                if a.post ~= post then return end
+                local sell = post.sell
+                local item, bag = sellSource(sell)
+                if not item or item.count < post.size or c.money < post.cost then
+                    d.CancelSell()
+                else
+                    item.count = item.count - post.size
+                    if item.count == 0 then bag.slots[sell.from.slot] = nil end
+                    sell.count, sell.totalCount = math.min(sell.count, item.count), item.count
+                    c.money = c.money - post.cost
+                    local listing = {
+                        name = sell.name, texture = sell.texture, itemID = sell.itemID, link = sell.link,
+                        count = post.size, qualityID = sell.qualityID, usable = sell.usable, hasAllInfo = true,
+                        minBid = post.bid, buyoutPrice = post.buyout, saleStatus = 0,
+                    }
+                    a.owner, a.requests = a.owner or {}, a.requests or {}
+                    table.insert(a.owner, listing)
+                    local view = a.requests.owner or (a.views or {}).owner
+                    a.requests.owner = pageOf("owner", a.owner, view and view.page)
+                    post.done = post.done + 1
+                    if post.done == post.stacks then a.post = nil end
+                    if item.count == 0 then a.sell = nil end
+                    if post.cost > 0 then fire("PLAYER_MONEY") end
+                    fire("BAG_UPDATE", sell.from.bag)
+                    if post.stacks > 1 then event("AUCTION_MULTISELL_UPDATE", post.done, post.stacks) end
+                    event("NEW_AUCTION_UPDATE")
+                    if a.post == post then _G.C_Timer.After(0, function() completePost(post) end) end
+                end
+            end
+            def("PostAuction", function(bid, buyout, duration, size, stacks, confirm)
+                local a, c = S.auctions, C()
+                if a.open ~= true or a.post then return false end
+                local sell = a.sell
+                local item = sellSource(sell)
+                local maxBid = global("MAXIMUM_BID_PRICE") or math.huge
+                local warning = a.postWarning
+                a.postWarning = nil
+                if not item or not auctionQuantity(bid) or bid > maxBid
+                    or (buyout ~= 0 and (not auctionQuantity(buyout) or buyout < bid or buyout > maxBid))
+                    or not auctionQuantity(duration) or duration > 3
+                    or not auctionQuantity(size) or size > sell.stackCount or not auctionQuantity(stacks)
+                    or size * stacks > item.count then return false end
+                local cost = auctionDeposit(sell.itemID, duration, size)
+                if not cost or cost < 0 or cost % 1 ~= 0 or cost * stacks > c.money then return false end
+                if confirm and (not warning or warning.sell ~= sell or warning.bid ~= bid or warning.buyout ~= buyout
+                    or warning.duration ~= duration or warning.size ~= size or warning.stacks ~= stacks or warning.cost ~= cost)
+                then return false end
+                local post = { sell = sell, bid = bid, buyout = buyout, duration = duration, size = size, stacks = stacks, cost = cost, done = 0 }
+                if a.confirmPost and not confirm then
+                    a.postWarning = post
+                    fire("AUCTION_HOUSE_POST_WARNING")
+                    return false
+                end
+                a.post = post
+                if stacks > 1 then event("AUCTION_MULTISELL_START", stacks) end
+                _G.C_Timer.After(0, function() completePost(post) end)
+                return true
             end)
             def("GetAuctionItemSubClasses", function(classID)
                 return unpack((S.auctions.subClasses or {})[classID] or {})
@@ -12169,6 +12278,13 @@ return function(env)
             fire("BLACK_MARKET_BID_RESULT", id, r.bidResult)
         end)
     end
+    def("C_StorePublic.EventStoreUISetShown", function(shown, key)
+        if type(shown) ~= "boolean" or key ~= nil and type(key) ~= "string" then
+            error("Usage: C_StorePublic.EventStoreUISetShown(newShown [, contextKey])", 2)
+        end
+        S.storeVisibility = S.storeVisibility or {}
+        table.insert(S.storeVisibility, { shown = shown, contextKey = key })
+    end)
     def("C_StorePublic.HasPurchaseableProducts", function()
         return S.flags.store == true and #(S.flags.storeProducts or {}) > 0
     end)

@@ -508,6 +508,19 @@ At level 9, set `trainer.rank`, `max` and `rankModifier` in `ctx.character` for 
 
 For Era, set `auctions.subClasses[classID]` in `ctx.state` to an ordered list of IDs. Set `auctions.sell.itemID`, `sell.count` and `deposits[itemID][duration]` for a deposit quote. The quote multiplies your unit price by the selected count or the requested stack size and stack count. A missing quote returns zero. This fixture does not calculate native prices.
 
+To post on Era, give the character enough money and an eligible bag stack.
+Set `auctions.open = true` and supply a deposit quote. Pick up the stack
+with `C_Container.PickupContainerItem` and call `ClickAuctionSellItemButton`.
+`PostAuction(bid, buyout, duration, size, stacks)` queues one stack per
+`ctx.advance(0)`. `CancelSell()` preserves completed listings. With
+`auctions.confirmPost = true`, retry the same request with a sixth argument
+of `true` after the warning. `auctions.depositRate` is a percentage and
+defaults to 5. The quote still comes from `deposits`.
+
+With local UI source, level 9 runs the store inbound wrappers for visibility,
+escape and attribute requests. Product selection stops at the request.
+No checkout or external service runs.
+
 ### Quest progress and player queries
 
 Keep quest IDs stable across `ctx.character` snapshots. Objective changes notify quest watchers. Completing a quest marked `isAutoComplete` sends its ID once. Era treats a watched row as a hard watch unless `hardWatched = false`. Forever accepts `isStory`, `isBreadcrumb`, `expansion`, `poiBlobCount` and `hasLocalPOI` on logged and offered quests.
