@@ -77,7 +77,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
             or data.get("seededControlsPassed") is not True or not counts_match(data, strictFailures=0)):
         sys.exit("Invalid RowCheck claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
-    builds = verify_addon.provenance()
+    builds, inventories = verify_addon.calibration_sources()
     for client, flavor in ct.CLIENT_ALIAS.items():
         result = data["clients"][client]
         if pins is None:
@@ -94,6 +94,10 @@ def check_pilot(data, plan, *, live=False, pins=None):
                 or result.get("seeds", {}).get("build") != expected_build
                 or result.get("alignedBuilds") is not True or result.get("attributedCalls") is not True):
             sys.exit(f"Invalid RowCheck {client} build provenance")
+        inventory = result.get("measurementInventory")
+        if (not isinstance(inventory, dict) or inventory.keys() != inventories[client].keys()
+                or not counts_match(inventory, **inventories[client])):
+            sys.exit(f"Invalid RowCheck {client} measurement inventory")
         calls = result.get("measuredCalls")
         if not verify_addon.current_calls(calls) or any(c.get("nearest") for c in calls.values()):
             sys.exit(f"Invalid RowCheck {client} measured calls")

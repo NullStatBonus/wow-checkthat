@@ -49,6 +49,7 @@ def summary(report, tree):
         totals = {key: sum(c.get(key, 0) for c in calls.values()) for key in ("exact", "derived")}
         clients[client] = dict(completeRunWriters=writers, build=result["builds"]["census"], steps=len(result["evidence"]),
                                required=result["required"], scenarios=result["exercised"],
+                               measurementInventory=result["measurementInventory"],
                                measuredCalls=dict(apis=len(calls), **totals), unresolved=len(result["unresolved"]),
                                unmodeledStubs=len(result["confidence"]["unmodeledStubs"]),
                                typedDefaults=len(result["confidence"]["typedDefaults"]),

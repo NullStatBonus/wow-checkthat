@@ -15,6 +15,21 @@ import verify_addon as v
 
 
 class Verification(unittest.TestCase):
+    def test_inventory_distinguishes_partial_coverage_and_usable_templates(self):
+        fresh = dict(n=0, v={}, build="2")
+        older = dict(n=1, v=[False], build="1")
+        unknown = dict(n=1, v={})
+        bad = dict(n=0, v=[1], build="2")
+        bundle = dict(build="2", functions={
+            "A": {"": fresh}, "B": {"1": fresh, "2": older, "3": unknown},
+            "C": {"1": older}, "D": {"": bad}, "E": {},
+        })
+        self.assertEqual(v.value_inventory(bundle, "2"), dict(
+            apis=4, allCurrent=1, someCurrent=1, noneCurrent=2,
+            templates=6, current=2, stale=2, unknown=1, invalid=1))
+        self.assertEqual(v.value_inventory(bundle, "3")["current"], 0)
+        self.assertEqual(v.value_build(dict(build="2", functions={"D": {"": bad}})), "missing")
+
     def test_value_bundle_needs_a_reading_from_its_declared_build(self):
         templates = {"old": dict(build="1", n=1, v=[True]), "legacy": dict(n=0, v={})}
         bundle = dict(build="2", functions={"Read": templates})

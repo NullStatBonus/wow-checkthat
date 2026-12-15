@@ -20,8 +20,8 @@ import verify_candidate as live
 class Candidate(unittest.TestCase):
     def setUp(self):
         self.plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
-        self.builds = verify_addon.provenance()
-        mocked = patch.object(verify_addon, "provenance", return_value=self.builds)
+        self.builds, self.inventories = verify_addon.calibration_sources()
+        mocked = patch.object(verify_addon, "calibration_sources", return_value=(self.builds, self.inventories))
         mocked.start()
         self.addCleanup(mocked.stop)
         self.data = dict(verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
@@ -40,7 +40,7 @@ class Candidate(unittest.TestCase):
                          missed=[], cases=cases, confidence=clean(cases))
             self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[],
                 completeRunWriters=["1.4.0"], pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
-                alignedBuilds=True, attributedCalls=True, measuredCalls={}, builds=dict(builds), evidence=evidence,
+                alignedBuilds=True, attributedCalls=True, measuredCalls={}, measurementInventory=dict(self.inventories[client]), builds=dict(builds), evidence=evidence,
                 required=1, exercised=1, scenarios=[scenario], confidence=clean(["row.restore"]), seeds=seeds,
                 probe=dict(build=builds["census"], status="matched", differences=[], provenanceDifferences=[], note="sensitive"))
 
@@ -50,6 +50,8 @@ class Candidate(unittest.TestCase):
         result = live.summary(self.data, "a" * 40)
         self.assertEqual(result["clients"]["era"]["measuredCalls"], dict(apis=2, exact=2, derived=3))
         self.assertEqual(result["clients"]["forever"]["measuredCalls"], dict(apis=0, exact=0, derived=0))
+        for client, expected in self.inventories.items():
+            self.assertEqual(result["clients"][client]["measurementInventory"], expected)
         self.assertEqual(result["tree"], "a" * 40)
         self.assertEqual(result["planDigest"], self.data["planDigest"])
         self.assertEqual(set(result["clients"]), set(ct.CLIENT_ALIAS))
@@ -150,6 +152,9 @@ class Candidate(unittest.TestCase):
                             ("clients.era.completeRunWriters", []), ("clients.forever.completeRunWriters", ["sensitive"]),
                             ("clients.era.completeRunWriters", ["unknown"]),
                             ("clients.forever.completeRunWriters", ["1.4.0", "unknown"]),
+                            ("clients.era.measurementInventory.invalid", False),
+                            ("clients.forever.measurementInventory.current", 0),
+                            ("clients.forever.measurementInventory.extra", "sensitive"),
                             ("clients.era.required", True), ("clients.forever.exercised", 1.0),
                             ("clients.era.strictFailures", False), ("clients.forever.confidence.passed", True),
                             ("clients.forever.seeds.detected", float(len(corpus_scan.SEEDS))),

@@ -1877,6 +1877,10 @@ A player decision covers what remains after the automatic readings. Background s
 
 If `unreadableRevisions` is positive, run `ct status` on the same evidence folder. A renamed revision or a run copied into another run’s folder can block verification. For each passing card, the final attempt must agree with the card result and any recorded claim and evidence markers. An earlier pass cannot supply proof during an unfinished retry.
 
+Format 14 includes `clients.<client>.measurementInventory` for the bundled return values. Each template represents one saved argument combination. Compare `current`, `stale`, `unknown` and `invalid` with `templates`. Compare `allCurrent`, `someCurrent` and `noneCurrent` with `apis` to see how many API names have all, some or no templates from the census build. Empty template maps do not count. A current recording for every saved combination still leaves unrecorded inputs and client states untested.
+
+`alignedBuilds` checks the declared sources and requires a usable current value. A bundle can also include older templates. Check `measuredCalls` for the answers the addon actually used. Unused older recordings do not block a run.
+
 Format 14 adds `clients.<client>.uiSourcePin` only in source mode. Compare the Git commit with the configured pin, check `confidence.uiSourceProviders` and `seeds.confidence.uiSourceProviders` for positive minimum counts, and require `seeds.source` equal to `enabled`. Older reports cannot establish a pinned run.
 
 Format 13 adds `observations` for unresolved steps on each client. An empty list means no matching addon and plan title supplied a record for that step. Each observation shows the plan category, selection when known, saved verdict, retry flag, revision, build and whether the run ended. Check `samePlan` and `sameVersion` before comparing an observation to the current request. These details explain the status without granting verification. They omit names, run IDs, notes and logs.

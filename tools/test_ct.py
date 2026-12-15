@@ -6140,8 +6140,8 @@ class ReleaseWorkflow(unittest.TestCase):
 
     def test_toolkit_gate_checks_the_actual_pilot_and_defects(self):
         import copy, corpus_scan, verify_addon, verify_toolkit
-        builds = verify_addon.provenance()
-        provenance = unittest.mock.patch.object(verify_addon, "provenance", return_value=builds)
+        builds, inventories = verify_addon.calibration_sources()
+        provenance = unittest.mock.patch.object(verify_addon, "calibration_sources", return_value=(builds, inventories))
         provenance.start()
         self.addCleanup(provenance.stop)
         plan = ct.merge_sections(ct.load_yaml(os.path.join(ROOT, "examples/RowCheck/plans/row.yaml")))
@@ -6156,7 +6156,7 @@ class ReleaseWorkflow(unittest.TestCase):
             scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],
                             matchedEvents=[dict(event="ADDON_LOADED", source="simulator")] * 2)
             data["clients"][client] = dict(offlinePassed=True, verified=False, confidence=clean(["row.restore"]),
-                                           builds=builds[client], alignedBuilds=True, attributedCalls=True, measuredCalls={},
+                                           measurementInventory=inventories[client], builds=builds[client], alignedBuilds=True, attributedCalls=True, measuredCalls={},
                                            required=1, exercised=1, scenarios=[scenario],
                                            seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
                                            unresolved=["row.select", "row.reload", "row.saved", "row.restore"])

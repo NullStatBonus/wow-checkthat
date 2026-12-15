@@ -327,26 +327,60 @@ def gap_build(bundle, client):
     return build
 
 
+def valid_value(row):
+    if not isinstance(row, dict) or "err" in row or not isinstance(row.get("v"), (dict, list)):
+        return False
+    try:
+        return ct._value_entry("template", row, set(), Counter()) is not None
+    except ValueError:
+        return False
+
+
+def value_inventory(bundle, census):
+    counts = dict(apis=0, allCurrent=0, someCurrent=0, noneCurrent=0,
+                  templates=0, current=0, stale=0, unknown=0, invalid=0)
+    for templates in bundle.get("functions", {}).values():
+        if not templates:
+            continue
+        counts["apis"] += 1
+        counts["templates"] += len(templates)
+        current = 0
+        for row in templates.values():
+            if not valid_value(row):
+                counts["invalid"] += 1
+            elif not isinstance(row.get("build"), str) or not row["build"]:
+                counts["unknown"] += 1
+            elif row["build"] != census:
+                counts["stale"] += 1
+            else:
+                current += 1
+        counts["current"] += current
+        counts["allCurrent" if current == len(templates) else "someCurrent" if current else "noneCurrent"] += 1
+    return counts
+
+
 def value_build(bundle):
     # A recorded zero-return call is data. Empty template maps and error-only rows are not.
     for templates in bundle.get("functions", {}).values():
         for row in templates.values():
-            n = row.get("n")
-            if (row.get("build") == bundle["build"] and type(n) is int
-                    and 0 <= n <= ct.VALUE_MAX_RETURNS and isinstance(row.get("v"), (dict, list))):
+            if valid_value(row) and row.get("build") == bundle["build"]:
                 return bundle["build"]
     return "missing"
 
 
-def provenance():
+def calibration_sources():
     def read(name):
         with open(os.path.join(ct.ROOT, "tools", "clients", name + ".json"), encoding="utf-8") as f:
             return json.load(f)
     values = read("measured-values")["clients"]
     gaps = read("measured-gaps")["clients"]
-    return {cl: dict(census=read(cl)["build"], gaps=gap_build(gaps[cl], cl),
-                     values=value_build(values[cl]))
-            for cl in ct.CLIENT_ALIAS}
+    builds = {cl: dict(census=read(cl)["build"], gaps=gap_build(gaps[cl], cl), values=value_build(values[cl]))
+              for cl in ct.CLIENT_ALIAS}
+    return builds, {cl: value_inventory(values[cl], builds[cl]["census"]) for cl in ct.CLIENT_ALIAS}
+
+
+def provenance():
+    return calibration_sources()[0]
 
 
 def probes(paths):
@@ -567,9 +601,12 @@ def run(a, pins=None):
     seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
     failures = ct.strict_test_failures(got, ct.census_manifests())
     compiled = ct.merge_sections(plan)
-    report = assess(compiled, a.expect_version, required, got, seeds["clients"], provenance(),
+    builds, inventories = calibration_sources()
+    report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
                     readings, runs, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
                     conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
+    for client, row in report["clients"].items():
+        row["measurementInventory"] = inventories[client]
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if a.out:
         ct.write_out(a.out, text)
