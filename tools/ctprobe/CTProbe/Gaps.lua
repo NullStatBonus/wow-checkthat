@@ -255,6 +255,10 @@ function G.sceneRead(id, variant, v) if CTProbeDB and CTProbeDB.gapsScenes then 
 
 -- A gap whose reading counts as collected only when it holds a case (v20: I17 needs the Edit Mode reading; v21: W13 needs complete = true).
 G.DONE = {
+    I6 = function(rec)
+        local v = rec.v
+        return type(v) == "table" and v.complete == true and type(v.items) == "table" and next(v.items) ~= nil
+    end,
     I17 = function(rec) return type(rec.v) == "table" and rec.v.open ~= nil end,
     W13 = function(rec) return type(rec.v) == "table" and rec.v.complete == true end,
 }

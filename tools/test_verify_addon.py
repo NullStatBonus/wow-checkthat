@@ -40,6 +40,13 @@ class Verification(unittest.TestCase):
         templates["current"] = dict(build="2", n=0, v={})
         self.assertEqual(v.value_build(bundle), "2")
 
+    def test_item_fields_cannot_certify_malformed_packed_data(self):
+        gaps = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+        for client, bundle in gaps.items():
+            row = next(iter(bundle["gaps"]["I6"].values()))["v"]
+            with patch.dict(row, items={"2589": '{"p":false}'}):
+                self.assertEqual(v.gap_build(bundle, client), "missing")
+
     def test_calibration_bundles_need_actual_observations_for_live_credit(self):
         source = Path(ct.ROOT) / "tools/clients"
         gaps = json.loads((source / "measured-gaps.json").read_text())["clients"]

@@ -349,8 +349,15 @@ def gap_build(bundle, client, rules=None, functions=None):
                 return "missing"
             if name == "H12" and data.get("loggedIn") is not False:
                 return "missing"
-            if name == "I6" and (data.get("complete") is not True or not isinstance(data["items"], dict)):
-                return "missing"
+            if name == "I6":
+                if data.get("complete") is not True or not isinstance(data["items"], dict):
+                    return "missing"
+                try:
+                    for key, _ in ct.item_field_rows(data["items"]):
+                        if not isinstance(data["items"][key], str):
+                            return "missing"
+                except ValueError:
+                    return "missing"
             if name == "I14":
                 if any(type(data.get(key)) is not int or data[key] < 0 for key in (
                         "slots", "items", "scrappable", "notScrappable", "scrapNil", "errors",

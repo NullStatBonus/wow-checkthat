@@ -258,6 +258,43 @@ class Importer(unittest.TestCase):
         self.assertEqual(fr["parent"], "UIParent")
         self.assertNotIn("name", fr, "private key dropped after unpacking W13 frame")
 
+    def test_interrupted_item_fields_never_replace_complete_rows(self):
+        from unittest.mock import patch
+        key = "WARRIOR-Human-60"
+        packed = '{"b":0,"l":0,"p":13,"r":1,"s":20,"x":0}'
+        for client, toc in (("era", 11509), ("forever", 16001)):
+            first, last = "1.2.3.4", "1.2.3.5"
+            old = {"complete": True, "items": {"2589": packed}}
+            for partial in ({"items": {"25": packed}}, {"complete": True, "items": []}):
+                db = {"gapsInfo": {b: {"toc": toc} for b in (first, last)},
+                      "gaps": {first: {key: {"I6": {"v": old}}},
+                               last: {key: {"I6": {"v": partial}, "U3": {"v": {"xp": 0}}}}}}
+                with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
+                    found = self.ct.probe_gaps(self.src)
+                    self.assertEqual(found[client]["gaps"]["I6"][key]["sourceBuild"], first)
+                    self.assertRegex(self.ct.gap_readiness(found, client)[0], client + ": 1 of ")
+                    out = os.path.join(self.dir.name, client + ".json")
+                    self.ct._merge_gaps(out, found)
+                    del db["gaps"][first]
+                    interrupted = self.ct.probe_gaps(self.src)
+                    self.assertNotIn("I6", interrupted[client]["gaps"])
+                    self.ct._merge_gaps(out, interrupted)
+                    with open(out) as f:
+                        saved = json.load(f)["clients"][client]
+                    self.assertEqual(saved["build"], last)
+                    self.assertEqual(saved["gaps"]["I6"][key], {"sourceBuild": first, "v": old})
+
+    def test_item_fields_accept_only_numeric_packed_columns(self):
+        from unittest.mock import patch
+        record = {"complete": True, "items": {}}
+        db = {"gapsInfo": {"1.2.3.4": {"toc": 11509}},
+              "gaps": {"1.2.3.4": {"WARRIOR-Human-60": {"I6": {"v": record}}}}}
+        with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
+            for row in ('{"p":13,"name":"private"}', '{"p":false}', '{"r":2}', 'broken', '{}'):
+                record["items"]["2589"] = row
+                with self.subTest(row=row), self.assertRaisesRegex(ValueError, "I6"):
+                    self.ct.probe_gaps(self.src)
+
     def test_readiness_counts_w13_only_when_complete(self):
         found = {"era": {"gaps": {"W13": {"WARRIOR-Human-60": {"v": {"total": 10, "frames": {}, "complete": False}}}}}}
         idle = lambda: [l for l in self.ct.gap_readiness(found, "era") if "not read yet" in l]

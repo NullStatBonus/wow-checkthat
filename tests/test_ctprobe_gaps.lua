@@ -431,6 +431,20 @@ test("I6 paces item requests on Forever, packs rows, and skips when another char
     T.eq(G.db().I6.v.complete, true)
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " I6 readiness requires a finished stage with at least one item", function()
+        local _, _, G = session(client)
+        local r = { v = { items = {} } }
+        T.ok(not G.DONE.I6(r))
+        r.v.complete = true
+        T.ok(not G.DONE.I6(r))
+        r.v.items[2589] = '{"p":13}'
+        T.ok(G.DONE.I6(r))
+        r.v.complete = nil
+        T.ok(not G.DONE.I6(r))
+    end)
+end
+
 test("I6 stores a row as a packed string", function()
     local st2, _, G2 = session("forever")
     CTProbeDB.harvest = { items = { [6948] = "{}" } }

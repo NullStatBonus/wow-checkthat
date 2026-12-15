@@ -4271,9 +4271,16 @@ GAP_PRIVATE_KEYS = {"name", "realm", "guild", "guid", "fullName", "playerName", 
 # CTProbe v20: gaps whose "name" fields are game text the probe already passed through G.text (spec, talent tab and talent names; skill line
 # names), so the importer keeps them. Every other "name" is dropped as before (a bank tab name is typed by the player).
 GAP_GAME_TEXT_NAMES = {"S3", "U12"}
-# A gap whose reading counts as collected only when it holds a case, as G.DONE in CTProbe's Gaps.lua (v20: I17 needs the Edit Mode reading;
-# v21: W13 needs complete = true after all named frames are read).
+
+
+def _item_fields_complete(rec):
+    data = rec.get("v") if isinstance(rec, dict) else None
+    return isinstance(data, dict) and data.get("complete") is True and isinstance(data.get("items"), (dict, list)) and bool(data["items"])
+
+
+# Match G.DONE in CTProbe's Gaps.lua.
 GAP_DONE = {
+    "I6": _item_fields_complete,
     "I17": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and "open" in r["v"],
     "W13": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and r["v"].get("complete") is True,
 }
@@ -4293,6 +4300,24 @@ def _unpack_gap_row(s, keep):
     except ValueError:
         return _gap_value(s, 0, keep)
     return _gap_value(obj, 0, keep)
+
+def item_field_rows(items):
+    """Validate packed I6 rows before they enter the bundle or the Lua decoder."""
+    if isinstance(items, list):
+        items = {str(i): row for i, row in enumerate(items, 1)}
+    if not isinstance(items, dict):
+        raise ValueError("invalid I6 item table")
+    for key, raw in items.items():
+        try:
+            row = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError:
+            raise ValueError("invalid I6 item row") from None
+        if (not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]*", key)
+                or not isinstance(row, dict) or not row or not row.keys() <= {"b", "p", "l", "s", "x", "t", "r"}
+                or any(type(n) is not int for n in row.values()) or row.get("r", 0) not in (0, 1)):
+            raise ValueError("invalid I6 item row")
+        yield key, row
+
 
 def _unpack_gap_reading(gid, rec, keep):
     """Sanitize one gap record, unpacking v21 ns.packRow strings in C1 (rows), C2 (chunks) and W13 (frames) before validation."""
@@ -4390,6 +4415,12 @@ def probe_gaps(sv_path):
                 reading = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
                 if not isinstance(reading, dict):
                     raise ValueError("invalid gap reading for " + gid)
+                if gid == "I6":
+                    if not _item_fields_complete(reading):
+                        continue  # The probe resumes partial scans. Keep the last complete recording.
+                    v = reading["v"]
+                    v["items"] = {k: json.dumps(row, separators=(",", ":"), sort_keys=True)
+                                  for k, row in item_field_rows(v["items"])}
                 reading["sourceBuild"] = build
                 got["gaps"].setdefault(gid, {})[char] = reading
     return out
@@ -4417,7 +4448,7 @@ def gap_readiness(found, client):
             idle.append(g["id"])
     lines = ["%s: %d of %d gaps collected" % (client, done, total)]
     if idle:
-        lines.append("%s: not read yet (type /ctp collect): %s" % (client, " ".join(idle)))
+        lines.append("%s: not read yet: %s" % (client, " ".join(idle)))
     for s in m["steps"]:
         if s["step"] in by_step:
             lines.append("%s: step %d%s, waiting for %s: %s" % (client, s["step"], " (optional)" if s.get("optional") else "", " ".join(by_step[s["step"]]), s["text"]))
@@ -4513,7 +4544,7 @@ def cmd_gaps(a):
     except (OSError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr); return 2
     if not found:
-        print("error: %s holds no CTProbeDB.gaps: run /ctp collect with CTProbe v19 in the game, then /reload" % a.src, file=sys.stderr); return 2
+        print("error: %s holds no CTProbeDB.gaps: check the saved file and client" % a.src, file=sys.stderr); return 2
     for client in sorted(found):
         for line in gap_readiness(found, client):
             print(line)
