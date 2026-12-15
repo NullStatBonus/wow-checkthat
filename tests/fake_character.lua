@@ -212,7 +212,7 @@ local function clubInvited(n) return n == 2 or n == 4 end
 local chatKinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD = true,
     OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = "channel", CHANNEL_JOIN = "channel",
     CHANNEL_LEAVE = "channel", CHANNEL_NOTICE = "notice", CHANNEL_NOTICE_USER = "channel" }
-for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
+for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS OPENING COLLECTED_APPEARANCE COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
 for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
 for kind in ("BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT BN_INLINE_TOAST_BROADCAST"):gmatch("%S+") do
     chatKinds[kind] = "account"
@@ -3655,6 +3655,11 @@ return function(env)
     d.GetScreenHeight = function() return 768 / uiScale() end
     d.GetScreenWidth = function() local w, h = physical(); return 768 / uiScale() * w / h end
     def("GetFramerate", function(before) local s = S.screen; if s and s.framerate then return s.framerate end; if before then return before() end end)
+    -- Both ClientDocumentation revisions allow an unknown bottleneck.
+    d.IsCpuBound = function()
+        local screen = S.screen
+        if screen and type(screen.cpuBound) == "boolean" then return screen.cpuBound end
+    end
 
     -- The character's place: where the map says it is. A map id names the zone through the map tree (C_Map.GetMapInfo), so the zone
     -- texts follow it unless the state gives them. x and y are the position on that map (0 to 1, y down); the world position comes
@@ -4011,6 +4016,23 @@ return function(env)
         d["C_Minimap.ClearMinimapInsetInfo"] = function() S.minimapInset = nil end
         local function vignette(guid)
             for _, row in ipairs(loc().vignettes or {}) do if row.vignetteGUID == guid then return row end end
+        end
+        if client == "forever" then
+            d["C_VignetteInfo.FindBestUniqueVignette"] = function(guids)
+                local best
+                for i, guid in ipairs(guids) do
+                    local row = vignette(guid)
+                    if row and row.isUnique then
+                        local preferred = (loc().bestUniqueVignettes or {})[row.vignetteID]
+                        if preferred == guid then return i end
+                        if not preferred then
+                            if best then return nil end
+                            best = i
+                        end
+                    end
+                end
+                return best
+            end
         end
         d["C_VignetteInfo.GetVignettes"] = function()
             local ids = {}
@@ -10593,6 +10615,16 @@ return function(env)
     d["C_ClickBindings.ResetCurrentProfile"] = function() bs().clickProfile = nil end
     d["C_ClickBindings.GetTutorialShown"] = function() return bs().clickTutorialShown == true end
     d["C_ClickBindings.SetTutorialShown"] = function() bs().clickTutorialShown = true end
+    -- SpellBookItem and the click binding editor check native eligibility before offering a binding.
+    d["C_ClickBindings.CanSpellBeClickBound"] = function(id)
+        if id == nil then return false end
+        local spell = bookSpell(id)
+        if spell and spell.clickBindable ~= nil then return spell.clickBindable == true end
+        for _, action in pairs(S.pet and S.pet.actions or {}) do
+            if action.spellID == id then return action.clickBindable == true end
+        end
+        return false
+    end
     do
         local function clickBinding(button, modifiers)
             for _, r in ipairs(bs().clickProfile or {}) do
@@ -11367,6 +11399,27 @@ return function(env)
     d.IsAccountSecured = function() return S.player.accountSecured == true end
     d.IsRestrictedAccount = function() return S.player.restricted == true end
     d.IsVeteranTrialAccount = function() return S.player.veteranTrial == true end
+    d.IsExpansionTrial = function() return S.player.expansionTrial == true end
+    d.GetExpansionTrialInfo = function()
+        local active = d.IsExpansionTrial()
+        return active, active and S.player.expansionTrialRemainingSeconds or nil
+    end
+    d["C_ClassTrial.IsClassTrialCharacter"] = function() return S.player.classTrial == true end
+    d.IsGMClient = function() return S.player.gmClient == true end
+    -- HelpFrame requests server state. Only fixtures supply replies in the offline client.
+    d.GetGMStatus = function()
+        local status = S.player.gmStatus
+        if status ~= nil then _G.C_Timer.After(0, function() fire("UPDATE_GM_STATUS", status) end) end
+    end
+    d.GetWebTicket = function()
+        local ticket = S.player.webTicket
+        if ticket == nil then return end
+        local t = type(ticket) == "table" and ticket or {}
+        _G.C_Timer.After(0, function()
+            fire("UPDATE_WEB_TICKET", ticket ~= false, t.numTickets, t.ticketStatus, t.caseIndex,
+                t.waitTimeMinutes, t.waitMessage, t.caseTitle, t.caseDescription)
+        end)
+    end
     d.GetRestrictedAccountData = function()
         local r = S.player.restrictedAccount or {}
         return r.maxLevel or 0, r.maxMoney or 0, r.professionCap or 0
@@ -11812,6 +11865,13 @@ return function(env)
             d["C_PlayerChoice.GetNumRerolls"] = numRerolls
             d["C_PlayerChoice.RequestRerollPlayerChoice"] = function()
                 if numRerolls() > 0 then S.interaction.rerollRequested = true end
+            end
+            -- SplashScreenDocumentation and the GameMenu callback.
+            d["C_SplashScreen.RequestLatestSplashScreen"] = function(fromGameMenu)
+                local splash = S.splashScreen
+                local info = splash and splash.canView and copy(splash.info) or nil
+                if info then info.gameMenuRequest = fromGameMenu == true end
+                fire("OPEN_SPLASH_SCREEN", info)
             end
             d["C_SplashScreen.CanViewSplashScreen"] = function()
                 return (S.splashScreen or {}).canView == true
@@ -14768,8 +14828,10 @@ return function(env)
                 local tab = list(S.talents and S.talents.tabs)[index]
                 local id = list(tr.combatConfigs)[index]
                 if not tab or not config(id) or not c.CanEditTalents() then return end
+                local prior = tr.activeConfigID
                 tr.activeConfigID, tr.pending, tr.starterActive, S.talents.selectedSpec = id, nil, false, index
                 fire("PLAYER_SPECIALIZATION_CHANGED", "player")
+                if id ~= prior then fire("ACTIVE_COMBAT_CONFIG_CHANGED", id) end
             end
             c.SwitchToSpecializationByName = function(name)
                 for i, tab in ipairs(list(S.talents and S.talents.tabs)) do if tab.name == name then return c.SwitchToSpecializationByIndex(i) end end
@@ -15632,8 +15694,26 @@ return function(env)
                 validateIDs("player.levelFeatures", spells)
             end
         end
-        for _, key in ipairs({"fullControl", "newlyBoosted", "outOfBounds", "threatWarnings", "allowLowLevelRaid"}) do
+        for _, key in ipairs({"fullControl", "newlyBoosted", "outOfBounds", "threatWarnings", "allowLowLevelRaid",
+            "expansionTrial", "classTrial", "gmClient"}) do
             need(v[key] == nil or type(v[key]) == "boolean", "player."..key.." needs a boolean")
+        end
+        local seconds = v.expansionTrialRemainingSeconds
+        need(seconds == nil or seconds == 0 or isID(seconds),
+            "player.expansionTrialRemainingSeconds needs a nonnegative integer")
+        local status = v.gmStatus
+        need(status == nil or type(status) == "number" and status % 1 == 0, "player.gmStatus needs an integer")
+        local ticket = v.webTicket
+        need(ticket == nil or ticket == false or type(ticket) == "table", "player.webTicket needs a ticket record or false")
+        if type(ticket) == "table" then
+            for _, key in ipairs({"numTickets", "ticketStatus", "caseIndex", "waitTimeMinutes"}) do
+                local value = ticket[key]
+                need(value == nil or type(value) == "number" and math.abs(value) < math.huge,
+                    "player.webTicket."..key.." needs a finite number")
+            end
+            for _, key in ipairs({"waitMessage", "caseTitle", "caseDescription"}) do
+                need(ticket[key] == nil or type(ticket[key]) == "string", "player.webTicket."..key.." needs a string")
+            end
         end
         need(v.playTime == nil or v.playTime == "partial" or v.playTime == "none", "player.playTime needs partial or none")
         local minutes = v.billingRestMinutes
@@ -15831,6 +15911,7 @@ return function(env)
         end
         for i, q in ipairs(v) do
             need(type(q) == "table" and q.title, "quest " .. i .. " needs a title")
+            need(q.isReplayQuest == nil or type(q.isReplayQuest) == "boolean", "quest.isReplayQuest needs a boolean")
             out[i] = copy(q)
             questRewards(out[i])
             if type(q.specialItem) == "table" and q.specialItem.cooldown ~= nil then
@@ -16043,6 +16124,10 @@ return function(env)
     end
     function build.location(v)
         need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
+        if v.corpse then
+            need(type(v.corpse) == "table" and (v.corpse.inRange == nil or type(v.corpse.inRange) == "boolean"),
+                "location.corpse.inRange needs a boolean")
+        end
         for _, k in ipairs({ "mapID", "x", "y", "facing" }) do need(v[k] == nil or type(v[k]) == "number", "location." .. k .. " is a number") end
         for _, k in ipairs({ "zone", "subzone", "minimapZone" }) do need(v[k] == nil or type(v[k]) == "string", "location." .. k .. " is text") end
         local event = externalEvent(v)
@@ -16064,6 +16149,17 @@ return function(env)
             need(v[field] == nil or type(v[field]) == "table", "location." .. field .. " needs an ID map")
             for id, row in pairs(v[field] or {}) do
                 need(type(id) == "number" and type(row) == "table" and type(row.name) == "string", field .. " needs numeric IDs and named rows")
+            end
+        end
+        if client == "forever" and v.bestUniqueVignettes ~= nil then
+            need(type(v.bestUniqueVignettes) == "table", "location.bestUniqueVignettes needs a vignette ID map")
+            local unique = {}
+            for _, row in ipairs(v.vignettes or {}) do
+                if row.isUnique and row.vignetteGUID then unique[row.vignetteGUID] = row.vignetteID end
+            end
+            for id, guid in pairs(v.bestUniqueVignettes) do
+                need(isID(id) and type(guid) == "string" and unique[guid] == id,
+                    "location.bestUniqueVignettes must select a unique GUID of the given vignette ID")
             end
         end
         local fogByID={}
@@ -16226,6 +16322,7 @@ return function(env)
     end
     function build.splashScreen(v)
         need(type(v) == "table" and type(v.canView) == "boolean", "splashScreen.canView needs a boolean")
+        need(v.info == nil or type(v.info) == "table", "splashScreen.info needs a table")
         return copy(v)
     end
     function build.gossip(v)
@@ -16257,10 +16354,12 @@ return function(env)
     function build.social(v)
         need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
         need(v.bnLogin == nil or type(v.bnLogin) == "boolean", "social.bnLogin must be boolean")
+        need(v.disconnectResult == nil or type(v.disconnectResult) == "boolean", "social.disconnectResult must be boolean")
         local out = copy(v)
         if client == "forever" then
             for _, key in ipairs({
                 "socialUIEnabled", "quickJoinSupported", "quickJoinEnabled", "displayRaidRoles", "displayStoryModeTooltip",
+                "suppressNotification",
             }) do
                 need(out[key] == nil or type(out[key]) == "boolean", "social." .. key .. " must be boolean")
             end
@@ -16879,6 +16978,9 @@ return function(env)
         else
             if not deepEq(v.chargedPowerPoints or {}, old.chargedPowerPoints or {}) then ev("UNIT_POWER_POINT_CHARGE", "player") end
             if (v.pvp == true) ~= (old.pvp == true) then ev("PLAYER_PVP_FLAG_CHANGED", v.pvp == true) end
+            if (v.honor or 0) ~= (old.honor or 0) or (v.honorMax or 0) ~= (old.honorMax or 0) then ev("HONOR_XP_UPDATE", "player") end
+            local level, previous = tonumber(v.honorLevel) or 0, tonumber(old.honorLevel) or 0
+            if level ~= previous then ev("HONOR_LEVEL_UPDATE", level > previous) end
         end
         if (not v.stealthed) ~= (not old.stealthed) then ev("UPDATE_STEALTH") end
         if not st.combat and (not v.combat) ~= (not old.combat) then ev("PLAYER_IN_COMBAT_CHANGED", v.combat == true) end
@@ -17084,6 +17186,9 @@ return function(env)
     function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
     function fires.markers() ev("RAID_TARGET_UPDATE") end
     function fires.location(v, old)
+        local near = v.corpse and v.corpse.inRange == true
+        local wasNear = old.corpse and old.corpse.inRange == true
+        if S.player.ghost and (not near) ~= (not wasNear) then ev(near and "CORPSE_IN_RANGE" or "CORPSE_OUT_OF_RANGE") end
         local function changed(key)
             for id, map in pairs(v.maps or {}) do
                 local before = (old.maps or {})[id] or {}
@@ -17107,6 +17212,10 @@ return function(env)
             ev("ZONE_CHANGED_INDOORS")
         end
         if client == "forever" then
+            if not deepEq(v.vignettes or {}, old.vignettes or {})
+                or not deepEq(v.bestUniqueVignettes or {}, old.bestUniqueVignettes or {}) then
+                ev("VIGNETTES_UPDATED")
+            end
             local a, b = externalEvent(v) or {}, externalEvent(old) or {}
             for _, key in ipairs({ "canShow", "hasURL", "isNew" }) do
                 if (a[key] == true) ~= (b[key] == true) then
@@ -17151,8 +17260,15 @@ return function(env)
         end
     end
     function fires.quests(v, old)
-        local previous = {}
+        local previous, current = {}, {}
         for _, q in ipairs(old) do if q.id and not q.header then previous[q.id] = q end end
+        for _, q in ipairs(v) do if q.id and not q.header then current[q.id] = true end end
+        for _, q in ipairs(old) do
+            if q.id and not q.header and not current[q.id] then
+                if client == "era" then ev("QUEST_REMOVED", q.id)
+                else ev("QUEST_REMOVED", q.id, q.isReplayQuest == true) end
+            end
+        end
         for _, q in ipairs(v) do
             local before = previous[q.id]
             if before and not q.header then
@@ -17233,6 +17349,11 @@ return function(env)
     end
     function fires.known() ev("SPELLS_CHANGED") end
     function fires.talents() ev("PLAYER_TALENT_UPDATE"); ev("CHARACTER_POINTS_CHANGED", 0) end
+    function fires.traits(v, old)
+        if client == "forever" and isID(v.activeConfigID) and v.activeConfigID ~= old.activeConfigID then
+            ev("ACTIVE_COMBAT_CONFIG_CHANGED", v.activeConfigID)
+        end
+    end
     function fires.actionbars(v, old)
         local seen, order = {}, {}
         for slot in pairs(v) do seen[slot] = true end
@@ -17686,6 +17807,13 @@ return function(env)
         end
         if not deepEq(v.friends, old.friends) then ev("FRIENDLIST_UPDATE") end
         if not deepEq(v.bnet, old.bnet) then ev("BN_FRIEND_LIST_SIZE_CHANGED") end
+        if v.connected == true and old.connected ~= true then
+            if client == "forever" then ev("BN_CONNECTED", v.suppressNotification == true)
+            else ev("BN_CONNECTED") end
+        elseif old.connected == true and v.connected ~= true then
+            if client == "forever" then ev("BN_DISCONNECTED", v.disconnectResult ~= false, v.suppressNotification == true)
+            else ev("BN_DISCONNECTED", v.disconnectResult ~= false) end
+        end
         if v.connected ~= true then return end
         -- BNet.lua resolves toast IDs by account. Initial snapshots are not sign-ins.
         if old.connected == true then
@@ -17812,7 +17940,8 @@ return function(env)
             need(type(row) == "table", "incomingChat needs a message table")
             for key in pairs(row) do need(fields[key], "unknown incomingChat field " .. tostring(key)) end
             local kind = row.distribution
-            need(chatKinds[kind], "incomingChat needs a supported distribution")
+            need(chatKinds[kind] and (kind ~= "COLLECTED_APPEARANCE" or client == "forever"),
+                "incomingChat needs a supported distribution")
             local account = chatKinds[kind] == "account"
             if account then need(isID(row.bnSenderID), "incomingChat needs a positive bnSenderID")
             else need(row.bnSenderID == nil, "bnSenderID needs an account message") end

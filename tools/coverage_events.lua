@@ -21,6 +21,9 @@ local function exercise(ctx)
     action("screenshot", Screenshot)
     action("duel", ctx.state, { duel = { name = "Rival" } })
     action("duel-end", ctx.state, { duel = false })
+    action("hardcore-duel", ctx.state, { gameRules = { HardcoreRuleset = true }, duel = { name = "Scout", toTheDeath = true } })
+    action("hardcore-end", ctx.state, { gameRules = { HardcoreRuleset = false }, duel = false })
+    action("toast", ctx.state, { toasts = { { title = "Ready" } } })
     action("widget-set", ctx.state, { uiWidgets = { setIDs = { TopCenter = 22 } } })
     action("widget-row", ctx.state, { uiWidgets = { widgetID = 51, widgetSetID = 22, widgetType = 2, visualization = {} } })
     if C_ColorOverrides then
@@ -66,7 +69,7 @@ local function exercise(ctx)
     change("bag-resize", { bags = { [0] = {}, [1] = { size = 8 } } })
     action("close-resized-bag", CloseBag, 1)
     local guard = "Creature-0-0-0-0-2-0000000002"
-    change("units", { player = { health = 50, maxHealth = 100, level = 20, maxLevel = 50, pvpRank = 3, chargedPowerPoints = { 2 },
+    change("units", { player = { health = 50, maxHealth = 100, honor = 20, honorMax = 100, honorLevel = 2, level = 20, maxLevel = 50, pvpRank = 3, chargedPowerPoints = { 2 },
         screenshotFails = true, comboTargetGUID = guard, comboPoints = 2, percentMaxHealthAdjusted = 0.25,
         absorb = 12, incomingHeal = 8, healAbsorb = 4, powerType = 3, power = 20, maxPower = 120,
         threatByMob = { [guard] = { status = 2, value = 50 } } },
@@ -217,8 +220,9 @@ local function exercise(ctx)
     collect("watch", ctx.ns)
     change("quest-progress", { quests = { { id = 7, title = "Quest", isAutoComplete = true,
         objectives = { { text = "Gather", done = true } } } } })
-    change("questgiver", { player = { level = 9, xp = 95, xpMax = 100 },
+    change("questgiver", { player = { webTicket = false, level = 9, xp = 95, xpMax = 100 },
         questgiver = { active = { { id = 7, title = "Quest", rewardXP = 25, rewardMoney = 10, rewards = { 118 } } } } })
+    action("web-ticket", GetWebTicket)
     SelectActiveQuest(1)
     CompleteQuest()
     GetQuestReward()
@@ -371,7 +375,7 @@ local function exercise(ctx)
     for _, kind in ipairs({ "SAY", "YELL", "EMOTE", "WHISPER", "CHANNEL", "COMMUNITIES_CHANNEL", "GUILD", "GUILD_ACHIEVEMENT", "OFFICER", "TEXT_EMOTE", "WHISPER_INFORM", "AFK", "DND" }) do
         receive(kind, member)
     end
-    for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do
+    for kind in ("OPENING LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do
         receive(kind, {})
     end
     for kind in ("MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER"):gmatch("%S+") do
@@ -434,6 +438,8 @@ local function exercise(ctx)
     change("death", { player = { dead = true, resurrectOffer = { name = "Guide" } }, location = { corpse = { recoveryDelay = 0 } } })
     action("dead-error", NotWhileDeadError)
     action("release", RepopMe)
+    change("corpse-near", { location = { corpse = { recoveryDelay = 0, inRange = true } } })
+    change("corpse-far", { location = { corpse = { recoveryDelay = 0, inRange = false } } })
     change("confirm-xp-loss", { interaction = { type = Enum.PlayerInteractionType.SpiritHealer } })
     change("close-healer", { interaction = false })
     action("recover", RetrieveCorpse)
@@ -654,6 +660,24 @@ local function exercise(ctx)
         action("shard-cancel", ctx.state, { shardTransfer = false })
         action("shard-warning", ctx.state, { shardTransfer = { deadline = GetTime() + 5 } })
         action("shard-complete", ctx.state, { shardTransfer = { transferred = true } })
+    end
+    account.connected, account.invites = false, {}
+    change("account-disconnect", { social = account })
+    if C_PerksActivities then
+        receive("COLLECTED_APPEARANCE", {})
+        action("activities", ctx.state, { perksActivities = { activities = { { ID = 17, activityName = "Test" } } } })
+        action("track-activity", C_PerksActivities.AddTrackedPerksActivity, 17)
+        change("news", { splashScreen = { canView = true, info = { header = "News" } } })
+        action("show-news", C_SplashScreen.RequestLatestSplashScreen, true)
+        change("vignette", { location = { vignettes = { { vignetteGUID = "A", vignetteID = 7, isUnique = true } } } })
+        local scenario = { scenarioID = 12, currentStage = 1, criteria = { { criteriaID = 8, quantity = 0 } } }
+        action("scenario", ctx.state, { scenario = scenario })
+        scenario.criteria[1].quantity = 1
+        action("criterion", ctx.state, { scenario = scenario })
+        scenario.currentStage = 2
+        action("next-stage", ctx.state, { scenario = scenario })
+        scenario.isComplete, scenario.rewardQuestID, scenario.xp, scenario.money = true, 120, 10, 20
+        action("scenario-end", ctx.state, { scenario = scenario })
     end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)

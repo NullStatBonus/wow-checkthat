@@ -68,6 +68,42 @@ test("commerce gap: Forever account preference requests and partial updates deli
     T.eq(#updates, 2)
 end)
 
+for _, client in ipairs({"era", "forever"}) do
+    if H.uiSourceDir(client) then
+        test("restricted infrastructure: "..client.." stock handles and readonly tables share snippet identity", function()
+            local st = uisClient(client, H.uiSourceDir(client))
+            st.onUIFailure = function(path) error(path) end
+            local header = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+            local other = CreateFrame("Frame")
+            local h, child = GetFrameHandle(header), GetFrameHandle(other)
+            T.ok(IsFrameHandle(h, true))
+            T.ok(IsFrameHandle(child))
+            T.eq(IsFrameHandle(child, true), false)
+            T.eq(IsFrameHandle(other), false)
+            T.eq(GetFrameHandleFrame(h), header)
+            T.eq(GetFrameHandleFrame(child, true, true), nil)
+            header:SetFrameRef("child", other)
+            header:Execute([[T = newtable(self, self:GetFrameRef("child"), newtable(7))]])
+            local t = GetManagedEnvironment(header).T
+            T.eq(t[1], h)
+            T.eq(t[2], child)
+            T.ok(IsWritableRestrictedTable(t))
+            T.eq(IsWritableRestrictedTable({}), false)
+            local view = GetReadonlyRestrictedTable(t)
+            T.eq(GetReadonlyRestrictedTable(view), view)
+            T.eq(view[3][1], 7)
+            T.raises(function() view[3][1] = 8 end, "read-only")
+            t[3][1] = 9
+            T.eq(view[3][1], 9)
+            T.raises(function() GetReadonlyRestrictedTable({}) end, "Invalid restricted table")
+            local map = rtable.newtable()
+            map.a = "x"
+            T.eq(string.rtgsub("ab", "%a", map), "xb")
+            T.eq(st.installedFrom.IsFrameHandle, "blizzard-ui")
+        end)
+    end
+end
+
 for _,client in ipairs({"era","forever"}) do
     test("commerce gap: "..client.." store availability is scoped to the requested group", function()
         local st = uisClient(client)
@@ -77,6 +113,18 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(C_StorePublic.DoesGroupHavePurchaseableProducts(5), false)
         T.eq(C_StorePublic.DoesGroupHavePurchaseableProducts(8), false)
         T.raises(function() C_StorePublic.DoesGroupHavePurchaseableProducts("3") end, "groupID")
+    end)
+    test("restricted infrastructure: "..client.." incomplete module preserves the existing proxy registry", function()
+        local dir = "Interface/AddOns/Blizzard_RestrictedAddOnEnvironment/"
+        local root = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [dir.."Blizzard_RestrictedAddOnEnvironment.toc"] = "RestrictedInfrastructure.lua",
+            [dir.."RestrictedInfrastructure.lua"] = "function InitFrameHandleNamespace() end; rtable = {}",
+        })
+        local st = uisClient(client, root)
+        T.eq(st.installedFrom.IsFrameHandle, nil)
+        local t = rtable.newtable("sample")
+        T.eq(t[1], "sample")
     end)
     test("token inbound: "..client.." partial source cannot publish unbound requests", function()
         local dir = "Interface/AddOns/Blizzard_WowTokenUI/"

@@ -156,6 +156,56 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     -- Measured (gap W19, Era 1.15.9.71313 and Forever 1.60.1.71309): type() inside the environment answers "userdata" for a frame
     -- handle (self, owner, control) and for math, string and table, and the names above, print, GetBindingKey and GetActionInfo are functions.
     local plainType = rtable.type
+    st.infrastructureProxy = newproxy
+    function st.installInfrastructure(scope, installed)
+        local stock = rawget(scope, "rtable")
+        if type(stock) ~= "table" or type(scope.string.rtgsub) ~= "function" then return end
+        for name in pairs(rtable) do
+            if type(rawget(stock, name)) ~= "function" then return end
+        end
+        for _, name in ipairs({"InitFrameHandleNamespace", "GetFrameHandle", "GetFrameHandleFrame",
+                "IsFrameHandle", "IsWritableRestrictedTable", "GetReadonlyRestrictedTable"}) do
+            if type(rawget(scope, name)) ~= "function" then return end
+        end
+        -- Blizzard's surrogate copies the widget metatable. Supply the fixture's
+        -- instance fields through that metatable so it sees explicit protection.
+        local methods = {}
+        for k, fn in pairs(Handle) do if k ~= "__index" then methods[k] = fn end end
+        for k in pairs(ALLOWED) do
+            if not methods[k] then methods[k] = function(h, ...) return Handle.__index(h, k)(h, ...) end end
+        end
+        scope.InitFrameHandleNamespace(methods)
+        handleOf = function(f)
+            if not isFrame(f) then return end
+            if not handles[f] then
+                local widget = setmetatable({ [0] = f[0] }, { __index = f })
+                local h = scope.GetFrameHandle(widget)
+                if h then handles[f], frameOf[h] = h, f end
+            end
+            return handles[f]
+        end
+        _G.GetFrameHandle = function(f, protected)
+            local h = handleOf(f)
+            if scope.IsFrameHandle(h, protected) then return h end
+        end
+        _G.GetFrameHandleFrame = function(h, protected, onlyProtected)
+            local widget, flag = scope.GetFrameHandleFrame(h, protected, onlyProtected)
+            if widget then return frameOf[h], flag end
+        end
+        for _, name in ipairs({"IsFrameHandle", "IsWritableRestrictedTable", "GetReadonlyRestrictedTable"}) do
+            _G[name] = scope[name]
+            installed(name)
+        end
+        -- The snippet and its caller must use the same proxy registry.
+        _G.rtable, plainType = stock, stock.type
+        for _, k in ipairs({"newtable", "copytable", "pairs", "ipairs", "next", "unpack", "wipe", "rtgsub"}) do
+            BASE[k] = stock[k]
+        end
+        BASE.tinsert, BASE.tremove = stock.insert, stock.remove
+        for k in pairs(BASE.table) do BASE.table[k] = stock[k == "new" and "newtable" or k] end
+        string.rtgsub = stock.rtgsub
+        installed("string.rtgsub")
+    end
     BASE.type = function(v)
         if frameOf[v] or v == math or v == string or v == BASE.table then return "userdata" end
         return plainType(v)

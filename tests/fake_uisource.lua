@@ -234,7 +234,7 @@ local bootstrap = {
     "Blizzard_GMChatUI", "Blizzard_BehavioralMessaging", "Blizzard_WowSurveyUI",
     "Blizzard_MacroUI", "Blizzard_RaidUI", "Blizzard_CombatText", "Blizzard_EventTrace",
     "Blizzard_BattlefieldMap", "Blizzard_HybridMinimap", "Blizzard_MovePad", "Blizzard_Commentator", "Blizzard_BoostTutorial",
-    "Blizzard_WeeklyRewards", "Blizzard_Collections",
+    "Blizzard_WeeklyRewards", "Blizzard_Collections", "Blizzard_SubscriptionInterstitialUI",
     "Blizzard_AchievementUI", "Blizzard_Professions", "Blizzard_ProfessionsCustomerOrders", "Blizzard_NewPlayerExperience",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
@@ -557,7 +557,7 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_BNet" then
                   include = filename:lower() == "bnetshared.lua"
               elseif addon == "Blizzard_RestrictedAddOnEnvironment" then
-                  include = rel == "SecureHoverDriver.lua"
+                  include = rel == "SecureHoverDriver.lua" or rel == "RestrictedInfrastructure.lua"
               elseif addon == "Blizzard_CombatLog" then
                   include = rel == (client == "era" and "Classic/" or "Mainline/") .. "Blizzard_CombatLog.lua"
               elseif addon == "Blizzard_DelvesCompanionConfiguration" then
@@ -908,6 +908,11 @@ function M.sandbox(index, st, late, registrants)
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
             local ok, scope = nil, E
+            if id == "Blizzard_RestrictedAddOnEnvironment/RestrictedInfrastructure.lua" then
+                -- Keep the module's prototypes and string extension private until initialization succeeds.
+                scope = setmetatable({ string = { gsub = string.gsub }, newproxy = st.infrastructureProxy,
+                    issecretvalue = engine.issecretvalue }, { __index = E })
+            end
             -- The token dialog and outbound helpers share a private environment.
             -- Only the inbound and error scripts publish client globals.
             if id == "Blizzard_WowTokenUI/Blizzard_WowTokenUI.lua" or id == "Blizzard_WowTokenUI/Blizzard_WowTokenUIOutbound.lua" then
@@ -1080,6 +1085,9 @@ function M.sandbox(index, st, late, registrants)
                 currentAddon, currentDirectory = addonName, id:match("^.*/")
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
                 if ok and pollPerformance then st.pollPerformance = pollPerformance end
+                if ok and id == "Blizzard_RestrictedAddOnEnvironment/RestrictedInfrastructure.lua" then
+                    report.infrastructure = scope
+                end
                 if ok and aliases then
                     if id == "Blizzard_Deprecated/"..clickAliases then report.clickAliases = scope.C_ClickBindings end
                     for name, fn in pairs(scope) do
@@ -1182,6 +1190,9 @@ function M.load(st, folder, client, env, late)
         st.generated[path] = nil
         st.installedFrom[path] = "blizzard-ui"
         installed[#installed + 1] = path
+    end
+    if report.infrastructure and st.installInfrastructure then
+        st.installInfrastructure(report.infrastructure, installedPath)
     end
     local function take(path, value)
         installedPath(path)

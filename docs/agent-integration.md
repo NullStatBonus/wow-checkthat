@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 93
+doc: 94
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -612,6 +612,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 31 | Supply optional totem dismissal restrictions and advance the clock to test expiry. Untimed totems stay active. |
 | doc 32 | Use an optional difficulty cooldown deadline for dynamic instances. Fixed instances still block changes. |
 | doc 33 | Add an optional powerBarID to a timed aura to test power bar timers, textures and expiry. |
+| doc 94 | Use [account and activity fixtures](addon-tests.md#account-and-activity-fixtures) for help responses, notifications, scenarios and client-specific event payloads. |
 | doc 93 | See [world and communication changes](addon-tests.md#world-and-communication-changes) for group phases, cast IDs, channel updates and Forever transfer deadlines. |
 | doc 92 | See [layout replay and client settings](addon-tests.md#layout-replay-and-client-settings) for paired layout strings, build options, display commits and offline store records. |
 | doc 91 | See [connections, loot and group rewards](addon-tests.md#connections-loot-and-group-rewards) for protocol pairs, world loot, dungeon locks and faction transitions. |

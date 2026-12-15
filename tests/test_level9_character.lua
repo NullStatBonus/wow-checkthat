@@ -939,6 +939,98 @@ for _,client in ipairs({"era","forever"}) do
         PlayerFrame_UpdateVoiceStatus(true)
         T.ok(not PlayerSpeakerFrame:IsShown())
     end)
+    playerTest("trial account queries share the character snapshot",function(_,_,st)
+        T.same({GetExpansionTrialInfo()}, {false})
+        T.eq(select("#", GetExpansionTrialInfo()), 2)
+        T.eq(IsExpansionTrial(), false)
+        T.eq(C_ClassTrial.IsClassTrialCharacter(), false)
+        st.character.set({player={trial=true, restrictedAccount={maxLevel=20, maxMoney=100, professionCap=50}}})
+        T.eq(GameLimitedMode_GetLevelLimit(), 20)
+        T.eq(IsExpansionTrial(), false)
+        st.character.set({player={expansionTrial=true, expansionTrialRemainingSeconds=120, classTrial=true}})
+        T.same({GetExpansionTrialInfo()}, {true, 120})
+        T.eq(IsExpansionTrial(), true)
+        T.eq(C_ClassTrial.IsClassTrialCharacter(), true)
+        T.eq(GameLimitedMode_IsActive(), false)
+        T.eq(GameLimitedMode_IsBankedXPActive(), true)
+        st.character.set({player={veteranTrial=true, restrictedAccount={maxLevel=10}}})
+        T.same({GetExpansionTrialInfo()}, {false})
+        T.eq(IsExpansionTrial(), false)
+        T.eq(C_ClassTrial.IsClassTrialCharacter(), false)
+        T.eq(GameLimitedMode_GetLevelLimit(), 10)
+    end)
+    if not era and source then
+        playerTest("subscription entry points run the pinned bootstrap",function(_,_,st)
+            T.eq(st.installedFrom.SubscriptionInterstitial_LoadUI, "blizzard-ui")
+            T.eq(st.installedFrom.SubscriptionInterstitial_ShowSubscriptionPeriod, "blizzard-ui")
+            local loads, shown, available = {}, nil, false
+            H.stub(_G,"SubscriptionInterstitialFrame",nil)
+            H.stub(C_AddOns,"LoadAddOn",function(name)
+                loads[#loads+1] = name
+                if not available then return false, "MISSING" end
+                H.stub(_G,"SubscriptionInterstitialFrame",{ShowInterstitial=function(_,kind) shown=kind end})
+                return true
+            end)
+            SubscriptionInterstitial_LoadUI()
+            T.eq(SubscriptionInterstitialFrame, nil)
+            available = true
+            SubscriptionInterstitial_ShowSubscriptionPeriod()
+            T.same(loads, {"Blizzard_SubscriptionInterstitialUI","Blizzard_SubscriptionInterstitialUI"})
+            T.eq(shown, Enum.SubscriptionInterstitialType.SubscriptionPeriod)
+        end)
+    end
+    playerTest("help requests use fixture responses and keep event payloads",function(_,_,st)
+        local events = {}
+        st.fireEvent = function(event,...)
+            events[#events+1] = {event,{n=select("#",...),...}}
+        end
+        T.eq(IsGMClient(), false)
+        GetGMStatus()
+        GetWebTicket()
+        st.advance(.01)
+        T.same(events, {})
+        st.character.set({player={gmClient=true, gmStatus=GMTICKET_QUEUE_STATUS_ENABLED,
+            webTicket={numTickets=1,ticketStatus=LE_TICKET_STATUS_NMI,caseIndex=5,caseTitle="A ticket"}}})
+        T.eq(IsGMClient(), true)
+        GetGMStatus()
+        GetWebTicket()
+        T.same(events, {})
+        st.advance(.01)
+        T.same(events, {
+            {"UPDATE_GM_STATUS",{GMTICKET_QUEUE_STATUS_ENABLED,n=1}},
+            {"UPDATE_WEB_TICKET",{true,1,LE_TICKET_STATUS_NMI,5,[7]="A ticket",n=8}},
+        })
+        st.character.set({player={webTicket=false}})
+        T.eq(IsGMClient(), false)
+        GetWebTicket()
+        st.advance(.01)
+        T.same(events[3], {"UPDATE_WEB_TICKET",{false,n=8}})
+    end)
+    playerTest("invalid account fixtures preserve the last valid snapshot",function(_,_,st)
+        st.character.set({player={expansionTrial=true,expansionTrialRemainingSeconds=60,gmClient=true}})
+        for _,bad in ipairs({
+            {webTicket=0,key="webTicket"}, {webTicket="open",key="webTicket"},
+            {webTicket={waitTimeMinutes="soon"},key="webTicket.waitTimeMinutes"},
+            {webTicket={caseTitle=true},key="webTicket.caseTitle"}, {gmStatus=true,key="gmStatus"},
+            {expansionTrialRemainingSeconds="60",key="expansionTrialRemainingSeconds"},
+        }) do
+            local key = bad.key
+            bad.key = nil
+            T.raises(function() st.character.set({player=bad}) end, "player."..key)
+            T.same({GetExpansionTrialInfo()},{true,60})
+            T.eq(IsGMClient(),true)
+        end
+    end)
+    playerTest("framerate diagnostics preserve unsupported, CPU and GPU reports",function(_,_,st)
+        T.eq(IsCpuBound(), nil)
+        st.character.set({screen={framerate=83,cpuBound=true}})
+        T.eq(GetFramerate(), 83)
+        T.eq(IsCpuBound(), true)
+        st.character.set({screen={cpuBound=false}})
+        T.eq(IsCpuBound(), false)
+        st.character.set({screen=false})
+        T.eq(IsCpuBound(), nil)
+    end)
     playerTest("stat bindings: shared unit modifiers, combat and attack power",function(_,_,st)
         st.character.set({stats={dodgeFromAttribute=.12,parryFromAttribute=.15,healthModifier=1.2,powerModifier=.9,
             hpPerStamina=10,overrideAPBySpellPower=.4,overrideSpellPowerByAP=.6,dualWieldPenalty=true,

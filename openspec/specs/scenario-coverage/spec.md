@@ -474,3 +474,12 @@ Inventory reports SHALL provide a comparison by client and build with census mem
 #### Scenario: Shared code references a client-specific query
 - **WHEN** a name appears in only one selected census
 - **THEN** the other client shows absent membership without inheriting the provider or observed values
+
+### Requirement: Account and activity evidence uses addon callbacks
+
+The event observer SHALL exercise supported account, duel, activity and scenario changes through fixture transitions and client calls.
+
+#### Scenario: Scenario completion
+
+- **WHEN** a Forever scenario moves from incomplete to complete
+- **THEN** the addon receives one completion callback with reward quest, experience and money

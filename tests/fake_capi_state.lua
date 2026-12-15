@@ -6962,7 +6962,7 @@ return function(env)
         if q and q.canAbandon ~= false then
             qs.abandonID = 0
             st.character.removeQuest(i)
-            fire("QUEST_REMOVED", q.id, false)
+            fire("QUEST_REMOVED", q.id, q.isReplayQuest == true)
             fire("QUEST_LOG_UPDATE")
         end
     end)
@@ -10416,6 +10416,28 @@ return function(env)
         def("C_ScenarioInfo.GetScenarioInfo", scenarioInfo)
         local setScenario = capi.areas.scenario
         local function finite(n) return type(n) == "number" and math.abs(n) < math.huge end
+        local function criteriaByID(s)
+            local rows = {}
+            local function add(list)
+                if type(list) ~= "table" then return end
+                for _, row in ipairs(list) do
+                    if type(row) == "table" and finite(row.criteriaID) then rows[row.criteriaID] = row end
+                end
+            end
+            add(s.criteria)
+            if type(s.steps) == "table" then
+                for _, step in pairs(s.steps) do
+                    if type(step) == "table" then add(step.criteria) end
+                end
+            end
+            return rows
+        end
+        local function sameCriterion(a, b)
+            if not a then return false end
+            for k, value in pairs(a) do if b[k] ~= value then return false end end
+            for k, value in pairs(b) do if a[k] ~= value then return false end end
+            return true
+        end
         capi.areas.scenario = function(v)
             if type(v) ~= "table" then return setScenario(v) end
             local info = v.displayInfo
@@ -10440,7 +10462,24 @@ return function(env)
                     assert(count == #icons, "scenario icons need consecutive indices")
                 end
             end
-            return setScenario(v)
+            local old = S.scenario
+            local events = setScenario(v)
+            if client == "forever" and type(old) == "table" and old.scenarioID == v.scenarioID
+                and (v.scenarioID ~= nil or old.name == v.name) then
+                if (v.stepID or v.currentStage or 1) ~= (old.stepID or old.currentStage or 1) then
+                    events[1] = { "SCENARIO_UPDATE", true, n = 2 }
+                end
+                local previous, changed = criteriaByID(old), {}
+                for id, row in pairs(criteriaByID(v)) do
+                    if not sameCriterion(previous[id], row) then changed[#changed + 1] = id end
+                end
+                table.sort(changed)
+                for _, id in ipairs(changed) do events[#events + 1] = { "SCENARIO_CRITERIA_UPDATE", id, n = 2 } end
+                if (v.isComplete == true or v.completed == true) and old.isComplete ~= true and old.completed ~= true then
+                    events[#events + 1] = { "SCENARIO_COMPLETED", v.rewardQuestID, v.xp, v.money, n = 4 }
+                end
+            end
+            return events
         end
         def("C_ScenarioInfo.GetDisplayInfo", function()
             local info = (S.scenario or {}).displayInfo
@@ -10801,6 +10840,11 @@ return function(env)
     end)
 
     area("cooldownViewer", nil, {})
+    if client == "forever" then
+        -- GroupBuffFilter uses the static spell key, display rank and flags as distinct values.
+        area("cooldownGroupBuffItems", nil, {})
+        def("C_CooldownViewer.GetGroupBuffItems", function() return copy(S.cooldownGroupBuffItems) end)
+    end
     def("C_CooldownViewer.GetLayoutData", function() return S.cooldownLayout or "" end)
     def("C_CooldownViewer.SetLayoutData", function(data) S.cooldownLayout = data end)
     def("C_CooldownViewer.GetCooldownViewerCategorySet", function(category, allowUnlearned)
@@ -10820,7 +10864,47 @@ return function(env)
         return copy(row and row.alertTypes or {})
     end)
 
+    if client == "forever" then
+        -- PerksActivitiesDocumentation; MonthlyActivities and its ObjectiveTracker read these same rows.
+        local empty = { activePerksMonth = 0, displayMonthName = "", secondsRemaining = 0, activities = {}, thresholds = {} }
+        area("perksActivities", "PERKS_ACTIVITIES_UPDATED", empty)
+        local function activity(id)
+            for _, row in ipairs(S.perksActivities.activities or {}) do
+                if row.ID == id then return row end
+            end
+        end
+        local function track(id, tracked)
+            local row = activity(id)
+            if not row or (row.tracked == true) == tracked then return end
+            row.tracked = tracked
+            event("PERKS_ACTIVITIES_TRACKED_LIST_CHANGED", id, tracked)
+        end
+        def("C_PerksActivities.GetPerksActivitiesInfo", function()
+            local info = copy(empty)
+            for key in pairs(info) do
+                if S.perksActivities[key] ~= nil then info[key] = copy(S.perksActivities[key]) end
+            end
+            return info
+        end)
+        def("C_PerksActivities.GetPerksActivityInfo", function(id) return copy((activity(id))) end)
+        def("C_PerksActivities.GetTrackedPerksActivities", function()
+            local ids = {}
+            for _, row in ipairs(S.perksActivities.activities or {}) do
+                if row.tracked then ids[#ids + 1] = row.ID end
+            end
+            return { trackedIDs = ids }
+        end)
+        def("C_PerksActivities.AddTrackedPerksActivity", function(id) track(id, true) end)
+        def("C_PerksActivities.RemoveTrackedPerksActivity", function(id) track(id, false) end)
+    end
+
     area("toasts", "DISPLAY_EVENT_TOASTS", {})
+    if client == "forever" then
+        area("levelUpToasts", nil, {})
+        def("C_EventToastManager.GetLevelUpDisplayToastsFromLevel", function(level)
+            if S.levelUpToasts[level] then return copy(S.levelUpToasts[level]) end
+        end)
+    end
     def("C_EventToastManager.GetNextToastToDisplay", function()
         if S.toasts[1] then return copy(S.toasts[1]) end
     end)
@@ -10840,6 +10924,12 @@ return function(env)
         -- Crossing the deadline makes the timer zero. The fixture supplies the server outcome.
         def("GetEvictionTimeRemaining", function()
             return S.shardTransferDeadline and math.max(0, S.shardTransferDeadline - now()) or 0
+        end)
+        def("C_PlayerInteractionManager.ShardTransferConfirm", function()
+            if S.shardTransferDeadline and not _G.UnitAffectingCombat("player") then
+                S.shardTransferDeadline = nil
+                fire("SHARD_TRANSFER")
+            end
         end)
         capi.areas.shardTransfer = function(v)
             if v == false or (type(v) == "table" and v.transferred == true and v.deadline == nil) then
@@ -13000,8 +13090,10 @@ return function(env)
             if type(request) ~= "table" or type(request.name) ~= "string" or request.name == "" then
                 error("duel requires name")
             end
-            S.duel = { name = request.name, guid = request.guid, level = request.level }
-            return { { "DUEL_REQUESTED", request.name, n = 2 } }
+            if request.toTheDeath ~= nil and type(request.toTheDeath) ~= "boolean" then error("duel.toTheDeath must be boolean") end
+            S.duel = { name = request.name, guid = request.guid, level = request.level, toTheDeath = request.toTheDeath }
+            local eventName = request.toTheDeath and "DUEL_TO_THE_DEATH_REQUESTED" or "DUEL_REQUESTED"
+            return { { eventName, request.name, n = 2 } }
         end
         if client == "era" then
             def("GetDuelerInfo", function()

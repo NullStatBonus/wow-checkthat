@@ -521,6 +521,31 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Account and activity fixtures
+
+On both clients, set `ctx.character({player={expansionTrial=true, expansionTrialRemainingSeconds=90, classTrial=true}, screen={cpuBound=false}})`.
+Omit `cpuBound` for an unknown bottleneck. The player flag `gmClient` only selects the role.
+Set `player.gmStatus` or `player.webTicket` before calling `GetGMStatus()` or `GetWebTicket()`.
+Use a ticket record or `false` for no ticket. Omit the field for no reply. Run `ctx.advance(0)` to receive replies.
+
+Change `social.connected` to test Battle.net connection events. Set `social.disconnectResult` for the result.
+Forever adds `social.suppressNotification`. Both clients accept the incoming chat distribution `OPENING`.
+Forever also accepts `COLLECTED_APPEARANCE`. Removing a quest fires `QUEST_REMOVED`. Forever includes `isReplayQuest`.
+For a ghost, change `location.corpse.inRange`. For a hardcore duel use
+`ctx.state({gameRules={HardcoreRuleset=true}, duel={name="Scout", toTheDeath=true}})`.
+Use `ctx.state({toasts={{title="Ready"}}})` for queued toasts.
+
+On Forever, use these additional fixtures.
+
+- Set `player.honor`, `honorMax`, `honorLevel` or `traits.activeConfigID` to test changes. Set `clickBindable` on a spellbook spell or pet action. Trainer categorization persists across trainer visits.
+- Supply `ctx.state({cooldownGroupBuffItems={{spellID=133,displaySpellID=133,flags=0,isKnown=true}}})` or `ctx.state({levelUpToasts={[10]={{title="Unlocked"}}}})` for copied rows.
+- Set `player.travelersLog=true` for callers that check access. Supply `ctx.state({perksActivities={activities={{ID=17,activityName="Test"}}}})` before tracking activity 17.
+- Set `ctx.character({splashScreen={canView=true,info={header="News"}}})` before requesting a splash screen. The offline callback runs immediately.
+- Set `location.bestUniqueVignettes={[7]="A"}` to select a GUID among unique vignettes with ID 7. The harness leaves ambiguous choices unresolved.
+- Keep the same `ctx.state` scenario ID while changing criteria quantities, step ID or completion. Supply `rewardQuestID`, `xp` and `money` on completion. Confirm a pending shard transfer out of combat with `C_PlayerInteractionManager.ShardTransferConfirm()`.
+
+With local UI source, level 9 uses Blizzard's restricted tables and frame handles on both clients. Snippet execution and protection remain simulations.
+
 ### World and communication changes
 
 At level 9, update the same group member's `phaseReason` or the same pet's

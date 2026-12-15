@@ -676,6 +676,11 @@ return function(env)
     def("GetNumTrainerServices", function() return #trainerRows() end)
     def("GetTrainerGreetingText", function() local t = S().trainer; return t and t.greeting end)
     def("C_Trainer.GetTrainerType", function() local t = S().trainer; return t and t.trainerType end)
+    -- TrainerUI's filter menu stores this preference independently of the open trainer.
+    def("C_Trainer.GetCategorizeTrainerUI", function() return S().categorizeTrainerUI == true end)
+    def("C_Trainer.SetCategorizeTrainerUI", function(value)
+        if type(value) == "boolean" then S().categorizeTrainerUI = value end
+    end)
     def("GetTrainerServiceInfo", function(i)
         local r = service(i)
         if not r then return end

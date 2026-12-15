@@ -626,7 +626,7 @@ return function() return nil, nil, nil, nil, {
         inbound = {"CHAT_MSG_" + name: ["incoming-chat"] for name in (
             "SAY", "YELL", "EMOTE", "WHISPER", "GUILD", "OFFICER", "CHANNEL", "PARTY", "PARTY_LEADER",
             "RAID", "RAID_LEADER", "RAID_WARNING", "INSTANCE_CHAT", "INSTANCE_CHAT_LEADER")}
-        for kind in ("LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN "
+        for kind in ("OPENING LOOT MONEY CURRENCY SKILL TRADESKILLS COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN "
                      "COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL MONSTER_YELL MONSTER_SAY "
                      "MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE "
                      "WHISPER_INFORM AFK DND BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT "
@@ -645,7 +645,11 @@ return function() return nil, nil, nil, nil, {
             PLAYER_ENTERING_BATTLEGROUND=["bg-entry"], START_TIMER=["bg-entry"], STOP_TIMER_OF_TYPE=["bg-start"],
             ARENA_OPPONENT_UPDATE=["arena", "battleground"],
             DUEL_REQUESTED=["duel"],
-            DUEL_FINISHED=["duel-end"],
+            DUEL_FINISHED=["duel-end", "hardcore-end"],
+            DUEL_TO_THE_DEATH_REQUESTED=["hardcore-duel"], DISPLAY_EVENT_TOASTS=["toast"],
+            CORPSE_IN_RANGE=["corpse-near"], CORPSE_OUT_OF_RANGE=["corpse-far"],
+            BN_CONNECTED=["account-friends"], BN_DISCONNECTED=["account-disconnect"],
+            UPDATE_WEB_TICKET=["web-ticket"],
             PLAYERBANKSLOTS_CHANGED=["bank-contents", "withdraw-bank"],
             MAIL_SHOW=["mail"], SEND_MAIL_MONEY_CHANGED=["clear-draft", "draft-money"],
             TRADE_MONEY_CHANGED=["change-trade-offer"], TRADE_UPDATE=["change-trade-offer"],
@@ -835,12 +839,23 @@ return function() return nil, nil, nil, nil, {
                                 WORLD_LOOT_OBJECT_INFO_UPDATED=["world-loot-update"])
                 expected.update(TRAIT_NODE_CHANGED=["stage-failed-commit"], CONFIG_COMMIT_FAILED=["commit-failure"])
                 expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["halt", "move", "war-mode", "zone-pvp"])
+                expected.update(GAME_RULES_CHANGED=["hardcore-duel", "hardcore-end"],
+                                ACTIVE_COMBAT_CONFIG_CHANGED=["commit-failure-setup", "specialization", "traits"],
+                                HONOR_XP_UPDATE=["questgiver", "units"], HONOR_LEVEL_UPDATE=["questgiver", "units"],
+                                PERKS_ACTIVITIES_UPDATED=["activities"], PERKS_ACTIVITIES_TRACKED_LIST_CHANGED=["track-activity"],
+                                OPEN_SPLASH_SCREEN=["show-news"], VIGNETTES_UPDATED=["vignette"],
+                                SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
+                                SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"],
+                                CHAT_MSG_COLLECTED_APPEARANCE=["incoming-chat"])
+            client_inbound = set(inbound)
+            if client == "forever":
+                client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
             weights = usage.copy()
             weights.update({name: [1] for name in expected})
             report = cov.event_delivery(client, weights)
             self.assertEqual(report["payloadMismatches"], [])
             self.assertEqual(report["payloadUnchecked"], [])
-            self.assertEqual(report["inboundOnly"], sorted(inbound))
+            self.assertEqual(report["inboundOnly"], sorted(client_inbound))
             self.assertEqual(report["names"], 11 + len(expected))
             absent = {"ADDON_ACTION_FORBIDDEN"}
             if client == "era":
@@ -848,7 +863,7 @@ return function() return nil, nil, nil, nil, {
             self.assertEqual(report["observed"], report["names"] - len(absent))
             total = sum(row[0] for row in weights.values())
             self.assertEqual(report["weightedShare"], round((total - len(absent)) / total, 4))
-            self.assertEqual(report["withoutInboundShare"], round((total - len(absent) - len(inbound)) / total, 4))
+            self.assertEqual(report["withoutInboundShare"], round((total - len(absent) - len(client_inbound)) / total, 4))
             for event, triggers in expected.items():
                 self.assertEqual(report["triggers"].get(event), None if event in absent else triggers, event)
             for event in ("PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP"):

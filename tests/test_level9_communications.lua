@@ -84,4 +84,65 @@ test("Forever shard transfer reads the fixture countdown until the server cancel
     end, W.FOREVER)
 end)
 
+both("Battle.net connection events follow established connection changes", function(ctx)
+    ctx.character({ social = { connected = false } })
+    local events = watch("BN_CONNECTED", "BN_DISCONNECTED")
+    ctx.character({ social = { connected = true } })
+    T.eq(BNConnected(), true)
+    ctx.character({ social = { connected = true } })
+    ctx.character({ social = { connected = false, disconnectResult = false } })
+    T.eq(BNConnected(), false)
+    ctx.character({ social = { connected = false, disconnectResult = false } })
+    ctx.character({ social = { connected = true, suppressNotification = true } })
+    ctx.character({ social = { connected = false, suppressNotification = true } })
+    if select(4, GetBuildInfo()) == 16001 then
+        T.same(events, { "BN_CONNECTED|false", "BN_DISCONNECTED|false|false", "BN_CONNECTED|true", "BN_DISCONNECTED|true|true" })
+    else
+        T.same(events, { "BN_CONNECTED", "BN_DISCONNECTED|false", "BN_CONNECTED", "BN_DISCONNECTED|true" })
+    end
+end, "returned []")
+
+both("opening and collected appearance notices use the client chat payload", function(ctx)
+    local forever = select(4, GetBuildInfo()) == 16001
+    local events = {}
+    local frame = CreateFrame("Frame")
+    frame:RegisterEvent("CHAT_MSG_OPENING")
+    if forever then frame:RegisterEvent("CHAT_MSG_COLLECTED_APPEARANCE") end
+    frame:SetScript("OnEvent", function(_, event, ...)
+        local message, sender = ...
+        T.eq(sender, "")
+        T.eq(C_ChatInfo.GetChatLineText(select(11, ...)), message)
+        events[#events + 1] = event .. "|" .. message .. "|" .. select("#", ...)
+    end)
+    ctx.state({ incomingChat = { distribution = "OPENING", text = "Opened", lineID = 71 } })
+    local receive = { incomingChat = { distribution = "COLLECTED_APPEARANCE", text = "Collected", lineID = 72 } }
+    if forever then
+        ctx.state(receive)
+    else
+        T.raises(function() ctx.state(receive) end, "supported distribution")
+        T.eq(C_ChatInfo.IsValidChatLine(72), false)
+    end
+    local expected = forever and { "CHAT_MSG_OPENING|Opened|18", "CHAT_MSG_COLLECTED_APPEARANCE|Collected|18" }
+        or { "CHAT_MSG_OPENING|Opened|17" }
+    T.same(events, expected)
+end, "returned []", nil, true)
+
+test("Forever shard transfer confirmation consumes one pending transfer out of combat", function()
+    W.ok(9, function(ctx)
+        local events = watch("SHARD_TRANSFER")
+        C_PlayerInteractionManager.ShardTransferConfirm()
+        ctx.state({ shardTransfer = { deadline = GetTime() + 10 } })
+        ctx.combat(true)
+        C_PlayerInteractionManager.ShardTransferConfirm()
+        T.eq(GetEvictionTimeRemaining(), 10)
+        T.same(events, {})
+        ctx.combat(false)
+        C_PlayerInteractionManager.ShardTransferConfirm()
+        C_PlayerInteractionManager.ShardTransferConfirm()
+        T.eq(GetEvictionTimeRemaining(), 0)
+        ctx.advance(0)
+        T.same(events, { "SHARD_TRANSFER" })
+    end, W.FOREVER)
+end)
+
 W.finish()
