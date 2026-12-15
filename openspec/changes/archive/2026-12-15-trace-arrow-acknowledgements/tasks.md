@@ -1,0 +1,3 @@
+- [x] Review both inventories, pinned game type and historical caller.
+- [x] Test request order, invalid fixtures, isolation, arity and unsupported calls.
+- [x] Document chosen behavior and evidence limits.

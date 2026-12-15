@@ -6937,3 +6937,14 @@ At level 9 on Forever, an explicit clean check SHALL report retained secret keys
 #### Scenario: Secret value has an ordinary key
 - **WHEN** the marked table has only ordinary keys and a secret value
 - **THEN** the key audit passes
+
+### Requirement: Arrow callout acknowledgement trace
+Level 9 SHALL capture chosen acknowledgement requests for explicitly supplied arrow callout IDs without changing game mode or inferring dismissal.
+
+#### Scenario: Addon repeats a request
+- **WHEN** the addon acknowledges a configured callout twice
+- **THEN** both IDs appear in order in the current trace
+
+#### Scenario: No matching ID
+- **WHEN** an acknowledgement has the wrong arity or names an unconfigured ID
+- **THEN** it remains unsupported and adds no request

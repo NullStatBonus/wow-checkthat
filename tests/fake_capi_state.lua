@@ -17077,6 +17077,27 @@ return function(env)
         end
         def("C_ImmersiveInteraction.HasImmersiveInteraction", function() return active end)
     end
+    -- ArrowCalloutCloseButtonMixin forwards the parent's ID. A request
+    -- does not establish that the client hid the callout.
+    do
+        local path = "C_ArrowCalloutManager.AcknowledgeCallout"
+        capi.areas.arrowCallouts = function(ids)
+            if ids == false then S.arrowCallouts = nil; return end
+            assert(type(ids) == "table", "arrowCallouts needs an ID set")
+            for id, enabled in pairs(ids) do
+                assert(nonnegativeInteger(id) and enabled == true, "invalid arrowCallouts ID")
+            end
+            S.arrowCallouts = { ids = copy(ids), requests = {} }
+        end
+        def(path, function(...)
+            local id = ...
+            local calls = S.arrowCallouts
+            if calls and select("#", ...) == 1 and calls.ids[id] then
+                calls.requests[#calls.requests + 1] = id
+                if st.onChosen then st.onChosen(path) end
+            elseif st.onEmpty then st.onEmpty(path, ...) end
+        end)
+    end
     if client == "forever" then
         -- Only the argument shapes are documented. Fixtures supply the exact
         -- option indices, including their base, and own dialog lifetime.

@@ -724,6 +724,8 @@ Both clients read `player.gmSurveyQuestions={{text="Helpful?",answers={"Yes","No
 
 Enable local call recording with `ctx.state({telemetryRequests={}})`. Inspect `ctx.state().telemetryRequests` for achievement calls on both clients and splash calls on Forever. Rows contain `api` and, when applicable, a nonsecret `achievementID`. Pass `false` to disable recording. Nothing leaves the harness.
 
+On either client, set `ctx.state({arrowCallouts={[42]=true}})` to allow `C_ArrowCalloutManager.AcknowledgeCallout(42)`. Inspect `ctx.state().arrowCallouts.requests` for the ordered IDs, including repeated calls. Setting a new ID set clears the trace. Set `arrowCallouts=false` to disable it. The trace neither displays nor dismisses a callout.
+
 On Forever, set `ctx.state({prototypeDialog={options={[31]={[2]=true},[8]={}}}})`. This permits choice 2 on instance 31 and removal requests for either instance. Inspect `ctx.state().prototypeDialog.requests` for ordered entries such as `{"SelectOption",31,2}` and `{"EnsureRemoved",8}`. Specify exact nonnegative integer IDs and indices. Missing options and unknown instances remain unresolved. Replace the fixture to change the available dialogs and reset the trace. Use `prototypeDialog=false` to disable it. Requests do not open or dismiss UI.
 
 With `ctx.character({discord={enabled=true,authorized=true}})` on Forever, `C_Discord.RefreshAuth()` sets `discord.authRefreshRequested` until reload or fixture replacement. This models an attempt only. It preserves the supplied account state.
