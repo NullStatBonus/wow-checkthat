@@ -1130,6 +1130,77 @@ end)
             self.assertEqual(confidence["typedDefaults"], ["widgetMethods.RefreshCamera"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_unverified_client_contracts_cannot_disappear_from_addon_confidence(self):
+        # Calls run only in the local fake client. These are attribution checks, not live probe recipes.
+        shared = """GetAchievementReward GetInspectTalent GetLFGRoleUpdateMember GetNumScenarios
+                    GetWarGameQueueStatus GuildMasterAbsent setsecurehookforbidden C_ArrowCalloutManager.HideCallout
+                    C_Debug.DashboardIsEnabled C_Debug.ToggleDebugCharInfo Kiosk.ShutdownSession""".split()
+        stubs = {
+            "era": shared + """GetArenaTeamGdfInfo C_Debug.ToggleWindDebugMenu
+                               C_LootHistory.GetExpiration C_LootHistory.SetExpiration""".split(),
+            "forever": shared + """ArchaeologyGetIconInfo GetNumTreasurePickerItems GetPlayerTradeCurrency
+                                   GetPvpTalentInfoBySpecialization GetTargetTradeCurrency GetTaskPOIs
+                                   GetTreasurePickerItemInfo LearnPvpTalents C_Trophy.MonumentCloseMonumentUI
+                                   C_WoWLabsMatchmaking.IsWowLabsMatchmakingMember Kiosk.ShouldDeleteAllCharacters""".split(),
+        }
+        methods = {"Model": "AdvanceTime", "EditBox": "ResetInputMode",
+                   "ModelScene": "TakeActor", "PlayerModel": "ZeroCachedCenterXY"}
+        defaults = {"era": ["SetTableSecurityOption", "StartAuction"], "forever": ["settablesecurity"]}
+        for client, names in stubs.items():
+            defaults[client] += ["GetBattlegroundPoints", "SetLootPortrait"]
+            calls = [name + "()" for name in names + defaults[client][1:]]
+            calls.append(defaults[client][0] + "({}, Enum.TableSecurityOption.DisallowSecretKeys)")
+            calls += ['CreateFrame("%s"):%s()' % pair for pair in methods.items()]
+            calls.append("table.freeze({})")
+            folder = self.folder({
+                "Core.lua": "local _, ns = ...\nfunction ns.check()\n" + "\n".join(calls) + "\nend\n",
+                "tests/test_contracts.lua": 'local ct = ...\nct.test("calls", function(ctx) ctx.ns.check() end)\n',
+            }, bare=True)
+            code, out, err = self.run_test(folder, "--client", client, "--format", "json", "--confidence-min", "HIGH")
+            self.assertEqual(code, 1, err + out)
+            report = json.loads(out)
+            self.assertEqual(report["failed"], 0, out)
+            evidence = report["confidence"][client]
+            self.assertEqual(evidence["level"], "PARTIAL")
+            self.assertEqual(evidence["unmodeledStubs"], sorted(names))
+            self.assertEqual(evidence["typedDefaults"], sorted(defaults[client] + ["widgetMethods." + n for n in methods.values()]))
+            self.assertIn("table.freeze", evidence["chosenDefaults"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_injected_catalog_registration_does_not_prove_a_matching_simulator_trigger(self):
+        events = {"era": ["SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE", "ACCOUNT_MONEY"],
+                  "forever": ["PLAYERBANKBAGSLOTS_CHANGED"]}
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+ns.subscribe = function(name) f:RegisterEvent(name) end
+f:SetScript("OnEvent", function(_, event) ns.seen = event end)
+""",
+            "tests/test_events.lua": """
+local ct = ...
+local events = { era = { "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE", "ACCOUNT_MONEY" },
+                 forever = { "PLAYERBANKBAGSLOTS_CHANGED" } }
+ct.test("listeners", {scenario="listeners"}, function(ctx)
+    for _, event in ipairs(events[ctx.client]) do
+        ctx.ns.subscribe(event)
+        ctx.fire(event)
+        ctx.eq(ctx.ns.seen, event, event)
+    end
+end)
+""",
+        }, bare=True)
+        path = Path(folder) / "scenarios.json"
+        for source, expected in (("simulator", "unverified"), ("injected", "verified")):
+            cases = {c: {"listeners": {"checks": names, "eventSequence": [{"event": n, "source": source} for n in names]}}
+                     for c, names in events.items()}
+            path.write_text(json.dumps(cases))
+            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--format", "json")
+            self.assertEqual(code, int(source == "simulator"), err + out)
+            self.assertEqual({r["client"]: r["status"] for r in json.loads(out)["scenarios"]},
+                             {c: expected for c in events})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_chosen_answers_lower_confidence_only_when_the_addon_uses_them(self):
         folder = self.folder({
             "Core.lua": """
