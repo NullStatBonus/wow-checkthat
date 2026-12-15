@@ -404,6 +404,51 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(rows["Util.Run"]["addonFamilies"], "")
         self.assertEqual(rows["Util.Run"]["source"], "no probe result")
 
+    def test_model_scope_is_client_and_provider_specific_without_promoting_live_evidence(self):
+        captures = {"era": ("1", {"build": "1"}), "forever": ("2", {"build": "2"})}
+        classes = {("api", name): ("modeled", "character-state") for name in
+                   ("JoinLFG", "NeutralPlayerSelectFaction", "Other")}
+        arrow = ("cApi", "C_ArrowCalloutManager.AcknowledgeCallout")
+        classes[arrow] = ("modeled", "capi-state")
+        classes["api", "JoinSingleLFG"] = ("modeled", "Blizzard UI Lua")
+        classes["api", "SearchLFGJoin"] = ("stub", "character-state")
+        classes["widgetMethods", "JoinLFG"] = ("modeled", "character-state")
+        with tempfile.TemporaryDirectory() as d:
+            for client, (build, _) in captures.items():
+                scopes = {}
+                totals = cov.write_inventory(os.path.join(d, client + "-inventory.csv"),
+                    {"client": client, "build": build}, classes, classes, {}, {arrow: "gate"}, scopes)
+                self.assertEqual(totals["calls"], {"modeled": 6, "stub": 1})
+                label = "request-only" if client == "era" else "simulated-outcome"
+                self.assertEqual(scopes, {"active": {label: 2}, "deferred": {"request-only": 1}})
+            cov.write_revision_evidence(d, captures)
+            with open(os.path.join(d, "revision-evidence.csv")) as stream:
+                rows = {(r["category"], r["name"]): r for r in csv.DictReader(stream)}
+            for key, row in rows.items():
+                self.assertEqual(row["eraProbe"], "unobserved")
+                self.assertEqual(row["foreverLive"], "")
+                labels = (row["eraModelScope"], row["foreverModelScope"])
+                if key == arrow:
+                    self.assertEqual(labels, ("request-only", "request-only"))
+                elif key in {("api", "JoinLFG"), ("api", "NeutralPlayerSelectFaction")}:
+                    self.assertEqual(labels, ("request-only", "simulated-outcome"))
+                else:
+                    self.assertEqual(labels, ("", ""))
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_reviewed_scopes_match_installed_providers_once(self):
+        for client in ("era", "forever"):
+            expected = {}
+            for target, provider, category, scope, names in cov.MODEL_SCOPES:
+                if target in ("both", client):
+                    for name in names.split():
+                        key = (category, name)
+                        self.assertNotIn(key, expected, (client, key))
+                        expected[key] = ("modeled", provider)
+            got = cov.probe(client, sorted(expected))
+            for key, value in expected.items():
+                self.assertEqual(tuple(got[key]), value, (client, key, got[key]))
+
     def test_inventory_keeps_unused_paths_and_deduplicates_widget_names(self):
         surface = {"functions": ["Idle"], "namespaces": {"C_X": ["Call"]},
                    "widgets": {"Frame": ["Show"], "Button": ["Show"]},

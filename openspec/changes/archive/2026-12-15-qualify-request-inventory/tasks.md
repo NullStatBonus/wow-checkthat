@@ -1,0 +1,4 @@
+- [x] Verify provider scope against installed client paths.
+- [x] Check additive reports, totals and revision boundaries.
+- [x] Reproduce missed Era join attribution and verify PARTIAL confidence from addon calls.
+- [x] Document blank scope and simulated outcomes.

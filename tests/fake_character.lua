@@ -15967,7 +15967,7 @@ return function(env)
                     local s = lfg()
                     local ids = s.traceJoinRequests and s.selected and s.selected[category]
                     if select("#", ...) == 1 and ids and #ids > 0 then
-                        request("JoinLFG", category, copy(ids))
+                        return request("JoinLFG", category, copy(ids))
                     elseif st.onDefault then st.onDefault("JoinLFG", ...) end
                 end
                 d.JoinSingleLFG = function(...)
@@ -15975,7 +15975,7 @@ return function(env)
                     local row = lfg().traceJoinRequests and isID(id) and dungeon(id)
                     if select("#", ...) == 2 and isID(category) and type(row) == "table"
                         and (not row.category or row.category == category) then
-                        request("JoinSingleLFG", category, {id})
+                        return request("JoinSingleLFG", category, {id})
                     elseif st.onEmpty then st.onEmpty("JoinSingleLFG", ...) end
                 end
             end

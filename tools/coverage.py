@@ -246,17 +246,57 @@ def gap_work(gaps):
     return {"confirmedHooks": hooks, "reviewEmpty": empty, "otherGaps": other, "unresolved": empty + other}
 
 
-def write_inventory(path, surface, names, classes, usage, deferred=None):
+# Only reviewed providers. An unmarked model makes no claim about outcomes.
+ERA_REQUESTS_WITH_FOREVER_OUTCOMES = """JoinLFG JoinSingleLFG SearchLFGJoin SearchLFGLeave SearchLFGSort
+    RefreshLFGList SetLFGComment NeutralPlayerSelectFaction"""
+MODEL_SCOPES = (
+    ("both", "character-state", "api", "request-only", """
+        SetPOIIconOverlapDistance SetPOIIconOverlapPushDistance ChannelSetAllSilent ChannelSetPartyMemberSilent
+        GMSurveyAnswerSubmit GMSurveyCommentSubmit GMSurveySubmit GetGMTicket DeleteGMTicket GMResponseResolve
+        GMReportLag ReportBug ReportSuggestion UnlearnSpecialization SetSpellbookPetAction TurnInGuildCharter
+        OfferPetition JoinArena JoinSkirmish JoinRatedBattlefield StartWarGame StartWarGameByName
+        StartSpectatorWarGame UpdateWarGamesList RequestBattlegroundInstanceInfo RequestRandomBattlegroundInstanceInfo
+        RequestRatedInfo"""),
+    ("both", "capi-state", "cApi", "request-only", """
+        C_ArrowCalloutManager.AcknowledgeCallout C_Debug.TeleportToMapLocation C_Debug.TeleportToMapDebugObject"""),
+    ("both", "capi-state", "tableMethods", "request-only", "Kiosk.StartSession"),
+    ("era", "character-state", "api", "request-only", ERA_REQUESTS_WITH_FOREVER_OUTCOMES + """
+        GMSubmitBug GMSubmitSuggestion BuyArenaCharter TurnInArenaPetition JoinWorldPVPQueue
+        ArenaTeamRoster CloseArenaTeamRoster SortArenaTeamRoster ArenaTeamInviteByName ArenaTeamUninviteByName
+        ArenaTeamSetLeaderByName ArenaTeamDisband ArenaTeamLeave AcceptArenaTeam DeclineArenaTeam"""),
+    ("forever", "character-state", "api", "simulated-outcome", ERA_REQUESTS_WITH_FOREVER_OUTCOMES),
+    ("forever", "character-state", "api", "request-only", """
+        SetTradeCurrency JoinRatedSoloShuffle BattlefieldMgrQueueRequest StartSoloShuffleWarGameByName
+        StartSpectatorSoloShuffleWarGame"""),
+    ("forever", "character-state", "cApi", "request-only", """
+        C_Discord.Authorize C_Discord.UpdateGuildLobby C_Discord.RefreshAuth
+        C_PvP.StartSoloRBGWarGameByName C_PvP.StartSpectatorSoloRBGWarGame"""),
+    ("forever", "capi-state", "api", "request-only", "SolveArtifact"),
+    ("forever", "capi-state", "cApi", "request-only", "C_PrototypeDialog.SelectOption C_PrototypeDialog.EnsureRemoved"),
+    ("forever", "capi-state", "tableMethods", "request-only", "Kiosk.EnableGodMode Kiosk.RequestHousingReset"),
+)
+
+
+def write_inventory(path, surface, names, classes, usage, deferred=None, scope_counts=None):
     deferred = deferred or {}
     totals = {"calls": Counter(), "tableMethods": Counter()}
+    reviewed = {(cat, name, source): scope for client, source, cat, scope, paths in MODEL_SCOPES
+                if client in ("both", surface["client"]) for name in paths.split()}
+    counts = {"active": Counter(), "deferred": Counter()}
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["client", "build", "category", "name", "class", "source", "addonFamilies", "deferredBy"])
+        writer.writerow(["client", "build", "category", "name", "class", "source", "addonFamilies", "deferredBy", "modelScope"])
         for cat, name in sorted(names):
             cls, source = classes.get((cat, name), ("unknown", "no probe result"))
             totals["calls" if cat in CALLS else "tableMethods"][cls] += 1
             families = usage.get(cat, {}).get(name, [0])[0] if cat in CALLS else ""
-            writer.writerow([surface["client"], surface["build"], cat, name, cls, source, families, deferred.get((cat, name), "")])
+            gate = deferred.get((cat, name), "")
+            scope = reviewed.get((cat, name, source), "") if cls == "modeled" else ""
+            if scope:
+                counts["deferred" if gate else "active"][scope] += 1
+            writer.writerow([surface["client"], surface["build"], cat, name, cls, source, families, gate, scope])
+    if scope_counts is not None:
+        scope_counts.update(counts)
     return totals
 
 
@@ -271,7 +311,7 @@ def write_revision_evidence(out, captures):
             for row in csv.DictReader(stream):
                 if row["client"] != client or row["build"] != build:
                     raise ValueError(f"{client}: inventory does not match {build}")
-                rows[row["category"], row["name"]] = (row["class"], row["deferredBy"])
+                rows[row["category"], row["name"]] = (row["class"], row["deferredBy"], row.get("modelScope", ""))
         results = evidence[client] = {}
         if not build or capture.get("build") != build:
             continue
@@ -284,18 +324,20 @@ def write_revision_evidence(out, captures):
                 results[name] = (status, json.dumps(value, separators=(",", ":")))
     with open(os.path.join(out, "revision-evidence.csv"), "w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
-        writer.writerow(columns)
+        writer.writerow(columns + [client + "ModelScope" for client in captures])
         for key in sorted(set().union(*inventories.values())):
             cat, name = key
             fields = [cat, name]
+            scopes = []
             for client, (build, capture) in captures.items():
-                cls, gate = inventories[client].get(key, ("", ""))
+                cls, gate, scope = inventories[client].get(key, ("", "", ""))
+                scopes.append(scope)
                 query = "Frame." + name if cat == "widgetMethods" else name
                 status, value = evidence[client].get(query, ("unobserved", ""))
                 if not build or capture.get("build") != build:
                     status = "build-mismatch"
                 fields.extend((build, "present" if cls else "absent", cls, status, value, gate))
-            writer.writerow(fields)
+            writer.writerow(fields + scopes)
 
 
 def event_delivery(client, usage):
@@ -513,8 +555,10 @@ def main(argv=None, *, ui_files=None):
                 capture = json.load(f)
             captures[client] = (surface["build"], capture)
             deferred = deferred_features(surface["build"], inventory, capture)
-            totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage, deferred)
-            scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values())}
+            scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values()), "modelScope": {}}
+            totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory,
+                                     all_classes, usage, deferred, scope["modelScope"])
+            print(f"{client} reviewed active models:", dict(scope["modelScope"]["active"]))
             scope["activeGaps"] = active_gaps(inventory, all_classes, deferred)
             scope["gapWork"] = gap_work(scope["activeGaps"])
             print(f"{client} active gaps:", {k: sum(v.values()) for k, v in sorted(scope["activeGaps"].items())})

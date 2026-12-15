@@ -1180,6 +1180,12 @@ end)
 local _, ns = ...
 function ns.refresh() C_Discord.RefreshAuth() end
 function ns.request()
+    C_ArrowCalloutManager.AcknowledgeCallout(42)
+    if not C_LFGInfo.IsLFREnabled() then
+        JoinLFG(1)
+        JoinSingleLFG(1, 11)
+        NeutralPlayerSelectFaction(2)
+    end
     SetPOIIconOverlapDistance(1)
     SetPOIIconOverlapPushDistance(2)
     ChannelSetAllSilent("Custom", "Scout", true)
@@ -1209,8 +1215,10 @@ end
             "tests/test_requests.lua": """
 local ct = ...
 ct.test("outbound", function(ctx)
+    ctx.state({arrowCallouts={[42]=true}})
     ctx.character({
-        player={gmEuropaBugsEnabled=true,gmEuropaSuggestionsEnabled=true,gmSurveyQuestions={{text="Helpful?",answers={"Yes"}}}},
+        player={faction="Neutral",canSelectFaction=true,gmEuropaBugsEnabled=true,gmEuropaSuggestionsEnabled=true,
+            gmSurveyQuestions={{text="Helpful?",answers={"Yes"}}}},
         channels={{name="Custom", roster={{name="Scout"}}}},
         group={type="party",members={{name="Guard"}}},
         quests={tracePOIOverlap=true},
@@ -1218,8 +1226,11 @@ ct.test("outbound", function(ctx)
     if rawget(_G, "C_Discord") then
         ctx.character({discord={enabled=true},guild={name="Guild",isOfficer=true},
             talents={tabs={{id=62,name="Arcane"}}}})
+    else
+        ctx.character({lfg={traceJoinRequests=true,selected={[1]={11}},dungeons={[11]={category=1}}}})
     end
     ctx.ns.request()
+    ctx.eq(ctx.state().arrowCallouts.requests[1],42,"acknowledgement")
     if rawget(_G, "C_Discord") then
         ctx.character({discord={enabled=true, authorized=true}})
         ctx.ns.refresh()
@@ -1241,9 +1252,9 @@ end)
             expected = ["SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance", "ChannelSetAllSilent",
                         "ChannelSetPartyMemberSilent", "GMSurveyAnswerSubmit", "GMSurveyCommentSubmit",
                         "GMSurveySubmit", "GetGMTicket", "DeleteGMTicket", "GMResponseResolve", "GMReportLag",
-                        "ReportBug", "ReportSuggestion", "UnlearnSpecialization"]
+                        "ReportBug", "ReportSuggestion", "UnlearnSpecialization", "C_ArrowCalloutManager.AcknowledgeCallout"]
             if client == "era":
-                expected.extend(["GMSubmitBug", "GMSubmitSuggestion"])
+                expected.extend(["GMSubmitBug", "GMSubmitSuggestion", "JoinLFG", "JoinSingleLFG", "NeutralPlayerSelectFaction"])
             if client == "forever":
                 expected.extend(["C_Discord.Authorize", "C_Discord.UpdateGuildLobby", "C_Discord.RefreshAuth"])
             confidence = report["confidence"][client]
