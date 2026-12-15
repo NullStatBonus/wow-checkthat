@@ -52,6 +52,19 @@ local function copy(v)
     return out
 end
 
+-- Only inspect templates actually used during an audit. Never pass the payload to the recorder.
+local function containsPlaceholder(v)
+    if type(v) ~= "table" then return v == "Player-0-00000000" end
+    if v.redacted == true then return true end
+    for _, x in pairs(v) do if containsPlaceholder(x) then return true end end
+    return false
+end
+
+local function redacted(rec)
+    if rec.redacted == nil then rec.redacted = containsPlaceholder(rec.vals) end
+    return rec.redacted
+end
+
 local function split(key)
     local out = {}
     if key ~= "" then for part in (key .. ","):gmatch("([^,]*),") do out[#out + 1] = part end end
@@ -116,7 +129,7 @@ local SPECIAL = {
             local key = max ~= nil and parts(seconds, abbr, max) or parts(seconds, abbr)
             local rec = prepared[table.concat(key, ",")]
             if rec and rec.n >= 1 then
-                if st.onMeasured then st.onMeasured(path, (key.approximate or select("#", ...) > 0) and "nearest" or "exact", rec.build) end
+                if st.onMeasured then st.onMeasured(path, (key.approximate or select("#", ...) > 0) and "nearest" or "exact", rec.build, redacted(rec)) end
                 return rec.vals[1]
             end
             return before(self, seconds, abbreviation, ...)
@@ -133,7 +146,7 @@ local SPECIAL = {
             local s = st and st.capi and st.capi.get and st.capi.get()
             if s and type(s.flags) == "table" and s.flags.dailyResetHour ~= nil then return before() end
             local now = rawget(_G, "GetServerTime") and _G.GetServerTime() or nil
-            if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "derived", rec.build) end
+            if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "derived", rec.build, redacted(rec)) end
             if not number(now) then return rec.vals[1] end
             return (resetAt - now) % 86400
         end
@@ -145,7 +158,7 @@ local SPECIAL = {
             local zoom = type(m) == "table" and type(m.GetZoom) == "function" and m:GetZoom() or 0
             local rec = prepared[("%d"):format(tonumber(zoom) or 0)]
             if rec and rec.n >= 1 then
-                if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "exact", rec.build) end
+                if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "exact", rec.build, redacted(rec)) end
                 return rec.vals[1]
             end
             return before(...)
@@ -240,7 +253,7 @@ return function(st, data)
                     local parts = keyParts(a, ...)
                     local rec = prepared[table.concat(parts, ",")]
                     if not rec then return before(a, ...) end
-                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build) end
+                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build, redacted(rec)) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)
@@ -265,7 +278,7 @@ return function(st, data)
                             return
                         end
                     end
-                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build) end
+                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build, redacted(rec)) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)
@@ -286,7 +299,7 @@ return function(st, data)
                         for i = 1, rec.n do if type(rec.vals[i]) == "table" and rec.vals[i].redacted == true then rec = nil; break end end
                     end
                     if not rec then return before(...) end
-                    if st.onMeasured then st.onMeasured(path, not parts.approximate and prepared[key] and "exact" or "nearest", rec.build) end
+                    if st.onMeasured then st.onMeasured(path, not parts.approximate and prepared[key] and "exact" or "nearest", rec.build, redacted(rec)) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)

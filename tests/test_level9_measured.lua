@@ -82,6 +82,28 @@ test("feat/ctprobe-values level 9: a measured function is marked measured-values
     T.eq(H.measuredValues("era"), nil, "no file: nothing measured")
     T.same(FAKE_MEASURED({ installedFrom = {}, generated = {} }, nil), {}, "no data installs nothing")
 end)
+test("redacted measured returns flag each affected call once without changing its answer", function()
+    H.stub(_G, "UnitHasPowerType", function() end)
+    local st = { installedFrom = { UnitHasPowerType = "fake_typed.lua" }, surface = { build = "1.15.9.71313" } }
+    local counts = {}
+    local stop = H.recordEmptyCalls(st, { "@tests/" }, nil, counts)
+    FAKE_MEASURED(st, { UnitHasPowerType = {
+        ["player"] = { n = 2, build = st.surface.build, v = {
+            { text = { redacted = true, len = 3 } }, { redacted = true, len = 1 } } },
+        ["target"] = { n = 1, build = st.surface.build, v = { "Player-0-00000000" } },
+        ["pet"] = { n = 1, build = st.surface.build, v = { "xxx" } },
+    } })
+    local row, text = UnitHasPowerType("player")
+    T.eq(row.text, "xxx")
+    T.eq(text, "x")
+    local guid = UnitHasPowerType("target")
+    local plain = UnitHasPowerType("pet")
+    stop()
+    T.eq(guid, "Player-0-00000000")
+    T.eq(plain, "xxx")
+    T.same(counts, { UnitHasPowerType = { exact = 3, current = 3, redacted = 2 } })
+end)
+
 test("measured calls attribute each selected answer to its own build", function()
     H.stub(_G, "UnitHasPowerType", function() end)
     local st = { installedFrom = { UnitHasPowerType = "fake_typed.lua" }, surface = { build = "1.15.9.71313" } }

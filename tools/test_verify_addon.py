@@ -845,6 +845,14 @@ end)
         self.runs["another"]["steps"]["row.restore"]["verdict"] = "pending"
         self.assertFalse(self.report()["verified"])
 
+    def test_current_redacted_return_cannot_verify_addon(self):
+        self.got["measuredCalls"]["era"] = {"Read": dict(exact=1, current=1, redacted=1)}
+        report = self.report()
+        self.assertFalse(report["offlinePassed"])
+        self.assertTrue(report["clients"]["era"]["attributedCalls"])
+        self.assertFalse(report["verified"])
+        self.assertTrue(report["clients"]["forever"]["verified"])
+
     def test_untested_or_approximate_answer_never_counts_as_full_proof(self):
         for counts in ({}, dict(current=True, exact=1), dict(current=1, exact=2, derived=-1)):
             self.got["measuredCalls"]["era"] = {"Find": counts}

@@ -1589,6 +1589,22 @@ end)
             self.assertEqual(report["measuredCalls"][client], {})
             self.assertEqual(report["confidence"][client]["mockAnswers"]["UnitHasPowerType"]["matched"], 1)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measurement_gate_rejects_current_redacted_answer(self):
+        folder = self.folder({
+            "Core.lua": 'local name = GetBindingName("player")',
+            "tests/test_m.lua": 'local ct = ...; ct.test("load", function() end)',
+        }, bare=True)
+        for fmt in ("json", "junit"):
+            code, out, err = self.run_test(folder, "--client", "era", "--format", fmt, "--require-current-measurements")
+            self.assertEqual(code, 1, err + out)
+            if fmt == "json":
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0)
+                self.assertEqual(report["measuredCalls"]["era"]["GetBindingName"], dict(current=1, exact=1, redacted=1))
+            else:
+                self.assertIn('name="measuredCalls.era.GetBindingName.redacted" value="1"', out)
+
     def test_measurement_gate_allows_current_and_unused_but_rejects_mixed_origins(self):
         got = dict(clients=["era", "forever"], results=[dict(client="era", name="read", file="test.lua", ok=True)],
                    leftOut=0, outputs={}, skipped=[], emptyCalls={}, nilReads={}, warnings={}, builds={},

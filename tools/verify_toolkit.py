@@ -99,7 +99,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
                 or not counts_match(inventory, **inventories[client])):
             sys.exit(f"Invalid RowCheck {client} measurement inventory")
         calls = result.get("measuredCalls")
-        if not verify_addon.current_calls(calls) or any(c.get("nearest") for c in calls.values()):
+        if not verify_addon.current_calls(calls) or verify_addon.approximate_calls(calls):
             sys.exit(f"Invalid RowCheck {client} measured calls")
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]]

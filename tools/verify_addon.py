@@ -14,12 +14,17 @@ def writer_version(value):
     return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", value) else "unknown"
 
 
+def approximate_calls(calls):
+    return any(c.get("nearest") or c.get("redacted") for c in calls.values())
+
+
 def current_calls(calls):
     """Every recorded answer must have one method and one current build attribution."""
     return isinstance(calls, dict) and all(
         isinstance(api, str) and api and isinstance(c, dict)
-        and c.keys() <= {"exact", "derived", "nearest", "current", "unknown", "stale"}
+        and c.keys() <= {"exact", "derived", "nearest", "current", "unknown", "stale", "redacted"}
         and all(type(n) is int and n >= 0 for n in c.values())
+        and c.get("redacted", 0) <= c.get("current", 0)
         and not c.get("unknown") and not c.get("stale")
         and 0 < c.get("current", 0) == c.get("exact", 0) + c.get("derived", 0) + c.get("nearest", 0)
         for api, c in calls.items())
@@ -87,7 +92,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         extra = sorted(set(predicted) - set(steps))
         strict_count = sum(f.startswith(cl + ":") for f in strict)
         offline = bool(replay and seed_ok and not strict_count and verified == len(scenarios) > 0
-                       and checks["level"] == "HIGH" and not any(c.get("nearest") for c in measured.values())
+                       and checks["level"] == "HIGH" and not approximate_calls(measured)
                        and corpus_scan.complete_seeds(seed)
                        and build and seed["build"] == got["builds"].get(cl) == build
                        and steps and not missing and not extra and all(p["predicted"] == "pass" for p in predicted.values())

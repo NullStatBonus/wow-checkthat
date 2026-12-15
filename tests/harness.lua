@@ -3620,7 +3620,8 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             local counts = measured[name] or {}
             measured[name] = counts
             counts[defaulted] = (counts[defaulted] or 0) + 1
-            local build = ...
+            local build, redacted = ...
+            if redacted then counts.redacted = (counts.redacted or 0) + 1 end
             local source = not build and "unknown" or st.surface and build == st.surface.build and "current" or "stale"
             counts[source] = (counts[source] or 0) + 1
             return
