@@ -1,0 +1,39 @@
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class FrameParents(unittest.TestCase):
+    def test_complete_wins_and_partial_only_requires_agreement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = Path(__file__).resolve().parents[1]
+            for path in ("CheckThat/Model/Json.lua", "tests/fake_xml.lua", "tools/frame_fields_from_source.lua"):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).symlink_to(source / path)
+            clients = root / "tools/clients"
+            clients.mkdir()
+            output = clients / "frame-fields.json"
+            output.write_text('{"format":1,"clients":{}}')
+            frames = {key: {"kind": "Frame"} for key in ("A", "B", "C")}
+            parent, detached = {"parent": "UIParent"}, {"root": True}
+            rows = {"full": {"v": {"complete": True, "frames": {"A": detached}}},
+                    "first": {"v": {"frames": {"A": parent, "B": parent, "C": detached}}},
+                    "second": {"v": {"frames": {"B": detached, "C": detached}}}}
+            bundle = {name: {"build": "1", "gaps": {"W13": rows}} for name in ("era", "forever")}
+            for name in bundle:
+                (clients / (name + ".json")).write_text(json.dumps({"build": "1", "frames": frames}))
+
+            def generate():
+                (clients / "measured-gaps.json").write_text(json.dumps({"clients": bundle}))
+                return subprocess.run(["luajit", str(root / "tools/frame_fields_from_source.lua"), "--parents"], capture_output=True, text=True)
+
+            result = generate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            saved = output.read_text()
+            self.assertEqual(json.loads(saved)["parents"]["forever"], {"A": "", "C": ""})
+            rows["first"]["sourceBuild"] = "2"
+            self.assertIn("source mismatch", generate().stderr)
+            self.assertEqual(output.read_text(), saved)

@@ -147,7 +147,7 @@ CALIBRATION_FIELDS = {
     "W6": ("ReputationFrame",), "W7": ("samples",), "W9": ("events",),
     "W10": ("layouts",),
     "W11": ("button", "buttonPanel", "editBox", "editBoxInput", "itemButton", "itemButtonTemplate"),
-    "W12": ("templates",), "W15": ("dropdown", "sliders"),
+    "W12": ("templates",), "W13": ("frames",), "W15": ("dropdown", "sliders"),
     "W16": ("events", "findVisible"), "W17": ("hover",), "W18": ("open",),
     "W19": ("protected",), "W21": ("childName", "parentName", "hasParent", "id", "order"),
     "W23": ("types",), "W24": ("before", "afterShow", "afterHide"),
@@ -165,6 +165,9 @@ def gap_build(bundle, client):
         if name == "I7" and client == "era":
             fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
         rows = gaps.get(name)
+        if name == "W13" and rows:
+            rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict)
+                    and r["v"].get("complete") is True and isinstance(r["v"].get("frames"), dict)}
         if name == "U6" and rows:
             # Target variants accumulate across sessions on the same build.
             if client == "forever":

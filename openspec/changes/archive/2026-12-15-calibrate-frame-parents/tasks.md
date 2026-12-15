@@ -1,0 +1,3 @@
+- [x] Verify scan precedence, disagreement and mixed builds.
+- [x] Regenerate measured parents and compare both clients with W13.
+- [x] Require complete observations in candidate verification and document limits.

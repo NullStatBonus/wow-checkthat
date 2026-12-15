@@ -51,6 +51,9 @@ class Verification(unittest.TestCase):
             readings = gaps["era"]["gaps"]
             with patch.dict(next(iter(gaps["forever"]["gaps"]["I3"].values()))["v"], norepair={}):
                 self.assertEqual(v.gap_build(gaps["forever"], "forever"), "missing")
+            for capture in ({"frames": {"Root": {"root": True}}}, {"complete": True, "frames": [1]}):
+                with patch.dict(readings, W13={"one": {"v": capture}}):
+                    self.assertEqual(v.gap_build(gaps["era"], "era"), "missing")
             with patch.dict(readings, W6={}):
                 check("gaps", "missing")
             with patch.dict(readings, W6={"one": {"v": {"FriendsFrame": {}}}}):
