@@ -782,6 +782,8 @@ Both censuses include the nine catalog reads. Classic LFGFrame.xml passes dungeo
 
 Era 71313 lists the five legacy browse actions. CTProbe reports both finders disabled. Historical [LFRFrame.lua](https://github.com/Gethe/wow-ui-source/blob/6.0.2/FrameXML/LFRFrame.lua#L420-L449) supplies the join, leave and refresh argument shapes. [LFRFrame.xml](https://github.com/Gethe/wow-ui-source/blob/6.0.2/FrameXML/LFRFrame.xml#L9) passes a sort key and line 247 passes comment text. Only explicit Era fixtures trace these calls as chosen. No Era responses, list updates or queue transitions were observed or simulated.
 
+Era 71313 and Forever 71346 list `JoinLFG` and `JoinSingleLFG`. Shared `LFGFrame.lua` lines 1817–1828 pass the category after building a selection. Shared `RaidFinder.lua` line 318 passes a category and raid ID. Era uses these argument shapes for explicit request traces only. CTProbe reports both Era finders disabled. The trace does not establish a live queue response.
+
 Both censuses include SetLFGDungeon and ClearAllLFGDungeons. Shared LFGFrame.lua clears and builds pending selections before issuing a separate join. Era uses these signatures only with a supplied selection map. Order and duplicate suppression follow the existing Forever simulation. CTProbe reports both finders disabled on Era. No successful join or live selection was observed.
 
 Both censuses expose the four finder preference calls. Shared LFGFrame.lua uses caller-owned checkbox and collapse maps and applies header changes to matching group IDs. The Era fixture uses these signatures only when the corresponding map is supplied. No Era panel activation, native defaults or persistence were observed. CTProbe reports dungeon and raid finders disabled on Era 71313.

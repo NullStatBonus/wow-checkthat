@@ -15895,6 +15895,30 @@ return function(env)
                 end
                 d.JoinLFG = function(category) join(category, (lfg().selected or {})[category] or {}) end
                 d.JoinSingleLFG = function(category, id) join(category, {id}) end
+            else
+                -- Era exposes both names with its finders disabled. Snapshot
+                -- intent before the addon clears or reuses its selection.
+                local function request(api, category, ids)
+                    if st.onChosen then st.onChosen(api) end
+                    S.lfgJoinRequests = S.lfgJoinRequests or {}
+                    S.lfgJoinRequests[#S.lfgJoinRequests + 1] = { api = api, category = category, ids = ids }
+                end
+                d.JoinLFG = function(...)
+                    local category = ...
+                    local s = lfg()
+                    local ids = s.traceJoinRequests and s.selected and s.selected[category]
+                    if select("#", ...) == 1 and ids and #ids > 0 then
+                        request("JoinLFG", category, copy(ids))
+                    elseif st.onDefault then st.onDefault("JoinLFG", ...) end
+                end
+                d.JoinSingleLFG = function(...)
+                    local category, id = ...
+                    local row = lfg().traceJoinRequests and isID(id) and dungeon(id)
+                    if select("#", ...) == 2 and isID(category) and type(row) == "table"
+                        and (not row.category or row.category == category) then
+                        request("JoinSingleLFG", category, {id})
+                    elseif st.onEmpty then st.onEmpty("JoinSingleLFG", ...) end
+                end
             end
             local function leave(category, id)
                 local rows = queued()
@@ -19627,6 +19651,8 @@ return function(env)
             need(not out.proposal and (out.proposalResult == "failed" or out.proposalResult == "succeeded"),
                 "lfg.proposalResult needs failed or succeeded without a current proposal")
         end
+        need(out.traceJoinRequests == nil or (client == "era" and type(out.traceJoinRequests) == "boolean"),
+            "lfg.traceJoinRequests needs an Era boolean")
         if client == "era" then
             if out.selected ~= nil then
                 need(type(out.selected) == "table", "lfg.selected needs a category map")
@@ -22184,7 +22210,7 @@ return function(env)
         state.gmSurveyRequests, state.supportRequests = nil, nil
         state.atlasMemberRequest = nil
         state.petSpellbookRequests, state.tradeCurrencyRequests = nil, nil
-        state.legacySearchRequests = nil
+        state.legacySearchRequests, state.lfgJoinRequests = nil, nil
         state.poiOverlapRequests = nil
         state.unlearnSpecializationRequest = nil
     end

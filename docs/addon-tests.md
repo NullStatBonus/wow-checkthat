@@ -1463,6 +1463,8 @@ ctx.character({ lfg = {
 
 `GetScenariosChoiceOrder(out)` refills an optional table. `GetNumRandomScenarios()` counts the separate random list. `GetRandomScenarioInfo(1)` returns the ID, name, type, subtype and level bounds. `GetRandomScenarioBestChoice()` reads the supplied best ID. `GetFlexRaidDungeonInfo(1)` reads the same six fields from the flex list. In this example `GetNumFlexRaidDungeons()` returns 1 and `GetBestFlexRaidChoice()` returns nil. To model an eligible choice, set `bestFlexRaidChoice = 8`. Omit a list to keep its queries unresolved. An empty list represents a known empty catalog. No panel opens or queue starts.
 
+To inspect an Era join attempt, set `ctx.character({lfg={traceJoinRequests=true,selected={[1]={11}},dungeons={[11]={category=1}}}})`. Call `JoinLFG(1)` or `JoinSingleLFG(1,11)`. Each entry in `ctx.character().lfgJoinRequests` contains `api`, `category` and an independent list of `ids`. A batch requires a nonempty selection. A single request needs a known dungeon in the category. Reset and reload clear the trace. Neither call generates a queue or reply.
+
 For pending selections on Era, supply `ctx.character({lfg={selected={},dungeons={[11]={category=1}}}})`. After `SetLFGDungeon(1,11)`, inspect `ctx.character().lfg.selected[1]`. Known IDs appear once in insertion order. `ClearAllLFGDungeons(1)` clears only category 1. Neither call changes preferences, joins a queue or enables a finder. Without `selected`, the calls stay unresolved.
 
 On Era, set `lfg.catalogDetails = true` to test the same nine read-only dungeon queries as Forever. Without this flag, Era keeps reporting these calls as unresolved. The fixture does not enable matchmaking.
