@@ -40,4 +40,33 @@ test("Era visible POI ordinal returns a quest ID and its current quest log index
     end, W.ERA), "returned [72|3|nil|71|2]")
 end)
 
+test("Era raw POIs follow GetQuestPOIs even under collapsed headers", function()
+    W.withState(9, function(ctx, st)
+        T.eq(ClearAutoAcceptQuestSound, nil)
+        ctx.character({ quests = {
+            { id = 71, title = "Other", mapID = 1412, x = .4, y = .6 },
+            { id = 72, title = "Task", mapID = 1411, x = .4, y = .6, isTask = true },
+            { title = "Folded", header = true, collapsed = true },
+            { id = 73, title = "Hidden", mapID = 1411, x = .4, y = .6 },
+        } })
+        C_QuestLog.SetMapForQuestPOIs(1411)
+        local ids, empty, chosen = {}, 0, nil
+        GetQuestPOIs(ids)
+        T.same(ids, {73})
+        T.eq(QuestPOIGetQuestIDByVisibleIndex(1), nil)
+        st.onChosen = function(name) chosen = name end
+        st.onEmpty = function(name) if name == "QuestPOIGetQuestIDByIndex" then empty = empty + 1 end end
+        T.eq(QuestPOIGetQuestIDByIndex(1), ids[1])
+        T.eq(chosen, "QuestPOIGetQuestIDByIndex")
+        C_QuestLog.SetMapForQuestPOIs(1412)
+        T.eq(QuestPOIGetQuestIDByIndex(1), 71)
+        T.eq(select("#", QuestPOIGetQuestIDByIndex(2)), 0)
+        T.eq(select("#", QuestPOIGetQuestIDByIndex("1")), 0)
+        T.eq(select("#", QuestPOIGetQuestIDByIndex(1, nil)), 0)
+        ctx.character({ quests = {} })
+        T.eq(select("#", QuestPOIGetQuestIDByIndex(1)), 0)
+        T.eq(empty, 4)
+    end, W.ERA)
+end)
+
 W.finish()

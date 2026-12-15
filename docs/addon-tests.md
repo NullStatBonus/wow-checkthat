@@ -792,6 +792,8 @@ Set `pvp.spectator` to true or false for the spectating query on either
 client. An absent flag returns nil on Era and false on Forever.
 On Forever, set `pvp.spectator=false` explicitly to record a start request. For an active spectator, supply `ctx.character({pvp={spectator=true,spectateTarget={targetName="Scout",qualityBySlot={[16]=3}}}})`. Slot zero is valid. Missing qualities remain unresolved. Read `ctx.character().pvp.spectateRequest` for the last request (`start`, `next`, `previous` or `leave`). Supply the next PvP snapshot to change the target or stop spectating. Requests do not change game mode or generate server replies.
 
+On Era, `QuestPOIGetQuestIDByIndex(1)` reads the first ID in the selected map's `GetQuestPOIs` list, including quests under collapsed headers. Use `QuestPOIGetQuestIDByVisibleIndex` for visible rows. On Forever, `ClearAutoAcceptQuestSound()` removes the configured sound kit for future requests. It leaves active sound handles alone. Set `sounds.autoAcceptQuestSoundKitID` again to restore playback. Both operations use chosen behavior and limit confidence to PARTIAL.
+
 On Forever, changes to
 `pvp.battlegrounds`, `pvp.brawl` and `pvp.specialBrawl` notify the PvP lists.
 Supply `sounds.autoAcceptQuestSoundKitID` to observe the sound request from

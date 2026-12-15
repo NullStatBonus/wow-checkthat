@@ -1945,17 +1945,28 @@ return function(env)
         end
         d["C_TaskQuest.GetQuestsOnMap"] = function(map) return pois(map, true) end
         d["C_QuestLog.GetQuestsOnMap"] = function(map) return pois(map, false) end
+        local function questPOIs() return pois(d["C_QuestLog.GetMapForQuestPOIs"](), false) end
         -- Historical QuestMapFrame fills a caller-owned list with IDs for the selected POI map.
         d.GetQuestPOIs = function(out)
             if type(out) ~= "table" then return end
-            for i, poi in ipairs(pois(d["C_QuestLog.GetMapForQuestPOIs"](), false)) do
+            for i, poi in ipairs(questPOIs()) do
                 out[i] = poi.questID
             end
         end
         if client == "era" then
+            -- Use the fixture list before visibility filtering. Native ordering is unmeasured.
+            d.QuestPOIGetQuestIDByIndex = function(...)
+                local index = ...
+                local poi = select("#", ...) == 1 and isID(index) and questPOIs()[index]
+                if poi then
+                    if st.onChosen then st.onChosen("QuestPOIGetQuestIDByIndex") end
+                    return poi.questID
+                end
+                if st.onEmpty then st.onEmpty("QuestPOIGetQuestIDByIndex", ...) end
+            end
             d.QuestPOIGetQuestIDByVisibleIndex = function(index)
                 local visible = 0
-                for _, poi in ipairs(pois(d["C_QuestLog.GetMapForQuestPOIs"](), false)) do
+                for _, poi in ipairs(questPOIs()) do
                     local logIndex = questRow((byId(poi.questID)))
                     if logIndex then
                         visible = visible + 1
@@ -9890,6 +9901,12 @@ return function(env)
             d.PlayAutoAcceptQuestSound = function()
                 local kit = (S.sounds or {}).autoAcceptQuestSoundKitID
                 if kit then _G.PlaySound(kit) end
+            end
+            d.ClearAutoAcceptQuestSound = function(...)
+                if select("#", ...) == 0 and S.sounds and S.sounds.autoAcceptQuestSoundKitID then
+                    if st.onChosen then st.onChosen("ClearAutoAcceptQuestSound") end
+                    S.sounds.autoAcceptQuestSoundKitID = nil
+                elseif st.onEmpty then st.onEmpty("ClearAutoAcceptQuestSound", ...) end
             end
             d.QuestGetAutoLaunched = function()
                 local q = current()

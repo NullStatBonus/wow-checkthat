@@ -551,6 +551,8 @@ Vehicle next and previous seat calls cycle through empty eligible seats when the
 
 In `ctx.character`, set `player.fullControl=false` to disable trade in the unit menu. The flags `player.outOfBounds`, `player.newlyBoosted` and `player.threatWarnings` default to false. Use `player.playTime="partial"` or `"none"` with `player.billingRestMinutes` for the playtime warning. Omit the restriction for normal play. These values are snapshots. Attack start and stop update slots marked `attack=true`. Supply a live attackable target or another unit token. Name matching checks only the selected target.
 
+Era raw quest pin indices follow the selected map’s `GetQuestPOIs` list before visibility filtering. Forever quest sound clearing affects future plays only. Treat both conventions as chosen evidence.
+
 Era accepts explicit `pvp.previousArenaSeasonUsesTeams` and `pvp.arenaTeamRosterShowOffline` booleans as chosen behavior. The roster preference requires `arenaSeasonUsesTeams=true` and an `arenaTeams` catalog. Pass the preference explicitly to the member count query.
 
 To assert outbound calls only, set `pet.traceSpellbookActions=true` on either client or `trade.traceCurrency=true` in an open Forever trade. Read `ctx.character().petSpellbookRequests` for slot and target or `ctx.character().tradeCurrencyRequests` for type and amount. Both traces mark calls as chosen. Check actual action placement and trade results separately.
