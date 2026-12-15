@@ -1827,7 +1827,7 @@ With local client source, restart the test process after you change source files
 
 ## Verify both clients
 
-The maintainer command `ct verify-addon` runs the packaged simulator without optional UI source trees. Use trusted addon folders. This command runs Lua tests with local file access.
+The maintainer command `ct verify-addon` uses the packaged simulator by default. It ignores local UI source settings unless you pass `--ui-source`. Use trusted addon folders. This command runs Lua tests with local file access.
 
 ```sh
 ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --offline-only --out build/row-offline.json
@@ -1835,6 +1835,14 @@ ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-vers
 ```
 
 If your plan needs a dependency or custom setup, pass the same `--hooks plans/myaddon.hooks.lua` file you use with `ct replay-flow`. Hooks run local Lua. Supply only files you trust. The verifier uses that file in both full and focused replays. It checks the final attempt of every selected step on each applicable client. Each must pass, and an automatic step must settle automatically. Use ordinary `ct replay-flow` to explore deliberate partial or skipped outcomes.
+
+For a second comparison with Blizzard UI Lua, run `make ui-source` in the checkout or prepare both clients with [the toolkit](offline-and-recordings.md). Set both printed source paths when using the toolkit. From the checkout run
+
+```sh
+CT_ENV=build/ui-source.env ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --offline-only --ui-source --out build/row-pinned.json
+```
+
+This mode checks both local Git revisions and client builds before running addon code. Missing, dirty or incomplete source checkouts fail without a download. Each required scenario, plan offline block, seeded control and isolated fault needs level 9 providers. A source failure can affect only one client, so inspect both results. Plan flow replay still checks the runner in the plain harness. Assert the exact helper with `ctx.uiSourceInstalled` when an addon depends on it.
 
 Before simulation, `ct verify-addon` checks numeric version comparisons on the first step against the target. It also applies the plan quality checks for plans with `purpose`. A player override cannot prove that an automatic step worked. Strict comparisons require `by: auto` on those results.
 
@@ -1859,6 +1867,8 @@ The guide groups cards by client. Each card names the step, its role and its off
 A player decision covers what remains after the automatic readings. Background steps can finish while the player works on another card. Report format 3 lists conflicting open attempts in `openConflicts`. Review those steps in the original run before ending it. The guide holds import and end instructions for that client until the conflict is resolved. Format 11 also lists unfinished selected cards in `pendingSteps`. Continue these in the original run. The guide lists the cards in plan order and withholds new import commands. A matching open run with no outstanding cards appears under `pendingEnd`. End it and collect the save before repeating those steps. Only finished current runs qualify for verification.
 
 If `unreadableRevisions` is positive, run `ct status` on the same evidence folder. A renamed revision or a run copied into another run’s folder can block verification. For each passing card, the final attempt must agree with the card result and any recorded claim and evidence markers. An earlier pass cannot supply proof during an unfinished retry.
+
+Format 14 adds `clients.<client>.uiSourcePin` only in source mode. Compare the Git commit with the configured pin, check `confidence.uiSourceProviders` and `seeds.confidence.uiSourceProviders` for positive minimum counts, and require `seeds.source` equal to `enabled`. Older reports cannot establish a pinned run.
 
 Format 13 adds `observations` for unresolved steps on each client. An empty list means no matching addon and plan title supplied a record for that step. Each observation shows the plan category, selection when known, saved verdict, retry flag, revision, build and whether the run ended. Check `samePlan` and `sameVersion` before comparing an observation to the current request. These details explain the status without granting verification. They omit names, run IDs, notes and logs.
 

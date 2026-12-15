@@ -20,8 +20,9 @@ PINS = {
 }
 
 
-def git(path, *args):
-    return subprocess.check_output(["git", "-C", path, *args], text=True).strip()
+def git(path, *args, local=False):
+    env = dict(os.environ, GIT_ALLOW_PROTOCOL="", GIT_OPTIONAL_LOCKS="0") if local else None
+    return subprocess.check_output(["git", "-C", path, *args], text=True, env=env).strip()
 
 
 def checkout(path, pin, build):
@@ -35,15 +36,41 @@ def checkout(path, pin, build):
             checkout(Path(tmp), pin, build)
             Path(tmp).rename(path)
         return
-    if git(path, "rev-parse", "HEAD") != pin:
+    verify_checkout(path, pin, build)
+
+
+def verify_checkout(path, pin, build):
+    if git(path, "rev-parse", "HEAD", local=True) != pin:
         raise ValueError(f"{path}: expected commit {pin}")
-    if git(path, "show", "HEAD:version.txt") != build:
+    if git(path, "show", "HEAD:version.txt", local=True) != build:
         raise ValueError(f"{path}: expected census build {build}")
-    if git(path, "status", "--porcelain", "--untracked-files=all"):
+    if git(path, "status", "--porcelain", "--untracked-files=all", local=True):
         raise ValueError(f"{path}: modified checkout")
-    if any(line.startswith("S ") and line.lower().endswith((".lua", ".xml", ".toc"))
-           for line in git(path, "ls-files", "-t").splitlines()):
+    files = git(path, "ls-files", "-v", local=True).splitlines()
+    if any((line[0] == "S" or line[0].islower()) and line.lower().endswith((".lua", ".xml", ".toc"))
+           for line in files):
         raise ValueError(f"{path}: incomplete sparse checkout")
+    if not any(line.startswith("H Interface/AddOns/") and line.lower().endswith(".lua") for line in files):
+        raise ValueError(f"{path}: no Blizzard UI Lua files")
+
+
+def verified_pins():
+    """Return both census pins after verifying the configured local UI sources."""
+    pins = {}
+    for client, (_, pin) in PINS.items():
+        key = "CT_UI_SOURCE_" + client.upper()
+        source = os.environ.get(key)
+        if not source or not (Path(source) / ".git").exists():
+            raise ValueError(f"{key}: expected an existing pinned UI source checkout")
+        version = json.loads((ROOT / "tools/clients" / f"{client}.json").read_text())["build"]
+        try:
+            verify_checkout(Path(source), pin, version)
+        except ValueError as exc:
+            raise ValueError(f"{key}: {exc}") from exc
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise ValueError(f"{key}: could not verify checkout at {source}") from exc
+        pins[client] = pin
+    return pins
 
 
 def check_layouts(build):

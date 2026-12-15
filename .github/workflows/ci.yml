@@ -46,6 +46,28 @@ jobs:
             build/row-offline/guide.txt
             build/row-offline/plan.ct
 
+  pinned-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install LuaJIT and Python
+        run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
+      - name: Python tools
+        run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - name: Verify both Blizzard UI source revisions
+        run: make ui-source
+      - name: Build the toolkit archive
+        run: make build-toolkit
+      - name: Require stock UI providers for RowCheck and seeded controls
+        run: CT_ENV=build/ui-source.env .venv/bin/python tools/verify_toolkit.py --ui-source build/CheckThat-toolkit-*.zip
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('build/row-pinned/report.json') != ''
+        with:
+          name: row-pinned
+          path: build/row-pinned/report.json
+
   # The change gates (policy/gates.rego) on the pull request against its base.
   gates:
     if: github.event_name == 'pull_request'

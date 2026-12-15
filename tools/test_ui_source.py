@@ -1,4 +1,5 @@
 import csv
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -230,6 +231,63 @@ class UISourceTest(unittest.TestCase):
     def test_empty_source_cannot_pass_as_real_coverage(self):
         with self.assertRaisesRegex(ValueError, "Blizzard"):
             ui.require_source("era", {("api", "GetTime"): ("modeled", "clock")})
+
+    def test_verified_pins_requires_two_complete_local_checkouts(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ui, "ROOT", Path(tmp)), \
+                mock.patch.dict(ui.os.environ, {"CT_UI_SOURCE_ERA": "", "CT_UI_SOURCE_FOREVER": ""}):
+            paths = {}
+            pins = {}
+            census = ui.ROOT / "tools/clients"
+            census.mkdir(parents=True)
+            for client, (folder, _) in ui.PINS.items():
+                path = ui.ROOT / folder
+                source = path / "Interface/AddOns/UI.lua"
+                source.parent.mkdir(parents=True)
+                source.write_text("return true\n")
+                (path / "version.txt").write_text(client + "\n")
+                (census / f"{client}.json").write_text(json.dumps({"build": client}))
+                ui.git(path, "init", "-q")
+                ui.git(path, "add", ".")
+                ui.git(path, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                       "-c", "commit.gpgsign=false", "commit", "-qm", "pin")
+                pins[client] = folder, ui.git(path, "rev-parse", "HEAD")
+                paths[f"CT_UI_SOURCE_{client.upper()}"] = str(path)
+
+            with mock.patch.object(ui, "PINS", pins):
+                for key in paths:
+                    with self.subTest(key=key), mock.patch.dict(ui.os.environ, {k: v for k, v in paths.items() if k != key}):
+                        with self.assertRaisesRegex(ValueError, key):
+                            ui.verified_pins()
+                with mock.patch.dict(ui.os.environ, paths):
+                    self.assertEqual(ui.verified_pins(), {client: pin for client, (_, pin) in pins.items()})
+                    path = Path(paths["CT_UI_SOURCE_FOREVER"])
+                    with mock.patch.dict(ui.os.environ, CT_UI_SOURCE_FOREVER=paths["CT_UI_SOURCE_ERA"]):
+                        with self.assertRaisesRegex(ValueError, "expected commit"):
+                            ui.verified_pins()
+                    (census / "forever.json").write_text('{"build": "wrong"}')
+                    with self.assertRaisesRegex(ValueError, "expected census build"):
+                        ui.verified_pins()
+                    (census / "forever.json").write_text('{"build": "forever"}')
+                    source = path / "Interface/AddOns/UI.lua"
+                    source.unlink()
+                    with self.assertRaisesRegex(ValueError, "modified"):
+                        ui.verified_pins()
+                    ui.git(path, "update-index", "--skip-worktree", "Interface/AddOns/UI.lua")
+                    with self.assertRaisesRegex(ValueError, "incomplete"):
+                        ui.verified_pins()
+                    ui.git(path, "update-index", "--no-skip-worktree", "Interface/AddOns/UI.lua")
+                    ui.git(path, "rm", "--cached", "-f", "Interface/AddOns/UI.lua")
+                    ui.git(path, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                           "-c", "commit.gpgsign=false", "commit", "-qm", "empty")
+                    pins["forever"] = path.name, ui.git(path, "rev-parse", "HEAD")
+                    with self.assertRaisesRegex(ValueError, "no Blizzard UI Lua"):
+                        ui.verified_pins()
+                    with mock.patch.dict(ui.os.environ, CT_UI_SOURCE_FOREVER=str(path / "missing")):
+                        with self.assertRaisesRegex(ValueError, "CT_UI_SOURCE_FOREVER"):
+                            ui.verified_pins()
+                    with mock.patch.dict(ui.os.environ, CT_UI_SOURCE_FOREVER=str(ui.ROOT)):
+                        with self.assertRaisesRegex(ValueError, "CT_UI_SOURCE_FOREVER"):
+                            ui.verified_pins()
 
     def test_load_on_demand_requires_a_matching_exercised_provider(self):
         key = ("api", "MacroFrame_SaveMacro")

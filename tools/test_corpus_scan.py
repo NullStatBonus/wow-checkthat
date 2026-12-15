@@ -2188,6 +2188,47 @@ class TargetTest(unittest.TestCase):
 
 
 class SeededTest(unittest.TestCase):
+    def test_seeded_report_requires_providers_for_the_control_and_each_fault(self):
+        from unittest.mock import patch
+        import ct
+
+        original = ct.addon_tests
+
+        for missing_control in (True, False):
+            with self.subTest(missing_control=missing_control):
+                def run(folder, *, name=None, client=None, **kwargs):
+                    self.assertEqual(os.environ.get("CT_UI_SOURCE_ERA"), "/configured-era")
+                    self.assertTrue("CT_UI_SOURCE_FOREVER" not in os.environ, "unselected source was inherited")
+                    self.assertEqual(kwargs["require_ui_source"], {"era"})
+                    if name is None:
+                        # Use the standalone runner to supply actual control checks and events.
+                        with patch.dict(os.environ):
+                            os.environ.pop("CT_UI_SOURCE_ERA")
+                            control = original(folder, **dict(kwargs, require_ui_source=()))
+                        if not missing_control:
+                            control["uiSourceProviders"] = {"era": 42}
+                        return control
+                    diagnostic = cs.SEEDS[name][2]
+                    self.assertEqual(kwargs["check_scenarios"], {client: {name: []}})
+                    return {
+                        "uiSourceProviders": {"era": 0 if name == "layout" and not missing_control else 42}
+                        if client == "era" else {},
+                        "results": [dict(client=client, scenario=name, ok=False, failedCheck=diagnostic.split(":")[0],
+                                         detail="check: " + diagnostic)],
+                    }
+
+                with patch.dict(os.environ, CT_UI_SOURCE_ERA="/configured-era", CT_UI_SOURCE_FOREVER="/ignored-forever"):
+                    with patch.object(ct, "addon_tests", run):
+                        report = cs.seeded_report(2, sources=("era",))
+                    self.assertEqual(os.environ["CT_UI_SOURCE_FOREVER"], "/ignored-forever")
+                self.assertFalse(report["ok"], report)
+                era = report["clients"]["era"]
+                self.assertEqual(era["source"], "missing")
+                self.assertEqual(era["missed"], list(cs.SEEDS) if missing_control else ["layout"])
+                self.assertEqual(era["cases"]["layout"], "missing UI source")
+                self.assertEqual(report["clients"]["forever"]["source"], "skipped")
+                self.assertTrue(cs.complete_seeds(report["clients"]["forever"]))
+
     def test_both_clients_detect_every_defect_at_one_and_two_workers(self):
         def run(jobs):
             cmd = [sys.executable, cs.__file__, "seeded", "--jobs", str(jobs), "--local", "examples/HelloCT"]

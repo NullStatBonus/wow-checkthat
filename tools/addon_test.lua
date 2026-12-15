@@ -140,7 +140,9 @@ for _, t in ipairs(tests) do
         else
             out.interface = out.interface or r.interface
             out.build = out.build or r.build
-            if r.uiSourceProviders then
+            if job.sourceScenarios and job.sourceScenarios[t.options.scenario] and not r.uiSourceProviders then
+                out.uiSourceProviders = 0
+            elseif r.uiSourceProviders then
                 out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
             end
             for _, n in ipairs(r.nilReads or {}) do seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true end

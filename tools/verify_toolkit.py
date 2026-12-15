@@ -1,4 +1,5 @@
 """Run the two-client offline gate from the trusted ZIP built by this checkout."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -53,7 +54,7 @@ def clean_controls(summary, cases):
             and set(summary["nilReads"]) <= set(summary["freshSavedReads"]))
 
 
-def check_pilot(data, plan, *, live=False):
+def check_pilot(data, plan, *, live=False, pins=None):
     """Compare the claim to the pilot and fault inventory in the checkout."""
     pilot = Path(ct.ROOT) / "examples" / "RowCheck"
     expected = ct.merge_sections(ct.load_yaml(str(pilot / "plans" / "row.yaml")))
@@ -65,6 +66,14 @@ def check_pilot(data, plan, *, live=False):
     builds = verify_addon.provenance()
     for client, flavor in ct.CLIENT_ALIAS.items():
         result = data["clients"][client]
+        if pins is None:
+            if "uiSourcePin" in result:
+                sys.exit(f"Unexpected RowCheck {client} UI source")
+        elif (result.get("uiSourcePin") != pins[client]
+              or not ct._pos(result.get("confidence", {}).get("uiSourceProviders"))
+              or result.get("seeds", {}).get("source") != "enabled"
+              or not ct._pos(result["seeds"].get("confidence", {}).get("uiSourceProviders"))):
+            sys.exit(f"Missing or incorrect RowCheck {client} UI source")
         expected_build = builds[client]["census"]
         if (not expected_build or result.get("builds") != builds[client]
                 or not all(b == expected_build for b in builds[client].values())
@@ -141,10 +150,10 @@ def check_guide(guide, data, plan):
             sys.exit(f"Invalid RowCheck {client} guide steps or instructions")
 
 
-def main(archives):
+def main(archives, *, ui_source=False):
     if len(archives) != 1:
         sys.exit("Expected exactly one toolkit ZIP")
-    out = Path.cwd() / "build" / "row-offline"
+    out = Path.cwd() / "build" / ("row-pinned" if ui_source else "row-offline")
     # Never pair a failed run with an earlier guide or report.
     for name in ("report.json", "plan.ct", "guide.txt"):
         (out / name).unlink(missing_ok=True)
@@ -163,9 +172,19 @@ def main(archives):
         report = Path(tmp) / "report.json"
         guide = Path(tmp) / "guide.txt"
         env = packaged_env()
+        pins = None
+        if ui_source:
+            import ui_source as source
+            ct.load_env()
+            try:
+                pins = source.verified_pins()
+            except ValueError as exc:
+                sys.exit(str(exc))
+            for key, _ in ct.UI_SOURCE_VARS:
+                env[key] = os.path.realpath(os.environ[key])
         code = subprocess.call([sys.executable, "-Es", root / "tools" / "ct.py", "verify-addon",
                                 addon, addon / "plans" / "row.yaml", "--expect-version", "0.1.0",
-                                "--offline-only", "--out", report, "--handoff", tmp], cwd=tmp, env=env)
+                                "--offline-only", "--out", report, "--handoff", tmp, *(["--ui-source"] if pins else [])], cwd=tmp, env=env)
         if report.is_file():
             out.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(report, out / report.name)
@@ -184,10 +203,10 @@ def main(archives):
         digest = encoded.split("!")[2]
         if digest != data.get("planDigest"):
             sys.exit("Import digest differs from the report")
-        check_pilot(data, decoded)
+        check_pilot(data, decoded, pins=pins)
         check_guide(guide.read_text(encoding="utf-8"), data, decoded)
         behavior = subprocess.check_output([sys.executable, "-Es", "tools/ct.py", "test", "tools/ctprobe/CTProbe",
-                                            "--tests", "tools/ctprobe/behavior", "--format", "json"], cwd=root, env=env)
+                                            "--tests", "tools/ctprobe/behavior", "--format", "json"], cwd=root, env=packaged_env())
         check_widgets(json.loads(behavior)["outputs"], {cl: r["builds"]["census"] for cl, r in clients.items()})
         shutil.copyfile(plan, out / plan.name)
         shutil.copyfile(guide, out / guide.name)
@@ -195,4 +214,8 @@ def main(archives):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ui-source", action="store_true", help="require both pinned source trees for the pilot")
+    parser.add_argument("archives", nargs="*")
+    args = parser.parse_args()
+    sys.exit(main(args.archives, ui_source=args.ui_source))

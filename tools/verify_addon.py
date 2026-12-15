@@ -57,14 +57,14 @@ def step_observations(runs, plan, digest, version, flavor, steps, unresolved):
 
 
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
-           strict=(), blocks=None, seed_ok=True):
+           strict=(), blocks=None, seed_ok=True, pins=None):
     cases = ct.scenario_report(got, required)
     confidence = ct.confidence_report(got)
     # An additional empty test cannot stand in for a scenario with required assertions.
     checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
     predictions = ct.test_predictions({"results": [r for r in got["results"]
                                                     if (r["client"], r.get("scenario")) in checked]})
-    report = dict(format=13, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
+    report = dict(format=14, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
                   strictFailures=len(strict), seededControlsPassed=seed_ok, clients={})
     for cl, flavor in ct.CLIENT_ALIAS.items():
@@ -94,6 +94,11 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and (block is None or (block["passed"] == block["total"] > 0
                                              and block["build"] == build and ct.toc_client(block["interface"] or 0) == cl
                                              and block["confidence"]["level"] == "HIGH")))
+        if pins is not None:
+            offline = (offline and seed.get("source") == "enabled"
+                       and ct._pos(checks.get("uiSourceProviders"))
+                       and ct._pos(seed["confidence"].get("uiSourceProviders"))
+                       and (block is None or ct._pos(block["confidence"].get("uiSourceProviders"))))
         unfinished = set()
         evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_steps=unfinished)
         states = {sid: [] for sid in steps}
@@ -130,6 +135,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                                      completeRunWriters=writers, categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
                                      openConflicts=sorted(retry), unlinked=missing, unknownSteps=extra, offlineBlock=block,
                                      offlinePassed=offline, verified=offline and live)
+        if pins is not None:
+            report["clients"][cl]["uiSourcePin"] = pins[cl]
     for key in ("offlinePassed", "verified"):
         report[key] = all(c[key] for c in report["clients"].values())
     return report
@@ -503,7 +510,7 @@ def verify_block(plan, root, reqs, client, target):
                 confidence=confidence, measuredCalls=info["measuredCalls"])
 
 
-def run(a):
+def run(a, pins=None):
     required = ct.scenario_requirements(a.scenarios or os.path.join(a.addon, "tests", "scenarios.json"))
     plan = ct.load_yaml(a.plan)
     reqs = ct.plan_requirements(plan, a.plan)
@@ -536,17 +543,17 @@ def run(a):
     flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version)
     if flow:
         print(trace, file=sys.stderr)
-    got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required)
+    got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or ())
     blocks = {}
     if plan.get("offline"):
         for cl in ct.CLIENT_ALIAS:
             blocks[cl] = verify_block(plan, root, reqs, cl, tocs[cl])
-    seeds = corpus_scan.seeded_report(a.jobs)
+    seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
     failures = ct.strict_test_failures(got, ct.census_manifests())
     compiled = ct.merge_sections(plan)
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], provenance(),
                     readings, runs, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
-                    conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"])
+                    conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if a.out:
         ct.write_out(a.out, text)
@@ -558,9 +565,15 @@ def run(a):
 
 
 def command(a):
-    # Always test the packaged simulator, independent of the developer's optional UI checkouts.
+    # Default verification stays independent of optional source settings.
     saved = {name: os.environ.pop(name, None) for name, _ in ct.UI_SOURCE_VARS}
     try:
+        if getattr(a, "ui_source", False):
+            import ui_source
+            for name, path in saved.items():
+                if path:
+                    os.environ[name] = os.path.realpath(path)
+            return run(a, ui_source.verified_pins())
         return run(a)
     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as e:
         print("error: cannot verify addon:", e, file=sys.stderr)

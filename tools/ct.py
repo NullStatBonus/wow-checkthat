@@ -2364,7 +2364,7 @@ def test_workers(jobs, tasks):
     return max(1, min(workers, len(tasks)))
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=()):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2426,6 +2426,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if static_snapshot:
                 payload["staticSnapshot"] = static_snapshot
             if isinstance(check_scenarios, dict):
+                if cl in require_ui_source:
+                    payload["sourceScenarios"] = dict.fromkeys(check_scenarios.get(cl, {}), True)
                 payload["eventSequences"] = {key: case["eventSequence"] for key, case in check_scenarios.get(cl, {}).items()
                                              if isinstance(case, dict)}
             if optional_deps is False:
@@ -6332,6 +6334,7 @@ def main(argv=None):
     p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--probe", action="append", default=[], help="saved CTProbe.lua after /ctp behavior, once per client")
     p.add_argument("--jobs", type=int, help="parallel test processes (default: available CPUs up to 8)")
+    p.add_argument("--ui-source", action="store_true", help="require both pinned local Blizzard UI trees for level 9 scenarios and seeded controls")
     p.add_argument("--offline-only", action="store_true", help="check only the offline criteria in CI")
     p.add_argument("--handoff", metavar="DIR", help="write plan.ct and a replayed guide.txt for remaining client checks")
     p.add_argument("--out", help="write the report to this file instead of stdout")

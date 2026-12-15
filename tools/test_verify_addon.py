@@ -149,6 +149,45 @@ class Verification(unittest.TestCase):
         return v.assess(self.plan, "0.1.0", self.required, self.got, self.seeds, self.builds, self.probes,
                         self.runs, **kw)
 
+    def test_pinned_verification_needs_both_source_loads_and_every_control(self):
+        pins = {"era": "a" * 40, "forever": "b" * 40}
+        self.got["uiSourceProviders"] = dict(era=12, forever=21)
+        for seed in self.seeds.values():
+            seed["confidence"]["uiSourceProviders"] = 20
+            seed["source"] = "enabled"
+        block = dict(total=1, passed=1, interface=11509, build="1", measuredCalls={},
+                     confidence=dict(level="HIGH", uiSourceProviders=3))
+        def report():
+            return self.report(pins=pins, blocks={"era": block})
+        self.assertTrue(report()["offlinePassed"])
+        self.assertEqual(report()["clients"]["era"]["uiSourcePin"], pins["era"])
+        self.assertNotIn("uiSourcePin", self.report()["clients"]["era"])
+        for row, key, value in ((self.got["uiSourceProviders"], "era", 0),
+                                (self.seeds["era"]["confidence"], "uiSourceProviders", None),
+                                (self.seeds["era"], "source", "skipped"),
+                                (block["confidence"], "uiSourceProviders", False)):
+            with self.subTest(key=key), patch.dict(row, {key: value}):
+                data = report()
+                self.assertFalse(data["offlinePassed"])
+                self.assertFalse(data["clients"]["era"]["verified"])
+                self.assertTrue(data["clients"]["forever"]["offlinePassed"])
+
+    def test_required_scenario_cannot_run_without_providers_in_pin_mode(self):
+        addon = Path(ct.ROOT) / "examples/RowCheck"
+        with patch.dict(os.environ, {name: "" for name, _ in ct.UI_SOURCE_VARS}):
+            result = ct.addon_tests(addon, client="era", check_scenarios=self.required, require_ui_source=("era",))
+        self.assertEqual(result["uiSourceProviders"]["era"], 0)
+        self.assertNotEqual(ct.confidence_report(result)["era"]["level"], "HIGH")
+
+    def test_source_mode_requires_explicit_opt_in_and_two_checkouts(self):
+        env = {name: "/missing/pins/" + client for name, client in ct.UI_SOURCE_VARS}
+        with patch.dict(os.environ, env), patch.object(v, "run") as run:
+            run.side_effect = lambda args: any(os.environ.get(name) for name in env)
+            self.assertFalse(v.command(SimpleNamespace(ui_source=False)))
+            self.assertEqual(v.command(SimpleNamespace(ui_source=True)), 2)
+            self.assertEqual(run.call_count, 1)
+            self.assertTrue(env.items() <= os.environ.items())
+
     def test_event_requirement_blocks_verification_despite_passing_checks(self):
         self.required["era"]["row.restore"] = {"checks": ["offset"], "eventSequence": ["ADDON_LOADED"] * 2}
         row = next(r for r in self.got["results"] if r["client"] == "era")
@@ -255,7 +294,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 13)
+        self.assertEqual(result["format"], 14)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])

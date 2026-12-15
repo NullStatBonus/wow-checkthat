@@ -613,8 +613,29 @@ def seed_snapshots(directory):
 
 
 def seeded_report(jobs, sources=(), local=()):
+    """Run both clients. Opt in to configured UI source by client name."""
     import ct
-    clients = ("era", "forever")
+    sources = frozenset(sources)
+    # The Lua runner reads these paths from its environment, relative to each addon.
+    saved = {var: os.environ.get(var) for var, _ in ct.UI_SOURCE_VARS}
+    try:
+        for var, client in ct.UI_SOURCE_VARS:
+            if client in sources and saved[var]:
+                os.environ[var] = os.path.realpath(saved[var])
+            else:
+                os.environ.pop(var, None)
+        return _seeded_report(jobs, sources, local)
+    finally:
+        for var, value in saved.items():
+            if value is None:
+                os.environ.pop(var, None)
+            else:
+                os.environ[var] = value
+
+
+def _seeded_report(jobs, sources, local):
+    import ct
+    clients = CLIENTS
     load = {"event": "ADDON_LOADED", "source": "simulator"}
     bag = {"event": "BAG_UPDATE", "source": "injected"}
     money = {"event": "PLAYER_MONEY", "source": "simulator"}
@@ -641,8 +662,9 @@ def seeded_report(jobs, sources=(), local=()):
         folder = root / "SeedTests"
         core = folder / "Core.lua"
         original = core.read_text(encoding="utf-8")
-        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, force_errors=True)
+        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, force_errors=True, require_ui_source=sources)
         controls = {(r["client"], r["scenario"]): r["status"] for r in ct.scenario_report(clean, required)}
+        loaded_controls = clean.get("uiSourceProviders", {})
         confidence = ct.confidence_report(clean)
         report = {"ok": all(r["ok"] for r in clean["results"]), "clients": {}, "local": []}
         for c in clients:
@@ -662,13 +684,19 @@ def seeded_report(jobs, sources=(), local=()):
         def exercise(task):
             case, client, mutant, _ = task
             run = ct.addon_tests(mutant, client=client, name=case, jobs=1, force_errors=True,
-                                 check_scenarios=True, static_snapshot=snapshots[client])
-            return [r for r in run["results"] if r["client"] == client]
+                                 check_scenarios={client: {case: []}}, static_snapshot=snapshots[client],
+                                 require_ui_source=sources)
+            return ([r for r in run["results"] if r["client"] == client],
+                    run.get("uiSourceProviders", {}).get(client, 0))
 
         with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
-            for (case, c, _, diagnostic), rows in zip(tasks, pool.map(exercise, tasks)):
+            for (case, c, _, diagnostic), (rows, providers) in zip(tasks, pool.map(exercise, tasks)):
                 stats = report["clients"][c]
-                status = verdict(controls[c, case], rows, case, diagnostic)
+                if c in sources and (loaded_controls.get(c, 0) < 1 or providers < 1):
+                    stats["source"] = "missing"
+                    status = "missing UI source"
+                else:
+                    status = verdict(controls[c, case], rows, case, diagnostic)
                 stats["cases"][case] = status
                 stats["executed"] += int(len(rows) == 1 and rows[0].get("scenario") == case)
                 if status == "detected":
@@ -688,7 +716,6 @@ def seeded_report(jobs, sources=(), local=()):
 
 def cmd_seeded(args):
     import ct
-    # This CLI process owns its environment. Never load local source by default.
     sources = []
     if args.ui_source:
         ct.load_env()
@@ -702,9 +729,6 @@ def cmd_seeded(args):
                                cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), stdout=sys.stderr)
         if check.returncode:
             raise ValueError("UI source installation check failed")
-    else:
-        for var, _ in ct.UI_SOURCE_VARS:
-            os.environ.pop(var, None)
     report = seeded_report(args.jobs, sources, args.local)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if report["ok"] else 1

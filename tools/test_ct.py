@@ -5944,6 +5944,28 @@ class ReleaseWorkflow(unittest.TestCase):
                                            seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
                                            unresolved=["row.select", "row.reload", "row.saved", "row.restore"])
         verify_toolkit.check_pilot(data, plan)
+        pins = {"era": "a" * 40, "forever": "b" * 40}
+        pinned = copy.deepcopy(data)
+        with self.assertRaisesRegex(SystemExit, "UI source"):
+            verify_toolkit.check_pilot(pinned, plan, pins=pins)
+        for client, result in pinned["clients"].items():
+            result["uiSourcePin"] = pins[client]
+            result["confidence"]["uiSourceProviders"] = 10
+            result["seeds"]["source"] = "enabled"
+            result["seeds"]["confidence"]["uiSourceProviders"] = 11
+        verify_toolkit.check_pilot(pinned, plan, pins=pins)
+        with self.assertRaisesRegex(SystemExit, "UI source"):
+            verify_toolkit.check_pilot(pinned, plan)
+        for key, value in (("uiSourcePin", pins["era"]), ("confidence.uiSourceProviders", True),
+                           ("seeds.source", "skipped"), ("seeds.confidence.uiSourceProviders", 0)):
+            broken = copy.deepcopy(pinned)
+            row = broken["clients"]["forever"]
+            *parts, field = key.split(".")
+            for part in parts:
+                row = row[part]
+            row[field] = value
+            with self.subTest(key=key), self.assertRaisesRegex(SystemExit, "UI source"):
+                verify_toolkit.check_pilot(broken, plan, pins=pins)
         for path, value in (("verified", True), ("replayPassed", False), ("seededControlsPassed", False),
                             ("clients.era.verified", True), ("clients.forever.required", 0),
                             ("clients.era.scenarios", []), ("clients.forever.confidence.level", "PARTIAL"),
@@ -5977,6 +5999,14 @@ class ReleaseWorkflow(unittest.TestCase):
     def test_ci_and_release_run_the_extracted_archive_and_retain_the_report(self):
         import yaml
         ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        source = ci["jobs"]["pinned-ui"]["steps"]
+        runs = [step.get("run", "") for step in source]
+        check = next(i for i, run in enumerate(runs) if "verify_toolkit.py --ui-source" in run)
+        self.assertTrue(any("make ui-source" in cmd for cmd in runs[:check]))
+        self.assertTrue(any("make build-toolkit" in cmd for cmd in runs[:check]))
+        self.assertIn("CT_ENV=build/ui-source.env", runs[check])
+        upload = next(step for step in source[check+1:] if step.get("uses") == "actions/upload-artifact@v4")
+        self.assertEqual(upload["with"]["path"], "build/row-pinned/report.json")
         for job in (ci["jobs"]["test"], self.workflow()["jobs"]["release"]):
             steps = job["steps"]
             checks = [i for i, step in enumerate(steps) if "tools/verify_toolkit.py build/CheckThat-toolkit-*.zip" in step.get("run", "")]
