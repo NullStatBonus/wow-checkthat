@@ -9,6 +9,20 @@ from ctprobe import inventory_report as report
 
 
 class InventoryEvidence(unittest.TestCase):
+    def test_exact_zero_argument_matches_credit_the_capture_build(self):
+        clients = json.loads((report.ROOT / "clients/measured-values.json").read_text())["clients"]
+        for client, data in clients.items():
+            path = report.ROOT.parent / "tests/fixtures/CTProbe" / f"{client}-inventory.json"
+            fixture = json.loads(path.read_text())
+            self.assertEqual(data["build"], fixture["build"])
+            for name, result in fixture["match"].items():
+                row = data["functions"].get(name, {}).get("")
+                if row and row["n"] == 1 and len(result) == 1 and type(result[0]) in (bool, int, float):
+                    value = row["v"].get("1")
+                    if type(value) is type(result[0]) and value == result[0]:
+                        self.assertEqual(row["build"], fixture["build"], name)
+
+
     def test_saved_lua_is_read_as_data(self):
         names = report.catalog()
         fields = [f'["{key.decode()}"] = {{ missing = true }}' for key in names]

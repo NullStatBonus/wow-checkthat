@@ -1506,9 +1506,11 @@ local function shapes(onDone, names, merge) -- names: only these (v19, Forever p
     local key = tostring(v) .. "." .. tostring(b)
     CTProbeDB.shapes = CTProbeDB.shapes or {}
     CTProbeDB.shapesInfo = CTProbeDB.shapesInfo or {}
-    local db = merge and CTProbeDB.shapes[key] or {}
-    CTProbeDB.shapes[key] = db -- a fresh run of this build replaces the one before it
-    CTProbeDB.shapesInfo[key] = { toc = toc }
+    -- Keep queued names out of the saved completion list until the part finishes.
+    local db, info = {}, { toc = toc }
+    if merge then
+        for name, rows in pairs(CTProbeDB.shapes[key] or {}) do db[name] = rows end
+    end
     local queue, funcs = {}, 0
     local only
     if names then only = {}; for _, n in ipairs(names) do only[n] = true end end
@@ -1528,6 +1530,7 @@ local function shapes(onDone, names, merge) -- names: only these (v19, Forever p
             local job = queue[i]
             if not job then
                 self:SetScript("OnUpdate", nil)
+                CTProbeDB.shapes[key], CTProbeDB.shapesInfo[key] = db, info
                 shapeRun = nil
                 say(("shapes: %d functions recorded; /reload to save"):format(funcs))
                 if onDone then onDone() end
@@ -1959,9 +1962,11 @@ local function values(onDone, names, merge)
     local key = tostring(v) .. "." .. tostring(b)
     CTProbeDB.values = CTProbeDB.values or {}
     CTProbeDB.valuesInfo = CTProbeDB.valuesInfo or {}
-    local db = merge and CTProbeDB.values[key] or {}
-    CTProbeDB.values[key] = db -- a fresh run of this build replaces the one before it
-    CTProbeDB.valuesInfo[key] = { toc = toc, locale = GetLocale and GetLocale() or nil }
+    -- Keep queued names out of the saved completion list until the part finishes.
+    local db, info = {}, { toc = toc, locale = GetLocale and GetLocale() or nil }
+    if merge then
+        for name, rows in pairs(CTProbeDB.values[key] or {}) do db[name] = rows end
+    end
     local allowed, forbidden = valueAllowed(), {}
     local queue, funcs = {}, 0
     local fixed = {}
@@ -1989,6 +1994,7 @@ local function values(onDone, names, merge)
             local job = queue[i]
             if not job then
                 self:SetScript("OnUpdate", nil)
+                CTProbeDB.values[key], CTProbeDB.valuesInfo[key] = db, info
                 valueRun = nil
                 say(("values: %d functions recorded; /reload to save"):format(funcs))
                 if onDone then onDone() end

@@ -71,6 +71,8 @@ The v17 values also read exact returns for `C_GameRules` (every `Enum.GameRule` 
 
 ## Measure return values for level 9
 
+CTProbe saves values and shapes only when the whole part finishes. A reload during a part keeps the previous completed data for that build. Wait for the completion message before reloading. This change cannot repair incomplete records from older probes.
+
 One session per client, Era and Forever, with CheckThat and CTProbe only (no `CTProbeGameType`, no `!CTEarly`), standing still in a city, out of combat:
 
 1. `/ctp harvest maps` and `/ctp harvest spells 1 60000` first, so the probe knows the game's own names. Without them it keeps only enum tokens and the global strings.

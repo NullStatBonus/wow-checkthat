@@ -1253,8 +1253,15 @@ test("/ctp shapes records the count and the types of read-only returns, spread o
     _G.GetInventoryItemLink = function(unit, slot) calls = calls + 1; if slot == 16 then return "|cff|Hitem:1|h[Secret Sword]|h|r" end end
     _G.UnitClassification = function() calls = calls + 1; return "elite", true, nil, 42 end
     _G.GetMoney = function() error("a failing call") end
+    local version, build = GetBuildInfo()
+    local key = version .. "." .. build
+    local previous = { prior = {} }
+    CTProbeDB = CTProbeDB or {}
+    CTProbeDB.shapes = { [key] = previous }
     SlashCmdList.CTPROBE("shapes")
     st.advance(1 / 32)
+    T.eq(CTProbeDB.shapes[key], previous, "keep the previous capture until completion")
+    T.eq(CTProbeDB.shapesInfo[key], nil, "do not publish new metadata early")
     T.ok(calls >= 1 and calls <= 10, "one frame makes only a few calls: " .. calls)
     T.eq(has("shapes: "), nil, "the summary waits for the last frame")
     SlashCmdList.CTPROBE("shapes")
@@ -1362,11 +1369,17 @@ test("/ctp values records numbers, booleans and tables of them, spread over fram
     _G.UnitLevel = function(u) calls = calls + 1; if u == "player" then return 60 end end
     _G.GetNumGroupMembers = function() calls = calls + 1; return 0, false, nil end
     _G.C_Item = { GetItemInfoInstant = function(id) calls = calls + 1; return id, { 1, 2.5, { true } }, nil, 7 end }
+    local version, build = GetBuildInfo()
+    local key = version .. "." .. build
+    local previous = { prior = {} }
+    CTProbeDB = CTProbeDB or {}
+    CTProbeDB.values = { [key] = previous }
+    _G.C_ActionBar = { GetActionChargeDuration = function() calls = calls + 1 end }
     SlashCmdList.CTPROBE("values")
     st.advance(1 / 32)
-    local recorded = 0
-    for _, fns in pairs(CTProbeDB.values[next(CTProbeDB.values)]) do for _ in pairs(fns) do recorded = recorded + 1 end end
-    T.ok(calls <= 20 and recorded >= 1 and recorded <= 20, "one frame makes only a few calls: " .. recorded)
+    T.eq(CTProbeDB.values[key], previous, "keep the previous capture until completion")
+    T.eq(CTProbeDB.valuesInfo[key], nil, "do not publish new metadata early")
+    T.ok(calls >= 1 and calls <= 20, "one frame makes only a few calls: " .. calls)
     T.eq(has("values: "), nil, "the summary waits for the last frame")
     SlashCmdList.CTPROBE("values")
     T.ok(has("a run is still going"), "a second run does not start over the first")
@@ -2325,6 +2338,12 @@ test("/ctp values on Forever reads the fixed list ten functions a part, like /ct
     T.eq(v.UnitLevel, nil, "a function outside the Forever list is not read")
     T.ok(v.GetAchievementInfo, "a function of the first part is read")
     T.eq(v["C_QuestLog.GetQuestTagInfo"], nil, "the last part waits for its own command")
+    _G.GetAchievementLink = function() return 1 end
+    SlashCmdList.CTPROBE("values 2")
+    T.eq(v.GetAchievementLink, nil, "a queued part does not mark functions complete")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    local merged = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(merged.GetAchievementLink and merged.GetAchievementInfo, "both completed parts survive")
     SlashCmdList.CTPROBE("values 99")
     T.ok(has("this client has"), "a part number out of range is refused")
 end)

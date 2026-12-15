@@ -1945,7 +1945,7 @@ More facts of this group, one per line:
 
 ## Recorded value provenance
 
-On the 71313 Era census, 6,972 of 7,121 saved argument combinations have the current build and 149 have no source build. On the 71346 Forever census, 252 of 6,585 have the current build, 6,319 have build 71309 and 14 have no source build. Comparing the 163 unattributed rows with the saved current captures found the same return counts but different values in every case. Keep the legacy answers unattributed. These figures describe saved inputs only. Read `measurementInventory` in a fresh verification report for the current totals.
+On the 71313 Era census, 6,972 of 7,121 saved argument combinations have the current build and 149 have no source build. On the 71346 Forever census, 261 of 6,585 have the current build, 6,310 have build 71309 and 14 have no source build. The Forever revision 1 inventory confirms nine zero-argument answers from 71309 on 71346. Eight returned one false and one returned the quest limit 40. Only the source build changed. Comparing the 163 unattributed rows with the saved current captures found the same return counts but different values in every case. Keep the legacy answers unattributed. These figures describe saved inputs only. Read `measurementInventory` in a fresh verification report for the current totals.
 
 ## CTProbe argument matching
 
