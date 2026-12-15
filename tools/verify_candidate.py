@@ -29,8 +29,14 @@ def summary(report, tree):
         writers = result.get("completeRunWriters")
         if not isinstance(writers, list) or not writers or any(verify_addon.writer_version(v) != v for v in writers):
             sys.exit(f"No valid complete RowCheck run provenance for {client}")
+        calls = result["measuredCalls"]
+        totals = {key: sum(c.get(key, 0) for c in calls.values()) for key in ("exact", "derived")}
         clients[client] = dict(completeRunWriters=writers, build=result["builds"]["census"], steps=len(result["evidence"]),
-                               scenarios=result["exercised"], detected=result["seeds"]["detected"],
+                               required=result["required"], scenarios=result["exercised"],
+                               measuredCalls=dict(apis=len(calls), **totals), unresolved=len(result["unresolved"]),
+                               unmodeledStubs=len(result["confidence"]["unmodeledStubs"]),
+                               typedDefaults=len(result["confidence"]["typedDefaults"]),
+                               detected=result["seeds"]["detected"],
                                expected=result["seeds"]["expected"])
     return dict(tree=tree, checkThat=versions.pop(), pilot="RowCheck", version=report["version"],
                 planDigest=digest, clients=clients, verified=True)

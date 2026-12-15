@@ -14,6 +14,17 @@ def writer_version(value):
     return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", value) else "unknown"
 
 
+def current_calls(calls):
+    """Every recorded answer must have one method and one current build attribution."""
+    return isinstance(calls, dict) and all(
+        isinstance(api, str) and api and isinstance(c, dict)
+        and c.keys() <= {"exact", "derived", "nearest", "current", "unknown", "stale"}
+        and all(type(n) is int and n >= 0 for n in c.values())
+        and not c.get("unknown") and not c.get("stale")
+        and 0 < c.get("current", 0) == c.get("exact", 0) + c.get("derived", 0) + c.get("nearest", 0)
+        for api, c in calls.items())
+
+
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True):
     cases = ct.scenario_report(got, required)
@@ -78,9 +89,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         resume = [sid for sid in steps if sid in unfinished] if unresolved else []
         pending_end = [] if retry or resume else [sid for sid in unresolved if sid in waiting and sid not in disputed and sid not in finished]
         current = bool(build and all(v == build for v in provenance.values()))
-        attributed = all(not c.get("unknown") and not c.get("stale") and
-                         c.get("current", 0) == c.get("exact", 0) + c.get("derived", 0) + c.get("nearest", 0)
-                         for c in measured.values())
+        attributed = current_calls(got["measuredCalls"][cl]) and (block is None or current_calls(block["measuredCalls"]))
         live = (current and attributed and not unreadable and not conflicts and probe["status"] == "matched" and probe.get("build") == build
                 and evidence["complete"] and not unresolved)
         report["clients"][cl] = dict(scenarios=scenarios, required=len(scenarios), exercised=verified,

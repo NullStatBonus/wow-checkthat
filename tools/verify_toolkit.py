@@ -69,10 +69,7 @@ def check_pilot(data, plan, *, live=False):
                 or result.get("alignedBuilds") is not True or result.get("attributedCalls") is not True):
             sys.exit(f"Invalid RowCheck {client} build provenance")
         calls = result.get("measuredCalls")
-        if not isinstance(calls, dict) or any(
-                counts.get("nearest") or counts.get("unknown") or counts.get("stale")
-                or counts.get("current", 0) != counts.get("exact", 0) + counts.get("derived", 0)
-                for counts in calls.values()):
+        if not verify_addon.current_calls(calls) or any(c.get("nearest") for c in calls.values()):
             sys.exit(f"Invalid RowCheck {client} measured calls")
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]]

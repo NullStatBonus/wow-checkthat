@@ -1,0 +1,3 @@
+- [x] Reproduce invalid measurement claims.
+- [x] Validate attribution and summarize both clients.
+- [x] Document and test the sanitized output.

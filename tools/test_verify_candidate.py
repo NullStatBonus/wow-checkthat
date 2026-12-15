@@ -45,7 +45,11 @@ class Candidate(unittest.TestCase):
                 probe=dict(build=builds["census"], status="matched", differences=[], provenanceDifferences=[], note="sensitive"))
 
     def test_claim_includes_tree_and_only_reviewed_fields(self):
+        self.data["clients"]["era"]["measuredCalls"] = {
+            "sensitive": dict(exact=2, derived=1, current=3), "Other": dict(derived=2, current=2)}
         result = live.summary(self.data, "a" * 40)
+        self.assertEqual(result["clients"]["era"]["measuredCalls"], dict(apis=2, exact=2, derived=3))
+        self.assertEqual(result["clients"]["forever"]["measuredCalls"], dict(apis=0, exact=0, derived=0))
         self.assertEqual(result["tree"], "a" * 40)
         self.assertEqual(result["planDigest"], self.data["planDigest"])
         self.assertEqual(set(result["clients"]), set(ct.CLIENT_ALIAS))
@@ -53,7 +57,19 @@ class Candidate(unittest.TestCase):
         for row in result["clients"].values():
             self.assertEqual(row["completeRunWriters"], ["1.4.0"])
             self.assertEqual(row["steps"], 4)
+            self.assertEqual(row["required"], row["scenarios"])
+            self.assertEqual(row["unmodeledStubs"], 0)
+            self.assertEqual(row["typedDefaults"], 0)
+            self.assertEqual(row["unresolved"], 0)
             self.assertEqual(row["detected"], len(corpus_scan.SEEDS))
+
+    def test_invalid_measurement_counts_cannot_support_a_claim(self):
+        for counts in (None, {}, dict(current=0), dict(exact=True, current=1), dict(current=1, derived=1.0),
+                       dict(exact=2, derived=-1, current=1), dict(exact="1", current=1),
+                       dict(current=1, exact=1, unexpected=1), dict(current=1, nearest=1)):
+            with self.subTest(counts=counts), self.assertRaisesRegex(SystemExit, "measured calls"):
+                self.data["clients"]["era"]["measuredCalls"] = {"Read": counts}
+                live.summary(self.data, "a" * 40)
 
     def test_false_passes(self):
         for path, value in (("verified", False), ("planDigest", "old"), ("version", "0"), ("conflictingRevisions", 1),

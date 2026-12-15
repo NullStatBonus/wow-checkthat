@@ -218,6 +218,9 @@ end)
         self.assertEqual(result["clients"]["era"]["measuredCalls"]["Read"]["exact"], 2)
         self.assertEqual(self.got["measuredCalls"]["era"]["Read"]["exact"], 1)
 
+        block["measuredCalls"] = {"Read": {"exact": -1, "derived": 2, "current": 1}}
+        self.assertFalse(self.report(blocks={"era": block})["verified"])
+
     def test_bad_plan_stops_before_simulation(self):
         folder = os.path.join(ct.ROOT, "examples/RowCheck")
         args = SimpleNamespace(addon=folder, plan=os.path.join(folder, "plans/row.yaml"),
@@ -624,6 +627,9 @@ end)
         self.assertFalse(self.report()["verified"])
 
     def test_untested_or_approximate_answer_never_counts_as_full_proof(self):
+        for counts in ({}, dict(current=True, exact=1), dict(current=1, exact=2, derived=-1)):
+            self.got["measuredCalls"]["era"] = {"Find": counts}
+            self.assertFalse(self.report()["verified"])
         for source in ({}, {"unknown": 1}, {"stale": 1}, {"current": 1, "stale": 1}):
             self.got["measuredCalls"]["era"] = {"Find": dict(source, exact=1)}
             report = self.report()
