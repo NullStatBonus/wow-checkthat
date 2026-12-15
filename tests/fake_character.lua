@@ -796,11 +796,14 @@ return function(env)
         return nil
     end
     def("issecretvalue", function(_, v) return SECRET_VALUES[v] ~= nil end)
-    -- Addon tables retain their metatables. Only stock aura maps opt into immediate checks.
+    -- Addon tables retain their metatables. Only stock aura maps intercept ordinary indexing.
     do
         local marked, next = setmetatable({}, { __mode = "k" }), next
         function st.trackSecretKeys(t, option, ...)
             if type(t) == "table" and option == 1 and select("#", ...) == 0 then marked[t] = true end
+        end
+        function env.disallowedSecretKey(t, key)
+            return marked[t] and SECRET_VALUES[key] ~= nil
         end
         function st.hasDisallowedSecretKey()
             for t in next, marked do
@@ -820,7 +823,7 @@ return function(env)
             function st.secureAuraMap(t, option, ...)
                 _G.settablesecurity(t, option, ...)
                 -- AuraContainerGroups creates an empty table before assigning frames.
-                -- Raw writes bypass these handlers and still need the retained-key audit.
+                -- Explicit raw writes are checked separately by the level 9 rawset wrapper.
                 if option == 1 and select("#", ...) == 0 and marked[t] and not next(t) and getmetatable(t) == nil then
                     setmetatable(t, { __index = checkKey, __newindex = insertKey })
                 end

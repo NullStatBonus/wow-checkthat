@@ -157,6 +157,11 @@ CREATE = re.compile(r"(?<![.:\w])CreateFrame\s*\(")
 SCRIPT_CALL = re.compile(r":\s*(?:SetScript|HookScript)\s*\(")
 HOOK = re.compile(r"(?<![.:\w])(?:_G\s*\.\s*)?hooksecurefunc\s*\(")
 HOOK_OWNER = re.compile(r"\s*((?:_G\s*\.\s*)?([A-Za-z_]\w*))\s*,")
+TABLE_CALL = re.compile(r"(?<![.:\w])(?:(function)\s+)?(?:_G\s*\.\s*)?([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)\s*\(")
+# Only an immediate hook using the loop variable is evidence for the literal list.
+HOOK_LIST = re.compile(
+    r"\bfor\s+\w+\s*,\s*(\w+)\s+in\s+(ipairs)\s*\(\s*\{([^{}]*)\}\s*\)\s*do\s+"
+    r"(?:if\s+)?(?:\w+\s*[.:]\s*HookGlobal|(hooksecurefunc))\s*\(\s*\1\s*,")
 LUA_FEATURES = {
     "debugstack": re.compile(r"(?<![.:\w])debugstack\s*\("),
     "goto": re.compile(r"(?<![.:\w])goto\s+[A-Za-z_]"),
@@ -239,8 +244,20 @@ def scan_lua(src, census, found):
         if m.group(1) in census["enums"]:
             cat("enums", set()).add(m.group(1))
     # A name the file declares local is the file's own, unless it is an alias of the global (local max = max).
-    positions = set() if "hooksecurefunc" in code else None
+    positions = set()
     names = global_reads(code, positions) | set(GDOT.findall(code))
+    for m in TABLE_CALL.finditer(code):
+        declaration, owner, member = m.groups()
+        if not declaration and m.start() in positions and member in census.get("table_methods", {}).get(owner, ()):
+            cat("tableCalls", set()).add(owner + "." + member)
+    if "HookGlobal" in code or "hooksecurefunc" in code:
+        for m in HOOK_LIST.finditer(code):
+            if m.start(2) not in positions or (m.group(4) and m.start(4) not in positions):
+                continue
+            for arg in call_args(code, m.start(3) - 1):
+                key = literal(arg, strings)
+                if key in census["functions"]:
+                    cat("hookCandidates", set()).add(key)
     for name in names - LUA_STD:
         if name in census["functions"]:
             cat("api", set()).add(name)

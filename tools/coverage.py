@@ -309,16 +309,18 @@ def write_inventory(path, surface, names, classes, usage, deferred=None, scope_c
     counts = {"active": Counter(), "deferred": Counter()}
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["client", "build", "category", "name", "class", "source", "addonFamilies", "deferredBy", "modelScope"])
+        writer.writerow(["client", "build", "category", "name", "class", "source", "addonFamilies", "deferredBy", "modelScope", "hookCandidateFamilies"])
         for cat, name in sorted(names):
             cls, source = classes.get((cat, name), ("unknown", "no probe result"))
             totals["calls" if cat in CALLS else "tableMethods"][cls] += 1
-            families = usage.get(cat, {}).get(name, [0])[0] if cat in CALLS else ""
+            families = (usage.get(cat, {}).get(name, [0])[0] if cat in CALLS
+                        else usage.get("tableCalls", {}).get(name, [""])[0])
+            candidates = usage.get("hookCandidates", {}).get(name, [""])[0] if cat == "api" else ""
             gate = deferred.get((cat, name), "")
             scope = reviewed.get((cat, name, source), "") if cls == "modeled" else ""
             if scope:
                 counts["deferred" if gate else "active"][scope] += 1
-            writer.writerow([surface["client"], surface["build"], cat, name, cls, source, families, gate, scope])
+            writer.writerow([surface["client"], surface["build"], cat, name, cls, source, families, gate, scope, candidates])
     if scope_counts is not None:
         scope_counts.update(counts)
     return totals
@@ -630,7 +632,9 @@ def main(argv=None, *, ui_files=None):
         with open(os.path.join(HERE, "clients", "measured-values.json"), encoding="utf-8") as f:
             measured = json.load(f)["clients"]
     for client in args.client or ("era", "forever"):
-        usage = doc["usage"].get(client) or {}
+        # Static interaction hints have no delivery or fidelity weight.
+        scanned = doc["usage"].get(client) or {}
+        usage = {k: v for k, v in scanned.items() if k not in ("tableCalls", "hookCandidates")}
         names = [(cat, name) for cat, rows in usage.items() for name in rows]
         if args.inventory:
             with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
@@ -644,7 +648,7 @@ def main(argv=None, *, ui_files=None):
             deferred = deferred_features(surface["build"], inventory, capture)
             scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values()), "modelScope": {}}
             totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory,
-                                     all_classes, usage, deferred, scope["modelScope"])
+                                     all_classes, scanned, deferred, scope["modelScope"])
             print(f"{client} reviewed active models:", dict(scope["modelScope"]["active"]))
             path = os.environ.get("CT_UI_SOURCE_" + client.upper())
             empty = {key for key in inventory if key not in deferred

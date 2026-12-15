@@ -43,6 +43,38 @@ class ScanTest(unittest.TestCase):
         cs.scan_lua(src, CENSUS, found)
         return found
 
+    def test_table_calls_require_a_global_receiver_and_an_invocation(self):
+        census = dict(CENSUS, table_methods={"table": {"freeze", "insert"}, "Util": {"Run", "Other"}})
+        found = {}
+        cs.scan_lua("""
+            if table.freeze then table.freeze(mixin) end
+            _G.Util.Run()
+            local function hide(table) table.insert(list, item) end
+            function Util.Other() end
+            if Util.Other then print("Util.Other()") end
+            do local Util = {} Util.Other() end
+            obj.Util.Other()
+            -- Util.Other()
+        """, census, found)
+        self.assertEqual(found["tableCalls"], {"table.freeze", "Util.Run"})
+
+    def test_optional_hook_name_loop_is_separate_from_direct_calls_and_literal_hooks(self):
+        f = self.scan("""
+            for _, key in ipairs({ "GetItemInfo", "UnitName", "Unknown" }) do
+                if A.HookGlobal(key, callback) then installed[key] = true end
+            end
+            for _, key in ipairs({ "CreateFrame" }) do print(key) end
+            for _, key in ipairs({ "CreateFrame" }) do A.HookGlobal(other, callback) end
+            for _, key in ipairs(dynamic) do A.HookGlobal(key, callback) end
+            for _, key in ipairs({ choose(1, "CreateFrame", 2) }) do A.HookGlobal(key, callback) end
+            do local ipairs = other
+                for _, key in ipairs({ "CreateFrame" }) do hooksecurefunc(key, callback) end
+            end
+        """)
+        self.assertEqual(f["hookCandidates"], {"GetItemInfo", "UnitName"})
+        self.assertNotIn("api", f)
+        self.assertNotIn("hooks", f)
+
     def test_names_by_category(self):
         f = self.scan('local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")\n'
                       'f:SetPoint("CENTER") f:SetScript("OnEvent", h) f:RegisterEvent("PLAYER_LOGIN")\n'
@@ -560,6 +592,20 @@ class CoverageTest(unittest.TestCase):
             self.assertEqual(cov.main(["--check-base", "base"]), 1)
             self.assertEqual([call.args[0] for call in read.call_args_list], ["era", "era", "forever", "forever"])
             output.assert_any_call("  api GetQuestReward: modeled -> defaulted")
+
+    def test_inventory_separates_table_calls_and_optional_hooks_without_granting_credit(self):
+        names = {("api", "Old"), ("tableMethods", "table.freeze"), ("tableMethods", "Util.Run")}
+        usage = {"tableCalls": {"table.freeze": [2, 1, 1]}, "hookCandidates": {"Old": [1, 1, 0]}}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "coverage.csv")
+            totals = cov.write_inventory(path, {"client": "era", "build": "test"}, names, {}, usage)
+            with open(path, newline="") as f:
+                rows = {r["name"]: r for r in csv.DictReader(f)}
+        self.assertEqual(rows["table.freeze"]["addonFamilies"], "2")
+        self.assertEqual(rows["Util.Run"]["addonFamilies"], "")
+        self.assertEqual(rows["Old"]["addonFamilies"], "0")
+        self.assertEqual(rows["Old"]["hookCandidateFamilies"], "1")
+        self.assertEqual(totals["tableMethods"], {"unknown": 2})
 
     def test_inventory_keeps_unknown_answers_and_separates_table_counts(self):
         names = {("api", "Idle"), ("widgetMethods", "Show"), ("tableMethods", "Util.Run")}

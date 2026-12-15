@@ -1,6 +1,8 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
+local hostRawset = rawset
+
 test("Forever reports retained secret keys without inspecting values or replacing metatables", function()
     T.eq(W.final(function(ctx, st)
         ctx.character({ secrets = { health = true } })
@@ -17,10 +19,12 @@ test("Forever reports retained secret keys without inspecting values or replacin
         T.raises(clean, "secret key")
         t[key] = nil
         clean()
-        rawset(t, key, "private")
+        T.raises(function() rawset(t, key, "private") end, "secret key")
+        T.eq(next(t), "visible")
+        hostRawset(t, key, "private")
         settablesecurity(t, option)
         T.raises(clean, "secret key")
-        rawset(t, key, nil)
+        hostRawset(t, key, nil)
         clean()
         return W.J(n, defaults, getmetatable(t), issecretvalue(t.visible), SetTableSecurityOption == nil)
     end, W.FOREVER), "returned [0|2|false|true|true]")
@@ -56,7 +60,9 @@ test("Era audits retained secret keys only for DisallowSecretKeys", function()
         T.eq(defaults, 2)
         local function clean() ctx.assertClean({ allowTaint = true }) end
         clean()
-        rawset(t, key, false)
+        T.raises(function() rawset(t, key, false) end, "secret key")
+        T.eq(rawget(t, key), nil)
+        hostRawset(t, key, false)
         T.raises(clean, "secret key")
         t[key] = nil
         clean()

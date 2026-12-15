@@ -2807,10 +2807,7 @@ function H.level7(st, opts)
     _G.UnitFullName = function() return opts.name or "Tester", norm end
 end
 
--- A stub game client: enough API for the real Ace libraries and the addon files to load and run.
-function H.stubClient(opts)
-    opts = opts or {}
-    local st = { frames = {}, said = {}, combat = false, macros = {} }
+local function installPathCall(st)
     -- A secure call or engine callback inherits the current path. Explicit
     -- forceinsecure taint must not escape back to its caller, even on error.
     local function restorePath(previous, ...)
@@ -2820,6 +2817,13 @@ function H.stubClient(opts)
     function st.pathCall(protect, ...)
         return restorePath(st.taintedExec, protect(...))
     end
+end
+
+-- A stub game client: enough API for the real Ace libraries and the addon files to load and run.
+function H.stubClient(opts)
+    opts = opts or {}
+    local st = { frames = {}, said = {}, combat = false, macros = {} }
+    installPathCall(st)
     local surface = opts.client
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
     -- A nested client must not use the previous client's CVar readiness check.
@@ -4156,6 +4160,7 @@ end
 -- makes runs too when it comes due inside the same advance. clock.start is GetTime at the start (default 1) and
 -- clock.epoch is what time() returns at GetTime 1. Returns nothing; st.now is the clock.
 function H.clock(st, clock)
+    if not st.pathCall then installPathCall(st) end
     clock = type(clock) == "table" and clock or {}
     local start = clock.start or 1
     local epoch = clock.epoch or 1764028800 -- 2025-11-25 00:00 UTC

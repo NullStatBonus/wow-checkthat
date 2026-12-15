@@ -35,13 +35,17 @@ return function(env)
         if type(t) == "table" and type(t.After) == "function" then t.After(0, fn) else fn() end
     end
 
-    -- LuaJIT cannot reject existing-key or raw writes at assignment time.
+    -- LuaJIT cannot intercept ordinary assignments without changing table identity.
     -- Keep freeze defaulted and audit shallow contents without proxying tables.
     do
         local frozen = setmetatable({}, { __mode = "k" })
         local meta, next, rawget, rawequal = debug.getmetatable, next, rawget, rawequal
+        local function isFrozen(t)
+            if type(t) ~= "table" then error("table expected, got " .. type(t), 3) end
+            return frozen[t] ~= nil
+        end
         function env.markFrozen(t)
-            if type(t) ~= "table" or frozen[t] then return end
+            if isFrozen(t) then return end
             local mt = meta(t)
             -- Mirror weakness only. Never copy addon handlers onto the snapshot.
             local mode = mt and rawget(mt, "__mode")
@@ -49,7 +53,17 @@ return function(env)
             for k, v in next, t do fields[k] = v end
             frozen[t] = { mt = mt, fields = fields }
         end
-        def("table.isfrozen", function(t) return frozen[t] ~= nil end)
+        def("table.isfrozen", isFrozen)
+        -- Install before addon files cache these functions. H.snapshot restores the host library.
+        local function guarded(fn, checkKey)
+            return function(t, ...)
+                if frozen[t] then error("cannot modify a frozen table", 2) end
+                if checkKey and checkKey(t, ...) then error("cannot use a secret key", 2) end
+                return fn(t, ...)
+            end
+        end
+        _G.rawset, _G.setmetatable = guarded(rawset, env.disallowedSecretKey), guarded(setmetatable)
+        table.insert, table.remove, table.sort = guarded(table.insert), guarded(table.remove), guarded(table.sort)
         function st.frozenTableChanged()
             for t, snapshot in next, frozen do
                 if not rawequal(meta(t), snapshot.mt) then return true end

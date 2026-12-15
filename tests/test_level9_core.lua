@@ -77,6 +77,32 @@ test("Era auction bid attempts resolve the displayed row without spending money"
     end, ERA)
 end)
 
+test("Era guarded legacy auction hook sees the request without creating a sale", function()
+    ok(9, function(ctx)
+        ctx.character({ money = 100, bags = { [0] = { slots = {
+            [1] = { id = 81, name = "Cloth", count = 6 },
+        } } } })
+        ctx.state({ auctions = { open = true, deposits = { [81] = { 2 } } } })
+        C_Container.PickupContainerItem(0, 1)
+        ClickAuctionSellItemButton(nil, "LeftButton")
+        local calls = {}
+        for _, name in ipairs({ "StartAuction", "PostAuction" }) do
+            if _G[name] then
+                hooksecurefunc(name, function(...) calls[#calls + 1] = { name, ... } end)
+            end
+        end
+        T.eq(select("#", StartAuction(10, 30, 1, 2, 3)), 0)
+        ctx.advance(0)
+        T.same(calls, { { "StartAuction", 10, 30, 1, 2, 3 } })
+        T.eq(GetNumAuctionItems("owner"), 0)
+        T.eq(GetMoney(), 100)
+        T.eq(PostAuction(10, 30, 1, 2, 3), true)
+        T.eq(calls[2][1], "PostAuction")
+        ctx.advance(0)
+        T.eq(GetNumAuctionItems("owner"), 1)
+    end, ERA)
+end)
+
 test("Era auction cancellation stops remaining stacks without spending their deposit", function()
     ok(9, function(ctx)
         ctx.character({ money = 100, bags = { [0] = { slots = {
@@ -11685,6 +11711,18 @@ test("IsVisible with a function as parent ends the walk and does not raise", fun
 end)
 
 -- #388: the game runs a timer made in a frame no earlier than the next frame (measured: CTProbe v14 measure.timers, Era 1.15.9 and Forever 1.60.1; gap W3)
+test("standalone timer callbacks preserve the caller's taint after errors", function()
+    local st = { level9 = true, frames = {}, taintedExec = false }
+    local keep = _G.C_Timer
+    T.finally(function() _G.C_Timer = keep end)
+    H.clock(st, { frameStep = H.FRAME_STEP })
+    C_Timer.After(0, function() st.taintedExec = true; error("timer failed") end)
+    local ran, err = st.advance(H.FRAME_STEP)
+    T.eq(ran, 1)
+    T.ok(tostring(err):find("timer failed", 1, true))
+    T.eq(st.taintedExec, false)
+end)
+
 test("level 9: H.clock keeps a timer made in a callback for the next frame", function()
     for _, l9 in ipairs({ true, false }) do
         local st = { level9 = l9, frames = {} }

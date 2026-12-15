@@ -32,9 +32,8 @@ if H.uiSourceDir("forever") then
         T.eq(rawget(map, key), nil)
         map[42] = nil
         T.eq(next(map), nil)
-        rawset(map, key, true)
-        T.eq(st.hasDisallowedSecretKey(), true)
-        rawset(map, key, nil)
+        T.raises(function() rawset(map, key, true) end, "secret key")
+        T.eq(rawget(map, key), nil)
         local ordinary = {}
         ui.settablesecurity(ordinary, Enum.TableSecurityOption.DisallowSecretKeys)
         T.eq(getmetatable(ordinary), nil)
