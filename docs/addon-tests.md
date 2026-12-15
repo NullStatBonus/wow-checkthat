@@ -536,7 +536,15 @@ Set `pvp.battlegrounds[index].warGameEligibility={canInitiate=true,minPlayers=2,
 
 Both clients record `GMReportLag(1)` through `GMReportLag(6)` in `supportRequests`. Era also records bug and suggestion requests when the matching `player.gmEuropaBugsEnabled` or `player.gmEuropaSuggestionsEnabled` flag is true and `gmQuickTicketThrottled` is false or absent. The trace stores only API names.
 
-Both clients support `pcallwithenv(fn, scope, ...)` for addon Lua functions loaded by the runner. The call restores the previous environment on success or failure. It does not simulate changes to taint. `C_Debug.FrameXMLDebug(1)` enables a local flag and `0` disables it. Read it with no argument. No files are written.
+Both clients support `pcallwithenv(fn, scope, ...)` for addon Lua functions loaded by the runner. Inside that function, `GetCurrentEnvironment()` reads the supplied scope.
+`IsInGlobalEnvironment()` compares it with the addon globals.
+`SwapToGlobalEnvironment()` switches the running function to those globals.
+Nested calls restore the previous scope on success or failure. Save local
+references to these APIs before entering a scope that lacks them. The runner
+uses the direct caller, so a tail call that removes the caller can lose the
+scope. Native taint propagation is outside this model.
+
+`C_Debug.FrameXMLDebug(1)` enables a local flag and `0` disables it. Read it with no argument. No files are written.
 
 Forever supports [virtual conduit cursors](../tests/test_level9_virtual_cursor.lua) for a unique configured item and virtual ID. Inspect the selection through `C_Soulbinds.GetConduitCollectionDataAtCursor()`. No bag item moves. Other virtual item kinds and the native `GetCursorInfo` tuple remain unverified.
 

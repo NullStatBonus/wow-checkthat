@@ -5372,7 +5372,10 @@ function H.level8(st, env)
     -- Level 9: a call the fake defaults answer with nothing on purpose reaches the answered-nothing report (st.onDefault, set while a
     -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.
     env.onDefault = function(path, ...) local on = st.onDefault; if on then return on(path, ...) end end
-    env.isAddonSource = function(source) return gamePath(source):match("^Interface/AddOns/") ~= nil end
+    env.isAddonSource = function(source)
+        local path = gamePath(source):gsub("\\", "/")
+        return path:match("^Interface/AddOns/") ~= nil and not path:match("^Interface/AddOns/Blizzard_")
+    end
     env.nothingNames = {}
     if H.state9 then H.state9.pointerGet, H.state9.pointerSet = nil, nil end
     local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }

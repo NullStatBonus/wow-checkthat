@@ -1,0 +1,3 @@
+- [x] 1.1 Review both pins and census entries.
+- [x] 1.2 Test scoped calls, recursion and stock exclusion.
+- [x] 1.3 Verify environment and diagnostic regressions and document boundaries.

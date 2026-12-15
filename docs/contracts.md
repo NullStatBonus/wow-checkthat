@@ -683,6 +683,14 @@ Both ScenarioInfoDocumentation files specify the step flag, criteria ID, optiona
 
 The 4.0.6 PVPFrame uses the battleground index and reads eligibility and size limits. Both censuses include the query and six lag categories. The 3.3.5 HelpFrame supplies lag arguments and the 7.3.5 HelpFrame checks form availability and throttling for feedback. Historical calls support fixture shapes only. No report is transmitted and no queue opens.
 
+Both pinned CatalogShop outbound files save the current environment before
+calling `SwapToGlobalEnvironment()`. The [API index](https://warcraft.wiki.gg/wiki/World_of_Warcraft_API)
+lists the zero-argument environment functions. The simulator infers the
+global predicate from table identity. Only addon functions temporarily
+scoped by `pcallwithenv` can switch. The runner excludes Blizzard source
+paths from addon scope changes and local diagnostics. These checks do not
+establish native secure execution or live behavior.
+
 Both censuses include [pcallwithenv](https://warcraft.wiki.gg/wiki/API:pcallwithenv) and [FrameXMLDebug](https://warcraft.wiki.gg/wiki/API:C_Debug.FrameXMLDebug). The runner accepts addon Lua closures, preserves nil result slots and rejects a protected original environment. Host functions and native taint propagation remain outside this model. The logging flag starts at zero by simulator choice.
 
 Forever GameCursorDocumentation and the Soulbinds conduit list and tree provide the cursor arguments and virtual ID lookup. LobbyMatchmakerInfoDocumentation gives the playlist enum. Camelot excludes the Mainline queue button, so it supplies a call signature only. ArchaeologyUI checks affordability before solving. The historical Gamescom2025 kiosk checks for a pending reset. These fixtures establish no live transaction or mode availability.

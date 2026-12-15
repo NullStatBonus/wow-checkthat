@@ -38,10 +38,23 @@ return function(env)
     -- Ordinary addon files run in the game globals. Stock files have a separate export table in fake_uisource.
     local addonGlobals = _G
     def("GetGlobalEnvironment", function() return addonGlobals end)
-    def("GetCurrentEnvironment", function() return addonGlobals end)
     -- Only run an existing addon Lua closure. Host and stock functions keep their own environments.
     do
         local getfenv, setfenv, pcall = getfenv, setfenv, pcall
+        -- CatalogShop outbound files save the current scope before switching.
+        -- Only a closure scoped by pcallwithenv may change its environment here.
+        local scoped = {}
+        local function current()
+            local caller = debug.getinfo(3, "f")
+            if caller and scoped[caller.func] then return getfenv(caller.func), caller.func end
+            return addonGlobals
+        end
+        def("GetCurrentEnvironment", function() return (current()) end)
+        def("IsInGlobalEnvironment", function() return rawequal(current(), addonGlobals) end)
+        def("SwapToGlobalEnvironment", function()
+            local scope, fn = current()
+            if fn and not rawequal(scope, addonGlobals) then setfenv(fn, addonGlobals) end
+        end)
         def("pcallwithenv", function(fn, scope, ...)
             local info = type(fn) == "function" and debug.getinfo(fn, "S")
             if not info or info.what ~= "Lua" or not env.isAddonSource(info.source) or type(scope) ~= "table" then
@@ -51,11 +64,14 @@ return function(env)
             local original = getfenv(fn)
             local mt = debug.getmetatable(original)
             if mt and rawget(mt, "__environment") ~= nil then error("protected function environment", 2) end
+            local previous = scoped[fn]
             local function restore(...)
+                scoped[fn] = previous
                 setfenv(fn, original)
                 return ...
             end
             setfenv(fn, scope)
+            scoped[fn] = true
             return restore(pcall(fn, ...))
         end)
     end
