@@ -43,6 +43,15 @@ local function validatePerformanceMessage(msg)
     end
 end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+local clubFixture = {}
+function clubFixture.identifier(id)
+    return isID(id) or type(id) == "string" and id ~= ""
+end
+function clubFixture.finderEnabled(social)
+    local enabled = (social.finder or {}).enabled
+    if enabled ~= nil then return enabled end
+    return social.clubsEnabled == true
+end
 local function validateArenaRatings(rows, field)
     need(type(rows) == "table", field .. " needs a table keyed by bracket index")
     for index, row in pairs(rows) do
@@ -14877,6 +14886,10 @@ return function(env)
                 local i = blocked(id)
                 if not id or (i ~= nil) == block then return end
                 if block then
+                    if social().blockLimitReached then
+                        fire("BN_BLOCK_FAILED_TOO_MANY", social().blockLimitReached)
+                        return
+                    end
                     local a = account(id) or {}
                     append("blocked", { bnetAccountID = id, accountName = a.accountName or a.battleTag })
                 else
@@ -15190,11 +15203,7 @@ return function(env)
             local function member(id)
                 for _, c in ipairs(social().clubs or {}) do if c.clubId == id then return c end end
             end
-            local function enabled()
-                local f = finder()
-                if f.enabled ~= nil then return f.enabled end
-                return social().clubsEnabled == true
-            end
+            local function enabled() return clubFixture.finderEnabled(social()) end
             api("IsEnabled", enabled)
             api("ShouldShowClubFinder", function() return enabled() and finder().visible ~= false end)
             api("IsCommunityFinderEnabled", function() return enabled() and finder().communitiesEnabled ~= false end)
@@ -19474,9 +19483,15 @@ return function(env)
         need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
         for _, club in ipairs(list(v.clubs)) do
             if type(club) == "table" and club.streamsPending ~= nil then
-                need(type(club.streamsPending) == "boolean" and (isID(club.clubId)
-                    or type(club.clubId) == "string" and club.clubId ~= ""),
+                need(type(club.streamsPending) == "boolean" and clubFixture.identifier(club.clubId),
                     "streamsPending needs a boolean and a club ID")
+            end
+        end
+        if v.clubRemovalReasons ~= nil then
+            need(type(v.clubRemovalReasons) == "table", "social.clubRemovalReasons needs a club ID map")
+            for id, reason in pairs(v.clubRemovalReasons) do
+                need(clubFixture.identifier(id) and isID(reason) and reason <= 3,
+                    "social.clubRemovalReasons needs club IDs and a nonzero ClubRemovedReason")
             end
         end
         if v.joinConfirmations ~= nil then
@@ -19494,6 +19509,8 @@ return function(env)
                     "social.friendInviteNames needs GUIDs and nonempty names")
             end
         end
+        need(v.blockLimitReached == nil or v.blockLimitReached == "RID" or v.blockLimitReached == "CID",
+            "social.blockLimitReached needs RID or CID")
         need(v.bnLogin == nil or type(v.bnLogin) == "boolean", "social.bnLogin must be boolean")
         need(v.disconnectResult == nil or type(v.disconnectResult) == "boolean", "social.disconnectResult must be boolean")
         local out = copy(v)
@@ -21619,6 +21636,12 @@ return function(env)
     function fires.guild(v, old)
         ev("PLAYER_GUILD_UPDATE", "player")
         ev("GUILD_ROSTER_UPDATE", false)
+        if S.guild and not deepEq(v.rewards or {}, old.rewards or {}) then
+            ev("GUILD_REWARDS_LIST_UPDATE")
+        end
+        if (v.renameRequired == true) ~= (old.renameRequired == true) then
+            ev("GUILD_RENAME_REQUIRED", v.renameRequired == true)
+        end
         if not deepEq(v.tabard, old.tabard) or not deepEq(v.tabardFiles, old.tabardFiles) then
             ev("GUILDTABARD_UPDATE")
         end
@@ -22035,8 +22058,55 @@ return function(env)
         emit("UNIT_THREAT_SITUATION_UPDATE", changedActors)
     end
     function fires.social(v, old)
-        -- CommunitiesFrame reads the new list by club ID, including an empty result.
+        local function clubRowsByID(rows, key)
+            local indexed = {}
+            for _, row in ipairs(list(rows)) do
+                if type(row) == "table" and clubFixture.identifier(row[key]) then indexed[row[key]] = row end
+            end
+            return indexed
+        end
         if old.clubsEnabled and v.clubsEnabled then
+            local before = clubRowsByID(old.clubs, "clubId")
+            local current = clubRowsByID(v.clubs, "clubId")
+            for _, club in ipairs(list(v.clubs)) do
+                local previous = type(club) == "table" and clubFixture.identifier(club.clubId) and before[club.clubId]
+                if previous then
+                    local members = clubRowsByID(previous.members, "memberId")
+                    for _, member in ipairs(list(club.members)) do
+                        if type(member) == "table" and clubFixture.identifier(member.memberId) then
+                            local id, prior = member.memberId, members[member.memberId]
+                            local presence = member.presence
+                            if not prior then
+                                ev("CLUB_MEMBER_ADDED", club.clubId, id)
+                            elseif presence ~= prior.presence and (presence == 0 or isID(presence) and presence <= 5) then
+                                ev("CLUB_MEMBER_PRESENCE_UPDATED", club.clubId, id, presence)
+                            end
+                            members[id] = member
+                        end
+                    end
+                    before[club.clubId] = nil
+                end
+            end
+            for _, club in ipairs(list(old.clubs)) do
+                if type(club) == "table" and clubFixture.identifier(club.clubId) and not current[club.clubId] then
+                    local reason = (v.clubRemovalReasons or {})[club.clubId]
+                    if reason and type(club.name) == "string" and club.name ~= "" then
+                        ev("CLUB_REMOVED_MESSAGE", club.name, reason)
+                        current[club.clubId] = club
+                    end
+                end
+            end
+            local invites = clubRowsByID(old.clubInvites, "invitationId")
+            for _, invite in ipairs(list(v.clubInvites)) do
+                if type(invite) == "table" and clubFixture.identifier(invite.invitationId) and not invites[invite.invitationId]
+                    and type(invite.club) == "table" and clubFixture.identifier(invite.club.clubId)
+                    and type(invite.inviter) == "table" and type(invite.leaders) == "table" then
+                    invites[invite.invitationId] = invite
+                    ev("CLUB_INVITATION_ADDED_FOR_SELF", copy(invite))
+                end
+            end
+            if clubFixture.finderEnabled(v) ~= clubFixture.finderEnabled(old) then ev("CLUB_FINDER_ENABLED_OR_DISABLED") end
+            -- CommunitiesFrame reads the new list by club ID, including an empty result.
             local waiting = {}
             for _, club in ipairs(list(old.clubs)) do
                 if type(club) == "table" and club.streamsPending then waiting[club.clubId] = true end
@@ -22119,6 +22189,11 @@ return function(env)
             else ev("BN_DISCONNECTED", v.disconnectResult ~= false) end
         end
         if v.connected ~= true then return end
+        if old.connected == true and type(old.self) == "table" and type(v.self) == "table" and isID(v.self.bnetAccountID)
+            and v.self.bnetAccountID == old.self.bnetAccountID and old.self.customMessage == nil
+            and type(v.self.customMessage) == "string" then
+            ev("BN_CUSTOM_MESSAGE_LOADED")
+        end
         -- BNet.lua resolves toast IDs by account. Initial snapshots are not sign-ins.
         if old.connected == true then
             local previous = {}

@@ -573,6 +573,11 @@ local function exercise(ctx)
     change("account-online", { social = account })
     account.bnet[1].online = false
     change("account-offline", { social = account })
+    account.self.customMessage = "Online"
+    account.blockLimitReached = "RID"
+    change("incoming-broadcast-loaded", { social = account })
+    action("block-at-capacity", BNSetBlocked, 42, true)
+    account.blockLimitReached = nil
     account.invites[1] = { inviteID = 7, bnetAccountID = 33 }
     change("account-request", { social = account })
     action("status-message", C_BattleNet.SetCustomMessage, "Ready")
@@ -588,6 +593,9 @@ local function exercise(ctx)
         local state = { voice = { enabled = true, loggedIn = true, transcriptionAllowed = true, channels = { channel } } }
         action("voice", ctx.state, state)
         local member = channel.members[1]
+        channel.name, member.isActive = "Party", true
+        state.voice.voices = { { voiceID = 5, name = "Local" } }
+        action("incoming-voice-channel-refresh", ctx.state, state)
         channel.isMuted, channel.volume = true, 40
         member.guid, member.isMutedForAll, member.isMutedForMe = "Player-1-4", true, true
         member.isSilenced, member.volume = true, 50
@@ -1633,18 +1641,19 @@ local function exercise(ctx)
             action("unlink-guild-discord", C_Discord.GuildUnlink)
             change("incoming-discord-status-reset", { discord = previous.discord or false })
         end
-        -- Exercise the Forever rename workflow. Era uses the required-rename prompt below.
         if interface == 16001 then
             change("incoming-guild-leadership", { guild = guild })
             action("transfer-guild-leadership", GuildSetLeader, "Scout")
-            if C_GuildInfo.RequestRenameStatus then
-                guild.rename = { isNameChangeEnabled = true, refundEligibleEndTime = GetTime() + 30 }
-                change("incoming-guild-rename-status", { guild = guild })
-                action("request-guild-rename-status", C_GuildInfo.RequestRenameStatus)
-                action("check-guild-rename", C_GuildInfo.RequestRenameNameCheck, "Field Notes")
-                action("request-guild-rename", C_GuildInfo.RequestGuildRename, "Field Notes")
-                action("request-guild-rename-refund", C_GuildInfo.RequestGuildRenameRefund)
-            end
+        end
+        guild.rewards = { { achievementID = 7, itemID = 42, itemName = "Cape" } }
+        change("incoming-guild-rewards", { guild = guild })
+        if C_GuildInfo.RequestRenameStatus then
+            guild.rename = { isNameChangeEnabled = true, refundEligibleEndTime = GetTime() + 30 }
+            change("incoming-guild-rename-status", { guild = guild })
+            action("request-guild-rename-status", C_GuildInfo.RequestRenameStatus)
+            action("check-guild-rename", C_GuildInfo.RequestRenameNameCheck, "Field Notes")
+            action("request-guild-rename", C_GuildInfo.RequestGuildRename, "Field Notes")
+            action("request-guild-rename-refund", C_GuildInfo.RequestGuildRenameRefund)
         end
         if SubmitRequiredGuildRename then
             guild.renameRequired = true
@@ -1919,6 +1928,36 @@ local function exercise(ctx)
     end
     action("request-quit", Quit)
     action("cancel-quit", CancelLogout)
+    do
+        local previous = ctx.character().social or {}
+        local club = { clubId = 8, clubType = 1, name = "Survey",
+            members = { { memberId = 3, name = "Scout", presence = 3 } } }
+        local social = { clubsEnabled = true, clubs = { club }, finder = { enabled = true } }
+        change("club-refresh-setup", { social = social })
+        club.members[1].presence = 1
+        club.members[2] = { memberId = 4, name = "Guide", presence = 1 }
+        change("incoming-community-roster-change", { social = social })
+        social.clubInvites = { { invitationId = 71, club = { clubId = 9, name = "Visitors", clubType = 1 },
+            inviter = { memberId = 5, name = "Guide" }, leaders = {} } }
+        change("incoming-community-invitation", { social = social })
+        social.clubs = {}
+        social.clubRemovalReasons = { [8] = 1 }
+        social.finder.enabled = false
+        change("incoming-community-removal-and-finder-status", { social = social })
+        change("restore-social-after-community-refreshes", { social = previous })
+    end
+    do
+        local previous = ctx.state()
+        action("incoming-chat-online", ctx.state, { chat = { connected = true } })
+        action("incoming-chat-disconnect", ctx.state, { chat = { connected = false, isInitialMessage = true } })
+        action("incoming-chat-reconnect", ctx.state, { chat = { connected = true } })
+        action("restore-chat", ctx.state, { chat = previous.chat })
+        if interface == 16001 then
+            action("incoming-regional-online", ctx.state, { social = { regionalDisabled = false } })
+            action("incoming-regional-offline", ctx.state, { social = { regionalDisabled = true } })
+            action("restore-regional-chat", ctx.state, { social = previous.social })
+        end
+    end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

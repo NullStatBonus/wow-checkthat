@@ -283,6 +283,7 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 - Review `chosenDefaults` in the confidence report. Test each relevant assumption with explicit inputs or a measured answer before relying on it.
 - For Forever [relative imports](addon-tests.md#request-traces-and-client-services), list the exporting Lua file first in the TOC. Test the returned value and its use in the consumer.
 - When testing a mount unlock, add a newly collected mount ID. Replacing a list with the same collected IDs produces no unlock callback. For quest abandonment check the quest ID on both clients and the replay flag on Forever.
+- For [service refreshes](addon-tests.md#service-refreshes), supply consecutive snapshots. Keep `ctx.state` chat connectivity and regional restrictions separate from `ctx.character` Battle.net, guild and club state. A full Battle.net block list needs an explicit `social.blockLimitReached` result.
 - Use the [incoming message fixtures](addon-tests.md#incoming-messages) for received notices. On Forever, set `channels[i].leavePrevented = true` through `ctx.character` and call `LeaveChannelByName` to test a refused leave. Assert the channel remains joined.
 - Exercise [incoming chat and addon messages](addon-tests.md#incoming-messages) separately from outbound capture. Check prefix registration, raw line queries and filtered display independently.
 - Check callback arguments after delivery. Capture values in the handler and assert them in the test hook. A handled callback error can leave a hook running.

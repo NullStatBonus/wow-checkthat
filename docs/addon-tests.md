@@ -362,7 +362,17 @@ Use `ctx.state` to set `itemText.fullPage = true` on an open book. For a widget 
 
 At level 9 the addon runs in game, including before login. The first load reports `C_Glue.IsFirstLoadThisSession()` as true. A UI reload reports false. Supply an existing NPC token in `interaction.unit` to reopen a closed valid interaction with `C_PlayerInteractionManager.InteractUnit`. The fixture resolves `anyinteract` to this token or the target. It does not search nearby units. Item and vocal error sounds track local playback without audio output.
 
-### Incoming messages
+### Service refreshes
+
+Use consecutive snapshots and retain any rows you still need. The new state is available during callbacks. These scenarios do not connect to a service.
+
+- With `ctx.state`, change `chat.connected` from true to false and back. The disconnect sends `chat.isInitialMessage` (default false). Reconnection sends no arguments. Omitting connectivity resets the comparison. On Forever, switching `social.regionalDisabled` between booleans reports the inverse as service availability.
+- With `ctx.character`, keep `social.connected = true` and the same `social.self.bnetAccountID`. Supplying a previously absent `self.customMessage` signals that the broadcast loaded. Set `social.blockLimitReached` to `"RID"` or `"CID"` to reject a new block with that reason. The block list stays unchanged.
+- With clubs enabled in both character snapshots, change `social.clubs[i].members` using stable `clubId` and `memberId` values. Add a member or change its `presence`. Add a full invitation with a new `invitationId` to `social.clubInvites`. Removing a named club with `social.clubRemovalReasons[clubId]` set to a nonzero `Enum.ClubRemovedReason` reports the old name and reason. A change in effective `social.finder.enabled` signals availability only.
+- Replace `guild.rewards` on the character to refresh the catalog. `RequestGuildRewards()` gives a separate reply. Change `guild.renameRequired` to receive the new boolean.
+- With `ctx.state`, change `voice.inputDevices`, `voice.outputDevices` or `voice.voices` independently. Keep the same `channelID` when changing a channel name and the same `memberID` when changing a member's `isActive` flag.
+
+## Incoming messages
 
 Use level 9 to test receipt separately from sending. Have the addon register its event handlers and addon message prefix before the test supplies a message.
 

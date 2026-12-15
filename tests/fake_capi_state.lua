@@ -12757,6 +12757,25 @@ return function(env)
     -- ChatInfoDocumentation, ItemRefHandlersShared and ClubDocumentation. A message
     -- line ID is distinct from a chat channel index or a community stream ID.
     area("chat", nil, {})
+    do
+        local setChat = capi.areas.chat
+        capi.areas.chat = function(v)
+            if v and v.connected ~= nil then
+                assert(type(v.connected) == "boolean", "chat.connected needs a boolean")
+            end
+            if v and v.isInitialMessage ~= nil then
+                assert(v.connected == false and type(v.isInitialMessage) == "boolean",
+                    "chat.isInitialMessage needs a boolean on a disconnected server")
+            end
+            local before = S.chat.connected
+            setChat(v)
+            if before == true and S.chat.connected == false then
+                return { { "CHAT_SERVER_DISCONNECTED", S.chat.isInitialMessage == true, n = 2 } }
+            elseif before == false and S.chat.connected == true then
+                return { { "CHAT_SERVER_RECONNECTED", n = 1 } }
+            end
+        end
+    end
     capi.areas.incomingChat = st.character.incomingChat
     -- TargetScript and BNetOutage document restricted, argument-free calls.
     -- Record intent and combat context only. No target, network or permission outcome.
@@ -12942,6 +12961,17 @@ return function(env)
     -- The account restriction and the player's own chat preference are distinct.
     do
         area("social", nil, {})
+        if client == "forever" then
+            local setRestrictions = capi.areas.social
+            capi.areas.social = function(v)
+                local before = S.social.regionalDisabled
+                setRestrictions(v)
+                local after = S.social.regionalDisabled
+                if type(before) == "boolean" and type(after) == "boolean" and before ~= after then
+                    return { { "CHAT_REGIONAL_STATUS_CHANGED", not after, n = 2 } }
+                end
+            end
+        end
         local function api(name, fn) def("C_SocialRestrictions." .. name, fn) end
         for name, field in pairs({ IsChatDisabled = "disabled", IsMuted = "muted", IsSilenced = "silenced",
             IsSquelched = "squelched", IsAgeVerificationRestricted = "ageRestricted", IsFriendsDisabled = "friendsDisabled" }) do
@@ -13592,6 +13622,15 @@ return function(env)
                     "voice.commandStrings needs nonempty leave and syntax strings")
             end
             local out = {}
+            local function refreshed(field, event)
+                local rows = v and v[field] or {}
+                if not sameValue(rows, S.voice[field] or {}) then
+                    out[#out + 1] = { "VOICE_CHAT_" .. event, n = 1 }
+                end
+            end
+            refreshed("inputDevices", "INPUT_DEVICES_UPDATED")
+            refreshed("outputDevices", "OUTPUT_DEVICES_UPDATED")
+            refreshed("voices", "TTS_VOICES_UPDATE")
             local function changed(event, ...)
                 out[#out + 1] = { "VOICE_CHAT_CHANNEL_" .. event, n = 1 + select("#", ...), ... }
             end
@@ -13599,6 +13638,9 @@ return function(env)
                 local id = c.channelID
                 local old = id and channel("channelID", id)
                 if old then
+                    if type(c.name) == "string" and c.name ~= old.name then
+                        changed("DISPLAY_NAME_CHANGED", id, c.name)
+                    end
                     if type(c.isTransmitting) == "boolean" and c.isTransmitting ~= (old.isTransmitting == true) then
                         changed("TRANSMIT_CHANGED", id, c.isTransmitting)
                     end
@@ -13621,6 +13663,9 @@ return function(env)
                     for _, m in ipairs(c.members or {}) do
                         local before = previous[m.memberID]
                         if before then
+                            if type(m.isActive) == "boolean" and m.isActive ~= (before.isActive == true) then
+                                changed("MEMBER_ACTIVE_STATE_CHANGED", m.memberID, id, m.isActive)
+                            end
                             if type(m.isSpeaking) == "boolean" and m.isSpeaking ~= (before.isSpeaking == true) then
                                 changed("MEMBER_SPEAKING_STATE_CHANGED", m.memberID, id, m.isSpeaking)
                             end

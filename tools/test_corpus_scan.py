@@ -1391,7 +1391,8 @@ return function() return nil, nil, nil, nil, {
             also("SOCIAL_QUEUE_UPDATE", "incoming-service-catalog", "incoming-service-catalog-reset")
             also("BN_CONNECTED", "incoming-service-catalog")
             also("BN_DISCONNECTED", "incoming-service-catalog-reset")
-            also("GUILD_ROSTER_UPDATE", "incoming-required-guild-rename", "incoming-service-guild-reset")
+            also("GUILD_ROSTER_UPDATE", "incoming-required-guild-rename", "incoming-service-guild-reset",
+                 "incoming-guild-rewards", "incoming-guild-rename-status")
             for event in ("UPDATE_VEHICLE_ACTIONBAR", "VEHICLE_UPDATE"):
                 also(event, "incoming-vehicle-indicator", "leave-indicated-vehicle")
             for event in ("UNIT_EXITING_VEHICLE", "UNIT_EXITED_VEHICLE"):
@@ -1402,7 +1403,7 @@ return function() return nil, nil, nil, nil, {
                 also("UNIT_HEALTH_FREQUENT", "enter-spirit-healer-range", "incoming-travel-reset", "spirit-heal-wave")
             else:
                 also("GUILD_ROSTER_UPDATE", "incoming-discord-status", "incoming-guild-leadership",
-                     "incoming-guild-rename-status", "transfer-guild-leadership")
+                     "transfer-guild-leadership")
                 also("ACCOUNT_CHARACTER_CURRENCY_DATA_RECEIVED", "currency-transfer-balances")
                 also("CURRENCY_TRANSFER_LOG_UPDATE", "currency-transfer-balances", "currency-transfer-complete")
                 also("AUCTION_HOUSE_SHOW", "incoming-commodity-listings")
@@ -1421,6 +1422,22 @@ return function() return nil, nil, nil, nil, {
                 "advance-guild-stream-marker": "STREAM_VIEW_MARKER_UPDATED",
                 "favorite-transmog-set": "TRANSMOG_SETS_UPDATE_FAVORITE",
                 "request-quit": "PLAYER_QUITING",
+                "request-guild-rename-status": "GUILD_RENAME_STATUS_UPDATE",
+                "check-guild-rename": "GUILD_RENAME_NAME_CHECK",
+                "request-guild-rename": "REQUESTED_GUILD_RENAME_RESULT",
+                "request-guild-rename-refund": "GUILD_RENAME_REFUND_RESULT",
+                "incoming-guild-rewards": "GUILD_REWARDS_LIST_UPDATE",
+                "incoming-required-guild-rename": "GUILD_RENAME_REQUIRED",
+                "incoming-broadcast-loaded": "BN_CUSTOM_MESSAGE_LOADED",
+                "block-at-capacity": "BN_BLOCK_FAILED_TOO_MANY",
+                "incoming-chat-disconnect": "CHAT_SERVER_DISCONNECTED",
+                "incoming-chat-reconnect": "CHAT_SERVER_RECONNECTED",
+                "incoming-community-roster-change": "CLUB_MEMBER_ADDED CLUB_MEMBER_PRESENCE_UPDATED",
+                "incoming-community-invitation": "CLUB_INVITATION_ADDED_FOR_SELF",
+                "incoming-community-removal-and-finder-status": "CLUB_REMOVED_MESSAGE CLUB_FINDER_ENABLED_OR_DISABLED",
+                "incoming-voice-channel-refresh": "VOICE_CHAT_CHANNEL_DISPLAY_NAME_CHANGED "
+                                                  "VOICE_CHAT_CHANNEL_MEMBER_ACTIVE_STATE_CHANGED VOICE_CHAT_TTS_VOICES_UPDATE",
+                "incoming-voice-devices": "VOICE_CHAT_INPUT_DEVICES_UPDATED VOICE_CHAT_OUTPUT_DEVICES_UPDATED",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1538,6 +1555,7 @@ return function() return nil, nil, nil, nil, {
                     "set-recent-ally-note": "RECENT_ALLY_DATA_UPDATED",
                     "start-instance-abandon-vote": "INSTANCE_ABANDON_VOTE_STARTED",
                     "submit-contribution": "CONTRIBUTION_COLLECTOR_PENDING",
+                    "incoming-regional-offline": "CHAT_REGIONAL_STATUS_CHANGED",
                     "incoming-dungeon-party": "LFG_BOOT_PROPOSAL_UPDATE LFG_COOLDOWNS_UPDATED LFG_OFFER_CONTINUE",
                     "incoming-dungeon-reward": "LFG_COMPLETION_REWARD",
                     "incoming-dungeon-role-check": "LFG_ROLE_CHECK_UPDATE",
@@ -1607,10 +1625,6 @@ return function() return nil, nil, nil, nil, {
                     "link-guild-discord": "DISCORD_LINK_UPDATE",
                     "separate-guild-discord-stream": "DISCORD_GUILD_SETTINGS_UPDATE",
                     "transfer-guild-leadership": "GUILD_RANKS_UPDATE_ACTIVE_PLAYER",
-                    "request-guild-rename-status": "GUILD_RENAME_STATUS_UPDATE",
-                    "check-guild-rename": "GUILD_RENAME_NAME_CHECK",
-                    "request-guild-rename": "REQUESTED_GUILD_RENAME_RESULT",
-                    "request-guild-rename-refund": "GUILD_RENAME_REFUND_RESULT",
                     "close-mail": "MAIL_OPEN_ALL_CANCELED",
                     "change-trade-offer": "PLAYER_TRADE_CURRENCY TRADE_CURRENCY_CHANGED",
                     "auction-more": "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
