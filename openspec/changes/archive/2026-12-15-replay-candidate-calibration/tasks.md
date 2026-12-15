@@ -1,0 +1,3 @@
+- [x] Replay W24 before show, after show and after hide.
+- [x] Reject failed suites and missing client samples.
+- [x] Document candidate calibration scope.

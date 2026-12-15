@@ -72,7 +72,26 @@ class Candidate(unittest.TestCase):
                 row[key] = value
                 live.summary(data, "a" * 40)
 
-    def test_changed_tree_and_substituted_reports_cannot_issue_claims(self):
+    def test_calibration_requires_both_clients_and_successful_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            runner = root / "tests/run.lua"
+            runner.write_text('os.exit(1)')
+            with self.assertRaisesRegex(SystemExit, "failed"):
+                live.calibrate(root)
+            runner.write_text('''local f = assert(io.open(os.getenv("CT_CALIBRATION_LOG"), "a"))
+f:write("era W24\\n")
+f:close()
+''')
+            with patch.dict(verify_addon.CALIBRATION_FIELDS, {"W24": ()}, clear=True):
+                with self.assertRaisesRegex(SystemExit, "forever W24"):
+                    live.calibrate(root)
+                runner.write_text(runner.read_text().replace("era W24", "era W24\\nforever W24"))
+                live.calibrate(root)
+
+    @patch.object(live, "calibrate")
+    def test_changed_tree_and_substituted_reports_cannot_issue_claims(self, calibrate):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             subprocess.run(["git", "init", "-q", root], check=True)
@@ -100,4 +119,5 @@ class Candidate(unittest.TestCase):
                         with self.assertRaisesRegex(SystemExit, "changed"):
                             live.main()
                     summarize.assert_called_once_with({}, tree)
+                    calibrate.assert_called_with(unittest.mock.ANY)
                 self.assertEqual(out.getvalue(), "")

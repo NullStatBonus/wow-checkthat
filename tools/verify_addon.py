@@ -104,7 +104,7 @@ CALIBRATION_FIELDS = {
     "W6": ("ReputationFrame",), "W7": ("samples",), "W9": ("events",),
     "W11": ("buttonPanel", "editBoxInput"), "W12": ("templates",),
     "W16": ("events", "findVisible"), "W17": ("hover",), "W18": ("open",),
-    "W19": ("protected",), "W23": ("types",),
+    "W19": ("protected",), "W23": ("types",), "W24": ("before", "afterShow", "afterHide"),
 }
 
 

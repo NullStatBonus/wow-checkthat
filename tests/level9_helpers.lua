@@ -11,6 +11,8 @@ package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
 local function calibration(path)
+    local log = not path and os.getenv("CT_CALIBRATION_LOG")
+    local open = io.open
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
     local f = assert(io.open(path or "tools/clients/measured-gaps.json", "r"))
@@ -28,9 +30,14 @@ local function calibration(path)
         for _, reading in pairs(rows) do
             assert((reading.sourceBuild or client.build) == surface.build, label .. " observation build mismatch")
             assert(reading.v ~= nil, label .. " missing observation")
-            if not replay then return reading.v end
-            replay(reading.v)
+            if replay then replay(reading.v) end
         end
+        if log then
+            local file = assert(open(log, "a"))
+            assert(file:write(label, "\n"))
+            assert(file:close())
+        end
+        if not replay then return rows[key].v end
     end
 end
 

@@ -44,6 +44,23 @@ def candidate_tree():
     return git("rev-parse", "HEAD^{tree}")
 
 
+def calibrate(root):
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "samples"
+        log.touch()
+        env = verify_toolkit.packaged_env()
+        env.pop("CT_TEST_DIR", None)
+        env["CT_CALIBRATION_LOG"] = str(log)
+        result = subprocess.run(["luajit", "tests/run.lua", "_calibration.lua"], cwd=root,
+                                env=env, capture_output=True)
+        if result.returncode:
+            sys.exit("Calibration failed. Run luajit tests/run.lua _calibration.lua for details.")
+        required = {f"{client} {key}" for client in ct.CLIENT_ALIAS for key in verify_addon.CALIBRATION_FIELDS}
+        missing = required.difference(log.read_text().splitlines())
+        if missing:
+            sys.exit("Missing calibration replay for " + ", ".join(sorted(missing)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", type=Path, required=True, help="private collected evidence")
@@ -59,6 +76,7 @@ def main():
         root = folder / "candidate"
         with zipfile.ZipFile(archive) as source:
             source.extractall(root)
+        calibrate(root)
         report = folder / "private.json"
         cmd = [sys.executable, "-Es", "tools/ct.py", "verify-addon", "examples/RowCheck",
                "examples/RowCheck/plans/row.yaml", "--expect-version", "0.1.0", "--dest", args.dest.resolve(),
