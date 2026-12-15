@@ -884,6 +884,8 @@ Forever LegendaryCraftingDocumentation and LegendaryCraftingTypesDocumentation s
 
 Kiosk reads use the existing account opt-in. Era Housing and Forever BlizzCon2026, ReadinessCheck and GlueParent establish session reads. No live session or clock was measured. The Forever loader resolves POIButton before its map consumers and loads the original PetBattleUI and AdventuresFollowerTooltip callbacks. Tutorial replacements require both a reviewed empty source declaration and an empty harness method.
 
+Both censuses expose `SetSpellbookPetAction(slot,target)`. Only Forever exposes `SetTradeCurrency(type,amount)`. The [legacy signatures](https://github.com/Ketho/vscode-wow-api/blob/master/Annotations/Core/Data/Wiki.lua#L8515-L8524) name the arguments. Neither pinned UI supplies a caller and CTProbe recorded no calls. The optional traces mark the input conventions as chosen. They provide no evidence of client acceptance, target meaning, currency balances or server effects.
+
 Both censuses list `GMSurveyNumAnswers`. The [legacy signature](https://github.com/Ketho/vscode-wow-api/blob/master/Annotations/Core/Data/Wiki.lua#L4015-L4016) takes no arguments. Neither pinned UI calls it. CTProbe supplied no result. The shared answer count is a chosen fixture value. No count is inferred from separate question lists.
 
 Both inventories expose legacy survey and War Game queries. The 3.3.5 GMSurveyUI uses one-based question and answer indices. Historical HelpFrame checks the four Europa flags. The pinned Cata PVPFrame and 7.3.5 PVPUI define the War Game tuple. These callers establish fixture shapes only. The active clients supplied no default data or service availability evidence.

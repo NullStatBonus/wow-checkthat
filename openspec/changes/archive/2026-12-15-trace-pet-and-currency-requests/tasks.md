@@ -1,0 +1,3 @@
+- [x] Verify both pins, inventory, evidence and legacy signatures.
+- [x] Test request order, caller reporting, invalid calls and cleanup on both clients.
+- [x] Document opt-in behavior and limits.

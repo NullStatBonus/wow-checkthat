@@ -6958,6 +6958,17 @@ return function(env)
     do
         -- TradeFrame and the TRADE popup. An incoming request does not expose an open offer.
         local function openTrade() return S.trade and not S.trade.request end
+        if client == "forever" then
+            d.SetTradeCurrency = function(...)
+                local kind, amount = ...
+                if openTrade() and S.trade.traceCurrency and select("#", ...) == 2
+                    and isID(kind) and (amount == 0 or isID(amount)) then
+                    if st.onChosen then st.onChosen("SetTradeCurrency") end
+                    S.tradeCurrencyRequests = S.tradeCurrencyRequests or {}
+                    S.tradeCurrencyRequests[#S.tradeCurrencyRequests + 1] = { type = kind, amount = amount }
+                elseif st.onEmpty then st.onEmpty("SetTradeCurrency", ...) end
+            end
+        end
         local function acceptState(player, target)
             local t = S.trade
             if not openTrade() or (not not t.playerAccepted == player and not not t.targetAccepted == target) then return end
@@ -7227,6 +7238,16 @@ return function(env)
         if row and not row.isToken and isID(row.spellID) then
             setCursor({ type = "petaction", id = row.spellID, spellBookIndex = slot })
         end
+    end
+    -- The legacy signature names the target but does not establish which bar or unit it denotes.
+    d.SetSpellbookPetAction = function(...)
+        local slot, target = ...
+        if S.pet and S.pet.traceSpellbookActions and select("#", ...) == 2 and isID(slot)
+            and (isID(target) or type(target) == "string" and target ~= "") then
+            if st.onChosen then st.onChosen("SetSpellbookPetAction") end
+            S.petSpellbookRequests = S.petSpellbookRequests or {}
+            S.petSpellbookRequests[#S.petSpellbookRequests + 1] = { slot = slot, target = target }
+        elseif st.onEmpty then st.onEmpty("SetSpellbookPetAction", ...) end
     end
     d.PickupPetSpell = function(id)
         if not isID(id) then return end
@@ -20203,6 +20224,8 @@ return function(env)
     end
     function build.trade(v)
         need(type(v) == "table" and copper(v.playerMoney or 0) and copper(v.targetMoney or 0), "trade holds playerMoney and targetMoney in copper")
+        need(v.traceCurrency == nil or (client == "forever" and type(v.traceCurrency) == "boolean"),
+            "trade.traceCurrency needs a Forever boolean")
         need(v.canBecomeBoundForTrade == nil or type(v.canBecomeBoundForTrade) == "boolean",
             "trade.canBecomeBoundForTrade needs a boolean")
         for _, field in ipairs({ "playerCurrencyChanged", "targetCurrencyChanged" }) do
@@ -20219,6 +20242,8 @@ return function(env)
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
     function build.pet(v)
         local pet = buildUnit(v)
+        need(pet.traceSpellbookActions == nil or type(pet.traceSpellbookActions) == "boolean",
+            "pet.traceSpellbookActions needs a boolean")
         validateIDs("pet.talentLevels", pet.talentLevels)
         if pet.talents ~= nil then
             pet.talents = build.talents(pet.talents)
@@ -21990,6 +22015,7 @@ return function(env)
         state.worldLootRequest, state.vehicleAimRequest = nil, nil
         state.gmSurveyRequests, state.supportRequests = nil, nil
         state.atlasMemberRequest = nil
+        state.petSpellbookRequests, state.tradeCurrencyRequests = nil, nil
         state.poiOverlapRequests = nil
         state.unlearnSpecializationRequest = nil
     end
