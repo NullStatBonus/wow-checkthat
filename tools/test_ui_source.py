@@ -158,6 +158,35 @@ class UISourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Blizzard"):
             ui.require_source("era", {("api", "GetTime"): ("modeled", "clock")})
 
+    def test_load_on_demand_requires_a_matching_exercised_provider(self):
+        key = ("api", "MacroFrame_SaveMacro")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui.subprocess, "check_output") as run:
+            root = Path(folder)
+            source = root / "Interface/AddOns"
+            source.mkdir(parents=True)
+            with (root / "era-inventory.csv").open("w") as stream:
+                stream.write("category,name,class,source,deferredBy\napi,MacroFrame_SaveMacro,defaulted,blizzard-ui (nothing),\n")
+            (source / "A.lua").write_text("function MacroFrame_SaveMacro() end")
+            self.assertEqual(ui.verified_loads("forever", root, {key}), {})
+            self.assertEqual(ui.verified_loads("era", root, {("api", "Other")}), {})
+            run.assert_not_called()
+            run.return_value = "tests passed"
+            with self.assertRaisesRegex(ValueError, "MacroFrame_SaveMacro"):
+                ui.verified_loads("era", root, {key})
+            run.return_value = "Blizzard_MacroUI\tMacroFrame_SaveMacro\tEditMacro\n"
+            ui.report_calls(root, "era", source, {"A.lua": "loaded"})
+            self.assertEqual(run.call_args.kwargs["env"]["CT_UI_SOURCE_ERA"], str(root))
+            with (root / "era-gap-evidence.csv").open() as stream:
+                row, = csv.DictReader(stream)
+            self.assertEqual(row["source"], "blizzard-ui (nothing)")
+            self.assertEqual(row["verifiedAfterLoad"], "Blizzard_MacroUI -> EditMacro")
+            rows = {key: ("defaulted", "blizzard-ui (nothing)"), ("api", "Other"): ("modeled", "Blizzard UI Lua")}
+            with mock.patch.object(ui, "checkout"), mock.patch.object(ui.cov, "probe", return_value=rows), \
+                    mock.patch("builtins.print") as output:
+                ui.prepare("era", root, [key[1]])
+            output.assert_any_call("api MacroFrame_SaveMacro: defaulted (blizzard-ui (nothing))")
+            output.assert_any_call("api MacroFrame_SaveMacro after load: Blizzard_MacroUI -> EditMacro")
+
     def test_author_preparation_checks_only_requested_pin_and_actual_providers(self):
         for client, (folder, pin) in ui.PINS.items():
             with self.subTest(client=client), tempfile.TemporaryDirectory() as tmp, \

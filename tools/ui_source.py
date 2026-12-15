@@ -97,6 +97,21 @@ def call_names(src):
     return calls
 
 
+def verified_loads(client, path, keys):
+    """Keep post-load dispatch evidence separate from the startup provider."""
+    key = ("api", "MacroFrame_SaveMacro")
+    if client != "era" or key not in keys:
+        return {}
+    with tempfile.TemporaryDirectory() as folder:
+        toc = Path(folder) / "Probe.toc"
+        toc.write_text("## Interface: 11509\n")
+        output = subprocess.check_output(["luajit", "tools/coverage_lod.lua", str(toc)], cwd=ROOT, text=True,
+                                         env=dict(os.environ, CT_UI_SOURCE_ERA=str(path)))
+    if output.splitlines() != ["Blizzard_MacroUI\tMacroFrame_SaveMacro\tEditMacro"]:
+        raise ValueError("Era MacroFrame_SaveMacro dispatch was not verified")
+    return {key: "Blizzard_MacroUI -> EditMacro"}
+
+
 def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
     """Static leads only. A source match proves neither availability nor behavior."""
     bindings = {}
@@ -152,13 +167,14 @@ def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
                                  "|".join(sorted(loaded_events.get(name, ()))),
                                  "|".join(sorted(other_events.get(name, ())))])
 
+    verified = verified_loads(client, root.parent.parent, gaps)
     with (out / f"{client}-gap-evidence.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["category", "name", "source", "callers", "bindings", "loadedDefinitions", "otherDefinitions"])
+        writer.writerow(["category", "name", "source", "callers", "bindings", "loadedDefinitions", "otherDefinitions", "verifiedAfterLoad"])
         for key, source in sorted(gaps.items()):
             name = key[1] if key[0] != "widgetMethods" else None
             groups = (refs.get(key, ()), bindings.get(key, ()), loaded.get(name, ()), other.get(name, ()))
-            writer.writerow([*key, source, *("|".join(sorted(group)) for group in groups)])
+            writer.writerow([*key, source, *("|".join(sorted(group)) for group in groups), verified.get(key, "")])
 
 
 def report_calls(out, client, root, files, event_scope=None):
@@ -196,12 +212,15 @@ def prepare(client, build, helpers):
     key = "CT_UI_SOURCE_" + client.upper()
     rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
     require_source(client, rows)
+    verified = verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
     for name in helpers:
         matches = [(category, kind, source) for (category, label), (kind, source) in rows.items() if label == name]
         if not matches:
             print(f"{name}: unclassified")
         for category, kind, source in matches:
             print(f"{category} {name}: {kind} ({source})")
+            if (category, name) in verified:
+                print(f"{category} {name} after load: {verified[category, name]}")
     print(f"{client}: verified {surface['build']} at {pin}")
     print(f"{key}={path}")
 

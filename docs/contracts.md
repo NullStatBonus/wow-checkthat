@@ -707,7 +707,7 @@ Era UIParent defines an empty `MacroFrame_SaveMacro` at startup.
 `Blizzard_MacroUI_Classic.toc` loads the editor through its XML and
 replaces the function on demand. The runner checks editor creation
 and save dispatch.
-The startup inventory continues to report the empty function.
+The startup inventory continues to report the empty function. The Era gap report records the verified dispatch separately under `verifiedAfterLoad`. The runner intercepts EditMacro, so this check does not verify persistence.
 
 Era build 71313 returned true and an empty reason for cooldown viewer
 availability and six sources for the sampled transmog query. Both pins
