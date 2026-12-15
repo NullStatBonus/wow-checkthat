@@ -430,6 +430,24 @@ return function(env)
         end)
     end
 
+    if client == "forever" then
+        -- TutorialDocumentation and GameDialogDefs: the leave prompt has two responses.
+        capi.areas.tutorialArea = function(v)
+            if v ~= false and v ~= "leaving" then
+                error("st.capi.set: tutorialArea must be leaving or false", 0)
+            end
+            local previous = S.tutorialArea
+            S.tutorialArea = v or nil
+            if v == "leaving" and previous ~= v then return { { "LEAVING_TUTORIAL_AREA", n = 1 } } end
+            return {}
+        end
+        def("C_Tutorial.ReturnToTutorialArea", function()
+            if S.tutorialArea == "leaving" then S.tutorialArea = "returned" end
+        end)
+        def("C_Tutorial.AbandonTutorialArea", function()
+            if S.tutorialArea == "leaving" then S.tutorialArea = "abandoned" end
+        end)
+    end
     -- GlueXML CharacterSelect and CharacterServicesShared. Transfer service
     -- IDs come from the fixture because the glue enums are absent in game.
     do
@@ -2326,6 +2344,27 @@ return function(env)
     -- PreferredPlaySettings.lua, AlliedRacesFrameDocumentation and Deprecated_AutoComplete.lua.
     area("account", nil, {})
     do
+        -- CharacterSelect and AccountSaveUI read the account flags after each status update.
+        local function saveState() return S.account.save or {} end
+        local setAccount = capi.areas.account
+        capi.areas.account = function(v)
+            if v ~= false and (type(v) ~= "table" or (v.save ~= nil and type(v.save) ~= "table")) then
+                error("st.capi.set: account must be a table with an optional save table, or false", 0)
+            end
+            local before = saveState()
+            local events = setAccount(v)
+            local after = saveState()
+            if (before.enabled == true) ~= (after.enabled == true) then
+                events[#events + 1] = { "ACCOUNT_SAVE_ENABLED_UPDATE", n = 1 }
+            end
+            if (before.locked == true) ~= (after.locked == true) then
+                events[#events + 1] = { "ACCOUNT_LOCKED_POST_SAVE_UPDATE", n = 1 }
+            end
+            return events
+        end
+        def("C_AccountServices.IsAccountSaveEnabled", function() return saveState().enabled == true end)
+        def("C_AccountServices.IsAccountLockedPostSave", function() return saveState().locked == true end)
+        def("C_AccountServices.IsAccountSaveInProgress", function() return saveState().inProgress == true end)
         def("C_AccountServices.GetPreferredPlaySettings", function()
             local p = S.account.preferredPlay or {}
             return p.loaded == true, p.preferredLocaleID or 0, p.preferredDatacenterLocalityID or 0,
@@ -7335,6 +7374,38 @@ return function(env)
         if c and canUseSets() and setById(id) then c.cursor = { type = "equipmentset", id = id }; fire("CURSOR_CHANGED", false, 1, 1) end
     end)
 
+    -- Legacy indices refer to the current character catalog. Explicit IDs use
+    -- the journal's selection and eligibility checks instead of a second state.
+    local function companions(kind) return (C().player.companions or {})[kind] or {} end
+    local function companionChanged(kind, selected)
+        for _, row in ipairs(companions(kind)) do row.active = row == selected end
+        event("COMPANION_UPDATE", kind)
+    end
+    def("CallCompanion", function(kind, index)
+        local row = companions(kind)[index]
+        if not row then return end
+        if row.mountID then return d["C_MountJournal.SummonByID"](row.mountID) end
+        if row.petID then return d["C_PetJournal.SummonPetByGUID"](row.petID) end
+        if row.active then return d.DismissCompanion(kind) end
+        if kind == "MOUNT" then
+            for _, m in ipairs(S.mounts) do m.isActive = false end
+            C().player.mounted = false
+            fire("PLAYER_MOUNT_DISPLAY_CHANGED")
+        elseif S.petJournal then
+            S.petJournal.summoned = nil
+        end
+        companionChanged(kind, row)
+    end)
+    def("DismissCompanion", function(kind)
+        if kind == "MOUNT" then return d.Dismount() end
+        if kind ~= "CRITTER" then return end
+        if S.petJournal and S.petJournal.summoned then
+            return d["C_PetJournal.DismissSummonedPet"](S.petJournal.summoned)
+        end
+        for _, row in ipairs(companions(kind)) do
+            if not row.petID and row.active then return companionChanged(kind) end
+        end
+    end)
     -- ===== mounts =====
     local function mount(id) for _, m in ipairs(S.mounts) do if m.mountID == id then return m end end end
     def("C_MountJournal.GetMountIDs", function() local o = {}; for i, m in ipairs(S.mounts) do o[i] = m.mountID end; return o end)
@@ -7505,6 +7576,7 @@ return function(env)
             for _, o in ipairs(S.mounts) do o.isActive = o == m end
             C().player.mounted = false -- the active journal row now owns the mounted state
             fire("PLAYER_MOUNT_DISPLAY_CHANGED"); fire("MOUNT_JOURNAL_USABILITY_CHANGED")
+            companionChanged("MOUNT")
         end
         def("C_MountJournal.SummonByID", function(id)
             if id == 0 then
@@ -7517,8 +7589,7 @@ return function(env)
             if m and m.isActive then ride(nil) elseif m and not m.needsFanfare and usable(id, true) then ride(m) end
         end)
         local function dismiss()
-            if C().player.mounted then ride(nil); return end
-            for _, m in ipairs(S.mounts) do if m.isActive then ride(nil); return end end
+            if _G.IsMounted() then ride(nil) end
         end
         def("Dismount", dismiss)
         def("C_MountJournal.Dismiss", dismiss)
@@ -11030,6 +11101,43 @@ return function(env)
 
     area("cooldownViewer", nil, {})
     if client == "forever" then
+        local setViewer = capi.areas.cooldownViewer
+        local overrides
+        capi.areas.cooldownViewer = function(rows)
+            if rows == false then
+                overrides = nil
+                return setViewer(rows)
+            end
+            if type(rows) ~= "table" then error("cooldownViewer needs a table or false", 0) end
+            local current = {}
+            for _, row in pairs(rows) do
+                if type(row) ~= "table" then error("cooldownViewer needs cooldown records", 0) end
+                if row.overrideSpellID ~= nil then
+                    local base, override = row.spellID, row.overrideSpellID
+                    if type(base) ~= "number" or base <= 0 or base % 1 ~= 0 or type(override) ~= "number"
+                        or override <= 0 or override % 1 ~= 0 or (current[base] and current[base] ~= override) then
+                        error("cooldownViewer needs one positive override spell ID per base spell ID", 0)
+                    end
+                    current[base] = override
+                end
+            end
+            local previous = overrides
+            local events = setViewer(rows)
+            overrides = current
+            if not previous then return { { "COOLDOWN_VIEWER_DATA_LOADED", n = 1 } } end
+            local changed = {}
+            for base, override in pairs(current) do
+                if previous[base] ~= override then changed[#changed + 1] = base end
+            end
+            for base in pairs(previous) do
+                if current[base] == nil then changed[#changed + 1] = base end
+            end
+            table.sort(changed)
+            for _, base in ipairs(changed) do
+                events[#events + 1] = { "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED", base, current[base], n = 3 }
+            end
+            return events
+        end
         -- GroupBuffFilter uses the static spell key, display rank and flags as distinct values.
         area("cooldownGroupBuffItems", nil, {})
         def("C_CooldownViewer.GetGroupBuffItems", function() return copy(S.cooldownGroupBuffItems) end)
@@ -13575,6 +13683,7 @@ return function(env)
             if id == j.summoned or (id and not summonInfo(id)) then return end
             j.summoned = id
             fire("UPDATE_SUMMONPETS_ACTION")
+            companionChanged("CRITTER")
         end
         -- Both clients' DISMISSBATTLEPET handlers pass the current GUID back.
         register("SummonPetByGUID", function(id)
@@ -15202,6 +15311,43 @@ return function(env)
             raceIndex, artifactIndex = nil, nil
             event("ARCHAEOLOGY_CLOSED")
         end)
+    end
+    do
+        local active = false
+        capi.areas.immersiveInteraction = function(value)
+            if type(value) ~= "boolean" then error("immersiveInteraction needs a boolean", 0) end
+            if active == value then return {} end
+            active = value
+            return { { active and "IMMERSIVE_INTERACTION_BEGIN" or "IMMERSIVE_INTERACTION_END", n = 1 } }
+        end
+        def("C_ImmersiveInteraction.HasImmersiveInteraction", function() return active end)
+    end
+    if client == "forever" then
+        capi.areas.playerSwing = function(value)
+            local kind, duration
+            if type(value) == "table" then kind, duration = value.swingType, value.swingDuration end
+            local types = _G.Enum.PlayerSwingType
+            if (kind ~= types.MainHand and kind ~= types.OffHand and kind ~= types.Ranged)
+                or type(duration) ~= "number" or not (duration > 0 and duration < math.huge) then
+                error("playerSwing needs a swingType and positive finite swingDuration", 0)
+            end
+            return { { "PLAYER_SWING", duration, kind, n = 3 } }
+        end
+        local function currentStyle()
+            -- CTProbe 71346 measured Mkb before any interface transition.
+            return S.inputInterfaceStyle or _G.Enum.InputDeviceInterfaceType.Mkb
+        end
+        capi.areas.inputInterfaceStyle = function(value)
+            local styles = _G.Enum.InputDeviceInterfaceType
+            if value ~= styles.Mkb and value ~= styles.Gamepad then
+                error("inputInterfaceStyle needs an Enum.InputDeviceInterfaceType", 0)
+            end
+            local previous = currentStyle()
+            S.inputInterfaceStyle = value
+            if previous == value then return {} end
+            return { { "INPUT_DEVICE_INTERFACE_TRANSITION", value, previous, n = 3 } }
+        end
+        def("C_InputInterfaceStyle.GetCurrentStyle", currentStyle)
     end
     return d
 end

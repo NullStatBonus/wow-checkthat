@@ -43,6 +43,12 @@ local function validatePerformanceMessage(msg)
     end
 end
 local function isID(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
+-- Preserve the typed default report when a fixture omits a numeric query.
+local function numberOrDefault(st, name, value, ...)
+    if type(value) == "number" then return value end
+    if st.onDefault then st.onDefault(name, ...) end
+    return 0
+end
 local function validateHealthAdjustment(n)
     need(n == nil or (type(n) == "number" and n > -math.huge and n < math.huge),
         "percentMaxHealthAdjusted needs a finite number")
@@ -1937,6 +1943,31 @@ return function(env)
         if t then return t.name, t.icon or QM, spent(t), t.fileName or t.name, preview(t) end
         if not trees() and before then return before(i) end
     end)
+    -- Legacy specialization queries return ordered spell ID and learned-level pairs.
+    d.GetSpecializationSpells = function(index, inspect, pet)
+        local inspected
+        if inspect then
+            local request = S.inspectRequest
+            if not request or not request.ready or d.UnitGUID(S.inspecting) ~= request.guid then return end
+            inspected = unitRec(S.inspecting)
+            if pet then inspected = inspected and inspected.pet end
+        end
+        local specs
+        if inspect then
+            specs = inspected and inspected.specializations
+        elseif pet then
+            specs = S.pet and S.pet.specializations
+        else
+            specs = trees()
+        end
+        local spec, out = (specs or {})[index], {}
+        for _, row in ipairs(spec and spec.spells or {}) do
+            if type(row) == "table" and isID(row.spellID) and type(row.level) == "number" then
+                out[#out + 1], out[#out + 2] = row.spellID, row.level
+            end
+        end
+        return unpack(out)
+    end
     d.GetNumTalents = function(i) local t = tab(i); return t and #(t.talents or {}) or 0 end
     local function talentName(x) return x.name or ("Talent " .. tostring(x.id or "")) end
     d.GetTalentInfo = function(i, j)
@@ -3542,6 +3573,7 @@ return function(env)
         if not c then return nil end
         if c.type == "item" then local it = itemOf(c.id); return "item", it.id, c.link or it.link end
         if c.type == "spell" then return "spell", c.index or 1, c.bookType or "spell", c.id end
+        if c.type == "petaction" and c.spellBookIndex then return c.type, c.id, c.spellBookIndex end
         if c.type == "money" or c.type == "guildbankmoney" then return c.type, c.amount or 0 end
         return c.type, c.id
     end
@@ -3611,6 +3643,7 @@ return function(env)
         if id then
             _G.C_Timer.After(0, function()
                 if S.inspectRequest == request and d.CanInspect(u) and d.UnitGUID(u) == id then
+                    request.ready = true
                     fire("INSPECT_READY", id)
                 end
             end)
@@ -3621,6 +3654,22 @@ return function(env)
     d.IsWindowsClient = function() return (S.player.platform or "windows") == "windows" end
     d.IsMacClient = function() return S.player.platform == "mac" end
     d.IsLinuxClient = function() return S.player.platform == "linux" end
+    for path, key in pairs({ Is64BitClient = "is64Bit", SupportsClipCursor = "supportsClipCursor",
+            IsUsingFixedTimeStep = "fixedTimeStep", IsOnTournamentRealm = "tournamentRealm" }) do
+        def(path, function(before)
+            if S.player[key] ~= nil then return S.player[key] end
+            if before then return before() end
+        end)
+    end
+    d.GetSecondsUntilParentalControlsKick = function()
+        local deadline = S.player.parentalKickAt
+        if deadline then return math.max(0, deadline - now()) end
+        return nil
+    end
+    -- SlashCommandDocumentation and the stock warning dialog. This flag only
+    -- answers the preference query. It grants no execution privileges.
+    d.AreDangerousScriptsAllowed = function() return st.allowDangerousScripts == true end
+    d.SetAllowDangerousScripts = function(allowed) st.allowDangerousScripts = allowed == true end
     d.IsPlayerAtEffectiveMaxLevel = function() return (S.player.level or level) >= (S.player.maxLevel or 60) end
     -- LearnTalent(tab, index) spends a point when one is unspent and the talent has room (wiki: API LearnTalent).
     d.LearnTalent = function(i, j)
@@ -6064,6 +6113,12 @@ return function(env)
         local c = castingNow(u)
         return c and castStages(c) and math.floor(castHold(c) * 1000 + 0.5) or 0
     end
+    -- UnitDocumentation: minimum hold is separate from the hold at maximum.
+    d.GetUnitEmpowerMinHoldTime = function(u)
+        local c = castingNow(u)
+        local minimum = c and empowered(c) and c.empower and c.empower.minHoldTime
+        return numberOrDefault(st, "GetUnitEmpowerMinHoldTime", minimum, u)
+    end
     d.UnitSpellTargetName = function(u) local c = castingNow(u); return c and c.targetName end
     d.UnitSpellTargetClass = function(u) local c = castingNow(u); return c and c.targetClass end
 
@@ -6401,7 +6456,22 @@ return function(env)
         if type(spell) == "number" and bookType ~= nil then local s = (book())[spell]; id = s and s.id else id = spellFrom(spell) end
         if id and knows(id) then setCursor({ type = "spell", id = id, index = 1, bookType = "spell" }) end
     end
+    local function pickupPetBookSpell(slot)
+        local row = S.pet and S.pet.actions and S.pet.actions[slot]
+        if row and not row.isToken and isID(row.spellID) then
+            setCursor({ type = "petaction", id = row.spellID, spellBookIndex = slot })
+        end
+    end
+    d.PickupPetSpell = function(id)
+        if not isID(id) then return end
+        local index
+        for slot, row in pairs(S.pet and S.pet.actions or {}) do
+            if isID(slot) and not row.isToken and row.spellID == id and (not index or slot < index) then index = slot end
+        end
+        if index then pickupPetBookSpell(index) end
+    end
     d.PickupSpellBookItem = function(spell, bookType)
+        if bookType == "pet" then return pickupPetBookSpell(spell) end
         local idx = type(spell) == "number" and spell or nil
         local s = idx and (book())[idx]
         if not s then local id = spellFrom(spell); if id then for i, x in ipairs((book())) do if x.id == id then idx, s = i, x end end end end
@@ -6413,6 +6483,7 @@ return function(env)
             if bank == 0 or bank == nil then return (book())[slot] end
         end
         d["C_SpellBook.PickupSpellBookItem"] = function(slot, bank)
+            if bank == 1 then return pickupPetBookSpell(slot) end
             if entry(slot, bank) then d.PickupSpellBookItem(slot, "spell") end
         end
         d.CursorHasSpell = function() return S.cursor ~= nil and S.cursor.type == "spell" end
@@ -6656,6 +6727,9 @@ return function(env)
     d.GetBillingTimeRested = function() return S.player.billingRestMinutes or 0 end
     d.IsMounted = function()
         if S.player.mounted then return true end
+        for _, row in ipairs((S.player.companions or {}).MOUNT or {}) do
+            if not row.mountID and row.active then return true end
+        end
         for _, m in ipairs(st.capi and st.capi.get().mounts or {}) do if m.isActive then return true end end
         return false
     end
@@ -7658,7 +7732,12 @@ return function(env)
         local catalog = S.player.companions
         if catalog then
             local row = (catalog[kind] or {})[index]
-            if row then return row.creatureID, row.name, row.spellID, row.icon, row.active end
+            if row then
+                local active = row.active
+                if row.mountID then active = select(4, _G.C_MountJournal.GetMountInfoByID(row.mountID)) == true end
+                if row.petID then active = _G.C_PetJournal.IsCurrentlySummoned(row.petID) end
+                return row.creatureID, row.name, row.spellID, row.icon, active
+            end
         elseif before then
             return before(kind, index)
         end
@@ -10276,7 +10355,13 @@ return function(env)
         end
         if client == "forever" then
             -- Camelot/PVPRankFrame polls the current season and hides an unknown or expired countdown.
-            d.GetCurrentArenaSeason = function() return S.pvp and S.pvp.season or 0 end
+            d.GetCurrentArenaSeason = function()
+                local season = S.pvp and S.pvp.season
+                return type(season) == "number" and season or 0
+            end
+            d.GetPreviousArenaSeason = function()
+                return numberOrDefault(st, "GetPreviousArenaSeason", S.pvp and S.pvp.previousArenaSeason)
+            end
             d["C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd"] = function()
                 local pvp = S.pvp
                 if not pvp or not pvp.seasonSecondsLeft then return 0 end
@@ -10656,14 +10741,18 @@ return function(env)
                 local r = rows("rewardLevels")[tier]
                 if r then return r.activityItemLevel, r.weeklyItemLevel end
             end)
-            api("GetSeasonBestInfo", function() local s = rows("season"); return s.tierID or 0, s.nextTierID end)
-            api("GetUIDisplaySeason", function() return rows("season").display or 0 end)
+            local function seasonRewards()
+                local season = p().season
+                return p().seasonRewards or (type(season) == "table" and season or {})
+            end
+            api("GetSeasonBestInfo", function() local s = seasonRewards(); return s.tierID or 0, s.nextTierID end)
+            api("GetUIDisplaySeason", function() return seasonRewards().display or 0 end)
             api("GetPVPSeasonRewardAchievementID", function()
-                local id = rows("season").achievementID
+                local id = seasonRewards().achievementID
                 if id then return id end
             end)
-            api("GetPersonalRatedBGBlitzSpecStats", function() return copy(rows("season").blitz) end)
-            api("GetPersonalRatedSoloShuffleSpecStats", function() return copy(rows("season").soloShuffle) end)
+            api("GetPersonalRatedBGBlitzSpecStats", function() return copy(seasonRewards().blitz) end)
+            api("GetPersonalRatedSoloShuffleSpecStats", function() return copy(seasonRewards().soloShuffle) end)
             api("GetWeeklyChestInfo", function()
                 local c = rows("weeklyChest")
                 return c.rewardAchieved == true, c.lastWeekRewardAchieved == true, c.lastWeekRewardClaimed == true, c.pvpTierMaxFromWins or 0
@@ -11627,6 +11716,9 @@ return function(env)
         end
         if client == "forever" then
             d["C_SeasonInfo.GetCurrentDisplaySeasonExpansion"] = function() return S.player.seasonDisplayExpansion end
+            d["C_SeasonInfo.GetCurrentDisplaySeasonID"] = function()
+                return numberOrDefault(st, "C_SeasonInfo.GetCurrentDisplaySeasonID", S.player.seasonDisplayID)
+            end
         end
     end
     -- AbbreviateNumbers: Blizzard_UIParent NUMBER_ABBREVIATION_DATA (the census global strings give the K and M)
@@ -13380,6 +13472,36 @@ return function(env)
     do
         local function lfg() return S.lfg or {} end
         local function dungeon(id) return list(lfg().dungeons)[id] end
+        -- Both censuses expose these legacy queries. The explicit snapshot is independent
+        -- of the current premade finder and does not simulate a matchmaking service.
+        local function legacyQuery(name, read)
+            d[name] = function(...)
+                local search = lfg().legacySearch
+                if not search and st.onDefault then st.onDefault(name, ...) end
+                return read(search or {}, ...)
+            end
+        end
+        legacyQuery("SearchLFGGetNumResults", function(search)
+            local count = #list(search.results)
+            return count, search.totalResults or count
+        end)
+        legacyQuery("SearchLFGGetJoinedID", function(search)
+            if search.joinedID then return search.joinedID end
+        end)
+        legacyQuery("SearchLFGGetResults", function(search, i)
+            local r = list(search.results)[i]
+            if r then return r.name, r.level, r.areaName, r.className, r.comment, r.partyMembers, r.bossKills, r.gearRating end
+        end)
+        legacyQuery("SearchLFGGetPartyResults", function(search, i, j)
+            local r = list(search.results)[i]
+            local member = r and list(r.party)[j]
+            if member then return member.name, member.level, member.areaName, member.comment, member.bossKills, member.gearRating end
+        end)
+        legacyQuery("SearchLFGGetEncounterResults", function(search, i)
+            local r = list(search.results)[i]
+            local encounter = r and r.encounter
+            if encounter then return encounter.name, encounter.encounterMask end
+        end)
         local function activeExpiration(expiration)
             if expiration and expiration > now() then return expiration end
         end
@@ -13908,6 +14030,12 @@ return function(env)
         local api = {}
         function api.Search(category, filter, preferred, languages, crossFaction, advanced, activities)
             local l = edit()
+            -- Both Vanilla-style browse panels handle this event. Its reason is optional.
+            if l.searchFailure then
+                local reason = type(l.searchFailure) == "string" and l.searchFailure or nil
+                fire("LFG_LIST_SEARCH_FAILED", reason)
+                return
+            end
             l.searchCategory, l.cleared = category, nil
             l.searchLanguages, l.searchAdvanced, l.searchActivities = copy(languages), copy(advanced), copy(activities)
             l.searchCrossFaction = crossFaction
@@ -15026,7 +15154,7 @@ return function(env)
     def("C_Traits.GetGroupDisplayInfoByTreeID", function(_, id) local t = list(traits().trees)[id]; return t and t.display end)
     def("C_Traits.GetGroupCurrencyInfo", function(_, id) return list(traits().currencies)[id] or {} end)
     def("C_ClassTalents.GetActiveConfigID", function() return traits().activeConfigID end)
-    def("C_ClassTalents.GetConfigIDsBySpecID", function(_, spec) return list(traits().bySpec)[spec] or {} end)
+    def("C_ClassTalents.GetConfigIDsBySpecID", function(_, spec) return copy(list(traits().bySpec)[spec] or {}) end)
     def("C_ClassTalents.GetLastSelectedSavedConfigID", function(_, spec) return list(traits().lastSelected)[spec] end)
     -- SpecializationInfoDocumentation and Blizzard_PlayerSpells. Readiness, UI access and
     -- points earned are separate. Both clients reported ready in the idle CTProbe inventory.
@@ -15909,6 +16037,9 @@ return function(env)
                     need(isID(index) and type(row) == "table" and isID(row.creatureID) and isID(row.spellID)
                         and type(row.name) == "string" and type(row.icon) == "string" and type(row.active) == "boolean",
                         "player.companions rows need creatureID, spellID, name, icon and active")
+                    need(row.mountID == nil or kind == "MOUNT" and isID(row.mountID), "invalid companion mountID")
+                    need(row.petID == nil or kind == "CRITTER" and type(row.petID) == "string" and row.petID ~= "",
+                        "invalid companion petID")
                     count = count + 1
                 end
                 for index = 1, count do need(rows[index] ~= nil, "player.companions needs dense lists") end
@@ -15917,7 +16048,7 @@ return function(env)
         for _, key in ipairs({ "alliedRace", "heritageArmorUnlocked", "mouseoverHighlight" }) do
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
         end
-        for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion" }) do
+        for _, key in ipairs({ "minimumExpansion", "seasonDisplayExpansion", "seasonDisplayID" }) do
             local value = v[key]
             need(value == nil or value == 0 or isID(value), "player." .. key .. " needs a nonnegative integer")
         end
@@ -15935,9 +16066,11 @@ return function(env)
             end
         end
         for _, key in ipairs({"fullControl", "newlyBoosted", "outOfBounds", "threatWarnings", "allowLowLevelRaid",
-            "expansionTrial", "classTrial", "gmClient"}) do
+            "expansionTrial", "classTrial", "gmClient", "is64Bit", "supportsClipCursor", "fixedTimeStep", "tournamentRealm"}) do
             need(v[key] == nil or type(v[key]) == "boolean", "player."..key.." needs a boolean")
         end
+        need(v.parentalKickAt == nil or type(v.parentalKickAt) == "number" and v.parentalKickAt >= 0
+            and v.parentalKickAt < math.huge, "player.parentalKickAt needs a finite nonnegative time")
         local seconds = v.expansionTrialRemainingSeconds
         need(seconds == nil or seconds == 0 or isID(seconds),
             "player.expansionTrialRemainingSeconds needs a nonnegative integer")
@@ -16705,8 +16838,45 @@ return function(env)
     function build.lfg(v)
         need(type(v) == "table", "lfg is { activities, results, dungeons, random, raids, queue, proposal, completion }")
         local out = copy(v)
+        local failureType = type(out.searchFailure)
+        need(failureType == "nil" or failureType == "boolean" or failureType == "string",
+            "lfg.searchFailure needs a boolean or a reason string")
         for _, field in ipairs({ "softRoles", "showSetRole", "canTeleport", "serverControlledBackfill" }) do
             need(out[field] == nil or type(out[field]) == "boolean", "lfg." .. field .. " needs a boolean")
+        end
+        local legacy = out.legacySearch
+        if legacy ~= nil then
+            need(type(legacy) == "table", "lfg.legacySearch needs a record")
+            need(legacy.joinedID == nil or isID(legacy.joinedID), "lfg.legacySearch.joinedID needs an ID")
+            if legacy.results ~= nil then recordList(legacy.results, "lfg.legacySearch.results") end
+            local rows = legacy.results or {}
+            local total = legacy.totalResults
+            need(total == nil or (total == 0 or isID(total)) and total >= #rows,
+                "lfg.legacySearch.totalResults needs a count at least as large as results")
+            local function validateResult(row, key)
+                for _, field in ipairs({ "name", "areaName", "comment" }) do
+                    need(type(row[field]) == "string", key .. "." .. field .. " needs a string")
+                end
+                for _, field in ipairs({ "level", "bossKills", "gearRating" }) do
+                    local n = row[field]
+                    need(type(n) == "number" and n >= 0 and n < math.huge, key .. "." .. field .. " needs a nonnegative number")
+                end
+            end
+            for _, row in ipairs(rows) do
+                validateResult(row, "legacy result")
+                need(type(row.className) == "string" and (row.partyMembers == 0 or isID(row.partyMembers)),
+                    "legacy result needs className and partyMembers")
+                if row.party ~= nil then
+                    recordList(row.party, "legacy result party")
+                    for _, member in ipairs(row.party) do validateResult(member, "legacy party member") end
+                end
+                local encounter = row.encounter
+                if encounter ~= nil then
+                    need(type(encounter) == "table" and type(encounter.name) == "string"
+                        and (encounter.encounterMask == 0 or isID(encounter.encounterMask)),
+                        "legacy encounter needs name and encounterMask")
+                end
+            end
         end
         if out.classRoles ~= nil then
             need(type(out.classRoles) == "table", "lfg.classRoles needs a class map")
@@ -17037,6 +17207,9 @@ return function(env)
             need(type(unit) == "string" and type(spec) == "table" and spec.name, "casting: " .. tostring(unit) .. " is { name =, spellID =, duration = seconds, elapsed = seconds, channel = true, notInterruptible = true }")
             local c = copy(spec)
             need(c.empower == nil or type(c.empower) == "table" and type(c.empower.stages) == "table", "casting: empower is { stages = { seconds, ... }, hold = seconds }")
+            local minHold = c.empower and c.empower.minHoldTime
+            need(minHold == nil or type(minHold) == "number" and minHold >= 0 and minHold < math.huge,
+                "casting: empower.minHoldTime needs a nonnegative number")
             c.duration = c.duration or 1.5
             c.spellID = c.spellID or 0
             need(c.queuedSpellID == nil or unit:lower() == "player" and isID(c.queuedSpellID),
@@ -17092,7 +17265,11 @@ return function(env)
             need(type(opponent) == "table" and (opponent.visible == nil or type(opponent.visible) == "boolean"),
                 "pvp.arena needs records with optional boolean visible")
         end
-        need(out.season == nil or out.season == 0 or isID(out.season), "pvp.season must be a nonnegative integer")
+        need(out.season == nil or out.season == 0 or isID(out.season) or client == "forever" and type(out.season) == "table",
+            "pvp.season must be a nonnegative integer or a Forever season reward record")
+        need(out.previousArenaSeason == nil or out.previousArenaSeason == 0 or isID(out.previousArenaSeason),
+            "pvp.previousArenaSeason must be a nonnegative integer")
+        need(out.seasonRewards == nil or type(out.seasonRewards) == "table", "pvp.seasonRewards needs a record")
         need(out.seasonSecondsLeft == nil or type(out.seasonSecondsLeft) == "number"
             and out.seasonSecondsLeft >= 0 and out.seasonSecondsLeft < math.huge, "pvp.seasonSecondsLeft must be nonnegative seconds")
         if out.battlemasterIndex ~= nil then
@@ -17110,6 +17287,11 @@ return function(env)
                 "pvp.queues needs a valid battlefield slot")
         end
         out.snapshotTime = now()
+        need(out.warGameInviteSent == nil or isID(out.warGameInviteSent), "pvp.warGameInviteSent needs a positive ID")
+        local reply = out.warGameReply
+        need(reply == nil or type(reply) == "table" and type(reply.guid) == "string" and reply.guid ~= ""
+            and (reply.name == nil or type(reply.name) == "string") and type(reply.accepted) == "boolean",
+            "pvp.warGameReply needs guid, optional name and boolean accepted")
         local invite = out.warGameInvite
         if invite ~= nil then
             need(type(invite) == "table" and type(invite.challenger) == "string" and invite.challenger ~= ""
@@ -17703,6 +17885,7 @@ return function(env)
     function fires.known() ev("SPELLS_CHANGED") end
     function fires.talents() ev("PLAYER_TALENT_UPDATE"); ev("CHARACTER_POINTS_CHANGED", 0) end
     function fires.traits(v, old)
+        if client == "forever" and not deepEq(v.bySpec or {}, old.bySpec or {}) then ev("TRAIT_CONFIG_LIST_UPDATED") end
         if client == "forever" and isID(v.activeConfigID) and v.activeConfigID ~= old.activeConfigID then
             ev("ACTIVE_COMBAT_CONFIG_CHANGED", v.activeConfigID)
         end
@@ -18006,6 +18189,12 @@ return function(env)
             end
         end
         if client == "forever" and not deepEq(v.worldQueues or {}, old.worldQueues or {}) then ev("WORLD_PVP_QUEUE") end
+        -- PvpInfoDocumentation lists these confirmations separately from an incoming challenge.
+        if v.warGameInviteSent and v.warGameInviteSent ~= old.warGameInviteSent then ev("WARGAME_INVITE_SENT") end
+        local reply = v.warGameReply
+        if reply and not deepEq(reply, old.warGameReply) then
+            ev("WARGAME_REQUEST_RESPONSE", reply.guid, reply.name, reply.accepted)
+        end
         local invite = v.warGameInvite
         if invite and not deepEq(invite, old.warGameInvite) then
             ev("WARGAME_REQUESTED", invite.challenger, invite.mapName, invite.timeout, invite.tournamentRules)

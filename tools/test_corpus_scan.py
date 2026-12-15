@@ -796,6 +796,9 @@ return function() return nil, nil, nil, nil, {
         for suffix in ("MUTE_STATE_CHANGED", "VOLUME_CHANGED", "MEMBER_GUID_UPDATED", "MEMBER_MUTE_FOR_ALL_CHANGED",
                        "MEMBER_MUTE_FOR_ME_CHANGED", "MEMBER_SILENCED_CHANGED", "MEMBER_VOLUME_CHANGED"):
             actions["VOICE_CHAT_CHANNEL_" + suffix] = ["voice-controls"]
+        actions.update(COMPANION_UPDATE=["dismount", "mount", "summon-companion"],
+                       IMMERSIVE_INTERACTION_BEGIN=["immersive-start"], IMMERSIVE_INTERACTION_END=["immersive-end"],
+                       SYSTEM_VISIBILITY_CHANGED=["navigation"])
         actions.update(inbound)
         for client in ("era", "forever"):
             expected = actions.copy()
@@ -848,6 +851,11 @@ return function() return nil, nil, nil, nil, {
                                 WORLD_LOOT_OBJECT_INFO_UPDATED=["world-loot-update"])
                 expected.update(TRAIT_NODE_CHANGED=["stage-failed-commit"], CONFIG_COMMIT_FAILED=["commit-failure"])
                 expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["halt", "move", "war-mode", "zone-pvp"])
+                expected.update(PLAYER_SWING=["player-swing"], INPUT_DEVICE_INTERFACE_TRANSITION=["controller", "keyboard"],
+                                TRAIT_CONFIG_LIST_UPDATED=["commit-failure-setup", "traits"],
+                                TRAIT_TREE_CURRENCY_INFO_UPDATED=["stage-failed-commit"],
+                                COOLDOWN_VIEWER_DATA_LOADED=["cooldowns-loaded"],
+                                COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED=["cooldown-override"])
                 expected.update(GAME_RULES_CHANGED=["hardcore-duel", "hardcore-end"],
                                 ACTIVE_COMBAT_CONFIG_CHANGED=["commit-failure-setup", "specialization", "traits"],
                                 HONOR_XP_UPDATE=["questgiver", "units"], HONOR_LEVEL_UPDATE=["questgiver", "units"],

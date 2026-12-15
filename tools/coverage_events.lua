@@ -24,6 +24,16 @@ local function exercise(ctx)
     action("hardcore-duel", ctx.state, { gameRules = { HardcoreRuleset = true }, duel = { name = "Scout", toTheDeath = true } })
     action("hardcore-end", ctx.state, { gameRules = { HardcoreRuleset = false }, duel = false })
     action("quest-notice", ctx.state, { incomingInfo = { id = LE_GAME_ERR_QUEST_ACCEPTED_S, args = { "Errand" } } })
+    action("navigation", ctx.state, { systemVisibility = { [Enum.UISystemType.InGameNavigation] = true } })
+    action("immersive-start", ctx.state, { immersiveInteraction = true })
+    action("immersive-end", ctx.state, { immersiveInteraction = false })
+    if C_InputInterfaceStyle then
+        action("controller", ctx.state, { inputInterfaceStyle = Enum.InputDeviceInterfaceType.Gamepad })
+        action("keyboard", ctx.state, { inputInterfaceStyle = Enum.InputDeviceInterfaceType.Mkb })
+        action("player-swing", ctx.state, { playerSwing = { swingDuration = 2.5, swingType = Enum.PlayerSwingType.OffHand } })
+        action("cooldowns-loaded", ctx.state, { cooldownViewer = { [8] = { spellID = 20 } } })
+        action("cooldown-override", ctx.state, { cooldownViewer = { [8] = { spellID = 20, overrideSpellID = 21 } } })
+    end
     action("toast", ctx.state, { toasts = { { title = "Ready" } } })
     action("widget-set", ctx.state, { uiWidgets = { setIDs = { TopCenter = 22 } } })
     action("widget-row", ctx.state, { uiWidgets = { widgetID = 51, widgetSetID = 22, widgetType = 2, visualization = {} } })
@@ -427,12 +437,15 @@ local function exercise(ctx)
     end
     if C_ClassTalents and C_ClassTalents.SwitchToSpecializationByIndex then
         change("traits", { talents = { tabs = { { id = 71 }, { id = 72 } } }, traits = {
-            activeConfigID = 1, configs = { { specID = 71 }, { specID = 72 }, { specID = 72, name = "Tank" } }, combatConfigs = { 1, 2 } } })
+            activeConfigID = 1, bySpec = { [72] = { 3 } }, configs = { { specID = 71 }, { specID = 72 }, { specID = 72, name = "Tank" } }, combatConfigs = { 1, 2 } } })
         action("specialization", C_ClassTalents.SwitchToSpecializationByIndex, 2)
         if C_ClassTalents.RenameConfig then action("rename-config", C_ClassTalents.RenameConfig, 3, "Travel") end
         if C_ClassTalents.CommitConfig then
             change("commit-failure-setup", { traits = { activeConfigID = 4, configs = {
-                [4] = { specID = 71, commitFails = true, nodes = { [9] = { entryIDs = { 11 }, maxRanks = 1, ranksPurchased = 0 } } } } } })
+                [4] = { specID = 71, commitFails = true, treeIDs = { 7 },
+                    nodes = { [9] = { entryIDs = { 11 }, maxRanks = 1, ranksPurchased = 0, costs = { { ID = 2, amount = 3 } } } },
+                    currencies = { [7] = { { traitCurrencyID = 2, quantity = 5 } } } } },
+                trees = { [7] = { nodes = { 9 } } } } })
             action("stage-failed-commit", C_Traits.PurchaseRank, 4, 9)
             action("commit-failure", C_ClassTalents.CommitConfig)
         end

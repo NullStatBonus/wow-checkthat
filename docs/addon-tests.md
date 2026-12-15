@@ -521,6 +521,24 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Companion and interface state
+
+On both clients, use `CallCompanion("MOUNT", 1)` or `CallCompanion("CRITTER", 1)` with a [companion catalog](#client-data-and-diagnostics). Add `mountID` or `petID` to a row to share eligibility and selection with the corresponding journal. The journal controls active state for linked rows. Use `DismissCompanion` with the type to clear selection.
+
+Use `ctx.character` to supply these client fields.
+
+- Set `player.is64Bit`, `supportsClipCursor`, `fixedTimeStep` and `tournamentRealm` independently. Set `player.parentalKickAt=GetTime()+60` for a countdown. It stops at zero without disconnecting. The script warning preference does not enable script execution.
+- Set `talents.tabs[i].spells={{spellID=101,level=10}}` or use `pet.specializations` and inspected unit `specializations`. Inspection requires a matching ready request. Use `pet.actions` for pet spell pickup and `casting[unit].empower.minHoldTime` for an empowered channel.
+- Supply `lfg.legacySearch` with `joinedID`, `totalResults` and `results`. Each result has `name`, `level`, `areaName`, `className`, `comment`, `partyMembers`, `bossKills` and `gearRating`. Optional `party` and `encounter` rows describe members and encounter progress. Use `lfg.searchFailure` for a failed search.
+- Change `pvp.warGameInviteSent` to a new sequence number or supply `pvp.warGameReply={guid="Player-1-2",name="Scout",accepted=true}`. Forever accepts a numeric `pvp.season`, separate `seasonRewards`, `previousArenaSeason` and `player.seasonDisplayID`.
+
+Use `ctx.state` for the following shared settings.
+
+- Change `immersiveInteraction` between true and false. Set `systemVisibility` by `Enum.UISystemType` and `limitedInput` by `Enum.LimitedInputType`. Use `interfaceArtFiles` for an ordered list of paths. Supply exact curve samples such as `gameCurves={[12]={[0.5]=42}}`. Missing points use the fallback without interpolation.
+- Set `account.save` fields `enabled`, `locked` and `inProgress` to test status queries. These values do not initiate a save.
+
+On Forever, supply `ctx.state({playerSwing={swingDuration=2.5,swingType=Enum.PlayerSwingType.OffHand}})` once per swing. Change `inputInterfaceStyle` between `Enum.InputDeviceInterfaceType.Gamepad` and `Mkb`. Supply `cooldownViewer={[8]={spellID=20}}`, then set `overrideSpellID` on that row to test the override callback. Change `ctx.character` field `traits.bySpec` to refresh saved loadouts. Set `ctx.state({tutorialArea="leaving"})` before returning to or abandoning the tutorial. The decision is recorded locally.
+
 ### Client data and diagnostics
 
 Use `ctx.character` on both clients to supply these snapshots.

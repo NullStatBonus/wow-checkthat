@@ -455,6 +455,83 @@ return function(env)
         end)
     end
     def("C_Widget.IsWidget", function(o) return type(o) == "table" and rawget(o, "_frames8") == st.frames end)
+    -- UISystemVisibilityManager, LimitedInput, InterfaceFileManifest and CurveUtil documentation.
+    -- Keep the typed fallback for absent fixtures. The stock data and idle policies are unmeasured.
+    do
+        local capi = st.capi
+        local function fallback(path, value, ...)
+            if st.onDefault then st.onDefault(path, ...) end
+            return value
+        end
+        local function booleanMap(name, path, max, event)
+            local values = {}
+            capi.areas[name] = function(input)
+                assert(input == false or type(input) == "table", name .. " needs a table or false")
+                local nextValues = {}
+                for id, value in pairs(input or {}) do
+                    assert(type(id) == "number" and id >= 0 and id <= max and id % 1 == 0 and type(value) == "boolean",
+                        name .. " needs enum IDs mapped to booleans")
+                    nextValues[id] = value
+                end
+                local previous = values
+                values = nextValues
+                -- InGameNavigation (0) is the only documented UISystemType.
+                if event and (previous[0] == true) ~= (values[0] == true) then
+                    return {{ event, n = 1 }}
+                end
+            end
+            def(path, function(id)
+                if values[id] ~= nil then return values[id] end
+                return fallback(path, false, id)
+            end)
+        end
+        booleanMap("systemVisibility", "C_SystemVisibilityManager.IsSystemVisible", 0, "SYSTEM_VISIBILITY_CHANGED")
+        booleanMap("limitedInput", "C_LimitedInput.LimitedInputAllowed", 3)
+
+        local interfaceArtFiles
+        capi.areas.interfaceArtFiles = function(input)
+            if input == false then interfaceArtFiles = nil; return end
+            assert(type(input) == "table", "interfaceArtFiles needs an ordered list of strings or false")
+            local files, length = {}, #input
+            for i, name in pairs(input) do
+                assert(type(i) == "number" and i >= 1 and i <= length and i % 1 == 0 and type(name) == "string",
+                    "interfaceArtFiles needs an ordered list of strings")
+                files[i] = name
+            end
+            for i = 1, length do assert(files[i] ~= nil, "interfaceArtFiles cannot have holes") end
+            interfaceArtFiles = files
+        end
+        def("C_InterfaceFileManifest.GetInterfaceArtFiles", function()
+            if not interfaceArtFiles then return fallback("C_InterfaceFileManifest.GetInterfaceArtFiles", {}) end
+            local files = {}
+            for i, name in ipairs(interfaceArtFiles) do files[i] = name end
+            return files
+        end)
+
+        local gameCurves = {}
+        local function finite(value)
+            return type(value) == "number" and value > -math.huge and value < math.huge
+        end
+        capi.areas.gameCurves = function(input)
+            assert(input == false or type(input) == "table", "gameCurves needs a table or false")
+            local curves = {}
+            for id, points in pairs(input or {}) do
+                assert(finite(id) and type(points) == "table", "gameCurves needs numeric IDs mapped to sample tables")
+                local samples = {}
+                for x, y in pairs(points) do
+                    assert(finite(x) and finite(y), "gameCurves sample coordinates must be finite numbers")
+                    samples[x] = y
+                end
+                curves[id] = samples
+            end
+            gameCurves = curves
+        end
+        def("C_CurveUtil.EvaluateGameCurve", function(id, x)
+            local samples = gameCurves[id]
+            if samples and samples[x] ~= nil then return samples[x] end
+            return fallback("C_CurveUtil.EvaluateGameCurve", 0, id, x)
+        end)
+    end
     -- SystemDocumentation returns ScriptRegions, including ones that do not receive mouse clicks.
     def("C_System.GetFrameStack", function() return env.state9.mouseFoci(true) end, true)
     -- Recorded atlas rows are applied last and take priority over fixture metadata.
