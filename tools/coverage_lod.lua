@@ -13,6 +13,11 @@ local function exercise(ctx)
         end
     end)
     ctx.character({ macros = { { name = "Save", icon = 134400, body = "/say original" } } })
+    local index, text, count = nil, nil, 0
+    hooksecurefunc("EditMacro", function(slot, _, _, body) index, text, count = slot, body, count + 1 end)
+    assert(type(oldSave) == "function" and select("#", oldSave()) == 0 and count == 0
+        and MacroFrame == nil and MacroFrameText == nil and not C_AddOns.IsAddOnLoaded("Blizzard_MacroUI")
+        and GetMacroBody(1) == "/say original", "startup save unexpectedly loaded or edited the macro")
     MacroFrame_LoadUI()
     local loaded = C_AddOns.IsAddOnLoaded("Blizzard_MacroUI")
     assert(absentBefore and loaded and loadedWithFrames, "macro editor did not replace its startup hook before ADDON_LOADED")
@@ -20,8 +25,6 @@ local function exercise(ctx)
     assert(getinfo(newSave, "S").source:match("Blizzard_MacroUI/Blizzard_MacroUI%.lua$"), "unexpected save provider")
     C_AddOns.LoadAddOn("Blizzard_MacroUI")
     MacroFrame:SetAccountMacros()
-    local index, text, count = nil, nil, 0
-    hooksecurefunc("EditMacro", function(slot, _, _, body) index, text, count = slot, body, count + 1 end)
     MacroFrameText:SetText("/say updated")
     MacroFrameText:GetScript("OnTextChanged")(MacroFrameText)
     MacroFrame_SaveMacro()

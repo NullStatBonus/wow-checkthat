@@ -228,13 +228,32 @@ def event_gaps(build, missing, capture, measured):
             "deferredBy": deferred, "restrictedBy": restricted}
 
 
-def active_gaps(inventory, classes, deferred):
+def verified_loads(client, path, keys):
+    """Keep post-load dispatch evidence separate from the startup provider."""
+    key = ("api", "MacroFrame_SaveMacro")
+    if client != "era" or key not in keys:
+        return {}
+    with tempfile.TemporaryDirectory() as folder:
+        toc = os.path.join(folder, "Probe.toc")
+        with open(toc, "w") as stream:
+            stream.write("## Interface: 11509\n")
+        output = subprocess.check_output(["luajit", "tools/coverage_lod.lua", toc], cwd=ROOT, text=True,
+                                         env=dict(os.environ, CT_UI_SOURCE_ERA=str(path)))
+    if output.splitlines() != ["Blizzard_MacroUI\tMacroFrame_SaveMacro\tEditMacro"]:
+        raise ValueError("Era MacroFrame_SaveMacro dispatch was not verified")
+    return {key: "Blizzard_MacroUI -> EditMacro"}
+
+
+def active_gaps(inventory, classes, deferred, verified=()):
     gaps = {}
     empty = {"client hook (nothing)": "clientHook", "blizzard-ui (nothing)": "emptyBlizzardLua"}
     for key in inventory:
         cls, source = classes.get(key, ("unknown", "no probe result"))
         if key not in deferred and cls not in ("modeled", "measured"):
-            gaps.setdefault(empty.get(source, cls), Counter())[key[0]] += 1
+            kind = empty.get(source, cls)
+            if kind == "emptyBlizzardLua" and cls == "defaulted" and key in verified:
+                kind = "verifiedAfterLoad"
+            gaps.setdefault(kind, Counter())[key[0]] += 1
     return gaps
 
 
@@ -242,8 +261,9 @@ def gap_work(gaps):
     totals = {kind: sum(counts.values()) for kind, counts in gaps.items()}
     hooks = totals.pop("clientHook", 0)
     empty = totals.pop("emptyBlizzardLua", 0)
+    verified = totals.pop("verifiedAfterLoad", 0)
     other = sum(totals.values())
-    return {"confirmedHooks": hooks, "reviewEmpty": empty, "otherGaps": other, "unresolved": empty + other}
+    return {"confirmedHooks": hooks, "verifiedAfterLoad": verified, "reviewEmpty": empty, "otherGaps": other, "unresolved": empty + other}
 
 
 # Only reviewed providers. An unmarked model makes no claim about outcomes.
@@ -581,7 +601,12 @@ def main(argv=None, *, ui_files=None):
             totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory,
                                      all_classes, usage, deferred, scope["modelScope"])
             print(f"{client} reviewed active models:", dict(scope["modelScope"]["active"]))
-            scope["activeGaps"] = active_gaps(inventory, all_classes, deferred)
+            path = os.environ.get("CT_UI_SOURCE_" + client.upper())
+            empty = {key for key in inventory if key not in deferred
+                     and all_classes.get(key) == ("defaulted", "blizzard-ui (nothing)")}
+            verified = verified_loads(client, path, empty) if path else {}
+            scope["verifiedAfterLoad"] = {name: result for (_, name), result in verified.items()}
+            scope["activeGaps"] = active_gaps(inventory, all_classes, deferred, verified)
             scope["gapWork"] = gap_work(scope["activeGaps"])
             print(f"{client} active gaps:", {k: sum(v.values()) for k, v in sorted(scope["activeGaps"].items())})
             print(f"{client} gap work:", scope["gapWork"])

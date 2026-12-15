@@ -345,9 +345,26 @@ class CoverageTest(unittest.TestCase):
         gaps = {"clientHook": {"api": 2, "tableMethods": 3},
                 "emptyBlizzardLua": {"tableMethods": 4}, "stub": {"api": 7},
                 "defaulted": {"widgetMethods": 1}, "unknown": {"api": 2}}
-        self.assertEqual(cov.gap_work(gaps), {"confirmedHooks": 5, "reviewEmpty": 4,
+        self.assertEqual(cov.gap_work(gaps), {"confirmedHooks": 5, "verifiedAfterLoad": 0, "reviewEmpty": 4,
                                               "otherGaps": 10, "unresolved": 14})
         self.assertEqual(cov.gap_work({})["unresolved"], 0)
+
+    def test_only_verified_empty_startup_providers_leave_the_review_queue(self):
+        key = ("api", "MacroFrame_SaveMacro")
+        other = ("api", "Other")
+        classes = dict.fromkeys([key, other], ("defaulted", "blizzard-ui (nothing)"))
+        verified = {key: "Blizzard_MacroUI -> EditMacro"}
+        def work():
+            return cov.gap_work(cov.active_gaps(classes, classes, {}, verified))
+        self.assertEqual(work(), {"confirmedHooks": 0, "verifiedAfterLoad": 1,
+                                  "reviewEmpty": 1, "otherGaps": 0, "unresolved": 1})
+        self.assertEqual(classes[key], ("defaulted", "blizzard-ui (nothing)"))
+        classes[key] = ("stub", "census name")
+        self.assertEqual(work()["unresolved"], 2)
+        classes[key] = ("defaulted", "fake_typed.lua (nothing)")
+        self.assertEqual(work()["unresolved"], 2)
+        self.assertEqual(cov.active_gaps(classes, classes, {key}, verified),
+                         {"emptyBlizzardLua": {"api": 1}})
 
     def test_active_gaps_keep_empty_sources_separate_from_defaults(self):
         classes = {("api", "Hook"): ("defaulted", "client hook (nothing)"),

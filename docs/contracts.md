@@ -722,7 +722,7 @@ Era UIParent defines an empty `MacroFrame_SaveMacro` at startup.
 `Blizzard_MacroUI_Classic.toc` loads the editor through its XML and
 replaces the function on demand. The runner checks editor creation
 and save dispatch.
-The startup inventory continues to report the empty function. The Era gap report records the verified dispatch separately under `verifiedAfterLoad`. The runner observes the real fixture edit with a post-hook and verifies the body by slot and name after two save calls. Only the first call dispatches an edit.
+The startup inventory continues to report the empty function. The probe calls it before loading the editor and checks that it returns no values, keeps the editor unloaded and leaves the macro unchanged. The Era gap report records the verified dispatch separately under `verifiedAfterLoad`. The runner observes the real fixture edit with a post-hook and verifies the body by slot and name after two save calls. Only the first call dispatches an edit.
 
 Both censuses expose [EditMacro](https://github.com/Ketho/vscode-wow-api/blob/master/Annotations/Core/Data/Wiki.lua#L3911-L3917). The stock editor passes a body with omitted name and icon. The icon selector uses the returned index. Both UIMacros documentation files declare synchronous `UPDATE_MACROS`. The fixture emits it on change, keeps indices stable after renames and treats edits as chosen. Native sorting and disk persistence remain unverified.
 

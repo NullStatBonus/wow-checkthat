@@ -101,22 +101,7 @@ def code_calls(code):
     return calls
 
 
-def verified_loads(client, path, keys):
-    """Keep post-load dispatch evidence separate from the startup provider."""
-    key = ("api", "MacroFrame_SaveMacro")
-    if client != "era" or key not in keys:
-        return {}
-    with tempfile.TemporaryDirectory() as folder:
-        toc = Path(folder) / "Probe.toc"
-        toc.write_text("## Interface: 11509\n")
-        output = subprocess.check_output(["luajit", "tools/coverage_lod.lua", str(toc)], cwd=ROOT, text=True,
-                                         env=dict(os.environ, CT_UI_SOURCE_ERA=str(path)))
-    if output.splitlines() != ["Blizzard_MacroUI\tMacroFrame_SaveMacro\tEditMacro"]:
-        raise ValueError("Era MacroFrame_SaveMacro dispatch was not verified")
-    return {key: "Blizzard_MacroUI -> EditMacro"}
-
-
-def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
+def gap_evidence(out, client, root, files, gaps, refs, event_scope=None, verified=None):
     """Static leads only. A source match proves neither availability nor behavior."""
     bindings = {}
     flavor = {"era": "Vanilla", "forever": "Camelot"}[client]
@@ -199,7 +184,8 @@ def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
                                  "|".join(sorted(loaded_events.get(name, ()))),
                                  "|".join(sorted(other_events.get(name, ())))])
 
-    verified = verified_loads(client, root.parent.parent, gaps)
+    if verified is None:
+        verified = cov.verified_loads(client, root.parent.parent, gaps)
     with (out / f"{client}-gap-evidence.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(["category", "name", "source", "callers", "bindings", "loadedDefinitions", "otherDefinitions",
@@ -211,7 +197,7 @@ def gap_evidence(out, client, root, files, gaps, refs, event_scope=None):
                              "|".join(sorted(other_calls.get(key, ()))), "|".join(sorted(handlers.get(key, ())))])
 
 
-def report_calls(out, client, root, files, event_scope=None):
+def report_calls(out, client, root, files, event_scope=None, verified=None):
     if "loaded" not in files.values():
         raise ValueError(f"{client}: no loaded UI files reported")
     with (out / f"{client}-inventory.csv").open() as stream:
@@ -234,7 +220,7 @@ def report_calls(out, client, root, files, event_scope=None):
         writer.writerow(["category", "name", "files", "paths"])
         for key in sorted(refs, key=lambda k: (-len(refs[k]), k)):
             writer.writerow([*key, len(refs[key]), "|".join(refs[key])])
-    gap_evidence(out, client, root, files, unresolved, refs, event_scope)
+    gap_evidence(out, client, root, files, unresolved, refs, event_scope, verified)
     print(f"{client}: {len(refs)} active gaps referenced in loaded UI files")
 
 
@@ -246,7 +232,7 @@ def prepare(client, build, helpers):
     key = "CT_UI_SOURCE_" + client.upper()
     rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
     require_source(client, rows)
-    verified = verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
+    verified = cov.verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
     for name in helpers:
         matches = [(category, kind, source) for (category, label), (kind, source) in rows.items() if label == name]
         if not matches:
@@ -297,7 +283,8 @@ def main():
             rows = {(r["category"], r["name"]): (r["class"], r["source"]) for r in csv.DictReader(stream)}
         require_source(client, rows)
         scope = json.loads((out / f"{client}.json").read_text())["inventoryScope"]
-        report_calls(out, client, build / PINS[client][0] / "Interface/AddOns", ui_files[client], scope["eventGaps"])
+        report_calls(out, client, build / PINS[client][0] / "Interface/AddOns", ui_files[client], scope["eventGaps"],
+                     {("api", name): result for name, result in scope["verifiedAfterLoad"].items()})
         if base:
             before = cov.standalone_inventory(client, base)
             after = cov.standalone_inventory(client, ROOT)

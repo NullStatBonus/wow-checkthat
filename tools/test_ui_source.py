@@ -199,12 +199,12 @@ class UISourceTest(unittest.TestCase):
             with (root / "era-inventory.csv").open("w") as stream:
                 stream.write("category,name,class,source,deferredBy\napi,MacroFrame_SaveMacro,defaulted,blizzard-ui (nothing),\n")
             (source / "A.lua").write_text("function MacroFrame_SaveMacro() end")
-            self.assertEqual(ui.verified_loads("forever", root, {key}), {})
-            self.assertEqual(ui.verified_loads("era", root, {("api", "Other")}), {})
+            self.assertEqual(ui.cov.verified_loads("forever", root, {key}), {})
+            self.assertEqual(ui.cov.verified_loads("era", root, {("api", "Other")}), {})
             run.assert_not_called()
             run.return_value = "tests passed"
             with self.assertRaisesRegex(ValueError, "MacroFrame_SaveMacro"):
-                ui.verified_loads("era", root, {key})
+                ui.cov.verified_loads("era", root, {key})
             run.return_value = "Blizzard_MacroUI\tMacroFrame_SaveMacro\tEditMacro\n"
             ui.report_calls(root, "era", source, {"A.lua": "loaded"})
             self.assertEqual(run.call_args.kwargs["env"]["CT_UI_SOURCE_ERA"], str(root))

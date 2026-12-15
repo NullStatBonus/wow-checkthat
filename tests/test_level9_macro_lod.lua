@@ -7,6 +7,15 @@ test("Era loads the stock macro editor before reporting it loaded", function()
     W.ok(9, dofile("tools/coverage_lod.lua"), W.ERA)
 end)
 
+test("Era rejects a startup save that edits the macro before the editor loads", function()
+    if not H.uiSourceDir("era") then return end
+    local exercise = dofile("tools/coverage_lod.lua")
+    W.ok(9, function(ctx)
+        MacroFrame_SaveMacro = function() EditMacro(1, nil, nil, "/say early") end
+        T.raises(function() exercise(ctx) end, "startup save unexpectedly")
+    end, W.ERA)
+end)
+
 test("Era keeps the load-on-demand fallback when stock source is unavailable", function()
     local function fallback()
         local oldSave = MacroFrame_SaveMacro

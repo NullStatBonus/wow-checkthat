@@ -1,0 +1,3 @@
+- [x] Catch a startup save that edits the fixture early.
+- [x] Keep unverified functions, typed defaults and stubs unresolved.
+- [x] Share successful dispatch evidence with the pinned source report.
