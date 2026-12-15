@@ -36,7 +36,9 @@ return function(env)
     end
 
     -- Ordinary addon files run in the game globals. Stock files have a separate export table in fake_uisource.
-    def("GetGlobalEnvironment", function() return _G end)
+    local addonGlobals = _G
+    def("GetGlobalEnvironment", function() return addonGlobals end)
+    def("GetCurrentEnvironment", function() return addonGlobals end)
 
     -- FrameScript.CreateWindow is nullable. Only a fixture with extra displays can create one.
     def("CreateWindow", function(popupStyle, topMost)

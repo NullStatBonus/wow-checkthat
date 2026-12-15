@@ -439,7 +439,7 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(got[("api", "BuyGuildBankTab")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "RunScript")], ("modeled", "fake_final.lua"))
         self.assertEqual(got[("api", "MouseOverrideCinematicDisable")], ("defaulted", "fake_typed.lua (nothing)"))
-        self.assertEqual(got[("api", "GetCurrentEnvironment")], ("defaulted", "fake_defaults.lua"))
+        self.assertEqual(got[("api", "GetCurrentEnvironment")], ("modeled", "fake_final.lua"))
         self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("modeled", "fake_guildachievements.lua"))
         self.assertEqual(got[("api", "GetNumDisplayChannels")], ("modeled", "character-state"))
 

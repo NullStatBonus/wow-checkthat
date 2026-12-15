@@ -256,6 +256,7 @@ local bootstrap = {
     "Blizzard_RuneforgeUI", "Blizzard_AzeriteUI", "Blizzard_AzeriteEssenceUI",
     "Blizzard_AzeriteRespecUI", "Blizzard_Contribution", "Blizzard_ObliterumUI", "Blizzard_ScrappingMachineUI",
     "Blizzard_CovenantRenown", "Blizzard_CovenantSanctum", "Blizzard_Soulbinds",
+    "Blizzard_CovenantCallings", "Blizzard_LandingSoulbinds", "Blizzard_ArdenwealdGardening",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
 M.LATE_SET.Blizzard_StatusTrayManager = true

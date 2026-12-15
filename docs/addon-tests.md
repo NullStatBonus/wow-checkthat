@@ -523,6 +523,10 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On Era, set `guild.bank.bonusDepositMoney` for a bank fixture. A selected item's `reforge` table accepts [stats, sources and options](../tests/test_level9_reforge_reads.lua). Destination choices match the source stat and its reduction. Replacing the item clears the selection.
+
+On Forever, supply [credits display rows](../tests/test_level9_legacy_character_forms.lua) in `player.creditsDisplayInfo`. Set `quests.treasurePickerCacheFlush=true` in a quest snapshot to send one notification without reward data.
+
 Enable the exception trace with `ctx.state({exceptionRequests={}})`. On both clients, `ProcessExceptionClient` records only `framesToSkip` for up to 50 reports. It does not call the error handler again. Pass `exceptionRequests=false` to clear the trace. Legacy ticket and feedback attempts appear as API names in `ctx.character().supportRequests` until reset or reload. The harness sends nothing and keeps no report text.
 
 With `player.gmClient=true`, [debug map fixtures](../tests/test_level9_map_debug_queries.lua) supply independent copies of `mapDebug[mapID].objects` and `portLocations`. Positions become vectors. The fixture grants no privileges.

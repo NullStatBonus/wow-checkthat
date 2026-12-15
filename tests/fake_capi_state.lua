@@ -7031,6 +7031,39 @@ return function(env)
             local r = it.reforge
             return r.index or 0, it.id, it.name, it.quality, r.soulbound or "", r.cost or 0
         end)
+        if client == "era" then
+            -- ReforgeDocumentation describes the lists and option tuple.
+            -- Read explicit values from the selected item without changing it.
+            local function reforgeRows(field)
+                local item = live(reforge)
+                local data = item and item.reforge
+                local rows = type(data) == "table" and data[field]
+                return type(rows) == "table" and rows or {}
+            end
+            def("C_Reforge.GetReforgeItemStats", function() return copy(reforgeRows("stats")) end)
+            def("C_Reforge.GetSourceReforgeStats", function() return copy(reforgeRows("sources")) end)
+            def("C_Reforge.GetNumReforgeOptions", function() return #reforgeRows("options") end)
+            def("C_Reforge.GetReforgeOptionInfo", function(index)
+                if type(index) ~= "number" then return end
+                for _, row in ipairs(reforgeRows("options")) do
+                    if type(row) == "table" and row.reforgeID == index then
+                        return row.srcStatName, row.srcStat, row.srcStatReduction,
+                            row.dstStatName, row.dstStat, row.dstStatAddition
+                    end
+                end
+            end)
+            def("C_Reforge.GetDestinationReforgeStats", function(srcStat, srcStatValue)
+                local result = {}
+                if type(srcStat) ~= "number" or type(srcStatValue) ~= "number" then return result end
+                for _, row in ipairs(reforgeRows("options")) do
+                    if type(row) == "table" and row.srcStat == srcStat and row.srcStatReduction == srcStatValue then
+                        result[#result + 1] = { name = row.dstStatName, stat = row.dstStat,
+                            statAddition = row.dstStatAddition, reforgeID = row.reforgeID }
+                    end
+                end
+                return result
+            end)
+        end
         def("C_Reforge.CloseReforge", function()
             if reforge then reforge = nil; fire("FORGE_MASTER_CLOSED") end
         end)

@@ -1117,8 +1117,8 @@ return function(env)
             Poison = { r = 0.00, g = 0.60, b = 0.00 },
             Bleed = { r = 0.80, g = 0.00, b = 0.00 },
         }
-        d["GetCurrentEnvironment"] = function() return _G end
         if not env.level9 then
+            d["GetCurrentEnvironment"] = function() return _G end
             d["table.keys"] = function(t)
                 local out = {}
                 if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end

@@ -19,6 +19,17 @@ for _,client in ipairs({"era","forever"}) do
     test("environment access: "..client.." separates addon globals from stock exports",function()
         local st=uisClient(client,UIS)
         T.ok(GetGlobalEnvironment()==_G and GetCurrentEnvironment()==_G)
+        local globals = _G
+        local current, global = GetCurrentEnvironment, GetGlobalEnvironment
+        local stock, exports = st.uiSource.env.CheckThatStockScope()
+        T.ok(stock == exports and stock ~= globals and stock.CheckThatScopeExample)
+        -- Rebinding a global name does not change the table the addon chunk runs in.
+        rawset(globals, "_G", {})
+        local okCurrent, addonScope = pcall(current)
+        local okGlobal, globalScope = pcall(global)
+        rawset(globals, "_G", globals)
+        T.ok(okCurrent and addonScope == globals, "current addon environment changed")
+        T.ok(okGlobal and globalScope == globals, "global addon environment changed")
         T.eq(st.uiSource.env.CheckThatScopeExample,true)
         T.eq(rawget(_G,"CheckThatScopeExample"),nil)
         T.eq((st.clientHooks or {})["Object.static.subclassed"], nil)

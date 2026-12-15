@@ -4042,9 +4042,7 @@ return function(env)
             if row then return row.type, row.name, row.amount, age(row) end
         end
         d.GetGuildBankMoney = function() local b = bank(); return b and b.money or 0 end
-        if client == "forever" then
-            d.GetGuildBankBonusDepositMoney = function() local b = bank(); return b and b.bonusDepositMoney or 0 end
-        end
+        d.GetGuildBankBonusDepositMoney = function() local b = bank(); return b and b.bonusDepositMoney or 0 end
         d.CanGuildBankRepair = function() return bank() and bank().canRepair == true or false end
         d.CanWithdrawGuildBankMoney = function() return bank() and bank().canWithdraw == true or false end
         d.GetGuildBankWithdrawMoney = function() return bank() and bank().withdrawLimit or 0 end
@@ -12936,6 +12934,8 @@ return function(env)
         d.GetServerExpansionLevel = function() return S.player.serverExpansion or expansion() end
         d.GetClientDisplayExpansionLevel = function() return S.player.displayExpansion or expansion() end
         d.GetMaximumExpansionLevel = function() return S.player.maximumExpansion or expansion() end
+        -- ExpansionDocumentation and Mainline CreditsFrame: ordered credits choices delivered together.
+        d.GetCreditsDisplayInfo = function() return copy(S.player.creditsDisplayInfo or {}) end
         d.GetExpansionDisplayInfo = function(level, release)
             local info = (S.player.expansions or {})[level]
             if release ~= nil and info and info.releases then info = info.releases[release] end
@@ -17695,6 +17695,18 @@ return function(env)
             local value = v[key]
             need(value == nil or value == 0 or isID(value), "player." .. key .. " needs a nonnegative integer")
         end
+        if v.creditsDisplayInfo ~= nil then
+            need(type(v.creditsDisplayInfo) == "table", "player.creditsDisplayInfo needs a list")
+            local count = 0
+            for index, info in pairs(v.creditsDisplayInfo) do
+                need(isID(index) and type(info) == "table" and type(info.isDefault) == "boolean"
+                    and isID(info.creditsFileID) and type(info.keyArt) == "string" and type(info.background) == "string"
+                    and type(info.name) == "string" and isID(info.logo) and (info.soundKit == nil or isID(info.soundKit)),
+                    "invalid player.creditsDisplayInfo row")
+                count = count + 1
+            end
+            for i = 1, count do need(v.creditsDisplayInfo[i] ~= nil, "player.creditsDisplayInfo needs a dense list") end
+        end
         if v.expansionLevelCaps ~= nil then
             need(type(v.expansionLevelCaps) == "table", "player.expansionLevelCaps needs a table")
             for id, cap in pairs(v.expansionLevelCaps) do
@@ -17986,6 +17998,11 @@ return function(env)
     function build.quests(v)
         need(type(v) == "table", "quests is a list of { id =, title =, level =, objectives = {}, watched = true }")
         local out = {}
+        if client == "forever" then
+            need(v.treasurePickerCacheFlush == nil or type(v.treasurePickerCacheFlush) == "boolean",
+                "quests.treasurePickerCacheFlush must be boolean")
+            out.treasurePickerCacheFlush = v.treasurePickerCacheFlush
+        end
         if v.mapActionSpell ~= nil then
             local row = v.mapActionSpell
             need(type(row) == "table" and isID(row.spellID)
@@ -20256,6 +20273,9 @@ return function(env)
         ev("QUEST_LOG_UPDATE")
         ev("UNIT_QUEST_LOG_CHANGED", "player")
         if client == "forever" and waypointChanged then ev("WAYPOINT_UPDATE") end
+        local cacheFlush = v.treasurePickerCacheFlush
+        v.treasurePickerCacheFlush = nil
+        if cacheFlush then ev("TREASURE_PICKER_CACHE_FLUSH") end
         local shared = v.sharedQuest
         v.sharedQuest = nil
         local previousOffer = S.sharedQuest
