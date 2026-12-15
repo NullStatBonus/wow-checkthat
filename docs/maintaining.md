@@ -166,6 +166,8 @@ incomplete or stale checkout stops setup. Move that folder aside to preserve loc
 Setup regenerates level 9 templates in a temporary directory and checks both clients for template errors during startup. If the generated data differs from `tools/clients/templates.json`, review the XML and the client TOCs. To refresh the committed data after review, run
 `luajit tools/templates_from_source.lua era=build/wus-classic_era forever=build/wus-forever`.
 Supply both clients together. The extractor preserves earlier levels and retains entries absent from the source tree, so this check cannot prove that every old entry is still in use.
+Setup also compares the packaged nine-slice layout data with the two trusted checkouts. After reviewing changes to `Blizzard_SharedXML` and the Camelot adjustments, regenerate with `luajit tools/slice_layouts.lua build/wus-classic_era build/wus-forever tools/clients/slice-layouts.json`. This maintainer command executes the pinned layout files. Use only the verified source trees.
+
 Update the pins with each census build. See [local setup](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
 For a Forever load-on-demand addon, check its TOC for `[Bootstrap]` before adding a panel to the loader. If the tagged files define entry points without starting the feature or registering handlers at startup, add the reviewed addon to `bootstrap` in `tests/fake_uisource.lua`. Check the game type exclusions and dependencies. Test the unavailable addon path as well as a successful load. This list loads only tagged entries and leaves the rest of the panel to the normal load request.

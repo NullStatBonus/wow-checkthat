@@ -3750,6 +3750,11 @@ decodeSurface = function(client, root)
         s.frameFields9 = t and t.clients and t.clients[client]
         s.parents9 = t and t.parents and t.parents[client] -- measured parents (gap W13); "" is no parent
     end
+    local layouts = io.open(root .. "/tools/clients/slice-layouts.json", "r")
+    if layouts then
+        local t = jns.Json.Decode(layouts:read("*a")); layouts:close()
+        s.sliceLayouts = t and t.clients and t.clients[client]
+    end
     local tf = io.open(root .. "/tools/clients/templates.json", "r")
     if tf then
         local t = jns.Json.Decode(tf:read("*a")); tf:close()

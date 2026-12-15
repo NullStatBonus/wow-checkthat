@@ -281,22 +281,6 @@ local function nineSliceLayouts(defs, era, pieces)
         {},
     }
     for index, name in ipairs(pieces) do setup[index].pieceName = name end
-    -- The census stops at the layout table. Restore the two shared texture-kit patterns.
-    for _, key in ipairs({ "UniqueCornersLayout", "IdenticalCornersLayout" }) do
-        local layout = g.NineSliceLayouts and g.NineSliceLayouts[key]
-        if layout and not layout.TopLeftCorner then
-            local mirror = key == "IdenticalCornersLayout"
-            for index, name in ipairs(pieces) do
-                if index <= 4 then
-                    local suffix = mirror and "" or name:match("^(.*)Corner$")
-                    layout[name] = { atlas = "%s-NineSlice-Corner" .. suffix, mirrorLayout = mirror or nil }
-                elseif index <= 8 then
-                    local prefix = setup[index].tileHorizontal and "_" or "!"
-                    layout[name] = { atlas = prefix .. "%s-NineSlice-Edge" .. name:match("^(.*)Edge$") }
-                else layout[name] = { atlas = "%s-NineSlice-Center" } end
-            end
-        end
-    end
     defs.GetFinalNameFromTextureKit = function(fmt, kit)
         if type(kit) == "table" then return fmt:format(unpack(kit)) end
         return fmt:format(kit)
@@ -10858,17 +10842,20 @@ return function(env)
         -- Blizzard_SharedXML/NineSlice.lua (forever 1.60.1; classic_era 1.15.9 alike): NineSlicePanelMixin:OnLoad applies the layout
         -- named by self.layoutType (or the parent's) with NineSliceUtil.ApplyLayout, which makes one texture per piece, in the order
         -- TopLeftCorner, TopRightCorner, BottomLeftCorner, BottomRightCorner, TopEdge, BottomEdge, LeftEdge, RightEdge, Center, and keeps
-        -- each as container[pieceName]. The layouts table is Lua the fake does not run, so the layouts CTProbe measured (gap W10, Era
-        -- 1.15.9.71313 and Forever 1.60.1.71309: 8 pieces, no Center, for the names below, 9 for the others, never a child frame) are
-        -- listed by name and any other name is nine pieces (chosen, gap W10). A panel with no layout type makes none. Baganator's classic skin
-        -- tests frame.NineSlice:GetRegions() == nil to tell a classic frame from a retail one.
+        -- each as container[pieceName]. Fill missing census fields only. Each client owns mutable layout tables.
+        local layouts = env.st and env.st.surface and env.st.surface.sliceLayouts
+        if layouts and _G.NineSliceLayouts then
+            for name, data in pairs(layouts) do
+                local row = _G.NineSliceLayouts[name]
+                if type(row) == "table" then
+                    for key, value in pairs(data) do
+                        if row[key] == nil then row[key] = copyTable(value) end
+                    end
+                end
+            end
+        end
         local PIECES = { "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner", "TopEdge", "BottomEdge",
             "LeftEdge", "RightEdge", "Center" }
-        local NO_CENTER = era and { ButtonFrameTemplateNoPortrait = true, Dialog = true, InsetFrameTemplate = true, SelectionFrameTemplate = true }
-            or { AdventuresMissionComplete = true, BFAMissionAlliance = true, BFAMissionHorde = true, BankTabSettingsMenuLayout = true,
-                ButtonFrameTemplateNoPortraitMinimizable = true, CovenantMissionFrame = true, Dialog = true, DragonflightMissionFrame = true,
-                GenericMetal = true, InsetFrameTemplate = true, Runeforge = true, SelectionFrameTemplate = true, SimplePanelTemplate = true,
-                WoodenNeutralFrameTemplate = true }
         defs["NineSlicePanelMixin.OnLoad"] = function(self)
             local layoutType = self.layoutType
             if layoutType == nil and type(self.GetParent) == "function" then
@@ -10889,7 +10876,7 @@ return function(env)
                 end
             end
             for _, name in ipairs(PIECES) do
-                if rawget(self, name) == nil and not (name == "Center" and NO_CENTER[layoutType]) then
+                if rawget(self, name) == nil then
                     rawset(self, name, self:CreateTexture(nil, "BORDER"))
                 end
             end

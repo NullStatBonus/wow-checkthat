@@ -104,6 +104,7 @@ CALIBRATION_FIELDS = {
     "T1": ("atOnce", "later"),
     "T2": ("uncachedItemId", "uncachedLink"), "T4": ("setHyperlink", "refresh"),
     "W6": ("ReputationFrame",), "W7": ("samples",), "W9": ("events",),
+    "W10": ("layouts",),
     "W11": ("button", "buttonPanel", "editBox", "editBoxInput", "itemButton", "itemButtonTemplate"),
     "W12": ("templates",), "W15": ("dropdown", "sliders"),
     "W16": ("events", "findVisible"), "W17": ("hover",), "W18": ("open",),

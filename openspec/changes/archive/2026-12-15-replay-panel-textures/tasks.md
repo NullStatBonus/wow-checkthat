@@ -1,0 +1,3 @@
+- [x] Replay W10 region counts, keys and failures for both clients.
+- [x] Extract and check pinned layout data.
+- [x] Exercise packaged and source-backed calls and nearby tests.

@@ -183,6 +183,22 @@ class UISourceTest(unittest.TestCase):
                     ui.check_templates(ui.ROOT)
             self.assertEqual(templates.read_bytes(), b"committed")
 
+    def test_layout_drift_stops_setup_without_rewriting_data(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "ROOT", Path(folder)):
+            layouts = ui.ROOT / "tools/clients/slice-layouts.json"
+            layouts.parent.mkdir(parents=True)
+            layouts.write_bytes(b"committed")
+            def generate(args, **kwargs):
+                self.assertTrue(kwargs["check"])
+                Path(args[-1]).write_bytes(data)
+            with mock.patch.object(ui.subprocess, "run", side_effect=generate):
+                data = b"committed"
+                ui.check_layouts(ui.ROOT)
+                data = b"changed"
+                with self.assertRaisesRegex(ValueError, "slice-layouts.json"):
+                    ui.check_layouts(ui.ROOT)
+            self.assertEqual(layouts.read_bytes(), b"committed")
+
     def test_source_guard_catches_losses_hidden_by_equal_totals(self):
         hook = ("defaulted", "client hook (nothing)")
         empty = ("defaulted", "blizzard-ui (nothing)")

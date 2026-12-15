@@ -1517,6 +1517,8 @@ function M.load(st, folder, client, env, late)
     local function take(path, value)
         installedPath(path)
         -- Preserve direct calls to these stock methods. The template never binds them as load scripts.
+        -- W10: a missing texture kit raises after the first pieces are created.
+        if path == "NineSliceUtil.ApplyLayout" then return value end
         if path == "ModelSceneResetButtonMixin.OnLoad" or path == "ModelScenelRotateButtonMixin.OnLoad" then
             return value
         end
