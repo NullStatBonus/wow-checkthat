@@ -163,7 +163,7 @@ CALIBRATION_FIELDS = {
     "C3": ("rows", "flags", "returns"), "C4": ("closedInfoFrames", "notBitfield", "unknown"),
     "P7": ("tick", "missingFile", "lowerCaseChannel"),
     "C5": ("rows", "numBindings", "currentSet", "clicks", "modified"),
-    "C7": ("SAY",),
+    **ct.REQUIRED_SCENES,
     "C6": ("(empty)", "BUTTON3"), "H3": ("a", "b"), "H5": ("record", "load"),
     "H1": ("addonLoaded", "exists", "types"), "H2": ("fields",), "H7": ("addonLoaded", "fields"),
     "H4": ("absent", "addons", "invented"),
@@ -186,7 +186,6 @@ CALIBRATION_FIELDS = {
     "U11": ("raid", "dungeon", "legacyRaid", "instanceInfo"),
     "U13": ("max", "forExpansion", "levelTable"),
     "U14": ("lootMethod", "inGroup", "inRaid", "members"),
-    "U6": ("dead", "friendly", "hostile", "neutralAttackable"),
     "U7": ("1", "2"), "U8": ("succeeded",),
     "U9": ("itemIDByGUID", "itemIDByBadGUID"),
     "M1": ("calendarFields", "localGameTime"),
@@ -394,25 +393,23 @@ def widget_gap(types, client):
 def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
-    historical = {name for name, rows in gaps.items()
-                  if any(row.get("sourceBuild", build) != build for row in rows.values())}
-    if diagnose and historical:
-        print(f"calibration {client}: mixed builds in " + ", ".join(sorted(historical)), file=sys.stderr)
-
-    def check(name, fields):
+    def check(name, fields, rows):
         if name == "I3" and client == "forever":
             fields += ("norepair",)
         if name == "I7" and client == "era":
             fields += ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)
-        rows = gaps.get(name)
         if name == "S3" and client == "era":
             fields += ("tabs",)
         if name == "M5" and client == "era" and rows:
             rows = {k: r for k, r in rows.items() if not (
                 r.get("v") is None and r.get("err") == "integer overflow attempting to store 2147483648")}
-        if name in ("C7", "I13", "I17") and rows:
-            if client == "forever" and name != "I17":
-                fields += ("quests", "empty") if name == "I13" else ("CHANNEL", "SYSTEM", "YELL")
+        if name in ct.REQUIRED_SCENES and rows:
+            if any(not isinstance(row.get("v"), dict) or not row["v"] for row in rows.values()):
+                return "missing"
+            return "missing" if ct.missing_scenes(client, name, rows.values()) else None
+        if name in ("I13", "I17") and rows:
+            if client == "forever" and name == "I13":
+                fields += ("quests", "empty")
             scenes = {}
             for row in rows.values():
                 data = row.get("v")
@@ -420,7 +417,7 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                     return "missing"
                 if name == "I17" and "add" in data:
                     data = {"closed": data}
-                if name != "C7" and scenes.keys() & data.keys():
+                if scenes.keys() & data.keys():
                     return "ambiguous"
                 scenes.update(data)
             rows = {"combined": {"v": scenes}}
@@ -437,13 +434,6 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                     if (not isinstance(frame, dict) or frame.get("parent") != parent
                             or (frame.get("root") is True) != (parent is None)):
                         return "missing"
-        if name == "U6" and rows:
-            # Target variants accumulate across sessions on the same build.
-            if client == "forever":
-                fields += ("player", "tapped")
-            if any(not isinstance(r.get("v"), dict) or not r["v"] for r in rows.values()):
-                return "missing"
-            rows = {"scenes": {"v": {k: v for r in rows.values() for k, v in r["v"].items()}}}
         if name == "C1" and rows:
             rows = {k: r for k, r in rows.items() if isinstance(r.get("v"), dict) and "rows" in r["v"]}
         if name == "C2" and rows:
@@ -532,14 +522,29 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 return "missing"
 
     first_issue = None
+    historical, partial = [], []
     for name, fields in calibration_groups(client).items():
-        issue = check(name, fields)
+        rows = gaps.get(name, {})
+        current = {key: row for key, row in rows.items() if row.get("sourceBuild", build) == build}
+        issue = check(name, fields, current)
+        if len(current) != len(rows):
+            # An archived session can explain a missing scene, never supply it.
+            known = all(row.get("sourceBuild", build) in (build, "1.60.1.71309") for row in rows.values())
+            if not known or client != "forever" or build != "1.60.1.71346":
+                historical.append(name)
+            elif issue == "missing" and not check(name, fields, rows):
+                (partial if current else historical).append(name)
+                continue
         if issue:
             if not diagnose:
                 return issue
             first_issue = first_issue or issue
             print(f"calibration {client} {name}: {issue}", file=sys.stderr)
-    return first_issue or ("mixed" if historical else build)
+    if diagnose:
+        for reason, names in (("historical only", historical), ("incomplete on current build", partial)):
+            if names:
+                print(f"calibration {client}: {reason} ({len(names)}): " + ", ".join(sorted(names)), file=sys.stderr)
+    return first_issue or ("mixed" if historical or partial else build)
 
 
 def valid_value(row):

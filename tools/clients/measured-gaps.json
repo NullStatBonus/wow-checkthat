@@ -228738,6 +228738,24 @@ false
 "timestampFormat": "nil"
 }
 }
+},
+"capture-71346": {
+"sourceBuild": "1.60.1.71346",
+"v": {
+"SAY": {
+"colorCodes": 1,
+"colors": [
+"ff0070dd"
+],
+"length": 84,
+"linkTypes": [
+"player"
+],
+"shape": "9:9 <link>[<c>a a<r>]</link> a: a",
+"timestampCvar": "%I:%M ",
+"timestampFormat": "nil"
+}
+}
 }
 },
 "C8": {
@@ -260698,6 +260716,50 @@ false
 "n": 1,
 "v": [
 2
+]
+}
+}
+}
+},
+"capture-71346": {
+"sourceBuild": "1.60.1.71346",
+"v": {
+"friendly": {
+"color": {
+"n": 4,
+"v": [
+0,
+1,
+0,
+1
+]
+},
+"colorExtended": {
+"n": 4,
+"v": [
+0,
+1,
+0,
+1
+]
+},
+"isPlayer": false,
+"reaction": {
+"n": 1,
+"v": [
+5
+]
+},
+"selectionType": {
+"n": 1,
+"v": [
+3
+]
+},
+"selectionTypeExtended": {
+"n": 1,
+"v": [
+3
 ]
 }
 }
@@ -428833,6 +428895,67 @@ true
 }
 }
 }
+},
+"capture-71346": {
+"sourceBuild": "1.60.1.71346",
+"v": {
+"hover": {
+"child": {
+"n": 1,
+"v": [
+false
+]
+},
+"childMotion": {
+"n": 1,
+"v": [
+false
+]
+},
+"childMouseEnabled": {
+"n": 1,
+"v": [
+false
+]
+},
+"mouseFoci": {
+"list": [
+{
+"type": "Frame"
+}
+],
+"n": 1
+},
+"mouseFocus": {
+"missing": true
+},
+"region": {
+"n": 1,
+"v": [
+true
+]
+},
+"self": {
+"n": 1,
+"v": [
+true
+]
+},
+"selfIsFocus": true,
+"selfMotion": {
+"n": 1,
+"v": [
+true
+]
+},
+"selfOffsets": {
+"n": 1,
+"v": [
+true
+]
+}
+}
+}
 }
 },
 "W18": {
@@ -429493,6 +429616,151 @@ false
 "active": 1
 },
 "ScenarioBlobPinTemplate": {
+"active": 1
+}
+}
+},
+"questLogShown": true,
+"size": {
+"n": 2,
+"v": [
+1035,
+534.00006103516
+]
+},
+"zoom": {
+"missing": true
+}
+}
+}
+},
+"capture-71346": {
+"sourceBuild": "1.60.1.71346",
+"v": {
+"open": {
+"canvasScale": {
+"n": 1,
+"v": [
+0.69560878243513
+]
+},
+"containerScale": {
+"n": 1,
+"v": [
+0.69560878243513
+]
+},
+"containerScrollScale": {
+"n": 1,
+"v": [
+0.69560878243513
+]
+},
+"dataProviders": {
+"count": 44,
+"kind": "table",
+"types": [
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table"
+]
+},
+"hasScrollContainer": true,
+"mapIDKnown": true,
+"maximized": {
+"n": 1,
+"v": [
+false
+]
+},
+"numbers": {
+"areDetailLayersDirty": false,
+"debugAreaTriggers": false,
+"isMaximized": false,
+"isUndefinedEventAllowed": true,
+"mapArtID": 2167,
+"mapID": 1440,
+"minimizedHeight": 534,
+"minimizedWidth": 702,
+"pinNudgingDirty": false,
+"pinSuppressionDirty": false,
+"questLogWidth": 333
+},
+"objType": "Frame",
+"overlayFrames": 11,
+"pinPools": {
+"count": 10,
+"kind": "table",
+"pools": {
+"FogOfWarPinTemplate": {
+"active": 1
+},
+"GroupMembersPinTemplate": {
+"active": 1
+},
+"HereBeDragonsPinsTemplate": {
+"active": 1
+},
+"HereBeDragonsPinsTemplateZGV": {
+"active": 0
+},
+"MapExplorationPinTemplate": {
+"active": 1
+},
+"MapHighlightPinTemplate": {
+"active": 1
+},
+"QuestBlobPinTemplate": {
+"active": 1
+},
+"QuestPinTemplate": {
+"active": 3
+},
+"ScenarioBlobPinTemplate": {
+"active": 1
+},
+"ZygorFogLightPinTemplate": {
 "active": 1
 }
 }

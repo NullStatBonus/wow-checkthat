@@ -198,6 +198,35 @@ class Importer(unittest.TestCase):
         self.assertNotIn("name", gaps["I7"]["WARRIOR-Human-60"]["v"]["tab"], "a bank tab name is typed by the player: dropped")
         self.assertNotIn("name", gaps["U3"]["WARRIOR-Human-60"]["v"])
 
+    def test_chat_readiness_needs_each_current_scene(self):
+        rows = {"old": {"sourceBuild": "1.60.1.71309", "v": {"SAY": {"shape": "old"}}},
+                "one": {"v": {"SYSTEM": [1], "CHANNEL": [1]}}, "two": {"v": {"YELL": [1]}}}
+        bundle = {"build": "1.60.1.71346", "gaps": {"C7": rows}}
+        def report(client):
+            return self.ct.gap_readiness({client: bundle}, client)
+        self.assertIn("forever: C7 missing current scenes: SAY", report("forever"))
+        self.assertIn("0 of", report("forever")[0])
+        rows["two"]["v"]["SAY"] = {}
+        self.assertIn("0 of", report("forever")[0])
+        rows["two"]["v"]["SAY"] = {"shape": "new"}
+        self.assertIn("1 of", report("forever")[0])
+        del rows["one"]
+        self.assertIn("1 of", report("era")[0])
+        self.assertIn("forever: C7 missing current scenes: CHANNEL SYSTEM", report("forever"))
+
+    def test_target_scenes_must_be_current(self):
+        rows = {"new": {"v": {"friendly": {"reaction": 5}}},
+                "old": {"sourceBuild": "older", "v": {"tapped": {"reaction": 2}}}}
+        bundle = {"build": "current", "gaps": {"U6": rows}}
+        def report(client):
+            return self.ct.gap_readiness({client: bundle}, client)
+        self.assertIn("forever: U6 missing current scenes: dead hostile neutralAttackable player tapped", report("forever"))
+        rows["two"] = {"v": {name: {"reaction": 4} for name in ("dead", "hostile", "neutralAttackable")}}
+        self.assertIn("1 of", report("era")[0])
+        self.assertIn("0 of", report("forever")[0])
+        rows["three"] = {"v": {"player": {"reaction": 5}, "tapped": {"reaction": 2}}}
+        self.assertIn("1 of", report("forever")[0])
+
     def test_readiness_counts_i17_only_with_the_edit_mode_reading(self):
         found = {"forever": {"gaps": {"I17": {"MAGE-Gnome-10": {"v": {"closed": {"list": {"count": 0}}}}}}}}
         waiting = lambda: [l for l in self.ct.gap_readiness(found, "forever") if "step 14" in l]
@@ -220,7 +249,7 @@ class Importer(unittest.TestCase):
     def test_readiness_counts_a_fresh_character_gap_only_from_a_level_1_character(self):
         found = self.ct.probe_gaps(self.src)
         lines = self.ct.gap_readiness(found, "era")
-        self.assertRegex(lines[0], r"^era: 3 of \d+ gaps collected$")
+        self.assertRegex(lines[0], r"^era: 2 of \d+ gaps collected$")
         step12 = [l for l in lines if "step 12" in l]
         self.assertTrue(step12 and "U1" not in step12[0].split("waiting for ")[1].split(":")[0].split(), lines)
         found["era"]["gaps"]["U1"] = {"WARRIOR-Human-60": {"v": [1]}}
@@ -399,7 +428,7 @@ class Importer(unittest.TestCase):
         self.assertEqual(sorted(data["clients"]["era"]["gaps"]), ["M1", "U1", "U3", "U6"])
         self.assertEqual(data["clients"]["era"]["build"], "1.15.9.71313")
         self.assertEqual(data["clients"]["era"]["gaps"]["M1"]["WARRIOR-Human-60"]["sourceBuild"], "1.15.8.1")
-        self.assertRegex(self.ct.gap_readiness(data["clients"], "era")[0], r"^era: 3 of ")
+        self.assertRegex(self.ct.gap_readiness(data["clients"], "era")[0], r"^era: 2 of ")
         with open(self.src, "w", encoding="utf-8") as fh:
             fh.write(self.SV.replace("1.15.9.71313", "1.15.8.1").replace('["xp"] = 0', '["xp"] = 42'))
         with contextlib.redirect_stdout(io.StringIO()):

@@ -4476,11 +4476,28 @@ def probe_gaps(sv_path):
                 _store_gap(got["gaps"].setdefault(gid, {}), gid, char, reading)
     return out
 
+
+REQUIRED_SCENES = {"C7": ("SAY",), "U6": ("dead", "friendly", "hostile", "neutralAttackable")}
+FOREVER_SCENES = {"C7": ("CHANNEL", "SYSTEM", "YELL"), "U6": ("player", "tapped")}
+
+
+def missing_scenes(client, gid, rows):
+    required = set(REQUIRED_SCENES[gid])
+    if client == "forever":
+        required.update(FOREVER_SCENES[gid])
+    for row in rows:
+        data = row.get("v")
+        if isinstance(data, dict):
+            required.difference_update(name for name, value in data.items() if isinstance(value, (dict, list)) and value)
+    return sorted(required)
+
+
 def gap_readiness(found, client):
     """Lines saying what the client still needs: collected, by session step, the self-test plan's gaps, and those not on this client."""
     m = gap_manifest()
     bundle = found.get(client) or {}
     have, build = bundle.get("gaps", {}), bundle.get("build")
+    scenes = []
     done, total, by_step, idle, plan = 0, 0, {}, [], []
     for g in m["gaps"]:
         if client not in g["clients"] or g["category"] not in ("A", "B", "C"):
@@ -4489,15 +4506,21 @@ def gap_readiness(found, client):
             plan.append(g["id"]); continue
         total += 1
         chars = have.get(g["id"], {})
-        if any(r.get("sourceBuild", build) == build
-               and (g["category"] != "C" or c.endswith("-1"))
-               and GAP_DONE.get(g["id"], lambda r: True)(r) for c, r in chars.items()):
+        eligible = [r for c, r in chars.items() if r.get("sourceBuild", build) == build
+                    and (g["category"] != "C" or c.endswith("-1"))]
+        if g["id"] in REQUIRED_SCENES:
+            missing = missing_scenes(client, g["id"], eligible)
+            if missing:
+                scenes.append("%s: %s missing current scenes: %s" % (client, g["id"], " ".join(missing)))
+                eligible = []
+        if any(GAP_DONE.get(g["id"], lambda r: True)(r) for r in eligible):
             done += 1
         elif g.get("step"):
             by_step.setdefault(g["step"], []).append(g["id"])
         else:
             idle.append(g["id"])
     lines = ["%s: %d of %d gaps collected" % (client, done, total)]
+    lines.extend(scenes)
     if idle:
         lines.append("%s: not read yet: %s" % (client, " ".join(idle)))
     for s in m["steps"]:

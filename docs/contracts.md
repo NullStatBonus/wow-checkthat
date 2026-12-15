@@ -1875,8 +1875,13 @@ do not establish behavior during combat.
 
 The format 2 gap bundle records each observation's `sourceBuild`. The Forever
 bundle targets 71346 but includes 108 readings from 71309. Of the 89 groups
-used by calibration, 77 contain only historical data and 12 mix both builds.
-The original saved files group readings by client build. The older metadata
+used by calibration, 74 contain only historical data and 15 mix both builds.
+Fourteen mixed groups replay independently on 71346. U6 has only a friendly
+target on that build. The saved 71346 capture also supplies W17 hover, W22
+open map and the C7 SAY line (sender color ff0070dd matches the SHAMAN
+class color). Forever map scale was 0.6956087215218 on 71309 and
+0.69560878243513 on 71346. Replay allows relative error up to 2⁻²³ for
+that scale. The original saved files group readings by client build. The older metadata
 described the latest import. It could not establish the origin of each row.
 Forever W6, H3, H5, I4, W19 and W23 are historical regression fixtures.
 Current item fields and trait data require a matching source build.

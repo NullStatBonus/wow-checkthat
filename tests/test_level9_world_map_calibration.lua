@@ -14,7 +14,13 @@ for _, client in ipairs(W.BOTH) do
                 T.eq(map.questLogWidth, row.numbers.questLogWidth)
                 T.eq(type(map.overlayFrames), type(row.overlayFrames) == "number" and "table" or row.overlayFrames)
                 T.eq(select("#", map:GetCanvasScale()), row.canvasScale.n)
-                T.eq(map:GetCanvasScale(), row.canvasScale.v[1])
+                local scale, expected = map:GetCanvasScale(), row.canvasScale.v[1]
+                -- Forever captures differ by 6.09e-8. Bound relative error by float epsilon.
+                if client[1] == "forever" then
+                    T.ok(math.abs(scale - expected) <= expected * 2^-23, "canvas scale drift")
+                else
+                    T.eq(scale, expected)
+                end
             end)
         end, client[2])
     end)

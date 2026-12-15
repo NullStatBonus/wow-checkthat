@@ -92,6 +92,11 @@ def main():
     if len(args.probe) != 2:
         parser.error("supply both client probes")
     tree = candidate_tree()
+    builds, _ = verify_addon.calibration_sources(diagnose=True)
+    for client, sources in builds.items():
+        for key in ("gaps", "values"):
+            if sources[key] != sources["census"]:
+                sys.exit(f"No live claim. {client} {key}: {sources[key]} (expected {sources['census']})")
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         archive = folder / "candidate.zip"

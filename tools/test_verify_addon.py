@@ -37,6 +37,20 @@ class Verification(unittest.TestCase):
             self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
             self.assertEqual(next(iter(bundle["gaps"]["W23"].values()))["sourceBuild"], "1.60.1.71309")
 
+    def test_current_sessions_must_independently_supply_all_scenes(self):
+        current, older = "1.60.1.71346", "1.60.1.71309"
+        rows = {"old": dict(sourceBuild=older, v={"SAY": [1]}),
+                "new": dict(sourceBuild=current, v={"CHANNEL": [1], "SYSTEM": [1], "YELL": [1]})}
+        bundle = dict(build=current, gaps={"C7": rows, "unrelated": {"old": rows["old"]}})
+        with patch.dict(v.CALIBRATION_FIELDS, {"C7": ("SAY",)}, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
+            rows["new"]["v"]["SAY"] = [1]
+            self.assertEqual(v.gap_build(bundle, "forever"), current)
+            rows["new"]["v"]["SAY"] = []
+            self.assertNotEqual(v.gap_build(bundle, "forever"), current)
+            rows.pop("old")
+            self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+
     def test_inventory_distinguishes_partial_coverage_and_usable_templates(self):
         fresh = dict(n=0, v={}, build="2")
         older = dict(n=1, v=[False], build="1")

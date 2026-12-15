@@ -10,8 +10,9 @@ local NO_MEASURED = "tests/fixtures/measured-values-none.json"
 package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
+local candidateLog = os.getenv("CT_CALIBRATION_LOG")
 local function calibration(path)
-    local log = not path and os.getenv("CT_CALIBRATION_LOG")
+    local log = not path and candidateLog
     local open = io.open
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
@@ -32,6 +33,15 @@ local function calibration(path)
         local label = surface.client .. " " .. id
         assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
         local rows = assert(client.gaps[id], label .. " missing measurement")
+        -- Current profiles must stand alone during a candidate replay. A
+        -- historical-only regression can still run but never writes the log.
+        if log or (not path and not replay) then
+            local active = {}
+            for key, reading in pairs(rows) do
+                if (reading.sourceBuild or client.build) == surface.build then active[key] = reading end
+            end
+            if next(active) then rows = active end
+        end
         local key = next(rows)
         assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
         local observed, current = false, true
@@ -83,7 +93,7 @@ local function probeReaders(...)
 end
 
 local function withRealData(historical)
-    if historical then
+    if historical and not candidateLog then
         package.loaded["checkthat.historicalFixture"] = historical
         T.finally(function() package.loaded["checkthat.historicalFixture"] = nil end)
     end

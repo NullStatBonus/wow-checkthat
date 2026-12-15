@@ -50,9 +50,11 @@ for _, client in ipairs(W.BOTH) do
                 ChatFrame1:AddChannel("Testrelay")
             end
             local classes = { ffabd473 = "HUNTER", ff3fc7eb = "MAGE", ffff7c0a = "DRUID",
-                fffff468 = "ROGUE", ffc69b6d = "WARRIOR", ffffffff = "PRIEST" }
+                fffff468 = "ROGUE", ffc69b6d = "WARRIOR", ffffffff = "PRIEST", ff0070dd = "SHAMAN" }
+            local seen = {}
             sample(st, "C7", function(reading)
                 for kind, reference in pairs(reading) do
+                    seen[kind] = true
                     local text = "Synthetic"
                     if kind == "SYSTEM" then text = "This is sample text: Synthetic"
                     elseif reference.linkTypes[2] == "item" then
@@ -74,6 +76,10 @@ for _, client in ipairs(W.BOTH) do
                     end
                 end
             end)
+            T.ok(seen.SAY, "missing SAY observation")
+            if client[1] == "forever" then
+                T.ok(seen.CHANNEL and seen.YELL and seen.SYSTEM, "missing Forever channel, yell or system observation")
+            end
         end, client[2])
     end)
 end

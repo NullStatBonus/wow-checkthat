@@ -155,6 +155,15 @@ class Candidate(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "build provenance"):
             live.summary(self.data, "a" * 40)
 
+    def test_missing_calibration_stops_before_archive(self):
+        self.builds["forever"]["gaps"] = "mixed"
+        args = ["verify_candidate", "--dest", "private", "--probe", "a", "--probe", "b"]
+        with patch.object(live, "candidate_tree", return_value="a" * 40), patch.object(sys, "argv", args), \
+                patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(SystemExit, "forever.*mixed"):
+                live.main()
+            run.assert_not_called()
+
     def test_false_passes(self):
         for path, value in (("verified", False), ("planDigest", "old"), ("version", "0"), ("conflictingRevisions", 1),
                             ("unreadableRevisions", 1), ("clients.era.evidence.row.restore", ["open-matched"]),
