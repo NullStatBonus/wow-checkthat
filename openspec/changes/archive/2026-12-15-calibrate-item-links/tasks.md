@@ -1,0 +1,3 @@
+- [x] Replay real readers and expose link and confidence differences.
+- [x] Use one link builder across recorded and character queries.
+- [x] Test level changes, explicit links and missing calibration data.

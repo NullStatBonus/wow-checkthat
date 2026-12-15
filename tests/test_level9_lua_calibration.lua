@@ -1,21 +1,13 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local sample = W.calibration()
-local gaps = assert(loadfile("tools/ctprobe/CTProbe/Gaps.lua"))
-local system = assert(loadfile("tools/ctprobe/CTProbe/GapsSystem.lua"))
+local readers = W.probeReaders("System")
 
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     test("level 9: replay " .. name .. " CTProbe Lua helpers", function()
         W.final(function(_, st)
-            -- These readers use fixed synthetic inputs. Keep their raw results in memory.
-            local ns = { pack = function(...) return { n = select("#", ...), ... } end,
-                valueEncode = function(v) return v end }
-            gaps("CTProbe", ns)
-            system("CTProbe", ns)
-            local function replay(id)
-                return ns.gaps.readers[id].fn()
-            end
+            local replay = readers()
             T.same(replay("M6"), sample(st, "M6"), name .. " format")
             -- In a test the default handler rethrows. Use a returning handler as in the probe.
             local saved = geterrorhandler()

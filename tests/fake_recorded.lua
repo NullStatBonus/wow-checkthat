@@ -50,7 +50,6 @@ local function empty(got)
     end
     return true
 end
-local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "e6cc80", "00ccff" }
 
 return function(st, rec, ctx)
     local installed = {}
@@ -327,12 +326,6 @@ return function(st, rec, ctx)
     if has(data, "items") or has(rec, "instant") then
         local function className(c) local x = classes[c]; return x and x.name or nil end
         local function subName(c, s) local x = classes[c]; x = x and x.sub and x.sub[s]; return x and x.name or nil end
-        local function link(id, e)
-            local q = tonumber(e.quality) or 1
-            local hex = rawget(_G, "ITEM_QUALITY_COLORS") and _G.ITEM_QUALITY_COLORS[q] and _G.ITEM_QUALITY_COLORS[q].hex
-            hex = hex and hex:gsub("^|c", "") or ("ff" .. (QUALITY_HEX[q] or "ffffff"))
-            return ("|c%s|Hitem:%d::::::::::::|h[%s]|h|r"):format(hex, id, e.name)
-        end
         -- GetItemInfo: nReturns values, with the positions in nilReturns nil. A value the model answered stays; what it lacks is filled.
         local function pack(...) return { n = select("#", ...), ... } end
         local function info(before)
@@ -344,7 +337,9 @@ return function(st, rec, ctx)
                 -- mark the item uncached (tests/fake_capi.lua asks the client for an item it lacks).
                 local db = st.capi and st.capi.item
                 local r = (not db or db(x) ~= nil) and pack(before(x, ...)) or { n = 0 }
-                local fill = { [1] = e.name, [2] = link(id, e), [3] = e.quality, [4] = e.level, [8] = e.maxStack, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID, [14] = e.bindType }
+                -- The collector blanks character fields in recorded links. Preserve populated links.
+                if type(r[2]) == "string" and r[2]:match("|Hitem:%d+:+|h") then r[2] = nil end
+                local fill = { [1] = e.name, [2] = st.character.itemLink(id, e.name, tonumber(e.quality) or 1), [3] = e.quality, [4] = e.level, [8] = e.maxStack, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID, [14] = e.bindType }
                 if e.classID then fill[6] = className(e.classID) end
                 if e.classID and e.subClassID then fill[7] = subName(e.classID, e.subClassID) end
                 for _, p in ipairs(e.nilReturns or {}) do fill[p] = nil end -- a recorded nil fills nothing; it never clears a value the model gave

@@ -10264,7 +10264,7 @@ end)
 test("quest payout settles once and carries XP into the next level", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
-            ctx.character({ player = { level = 9, xp = 95, xpMax = 100 }, money = 5,
+            ctx.character({ player = { level = 9, xp = 95, xpMax = 100 }, money = 5, equipment = { [1] = 12640 },
                 questgiver = { active = { { id = 41, title = "Level", rewardXP = 25, rewardMoney = 8 } } } })
             local levels = watch("PLAYER_LEVEL_UP")
             SelectActiveQuest(1)
@@ -10272,6 +10272,7 @@ test("quest payout settles once and carries XP into the next level", function()
             GetQuestReward()
             local before = J(GetMoney(), UnitLevel("player"), UnitXP("player"))
             ctx.settle()
+            assert(GetInventoryItemLink("player", 1):find("::::::::10:", 1, true))
             return before .. "#" .. J(GetMoney(), UnitLevel("player"), UnitXP("player"), UnitXPMax("player"), #levels, levels[1])
         end, client, { delayedServer = true }), "returned [5|9|95#13|10|20|7600|1|PLAYER_LEVEL_UP|10|0|0|0|0|0|0|0|0|0]")
     end

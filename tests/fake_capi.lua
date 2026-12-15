@@ -203,9 +203,15 @@ return function(env)
     end, "item-database")
     -- Enum.ItemClass.Consumable is 0.
     def("C_Item.IsConsumableItem", function(x) local id = itemId(x); return id ~= nil and select(6, instant(id)) == 0 end, "item-database")
-    -- Measured (CTProbe gap I19, Era 1.15.9.71313 and Forever 1.60.1.71309): false for a bow, a gun, a wand, a mace, a sword and a potion, by id and by link;
-    -- an item has a range only when its use is a spell with one, so a ranged weapon is not one.
-    def("C_Item.ItemHasRange", function() return false end, "item-database")
+    -- I19 covers these six IDs and their item:id forms on both clients.
+    local noRange = {}
+    for _, id in ipairs({ 2504, 2508, 11287, 25, 36, 118 }) do
+        noRange[id], noRange["item:" .. id] = true, true
+    end
+    def("C_Item.ItemHasRange", function(x)
+        if not noRange[x] and st.onChosen then st.onChosen("C_Item.ItemHasRange") end
+        return false
+    end, "item-database")
     -- Wiki: API C_Item.GetDetailedItemLevelInfo: effectiveILvl, isPreview, baseILvl. The recorded level is the base level.
     def("C_Item.GetDetailedItemLevelInfo", function(x)
         local info = infoOf(itemId(x))

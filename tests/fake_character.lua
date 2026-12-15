@@ -513,6 +513,22 @@ return function(env)
     end
 
     -- ===== records =====
+    -- I20: eight fields to the level, then Forever has 1482. Share the format with recorded item queries.
+    function env.itemLink(id, name, quality)
+        local colour = client == "forever" and ("nIQ%d:"):format(quality) or (QUAL[quality] or QUAL[1])
+        local playerLevel = (S and S.player and S.player.level) or level
+        return ("|c%s|Hitem:%d::::::::%d%s|h[%s]|h|r"):format(colour, id, playerLevel, client == "forever" and ":1482:::::::::" or "::::::::::", name)
+    end
+    -- Track only generated links. A fixture can supply its own enchant or bonus fields.
+    env.generatedLinks = setmetatable({}, { __mode = "k" })
+    function env.refreshItemLinks()
+        for item, generated in pairs(env.generatedLinks) do
+            if item.link == generated then
+                item.link = env.itemLink(item.id, item.name, item.quality)
+                env.generatedLinks[item] = item.link
+            end
+        end
+    end
     local function itemOf(spec)
         if spec == nil or spec == false then return nil end
         local r = type(spec) == "table" and copy(spec) or { id = spec }
@@ -547,11 +563,9 @@ return function(env)
         if type(h) == "table" then r.maxStack = r.maxStack or h.maxStack or (h.info and h.info[8]) end
         if r.tooltip ~= nil and type(r.tooltip) ~= "table" then error("an item's tooltip is a list of lines: text or { left =, right =, color = }", 0) end
         r.texture = r.texture or (type(h) == "table" and h.icon) or QM
-        -- The link of a real item (measured, CTProbe gap I20, Era 1.15.9.71313 and Forever 1.60.1.71309): empty fields, the character's level in the 8th after the id.
-        -- Era: |cffRRGGBB colour, 19 colons. Forever: the colour is a name, |cnIQ<quality>:, and the first field after the level holds 1482 (20 colons).
         if not r.link then
-            local colour = client == "forever" and ("nIQ%d:"):format(r.quality) or (QUAL[r.quality] or QUAL[1])
-            r.link = ("|c%s|Hitem:%d::::::::%d%s|h[%s]|h|r"):format(colour, r.id, level, client == "forever" and ":1482:::::::::" or "::::::::::", r.name)
+            r.link = env.itemLink(r.id, r.name, r.quality)
+            env.generatedLinks[r] = r.link
         end
         return r
     end
@@ -10569,7 +10583,10 @@ return function(env)
                 xp, lvl = xp - cost, lvl + 1
             end
             if earned > 0 then player.xp = lvl == cap and 0 or xp end
-            if lvl ~= start then player.level, player.xpMax = lvl, nil end
+            if lvl ~= start then
+                player.level, player.xpMax = lvl, nil
+                env.refreshItemLinks()
+            end
             if money > 0 then S.money = (S.money or 0) + money end
             commitBags(changes)
             for i, x in ipairs(g.active or {}) do if x == q then table.remove(g.active, i); break end end
@@ -20854,6 +20871,7 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if v.level ~= old.level then env.refreshItemLinks() end
         if (d.IsTrialAccount() or d.IsVeteranTrialAccount() or d.IsExpansionTrial()) and (v.trialXP or 0) ~= (old.trialXP or 0) then
             ev("PLAYER_TRIAL_XP_UPDATE", "player")
         end
@@ -22951,6 +22969,7 @@ return function(env)
             clearRequests(S)
             S.spellRanges, S.swingRanges, S.pendingSpell, S.reticleID = nil, nil, nil, nil
             for _, a in ipairs(AREAS) do S[a] = fresh[a] end -- the unit areas, which the idle state leaves out, go too
+            env.refreshItemLinks()
         end
         if nextS.pet and S.casting and not nextS.casting then S.casting.pet = nil end
         for _, a in ipairs(AREAS) do
@@ -23022,7 +23041,7 @@ return function(env)
     api.state = function() return S end
     api.worn = worn
     api.tooltip = tipSource
-    api.itemOf = itemOf
+    api.itemOf, api.itemLink = itemOf, env.itemLink
     st.character = api
     return d
 end

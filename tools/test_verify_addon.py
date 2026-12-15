@@ -61,7 +61,7 @@ class Verification(unittest.TestCase):
                 check("gaps", "missing")
             with patch.dict(next(iter(readings["H10"].values()))["v"], restore={}):
                 check("gaps", "missing")
-            for group in ("M6", "M7", "M8"):
+            for group in ("I19", "I20", "U9", "M6", "M7", "M8"):
                 with self.subTest(group=group), patch.dict(readings, {group: {}}):
                     check("gaps", "missing")
             with patch.dict(readings["W6"], duplicate=next(iter(readings["W6"].values()))):

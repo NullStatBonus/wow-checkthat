@@ -41,6 +41,21 @@ local function calibration(path)
     end
 end
 
+-- Load trusted probe code before the runner hides loadfile. Only synthetic inputs
+-- enter these readers, so compare the unredacted values in memory.
+local function probeReaders(...)
+    local files = { assert(loadfile("tools/ctprobe/CTProbe/Gaps.lua")) }
+    for _, suffix in ipairs({ ... }) do
+        files[#files + 1] = assert(loadfile("tools/ctprobe/CTProbe/Gaps" .. suffix .. ".lua"))
+    end
+    return function()
+        local ns = { pack = function(...) return { n = select("#", ...), ... } end,
+            valueEncode = function(v) return v end }
+        for _, file in ipairs(files) do file("CTProbe", ns) end
+        return function(id, ...) return ns.gaps.readers[id].fn(...) end
+    end
+end
+
 local function withRealData()
     package.loaded["checkthat.measuredValuesFile"] = nil
     package.loaded["checkthat.recordedBundled"] = nil
@@ -180,7 +195,7 @@ local function tmpTree(files)
     return dir
 end
 local function final(fn, toc, spec) return withState(9, fn, toc, spec) end
-return { calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+return { probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
     both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
 end
