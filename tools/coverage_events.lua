@@ -278,10 +278,13 @@ local function exercise(ctx)
         action("close-choice", C_PlayerChoice.OnUIClosed)
     end
     action("difficulty", SetDungeonDifficultyID, 2)
-    if C_PlayerInfo.GetGlidingInfo then
-        local field = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false, gliding = true, forwardSpeed = 12 }
+    do
+        local field = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = false,
+            gliding = false, canGlide = false, forwardSpeed = 0 }
+        if not C_PlayerInfo.GetGlidingInfo then change("grounded", { location = field }) end
+        field.gliding, field.canGlide, field.forwardSpeed = true, true, 12
         change("glide", { location = field })
-        field.gliding, field.forwardSpeed = false, 0
+        field.gliding, field.canGlide, field.forwardSpeed = false, false, 0
         change("land", { location = field })
     end
     change("enter-building", { location = { wmoChunk = "Inn", farsightFocus = "Window", zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429, indoors = true } })
@@ -707,10 +710,20 @@ local function exercise(ctx)
     if handle then change("sound-finish", { sounds = { finishHandle = handle } }) end
     local traveler = { pendingBindLocation = "Inn" }
     if ctx.client == "forever" then
-        traveler.race, traveler.faction, traveler.canSelectFaction = "Pandaren", "Neutral", true
+        traveler.race = "Pandaren"
+    else
+        traveler.honor = 0
     end
+    traveler.faction, traveler.canSelectFaction = "Neutral", true
     change("bind-setup", { player = traveler, interaction = false })
-    if traveler.canSelectFaction then action("choose-faction", NeutralPlayerSelectFaction, 2) end
+    if ctx.client == "forever" then
+        action("choose-faction", NeutralPlayerSelectFaction, 2)
+    else
+        traveler.faction, traveler.canSelectFaction = "Alliance", false
+        change("choose-faction", { player = traveler })
+        traveler.honor = 15
+        change("honor-change", { player = traveler })
+    end
     if ConfirmBinder then
         action("bind", ConfirmBinder)
     else

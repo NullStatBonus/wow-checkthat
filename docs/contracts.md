@@ -810,6 +810,8 @@ Era QuestDataProvider consumes `QUEST_POI_UPDATE`. The Wrath QuestMapFrame call 
 
 Both censuses list [GetInspectArenaData](https://warcraft.wiki.gg/wiki/API:GetInspectArenaData). Mainline InspectPVPFrame reads five results, but the Forever TOC excludes that file for Camelot. Era's Classic seven-field caller is restricted to other game types. Era uses the five-field fixture with the existing inspect honor reply. Neither client's response timing was measured.
 
+Era UnitDocumentation supplies the unit token for honor XP and booleans for faction selection, glide capability and gliding. Classic StatusTrackingManagerOverrides registers for XP, Shared MainActionBar refreshes end caps after faction selection and PlayerMovementFrameFader consumes gliding changes. The harness infers these notifications from explicit snapshots only. It does not establish live triggers, flight access or an honor level payload.
+
 Era GlyphInfoDocumentation specifies one slot for each add, update and removal and one spell ID for use. Historical Wrath GlyphUI consumes these slot indices. That UI is outside the Era load path. The simulator compares explicit slot maps in numeric order for addon listeners only.
 
 Forever UnitDocumentation marks rune type and power payloads secret and specifies a numeric slot. Both builds expose cooldowns. Only Era exposes GetRuneType. The simulator requires explicit type changes and uses the Forever all-secrets fixture for restricted delivery. Neither glyph nor rune fixture establishes native availability or timing.

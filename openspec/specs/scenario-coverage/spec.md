@@ -821,3 +821,10 @@ The event probe SHALL observe map opening, survey outcomes and research closure 
 #### Scenario: Client-specific research closure
 - **WHEN** the probe closes research
 - **THEN** it changes the explicit open state on Era and calls CloseResearch on Forever
+
+### Requirement: Observe Era player transition events
+The event probe SHALL exercise explicit Era changes independently of unavailable game calls.
+
+#### Scenario: Era listener coverage
+- **WHEN** the probe supplies eligible faction, honor and complete glide transitions
+- **THEN** listeners observe faction success, honor XP, glide capability and gliding callbacks

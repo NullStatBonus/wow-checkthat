@@ -472,7 +472,7 @@ Mail drafts notify listeners when their COD amount changes, including on clear.
 
 Use `ctx.character` with `instance = { type = "pvp", instanceID = 489, startTimer = { remaining = 20, total = 60 } }` to enter a timed battleground. Remove the timer to stop it. Starting an encounter cancels an active party countdown. Set `visible` on a `pvp.arena` row to show or hide an opponent. Removing that row clears its token.
 
-On Era, set `pvp.honor.enabled` for honor availability. Supply the challenger's `name`, `guid` and `level` in `ctx.state({ duel = ... })`. To test a pet reset, set `pet.unlearnPending`, `pet.unlearnCost`, `talents.masterInRange` and enough money. On Forever, use the `PET_DEFENSIVEASSIST` pet action token.
+On Era, set `pvp.honor.enabled` for honor availability. Change `player.honor` between two nonnegative integers for the same player while honor is enabled to send `HONOR_XP_UPDATE` with `"player"`. An eligible neutral player (`faction="Neutral", canSelectFaction=true`) who changes to Alliance or Horde sends `NEUTRAL_FACTION_SELECT_RESULT` with true. These snapshots leave the selection UI closed. Supply the challenger's `name`, `guid` and `level` in `ctx.state({ duel = ... })`. To test a pet reset, set `pet.unlearnPending`, `pet.unlearnCost`, `talents.masterInRange` and enough money. On Forever, use the `PET_DEFENSIVEASSIST` pet action token.
 
 Set `sounds.entryCounts[kitID]` in `ctx.character` to supply the number of entries in a sound kit. Unknown kits return nil.
 
@@ -904,7 +904,11 @@ old and new values. Supply `unlockedEmpoweredItemsInfo` as an array of
 Replacing the item starts a new baseline.
 
 Use `ctx.character` with `nameplates[i].forbidden=true` for restricted plates.
-Pass true to `C_NamePlate.GetNamePlates` to include them. On Forever,
+Pass true to `C_NamePlate.GetNamePlates` to include them.
+
+On Era, set both `location.canGlide` and `location.gliding` to false, then change both to true. Two consecutive complete, consistent boolean pairs exercise the capability and movement listeners. Missing values cause no transition. The glide API stays unavailable.
+
+On Forever,
 `location.gliding=true` implies `canGlide`. Use `ctx.state` with
 `delves.activeTier` and `delves.eligible` keyed by unit for party changes.
 Set `delves=false` to end the session.

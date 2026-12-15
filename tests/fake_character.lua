@@ -20025,6 +20025,17 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        -- Era has listeners for these outcomes but no UnitHonor or faction selection UI.
+        if client == "era" and v.guid == old.guid then
+            if old.canSelectFaction == true and old.faction == "Neutral"
+                and (v.faction == "Alliance" or v.faction == "Horde") then
+                ev("NEUTRAL_FACTION_SELECT_RESULT", true)
+            end
+            if v.honor ~= old.honor and (v.honor == 0 or isID(v.honor))
+                and (old.honor == 0 or isID(old.honor)) and _G.HonorSystemEnabled() then
+                ev("HONOR_XP_UPDATE", "player")
+            end
+        end
         -- EclipseBarFrame recognizes these directions in the legacy native payload.
         if client == "era" and v.eclipseDirection ~= old.eclipseDirection then
             local valid = { sun = true, moon = true, none = true }
@@ -20385,6 +20396,13 @@ return function(env)
             for _, id in ipairs(changed) do
                 ev("PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED", id, blobs[id] == true)
             end
+        end
+        -- Era can exercise the documented notifications only from complete explicit samples.
+        local function glideSample(row)
+            return type(row.canGlide) == "boolean" and type(row.gliding) == "boolean"
+                and (row.canGlide or not row.gliding)
+        end
+        if client == "forever" or (glideSample(v) and glideSample(old)) then
             local gliding, canGlide = glideState(v)
             local wasGliding, couldGlide = glideState(old)
             if canGlide ~= couldGlide then ev("PLAYER_CAN_GLIDE_CHANGED", canGlide) end

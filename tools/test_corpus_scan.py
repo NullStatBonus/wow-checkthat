@@ -980,12 +980,16 @@ return function() return nil, nil, nil, nil, {
             expected["UPDATE_EXPANSION_LEVEL"] = ["expansion-unlocked"]
             if client == "era":
                 expected["COMPACT_UNIT_FRAME_PROFILES_LOADED"] = ["profiles-loaded"]
+                expected["HONOR_XP_UPDATE"] = ["honor-change"]
+                expected["UNIT_POWER_UPDATE"] = sorted(expected["UNIT_POWER_UPDATE"] + ["choose-faction", "honor-change"])
+            expected.update(NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"],
+                            PLAYER_CAN_GLIDE_CHANGED=["glide", "land"], PLAYER_IS_GLIDING_CHANGED=["glide", "land"])
             expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends"]
             expected.update(ADVENTURE_MAP_OPEN=["adventure-map"], ARCHAEOLOGY_SURVEY_CAST=["survey"],
                             ARCHAEOLOGY_CLOSED=["close-research"])
             expected.update(COLOR_OVERRIDE_UPDATED=["override"], COLOR_OVERRIDES_RESET=["reset-colors"])
             if client == "forever":
-                expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])
+                expected["SHOW_FACTION_SELECT_UI"] = ["bind-setup"]
                 expected["ACTIONBAR_SHOW_BOTTOMLEFT"] = ["request-bar"]
                 expected["LET_RECENT_ALLIES_SEE_LOCATION_SETTING_UPDATED"] = ["location-privacy"]
                 expected["WEAPON_SLOT_CHANGED"] = ["inventory", "repair-funds", "socket-items"]
@@ -1001,7 +1005,6 @@ return function() return nil, nil, nil, nil, {
                                 CHALLENGE_MODE_COMPLETED=["complete-challenge"], COVENANT_CALLINGS_UPDATED=["callings"],
                                 TRACKED_ACHIEVEMENT_LIST_CHANGED=["tracked-list"],
                                 LOOT_HISTORY_GO_TO_ENCOUNTER=["history-select"],
-                                PLAYER_CAN_GLIDE_CHANGED=["glide", "land"], PLAYER_IS_GLIDING_CHANGED=["glide", "land"],
                                 ACTIVE_DELVE_DATA_UPDATE=["delve-exit", "delve-tier"],
                                 GARRISON_BUILDING_PLACED=["place-building"],
                                 ARTIFACT_XP_UPDATE=["forge-power"], ARTIFACT_UPDATE=["forge-power"],
