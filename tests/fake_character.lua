@@ -20679,6 +20679,12 @@ return function(env)
             if not v.guid or v.guid ~= old.guid then return end
             fires.unitChanges(key, v, old)
             if key == "pet" then
+                -- PetInfo and SpecializationInfo expose separate legacy tree names and modern spec IDs.
+                local treeChanged = type(v.specialization) == "string" and v.specialization ~= ""
+                    and type(old.specialization) == "string" and old.specialization ~= "" and v.specialization ~= old.specialization
+                local specChanged = client == "forever" and ((isID(v.selectedSpec) and isID(old.selectedSpec)
+                    and v.selectedSpec ~= old.selectedSpec) or (isID(v.specID) and isID(old.specID) and v.specID ~= old.specID))
+                if treeChanged or specChanged then ev("PET_SPECIALIZATION_CHANGED") end
                 if not deepEq(v.actions, old.actions) then ev("PET_BAR_UPDATE") end
                 for slot, action in pairs(v.actions or {}) do
                     local prior = (old.actions or {})[slot]

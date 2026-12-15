@@ -869,8 +869,14 @@ watches preserves the log order. Supply an explicit `OFFER` popup for a visible
 quest to open its offer. Both clients read `specialItem.charges` (defaults to
 count) and `specialItem.showItemWhenComplete`.
 
-On Forever, pass `cooldownViewerHotfix` to `ctx.state` with a replacement cooldown
-catalog. Changes to `contentTracking.tracked[Enum.ContentTrackingType.Achievement]`
+On both clients, pass `cooldownViewer` to `ctx.state` to load a catalog or
+change a spell override. Use `cooldownViewerHotfix` for a replacement catalog.
+Change `transmog.sources[id].isCollected` between snapshots to add or remove a source.
+Change `pet.specialization` from one tree name to another with the same pet GUID
+in `ctx.character` to notify specialization listeners. Forever also accepts
+changes to explicit `pet.selectedSpec` or `pet.specID`.
+
+On Forever, changes to `contentTracking.tracked[Enum.ContentTrackingType.Achievement]`
 notify achievement listeners. Set `lootHistoryEncounter` to an ID in
 `lootHistory.encounterInfos` to select an encounter.
 
@@ -951,7 +957,7 @@ At level 9 a tooltip request for an item in `uncachedItems` schedules `TOOLTIP_D
 
 - On both clients, change `player.portraitRevision`, `player.guildInviteDeclineEnabled`, a faction’s `value` with the same `id`, or a spellbook entry’s `useCount` through `ctx.character`. The updated spell count is available during the callback.
 - An active battlefield queue or match changes battlefield status. In `ctx.state`, change a spectator’s `commentator.teams[i].players[j].cooldowns` with `spectating = true` and a `unitToken` on the player. Forever also reports changes to enabled Quick Join groups under `ctx.character`’s `social.groups`.
-- On Forever, compare successive `ctx.state` snapshots of `transmog.sources[id].isCollected`, `contentTracking.entries` and `contentTracking.targets`. Changing `traits.trees[id]` through `ctx.character` reports the affected tree.
+- On Forever, compare successive `ctx.state` snapshots of `contentTracking.entries` and `contentTracking.targets`. Changing `traits.trees[id]` through `ctx.character` reports the affected tree.
 - For `ctx.state` incoming chat, a positive `confirmNumber` on an outgoing whisper creates a pending cautionary message. Use `QUEST_BOSS_EMOTE` for a warning with text, player name, display time and sound flag. Use `CLEAR_BOSS_EMOTES` alone to clear warnings.
 - Forever accepts [explicit loot notices](../tests/test_level9_loot_notifications.lua) in `ctx.character({ lootNotifications = ... })`. Each submission delivers the specified encounter loot, disenchant confirmation or main spec roll notice. Rolls and inventory stay unchanged. Coverage reports these as inbound messages.
 

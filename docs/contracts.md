@@ -664,6 +664,14 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Era build 71313 returned true and an empty reason for cooldown viewer
+availability and six sources for the sampled transmog query. Both pins
+document cooldown catalog, override and transmog source callbacks.
+SpecializationInfo documents an empty payload for pet specialization changes.
+The harness compares explicit values for the same pet GUID. The Era queue
+observer leaves an existing queue through `LeaveSingleLFG` while the dungeon
+finder stays disabled. These fixture tests do not establish live callback timing.
+
 Both HousingUIDocumentation files give the acquisition toast type, item
 name and optional icon ID. The offline observer opts into the housing fixture
 for list, tracking, favor, visit and editor callbacks. The acquisition notice

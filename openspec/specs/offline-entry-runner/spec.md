@@ -6346,3 +6346,10 @@ Level 9 SHALL answer explicit spectator flags on both clients and deliver housin
 #### Scenario: One-shot notice
 - **WHEN** an enabled snapshot supplies a valid toast type and name without an icon
 - **THEN** the callback retains the empty icon slot and the snapshot does not retain the notice
+
+### Requirement: Shared native catalog and pet changes
+Level 9 SHALL publish updated cooldown and transmog catalogs before callbacks on both clients and signal explicit pet tree changes.
+
+#### Scenario: Same pet changes tree
+- **WHEN** two snapshots give different tree names for the same pet GUID
+- **THEN** the listener receives one PET_SPECIALIZATION_CHANGED with no arguments

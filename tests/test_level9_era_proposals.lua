@@ -25,4 +25,24 @@ test("Era proposal snapshots report an explicit outcome without enabling a queue
     end, W.ERA)
 end)
 
+test("Era queue removal publishes the empty queue before both callbacks", function()
+    W.ok(9, function(ctx)
+        ctx.character({ lfg = { dungeons = { [11] = { category = 1 } }, queue = { id = 11, category = 1 } } })
+        local frame, seen = CreateFrame("Frame"), {}
+        frame:RegisterEvent("LFG_UPDATE")
+        frame:RegisterEvent("LFG_QUEUE_STATUS_UPDATE")
+        frame:SetScript("OnEvent", function(_, event, ...)
+            T.eq(select("#", ...), 0)
+            T.eq(next(GetLFGQueuedList(1)), nil)
+            seen[#seen + 1] = event
+        end)
+        LeaveSingleLFG(1, 12)
+        T.eq(#seen, 0)
+        LeaveSingleLFG(1, 11)
+        LeaveSingleLFG(1, 11)
+        T.same(seen, { "LFG_UPDATE", "LFG_QUEUE_STATUS_UPDATE" })
+        T.eq(C_LFGInfo.IsLFDEnabled(), false)
+    end, W.ERA)
+end)
+
 W.finish()

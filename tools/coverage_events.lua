@@ -61,10 +61,10 @@ local function exercise(ctx)
         action("controller", ctx.state, { inputInterfaceStyle = Enum.InputDeviceInterfaceType.Gamepad })
         action("keyboard", ctx.state, { inputInterfaceStyle = Enum.InputDeviceInterfaceType.Mkb })
         action("player-swing", ctx.state, { playerSwing = { swingDuration = 2.5, swingType = Enum.PlayerSwingType.OffHand } })
-        action("cooldowns-loaded", ctx.state, { cooldownViewer = { [8] = { spellID = 20 } } })
-        action("cooldown-hotfix", ctx.state, { cooldownViewerHotfix = { [8] = { spellID = 20, name = "Revised" } } })
-        action("cooldown-override", ctx.state, { cooldownViewer = { [8] = { spellID = 20, overrideSpellID = 21 } } })
     end
+    action("cooldowns-loaded", ctx.state, { cooldownViewer = { [8] = { spellID = 20 } } })
+    action("cooldown-hotfix", ctx.state, { cooldownViewerHotfix = { [8] = { spellID = 20, name = "Revised" } } })
+    action("cooldown-override", ctx.state, { cooldownViewer = { [8] = { spellID = 20, overrideSpellID = 21 } } })
     action("toast", ctx.state, { toasts = { { title = "Ready" } } })
     action("widget-set", ctx.state, { uiWidgets = { setIDs = { TopCenter = 22 } } })
     action("widget-row", ctx.state, { uiWidgets = { widgetID = 51, widgetSetID = 22, widgetType = 2, visualization = {} } })
@@ -143,16 +143,22 @@ local function exercise(ctx)
     change("nameplates", { nameplates = {} })
     change("restricted-plate", { nameplates = { { name = "Scout", guid = "Creature-0-0-0-0-2-0000000002", forbidden = true } } })
     change("restricted-plate", { nameplates = {} })
-    change("pet-training", { pet = { name = "Pet", guid = "Pet-1", specializations = { { id = 11 }, { id = 12 } }, selectedSpec = 1, xp = 5, totalPoints = 5, usedPoints = 1, happiness = 2, canRename = true,
+    local trainingPet = { name = "Pet", guid = "Pet-1", specialization = "Ferocity", specializations = { { id = 11 }, { id = 12 } }, selectedSpec = 1, xp = 5, totalPoints = 5, usedPoints = 1, happiness = 2, canRename = true,
         talents = { unspent = 1, tabs = { { name = "Ferocity", talents = { { id = 122, rank = 0 } } } } },
-        actions = { { name = "Bite", spellID = 17 } } } })
+        actions = { { name = "Bite", spellID = 17 } } }
+    change("pet-training", { pet = trainingPet })
     if SetPreviewPrimaryTalentTree then
         action("preview-pet", AddPreviewTalentPoints, 1, 1, 1, true, 1)
         action("learn-pet", LearnPreviewTalents, true)
     end
     action("drag-pet", PickupPetAction, 1)
     action("clear-pet", ClearCursor)
-    if C_SpecializationInfo.SetPetSpecialization then action("pet-specialization", C_SpecializationInfo.SetPetSpecialization, 2) end
+    if C_SpecializationInfo.SetPetSpecialization then
+        action("pet-specialization", C_SpecializationInfo.SetPetSpecialization, 2)
+    else
+        trainingPet.specialization = "Tenacity"
+        change("pet-specialization", { pet = trainingPet })
+    end
     action("pet-rename", C_PetInfo.PetRename or PetRename, "Scout")
     action("pet-mode", PetPassiveMode)
     action("mount-collection", ctx.state, { mounts = { { mountID = 10, name = "Horse" } } })
@@ -872,6 +878,7 @@ local function exercise(ctx)
         else
             -- A server snapshot exercises QueueStatusFrame without enabling a finder.
             finder("queue-snapshot", { queue = { id = 11, category = 1 } })
+            action("leave-queue", LeaveSingleLFG, 1, 11)
         end
         local proposal = { category = 1, id = 11, members = { { isPlayer = true } } }
         finder("offer", { proposal = proposal })
@@ -930,11 +937,9 @@ local function exercise(ctx)
         faction.major.renownLevel = 2
         change("renown-level", { reputation = { factions = { faction } } })
     end
-    if C_TransmogCollection and C_TransmogCollection.PlayerHasTransmogItemModifiedAppearance then
-        action("appearance-catalog", ctx.state, { transmog = { sources = {} } })
-        action("collect-appearance", ctx.state, { transmog = { sources = { [9] = { visualID = 3, isCollected = true } } } })
-        action("remove-appearance", ctx.state, { transmog = { sources = {} } })
-    end
+    action("appearance-catalog", ctx.state, { transmog = { sources = {} } })
+    action("collect-appearance", ctx.state, { transmog = { sources = { [9] = { visualID = 3, isCollected = true } } } })
+    action("remove-appearance", ctx.state, { transmog = { sources = {} } })
     if ctx.client == "forever" then
         change("bank-tabs", { bags = {
             [Enum.BagIndex.Characterbanktab] = { slots = { [3] = 2589 } },

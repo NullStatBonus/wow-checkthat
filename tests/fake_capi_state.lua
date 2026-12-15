@@ -5915,7 +5915,7 @@ return function(env)
         -- TransmogItemsDocumentation: several modified appearances can share
         -- one visual. Collection state belongs to the source, not the visual ID.
         area("transmog", nil, {})
-        if client == "forever" then
+        do
             local setTransmog = capi.areas.transmog
             capi.areas.transmog = function(v)
                 local before = S.transmog.sources
@@ -12322,7 +12322,7 @@ return function(env)
     end)
 
     area("cooldownViewer", nil, {})
-    if client == "forever" then
+    do
         local setViewer = capi.areas.cooldownViewer
         local overrides
         capi.areas.cooldownViewer = function(rows)
@@ -12368,6 +12368,8 @@ return function(env)
             events[#events + 1] = { "COOLDOWN_VIEWER_TABLE_HOTFIXED", n = 1 }
             return events
         end
+    end
+    if client == "forever" then
         -- GroupBuffFilter uses the static spell key, display rank and flags as distinct values.
         area("cooldownGroupBuffItems", nil, {})
         def("C_CooldownViewer.GetGroupBuffItems", function() return copy(S.cooldownGroupBuffItems) end)

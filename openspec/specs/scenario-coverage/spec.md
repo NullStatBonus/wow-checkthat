@@ -772,3 +772,10 @@ The observer SHALL distinguish the incoming housing item notification from callb
 #### Scenario: Fixture visit
 - **WHEN** the observer enables a housing fixture and exercises ownership, tracking, favor, visiting and editing
 - **THEN** it records the delivered callbacks, counts the acquisition notice as inbound only and resets the fixture
+
+### Requirement: Observe Era queue removal
+The observer SHALL exercise the existing queue removal API with dungeon finder access disabled.
+
+#### Scenario: Remove the supplied queue
+- **WHEN** LeaveSingleLFG removes the supplied Era queue
+- **THEN** the observer records LFG_UPDATE and LFG_QUEUE_STATUS_UPDATE

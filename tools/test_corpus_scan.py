@@ -995,7 +995,6 @@ return function() return nil, nil, nil, nil, {
                                 CHALLENGE_MODE_KEYSTONE_SLOTTED=["slot-key"], CHALLENGE_MODE_START=["start-challenge"],
                                 CHALLENGE_MODE_DEATH_COUNT_UPDATED=["challenge-death"], CHALLENGE_MODE_RESET=["reset-challenge"],
                                 CHALLENGE_MODE_COMPLETED=["complete-challenge"], COVENANT_CALLINGS_UPDATED=["callings"],
-                                COOLDOWN_VIEWER_TABLE_HOTFIXED=["cooldown-hotfix"],
                                 TRACKED_ACHIEVEMENT_LIST_CHANGED=["tracked-list"],
                                 LOOT_HISTORY_GO_TO_ENCOUNTER=["history-select"],
                                 PLAYER_CAN_GLIDE_CHANGED=["glide", "land"], PLAYER_IS_GLIDING_CHANGED=["glide", "land"],
@@ -1030,8 +1029,7 @@ return function() return nil, nil, nil, nil, {
                                 PLAYER_CHOICE_UPDATE=["player-choice"], PLAYER_CHOICE_CLOSE=["close-choice"],
                                 PLAYER_INTERACTION_MANAGER_FRAME_HIDE=["close-bank", "close-channel", "close-choice", "close-healer", "close-innkeeper"],
                                 HEARTHSTONE_BOUND=["bind"], RESEARCH_ARTIFACT_UPDATE=["complete-artifact", "research"],
-                                ARCHAEOLOGY_CLOSED=["close-research"], PLAYER_PVP_TALENT_UPDATE=["learn-pvp"],
-                                PET_SPECIALIZATION_CHANGED=["pet-specialization"])
+                                ARCHAEOLOGY_CLOSED=["close-research"], PLAYER_PVP_TALENT_UPDATE=["learn-pvp"])
                 expected["CONTENT_TRACKING_UPDATE"] = ["track-achievement"]
                 expected.update(LOOT_HISTORY_UPDATE_ENCOUNTER=["history"], LOOT_HISTORY_UPDATE_DROP=["resolve-roll"],
                                 LOOT_HISTORY_CLEAR_HISTORY=["clear-history"])
@@ -1040,8 +1038,6 @@ return function() return nil, nil, nil, nil, {
                                 CONTENT_TRACKING_LIST_UPDATE=["tracked-list"],
                                 TRAIT_CONFIG_CREATED=["new-config"], TRAIT_CONFIG_DELETED=["delete-config"],
                                 TRAIT_TREE_CHANGED=["commit-failure-setup"],
-                                TRANSMOG_COLLECTION_SOURCE_ADDED=["collect-appearance"],
-                                TRANSMOG_COLLECTION_SOURCE_REMOVED=["remove-appearance"],
                                 TRACKED_RECIPE_UPDATE=["track-recipe"])
                 expected.update(BANK_TABS_CHANGED=["buy-tab"], BANK_TAB_SETTINGS_UPDATED=["rename-tab"],
                                 ACCOUNT_MONEY=["account-withdrawal"],
@@ -1063,9 +1059,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(TRAIT_CONFIG_UPDATED=["rename-config"], PLAYER_FLAGS_CHANGED=["halt", "move", "war-mode", "zone-pvp"])
                 expected.update(PLAYER_SWING=["player-swing"], INPUT_DEVICE_INTERFACE_TRANSITION=["controller", "keyboard"],
                                 TRAIT_CONFIG_LIST_UPDATED=["commit-failure-setup", "traits"],
-                                TRAIT_TREE_CURRENCY_INFO_UPDATED=["stage-failed-commit"],
-                                COOLDOWN_VIEWER_DATA_LOADED=["cooldowns-loaded"],
-                                COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED=["cooldown-override"])
+                                TRAIT_TREE_CURRENCY_INFO_UPDATED=["stage-failed-commit"])
                 expected.update(GAME_RULES_CHANGED=["hardcore-duel", "hardcore-end"],
                                 ACTIVE_COMBAT_CONFIG_CHANGED=["commit-failure-setup", "specialization", "traits"],
                                 HONOR_XP_UPDATE=["questgiver", "units"], HONOR_LEVEL_UPDATE=["questgiver", "units"],
@@ -1074,6 +1068,12 @@ return function() return nil, nil, nil, nil, {
                                 VIGNETTE_MINIMAP_UPDATED=["minimap"], CRITERIA_COMPLETE=["criterion"],
                                 ACHIEVEMENT_SEARCH_UPDATED=["achievement-search"],
                                 CHAT_MSG_COLLECTED_APPEARANCE=["incoming-chat"])
+            expected.update(COOLDOWN_VIEWER_TABLE_HOTFIXED=["cooldown-hotfix"],
+                            PET_SPECIALIZATION_CHANGED=["pet-specialization"],
+                            TRANSMOG_COLLECTION_SOURCE_ADDED=["collect-appearance"],
+                            TRANSMOG_COLLECTION_SOURCE_REMOVED=["remove-appearance"],
+                            COOLDOWN_VIEWER_DATA_LOADED=["cooldowns-loaded"],
+                            COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED=["cooldown-override"])
             expected["NEW_PET_ADDED"] = ["pet-collection"]
             expected.update(SCENARIO_SPELL_UPDATE=["criterion"], SCENARIO_POI_UPDATE=["scenario"],
                             SCENARIO_UPDATE=["criterion", "next-stage", "scenario", "scenario-end"],
@@ -1089,7 +1089,7 @@ return function() return nil, nil, nil, nil, {
                 client_inbound.add(name)
             if client == "era":
                 expected.update(TALENT_GROUP_ROLE_CHANGED=["talent-role"],
-                                LFG_QUEUE_STATUS_UPDATE=["queue-snapshot"],
+                                LFG_UPDATE=["leave-queue"], LFG_QUEUE_STATUS_UPDATE=["leave-queue", "queue-snapshot"],
                                 TRAIT_TREE_CHANGED=["commit-failure-setup"],
                                 TRAIT_NODE_ENTRY_UPDATED=["commit-failure-setup"],
                                 TRAIT_NODE_CHANGED=["stage-failed-commit", "stage-retry"],
