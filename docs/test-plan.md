@@ -422,6 +422,8 @@ Use the [RowCheck example](../examples/RowCheck/README.md) on each client. Start
    Check: The bottom line shows all of “Row 12 (selected)”.
    Log: `[RowCheck] selected=12` and either `[RowCheck] offset=191` or `[RowCheck] offset=192` in the final attempt. Compare the player's verdict separately.
 
+For an open export taken before the visual decision, check that the handoff lists only `row.restore` under `pendingSteps`. It must leave the original run open. The finished export must contain the player claim and both position readings.
+
 ## 14. Focused review
 
 Use a handoff from `ct verify-addon --handoff` with one unresolved category and one unrelated category. Import its plan and leave no run open.

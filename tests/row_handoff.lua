@@ -1,15 +1,24 @@
 -- Drive the compiled pilot through both addons. No replay-generated evidence.
 local path, interface = arg[1], tonumber(arg[2])
+local version, build = assert(arg[3]):match("^(.+)%.(%d+)$")
+assert(version and build)
 local f = assert(io.open(path, "rb"))
 local plan = f:read("*a")
 f:close()
 local function loadClient(db)
     local ns, _, _, _, H = dofile("tests/harness.lua")()
     H.stubClient({ toc = interface, widgets = true })
+    local function metadata(name, key)
+        if name == "RowCheck" and key == "Version" then return "0.1.0" end
+    end
+    GetAddOnMetadata = metadata
+    if C_AddOns then C_AddOns.GetAddOnMetadata = metadata end
     H.plain(ns)
     CheckThatDB = { global = db }
     CheckThat = ns.Facts.API()
     local env = ns.Adapter.Env()
+    env.GetBuildInfo = function() return version, build, "", interface end
+    env.time = function() return 1700000000 end
     env.IsAddOnLoaded = function(name) return name == "RowCheck" end
     ns.App.Init(db, env)
     db.log.enabled = true
@@ -19,7 +28,7 @@ local function loadClient(db)
     return ns.App, row
 end
 
-local function check(offset, verdict, want, selected)
+local function check(offset, verdict, want, selected, export)
     local db = {}
     RowCheckDB = nil
     local app, row = loadClient(db)
@@ -51,11 +60,16 @@ local function check(offset, verdict, want, selected)
     else row.scroll.GetVerticalScroll = function() error("missing reading") end end
     assert(app.Begin())
     assert(not app.AutoSettle(), "automatic checks cannot judge clipping")
+    if export then io.write((assert(app.Export(run.runId))), "\n") end
     local result = assert(app.Verdict(verdict))
     assert(result.verdict == want, tostring(offset) .. ": expected " .. want .. ", got " .. result.verdict)
+    if export then
+        assert(app.End(run.runId))
+        io.write((assert(app.Export(run.runId))), "\n")
+    end
 end
 
-check(191, "pass", "pass")
+check(191, "pass", "pass", nil, true)
 check(192, "pass", "pass")
 check(190, "pass", "fail")
 check(193, "pass", "fail")

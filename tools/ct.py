@@ -2899,7 +2899,7 @@ def evidence_conflict(status):
     return status not in ("matched", "open-matched", "missing") and not status.startswith("stale-")
 
 
-def drift_evidence(preds, runs, plan, version, builds):
+def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
     """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
     digest = encode(plan).split("!")[2]
     steps = {st["id"]: st for sec in plan["sections"] for st in sec["steps"]}
@@ -2917,6 +2917,11 @@ def drift_evidence(preds, runs, plan, version, builds):
                     continue
                 finished = _pos(run.get("endedAt"))
                 if not finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
+                    # The handoff can resume unfinished cards. They supply no verdict for drift.
+                    if pending_steps is not None and run.get("targetVersion") == version and run.get("planDigest") == digest:
+                        active = (rec.get("attempts") or [{}])[-1]
+                        if active.get("build", run.get("build")) == build:
+                            pending_steps.add(sid)
                     continue
                 attempt = next((a for a in reversed(rec.get("attempts") or []) if a.get("verdict")), {})
                 row = {"client": fl, "step": sid, "run": rid, "attempt": attempt.get("n"), "predicted": prediction["predicted"]}

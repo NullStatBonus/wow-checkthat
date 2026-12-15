@@ -431,6 +431,47 @@ end)
                 self.assertNotIn("/ct import", guide)
                 self.assertEqual(report["clients"]["era"]["pendingEnd"], [])
 
+    def test_handoff_preserves_the_open_run_until_the_visual_card_is_done(self):
+        run = self.runs["era-private"]
+        run["endedAt"] = None
+        visual = run["steps"]["row.restore"]
+        for build in ("1", "2"):
+            run["build"] = self.probes["era"]["build"] = build
+            with self.subTest(build=build), tempfile.TemporaryDirectory() as d, patch.dict(
+                    visual, verdict="pending", attempts=[{"n": 1, "build": build}]):
+                report = self.report()
+                v.write_handoff(d, self.plan, report, self.got)
+                guide = (Path(d) / "guide.txt").read_text()
+                self.assertNotIn("/ct end", guide)
+                self.assertNotIn("/ct import", guide)
+                self.assertNotIn("/ct focus", guide)
+                self.assertNotIn("Private User", guide)
+                self.assertIn("Player decision · row.restore", guide)
+                self.assertIn("row.restore · Check the last row after reload", guide)
+                self.assertIn("/ct tracker", guide)
+                client = report["clients"]["era"]
+                self.assertFalse(client["verified"])
+                self.assertEqual(client["pendingEnd"], [])
+                self.assertEqual(client["pendingSteps"], ["row.restore"])
+                self.assertEqual(client["openConflicts"], [])
+                self.assertTrue(report["clients"]["forever"]["verified"])
+            self.assertEqual(self.report()["clients"]["era"]["pendingEnd"], list(run["steps"]))
+
+    def test_only_current_selected_open_steps_need_continuation(self):
+        run = self.runs["forever-private"]
+        run["endedAt"] = None
+        for step in run["steps"].values():
+            step.update(verdict="pending", attempts=[])
+        run["steps"]["row.saved"]["verdict"] = "deselected"
+        result = self.report()["clients"]["forever"]
+        self.assertEqual(result["pendingSteps"], ["row.select", "row.reload", "row.restore"])
+        for change in (dict(build="old"), dict(targetVersion="old"), dict(planDigest="old"),
+                       dict(endedAt=4), dict(planTitle="old"), dict(addon="Other")):
+            with self.subTest(change=change), patch.dict(run, change):
+                self.assertEqual(self.report()["clients"]["forever"]["pendingSteps"], [])
+        with patch.dict(run["steps"]["row.restore"], attempts=[{"build": "old"}]):
+            self.assertEqual(self.report()["clients"]["forever"]["pendingSteps"], ["row.select", "row.reload"])
+
     def test_open_run_prompts_for_collection_without_certifying_or_repeating_it(self):
         run = self.runs["forever-private"]
         run["endedAt"] = None

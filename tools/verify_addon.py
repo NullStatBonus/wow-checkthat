@@ -48,7 +48,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and (block is None or (block["passed"] == block["total"] > 0
                                              and block["build"] == build and ct.toc_client(block["interface"] or 0) == cl
                                              and block["confidence"]["level"] == "HIGH")))
-        evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build})
+        unfinished = set()
+        evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_steps=unfinished)
         states = {sid: [] for sid in steps}
         for row in evidence["rows"]:
             states.setdefault(row["step"], []).append(row["status"])
@@ -57,14 +58,16 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         categories = list(dict.fromkeys(steps[sid] for sid in unresolved))
         # When the probe is newer than the simulator, use its build only for handoff advice.
         observed = probe.get("build") or build
-        pending = evidence if observed == build else ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: observed})
+        pending = evidence if observed == build else ct.drift_evidence(
+            {flavor: predicted}, runs, plan, version, {cl: observed}, pending_steps=unfinished)
         waiting = {r["step"] for r in pending["rows"] if r["status"] == "open-matched"}
         finished = {r["step"] for r in pending["rows"] if r["status"] == "matched"}
         disputed = step_conflicts | {r["step"] for r in pending["rows"] if ct.evidence_conflict(r["status"])}
         calibration = [sid for sid in unresolved if sid in finished and sid not in disputed]
         retry = {r["step"] for source in (evidence, pending) for r in source["rows"]
                  if r["status"].startswith("open-") and ct.evidence_conflict(r["status"])}
-        pending_end = [] if retry else [sid for sid in unresolved if sid in waiting and sid not in disputed and sid not in finished]
+        resume = [sid for sid in steps if sid in unfinished] if unresolved else []
+        pending_end = [] if retry or resume else [sid for sid in unresolved if sid in waiting and sid not in disputed and sid not in finished]
         current = bool(build and all(v == build for v in provenance.values()))
         attributed = all(not c.get("unknown") and not c.get("stale") and
                          c.get("current", 0) == c.get("exact", 0) + c.get("derived", 0) + c.get("nearest", 0)
@@ -74,7 +77,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         report["clients"][cl] = dict(scenarios=scenarios, required=len(scenarios), exercised=verified,
                                      confidence=checks, strictFailures=strict_count, measuredCalls=measured, seeds=seed, builds=provenance,
                                      alignedBuilds=current, attributedCalls=attributed, probe=probe, evidence=states, unresolved=unresolved,
-                                     categories=categories, pendingEnd=pending_end, pendingCalibration=calibration,
+                                     categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
                                      openConflicts=sorted(retry), unlinked=missing, unknownSteps=extra, offlineBlock=block,
                                      offlinePassed=offline, verified=offline and live)
     for key in ("offlinePassed", "verified"):
@@ -210,6 +213,24 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
                 lines.append("Investigate the result. If a retry is needed, use the card or rerun the category. Reload and collect again.")
                 continue
+
+            def card_label(step, purpose):
+                sid = step["id"]
+                mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
+                scenarios = [r["scenario"] for r in got["results"] if r["client"] == client
+                             and r.get("scenario") and sid in r.get("predicts", [])]
+                label = " ".join(f'{sid} · {step["title"]} · {", ".join(scenarios)}'.split())
+                return f"  {purpose} · {mode} · {label}"
+
+            if result.get("pendingSteps"):
+                lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
+                lines.append("Use /ct tracker to continue the open cards. Let background checks finish.")
+                for sec in plan["sections"]:
+                    for step in sec["steps"]:
+                        if step["id"] in result["pendingSteps"]:
+                            lines.append(card_label(step, "Continue"))
+                lines.append("When all selected checks pass, end the run. Reload and collect the results.")
+                continue
             if result["pendingCalibration"]:
                 lines.append("Recheck saved results after updating the simulator to the probe build for " +
                              ", ".join(result["pendingCalibration"]) + ".")
@@ -238,12 +259,8 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 for step in sec["steps"]:
                     if step.get("category", sec["id"]) not in categories or step.get("clients") and flavor not in step["clients"]:
                         continue
-                    sid = step["id"]
-                    mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
-                    purpose = "Needed" if sid in remaining else "Setup"
-                    scenarios = [r["scenario"] for r in got["results"] if r["client"] == client and r.get("scenario") and sid in r.get("predicts", [])]
-                    label = " ".join(f'{sid} · {step["title"]} · {", ".join(scenarios)}'.split())
-                    lines.append(f"  {purpose} · {mode} · {label}")
+                    purpose = "Needed" if step["id"] in remaining else "Setup"
+                    lines.append(card_label(step, purpose))
     ct.write_out(os.path.join(folder, "plan.ct"), encoded + "\n")
     ct.write_out(os.path.join(folder, "guide.txt"), "\n".join(lines) + "\n")
 

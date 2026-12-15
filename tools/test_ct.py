@@ -6312,15 +6312,48 @@ class Drift(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_row_handoff_through_real_callbacks(self):
-        plan = ct.load_yaml(os.path.join(ROOT, "examples", "RowCheck", "plans", "row.yaml"))
+        plan = ct.merge_sections(ct.load_yaml(os.path.join(ROOT, "examples", "RowCheck", "plans", "row.yaml")))
         self.assertIsInstance(plan["sections"][0]["steps"][-1]["expect"], str)
+        automatic = ("row.select", "row.reload", "row.saved")
+        visual = "row.restore"
+        steps = (*automatic, visual)
+        preds = {ct.FLAVOR[client]: {step: {"predicted": "pass"} for step in steps} for client, _ in ct.CLIENTS}
+        manifests = {m["client"]: m for m in ct.census_manifests(os.path.join(ROOT, "tests", "manifests"))}
+        builds = {fl: manifests[fl]["build"] for fl in preds}
+        open_runs, finished_runs = {}, {}
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "row.ct"
-            path.write_text(ct.encode(ct.merge_sections(plan)))
-            for client, interface in ct.CLIENTS:
+            path.write_text(ct.encode(plan))
+            for client, _ in ct.CLIENTS:
                 with self.subTest(client=client):
-                    result = ct.run_luajit(["tests/row_handoff.lua", str(path), interface], ROOT)
+                    fl = ct.FLAVOR[client]
+                    interface = str(manifests[fl]["interface"])
+                    result = ct.run_luajit(["tests/row_handoff.lua", str(path), interface, builds[fl]], ROOT)
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    partial, finished = map(ct.decode, result.stdout.splitlines())
+                    self.assertEqual(partial["runId"], finished["runId"])
+                    self.assertIsNone(partial.get("endedAt"))
+                    self.assertEqual(partial["steps"][visual]["verdict"], "pending")
+                    self.assertEqual(finished["steps"][visual]["attempts"][-1]["claimed"], "pass")
+                    open_runs[client] = partial
+                    finished_runs[client] = finished
+        pending = set()
+        opened = ct.drift_evidence(preds, open_runs, plan, "0.1.0", builds, pending_steps=pending)
+        self.assertEqual(pending, {visual})
+        self.assertFalse(opened["complete"])
+        self.assertCountEqual(
+            [(r["client"], r["step"], r["status"]) for r in opened["rows"]],
+            [(fl, step, "open-matched") for fl in preds for step in automatic]
+            + [(fl, step, "missing") for fl in preds for step in steps],
+        )
+        pending.clear()
+        completed = ct.drift_evidence(preds, finished_runs, plan, "0.1.0", builds, pending_steps=pending)
+        self.assertEqual(pending, set())
+        self.assertTrue(completed["complete"], completed)
+        self.assertCountEqual(
+            [(r["client"], r["step"], r["status"]) for r in completed["rows"]],
+            [(fl, step, "matched") for fl in preds for step in steps],
+        )
 
     def test_required_evidence(self):
         preds = self.preds(a="pass")
