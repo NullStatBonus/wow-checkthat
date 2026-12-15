@@ -1405,6 +1405,9 @@ return function() return nil, nil, nil, nil, {
                 also("GARRISON_BUILDING_ACTIVATABLE", "garrison-construction-finished")
                 also("CONTENT_TRACKING_LIST_UPDATE", "incoming-tracking-disabled", "incoming-tracking-catalogs", "incoming-tracking-metadata")
                 also("GARRISON_MISSION_LIST_UPDATE", "garrison-open-mission-chest")
+            also("UNIT_POWER_UPDATE", "incoming-banked-trial-experience", "incoming-player-transition-reset",
+                 "incoming-trial-and-soft-target-setup")
+            also("PLAYER_SOFT_INTERACT_CHANGED", "incoming-player-transition-reset", "incoming-trial-and-soft-target-setup")
             also("MERCHANT_SHOW", "incoming-item-merchant-open")
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
             also("MERCHANT_CLOSED", "incoming-item-merchant-close")
@@ -1579,6 +1582,15 @@ return function() return nil, nil, nil, nil, {
                 "incoming-token-redeem-game-time": "TOKEN_REDEEM_GAME_TIME_UPDATED",
                 "incoming-token-redeem-result": "TOKEN_REDEEM_RESULT",
                 "token-sell-confirmation": "TOKEN_SELL_CONFIRM_REQUIRED",
+                "incoming-calendar-pending": "CALENDAR_ACTION_PENDING",
+                "incoming-calendar-error": "CALENDAR_ACTION_PENDING CALENDAR_UPDATE_ERROR",
+                "incoming-calendar-limit": "CALENDAR_UPDATE_ERROR_WITH_COUNT",
+                "incoming-calendar-player-error": "CALENDAR_UPDATE_ERROR_WITH_PLAYER_NAME",
+                "incoming-calendar-alarm": "CALENDAR_EVENT_ALARM",
+                "incoming-auction-status": "AUCTION_HOUSE_AUCTIONS_EXPIRED AUCTION_HOUSE_NEW_BID_RECEIVED AUCTION_HOUSE_SCRIPT_DEPRECATED",
+                "incoming-soft-target-interaction": "PLAYER_SOFT_TARGET_INTERACTION",
+                "incoming-banked-trial-experience": "PLAYER_TRIAL_XP_UPDATE",
+                "incoming-trial-money-cap": "TRIAL_CAP_REACHED_MONEY",
                 "incoming-club-stream-list": "CLUB_STREAMS_LOADED",
                 "incoming-model-scene-data": "UI_MODEL_SCENE_INFO_UPDATED",
                 "who-search": "WHO_LIST_UPDATE",
@@ -1683,6 +1695,11 @@ return function() return nil, nil, nil, nil, {
             else:
                 paths["incoming-alternative-language"] += " CAN_PLAYER_SPEAK_LANGUAGE_CHANGED"
                 self.assertIn("incoming-leave-runeforge", catalog["triggers"]["RUNEFORGE_LEGENDARY_CRAFTING_CLOSED"])
+                queries = ["auction-browse", "auction-item-page", "auction-more", "auction-search", "commodity-more", "commodity-search"]
+                self.assertEqual(catalog["triggers"].get("AUCTION_HOUSE_NEW_RESULTS_RECEIVED"), queries)
+                for stage in ("QUEUED", "SENT", "RESPONSE_RECEIVED"):
+                    self.assertEqual(catalog["triggers"].get("AUCTION_HOUSE_THROTTLED_MESSAGE_" + stage),
+                                     sorted(queries + ["auction-failed-browse"]))
                 paths["incoming-age-restriction-alert"] = "ALERT_AGE_VERIFICATION_RESTRICTED"
                 paths["incoming-regional-chat-send-failed"] = "CHAT_REGIONAL_SEND_FAILED"
                 paths["incoming-bind-conversion"] = "CONVERT_TO_BIND_TO_ACCOUNT_CONFIRM"
@@ -1829,6 +1846,19 @@ return function() return nil, nil, nil, nil, {
                         "PET_BATTLE_AURA_APPLIED PET_BATTLE_AURA_CANCELED PET_BATTLE_AURA_CHANGED "
                         "PET_BATTLE_HEALTH_CHANGED PET_BATTLE_LEVEL_CHANGED PET_BATTLE_MAX_HEALTH_CHANGED "
                         "PET_BATTLE_PET_TYPE_CHANGED PET_BATTLE_XP_CHANGED"),
+                    "auction-dropped-query": "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED",
+                    "auction-failed-browse": "AUCTION_HOUSE_BROWSE_FAILURE",
+                    "auction-item-page": "ITEM_SEARCH_RESULTS_ADDED",
+                    "commodity-search": "COMMODITY_SEARCH_RESULTS_RECEIVED",
+                    "incoming-soft-target-area": "UNIT_AREA_CHANGED",
+                    "incoming-guild-discord-chat": "CHAT_MSG_GUILD_DISCORD",
+                    "incoming-pet-battle-chat": "CHAT_MSG_PET_BATTLE_COMBAT_LOG CHAT_MSG_PET_BATTLE_INFO",
+                    "incoming-garrison-interactions": (
+                        "GARRISON_ARCHITECT_OPENED GARRISON_INVASION_AVAILABLE GARRISON_RECRUITMENT_NPC_OPENED "
+                        "GARRISON_SHIPYARD_NPC_OPENED GARRISON_TALENT_NPC_OPENED"),
+                    "incoming-garrison-interactions-closed": "GARRISON_INVASION_UNAVAILABLE GARRISON_SHIPYARD_NPC_CLOSED",
+                    "incoming-garrison-progression-and-rewards": (
+                        "GARRISON_FOLLOWER_DURABILITY_CHANGED GARRISON_FOLLOWER_XP_CHANGED GARRISON_MISSION_REWARD_INFO"),
                     "journal-quest": "AJ_QUEST_LOG_OPEN",
                     "map-quest-lines": "QUESTLINE_UPDATE",
                     "incoming-tutorial-combat": "TUTORIAL_COMBAT_EVENT",

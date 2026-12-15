@@ -1,0 +1,3 @@
+- [x] Review pinned contracts, CTProbe and existing providers.
+- [x] Test calendar replies, query outcomes, trial, chat and garrison transitions.
+- [x] Check callback attribution and document limits.

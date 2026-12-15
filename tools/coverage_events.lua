@@ -226,6 +226,12 @@ local function exercise(ctx)
         pet.health, pet.maxHealth, pet.xp, pet.level, pet.petType = 80, 120, 25, 3, 2
         pet.auras = { { auraID = 42, instanceID = 12, turnsRemaining = 1 }, { auraID = 42, instanceID = 13, turnsRemaining = 3 } }
         action("incoming-pet-battle-stats", ctx.state, { petBattle = battle })
+        if interface == 16001 then
+            for index, distribution in ipairs({ "PET_BATTLE_COMBAT_LOG", "PET_BATTLE_INFO" }) do
+                action("incoming-pet-battle-chat", ctx.state, { incomingChat = { distribution = distribution,
+                    text = "Pet battle update", lineID = 7900 + index } })
+            end
+        end
         battle[1].active, battle.playbackRound = 2, 1
         action("pet-round", ctx.state, { petBattle = battle })
         battle.over = true
@@ -846,6 +852,11 @@ local function exercise(ctx)
     if RequestRaidInfo then action("raid-info", RequestRaidInfo) end
     if C_Calendar and C_Calendar.OpenCalendar then
         local cal = C_Calendar
+        action("incoming-calendar-pending", ctx.state, { calendar = { actionPending = true } })
+        action("incoming-calendar-error", ctx.state, { calendar = { updateError = { errorReason = "BUSY" } } })
+        action("incoming-calendar-limit", ctx.state, { calendar = { updateError = { errorReason = "LIMIT", count = 2 } } })
+        action("incoming-calendar-player-error", ctx.state, { calendar = { updateError = { errorReason = "UNKNOWN", playerName = "Scout" } } })
+        action("incoming-calendar-alarm", ctx.state, { calendar = { alarm = { title = "Gather", hour = 18, minute = 30 } } })
         action("calendar", cal.OpenCalendar)
         if cal.CreatePlayerEvent then
             cal.CreatePlayerEvent()
@@ -928,6 +939,7 @@ local function exercise(ctx)
         } } } })
         action("auction-listings", ctx.state, { auctions = { open = true, pageSize = 1, rows = {
             { itemID = 2589, auctionID = 11, minBid = 5, buyoutAmount = 30 },
+            { itemID = 2589, auctionID = 14, minBid = 6, buyoutAmount = 35 },
             { itemID = 2592, auctionID = 12, minBid = 10, buyoutAmount = 40 },
         }, owned = { { auctionID = 13, itemID = 2592, bidder = "Bidder" } },
             confirmPost = true, deposits = { [2589] = { [1] = 2 } } } })
@@ -936,6 +948,7 @@ local function exercise(ctx)
         action("auction-browse", C_AuctionHouse.SendBrowseQuery, { searchString = "" })
         action("auction-more", a.RequestMoreBrowseResults)
         action("auction-search", C_AuctionHouse.SendSearchQuery, itemKey, {})
+        action("auction-item-page", a.RequestMoreItemSearchResults, itemKey)
         action("auction-favorite", C_AuctionHouse.SetFavoriteItem, itemKey, true)
         action("auction-bidder", a.RequestOwnedAuctionBidderInfo, 13)
         action("auction-bid", a.PlaceBid, 11, 10)
@@ -1093,6 +1106,22 @@ local function exercise(ctx)
         change("incoming-summon-offer", { player = { summon = { timeLeft = 5, summoner = "Guide" } } })
         change("incoming-summon-withdrawn", { player = {} })
         change("incoming-corpse-reset", { player = beforePlayer, location = beforeLocation })
+    end
+    do
+        local state = ctx.character()
+        local trial = { trial = true, trialXP = 0, restrictedAccount = { maxMoney = 100 } }
+        local target = { name = "Guide", guid = "Creature-0-0-0-0-1-42", areaID = 10, interactions = 0 }
+        change("incoming-trial-and-soft-target-setup", { player = trial, money = 90, softinteract = target })
+        trial.trialXP = 25
+        change("incoming-banked-trial-experience", { player = trial })
+        change("incoming-trial-money-cap", { money = 100 })
+        target.interactions = 1
+        change("incoming-soft-target-interaction", { softinteract = target })
+        if ctx.client == "forever" then
+            target.areaID = 11
+            change("incoming-soft-target-area", { softinteract = target })
+        end
+        change("incoming-player-transition-reset", { player = state.player, money = state.money, softinteract = state.softinteract or false })
     end
     change("place-totem", { player = { totems = { { name = "Ward" } }, multiCastTotemSpells = { { 40, 41 } } } })
     if C_LFGList.IsPremadeGroupFinderEnabled() then
@@ -1706,6 +1735,9 @@ local function exercise(ctx)
             action("request-discord-channels", C_Discord.GetServerLinkableChannels, 1)
             action("link-guild-discord", C_Discord.GuildLink, 1, 1)
             action("separate-guild-discord-stream", C_Discord.SetGuildSetting, Enum.DiscordGuildSettings.SeparateStream, true)
+            action("incoming-guild-discord-chat", ctx.state, { incomingChat = { distribution = "GUILD_DISCORD", text = "Ready",
+                name = "Scout", guid = "Player-1-4", lineID = 7903,
+                discordInfo = { userID = "999", globalName = "Scout", fromDiscord = true } } })
             action("unlink-guild-discord", C_Discord.GuildUnlink)
             change("incoming-discord-status-reset", { discord = previous.discord or false })
         end
@@ -2192,6 +2224,14 @@ local function exercise(ctx)
             commodityWon = { commodityName = "Copper Ore", commodityQuantity = 3 },
         } } })
         action("incoming-auction-error", ctx.state, { auctions = { notices = { error = Enum.AuctionHouseError.NotEnoughMoney } } })
+        action("incoming-auction-status", ctx.state, { auctions = { notices = {
+            newBidID = 91, expiredID = 92, scriptDeprecated = true,
+        } } })
+        if C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
+            action("incoming-auction-query-errors", ctx.state, { auctions = { dropNextQuery = true, failNextBrowse = true } })
+            action("auction-dropped-query", C_AuctionHouse.SendBrowseQuery, {})
+            action("auction-failed-browse", C_AuctionHouse.SendBrowseQuery, {})
+        end
         action("incoming-auction-notices-clear", ctx.state, { auctions = false })
     end
     do
@@ -2394,6 +2434,21 @@ local function exercise(ctx)
     action("token-sell-confirmation", C_WowTokenUI.StartTokenSell, "Item-1")
     action("incoming-token-auction-sold", ctx.state, { tokenMarket = { auctionSold = true } })
     action("incoming-token-notices-reset", ctx.state, { tokenMarket = false })
+    if C_Garrison and C_Garrison.IsAtGarrisonMissionNPC then
+        local follower = { followerID = "A", followerTypeID = 1, durability = 3,
+            xp = 90, level = 99, quality = 2, xpEarned = 100 }
+        local mission = { missionID = 7, rewardsByID = {} }
+        local garrison = {
+            architectOpen = true, architectFollowerTypeID = 1, shipyardNPCFollowerTypeID = 2,
+            recruiter = { open = true, followerTypeID = 1 }, currentTreeID = 40, talentGarrisonTypeID = 3,
+            sites = { [2] = { invasionAvailable = true } }, followers = { follower }, missions = { mission },
+        }
+        action("incoming-garrison-interactions", ctx.state, { garrison = garrison })
+        follower.durability, follower.xp, follower.level, follower.xpEarned = 2, 10, 100, 120
+        mission.rewardsByID["M-1"] = { { itemID = 42, quantity = 3 } }
+        action("incoming-garrison-progression-and-rewards", ctx.state, { garrison = garrison })
+        action("incoming-garrison-interactions-closed", ctx.state, { garrison = false })
+    end
     action("camp", Logout)
     action("cancel-camp", CancelLogout)
     local old = ctx.ns

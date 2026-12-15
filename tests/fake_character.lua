@@ -276,6 +276,8 @@ local function clubInvited(n) return n == 2 or n == 4 end
 local chatKinds = { SAY = true, YELL = true, EMOTE = true, WHISPER = true, GUILD = true,
     OFFICER = true, GROUP = true, RAID_WARNING = true, CHANNEL = "channel", CHANNEL_JOIN = "channel",
     CHANNEL_LEAVE = "channel", CHANNEL_NOTICE = "notice", CHANNEL_NOTICE_USER = "channel" }
+chatKinds.GUILD_DISCORD = true
+chatKinds.PET_BATTLE_COMBAT_LOG, chatKinds.PET_BATTLE_INFO = "notice", "notice"
 for kind in ("FILTERED IGNORED PET_INFO RESTRICTED TARGETICONS GUILD_ITEM_LOOTED LOOT MONEY CURRENCY SKILL TRADESKILLS OPENING COLLECTED_APPEARANCE COMBAT_HONOR_GAIN COMBAT_FACTION_CHANGE COMBAT_XP_GAIN COMBAT_MISC_INFO BG_SYSTEM_ALLIANCE BG_SYSTEM_HORDE BG_SYSTEM_NEUTRAL"):gmatch("%S+") do chatKinds[kind] = "notice" end
 for kind in ("ACHIEVEMENT PING VOICE_TEXT MONSTER_YELL MONSTER_SAY MONSTER_EMOTE MONSTER_PARTY MONSTER_WHISPER RAID_BOSS_EMOTE RAID_BOSS_WHISPER TEXT_EMOTE WHISPER_INFORM AFK DND"):gmatch("%S+") do chatKinds[kind] = true end
 for kind in ("BN_WHISPER BN_WHISPER_INFORM BN BN_INLINE_TOAST_ALERT BN_INLINE_TOAST_BROADCAST BN_INLINE_TOAST_BROADCAST_INFORM BN_WHISPER_PLAYER_OFFLINE"):gmatch("%S+") do
@@ -305,7 +307,7 @@ local function chatPayload(client, text, channel, index, line)
     local payload = { text, msg.name or "", msg.language or "", title, msg.playerName2 or "", "", c.zoneChannelID or 0,
         index or 0, c.name or "", msg.languageID or 0, msg.lineID or c.lineID or 0, msg.guid or "", msg.bnSenderID or 0,
         false, false, false, false }
-    if client == "forever" then payload[18] = copy(c.discordInfo or {}) end
+    if client == "forever" then payload[18] = copy(msg.discordInfo or c.discordInfo or {}) end
     return unpack(payload)
 end
 
@@ -598,6 +600,7 @@ return function(env)
     end
     local nextGuid = 0
     local function unitOf(spec, who, isPlayer)
+        need(spec.areaID == nil or isID(spec.areaID), who .. ".areaID needs a positive integer")
         if client == "forever" and spec.arenaRatings ~= nil then
             validateArenaRatings(spec.arenaRatings, who .. ".arenaRatings")
         end
@@ -18370,6 +18373,8 @@ return function(env)
     end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        need(v.areaID == nil or isID(v.areaID), "player.areaID needs a positive integer")
+        need(v.trialXP == nil or v.trialXP == 0 or isID(v.trialXP), "player.trialXP needs a nonnegative integer")
         local limits = v.scriptBucketThrottleLimits
         if limits ~= nil then
             need(client == "forever" and type(limits) == "table", "player.scriptBucketThrottleLimits needs a Forever record")
@@ -20651,6 +20656,12 @@ return function(env)
     end
     function build.merchant(v) need(type(v) == "table", "merchant is { canRepair = true, items = { ... } }"); return copy(v) end
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
+    function build.softinteract(v)
+        local target = buildUnit(v)
+        need(target.interactions == nil or target.interactions == 0 or isID(target.interactions),
+            "softinteract.interactions needs a nonnegative integer")
+        return target
+    end
     function build.pet(v)
         local pet = buildUnit(v)
         need(pet.traceSpellbookActions == nil or type(pet.traceSpellbookActions) == "boolean",
@@ -20714,7 +20725,12 @@ return function(env)
             end
         end
     end
-    function fires.money() ev("PLAYER_MONEY") end
+    function fires.money(v, old)
+        ev("PLAYER_MONEY")
+        if type(S.player.restrictedAccount) ~= "table" or not (d.IsTrialAccount() or d.IsVeteranTrialAccount()) then return end
+        local _, cap = d.GetRestrictedAccountData()
+        if isID(cap) and old < cap and v >= cap then ev("TRIAL_CAP_REACHED_MONEY") end
+    end
     function fires.input(v, old)
         local devices, previous = (v.gamepad or {}).devices or {}, (old.gamepad or {}).devices or {}
         for id in pairs(previous) do if not devices[id] then ev("GAME_PAD_DISCONNECTED") end end
@@ -20777,7 +20793,13 @@ return function(env)
             ev("UNIT_DISTANCE_CHECK_UPDATE", unit, v.distance < 250)
         end
     end
+    function fires.unitArea(unit, v, old)
+        if client == "forever" and v.areaID and old.areaID and v.areaID ~= old.areaID then
+            ev("UNIT_AREA_CHANGED", unit)
+        end
+    end
     function fires.unitChanges(unit, v, old)
+        if v.guid == old.guid then fires.unitArea(unit, v, old) end
         fires.distance(unit, v, old)
         if client == "forever" and v.guid and type(v.worldLootObject) == "table"
             and (v.guid ~= old.guid or not deepEq(v.worldLootObject, old.worldLootObject)) then
@@ -20801,6 +20823,9 @@ return function(env)
         end
     end
     function fires.player(v, old)
+        if (d.IsTrialAccount() or d.IsVeteranTrialAccount() or d.IsExpansionTrial()) and (v.trialXP or 0) ~= (old.trialXP or 0) then
+            ev("PLAYER_TRIAL_XP_UPDATE", "player")
+        end
         local streaming = (v.net or {}).streaming or 0
         if streaming ~= ((old.net or {}).streaming or 0) and (streaming == 0 or isID(streaming) and streaming <= 3) then
             ev("STREAMING_ICON", streaming)
@@ -21693,6 +21718,7 @@ return function(env)
                 fires.mana(unit, rec, prior)
                 if enabled(prior) ~= enabled(rec) then ev(enabled(rec) and "PARTY_MEMBER_ENABLE" or "PARTY_MEMBER_DISABLE", unit) end
                 fires.distance(unit, rec, prior)
+                fires.unitArea(unit, rec, prior)
                 if prior.phaseReason ~= rec.phaseReason then ev("UNIT_PHASE", unit) end
                 if (not prior.outOfRange) ~= (not rec.outOfRange) then ev("UNIT_IN_RANGE_UPDATE", unit, not rec.outOfRange) end
                 if (prior.otherParty == true) ~= (rec.otherParty == true) then ev("UNIT_OTHER_PARTY_CHANGED", unit) end
@@ -21716,6 +21742,8 @@ return function(env)
                 if v.guid ~= old.guid then
                     local hidden = isSecRestricted(client, S, "identity")
                     ev(name, hidden and old.guid and makeSecret(old.guid) or old.guid, hidden and v.guid and makeSecret(v.guid) or v.guid)
+                elseif v.guid and v.interactable ~= false and (v.interactions or 0) > (old.interactions or 0) then
+                    ev("PLAYER_SOFT_TARGET_INTERACTION")
                 end
             elseif key == "softenemy" or key == "softfriend" then
                 if v.guid ~= old.guid then ev(name) end
@@ -22614,7 +22642,13 @@ return function(env)
         local fields = { distribution = true, text = true, name = true, guid = true, lineID = true,
             playerName2 = true, bnSenderID = true, playerName = true,
             displayTime = true, enableBossEmoteWarningSound = true,
-            language = true, languageID = true, channel = true, confirmNumber = true }
+            language = true, languageID = true, channel = true, confirmNumber = true, discordInfo = true }
+        local discordFields = {
+            userID = "string", globalName = "string", type = "number", lastOnlineGUID = "string",
+            lastOnlineName = "string", hasAttachment = "boolean", hasPoll = "boolean", hasEmbed = "boolean",
+            hasSticker = "boolean", hasEmoji = "boolean", hasError = "boolean", hasForwardedMessage = "boolean",
+            forwardedMessage = "string", fromDiscord = "boolean",
+        }
         function api.incomingChat(row)
             need(type(row) == "table", "incomingChat needs a message table")
             for key in pairs(row) do need(fields[key], "unknown incomingChat field " .. tostring(key)) end
@@ -22624,8 +22658,10 @@ return function(env)
                 for key in pairs(row) do need(key == "distribution", kind .. " takes no payload") end
                 return { { kind } }
             end
+            local petBattle = kind == "PET_BATTLE_COMBAT_LOG" or kind == "PET_BATTLE_INFO"
             need((chatKinds[kind] or kind == "QUEST_BOSS_EMOTE") and
-                (client == "forever" or kind ~= "COLLECTED_APPEARANCE" and kind ~= "GUILD_ITEM_LOOTED") and
+                (client == "forever" or kind ~= "COLLECTED_APPEARANCE" and kind ~= "GUILD_ITEM_LOOTED"
+                    and kind ~= "GUILD_DISCORD" and not petBattle) and
                 (kind ~= "PING" or _G.C_Ping.IsPingSystemEnabled()),
                 "incomingChat needs a supported distribution")
             -- ChatInfoDocumentation gives the warning its own target and duration.
@@ -22646,6 +22682,18 @@ return function(env)
             local account = chatKinds[kind] == "account"
             if account then need(isID(row.bnSenderID), "incomingChat needs a positive bnSenderID")
             else need(row.bnSenderID == nil, "bnSenderID needs an account message") end
+            if kind == "GUILD_DISCORD" then
+                local info = row.discordInfo
+                need(type(info) == "table" and type(info.userID) == "string" and info.userID:match("^%d+$")
+                    and info.userID ~= "0" and info.fromDiscord == true, "invalid incomingChat.discordInfo")
+                for key, value in pairs(info) do
+                    need(discordFields[key] == type(value)
+                        and (type(value) ~= "string" or not value:find("%z"))
+                        and (key ~= "type" or value == 0 or value == 1 or value == 2), "invalid incomingChat.discordInfo")
+                end
+            else
+                need(row.discordInfo == nil, "discordInfo needs a guild Discord message")
+            end
             for _, key in ipairs({ "name", "guid", "text", "playerName2" }) do
                 local optional = key == "playerName2" or (key ~= "text" and chatKinds[kind] == "notice") or (account and key == "guid")
                 local value = row[key]
@@ -22664,7 +22712,12 @@ return function(env)
                 need(not (chat.cautionary or {})[row.confirmNumber], "incomingChat.confirmNumber already pending")
             end
             local channel, index
-            if chatKinds[kind] == "channel" or kind == "CHANNEL_NOTICE" then
+            if petBattle then
+                if not _G.C_PetBattles.IsInBattle() then return {} end
+            elseif kind == "GUILD_DISCORD" then
+                if not d.IsInGuild() or not d["C_Discord.IsEnabled"]() or not d["C_Discord.IsGuildChannelLinked"]() then return {} end
+                if not d["C_GuildInfo.IsDiscordStreamSeparate"]() then kind = "GUILD" end
+            elseif chatKinds[kind] == "channel" or kind == "CHANNEL_NOTICE" then
                 need(type(row.channel) == "string" and row.channel ~= "", "incomingChat needs a channel name")
                 index = d.GetChannelName(row.channel)
                 channel = S.channels and S.channels[index]

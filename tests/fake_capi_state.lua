@@ -1053,10 +1053,19 @@ return function(env)
         capi.areas.auctions = function(v)
             local old, events = S.auctions, {}
             local a = copy(v or {})
+            for _, key in ipairs({ "dropNextQuery", "failNextBrowse" }) do
+                assert(a[key] == nil or (client == "forever" and type(a[key]) == "boolean"),
+                    "auctions." .. key .. " needs a Forever boolean")
+            end
             local notices = a.notices
             if notices ~= nil and notices ~= false then
                 assert(type(notices) == "table", "auctions.notices needs a table or false")
                 local enum = _G.Enum or {}
+                for _, key in ipairs({ "newBidID", "expiredID" }) do
+                    assert(notices[key] == nil or auctionQuantity(notices[key]), "auctions.notices." .. key .. " needs an auction ID")
+                end
+                assert(notices.scriptDeprecated == nil or type(notices.scriptDeprecated) == "boolean",
+                    "auctions.notices.scriptDeprecated needs a boolean")
                 local notification, formatted = notices.notification, notices.formatted
                 local commodityWon, errorID = notices.commodityWon, notices.error
                 assert(notification == nil or isEnum(enum.AuctionHouseNotification, notification),
@@ -1089,6 +1098,9 @@ return function(env)
                 events[#events + 1] = { "AUCTION_HOUSE_ITEM_DELIVERY_DELAY_UPDATE", bought, cancelled, n = 3 }
             end
             if notices then
+                if notices.newBidID then events[#events + 1] = { "AUCTION_HOUSE_NEW_BID_RECEIVED", notices.newBidID, n = 2 } end
+                if notices.expiredID then events[#events + 1] = { "AUCTION_HOUSE_AUCTIONS_EXPIRED", notices.expiredID, n = 2 } end
+                if notices.scriptDeprecated then events[#events + 1] = { "AUCTION_HOUSE_SCRIPT_DEPRECATED", n = 1 } end
                 if notices.notification ~= nil then
                     events[#events + 1] = { "AUCTION_HOUSE_SHOW_NOTIFICATION", notices.notification, n = 2 }
                 end
@@ -4022,6 +4034,62 @@ return function(env)
                 if m.saveResult then m.selectedID, m.previewID = id, id end
                 event("GARRISON_MONUMENT_REPLACED", m.saveResult)
             end, "saveResult")
+            local function garrisonUpdates(before, after, events)
+                local function emit(name, ...)
+                    local row = { name, ... }
+                    row.n = 1 + select("#", ...)
+                    events[#events + 1] = row
+                end
+                local function opened(name, wasOpen, isOpen, kind, key, ...)
+                    assert(kind == nil or nonnegativeInteger(kind), "garrison needs a numeric " .. key)
+                    if isOpen and not wasOpen and kind then emit(name, kind, ...) end
+                end
+                local oldRecruiter, recruiter = before.recruiter or {}, after.recruiter or {}
+                opened("GARRISON_ARCHITECT_OPENED", before.architectOpen, after.architectOpen,
+                    after.architectFollowerTypeID, "architectFollowerTypeID")
+                opened("GARRISON_RECRUITMENT_NPC_OPENED", oldRecruiter.open, recruiter.open,
+                    recruiter.followerTypeID, "recruiter.followerTypeID")
+                local shipyard = after.shipyardNPCFollowerTypeID
+                opened("GARRISON_SHIPYARD_NPC_OPENED", before.shipyardNPCFollowerTypeID == shipyard, shipyard,
+                    shipyard, "shipyardNPCFollowerTypeID")
+                if not shipyard and before.shipyardNPCFollowerTypeID then emit("GARRISON_SHIPYARD_NPC_CLOSED") end
+                local tree, talentKind = after.currentTreeID, after.talentGarrisonTypeID
+                if talentKind ~= nil then
+                    assert(nonnegativeInteger(tree), "garrison needs a numeric currentTreeID with talentGarrisonTypeID")
+                    opened("GARRISON_TALENT_NPC_OPENED",
+                        before.currentTreeID == tree and before.talentGarrisonTypeID == talentKind, true,
+                        talentKind, "talentGarrisonTypeID", tree)
+                elseif not tree and before.currentTreeID and before.talentGarrisonTypeID then
+                    emit("GARRISON_TALENT_NPC_CLOSED")
+                end
+                local function invasion(snapshot)
+                    return (((snapshot.sites or {})[2] or {}).invasionAvailable == true)
+                end
+                if invasion(before) ~= invasion(after) then
+                    emit(invasion(after) and "GARRISON_INVASION_AVAILABLE" or "GARRISON_INVASION_UNAVAILABLE")
+                end
+                local previous = {}
+                for _, f in ipairs(before.followers or {}) do
+                    if f.followerID then previous[f.followerID] = f end
+                end
+                for _, f in ipairs(after.followers or {}) do
+                    assert(f.durability == nil or nonnegativeInteger(f.durability), "garrison follower needs nonnegative durability")
+                    assert(f.xpEarned == nil or nonnegativeInteger(f.xpEarned), "garrison follower needs nonnegative xpEarned")
+                    local old = f.followerID and previous[f.followerID]
+                    local kind = f.followerTypeID
+                    if old and nonnegativeInteger(kind) and kind == old.followerTypeID then
+                        if f.durability and old.durability and f.durability ~= old.durability then
+                            emit("GARRISON_FOLLOWER_DURABILITY_CHANGED", kind, f.followerID, f.durability)
+                        end
+                        -- The cumulative award stays comparable when the displayed XP rolls over.
+                        if f.xpEarned and old.xpEarned and f.xpEarned > old.xpEarned
+                            and nonnegativeInteger(old.xp) and nonnegativeInteger(old.level) and nonnegativeInteger(old.quality) then
+                            emit("GARRISON_FOLLOWER_XP_CHANGED", kind, f.followerID,
+                                f.xpEarned - old.xpEarned, old.xp, old.level, old.quality)
+                        end
+                    end
+                end
+            end
             local setGarrison = capi.areas.garrison
             capi.areas.garrison = function(value)
                 local before, nextState = S.garrison, value or {}
@@ -4044,9 +4112,9 @@ return function(env)
                 if received and before.shipmentsReceived and received > before.shipmentsReceived then
                     events[#events+1] = { "GARRISON_SHIPMENT_RECEIVED", n = 1 }
                 end
-                local seen = {}
+                local oldMissions, seen = {}, {}
                 for _, m in ipairs(before.missions or {}) do
-                    if m.missionID then seen[m.missionID] = true end
+                    if m.missionID then oldMissions[m.missionID], seen[m.missionID] = m, true end
                 end
                 for _, m in ipairs(nextState.missions or {}) do
                     if m.isRandom then
@@ -4057,7 +4125,21 @@ return function(env)
                             seen[m.missionID] = true
                         end
                     end
+                    local old = oldMissions[m.missionID]
+                    if old and nonnegativeInteger(m.missionID) and m.rewardsByID then
+                        local updated = {}
+                        for dbID, rewards in pairs(m.rewardsByID) do
+                            if type(dbID) == "string" and not sameValue(rewards, (old.rewardsByID or {})[dbID]) then
+                                updated[#updated + 1] = dbID
+                            end
+                        end
+                        table.sort(updated)
+                        for _, dbID in ipairs(updated) do
+                            events[#events + 1] = { "GARRISON_MISSION_REWARD_INFO", m.missionID, dbID, n = 3 }
+                        end
+                    end
                 end
+                garrisonUpdates(before, nextState, events)
                 setGarrison(value)
                 return events
             end
@@ -5197,7 +5279,14 @@ return function(env)
         end
         local function queued(fn)
             if not d["C_AuctionHouse.IsThrottledMessageSystemReady"]() then return end
-            market().query = fn
+            local a = market()
+            if a.dropNextQuery then
+                a.dropNextQuery = nil
+                event("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+                return
+            end
+            a.query = fn
+            event("AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED")
         end
         local before = st.beforeAdvance
         st.beforeAdvance = function(...)
@@ -5205,7 +5294,9 @@ return function(env)
             if a.query then
                 local fn = a.query
                 a.query = nil
+                fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
                 fn()
+                fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
                 fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
             end
             return before(...)
@@ -5304,6 +5395,11 @@ return function(env)
             local q, wanted = copy(query), {}
             for _, k in ipairs(keys or {}) do wanted[token(k)] = true end
             queued(function()
+                if market().failNextBrowse then
+                    market().failNextBrowse = nil
+                    fire("AUCTION_HOUSE_BROWSE_FAILURE")
+                    return
+                end
                 local results, byKey = { rows = {}, all = {} }, {}
                 for _, r in ipairs(list("rows")) do
                     local k = key(r)
@@ -5322,6 +5418,7 @@ return function(env)
                 page(results)
                 market().browse = results
                 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+                fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", nil)
             end)
         end
         api("SendBrowseQuery", browse)
@@ -5331,7 +5428,12 @@ return function(env)
         api("HasFullBrowseResults", function() return list("browse").full == true end)
         api("RequestMoreBrowseResults", function()
             local q = list("browse")
-            if q.all and not q.full then queued(function() fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", page(q)) end) end
+            if q.all and not q.full then
+                queued(function()
+                    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", page(q))
+                    fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", nil)
+                end)
+            end
         end)
         local function results(k)
             return list("search")[type(k) == "number" and k or token(k)]
@@ -5353,7 +5455,13 @@ return function(env)
                 page(q)
                 local id = commodity and k.itemID or token(k)
                 list("search")[id] = q
-                if commodity then fire("COMMODITY_SEARCH_RESULTS_UPDATED", id) else fire("ITEM_SEARCH_RESULTS_UPDATED", copy(k)) end
+                if commodity then
+                    fire("COMMODITY_SEARCH_RESULTS_UPDATED", id)
+                    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+                else
+                    fire("ITEM_SEARCH_RESULTS_UPDATED", copy(k))
+                end
+                fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", copy(k))
             end)
         end
         api("SendSearchQuery", search)
@@ -5376,7 +5484,11 @@ return function(env)
             api("RequestMore" .. kind .. "SearchResults", function(k)
                 local q = results(k)
                 if not q or q.full then return true end
-                queued(function() page(q); fire(kind:upper() .. "_SEARCH_RESULTS_ADDED", copy(k)) end)
+                queued(function()
+                    page(q)
+                    fire(kind:upper() .. "_SEARCH_RESULTS_ADDED", copy(k))
+                    fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", type(k) == "number" and make(k) or copy(k))
+                end)
                 return false
             end)
             if kind == "Commodity" then
@@ -16552,12 +16664,45 @@ return function(env)
         local setCalendar = capi.areas.calendar
         capi.areas.calendar = function(v)
             assert(v == false or type(v) == "table", "calendar needs a table or false")
+            local snapshot = v or {}
+            local pending = snapshot.actionPending
+            assert(pending == nil or type(pending) == "boolean", "calendar.actionPending needs a boolean")
+            local alarm, failure = snapshot.alarm, snapshot.updateError
+            if alarm ~= nil then
+                assert(type(alarm) == "table" and type(alarm.title) == "string"
+                    and nonnegativeInteger(alarm.hour) and alarm.hour < 24
+                    and nonnegativeInteger(alarm.minute) and alarm.minute < 60,
+                    "calendar.alarm needs title, hour and minute")
+            end
+            if failure ~= nil then
+                assert(type(failure) == "table" and type(failure.errorReason) == "string" and failure.errorReason ~= ""
+                    and (failure.count == nil or nonnegativeInteger(failure.count))
+                    and (failure.playerName == nil or (type(failure.playerName) == "string"
+                        and failure.playerName ~= "" and failure.count == nil)),
+                    "calendar.updateError needs an errorReason and at most one count or playerName")
+            end
+            local wasPending = S.calendar.actionPending == true
             local before, after = guild(), guild(v or {})
             local result = setCalendar(v)
             for i = 1, math.max(#before, #after) do
                 local a, b = before[i], after[i]
                 if not a or not b or a.key ~= b.key or a.i ~= b.i or not sameValue(a.row.event, b.row.event) then
-                    return { { "CALENDAR_UPDATE_GUILD_EVENTS", n = 1 } }
+                    result[#result + 1] = { "CALENDAR_UPDATE_GUILD_EVENTS", n = 1 }
+                    break
+                end
+            end
+            S.calendar.alarm, S.calendar.updateError = nil, nil
+            if wasPending ~= (pending == true) then result[#result + 1] = { "CALENDAR_ACTION_PENDING", not wasPending, n = 2 } end
+            if alarm then result[#result + 1] = { "CALENDAR_EVENT_ALARM", alarm.title, alarm.hour, alarm.minute, n = 4 } end
+            -- CalendarFrame formats the localized reason with either a count or a name.
+            if failure then
+                local reason = failure.errorReason
+                if failure.count then
+                    result[#result + 1] = { "CALENDAR_UPDATE_ERROR_WITH_COUNT", reason, failure.count, n = 3 }
+                elseif failure.playerName then
+                    result[#result + 1] = { "CALENDAR_UPDATE_ERROR_WITH_PLAYER_NAME", reason, failure.playerName, n = 3 }
+                else
+                    result[#result + 1] = { "CALENDAR_UPDATE_ERROR", reason, n = 2 }
                 end
             end
             return result

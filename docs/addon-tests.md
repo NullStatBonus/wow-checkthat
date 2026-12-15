@@ -378,6 +378,22 @@ For a failure, replace the final update with `ctx.state({voicePlayback={utteranc
 
 Changes to `voice.pttPressed`, `voice.silenced`, `voice.speakForMeAllowed` and `voice.speakForMe` update their respective listeners. Provider selection affects speech availability and activity. Set `pushToTalkSetting` on an existing channel for its separate string callback.
 
+## Calendar and auction responses
+
+At level 9, use `ctx.state` with these fields. Keep other rows you need when replacing a snapshot.
+
+- Set `calendar.actionPending=true`, then clear it. Listeners can check `C_Calendar.IsActionPending()` during each callback. Supply `calendar.alarm={title="Gather",hour=18,minute=30}` for one reminder. Set `calendar.updateError={errorReason=key}` for an error. Use a localization key and add either a nonnegative `count` or a `playerName` for the formatted variants. Alarms and errors do not persist.
+- For auction notifications on either client, supply `auctions.notices={newBidID=91,expiredID=92,scriptDeprecated=true}`. Each field is optional. The notification alone leaves ownership unchanged.
+- On Forever, set `auctions.dropNextQuery=true` to reject one otherwise ready query. Set `auctions.failNextBrowse=true` to fail the next accepted browse request. Call `ctx.advance(0)` to deliver queued results. A dropped request produces no response. Successful browse pages report one nil argument to `AUCTION_HOUSE_NEW_RESULTS_RECEIVED`. Item and commodity pages report an item key.
+
+## Character and activity changes
+
+Compare successive `ctx.character` snapshots. Change `player.trialXP` on a trial account. For a trial or veteran account, increase `money` from below `player.restrictedAccount.maxMoney` to the cap. To simulate a completed interaction, increase `softinteract.interactions` on the same interactable GUID. Forever also reports changes between known `areaID` values on the same unit.
+
+On Forever, an active pet battle accepts `ctx.state` chat distributions `PET_BATTLE_INFO` and `PET_BATTLE_COMBAT_LOG`. For an enabled linked guild, supply `incomingChat.distribution="GUILD_DISCORD"` with `discordInfo={userID="123",globalName="Scout",fromDiscord=true}` and message text. The simulator uses `guild.discordStreamSeparate` to choose the separate or shared guild stream.
+
+Forever garrison snapshots use `ctx.state`. Set `garrison.architectOpen` with `architectFollowerTypeID`, `recruiter.open` with `recruiter.followerTypeID`, `shipyardNPCFollowerTypeID` or `currentTreeID` with `talentGarrisonTypeID` for the corresponding panel. Change `sites[2].invasionAvailable` for invasion notices. Match followers by ID and type. Use `durability` for repairs and cumulative `xpEarned` alongside `xp`, `level` and `quality` to preserve the gain across level changes. Update a mission's `rewardsByID` entry using the string database ID.
+
 ## Collection and service notices
 
 Use level 9 snapshots. Include the unchanged data for any area you replace.
