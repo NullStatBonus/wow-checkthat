@@ -459,3 +459,14 @@ Use the development probe with a cached Hearthstone on either client.
 1. Type `/ctp harvest items 6948 6948`.
    Check: the probe reports that it finished reading items.
    Log: after the next save, the decoded item row for 6948 contains a positive integer `maxStack` from `GetItemInfo`.
+
+## 17. Focused Forever readings (CTProbe)
+
+Use only the development probe on Forever 1.60.1.71346. Start out of combat with no other scan running. Run each missing check separately. Save with `/reload` before changing readers.
+
+1. Type `/ctp gaps items` on a build with no complete item capture.
+   Check: the probe reports 20,294 items complete or names the item still waiting for a reply.
+   Log: `CTProbeDB.gaps` contains a complete I6 row only after all IDs answer. A stopped run retains `CTProbeDB.itemRefresh`.
+2. Type `/ctp gaps nodes` on a class with talent trees.
+   Check: the probe reports that it read the node lists or identifies the failed read.
+   Log: the new S4 row contains specialization IDs, tree IDs and ordered lists. A failed read preserves the prior row.

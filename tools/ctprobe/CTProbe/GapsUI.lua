@@ -494,7 +494,7 @@ G.frameParentsStage = {
     "frameparents",
     function(_, done, again)
         if w13Complete() then done(true); return end
-        w13RunPart(function() done() end, again)
+        w13RunPart(function(result) done(result == G.WAIT) end, again)
     end,
     part = true,
     parts = function()

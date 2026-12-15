@@ -13,6 +13,9 @@ sys.path.insert(0, os.path.dirname(__file__))
 import ct
 import verify_addon as v
 
+I6_SYNTHETIC_IDS = ("12731", "12752", "12756", "12757", "17064", "17067", "17068",
+                    "17075", "17078", "18202", "18203", "18204", "18205", "18813")
+
 
 def aligned_gaps():
     """Isolate behavior mutations from the separate build provenance check."""
@@ -21,6 +24,12 @@ def aligned_gaps():
         for rows in bundle["gaps"].values():
             for row in rows.values():
                 row["sourceBuild"] = bundle["build"]
+    forever = bundles["forever"]
+    if forever["build"] == "1.60.1.71346":
+        items = next(iter(forever["gaps"]["I6"].values()))["v"]["items"]
+        # Synthetic values for the 14 IDs omitted by the archived 71309 scan.
+        for key in I6_SYNTHETIC_IDS:
+            items.setdefault(key, items["100"])
     return bundles
 
 
@@ -166,6 +175,24 @@ class Verification(unittest.TestCase):
             row = next(iter(bundle["gaps"]["I6"].values()))["v"]
             with patch.dict(row, items={"2589": '{"p":false}'}):
                 self.assertEqual(v.gap_build(bundle, client), "missing")
+
+    def test_current_forever_item_fields_require_exact_recorded_ids(self):
+        bundle = aligned_gaps()["forever"]
+        current = next(iter(bundle["gaps"]["I6"].values()))
+        items = current["v"]["items"]
+        historical = dict(sourceBuild="1.60.1.71309",
+                          v=dict(complete=True, items={key: row for key, row in items.items() if key not in I6_SYNTHETIC_IDS}))
+        rows = {"current": current, "historical": historical}
+        with patch.dict(v.CALIBRATION_FIELDS, {"I6": ("items",)}, clear=True), patch.dict(bundle["gaps"], I6=rows):
+            self.assertEqual(v.gap_build(bundle, "forever"), "1.60.1.71346")
+            with patch.dict(items):
+                removed = items.pop("18813")
+                self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+                items["999999"] = removed
+                self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+            with tempfile.TemporaryDirectory() as tmp, patch.object(ct, "ROOT", tmp), patch.dict(rows):
+                del rows["current"]
+                self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
 
     def test_calibration_bundles_need_actual_observations_for_live_credit(self):
         source = Path(ct.ROOT) / "tools/clients"

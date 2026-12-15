@@ -11,7 +11,7 @@ for _, client in ipairs(W.BOTH) do
         T.finally(H.snapshot())
         local st = H.stubClient({ client = assert(H.clientSurface(name, ".")), widgets = true,
             gameData = true, level8 = true, level9 = true })
-        local row = sample(st, "I6")
+        local row, build = sample(st, "I6")
         T.eq(row.complete, true)
         local count = 0
         for id, packed in pairs(row.items) do
@@ -26,7 +26,7 @@ for _, client in ipairs(W.BOTH) do
             T.eq(info[17], v.r == 1, id .. " reagent")
             count = count + 1
         end
-        T.eq(count, name == "era" and 17593 or 20280)
+        T.eq(count, name == "era" and 17593 or build == "1.60.1.71309" and 20280 or 20294)
     end)
     test(name .. " I6 merchant sale uses the measured unit price unless overridden", function()
         W.withRealData("1.60.1.71309")

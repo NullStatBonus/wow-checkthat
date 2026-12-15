@@ -159,6 +159,78 @@ local function runIds(st, G, ids, seconds)
     T.ok(done, "the stage of " .. table.concat(ids, " ") .. " ends")
 end
 
+test("S4 node lists are opt-in and read each Forever tree once without a configuration", function()
+    local _, _, G = session("forever")
+    local called = {}
+    local function forbidden() called[#called + 1] = "configuration access" end
+    H.stub(_G, "Constants", setmetatable({}, { __index = forbidden }))
+    H.stub(_G, "UnitClass", function() return nil, "MAGE", 8 end)
+    H.stub(_G, "C_SpecializationInfo", {
+        GetNumSpecializationsForClassID = function() return 3 end,
+        GetSpecializationInfoForClassID = function(_, i) return 60 + i end,
+    })
+    H.stub(_G, "C_ClassTalents", {
+        GetTraitTreeForSpec = function(id) return id == 63 and 700 or 600 end,
+        InitializeViewLoadout = forbidden,
+    })
+    H.stub(_G, "C_Traits", {
+        GetTreeNodes = function(tree)
+            called[#called + 1] = tree
+            return tree == 600 and { 301, 302 } or { 303 }
+        end,
+        GetConfigInfo = forbidden,
+        GetNodeInfo = forbidden,
+        GetEntryInfo = forbidden,
+        GetDefinitionInfo = forbidden,
+    })
+    H.stub(G, "put", forbidden)
+    local value, why, finished
+    G.treeNodesOnly(function(result, err)
+        value, why, finished = result, err, (finished or 0) + 1
+    end)
+    T.eq(finished, 1)
+    T.eq(why, nil)
+    T.same(value, {
+        specs = { { specID = 61, treeID = 600 }, { specID = 62, treeID = 600 }, { specID = 63, treeID = 700 } },
+        treeIDs = { 600, 700 },
+        trees = {
+            { treeID = 600, nodeList = { n = 1, v = { { 301, 302 } } }, nodeCount = 2 },
+            { treeID = 700, nodeList = { n = 1, v = { { 303 } } }, nodeCount = 1 },
+        },
+    })
+    T.same(called, { 600, 700 })
+    H.stub(C_Traits, "GetTreeNodes", function(tree)
+        if tree == 600 then return { 301, 302 } end
+        return {}
+    end)
+    G.treeNodesOnly(function(result, err)
+        T.eq(result, nil)
+        T.ok(type(err) == "string" and err:find("700", 1, true))
+    end)
+    H.stub(_G, "InCombatLockdown", function() return true end)
+    H.stub(C_ClassTalents, "GetTraitTreeForSpec", forbidden)
+    G.treeNodesOnly(function(result, err)
+        T.eq(result, nil)
+        T.ok(type(err) == "string" and err:find("combat", 1, true))
+    end)
+    T.same(called, { 600, 700 })
+end)
+
+test("S4 node lists reject Era before reading a trait API", function()
+    local _, _, G = session("era")
+    local called = false
+    H.stub(_G, "C_ClassTalents", { GetTraitTreeForSpec = function() called = true end })
+    H.stub(_G, "C_Traits", { GetTreeNodes = function() called = true end })
+    local finished
+    G.treeNodesOnly(function(value, err)
+        finished = true
+        T.eq(value, nil)
+        T.ok(type(err) == "string" and err:find("Forever", 1, true))
+    end)
+    T.ok(finished)
+    T.eq(called, false)
+end)
+
 test("W23 and the template readers make EditBoxes that never take the keyboard and end hidden", function()
     local st, _, G = session("era")
     local boxes, auto = {}, {}
@@ -731,6 +803,12 @@ test("W13 enumeration failure preserves previous readings without reporting succ
     G.text = function(s) if s == "UIParent" then error("enumeration interrupted") end return text(s) end
     SlashCmdList.CTPROBE("gaps read W13")
     st.advance(0.5)
+    T.ok(G.db().W13 == old)
+    old.v.complete = false
+    T.eq(G.frameParentsStage.parts(), 0)
+    local skipped
+    G.frameParentsStage[2]({}, function(noPart) skipped = noPart end, function() error("unexpected retry") end)
+    T.eq(skipped, true, "a failed zero-part scan cannot add a reload")
     T.ok(G.db().W13 == old)
     for _, line in ipairs(CTProbeDB.log or {}) do
         T.ok(not line:find("gaps: W13 read", 1, true), "failed scan must not log success")

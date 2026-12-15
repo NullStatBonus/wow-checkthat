@@ -69,7 +69,7 @@ local function calibration(path)
             assert(file:write(label, "\n"))
             assert(file:close())
         end
-        if not replay then return rows[key].v end
+        if not replay then return rows[key].v, rows[key].sourceBuild or client.build end
     end
 end
 

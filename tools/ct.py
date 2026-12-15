@@ -4337,6 +4337,17 @@ def _unpack_gap_row(s, keep):
         return _gap_value(s, 0, keep)
     return _gap_value(obj, 0, keep)
 
+def item_scope_matches(client, build, items):
+    if client != "forever" or build != "1.60.1.71346":
+        return True
+    try:
+        with open(os.path.join(ROOT, "tools", "recordings", "forever-items.json"), encoding="utf-8") as source:
+            recorded = json.load(source)["items"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return isinstance(recorded, dict) and items.keys() == recorded.keys()
+
+
 def item_field_rows(items):
     """Validate packed I6 rows before they enter the bundle or the Lua decoder."""
     if isinstance(items, list):
@@ -4472,6 +4483,8 @@ def probe_gaps(sv_path):
                     v = reading["v"]
                     v["items"] = {k: json.dumps(row, separators=(",", ":"), sort_keys=True)
                                   for k, row in item_field_rows(v["items"])}
+                    if not item_scope_matches(client, build, v["items"]):
+                        raise ValueError("I6 item IDs do not match the bundled recording for " + build)
                 reading["sourceBuild"] = build
                 _store_gap(got["gaps"].setdefault(gid, {}), gid, char, reading)
     return out

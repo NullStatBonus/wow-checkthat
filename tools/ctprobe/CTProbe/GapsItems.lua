@@ -301,6 +301,85 @@ local function itemFieldsStage(st, done, again)
     end
     slice()
 end
+-- Manual I6 only. Keep an incomplete scan outside gaps so it cannot replace
+-- a complete reading. No inventory, harvest, collect or automatic login path.
+function G.refreshItems()
+    local scope = ns.itemScope
+    if not scope or G.client() ~= "forever" or G.build() ~= scope.build then
+        ns.say("I6: different build from the bundled item list")
+        return
+    end
+    local ids = {}
+    for first, last in scope.ranges:gmatch("(%d+)%-(%d+)") do
+        first, last = tonumber(first), tonumber(last)
+        if first <= (ids[#ids] or 0) or last < first or last - first >= scope.count then
+            ns.say("I6: invalid item list")
+            return
+        end
+        for id = first, last do ids[#ids+1] = id end
+    end
+    if #ids == 0 or #ids ~= scope.count then ns.say("I6: incomplete item list") return end
+    G.db()
+    for _, rows in pairs(CTProbeDB.gaps[scope.build]) do
+        if rows.I6 and G.DONE.I6(rows.I6) then
+            ns.say("I6: this build already has a completed reading")
+            return
+        end
+    end
+    local scan = CTProbeDB.itemRefresh
+    if type(scan) ~= "table" or scan.build ~= scope.build or type(scan.items) ~= "table" then
+        scan = { build = scope.build, items = {} }
+        CTProbeDB.itemRefresh = scan
+    end
+    local items = {}
+    local pos, pending, attempt = 1, {}, 0
+    local function slice()
+        if G.itemScan ~= slice then return end
+        if InCombatLockdown() then C_Timer.After(1, slice) return end
+        -- No more than eight IDs in flight. Never release another batch
+        -- while the client still owes a reply to this one.
+        if #pending == 0 then
+            attempt = 0
+            local stop = math.min(#ids, pos + 255)
+            while pos <= stop and #pending < 8 do
+                local id = ids[pos]
+                local saved = scan.items[id]
+                local fields = type(saved) == "string" and ns.unpackRow(saved)
+                if type(fields) == "table" and next(fields) then items[id] = saved
+                else pending[#pending+1] = id end
+                pos = pos + 1
+            end
+        end
+        for i = #pending, 1, -1 do
+            local id = pending[i]
+            local row = readFields(id)
+            if row and next(row) then
+                items[id] = packField(row)
+                scan.items[id] = items[id]
+                table.remove(pending, i)
+            elseif attempt == 0 and C_Item and C_Item.RequestLoadItemDataByID then
+                pcall(C_Item.RequestLoadItemDataByID, id)
+            end
+        end
+        if #pending > 0 then
+            attempt = attempt + 1
+            if attempt <= 4 then C_Timer.After(attempt * 0.4, slice) return end
+            G.itemScan = nil
+            ns.say("I6: waiting for item " .. pending[1] .. ". /reload to save, then /ctp gaps items to resume")
+        elseif pos <= #ids then
+            C_Timer.After(0.05, slice)
+        else
+            G.itemScan = nil
+            G.put("I6", { fields = FIELD_KEYS, items = items, complete = true })
+            CTProbeDB.itemRefresh = nil
+            ns.say("I6: " .. #ids .. " items complete. /reload to save")
+        end
+    end
+    G.itemScan = slice
+    ns.say("I6: checking " .. #ids .. " items. Combat pauses the scan. /ctp gaps stop to pause")
+    slice()
+end
+
 G.itemFieldsStage = { "itemfields", itemFieldsStage, part = true, parts = function() return fieldsComplete(true) and 0 or math.max(1, math.ceil(#itemIds() / FIELD_PART)) end }
 if ns.addCollectStage then ns.addCollectStage(G.itemFieldsStage) end
 

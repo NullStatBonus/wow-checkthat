@@ -493,6 +493,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
             if name == "I6":
                 if data.get("complete") is not True or not isinstance(data["items"], dict):
                     return "missing"
+                if not ct.item_scope_matches(client, row.get("sourceBuild", build), data["items"]):
+                    return "missing"
                 try:
                     for key, _ in ct.item_field_rows(data["items"]):
                         if not isinstance(data["items"][key], str):

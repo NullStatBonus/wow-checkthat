@@ -111,6 +111,7 @@ local function observe(...)
 end
 
 local frame, run
+function ns.inventoryRunning() return run ~= nil end
 local function read(job)
     local receiver = job[1] == "Frame"
     local owner = receiver and frame or _G[job[1]]

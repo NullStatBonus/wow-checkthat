@@ -372,8 +372,35 @@ local function playerTrees()
             if okT and type(tree) == "number" and not seen[tree] then seen[tree] = true; trees[#trees + 1] = tree end
         end
     end
-    return trees, specs
+    return trees, specs, count
 end
+
+-- Opt-in S4 reading after the native crash (#844). One node-list call per tree.
+function G.treeNodesOnly(done)
+    if G.client() ~= "forever" then return done(nil, "S4 node lists require Forever") end
+    if InCombatLockdown() then return done(nil, "S4 node lists are unavailable in combat") end
+    local trees, specs, count = playerTrees()
+    if #trees == 0 or count > 5 then return done(nil, "S4 could not read the class trees") end
+    for i = 1, count do
+        local tree = specs[i] and specs[i].treeID
+        if type(tree) ~= "number" or tree <= 0 or tree % 1 ~= 0 then
+            return done(nil, "S4 could not read the tree for specialization " .. i)
+        end
+    end
+    local out = { specs = specs, treeIDs = trees, trees = {} }
+    for i, tree in ipairs(trees) do
+        local list = G.ret("C_Traits.GetTreeNodes", tree)
+        local ids = list.v and list.v[1]
+        local err = "S4 could not read node IDs for tree " .. tree
+        if list.n ~= 1 or type(ids) ~= "table" or #ids == 0 then return done(nil, err) end
+        for _, id in ipairs(ids) do
+            if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 then return done(nil, err) end
+        end
+        out.trees[i] = { treeID = tree, nodeList = list, nodeCount = #ids }
+    end
+    done(out)
+end
+
 G.async("S4", function(finish)
     local out = { viewConfigID = viewConfig(), hasInitializeViewLoadout = type(G.resolve("C_ClassTalents.InitializeViewLoadout")) == "function" }
     local trees, specs = playerTrees()

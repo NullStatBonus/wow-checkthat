@@ -1334,6 +1334,7 @@ local function harvestItems(first, last, onDone)
     if not first then say("harvest: write the item id range, such as /ctp harvest items 1 60000") return end
     local h = harvestDB()
     h.items = h.items or {}
+    ctNS.harvestingItems = true
     itemRun = itemRun + 1
     local run = itemRun
     itemPending = {}
@@ -1359,6 +1360,7 @@ local function harvestItems(first, last, onDone)
     end)
     local request = C_Item and C_Item.RequestLoadItemDataByID
     local function finish()
+        ctNS.harvestingItems = nil
         itemEvents:SetScript("OnEvent", nil)
         local silent = pendingN + lateN -- no answer in time: an old row stays, it is not proof the item is gone
         itemPending = {}
@@ -2878,6 +2880,31 @@ function ctNS.tableKeys()
 end
 
 SlashCmdList.CTPROBE = function(msg)
+    if ctNS.gaps and ctNS.gaps.itemScan then
+        if msg == "gaps stop" then
+            ctNS.gaps.itemScan = nil
+            say("I6: paused. /reload to save, then /ctp gaps items to resume")
+        else
+            say("I6: scan in progress. /ctp gaps stop to pause")
+        end
+        return
+    end
+    if msg == "gaps items" or msg == "gaps nodes" then
+        if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
+            or ctNS.harvestingItems
+            or (CTProbeDB.collect and CTProbeDB.collect.running) then
+            say("gaps: wait for login and other scans to finish")
+        elseif msg == "gaps items" then
+            gaps().refreshItems()
+        else
+            gaps().treeNodesOnly(function(value, err)
+                if not value then say("gaps: " .. err) return end
+                gaps().put("S4", value)
+                say("gaps: S4 node lists read. /reload to save")
+            end)
+        end
+        return
+    end
     if msg == "build" then build()
     elseif msg == "inventory" or msg:match("^inventory%s") then
         if valueRun or collectBusy or (CTProbeDB and CTProbeDB.collect and CTProbeDB.collect.running) then

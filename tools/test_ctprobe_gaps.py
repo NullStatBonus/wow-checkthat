@@ -287,6 +287,16 @@ class Importer(unittest.TestCase):
         self.assertEqual(fr["parent"], "UIParent")
         self.assertNotIn("name", fr, "private key dropped after unpacking W13 frame")
 
+    def test_short_current_forever_item_scan_cannot_replace_complete_capture(self):
+        from unittest.mock import patch
+        build = "1.60.1.71346"
+        rec = {"complete": True, "items": {"2589": '{"p":13}'}}
+        db = {"gapsInfo": {build: {"toc": 16001}},
+              "gaps": {build: {"MAGE-Human-60": {"I6": {"v": rec}}}}}
+        with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
+            with self.assertRaisesRegex(ValueError, "I6 item IDs"):
+                self.ct.probe_gaps(self.src)
+
     def test_interrupted_item_fields_never_replace_complete_rows(self):
         from unittest.mock import patch
         key = "WARRIOR-Human-60"
