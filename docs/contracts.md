@@ -1904,3 +1904,7 @@ The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitl
 ## Legacy critter summon
 
 Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical API entry](https://warcraft.wiki.gg/wiki/API:SummonRandomCritter) describes a UI error after deprecation. Forever's shared SlashCommands uses `C_PetJournal.SummonRandomPet` for modern summons. The Forever event manifest specifies a numeric index and string for `UI_ERROR_MESSAGE`. Level 9 uses a supplied error and the existing event queue. CTProbe did not observe this call, its payload or its timing on Forever.
+
+## Battleground point defaults
+
+Era 71313 and Forever 71346 list `GetBattlegroundPoints(team)`. The disabled scoring block in [WorldStateFrame.lua](https://github.com/Gethe/wow-ui-source/blob/5.3.0/FrameXML/WorldStateFrame.lua) reads current points followed by maximum points. The [historical API entry](https://warcraft.wiki.gg/wiki/API:GetBattlegroundPoints) reports two zeroes on 5.3. Level 9 uses those numeric defaults for either team. Neither target build supplied a live result. The call remains unresolved for scoring behavior.

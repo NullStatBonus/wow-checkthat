@@ -1,6 +1,23 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 
 for _, client in ipairs({ "era", "forever" }) do
+    test("Battleground points retain two numeric defaults on " .. client, function()
+        T.finally(H.snapshot())
+        local st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+            level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+        local defaults = {}
+        st.onDefault = function(path, team)
+            if path == "GetBattlegroundPoints" then defaults[#defaults + 1] = team end
+        end
+        local function check(...)
+            T.eq(select("#", ...), 2)
+            T.same({ ... }, { 0, 0 })
+        end
+        check(GetBattlegroundPoints(0))
+        check(GetBattlegroundPoints(1))
+        T.same(defaults, { 0, 1 })
+    end)
+
     test("Rated battleground metadata comes from an explicit fixture on " .. client, function()
         T.finally(H.snapshot())
         local st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
