@@ -759,3 +759,10 @@ The idle replay SHALL use the recorded character level and SHALL NOT award bindi
 #### Scenario: Independent binding profile
 - **WHEN** the idle replay runs alone with a different binding count
 - **THEN** it can check the idle results without reading or crediting the key binding calibration
+
+### Requirement: Error handler startup evidence
+The H10 collector SHALL require a matching companion build and a callable prior handler before replacement. Replay SHALL compare the companion startup handler and require restoration.
+
+#### Scenario: Previous build retained
+- **WHEN** the most recent companion reading belongs to another build
+- **THEN** H10 waits without replacing the handler

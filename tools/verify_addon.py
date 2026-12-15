@@ -169,7 +169,7 @@ CALIBRATION_FIELDS = {
     "H4": ("absent", "addons", "invented"),
     "H6": ("unknownRegistered", "lowerRegistered"), "I4": ("answers", "events", "request"),
     "H9": ("info", "exists", "enable", "deps", "index"),
-    "H10": ("now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
+    "H10": ("early", "now", "set1", "pcallError", "xpcallError", "nonFunction", "restore"),
     "H12": ("meta", "secrets", "gamePad", "createSecureDelegate", "issecretvalue"),
     "I6": ("items",),
     **ct.PROFILE_SCENES,
@@ -623,6 +623,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
             if name in ("H1", "H2", "H7") and data.get("loaded") is not True:
                 return "missing"
             if name == "H2" and not (isinstance(data.get("locale"), str) and data["locale"]):
+                return "missing"
+            if name == "H10" and (data.get("earlyLoaded") is not True or data.get("restored") is not True):
                 return "missing"
             if name == "H12" and data.get("loggedIn") is not False:
                 return "missing"

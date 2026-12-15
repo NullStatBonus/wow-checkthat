@@ -2,6 +2,19 @@ local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local sample = W.calibration()
 
+local earlyFile = assert(loadfile("tools/ctprobe/!CTEarly/!CTEarly.lua"))
+local function startupHandler(name)
+    local restore = H.snapshot()
+    T.finally(restore)
+    H.stubClient({ client = assert(H.clientSurface(name, ".")), widgets = true,
+        gameData = true, level8 = true, level9 = true, loggedIn = false })
+    local ns = {}
+    earlyFile("!CTEarly", ns)
+    local reading = ns.run.fileScope.errorHandler
+    restore()
+    return reading
+end
+
 local function probeRegistration(result)
     local frame = CreateFrame("Frame")
     local function errorText(method, ...)
@@ -38,8 +51,11 @@ for _, client in ipairs(W.BOTH) do
         T.same(result, expected, name .. " H6 registration")
     end)
     test("level 9: error handler round trip matches " .. name .. " H10", function()
+        local early = startupHandler(name)
         W.final(function(_, st)
             sample(st, "H10", function(expected)
+                T.eq(expected.earlyLoaded, true, name .. " H10 early load")
+                T.same(early, expected.early, name .. " H10 early handler")
                 local loaded, original = pcall(geterrorhandler)
                 local calls = 0
                 local function mine(message) calls = calls + 1; return message end

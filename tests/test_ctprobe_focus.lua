@@ -184,6 +184,29 @@ test("play keeps the first two item moves while waiting for other scenes", funct
     T.eq(item.pickup3, nil)
 end)
 
+test("H10 ignores missing or stale startup evidence before changing the error handler", function()
+    local _, G = session()
+    local calls = 0
+    H.stub(_G, "seterrorhandler", function() calls = calls + 1 end)
+    local run = { fileScope = { errorHandler = { fn = "function", ok = true, handler = "function" } } }
+    H.stub(_G, "CTEarlyDB", { runs = { run } })
+    for _, build in ipairs({ false, "1.60.1 71309 Oct 1 2026 16001", "1.60.1 713460 Oct 1 2026 16001" }) do
+        run.build = build or nil
+        T.eq(G.readers.H10.fn(), G.WAIT)
+    end
+    run.build = table.concat({ GetBuildInfo() }, " ")
+    run.fileScope = nil
+    T.eq(G.readers.H10.fn(), G.WAIT)
+    T.eq(calls, 0)
+    run.fileScope = { errorHandler = { fn = "function", ok = true, handler = "function" } }
+    T.same(G.readers.H10.fn().early, run.fileScope.errorHandler)
+    T.ok(calls > 0)
+    calls = 0
+    H.stub(_G, "geterrorhandler", function() return nil end)
+    T.eq(G.readers.H10.fn(), G.WAIT)
+    T.eq(calls, 0)
+end)
+
 test("watch distinguishes a quest window, a vendor with quests and a quest-only menu", function()
     local _, G = session()
     SlashCmdList.CTPROBE("gaps watch")

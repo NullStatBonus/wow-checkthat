@@ -218,6 +218,24 @@ class Verification(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(set(log.read_text().splitlines()), {"forever " + gid for gid in groups})
 
+    def test_error_handler_replay_checks_the_startup_observation(self):
+        bundle = aligned_gaps()["forever"]
+        row = next(iter(bundle["gaps"]["H10"].values()))
+        observed = row["v"]
+        data = dict(build=bundle["build"], gaps={"H10": {"startup": row}})
+        with patch.dict(v.CALIBRATION_FIELDS, {"H10": v.CALIBRATION_FIELDS["H10"]}, clear=True):
+            self.assertEqual(v.gap_build(data, "forever"), bundle["build"])
+            for bad in (dict(earlyLoaded=False), dict(early={}), dict(restored=False)):
+                with patch.dict(observed, bad):
+                    self.assertEqual(v.gap_build(data, "forever"), "missing")
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, CT_CALIBRATION_DIR=tmp)
+            observed["early"]["handler"] = "nil"
+            Path(tmp, "H10.json").write_text(json.dumps({"forever": data}))
+            result = ct.run_luajit(["tests/test_level9_registration_calibration.lua", "forever H10"], ct.ROOT, env=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("H10 early", result.stdout + result.stderr)
+
     def test_idle_profile_replays_without_binding_credit_and_checks_level_cost(self):
         bundle = aligned_gaps()["forever"]
         row = next(iter(bundle["gaps"]["M15"].values()))

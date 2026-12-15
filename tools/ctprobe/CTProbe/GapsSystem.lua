@@ -325,13 +325,16 @@ G.idle("H10", function()
     local early = rawget(_G, "CTEarlyDB")
     local runs = type(early) == "table" and type(early.runs) == "table" and early.runs or {}
     local run = runs[#runs]
-    if run == nil then return G.WAIT end -- the !CTEarly companion is not enabled
-    local out = { earlyLoaded = true }
-    out.early = run and run.fileScope and copy(run.fileScope.errorHandler, 1) or nil
+    -- !CTEarly retains ten runs across client updates. Never label an old startup with this build.
+    if type(run) ~= "table" or type(run.build) ~= "string" or run.build ~= table.concat({ GetBuildInfo() }, " ")
+        or type(run.fileScope) ~= "table" or type(run.fileScope.errorHandler) ~= "table"
+        or not next(run.fileScope.errorHandler) then return G.WAIT end
+    local out = { earlyLoaded = true, early = copy(run.fileScope.errorHandler, 1) }
     local get, set = rawget(_G, "geterrorhandler"), rawget(_G, "seterrorhandler")
     out.get, out.set = own(type(get)), own(type(set))
     if type(get) ~= "function" or type(set) ~= "function" then return out end
     local okOld, old = pcall(get)
+    if not okOld or type(old) ~= "function" then return G.WAIT end
     out.now = { ok = okOld, handler = own(type(old)) }
     local called = 0
     local mine = function(m) called = called + 1; return m end

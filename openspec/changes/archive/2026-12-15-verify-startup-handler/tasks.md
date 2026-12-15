@@ -1,0 +1,2 @@
+- [x] Reject stale companion data and unsafe handler replacement.
+- [x] Verify startup and restoration with negative controls.
