@@ -819,6 +819,21 @@ In `ctx.state`, set `progression.activeTimerunningSeasonID` independently of
 the player's `progression.timerunningSeasonID`. Scrapping queue edits signal
 `SCRAPPING_MACHINE_PENDING_ITEM_CHANGED` after the change and preserve items.
 
+On Forever, supply a complete artifact snapshot with `ctx.state`. For example,
+
+```lua
+ctx.state({ progression = { remixArtifact = {
+    slots = { [16] = true },
+    appearances = { [7] = { uiCameraID = 8, altHandUICameraID = 9 } },
+    current = { itemID = 12, specIndex = 2, traitTreeID = 31,
+        artifactAppearanceID = 7, appearanceModID = 0, altOnTop = true,
+        art = { textureKit = "bronze", titleName = "Hourglass",
+            uiModelSceneID = 3, spellVisualKitID = 4 } },
+} } })
+```
+
+Unlisted slots return false. Omit `current` for a closed selection. Optional fields include `specIndex`, `traitTreeID`, `art`, `altItemID`, `itemAppearanceID` and `altItemAppearanceID`. Clearing the selection keeps equipped slots and appearance cameras. This fixture does not start a season or open a panel.
+
 ### Achievement, cursor and service fixtures
 
 On either client, give `ctx.character` an `achievements.latestUpdatedStats` list

@@ -961,6 +961,8 @@ the Forever Unit result shape. Era names are censused, with no direct sample.
 Historical Classic PVPFrame supplies roster sort keys. PvpInfo documents the
 optional query flag on the roster update.
 
+The Forever census includes all eight C_RemixArtifactUI methods. RemixArtifactUIDocumentation.lua gives the return shapes. Blizzard_RemixArtifactUI reads item details and camera IDs and clears the item on hide. Blizzard_RemixArtifactTutorialUI checks the equipped slot and specialization. The harness assumes the slot and camera catalogs survive closing the selection. No live call, season availability or panel activation was measured. Era lacks the namespace.
+
 On Forever, TimerunningUtil distinguishes active and player seasons.
 ArdenwealdGardening, LegendaryCrafting and ScrappingMachineUI documentation
 provide result and event shapes. One refresh per bulk removal is a simulator

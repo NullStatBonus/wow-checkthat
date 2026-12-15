@@ -1,0 +1,3 @@
+- [x] 1.1 Check both censuses, pinned providers, callers and return shapes.
+- [x] 1.2 Reproduce missing selection and invalid snapshot acceptance.
+- [x] 1.3 Implement and test queries, clearing, reset and client boundaries.

@@ -331,6 +331,8 @@ At level 9, `ctx.assertClean()` reports insecure calls to `SetMoveEnabled`, `Set
 
 Level 9 consumes each true `ctx.state` limitedInput allowance once per supplied map. Explicit false or spent allowances block addon attempts for `ctx.assertClean()`. A click consumes MouseDown and MouseUp together. Missing allowances, unsupported arguments and simulated secure calls stay unresolved. No mouse input is sent.
 
+Forever level 9 accepts `ctx.state` with `progression.remixArtifact`. Supply `slots`, `appearances` and an optional `current` selection. Clearing the selection preserves the two catalogs. The fixture does not enable a game mode.
+
 Both builds accept `ctx.state` with `adventureMap.followerTypeID` or an `archaeologySurvey` outcome. On Era, switching `archaeologyOpen` from true to false notifies listeners. Era supplies no map or research functions.
 
 On Forever, seed offers with `ctx.character({questgiver={available={{id=7, title="Scout", adventure=true, normalizedX=.2, normalizedY=.5}}}})`. Add `zoneChoice=true` for a zone choice. Use `ctx.state({adventureMap={mapID=91, insets={{mapID=17, detailTiles={71,84}}}}, adventureJournal={canBeShown=true, pages={{{title="Scout", action="AJ_QUEST_LOG_OPEN", questID=7, uiMapID=9}}}}})`. Map inset and tile indices start at one. The journal page offset starts at zero. Supply up to three suggestions per page in the desired order.

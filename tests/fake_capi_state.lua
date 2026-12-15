@@ -9289,6 +9289,54 @@ return function(env)
                 assert(nonnegativeInteger(before) and nonnegativeInteger(after), "level squish needs nonnegative levels")
             end
         end
+        -- RemixArtifactUIDocumentation and RemixArtifactFrameMixin:OnHide.
+        -- Closing the selection does not change the equipped slots or camera catalog.
+        local function checkRemix(r)
+            local function id(v) return nonnegativeInteger(v) and v > 0 end
+            assert(type(r) == "table" and (r.slots == nil or type(r.slots) == "table")
+                and (r.appearances == nil or type(r.appearances) == "table"), "remixArtifact needs a snapshot")
+            for slot, enabled in pairs(r.slots or {}) do
+                assert(id(slot) and type(enabled) == "boolean", "remixArtifact needs boolean slots")
+            end
+            for key, a in pairs(r.appearances or {}) do
+                assert(id(key) and type(a) == "table" and id(a.uiCameraID)
+                    and (a.altHandUICameraID == nil or id(a.altHandUICameraID)), "remixArtifact needs camera IDs")
+            end
+            local c = r.current
+            if c == nil then return end
+            assert(type(c) == "table" and id(c.itemID) and id(c.artifactAppearanceID)
+                and nonnegativeInteger(c.appearanceModID) and type(c.altOnTop) == "boolean", "remixArtifact needs item details")
+            for _, key in ipairs({ "altItemID", "itemAppearanceID", "altItemAppearanceID", "specIndex", "traitTreeID" }) do
+                assert(c[key] == nil or id(c[key]), "remixArtifact needs a positive " .. key)
+            end
+            local a = c.art
+            assert(a == nil or type(a) == "table" and type(a.textureKit) == "string" and type(a.titleName) == "string"
+                and nonnegativeInteger(a.uiModelSceneID) and nonnegativeInteger(a.spellVisualKitID), "remixArtifact needs art details")
+        end
+        local function remix(name, read)
+            local path = "C_RemixArtifactUI." .. name
+            def(path, function(...)
+                local r = S.progression.remixArtifact
+                if r then return read(r, r.current, ...) end
+                if st.onDefault then st.onDefault(path, ...) end
+                if name == "GetArtifactItemInfo" then return 0, nil, 0, 0, nil, nil, false end
+                if name == "GetAppearanceInfoByID" then return 0, nil end
+            end)
+        end
+        remix("GetCurrArtifactItemID", function(_, c) return c and c.itemID end)
+        remix("GetCurrItemSpecIndex", function(_, c) return c and c.specIndex end)
+        remix("GetCurrTraitTreeID", function(_, c) return c and c.traitTreeID end)
+        remix("GetArtifactItemInfo", function(_, c)
+            if c then return c.itemID, c.altItemID, c.artifactAppearanceID, c.appearanceModID,
+                c.itemAppearanceID, c.altItemAppearanceID, c.altOnTop end
+        end)
+        remix("GetArtifactArtInfo", function(_, c) if c and c.art then return copy(c.art) end end)
+        remix("GetAppearanceInfoByID", function(r, _, id)
+            local a = r.appearances and r.appearances[id]
+            if a then return a.uiCameraID, a.altHandUICameraID end
+        end)
+        remix("ItemInSlotIsRemixArtifact", function(r, _, slot) return r.slots ~= nil and r.slots[slot] == true end)
+        remix("ClearRemixArtifactItem", function(r) r.current = nil end)
         capi.areas.progression = function(v)
             if v == false then return setProgression(v) end
             assert(type(v) == "table", "progression needs a table or false")
@@ -9296,6 +9344,7 @@ return function(env)
                 "progression.showIslandsWeeklyPOI needs a boolean")
             assert(v.activeTimerunningSeasonID == nil or nonnegativeInteger(v.activeTimerunningSeasonID),
                 "progression.activeTimerunningSeasonID needs a nonnegative season ID")
+            if v.remixArtifact ~= nil then checkRemix(v.remixArtifact) end
             local squish = v.levelSquish
             if squish ~= nil then
                 assert(type(squish) == "table" and (squish.followersByCap == nil or type(squish.followersByCap) == "table"),
