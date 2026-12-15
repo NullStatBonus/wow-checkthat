@@ -112,6 +112,24 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_plunderstorm_defers_only_mode_specific_end_match_map_and_action_paths(self):
+        gate = "C_GameRules.IsPlunderstorm"
+        paths = {"C_EndOfMatchUI.GetEndOfMatchDetails", "C_WorldLootObject.DoesSlotMatchInventoryType"}
+        paths.update("C_WowLabsDataManager." + method for method in (
+            "GetConfirmedWoWLabsArea", "GetWoWLabsAreaInfo", "SelectWoWLabsArea",
+            "QuerySelectedWoWLabsArea", "QueryWoWLabsAreaInfo", "PushCircleInfoToLua"))
+        expected = {("cApi", name): gate for name in paths}
+        names = set(expected) | {("cApi", name) for name in (
+            gate, "C_ArrowCalloutManager.AcknowledgeCallout", "C_ArrowCalloutManager.HideCallout",
+            "C_WorldLootObject.OnWorldLootObjectClick",
+            "C_LobbyMatchmakerInfo.IsInQueue", "C_WoWLabsMatchmaking.GetNumPartyInvites",
+            "C_WowLabsDataManager.IsInPrematch", "C_WowLabsDataManager.Other")}
+        capture = {"build": "1", "match": {gate: [False]}}
+        self.assertEqual(cov.deferred_features("1", names, capture), expected)
+        self.assertEqual(cov.deferred_features("2", names, capture), {})
+        capture["match"][gate] = [True]
+        self.assertEqual(cov.deferred_features("1", names, capture), {})
+
     def test_event_scope_requires_exact_gates_and_keeps_raw_gaps(self):
         gate = "C_ChallengeMode.IsChallengeModeEnabled"
         timeline = "C_EncounterTimeline.IsFeatureAvailable"

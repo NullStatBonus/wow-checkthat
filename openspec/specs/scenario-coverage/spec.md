@@ -654,3 +654,10 @@ The inventory SHALL partition unobserved event names into active, deferred and r
 #### Scenario: Empty stock global
 - **WHEN** the pinned script path and empty implementation match a reviewed global
 - **THEN** the inventory identifies a client hook without simulated behavior credit
+
+### Requirement: Mode-specific map paths and shared stock hooks
+The inventory SHALL defer only reviewed Plunderstorm paths on a matching inactive capture and identify verified empty stock callbacks without behavior credit.
+
+#### Scenario: Shared world loot widget
+- **WHEN** the capture reports Plunderstorm inactive
+- **THEN** the mode-specific slot matcher is deferred and the shared click handler stays active

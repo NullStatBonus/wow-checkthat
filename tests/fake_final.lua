@@ -1790,6 +1790,16 @@ return function(env)
         local main = s and s.equipment and s.equipment[16]
         return type(main) == "table" and main.artifactDisabled == true
     end)
+    -- OverrideActionBar wires pitch button presses and releases to native requests.
+    -- Record the request without changing aim or simulated input state.
+    local function requestVehicleAim(direction, phase)
+        if call("IsUsingVehicleControls") then S().vehicleAimRequest = { direction = direction, phase = phase } end
+    end
+    def("VehicleAimUpStart", function() requestVehicleAim("up", "start") end)
+    def("VehicleAimUpStop", function() requestVehicleAim("up", "stop") end)
+    def("VehicleAimDownStart", function() requestVehicleAim("down", "start") end)
+    def("VehicleAimDownStop", function() requestVehicleAim("down", "stop") end)
+
     ---------------------------------------------------------------- macro icons, console commands, trait export, scrapping, bind rules, achievements (feat/bar-forever-last)
     -- SecureTemplates dispatches saved macros or text. SlashCommands can request a stop.
     -- Record the dispatch only. The harness never executes macro content.

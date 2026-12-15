@@ -10200,6 +10200,41 @@ for _, client in ipairs({"era", "forever"}) do
     end)
 end
 
+for _, client in ipairs({"era", "forever"}) do
+    test("empty stock table methods: " .. client .. " keeps shared no-op callbacks", function()
+        local source = H.uiSourceDir(client)
+        if not source then return end
+        local st = uisClient(client, source)
+        local hooks = {
+            CatalogShopDefaultProductCardMixin = {"Init", "OnClick"},
+            EmbeddedPurchaseButtonMixin = {"OnLoad"},
+            InvisibleMouseOverFrameMixin = {"OnEnter", "OnLeave"},
+            RingedFrameWithTooltipMixin = {"AddExtraStuffToTooltip"},
+            RingedMaskedButtonMixin = {"AddExtraStuffToTooltip"},
+            SliderControlFrameMixin = {"OnEnter", "OnLeave"},
+            SliderAndEditControlMixin = {"OnEnter", "OnLeave"},
+            SocialOverrides = {"AdjustSocialSettings", "CreateBlockNeighborhoodInvitesSetting"},
+        }
+        if client == "forever" then
+            hooks.SliderWithButtonsAndLabelMixin = {"OnEnter", "OnLeave"}
+            T.eq(st.clientHooks["SocialOverrides.CreateCensorMessagesSetting"], nil)
+        else
+            hooks.SocialOverrides[#hooks.SocialOverrides + 1] = "CreateCensorMessagesSetting"
+        end
+        for owner, methods in pairs(hooks) do
+            for _, method in ipairs(methods) do
+                local path = owner .. "." .. method
+                T.eq(st.installedFrom[path], "blizzard-ui", path)
+                T.eq(st.clientHooks[path], true, path)
+                T.eq(select("#", _G[owner][method]({})), 0, path)
+            end
+        end
+        T.eq(st.clientHooks["CatalogShopDefaultProductCardMixin.OnLoad"], nil)
+        T.eq(st.clientHooks["SliderControlFrameMixin.SetupSlider"], nil)
+        T.eq(st.clientHooks["Object.static.subclassed"], nil)
+    end)
+end
+
 test("popup source: Forever uses the Camelot bind-warning result", function()
     local source = H.uiSourceDir("forever")
     if not source then return end

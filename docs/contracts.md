@@ -663,6 +663,21 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both pinned OverrideActionBar XML files bind vehicle aim press and release.
+PetitionFrame and the guild, quest and PvP event documentation supply the
+registrar, offer and update paths. The Forever Escape handler checks
+spectating. QuestFrame requests auto-accept audio. SpellDisplay forwards
+world loot buttons even outside interaction range. Fixtures supply the
+sound kit and eligible signer. Native timing and service outcomes remain
+unmeasured.
+
+Both EndOfMatchType definitions list Plunderstorm as the only match type
+besides None. Both captures report `C_GameRules.IsPlunderstorm()` false.
+The Forever map gates area selection and circle providers, and the action
+bar loads the slot matcher only for Plunderstorm. Shared loot clicks and
+lobby checks remain active. The loader also verifies empty catalog, hover,
+ringed tooltip, slider and social callbacks by declaration and bytecode.
+
 Both pins expose survey opening and mouse detection. WowSurveyUI and the
 legacy mouse signature support a local request and a device flag. Historical
 ChatFrame splits a leading opaque Battle.net name token from message text.

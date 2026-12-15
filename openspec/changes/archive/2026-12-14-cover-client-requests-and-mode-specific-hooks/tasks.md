@@ -1,0 +1,3 @@
+- [x] 1.1 Exercise vehicle, loot, charter, quest and PvP paths.
+- [x] 1.2 Verify stock hook classification and mode gating.
+- [x] 1.3 Check source overlap and document fixture limits.

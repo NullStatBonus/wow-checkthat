@@ -111,6 +111,12 @@ def inventory_losses(before, after):
 # Only reviewed feature-specific actions and UI. Shared APIs and availability
 # checks still need to reproduce the disabled state.
 FEATURE_PATHS = {
+    # EndOfMatchType has only None and Plunderstorm. The area provider and
+    # slot matcher require the WoWLabs scripts. Shared widgets still handle clicks.
+    "C_GameRules.IsPlunderstorm": (
+        r"C_EndOfMatchUI\.GetEndOfMatchDetails|C_WorldLootObject\.DoesSlotMatchInventoryType|"
+        r"C_WowLabsDataManager\.(GetConfirmedWoWLabsArea|GetWoWLabsAreaInfo|SelectWoWLabsArea|"
+        r"QuerySelectedWoWLabsArea|QueryWoWLabsAreaInfo|PushCircleInfoToLua)"),
     "C_LFGInfo.IsLFDEnabled": r"GetLFDChoiceOrder|DungeonAppearsInRandomLFD",
     "C_LFGInfo.IsLFREnabled": r"GetLFRChoiceOrder",
     "C_ClubFinder.IsEnabled": (

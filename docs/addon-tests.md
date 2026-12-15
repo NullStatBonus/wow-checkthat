@@ -523,6 +523,26 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+With `player={vehicle=true,controllingVehicle=true}`, the vehicle aim start
+and stop calls record `ctx.character().vehicleAimRequest` with a direction
+and phase. On Forever, the stock spell display passes its attached world loot
+object and button to the client. Read `worldLootRequest.unitToken` and
+`worldLootRequest.isLeftClick` on the character snapshot. These traces leave
+pitch, movement and ownership unchanged. Reset and reload clear them.
+
+Both tracks support `interaction.type=Enum.PlayerInteractionType.Registrar`.
+To exercise a guild charter offer, set `ctx.state` with an originator's
+`petition` record and set `petition.offerTargetGUID` to the targeted player.
+Check `petition.offerRequest` for the target GUID and title. The offer adds
+no signature. On a quest row, a `criteriaUpdate` with `specificTreeID`,
+`description`, `numFulfilled` and `numRequired` sends one progress update.
+
+`ClearBattlemaster()` clears the selected battleground and preserves queues.
+On Forever, set `pvp.spectator` for the spectating query. Changes to
+`pvp.battlegrounds`, `pvp.brawl` and `pvp.specialBrawl` notify the PvP lists.
+Supply `sounds.autoAcceptQuestSoundKitID` to observe the sound request from
+`PlayAutoAcceptQuestSound()`.
+
 Both clients read `input.wowMouseDetected` independently of the current input
 device. For a connected Battle.net friend with an online game account, supply
 `social.joinConfirmations[gameAccountID]={questSessionActive=true,tank=false,healer=true,dps=false}`.

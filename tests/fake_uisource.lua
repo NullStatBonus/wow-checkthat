@@ -444,6 +444,35 @@ local emptyGlobals = {
     ["Blizzard_UIPanels_Game/Vanilla/QuestInfo.lua"] = {QuestInfo_ShowGroupSize = true},
     ["Blizzard_UnitFrame/Camelot/Localization.lua"] = {LocalizePlayerFrame_zhCN = true, LocalizePlayerFrame_zhTW = true},
 }
+local sliderHoverHooks = {
+    ["SliderControlFrameMixin.OnEnter"] = true,
+    ["SliderControlFrameMixin.OnLeave"] = true,
+}
+local emptyTableMethods = {
+    ["Blizzard_CatalogShopSharedTemplates/Blizzard_CatalogShop_SharedProductCards.lua"] = {
+        ["CatalogShopDefaultProductCardMixin.Init"] = true,
+        ["CatalogShopDefaultProductCardMixin.OnClick"] = true,
+        ["EmbeddedPurchaseButtonMixin.OnLoad"] = true,
+        ["InvisibleMouseOverFrameMixin.OnEnter"] = true,
+        ["InvisibleMouseOverFrameMixin.OnLeave"] = true,
+    },
+    ["Blizzard_SettingsDefinitions_Frame/Classic/SocialOverrides.lua"] = {
+        ["SocialOverrides.AdjustSocialSettings"] = true,
+        ["SocialOverrides.CreateBlockNeighborhoodInvitesSetting"] = true,
+        ["SocialOverrides.CreateCensorMessagesSetting"] = true,
+    },
+    ["Blizzard_SettingsDefinitions_Frame/Mainline/SocialOverrides.lua"] = {
+        ["SocialOverrides.AdjustSocialSettings"] = true,
+    },
+    ["Blizzard_SettingsDefinitions_Frame/Camelot/SocialOverrides.lua"] = {
+        ["SocialOverrides.CreateBlockNeighborhoodInvitesSetting"] = true,
+    },
+    ["Blizzard_SharedXML/Classic/SharedUIPanelTemplates.lua"] = sliderHoverHooks,
+    ["Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua"] = sliderHoverHooks,
+    ["Blizzard_SharedXML/Shared/FrameTemplate/RingedFrameTemplate.lua"] = {
+        ["RingedFrameWithTooltipMixin.AddExtraStuffToTooltip"] = true,
+    },
+}
 -- Reviewed empty overrides. Require both the declaring method and its reason.
 -- The installed function must still match the file, declaration line and empty body.
 local emptyOverrides = {
@@ -478,8 +507,8 @@ local emptyOverrides = {
     ["StaticOverrideActionBarMixin.PageChangeHandler"] = "these bars always override the top bar on all pages, so we don't need to do anything on page change",
     ["UnitPopupDeleteDiscordMessageButtonMixin.OnClick"] = "discord currently does not support deletion of messages through the socialsdk",
 }
-local function indexHooks(hooks, path, text)
-    if not (text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")
+local function indexHooks(hooks, path, text, reviewed)
+    if not (reviewed or text:find("[Ii]mplement in") or text:find("[Oo]verrid") or text:find("Derive%. Called")
             or text:find("Implement this", 1, true) or path:find("Blizzard_UIWidgets/",1,true)
             or path:match("/Blizzard_WorldMapTemplates%.lua$") or path:match("/MinimapInstanceDifficulty%.lua$")
             or path:match("/BuffFrame%.lua$") or path:match("/ContainerFrame%.lua$")
@@ -499,6 +528,7 @@ local function indexHooks(hooks, path, text)
         note = note and note:lower() or ""
         local signature = body:gsub("%s+%-%-.*$", "")
         local owner, name = signature:match("^function%s+([%w_]+)[:%.]([%w_]+)%b()%s*$")
+        if reviewed and owner and reviewed[owner .. "." .. name] then mark(name, line) end
         -- EventToastManager declares one contiguous group of empty methods.
         if group then
             if method and body:match("^end%s*$") then
@@ -724,7 +754,7 @@ function M.index(folder, client, late)
                     local files = addon == "Blizzard_Tutorials" and tutorialFiles[filename] and index.tutorials or index.files
                     files[#files + 1] = id
                     index.text[id] = { text = text, path = path }
-                    indexHooks(index.hooks, path, text)
+                    indexHooks(index.hooks, path, text, emptyTableMethods[id])
                     local dialogs = addon == "Blizzard_StaticPopup_Game" and filename ~= "StaticPopupSpecial.lua"
                         and rel ~= "Camelot/GameDialogDefs.lua" -- This override exports only GetBindWarning.
                     if not compatibility[addon] and not dialogs and files == index.files then M.scan(text, id, index.byName) end

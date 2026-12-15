@@ -367,6 +367,8 @@ local function interactionEvent(dispatch, row, open, defs, nextTraits)
     dispatch(open and "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kind)
     if kind == _G.Enum.PlayerInteractionType.GuildBanker and defs["C_GuildBank.IsGuildBankEnabled"]() then
         dispatch(open and "GUILDBANKFRAME_OPENED" or "GUILDBANKFRAME_CLOSED")
+    elseif kind == _G.Enum.PlayerInteractionType.Registrar then
+        dispatch(open and "GUILD_REGISTRAR_SHOW" or "GUILD_REGISTRAR_CLOSED")
     elseif kind == _G.Enum.PlayerInteractionType.IslandQueue and defs["C_IslandsQueue.CloseIslandsQueueScreen"] then
         dispatch(open and "ISLANDS_QUEUE_OPEN" or "ISLANDS_QUEUE_CLOSE")
     elseif kind == _G.Enum.PlayerInteractionType.AnimaDiversion and defs["C_AnimaDiversion.CloseUI"] then
@@ -6476,6 +6478,12 @@ return function(env)
             local row = r and r.worldLootObject
             return type(row) == "table" and row.inRange == true
         end
+        -- SpellDisplay forwards the button even when the object is out of range.
+        d["C_WorldLootObject.OnWorldLootObjectClick"] = function(unit, left)
+            if type(unit) == "string" and type(left) == "boolean" and d.WorldLootObjectExists(unit) then
+                S.worldLootRequest = { unitToken = unit, isLeftClick = left }
+            end
+        end
     end
     d["C_PlayerInfo.ShouldDisplaySurname"] = function() return S.player.displaySurname == true end
     d["C_CreatureInfo.GetCreatureID"] = function(g)
@@ -9543,6 +9551,11 @@ return function(env)
         d.QuestIsFromAreaTrigger = function() local q = current(); return q ~= nil and q.fromAreaTrigger == true end
         d.QuestGetAutoAccept = function() local q = current(); return q ~= nil and q.autoAccept == true end
         if client == "forever" then
+            -- QuestFrame.lua plays the notification after adding an auto quest popup.
+            d.PlayAutoAcceptQuestSound = function()
+                local kit = (S.sounds or {}).autoAcceptQuestSoundKitID
+                if kit then _G.PlaySound(kit) end
+            end
             d.QuestGetAutoLaunched = function()
                 local q = current()
                 if q and type(q.autoLaunched) == "boolean" then return q.autoLaunched end
@@ -11025,6 +11038,13 @@ return function(env)
         d.GetNumBattlefields = function() return #(battlemaster().instances or {}) end
         d.GetBattlefieldInstanceInfo = function(i) return (battlemaster().instances or {})[i] end
         d.CanJoinBattlefieldAsGroup = function() return battlemaster().groupsAllowed == true end
+        d.ClearBattlemaster = function()
+            if S.pvp then S.pvp.battlemasterIndex = nil end
+        end
+        if client == "forever" then
+            -- Mainline Game checks this on Escape outside the Plunderstorm UI.
+            d["C_SpectatingUI.IsSpectating"] = function() return (S.pvp or {}).spectator == true end
+        end
         d.GetNumBattlegroundTypes = function() return #catalog() end
         d["C_PvP.GetBattlegroundInfo"] = function(i) return copy(catalog()[i]) end
         d.GetBattlegroundInfo = function(i)
@@ -13133,6 +13153,21 @@ return function(env)
         d.CloseGuildBankFrame = function() close(_G.Enum.PlayerInteractionType.GuildBanker) end
         local closeRegistrar = client == "era" and "ClosePetitionRegistrar" or "CloseGuildRegistrar"
         d[closeRegistrar] = function() close(_G.Enum.PlayerInteractionType.Registrar) end
+        -- PetitionFrame offers the owner's charter to the selected player.
+        -- The fixture grants a specific recipient, without simulating remote acceptance.
+        d.OfferPetition = function()
+            local petition = st.capi.get().petition
+            if type(petition) ~= "table" or petition.petitionType ~= "guild" or petition.isOriginator ~= true
+                or type(petition.title) ~= "string" or type(petition.maxSignatures) ~= "number" then return end
+            local targetGUID = d.UnitGUID("target")
+            if not d.UnitIsPlayer("target") or not targetGUID or targetGUID ~= petition.offerTargetGUID
+                or targetGUID == d.UnitGUID("player") then return end
+            local names = petition.signatures or {}
+            if #names >= petition.maxSignatures then return end
+            local targetName = d.UnitName("target")
+            for _, name in ipairs(names) do if name == targetName then return end end
+            petition.offerRequest = { targetGUID = targetGUID, title = petition.title }
+        end
         if client == "era" then
             -- ArenaRegistrarFrame is gated to other Classic game types. Only
             -- explicit values from the existing petition snapshot are exposed.
@@ -17703,6 +17738,13 @@ return function(env)
             need(q.isReplayQuest == nil or type(q.isReplayQuest) == "boolean", "quest.isReplayQuest needs a boolean")
             out[i] = copy(q)
             questRewards(out[i])
+            local update = q.criteriaUpdate
+            if update ~= nil then
+                need(not q.header and isID(q.id) and type(update) == "table" and isID(update.specificTreeID)
+                    and type(update.description) == "string" and (update.numFulfilled == 0 or isID(update.numFulfilled))
+                    and (update.numRequired == 0 or isID(update.numRequired)),
+                    "quest.criteriaUpdate needs quest and tree IDs, description and nonnegative counts")
+            end
             if type(q.specialItem) == "table" then
                 local item = q.specialItem
                 need(item.charges == nil or item.charges == 0 or isID(item.charges),
@@ -18325,6 +18367,8 @@ return function(env)
     function build.sounds(v)
         need(type(v) == "table" and type(v.entryCounts or {}) == "table", "sounds needs sound kit entry counts")
         need(v.finishHandle == nil or isID(v.finishHandle), "sounds.finishHandle needs a sound handle")
+        need(v.autoAcceptQuestSoundKitID == nil or isID(v.autoAcceptQuestSoundKitID),
+            "sounds.autoAcceptQuestSoundKitID needs a sound kit ID")
         for id, count in pairs(v.entryCounts or {}) do
             need(isID(id) and (count == 0 or isID(count)), "sounds.entryCounts needs kit IDs and nonnegative integer counts")
         end
@@ -19858,6 +19902,11 @@ return function(env)
             end
         end
         for _, q in ipairs(v) do
+            local update = q.criteriaUpdate
+            if update then
+                q.criteriaUpdate = nil
+                ev("QUEST_LOG_CRITERIA_UPDATE", q.id, update.specificTreeID, update.description, update.numFulfilled, update.numRequired)
+            end
             local before = previous[q.id]
             if q.id and not q.header then
                 waypointChanged = waypointChanged or not deepEq(before and before.waypoint, q.waypoint)
@@ -20384,7 +20433,11 @@ return function(env)
                 break
             end
         end
-        if client == "forever" and not deepEq(v.worldQueues or {}, old.worldQueues or {}) then ev("WORLD_PVP_QUEUE") end
+        if client == "forever" then
+            if not deepEq(v.worldQueues or {}, old.worldQueues or {}) then ev("WORLD_PVP_QUEUE") end
+            if not deepEq(v.battlegrounds or {}, old.battlegrounds or {}) then ev("PVPQUEUE_ANYWHERE_UPDATE_AVAILABLE") end
+            if not deepEq(v.brawl, old.brawl) or not deepEq(v.specialBrawl, old.specialBrawl) then ev("PVP_BRAWL_INFO_UPDATED") end
+        end
         -- PvpInfoDocumentation lists these confirmations separately from an incoming challenge.
         if v.warGameInviteSent and v.warGameInviteSent ~= old.warGameInviteSent then ev("WARGAME_INVITE_SENT") end
         local reply = v.warGameReply
@@ -20947,6 +21000,7 @@ return function(env)
             S.lastTarget, S.lastEnemy, S.inviteRequest, S.following, S.sharedQuest = nil, nil, nil, nil, nil
             S.urlRequest, S.macroRequest = nil, nil
             S.scriptRequest, S.clickBindingRequest = nil, nil
+            S.worldLootRequest, S.vehicleAimRequest = nil, nil
             S.lastFriend, S.selfHighlight, S.targetPriorityHighlight = nil, nil, nil
             S.preferredGamepadInteractTarget = nil
             S.useAutoLootToggle = nil
@@ -20995,6 +21049,7 @@ return function(env)
         local snapshot = copy(S, seen)
         snapshot.urlRequest, snapshot.macroRequest = nil, nil
         snapshot.scriptRequest, snapshot.clickBindingRequest = nil, nil
+        snapshot.worldLootRequest, snapshot.vehicleAimRequest = nil, nil
         for item, guid in pairs(st.itemGUIDs) do
             if seen[item] then ids[seen[item]] = guid end
         end
