@@ -575,6 +575,7 @@ More facts of this group, one per line:
 - The game answers a number for a stub frame method such as `GetSettingValue` or `GetValidFrameLevel`. The value is unmeasured, chosen (gap W23).
 - The part list of a census button is read from `CharacterFrame.xml` and `CheckButtonTemplates.xml` (`FloatingChatFrame.lua` FCF_SelectDockFrame).
 - Curve objects follow `CurveUtilDocumentation.lua`. A ScrollBox draws nothing.
+- Both pinned SharedUIPanelTemplates XML files define `UIPanelButtonTemplate`. The harness keeps widget identity separate from an addon label stored in `row.name` (#893). Using the nearest named ancestor through anonymous rows remains a simulation assumption (gap W13).
 - Blizzard code reads `_G["$parentText"]`. A named `CreateFontString` sets that global at level 9 only, because older levels left the name unset.
 - An addon reads `select(2, eb:GetRegions())`. The EditBox region order is measured (CTProbe gap W11, Era 1.15.9.71313 and Forever 1.60.1.71309): its font string first, then its caret texture. Level 9 only (gap W11).
 - ButtonFrameTemplate and PortraitFrameTemplate give `parentKey="CloseButton"`; an addon reads `WorldMapFrame.BorderFrame.CloseButton`. Level 9 only.

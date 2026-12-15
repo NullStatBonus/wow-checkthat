@@ -559,7 +559,7 @@ return function(env)
             if type(name) ~= "string" or name == "" then return nil end
             if clicks[name] then return clicks[name] end
             local frame = rawget(_G, name)
-            if d["C_Widget.IsWidget"](frame) and rawget(frame, "name") == name and call("C_Widget.IsFrameWidget", frame) then
+            if d["C_Widget.IsWidget"](frame) and st.frames.widgetName(frame) == name and call("C_Widget.IsFrameWidget", frame) then
                 clicks[name] = frame
                 return frame
             end

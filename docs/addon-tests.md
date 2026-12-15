@@ -1792,6 +1792,12 @@ With local client source, restart the test process after you change source files
 
 ## Good to know
 
+- **Widget names.** At level 9, assigning a label or string to `row.name` leaves the widget's creation name intact. Use `row:GetName()` for that name. An anonymous row passes `$parent` expansion to the nearest named ancestor.
+- **Tooltip checks.** A cached item can supply stock lines before your hook runs. Check the block your addon appends. With the addon disabled, check that its block disappears even when the title remains.
+- **Trainer identity.** If a test distinguishes trainers by NPC, supply the NPC GUID or name. An open trainer window alone does not identify the NPC.
+- **Window size.** `UIParent` normally fills the viewport. Test adaptive dimensions with a known viewport. Exercise the missing-size fallback separately by making the addon's size reader return nothing.
+- **Auction refresh.** On Forever, supply listings in `ctx.state({ auctions = { open = true, rows = listings } })` before a background availability check. Saved market prices alone leave the search empty. For a refresh-only test, isolate the addon's availability check.
+
 - **Which TOC runs.** `## Interface:` chooses the client: `10000`–`15999` is Classic Era, `16000`–`19999` is WoW Forever. Non-Classic interface numbers are skipped. A comma-separated list runs on each matching client with its own number. When two TOCs match the same client, client-specific suffixes win (`_Vanilla` or `_Classic` on Era, `_Camelot` on Forever), then any other suffix, then plain `MyAddon.toc`.
 - **Addon name.** Your addon receives its name as the first value of `...` and in `ADDON_LOADED`. When a TOC is named after the folder, the folder name is used; otherwise the shared TOC prefix is used (so a repository folder like `my-addon-repo` still loads as `MyAddon`). TOC files in one folder that share no prefix are an error.
 - **Process isolation.** Each test file runs in its own process per client with the addon folder as its working directory. Each `ct.test` gets a fresh addon load. File-scope `local` variables in your test file are shared across tests in that file, as in any Lua script.

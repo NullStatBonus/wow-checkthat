@@ -549,6 +549,7 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(mt, getmetatable(b))
         T.ok(mt ~= GetFrameMetatable())
         T.eq(mt.__index.GetName(b), "TestLookupButton")
+        b.name = "TestClickAlias"
         _G.TestClickAlias = b
         T.eq(GetClickFrame("TestClickAlias"), nil)
         T.eq(GetClickFrame("TestLookupButton"), b)

@@ -11514,6 +11514,23 @@ test("level 9: CreateFrame fills in $parent from the nearest named ancestor; lev
     T.eq(ok(9, f), "returned [L9TopBox table nil true]")
     T.eq(ok(8, f), "returned [$parentBox nil table false]")
 end)
+for _, toc in ipairs({ ERA, FOREVER }) do
+    test("level 9: " .. toc .. " addon name fields do not change widget identity", function()
+        T.eq(ok(9, function()
+            local top = CreateFrame("Frame", "Panel893", UIParent)
+            local row = CreateFrame("Frame", nil, top)
+            row.name = row:CreateFontString()
+            local label = row.name
+            local button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+            local text = button:CreateFontString("$parentLabel")
+            top.name, button.name = "heading", "action"
+            local child = CreateFrame("Frame", "$parentIcon", button)
+            return top:GetName() == "Panel893" and button:GetName() == nil and row.name == label
+                and top:GetDebugName() == "Panel893"
+                and _G.Panel893Label == text and _G.Panel893Icon == child and _G.actionIcon == nil
+        end, toc), "returned [true]")
+    end)
+end
 -- === end of $parent ===
 -- feat/ctprobe-shapes: the harvested items (tools/recordings/<client>-items.json) reach env.data.items, the shape the level 9 loaded item names read.
 test("feat/ctprobe-shapes: H.harvestData reads <client>-items.json beside maps and spells", function()

@@ -725,9 +725,15 @@ local function clampAlpha(a)
     if alphaSteps then return math.floor(a * 255 + 0.5) / 255 end
     return a
 end
+-- Level 9 keeps the creation name independent of addon fields. False marks an anonymous widget.
+function H.widgetName(frame)
+    local name = W[frame] and W[frame].widgetName
+    if name == nil then name = rawget(frame, "name") end
+    if type(name) == "string" then return name end
+end
 -- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
 local REAL = {
-    GetName = function(self) local n = rawget(self, "name"); if type(n) == "string" then return n end end,
+    GetName = H.widgetName,
     GetParent = function(self) return W[self] and W[self].parent end,
     SetParent = function(self, p)
         if type(p) == "string" then p = rawget(_G, p) end
@@ -804,7 +810,7 @@ local function tipRegion(tip, side, i)
     local key = "Text" .. side .. i
     local r = rawget(tip, key)
     if r then return r end
-    local name = rawget(tip, "name")
+    local name = H.widgetName(tip)
     r = stubFrame(rawget(tip, "_frames"), nil, name and (name .. key) or nil, "FontString", tip)
     r.shown = false
     rawset(tip, key, r)
@@ -1357,7 +1363,7 @@ H.blizzardFrames = setmetatable({}, { __mode = "k" })
 -- a frame, so only this record tells the author.
 H.guessPath = setmetatable({}, { __mode = "k" })
 function H.noteGuess(frames, self, k)
-    local base = rawget(self, "name") or H.guessPath[self]
+    local base = H.widgetName(self) or H.guessPath[self]
     local label = (base and tostring(base) or "?") .. (k:sub(1, 1) == "(" and "" or ".") .. tostring(k)
     frames.guessed9 = frames.guessed9 or {}
     frames.seenGuess9 = frames.seenGuess9 or {}
@@ -1430,7 +1436,7 @@ local REAL8 = {
         local f = W[self] and W[self].font
         if not f then
             local fonts = rawget(self, "_frames8") and rawget(self, "_frames8").fonts
-            f = fonts and rawget(self, "name") and fonts[rawget(self, "name")]
+            f = fonts and H.widgetName(self) and fonts[H.widgetName(self)]
         end
         if f then return f[1], f[2], f[3] end
         return "Fonts\\FRIZQT__.TTF", 12, "" -- (unmeasured, chosen, gap W7: the game's default font)
@@ -1530,7 +1536,7 @@ local function sharedMeta(frames, kind, census)
             local real = (vector and vector[k])
                 or (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
-                    or tostring(rawget(self, "name")):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
+                    or (H.widgetName(self) or ""):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and combatRestricted(frames,k) then
                 if inCombat() then
                     if frames.st then
@@ -1605,7 +1611,7 @@ local function sharedMeta(frames, kind, census)
             -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
             -- FontableFrameMixin's methods (SetFont...) are on a chat frame of kind Frame, Blizzard_SharedXMLBase/FontableFrameMixin.lua.
             if census and allowed and frames.widgetMethod(k) and not FONTABLE9[k]
-                and not (rawget(self, "name") and tostring(rawget(self, "name")):match("^ChatFrame%d+$") and SMF9[k]) then
+                and not ((H.widgetName(self) or ""):match("^ChatFrame%d+$") and SMF9[k]) then
                 return nil
             end
             -- Only a group with SyncedAnimGroupMixin has PlaySynced.
@@ -1615,7 +1621,7 @@ local function sharedMeta(frames, kind, census)
                 and rawget(self,"name")=="EditModeUnsavedChangesDialog" then return nil end
             -- GuildInfo.lua walks up to CommunitiesFrame. A guessed method on (gap W13)
             -- the intermediate details panel would swallow the edit click.
-            if frames.l9 and k == "ToggleSubPanel" and rawget(self, "name") == "CommunitiesFrameGuildDetailsFrame" then return nil end
+            if frames.l9 and k == "ToggleSubPanel" and H.widgetName(self) == "CommunitiesFrameGuildDetailsFrame" then return nil end
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for (gap W13)
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
             -- An ALL-CAPS key (3+ chars, no lowercase) is an addon private tag (e.g. tooltip.ARKTTD), never a Blizzard widget method or child.
@@ -1625,7 +1631,7 @@ local function sharedMeta(frames, kind, census)
             if frames.keyFrame(k) and not SMF9[k] then
                 -- Classic LootFrame_OnHide clears this transient list. A guessed (gap W13)
                 -- child would also clear manual loot's unrelated OnUpdate script.
-                if frames.l9 and k == "AutoLootTable" and rawget(self, "name") == "LootFrame" then return nil end
+                if frames.l9 and k == "AutoLootTable" and H.widgetName(self) == "LootFrame" then return nil end
                 -- GetItemButtonIconTexture checks Icon before icon. A guessed region would hide the real texture. (gap W11)
                 if k == "Icon" and rawget(self, "kind") == "ItemButton" and rawget(self, "icon") then return nil end
                 if H.guessedKeys[self] == k then return nil end
@@ -1639,7 +1645,7 @@ local function sharedMeta(frames, kind, census)
                 H.guessPath[c] = H.noteGuess(frames, self, k)
                 H.guessedKeys[c] = k
                 frames.guessedKeysList = frames.guessedKeysList or {}
-                local gk = (tostring(rawget(self, "name") or self.kind or "Frame")) .. "." .. tostring(k)
+                local gk = (tostring(H.widgetName(self) or self.kind or "Frame")) .. "." .. tostring(k)
                 if not frames.guessedKeysSeen then frames.guessedKeysSeen = {} end
                 if not frames.guessedKeysSeen[gk] then
                     frames.guessedKeysSeen[gk] = true
@@ -1760,7 +1766,7 @@ function H.expandParent(name, parent)
     local p, pname, seen = parent, nil, {}
     while type(p) == "table" and not pname and not seen[p] do -- a parent chain that loops back ends the walk
         seen[p] = true
-        pname = rawget(p, "name") or (p == rawget(_G, "UIParent") and "UIParent") or nil
+        pname = H.widgetName(p) or (p == rawget(_G, "UIParent") and "UIParent") or nil
         if not pname then p = type(p.GetParent) == "function" and p:GetParent() or nil end
     end
     return (name:gsub("%$parent", function() return pname or "" end))
@@ -1770,6 +1776,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     local eventType = frames.eventTypes and frames.eventTypes[kind]
     if eventType then kind = eventType.type end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
+    if frames.l9 then ws(f).widgetName = name or false end
     if frames.real and parent then ws(f).parent = parent end
     if initial then
         f.shown = not initial.hidden
@@ -2899,6 +2906,7 @@ function H.stubClient(opts)
     st.frames.l8 = st.level8 and st.frames.real
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
+    st.frames.widgetName = H.widgetName
     if st.frames.l9 then
         -- Level 9 (#408): the secure handler functions and the handlers SecureHandler*Template frames have (tests/fake_secure.lua).
         local secure = loadfile(here .. "/fake_secure.lua")
@@ -4571,7 +4579,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
         elseif frames.bindPlateLevel and name == "BaseNamePlateUnitFrameTemplate" then
             frames.bindPlateLevel(f)
         elseif frames.l9 and (name == "ActionButtonTemplate" or name == "ActionBarButtonTemplate") then
-            local fname = rawget(f, "name")
+            local fname = H.widgetName(f)
             for _, key in ipairs({ "HotKey", "Count", "Name" }) do
                 local overlay = rawget(f, "TextOverlayContainer")
                 if overlay and rawget(overlay, key) then rawset(f, key, overlay[key]) end
@@ -4974,7 +4982,7 @@ function H.xmlLayout(frames, f, def, parent, depth)
         if t then H.xmlLayout(frames, f, t, parent, depth + 1) end
     end
     if depth == 0 then H.xmlSize(f, def) end
-    local pname = type(parent) == "table" and rawget(parent, "name") or nil
+    local pname = type(parent) == "table" and H.widgetName(parent) or nil
     for _, a in ipairs(def.anchors or {}) do
         local rel
         if a.relativeTo then
@@ -4994,7 +5002,7 @@ function H.xmlLayout(frames, f, def, parent, depth)
 end
 -- One child of a template or an XML frame: made with its own templates, then its inline definition.
 function H.xmlChild(frames, parent, c, onLoads)
-    local pname = rawget(parent, "name")
+    local pname = H.widgetName(parent)
     local name = c.name and (pname and c.name:gsub("%$[pP]arent", pname) or (not c.name:find("$", 1, true) and c.name)) or nil
     if frames.l9 and c.name and not pname then name = H.expandParent((c.name:gsub("%$Parent", "$parent")), parent) end
     local child
@@ -5065,7 +5073,7 @@ function H.xmlWidget(def, existing)
     end
     local parent = def.parent and rawget(_G, def.parent) or (def.type ~= "GameTooltip" and rawget(_G, "UIParent")) or nil
     local onLoads = newOnLoads()
-    local name = def.name and def.name:gsub("%$[pP]arent", parent and rawget(parent, "name") or "") or nil
+    local name = def.name and def.name:gsub("%$[pP]arent", parent and H.widgetName(parent) or "") or nil
     local f = existing or xmlMake(frames, def.inherits, name, def.type, parent)
     if name then rawset(_G, name, f) end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end

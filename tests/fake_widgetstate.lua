@@ -279,7 +279,7 @@ local function fontSize(self)
     if not f and type(object) == "table" and W[object] then
         f = W[object].font
         local frames = rawget(object,"_frames8")
-        if not f and frames and frames.fonts then f = frames.fonts[rawget(object,"name")] end
+        if not f and frames and frames.fonts then f = frames.fonts[H.widgetName(object)] end
     end
     local scale = t.TextScale
     return (f and tonumber(f[2]) or 12) * (scale and scale[1] or 1)
@@ -372,7 +372,7 @@ end
 function X.IsInIMECompositionMode(self) return focused == self and input(self).composing == true end
 function X.IsDraggingThumb(self)
     local thumb = input(self).draggingThumb
-    return thumb == self or (type(thumb) == "string" and thumb == rawget(self, "name"))
+    return thumb == self or (type(thumb) == "string" and thumb == H.widgetName(self))
 end
 
 -- Classic PaperDollFrame appends a mastery spell to the tooltip's existing lines.
@@ -885,7 +885,7 @@ function X.CanChangeAttribute(self)
     local inCombat = type(rawget(_G, "InCombatLockdown")) == "function" and _G.InCombatLockdown()
     return not (type(self) == "table" and self.protected and inCombat)
 end
-function X.GetDebugName(self) return rawget(self, "name") or tostring(rawget(self, "kind") or "Frame") end
+function X.GetDebugName(self) return H.widgetName(self) or tostring(rawget(self, "kind") or "Frame") end
 function X.CollapsesLayout(self)
     local flag = slots(self)["CollapsesLayout!"]
     return flag and flag[1] or false
@@ -894,7 +894,7 @@ function X.IsCollapsed(self) local v = slots(self).Collapsed; return v and v[1] 
 
 -- Text
 -- FriendsFrame checks message byte counts against the field capacity before assigning text.
-function X.GetFieldSize(self) return (input(self).fieldSizes or {})[rawget(self, "name")] or 0 end
+function X.GetFieldSize(self) return (input(self).fieldSizes or {})[H.widgetName(self)] or 0 end
 function X.HasText(self) return (rawget(self, "text") or "") ~= "" end
 function X.GetDisplayText(self)
     local text = tostring(rawget(self, "text") or "")
@@ -1803,7 +1803,7 @@ local function idleRead(frames, k, fallback)
         local region = idleRegions[kind] and k == "IsPreventingSecretValues"
         local plain = idleKinds[kind] and (parent == _G.UIParent or (not parent and kind == "frame"))
         if (plain or (region and kindOf(parent) == "frame" and parentOf(parent) == _G.UIParent))
-            and not (rawget(self, "name") or rawget(self, "template") or s.stackOrder or s.FrameLevel or s.FrameStrata
+            and not (H.widgetName(self) or rawget(self, "template") or s.stackOrder or s.FrameLevel or s.FrameStrata
                 or X.HasAccessConstraints(self) or X.HasAnySecretAspect(self)) and select("#", ...) == 0 then
             if k == "GetRaisedFrameLevel" then return 0 end
             return false
