@@ -1323,6 +1323,9 @@ local function member(frames, k)
         return function(self, n, layer, template, sublevel)
             if kind == "FontString" then sublevel = nil end
             local region = H.makeRegion(frames, self, n, kind, layer, sublevel, kind == "VectorGraphics" and template or nil)
+            if frames.l9 and frames.st and frames.st.sourceLocation then
+                ws(region).sourceLocation = frames.st.sourceLocation(3)
+            end
             if kind == "Line" and template == "MagnetismPreviewLineTemplate" then
                 _G.Mixin(region, _G.MagnetismPreviewLineMixin)
             end

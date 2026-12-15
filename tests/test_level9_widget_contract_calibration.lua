@@ -32,7 +32,7 @@ end
 
 -- Locations, generated names and scale depend on the host. Font initialization,
 -- pushed offsets and measured HTML height still need matching context (#899).
-local contextual = { GetSourceLocation = true, GetDebugName = true, GetEffectiveScale = true }
+local contextual = { GetSourceLocation = true, GetDebugName = true }
 local button = { GetNormalFontObject = true, GetHighlightFontObject = true, GetDisabledFontObject = true,
     GetFontString = true, GetPushedTextOffset = true }
 local unresolved = {
@@ -47,11 +47,25 @@ for _, client in ipairs(W.BOTH) do
         W.withRealData()
         W.final(function(ctx, st)
             local expected, observed = sample(st, "W23").types
+            -- Frame is the scale reference for the other 13 widgets. W23 did not sample UIParent separately.
+            local full = expected.Frame.methodCount ~= nil
+            if full then
+                local scale = expected.Frame.getters.GetEffectiveScale
+                T.ok(type(scale) == "number" and scale > 0 and scale < math.huge)
+                UIParent:SetScale(scale)
+            end
             readers()("W23", function(result) observed = result.types end)
             ctx.advance(1)
             local checks, verified, recorded = 0, 0, 0
             for kind, row in pairs(expected) do
                 local actual = observed[kind].getters
+                if full then
+                    -- Probe line numbers move between revisions. Require the same source file and a real line.
+                    for _, source in ipairs({ row.getters, actual }) do
+                        local path = source.GetSourceLocation
+                        T.ok(type(path) == "string" and path:match("/CTProbe/GapsUI%.lua:[1-9]%d*$"), kind .. ".GetSourceLocation")
+                    end
+                end
                 for name, reading in pairs(row.setters or {}) do
                     recorded = recorded + 1
                     local path = kind .. "." .. name
@@ -70,7 +84,8 @@ for _, client in ipairs(W.BOTH) do
                     end
                 end
                 for name, value in pairs(row.getters) do
-                    if not contextual[name] and not (unresolved[kind] and unresolved[kind][name]) then
+                    if not contextual[name] and not (kind == "Frame" and name == "GetEffectiveScale")
+                            and not (unresolved[kind] and unresolved[kind][name]) then
                         compare(actual[name], value, kind .. "." .. name)
                         checks = checks + 1
                     end
@@ -80,7 +95,7 @@ for _, client in ipairs(W.BOTH) do
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
                 T.eq(verified, 264)
-                T.eq(checks, client[1] == "era" and 1310 or 1480)
+                T.eq(checks, client[1] == "era" and 1323 or 1493)
             else
                 T.eq(checks, client[1] == "era" and 201 or 215)
             end

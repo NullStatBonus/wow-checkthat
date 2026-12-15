@@ -1682,11 +1682,27 @@ test("level 9: an idle character has no new mail, no ready check, no title, no f
 end)
 
 test("level 9: an undocumented action that returns nothing counts as answered (feat/l9-undoc2)", function()
-    for _, name in ipairs({ "AbandonSkill", "AcceptTrade" }) do
-        local _, r = ok(9, function() return _G[name](1) end)
-        local found
-        for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
-        T.ok(found and found.defaulted, name .. " is a defaulted entry")
+    -- Keep a synthetic fallback so a new character model cannot retire the positive control.
+    local install = dofile("tests/fake_typed.lua")
+    -- The empty-call report excludes calls from test files. Run all three in the same addon chunk.
+    local probe = assert(loadstring([[
+        return select("#", CTVoidFixture(1)), select("#", (C_SkillInfo or _G).AbandonSkill(1)), select("#", AcceptTrade())
+    ]], "@" .. H.foldPath("tests/fixtures/MockAddon/Actions.lua")))
+    for _, client in ipairs(W.BOTH) do
+        local _, report = W.final(function(_, st)
+            local stub = function() error("fallback not installed") end
+            H.stub(_G, "CTVoidFixture", stub)
+            install({ generated = { CTVoidFixture = stub }, onDefault = st.onDefault },
+                { CTVoidFixture = { { "number", true } } }, nil, nil, { CTVoidFixture = true })
+            T.same({ probe() }, { 0, 0, 0 })
+        end, client[2])
+        local defaults = {}
+        for _, entry in ipairs(report.emptyCalls or {}) do
+            if entry.defaulted then defaults[entry.name] = true end
+        end
+        T.eq(defaults.CTVoidFixture, true)
+        T.eq(defaults[client[1] == "era" and "AbandonSkill" or "C_SkillInfo.AbandonSkill"], nil)
+        T.eq(defaults.AcceptTrade, nil)
     end
 end)
 
