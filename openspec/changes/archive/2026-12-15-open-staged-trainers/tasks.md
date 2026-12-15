@@ -1,0 +1,3 @@
+- [x] Check both inventories, event contracts and existing service providers.
+- [x] Reproduce missing callback and cover reentry, arity and close on both clients.
+- [x] Document the evidence boundary and verify targeted tests with and without pinned sources.

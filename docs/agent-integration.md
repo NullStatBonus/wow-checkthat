@@ -274,6 +274,7 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
 - Review `mockAnswers` for unmatched calls. Fix unexpected arguments or supply an explicit rule for intended empty returns. Treat matched answers as fixture data.
+- Stage `trainer.open = false` for `OpenTrainer()`. Treat the transition as chosen. Verify live NPC access separately.
 - Treat `C_Widget.IsRenderableWidget(object)` as a chosen region type check. Hidden regions qualify. Verify visibility and drawing separately.
 - Level 9 lists widget actions that only record calls under `typedDefaults` as `widgetMethods.<name>`. A recorded `RefreshCamera` cannot verify the displayed view.
 - Treat recorded requests for support, surveys, channel silence, quest pin overlap, specialization removal and Discord authorization or lobby updates as partial evidence. These addon calls limit confidence to PARTIAL even with explicit fixtures.

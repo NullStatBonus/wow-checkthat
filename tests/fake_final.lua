@@ -927,6 +927,19 @@ return function(env)
     end
     def("ExpandTrainerSkillLine", function(i) expand(i, true) end)
     def("CollapseTrainerSkillLine", function(i) expand(i, false) end)
+    -- Both pins declare synchronous TRAINER_SHOW. The transition requires an explicit fixture.
+    def("OpenTrainer", function(...)
+        local t = S().trainer
+        if select("#", ...) ~= 0 or not t or type(t.open) ~= "boolean" then
+            if st.onEmpty then st.onEmpty("OpenTrainer", ...) end
+            return
+        end
+        if st.onChosen then st.onChosen("OpenTrainer") end
+        if not t.open then
+            t.open = true
+            fire("TRAINER_SHOW")
+        end
+    end)
     def("CloseTrainer", function() if S().trainer then S().trainer = nil; fire("TRAINER_CLOSED") end end)
     -- wiki: API BuyTrainerService(index): learns the service for its cost when it is available and the money is enough.
     def("BuyTrainerService", function(index)
