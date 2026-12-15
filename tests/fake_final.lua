@@ -38,6 +38,12 @@ return function(env)
     -- Ordinary addon files run in the game globals. Stock files have a separate export table in fake_uisource.
     def("GetGlobalEnvironment", function() return _G end)
 
+    -- FrameScript.CreateWindow is nullable. Only a fixture with extra displays can create one.
+    def("CreateWindow", function(popupStyle, topMost)
+        local screen = S() and S().screen
+        if screen and screen.allowWindows then return env.state9.createWindow(st, popupStyle, topMost) end
+    end)
+
     -- SlashCommands, GameDialogDefs and the client event handlers connect these
     -- requests to the stock dialogs. The fixture leaves the session running.
     local function requestExit(kind, event)

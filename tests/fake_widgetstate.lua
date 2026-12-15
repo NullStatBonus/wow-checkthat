@@ -583,6 +583,44 @@ end
 function X.StartMoving(self) record(self, "StartMoving"); slots(self).dragging = true end
 function X.StartSizing(self, ...) record(self, "StartSizing", ...); slots(self).dragging = true end
 function X.StopMovingOrSizing(self) record(self, "StopMovingOrSizing"); slots(self).dragging = false end
+
+-- ToolWindowOwnerMixin and TableInspector use window coordinates as anchor targets.
+-- The window has its own method set and never creates an operating system window.
+do
+    local window = { StartMoving = X.StartMoving, StartSizing = X.StartSizing, StopMovingOrSizing = X.StopMovingOrSizing }
+    function window:SetTitle(title) slots(self).title = title end
+    function window:IsTopmost() return slots(self).topMost end
+    function window:SetTopmost(value) slots(self).topMost = value == true end
+    function window:SetFocus() slots(self).client.focusedWindow = self end
+    function window:Close()
+        local state = slots(self)
+        if state.client.focusedWindow == self then state.client.focusedWindow = nil end
+        X.StopMovingOrSizing(self)
+        X.ClearAllPoints(self)
+    end
+    function window:SetPosition(x, y)
+        X.SetPoint(self, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
+    end
+    function window:GetPosition() return X.GetLeft(self), X.GetBottom(self) end
+    function window:SetWindowSize(width, height)
+        local state, region = slots(self), ws(self)
+        region.w, region.h = math.max(state.minWidth or 0, width), math.max(state.minHeight or 0, height)
+    end
+    function window:SetMinSize(width, height)
+        local state, region = slots(self), ws(self)
+        state.minWidth, state.minHeight = width, height
+        self:SetWindowSize(region.w or 0, region.h or 0)
+    end
+    function M.createWindow(client, popupStyle, topMost)
+        local object = setmetatable({}, { __index = window })
+        local state = slots(object)
+        state.client, state.popupStyle = client, popupStyle ~= false
+        object:SetTopmost(topMost)
+        object:SetPosition(0, 0)
+        return object
+    end
+end
+
 function X.IsDragging(self) return slots(self).dragging and true or false end
 function X.SetMovable(self, on) record(self, "SetMovable", on); slots(self).movable = on and true or false end
 function X.IsMovable(self) return slots(self).movable and true or false end

@@ -249,6 +249,8 @@ local bootstrap = {
     "Blizzard_CooldownBroadcaster", "Blizzard_Transmog", "Blizzard_ChromieTimeUI",
     "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI", "Blizzard_IslandsQueueUI", "Blizzard_PartyPoseUI",
     "Blizzard_AdventureMap", "Blizzard_AlliedRacesUI", "Blizzard_LegacySystem",
+    "Blizzard_ArtifactUI", "Blizzard_AnimaDiversionUI", "Blizzard_CovenantPreviewUI", "Blizzard_OrderHallUI",
+    "Blizzard_RuneforgeUI", "Blizzard_AzeriteUI", "Blizzard_AzeriteEssenceUI",
 }
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
 M.LATE_SET.Blizzard_StatusTrayManager = true
@@ -381,10 +383,11 @@ local publicCommands = {
     ["Blizzard_ChatFrameBase/Shared/SlashCommands.lua"] = [[
         COMMENTATOR_ASSIGNPLAYER COMMENTATOR_NAMETEAM COMMENTATOR_OVERRIDE RESET_COMMENTATOR_SETTINGS
         DISABLE_ADDONS ENABLE_ADDONS RELOAD RAID_INFO VOICECHAT MAKGORA TRANSMOG_OUTFIT
-        DISMISSBATTLEPET RANDOMFAVORITEPET RANDOMPET SUMMON_BATTLE_PET]],
-    ["Blizzard_ChatFrameBase/Classic/SlashCommandsOverrides.lua"] = "FRAMESTACK LOOT_MASTER PERFREPORT",
+        DISMISSBATTLEPET RANDOMFAVORITEPET RANDOMPET SUMMON_BATTLE_PET WARGAME]],
+    ["Blizzard_ChatFrameBase/Classic/SlashCommandsOverrides.lua"] = "FRAMESTACK LOOT_MASTER PERFREPORT SPECTATOR_WARGAME",
     ["Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua"] = [[
         CALENDAR COMMUNITY FRAMESTACK GUILDFINDER RAF SET_TITLE TRANSMOG_CUSTOM_SET
+        SPECTATOR_WARGAME SOLOSHUFFLE_WARGAME SPECTATOR_SOLOSHUFFLE_WARGAME
         SOLORBG_WARGAME SPECTATOR_SOLORBG_WARGAME]],
     ["Blizzard_ChatFrame/Shared/ClassTalentHelper.lua"] = [[
         TALENT_LOADOUT_BY_INDEX TALENT_LOADOUT_BY_NAME TALENT_SPEC_BY_INDEX TALENT_SPEC_BY_NAME]],
@@ -979,6 +982,9 @@ function M.sandbox(index, st, late, registrants)
                 or id == "Blizzard_ProfessionsCustomerOrders/Blizzard_ProfessionsCustomerOrders_Bootstrap.lua"
                 or id == "Blizzard_AlliedRacesUI/Blizzard_AlliedRacesUI_Bootstrap.lua"
                 or id == "Blizzard_PartyPoseUI/Blizzard_PartyPoseUI_Bootstrap.lua"
+                or id == "Blizzard_ArtifactUI/Blizzard_ArtifactUI_Bootstrap.lua"
+                or id == "Blizzard_AzeriteUI/Blizzard_AzeriteUI_Bootstrap.lua"
+                or id == "Blizzard_RuneforgeUI/Blizzard_RuneforgeUI_Bootstrap.lua"
                 or id == "Blizzard_ArchaeologyUI/Blizzard_ArchaeologyUI.lua" then
                 -- The loaded panels and their visibility hooks belong to the active client.
                 scope = setmetatable({

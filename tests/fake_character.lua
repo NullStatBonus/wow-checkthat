@@ -1989,6 +1989,54 @@ return function(env)
             return changed
         end
     end
+    do
+        local function sortRanked(rows)
+            local original = {}
+            for i, row in ipairs(rows) do original[row] = i end
+            table.sort(rows, function(a, b)
+                local aRank, bRank = a.sortRank or math.huge, b.sortRank or math.huge
+                if aRank == bRank then return original[a] < original[b] end
+                return aRank < bRank
+            end)
+        end
+
+        -- QuestMapFrame refresh calls the category sort before the quest sort. Fixtures
+        -- provide ranks independently of the game's internal ranking rules.
+        local function sortQuestLog(categories)
+            local quests = S.quests
+            local selected, abandon = quests[quests.selected], quests[quests.abandon]
+            local ungrouped, groups, group = {}, {}, nil
+            for _, quest in ipairs(quests) do
+                if quest.header then
+                    group = { header = quest, sortRank = quest.sortRank, quests = {} }
+                    groups[#groups + 1] = group
+                else
+                    local rows = group and group.quests or ungrouped
+                    rows[#rows + 1] = quest
+                end
+            end
+            local row = 0
+            local function append(quest)
+                row = row + 1
+                quests[row] = quest
+                if quest == selected then quests.selected = row end
+                if quest == abandon then quests.abandon = row end
+            end
+            local function appendQuests(rows)
+                if not categories then sortRanked(rows) end
+                for _, quest in ipairs(rows) do append(quest) end
+            end
+
+            if categories then sortRanked(groups) end
+            appendQuests(ungrouped)
+            for _, section in ipairs(groups) do
+                append(section.header)
+                appendQuests(section.quests)
+            end
+        end
+        d.SortQuestSortTypes = function() sortQuestLog(true) end
+        d.SortQuests = function() sortQuestLog(false) end
+    end
     d.GetQuestSortIndex = function(row)
         local i = questRow(row, true)
         if not i then return end
@@ -5377,6 +5425,16 @@ return function(env)
                 S.player.actionBar = bar()
                 S.player.actionBar.toggles = t
             end)
+        end
+        if client == "forever" then
+            -- TutorialServices requests the bar. ActionBarController handles the resulting event.
+            d.RequestBottomLeftActionBar = function()
+                local a = bar()
+                if not a.bottomLeftRequestAccepted then return false end
+                a.bottomLeftRequestAccepted = false
+                fire("ACTIONBAR_SHOW_BOTTOMLEFT")
+                return true
+            end
         end
         d.GetBonusBarOffset = function() return bar().bonusOffset or 0 end
         d.HasBonusActionBar = function() return d.GetBonusBarOffset() > 0 end
@@ -10787,19 +10845,23 @@ return function(env)
                 end
                 if client == "era" then fire("UPDATE_BATTLEFIELD_SCORE") end
             end
-        end
-        if client == "forever" then
+            -- Vanilla WorldStateFrame.xml and Camelot PVPMatch use different honor and rating keys.
             local columns = {
-                honorLevel = "honorLevel", name = "name", kills = "killingBlows", hk = "honorableKills",
-                deaths = "deaths", damage = "damageDone", healing = "healingDone", mmrPre = "prematchMMR",
-                bgratingPre = "rating", bgratingChange = "ratingChange",
+                name = "name", kills = "killingBlows", hk = "honorableKills", deaths = "deaths",
+                damage = "damageDone", healing = "healingDone",
             }
+            if client == "era" then
+                columns.cp, columns.preMatchMMR = "honorGained", "prematchMMR"
+            else
+                columns.honorLevel, columns.mmrPre = "honorLevel", "prematchMMR"
+                columns.bgratingPre, columns.bgratingChange = "rating", "ratingChange"
+            end
             d.SortBattlefieldScoreData = function(key)
                 local rows = S.pvp and S.pvp.scores
                 if not rows or type(key) ~= "string" then return end
                 local field = columns[key]
                 local statIndex = tonumber(key:match("^stat(%d+)$"))
-                if not field and not statIndex and key ~= "bgratingPost" then return end
+                if not field and not statIndex and not (client == "forever" and key == "bgratingPost") then return end
                 local order = {}
                 for i, row in ipairs(rows) do
                     local value = row[field]
@@ -10818,7 +10880,10 @@ return function(env)
                 end)
                 sortedSource, sortedScores = rows, {}
                 for i, entry in ipairs(order) do sortedScores[i] = entry.row end
-                if filteredSource == rows then d.SetBattlefieldScoreFaction(factionFilter) end
+                if filteredSource == rows then
+                    d.SetBattlefieldScoreFaction(factionFilter)
+                    if client == "era" then return end -- Faction refresh already sent the update.
+                end
                 fire("UPDATE_BATTLEFIELD_SCORE")
             end
         end
@@ -11109,6 +11174,37 @@ return function(env)
                     team.rosterSelection = memberIndex
                 end
             end
+            -- Native roster commands submit requests. Keep membership in the supplied snapshot.
+            for name, action in pairs({ ArenaTeamInviteByName = "invite", ArenaTeamUninviteByName = "uninvite",
+                ArenaTeamSetLeaderByName = "setLeader" }) do
+                d[name] = function(index, target)
+                    local team = arenaTeam(index)
+                    if team and team.captain == true and type(target) == "string" and target:find("%S") then
+                        S.pvp.arenaTeamRequest = { action = action, teamIndex = index, target = target }
+                    end
+                end
+            end
+            d.ArenaTeamDisband = function(index)
+                local team = arenaTeam(index)
+                if team and team.captain == true then
+                    S.pvp.arenaTeamRequest = { action = "disband", teamIndex = index }
+                end
+            end
+            d.ArenaTeamLeave = function(index)
+                if arenaTeam(index) then
+                    S.pvp.arenaTeamRequest = { action = "leave", teamIndex = index }
+                end
+            end
+            local function respondToArenaTeamInvite(action)
+                local pvp = S.pvp
+                local invite = pvp and pvp.arenaSeasonUsesTeams and pvp.arenaTeamInvite
+                if invite then
+                    pvp.arenaTeamRequest = { action = action, inviter = invite.inviter, teamName = invite.teamName }
+                    pvp.arenaTeamInvite = nil
+                end
+            end
+            d.AcceptArenaTeam = function() respondToArenaTeamInvite("accept") end
+            d.DeclineArenaTeam = function() respondToArenaTeamInvite("decline") end
             d.GetInspectArenaTeamData = function(index)
                 local pvp = S.pvp
                 local teams = pvp and pvp.arenaSeasonUsesTeams and pvp.inspectArenaTeams
@@ -16556,16 +16652,26 @@ return function(env)
                 local s = entry(i, kind)
                 if s then d.CastSpellByID(s.id or s.spellID, selfCast and "player" or nil) end
             end
-            bank.AbortSpellIntro = function(id) local s = bookSpell(id); if s then s.intro = nil end end
+            bank.AbortSpellIntro = function(id)
+                local s = bookSpell(id)
+                if s then s.intro, s.introSlot = nil, nil end
+            end
             bank.SetBarSlotFromIntro = function(id, slot)
                 local s = bookSpell(id)
-                if s and s.intro and not S.actionbars[slot] then
-                    s.intro = nil
+                if s and isID(slot) and (s.introSlot == slot or (s.intro and s.introSlot == nil)) and not S.actionbars[slot] then
+                    s.intro, s.introSlot = nil, nil
                     S.actionbars[slot] = { type = "spell", id = id }
                     fire("ACTIONBAR_SLOT_CHANGED", slot)
                 end
             end
             if client == "era" then
+                -- Classic IconIntroAnimation passes only the slot reserved by the push event.
+                d.SetBarSlotFromIntro = function(slot)
+                    if not isID(slot) then return end
+                    for _, s in ipairs((book())) do
+                        if s.introSlot == slot then return bank.SetBarSlotFromIntro(s.id, slot) end
+                    end
+                end
                 -- SpellBookAPITransitionGuide: a book type switches the first
                 -- argument from spell identifier to one-based bank slot.
                 local function query(fn, field)
@@ -17185,6 +17291,8 @@ return function(env)
         end
         if v.actionBar ~= nil then
             need(type(v.actionBar) == "table", "player.actionBar needs a table")
+            need(v.actionBar.bottomLeftRequestAccepted == nil or type(v.actionBar.bottomLeftRequestAccepted) == "boolean",
+                "player.actionBar.bottomLeftRequestAccepted needs a boolean")
             need(v.actionBar.toggles == nil or type(v.actionBar.toggles) == "table", "player.actionBar.toggles needs a table")
             for _, key in ipairs({ "page", "bonusIndex", "bonusOffset", "extraIndex", "overrideIndex", "vehicleIndex", "multiCastIndex", "tempShapeshiftIndex" }) do
                 local n = v.actionBar[key]
@@ -17344,6 +17452,8 @@ return function(env)
         end
         for i, q in ipairs(v) do
             need(type(q) == "table" and q.title, "quest " .. i .. " needs a title")
+            need(q.sortRank == nil or type(q.sortRank) == "number" and math.abs(q.sortRank) < math.huge,
+                "quest.sortRank needs a finite number")
             need(q.isReplayQuest == nil or type(q.isReplayQuest) == "boolean", "quest.isReplayQuest needs a boolean")
             out[i] = copy(q)
             questRewards(out[i])
@@ -17531,14 +17641,22 @@ return function(env)
         need(type(v) == "table" and type(v.tabs) == "table", "spellbook is { tabs = { { name =, spells = { id, ... } } } }")
         need(v.overrides == nil or type(v.overrides) == "table", "spellbook.overrides maps spell IDs to replacement IDs")
         local out = { tabs = {}, overrides = {} }
-        local seen = {}
+        local seen, introSlots = {}, {}
         for id, replacement in pairs(v.overrides or {}) do
             need(type(id) == "number" and type(replacement) == "number" and not seen[replacement], "each replacement spell ID needs one base spell ID")
             out.overrides[id], seen[replacement] = replacement, true
         end
         for i, t in ipairs(v.tabs) do
             out.tabs[i] = copy(t); out.tabs[i].spells = {}
-            for j, s in ipairs(t.spells or {}) do out.tabs[i].spells[j] = spellOf(s) end
+            for j, s in ipairs(t.spells or {}) do
+                local row = spellOf(s)
+                local slot = row.introSlot
+                if slot ~= nil then
+                    need(isID(slot) and not introSlots[slot], "each pending spell intro needs a distinct positive action slot")
+                    introSlots[slot] = true
+                end
+                out.tabs[i].spells[j] = row
+            end
         end
         return out
     end
@@ -17669,6 +17787,7 @@ return function(env)
         for _, k in ipairs({ "width", "height", "uiScale", "framerate" }) do
             need(v[k] == nil or (type(v[k]) == "number" and v[k] > 0), "screen." .. k .. " is a positive number")
         end
+        need(v.allowWindows == nil or type(v.allowWindows) == "boolean", "screen.allowWindows needs a boolean")
         need((v.width == nil) == (v.height == nil), "screen needs width and height together")
         return copy(v)
     end
@@ -18570,6 +18689,12 @@ return function(env)
         end
         validateArenaTeams(v.arenaTeams, "pvp.arenaTeams")
         validateArenaTeams(v.inspectArenaTeams, "pvp.inspectArenaTeams")
+        if v.arenaTeamInvite ~= nil then
+            local invite = v.arenaTeamInvite
+            need(client == "era" and type(invite) == "table" and type(invite.inviter) == "string"
+                and invite.inviter ~= "" and type(invite.teamName) == "string" and invite.teamName ~= "",
+                "pvp.arenaTeamInvite needs Era inviter and teamName strings")
+        end
         need(v.numArenaOpponents == nil or v.numArenaOpponents == 0 or isID(v.numArenaOpponents),
             "pvp.numArenaOpponents needs a nonnegative integer")
         if v.rewardPacks ~= nil then
@@ -19381,6 +19506,11 @@ return function(env)
                     elseif not S.known[id] then
                         ev("LEARNED_SPELL_IN_SKILL_LINE", id, line, spell.isGuildPerkSpell == true)
                     end
+                    local slot = spell.introSlot
+                    if slot and slot ~= (previous[id] or {}).introSlot then
+                        -- IconIntroAnimation uses the absolute slot followed by the position on the bar.
+                        ev("SPELL_PUSHED_TO_ACTIONBAR", id, slot, (slot - 1) % _G.NUM_ACTIONBAR_BUTTONS + 1)
+                    end
                 end
             end
         end
@@ -19773,6 +19903,11 @@ return function(env)
         local season = type(v.season) == "number" and v.season or 0
         local priorSeason = type(old.season) == "number" and old.season or 0
         if season ~= priorSeason then ev("ARENA_SEASON_WORLD_STATE") end
+        local invite = v.arenaSeasonUsesTeams and v.arenaTeamInvite
+        local priorInvite = old.arenaSeasonUsesTeams and old.arenaTeamInvite
+        if invite and not deepEq(invite, priorInvite) then
+            ev("ARENA_TEAM_INVITE_REQUEST", invite.inviter, invite.teamName)
+        end
         if activeBattlefield(v) ~= activeBattlefield(old) then ev("UPDATE_ACTIVE_BATTLEFIELD") end
         if (v.timerMS or 0) ~= (old.timerMS or 0) then ev("PVP_TIMER_UPDATE", "player") end
         local lifetime = (v.honor or {}).lifetime

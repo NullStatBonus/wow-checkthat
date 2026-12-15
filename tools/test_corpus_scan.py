@@ -561,6 +561,7 @@ return function() return nil, nil, nil, nil, {
                    "AZERITE_EMPOWERED_ITEM_SELECTION_UPDATED": ["select-power"],
                    "AZERITE_ESSENCE_UPDATE": ["activate-essence", "unlock-essence"],
                    "AZERITE_ESSENCE_MILESTONE_UNLOCKED": ["unlock-essence"], "AZERITE_ESSENCE_ACTIVATED": ["activate-essence"],
+                   "SPELL_PUSHED_TO_ACTIONBAR": ["learn-spell"],
                    "ADDON_ACTION_BLOCKED": ["combat"],
                    "DAMAGE_METER_CURRENT_SESSION_UPDATED": ["meter-session"],
                    "DAMAGE_METER_COMBAT_SESSION_UPDATED": ["meter-session"], "DAMAGE_METER_RESET": ["meter-reset"],
@@ -843,6 +844,7 @@ return function() return nil, nil, nil, nil, {
                 expected.update(COMBAT_LOG_EVENT_UNFILTERED=["death"], COMBAT_LOG_EVENT=["death"])
                 expected.update(PREVIEW_TALENT_PRIMARY_TREE_CHANGED=["preview-tree"], PREVIEW_TALENT_POINTS_CHANGED=["preview-player"],
                                 PREVIEW_PET_TALENT_POINTS_CHANGED=["preview-pet"], PET_TALENT_UPDATE=["learn-pet"])
+                expected["ARENA_TEAM_INVITE_REQUEST"] = ["incoming-arena"]
                 expected["RUNE_TYPE_UPDATE"] = ["halt"]
                 expected["BANK_BAG_SLOT_FLAGS_UPDATED"] = ["bank-filter"]
                 expected["NEW_AUCTION_UPDATE"] = ["auction-sell"]
@@ -855,6 +857,7 @@ return function() return nil, nil, nil, nil, {
                                 CRAFT_CLOSE=["close-craft"], AUCTION_ITEM_LIST_UPDATE=["auction-search"])
             if client == "forever":
                 expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])
+                expected["ACTIONBAR_SHOW_BOTTOMLEFT"] = ["request-bar"]
                 expected["WEAPON_SLOT_CHANGED"] = ["inventory", "repair-funds", "socket-items"]
                 expected.update(DIEL_CYCLE_CHANGED=["day-night"], WEATHER_CHANGED=["rain"],
                                 COVENANT_CHOSEN=["calling-board"], SOULBIND_ACTIVATED=["soulbind"],
@@ -949,6 +952,8 @@ return function() return nil, nil, nil, nil, {
                                 SCENARIO_CRITERIA_UPDATE=["criterion"], SCENARIO_COMPLETED=["scenario-end"],
                                 CHAT_MSG_COLLECTED_APPEARANCE=["incoming-chat"])
             client_inbound = set(inbound)
+            if client == "era":
+                client_inbound.add("ARENA_TEAM_INVITE_REQUEST")
             if client == "forever":
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
                 expected["ITEM_CHANGED"] = ["incoming-item"]

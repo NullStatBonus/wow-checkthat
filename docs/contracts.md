@@ -661,6 +661,25 @@ More facts of this group, one per line:
 - **Offline taint, `ADDON_ACTION_BLOCKED`, and state-driver conditionals (#477):** `H.taint` tracks table-field taint on `C_*` namespaces (`issecurevariable(tbl, k)` returns `false, "Addon"` after replacement even if restored; `hooksecurefunc` leaves the field secure and runs its post-hook with `issecure() == false`). Calling a protected frame method in combat records `st.blockedActions` and fires `ADDON_ACTION_BLOCKED("Addon", method)` before raising the combat error. `SecureCmdOptionParse` / `RegisterStateDriver` evaluate `[exists]`, `[harm]`, `[help]`, `[dead]`, `[group]` (`:party`, `:raid`), `[mounted]`, `[stealth]`, `[form:N]`/`[stance:N]` (plus `no*` negations and `@unit`/`target=unit`), and `ctx.character(...)` re-resolves registered state drivers.
 - **Interactive dropdown, slider, chat edit box, and Blizzard LoD (#403, #404):** At level 9, `DropDownList<level>Button<n>:Click()` runs `info.func` and closes menus unless `keepShownOnClick`; `UIDropDownMenu_Refresh` and `UIDropDownMenu_SetSelectedName`/`GetSelectedName`/`GetSelectedID` are modeled; `DropdownButton` adds `OpenMenu`/`CloseMenu`/`Pick`/`Rotate`/`UpdateSelections`; `MinimalSliderWithSteppersMixin` adds `OnLoad` (creating `Slider`/`Back`/`Forward` steppers) and `UpdateStepperStates`; `ChatEdit_ActivateChat` activates the chat edit box for `ChatEdit_InsertLink`. `C_AddOns.LoadAddOn` answers `true` and fires `ADDON_LOADED` for known `Blizzard_*` load-on-demand UI addons, and seeds sibling LoD saved variables from `savedVariables` when provided.
 
+### Panel loading, windows and request delivery
+
+The Forever Camelot event router registers Mainline handlers and PaperDollFrame
+calls Azerite entry points. Only the corresponding bootstrap Lua loads before
+a panel is available. Both pins use ChatFrameBase slash callbacks to parse
+war game requests. Evaluation commands remain excluded.
+
+FrameScript documents nullable window creation. ToolWindowOwnerMixin and
+TableInspector supply the method calls. The simulator applies size changes
+immediately. Native focus, drag timing and rendering remain unmeasured.
+
+Classic arena popups and slash handlers supply team requests. Vanilla
+WorldStateFrame supplies scoreboard keys. IconIntroAnimation consumes a spell,
+slot and button. Forever TutorialServices requests the bottom left bar.
+QuestMapFrame orders category and quest sorts. The ranking is fixture data.
+ArchaeologyUI exposes four keystone buttons. Removal order and bag reservations
+are simulator assumptions. IslandsQueueUI requests reward data by quest ID.
+No queue acceptance, membership change or item consumption is inferred.
+
 ### Stock panel and service coverage
 
 Forever 71346 admits both DelvesCompanionConfiguration and CovenantToasts on

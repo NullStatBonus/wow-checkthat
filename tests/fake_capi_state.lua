@@ -9016,6 +9016,23 @@ return function(env)
             local row = findPartyPose("partyPoseID", id)
             return row ~= nil and row.hasExtraAction == true
         end)
+        -- IslandsQueueUI sends a difficulty or its preview reward quest ID.
+        local function islandDifficulty(field, id)
+            if not nonnegativeInteger(id) or id == 0
+                or not _G.C_PlayerInteractionManager.IsValidNPCInteraction(_G.Enum.PlayerInteractionType.IslandQueue) then
+                return false
+            end
+            for _, row in ipairs(_G.C_IslandsQueue.GetIslandDifficultyInfo()) do
+                if row[field] == id then return true end
+            end
+            return false
+        end
+        def("C_IslandsQueue.QueueForIsland", function(id)
+            if islandDifficulty("difficultyId", id) then C().interaction.requestedDifficultyID = id end
+        end)
+        def("C_IslandsQueue.RequestPreloadRewardData", function(id)
+            if islandDifficulty("previewRewardQuestId", id) then _G.C_TaskQuest.RequestPreloadRewardData(id) end
+        end)
     end
     do
         def("PlayerGetTimerunningSeasonID", function() return S.progression.timerunningSeasonID end)
@@ -16111,6 +16128,20 @@ return function(env)
                     or (a.socketed ~= nil and type(a.socketed) ~= "table") then
                     error("archaeology projects need a name and valid progress fields", 0)
                 end
+                if a.fragmentsPerKeystone ~= nil then
+                    if not nonnegativeInteger(a.fragmentsPerKeystone) or a.fragmentsPerKeystone == 0 then
+                        error("archaeology fragmentsPerKeystone needs a positive fragment count", 0)
+                    end
+                    -- Blizzard_ArchaeologyUI exposes ARCHAEOLOGY_MAX_STONES = 4.
+                    if not nonnegativeInteger(a.sockets) or a.sockets > 4 then
+                        error("archaeology keystone capacity must be an integer from 0 to 4", 0)
+                    end
+                    for slot, used in pairs(a.socketed or {}) do
+                        if not nonnegativeInteger(slot) or slot < 1 or slot > a.sockets or type(used) ~= "boolean" then
+                            error("archaeology socketed needs boolean flags within capacity", 0)
+                        end
+                    end
+                end
             end
             for index, r in pairs(value.races) do
                 if type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #value.races or
@@ -16193,6 +16224,43 @@ return function(env)
         def("ItemAddedToArtifact", function(index)
             local a = not artifactIndex and selected()
             return a and a.socketed and a.socketed[index] == true or false
+        end)
+        -- ArchaeologyFrame offers the first empty socket. Reserve bag keystones
+        -- against the selected project, leaving actual consumption to a solve.
+        local function sockets()
+            local a = not artifactIndex and selected()
+            if not a or not a.fragmentsPerKeystone or not nonnegativeInteger(a.sockets) then return end
+            local used, first, last = 0, nil, nil
+            for index = 1, a.sockets do
+                if a.socketed and a.socketed[index] == true then
+                    used, last = used + 1, index
+                elseif not first then first = index end
+            end
+            return a, first, last, used
+        end
+        local function availableSocket(id)
+            local a, index, _, used = sockets()
+            local branch = race(raceIndex)
+            if a and index and nonnegativeInteger(id) and id > 0 and id == branch.itemID and _G.C_Item.GetItemCount(id) > used then
+                return a, index
+            end
+        end
+        def("CanItemBeSocketedToArtifact", function(id) return availableSocket(id) ~= nil end)
+        def("SocketItemToArtifact", function()
+            local branch = race(raceIndex)
+            local a, index = availableSocket(branch and branch.itemID)
+            if not a then return false end
+            a.socketed = a.socketed or {}
+            a.socketed[index] = true
+            a.bonus = (a.bonus or 0) + a.fragmentsPerKeystone
+            return true
+        end)
+        def("RemoveItemFromArtifact", function()
+            local a, _, last = sockets()
+            if not last then return false end
+            a.socketed[last] = nil
+            a.bonus = math.max(0, (a.bonus or 0) - a.fragmentsPerKeystone)
+            return true
         end)
         def("CloseResearch", function()
             if not raceIndex then return end

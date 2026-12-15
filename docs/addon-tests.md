@@ -521,6 +521,32 @@ With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.
 No checkout or external service runs.
 
+### Stock entry points and offline requests
+
+Local Forever UI source supplies bootstrap functions for Artifact, Anima
+Diversion, Covenant Preview, Order Hall, Runeforge, Azerite and Essence panels.
+An entry point can request a load. Supply the loaded panel to test forwarding.
+Both clients use stock war game slash handlers with local source. Requests
+stay in the PvP fixture. Era arena team commands require
+`pvp.arenaSeasonUsesTeams=true`. Set `pvp.arenaTeamInvite={inviter="Scout",teamName="Pair"}`
+to receive an invitation. Inspect `pvp.arenaTeamRequest` for the response.
+
+Both clients accept `sortRank` on quest log headers and rows. Sort categories
+and quests separately. Ties retain input order and unranked rows come last.
+Set `introSlot` on a spellbook row to announce a pending action bar spell.
+Completing the introduction preserves occupied slots. On Forever, set
+`player.actionBar.bottomLeftRequestAccepted=true` for one accepted request.
+
+On Forever, a current archaeology project with `fragmentsPerKeystone` and
+`sockets` from 0 to 4 can reserve matching bag items. Removal releases the
+highest occupied slot. Inventory stays unchanged. For an open Island Queue
+interaction, set `difficulties` rows with `difficultyId` and `previewRewardQuestId`.
+The request records `requestedDifficultyID` and reward preload uses the quest cache.
+
+To test detached tool panels, use `ctx.character({screen={allowWindows=true}})`.
+By default `CreateWindow` returns nil. The fixture tracks position, size limits,
+focus and topmost state without opening a desktop window.
+
 ### Talent previews, requests and item services
 
 On Era, supply `pet.talents.tabs` and `pet.talents.unspent` independently of

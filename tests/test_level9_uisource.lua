@@ -729,6 +729,105 @@ test("bootstrap scope: Forever profession entry points open the selected skill a
     T.eq(help.targetPoint, HelpTip.Point.LeftEdgeTop)
 end)
 
+test("bootstrap scope: Forever event routes delegate to loaded progression panels", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    st.onUIFailure = function(path) error("source call failed: " .. path, 0) end
+    local loaders = {
+        ArtifactFrame_LoadUI = "Blizzard_ArtifactUI",
+        AnimaDiversionFrame_LoadUI = "Blizzard_AnimaDiversionUI",
+        CovenantPreviewFrame_LoadUI = "Blizzard_CovenantPreviewUI",
+        OrderHall_LoadUI = "Blizzard_OrderHallUI",
+        RuneforgeFrame_LoadUI = "Blizzard_RuneforgeUI",
+    }
+    local allowed, requested, calls
+    H.stub(_G, "LoadAddOnWithErrorHandling", function(name)
+        requested = name
+        return allowed, "FIXTURE_REASON"
+    end)
+    allowed = false
+    for api, addon in pairs(loaders) do
+        T.eq(st.installedFrom[api], "blizzard-ui", api)
+        T.same({_G[api]()}, {false, "FIXTURE_REASON"})
+        T.eq(requested, addon)
+    end
+    local function record(name) return function(_, ...) calls[#calls + 1] = {name, ...} end end
+    for _, panel in ipairs({"ArtifactFrame", "ArtifactRelicForgeFrame", "AnimaDiversionFrame", "CovenantPreviewFrame",
+        "OrderHallTalentFrame", "RuneforgeFrame"}) do
+        T.eq(_G[panel], nil, panel)
+        H.stub(_G, panel, { name = panel })
+    end
+    H.stub(_G, "ShowUIPanel", function(panel) calls[#calls + 1] = {"show", panel.name} end)
+    H.stub(ArtifactFrame, "OnTraitsRefunded", record("refund"))
+    H.stub(AnimaDiversionFrame, "TryShow", record("anima"))
+    H.stub(CovenantPreviewFrame, "TryShow", record("preview"))
+    H.stub(OrderHallTalentFrame, "SetGarrisonType", record("talent"))
+    H.stub(_G, "OrderHallTalentFrame_ToggleFrame", record("toggle talent"))
+    H.stub(_G, "RuneforgeUtil", { RuneforgeState = { Upgrade = 2, Craft = 1 } })
+    H.stub(RuneforgeFrame, "SetRuneforgeState", record("runeforge"))
+    local function dispatch()
+        GameEvent.HandleArtifactUpdate()
+        GameEvent.HandleArtifactRelicForgeUpdate()
+        GameEvent.HandleArtifactEndgameRefund(nil, "ARTIFACT_ENDGAME_REFUND", 3, 2)
+        GameEvent.HandleAnimaDiversionOpen(nil, "ANIMA_DIVERSION_OPEN", 8)
+        GameEvent.HandleCovenantPreviewOpen(nil, "COVENANT_PREVIEW_OPEN", 9)
+        GameEvent.HandleGarrisonTalentNpcOpened(nil, "GARRISON_TALENT_NPC_OPENED", 4, 13)
+        ToggleOrderHallTalentUI()
+        GameEvent.HandleRuneforgeLegendaryCraftingOpened(nil, "RUNEFORGE_LEGENDARY_CRAFTING_OPENED", true)
+    end
+    calls = {}
+    dispatch()
+    T.same(calls, {})
+    allowed = true
+    dispatch()
+    T.same(calls, {{"show", "ArtifactFrame"}, {"show", "ArtifactRelicForgeFrame"}, {"refund", 3, 2},
+        {"anima", 8}, {"preview", 9}, {"talent", 4, 13}, {"toggle talent"}, {"toggle talent"},
+        {"runeforge", 2}, {"show", "RuneforgeFrame"}})
+end)
+
+test("bootstrap scope: Forever Azerite opens require the matching loaded panel", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    st.onUIFailure = function(path) error("source call failed: " .. path, 0) end
+    for _, api in ipairs({"AzeriteEmpoweredItemUI_LoadUI", "OpenAzeriteEmpoweredItemUIFromItemLocation",
+        "OpenAzeriteEmpoweredItemUIFromLink", "AzeriteEssenceUI_LoadUI", "OpenAzeriteEssenceUIFromItemLocation"}) do
+        T.eq(st.installedFrom[api], "blizzard-ui", api)
+    end
+    T.eq(AzeriteEmpoweredItemUI, nil)
+    T.eq(AzeriteEssenceUI, nil)
+    local allowed, show, shown, calls, requested = false, false, false, {}, {}
+    local panel = {
+        IsShown = function() return shown end,
+        SetToItemAtLocation = function(_, location) calls[#calls + 1] = {"location", location} end,
+        SetToItemLink = function(_, ...) calls[#calls + 1] = {"link", ...} end,
+    }
+    H.stub(_G, "AzeriteEmpoweredItemUI", panel)
+    H.stub(_G, "AzeriteEssenceUI", { TryShow = function() calls[#calls + 1] = {"essence"} end })
+    H.stub(_G, "ShowUIPanel", function(frame) T.eq(frame, panel); shown = show end)
+    H.stub(_G, "LoadAddOnWithErrorHandling", function(name)
+        requested[#requested + 1] = name
+        return allowed
+    end)
+    local loc = ItemLocation:CreateFromEquipmentSlot(5)
+    local powers = {19}
+    local function open()
+        OpenAzeriteEmpoweredItemUIFromItemLocation(loc)
+        OpenAzeriteEmpoweredItemUIFromLink("item:123", 1, powers)
+        OpenAzeriteEssenceUIFromItemLocation(loc)
+    end
+    open()
+    T.same(calls, {})
+    T.same(requested, {"Blizzard_AzeriteUI", "Blizzard_AzeriteUI", "Blizzard_AzeriteEssenceUI"})
+    allowed = true
+    open()
+    T.same(calls, {{"essence"}})
+    show = true
+    open()
+    T.same(calls, {{"essence"}, {"location", loc}, {"link", "item:123", 1, powers}, {"essence"}})
+end)
+
 test("bootstrap scope: Forever tutorial initialization uses the loaded NPE addon", function()
     local source = H.uiSourceDir("forever")
     if not source then return end
@@ -1876,7 +1975,7 @@ for _,client in ipairs({"era","forever"}) do
             local st=uisClient(client,H.uiSourceDir(client))
             st.onUIFailure=function(path) error(path) end
             T.eq(st.installedFrom["SlashCmdList.WHO"],"fake_socialcommands.lua")
-            for _,key in ipairs({"SCRIPT","DUMP","TABLEINSPECT","WARGAME"}) do
+            for _,key in ipairs({"SCRIPT","DUMP","TABLEINSPECT"}) do
                 T.eq(SlashCmdList[key],st.generated["SlashCmdList."..key],key)
             end
             T.eq(st.installedFrom["SlashCmdList.RAID_INFO"],"blizzard-ui")
@@ -1897,6 +1996,27 @@ for _,client in ipairs({"era","forever"}) do
             else
                 T.eq(st.installedFrom["SlashCmdList.VOICECHAT"],nil)
             end
+        end)
+        test("slash source: "..client.." war game handlers parse requests without starting matches",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            st.character.set({pvp={}})
+            local function request() return st.character.get().pvp.warGameRequest end
+            T.eq(st.installedFrom["SlashCmdList.WARGAME"],"blizzard-ui")
+            T.eq(st.installedFrom["SlashCmdList.SPECTATOR_WARGAME"],"blizzard-ui")
+            SlashCmdList.SPECTATOR_WARGAME("one")
+            T.eq(request(),nil)
+            SlashCmdList.WARGAME("Rival Nagrand 0")
+            T.same(request(),{args="Rival Nagrand 0"})
+            SlashCmdList.SPECTATOR_WARGAME("Rival Ally 2 nil 1")
+            T.same(request(),{target1="Rival",target2="Ally",bracket="2",tournamentRules=true})
+            if client=="forever" then
+                SlashCmdList.SOLOSHUFFLE_WARGAME("Ally Nagrand")
+                T.same(request(),{args="Ally Nagrand",soloShuffle=true})
+                SlashCmdList.SPECTATOR_SOLOSHUFFLE_WARGAME("Rival Ally Nagrand 0")
+                T.same(request(),{target1="Rival",target2="Ally",map="Nagrand",tournamentRules=false,soloShuffle=true})
+            end
+            T.eq(st.character.get().pvp.match,nil)
         end)
         test("slash source: "..client.." runner summons and dismisses a favorite",function()
             T.eq(ok(9,function(ctx)

@@ -5920,3 +5920,10 @@ Level 9 SHALL use applicable Forever stock companion configuration and covenant 
 #### Scenario: A companion level changes
 - **WHEN** a test refreshes the companion level mixin with a configured label and level
 - **THEN** the stock method sets the label to that level
+
+### Requirement: Separate progression entry points from panel availability
+Level 9 SHALL load applicable Forever progression bootstrap scripts independently of the panel implementation.
+
+#### Scenario: A progression panel cannot load
+- **WHEN** an entry point requests an unavailable panel
+- **THEN** no call reaches the missing panel and the fixture does not activate the service

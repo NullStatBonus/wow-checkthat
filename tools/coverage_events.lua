@@ -286,7 +286,7 @@ local function exercise(ctx)
     change("action-unusable", { actionbars = { [1] = { type = "spell", id = 78, usable = false, inRange = false } } })
     C_ActionBar.EnableActionRangeCheck(1, false)
     change("charges", { cooldowns = { spells = { [78] = { charges = { current = 1, max = 2 } } } } })
-    change("learn-spell", { spellbook = { tabs = { { spells = { 100, { id = 75, autoRepeat = true }, { id = 92, groundTarget = true } } } } } })
+    change("learn-spell", { spellbook = { tabs = { { spells = { { id = 100, introSlot = 65 }, { id = 75, autoRepeat = true }, { id = 92, groundTarget = true } } } } } })
     action("instant-cast", CastSpellByID, 100)
     action("reticle", CastSpellByID, 92)
     action("cancel-reticle", SpellStopTargeting)
@@ -553,6 +553,10 @@ local function exercise(ctx)
         roles = { { role = "HEALER", totalRole = 1, totalAccepted = 0, totalDeclined = 0 } },
         numPlayersAccepted = 0, numPlayersDeclined = 0, totalNumPlayers = 1,
     } } or nil
+    if AcceptArenaTeam then
+        change("incoming-arena", { pvp = { arenaSeasonUsesTeams = true,
+            arenaTeamInvite = { inviter = "Scout", teamName = "Pair" } } })
+    end
     change("arena", { pvp = { timerMS = 5000, honor = { lifetime = { honorableKills = 5 } }, readyCheck = ready,
         arena = { { specID = 71, visible = true, crowdControl = { spellID = 42292, itemID = 18854, startTime = 1000, duration = 2000 } } } } })
     action("arena-cc", C_PvP.RequestCrowdControlSpell, "arena1")
@@ -766,7 +770,8 @@ local function exercise(ctx)
     change("submerge", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100 } } })
     change("pause-breath", { mirror = { { timer = "BREATH", value = 50, maxvalue = 100, paused = 1 } } })
     change("surface", { mirror = false })
-    change("possess", { player = { actionBar = { possess = true } } })
+    change("possess", { player = { actionBar = { possess = true, bottomLeftRequestAccepted = true } } })
+    if RequestBottomLeftActionBar then action("request-bar", RequestBottomLeftActionBar) end
     action("cancel-possession", CancelPetPossess)
     if C_Spell.RequestLoadSpellData then action("spell-load", C_Spell.RequestLoadSpellData, 1459) end
     action("open-stable", ctx.state, { stable = { atMaster = true, [2] = { name = "Howl" } } })
