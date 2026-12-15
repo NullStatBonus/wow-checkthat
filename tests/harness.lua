@@ -5273,11 +5273,17 @@ local function recordedGaps(jns, client, build, fixture)
                 return source == data.build or source == fixture
             end
             local capture = { build = data.build, specs = {}, trees = {}, availability = {} }
-            local rows = data.gaps.I6 or {}
-            local key, row = next(rows)
-            if key and not next(rows, key) and type(row.v) == "table" and row.v.complete == true and
-                usable(row) then
-                capture.items = row.v.items
+            -- Select the build before checking uniqueness. Never merge item fields across builds.
+            local byBuild = {}
+            for _, row in pairs(data.gaps.I6 or {}) do
+                local source = row.sourceBuild or data.build
+                -- false marks ambiguous builds, including three or more captures.
+                byBuild[source] = byBuild[source] == nil and row or false
+            end
+            local items = byBuild[data.build]
+            if items == nil and fixture then items = byBuild[fixture] end
+            if items and type(items.v) == "table" and items.v.complete == true then
+                capture.items = items.v.items
             end
             for key, row in pairs(data.gaps.S3 or {}) do
                 local reading = row.v

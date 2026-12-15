@@ -1,0 +1,3 @@
+- [x] Reproduce dropped current prices in a synthetic mixed bundle.
+- [x] Reject historical-only, duplicate and incomplete input in normal runs.
+- [x] Check the item and trait regressions.

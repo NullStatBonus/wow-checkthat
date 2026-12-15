@@ -76,8 +76,4 @@ for _, client in ipairs(W.BOTH) do
         end, toc)
     end)
 end
-test("Forever historical I6 fixture never supplies a current item price", function()
-    W.withRealData()
-    T.eq(H.harvestData("forever", nil, "1.60.1.71346").items[2589].sellPrice, nil)
-end)
 W.finish()

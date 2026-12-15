@@ -582,3 +582,14 @@ During the Forever 71309 to 71346 migration the verifier SHALL evaluate each req
 #### Scenario: Current sessions independently cover all required scenes
 - **WHEN** current sessions cover the entire group alongside older sessions
 - **THEN** the archived sessions do not block a current replay and cannot supply any of its inputs
+
+### Requirement: Build-specific item capture selection
+The offline client SHALL select exactly one complete I6 capture from the active build before overlaying item fields.
+
+#### Scenario: Earlier capture retained
+- **WHEN** the bundle contains one current complete capture and an older capture
+- **THEN** only current fields apply
+
+#### Scenario: Unusable current data
+- **WHEN** current data is missing, incomplete or ambiguous
+- **THEN** normal addon runs keep the base item data without a historical overlay
