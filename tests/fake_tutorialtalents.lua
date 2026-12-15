@@ -1,6 +1,6 @@
 -- Forever Blizzard_Tutorials/Blizzard_Tutorials_Classes.lua.
 local st,installed,era=...
-if era or st.installedFrom.class~="fake_tutorialbase.lua" then return end
+if era or not st.installTutorialClass then return end
 local function record(path)
     if st.generated[path] then
         st.generated[path],st.installedFrom[path]=nil,"fake_tutorialtalents.lua"

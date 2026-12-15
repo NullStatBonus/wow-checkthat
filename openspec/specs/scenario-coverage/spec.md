@@ -700,3 +700,10 @@ Event coverage SHALL verify multicast bar refresh through the fixture listener o
 #### Scenario: Supply slot choices with a totem
 - **WHEN** the probe places a totem and supplies spell choices
 - **THEN** the listener observes the multicast callback with zero payload values
+
+### Requirement: Class root hook provenance
+Coverage SHALL identify empty Object callbacks only when the installed stock function agrees with the reviewed source declaration and empty bytecode.
+
+#### Scenario: A class constructor has behavior
+- **WHEN** the stock class library provides an empty subclass hook and a working constructor
+- **THEN** only the empty callback receives hook attribution

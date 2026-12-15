@@ -2477,7 +2477,16 @@ return function(env)
         def("Kiosk.IsCompetitiveModeEnabled", function() return kioskSession().isCompetitive == true end)
         if client == "era" then
             def("Kiosk.IsInLobby", function() return kioskSession().isInLobby == true end)
+            -- Housing Glue and CharacterCreate use the optional template index.
+            def("Kiosk.GetCharacterTemplateSetIndex", function() return kioskSession().templateSetIndex end)
         elseif client == "forever" then
+            -- Gamescom2025 Game.lua reads these flags before updating its splash.
+            def("Kiosk.IsInLobby", function() return kioskSession().isInLobby end)
+            def("Kiosk.IsHousingResetPending", function() return kioskSession().isHousingResetPending end)
+            -- ReadinessCheck and BlizzCon2026 Glue use template IDs keyed by experience.
+            def("Kiosk.GetCharacterTemplateSetID", function(experience)
+                return (kioskSession().templateSetIDs or {})[experience]
+            end)
             def("Kiosk.IsSessionActive", function() return kioskSession().isActive == true end)
             def("Kiosk.IsSessionTimed", function() return kioskSession().isTimed == true end)
             def("Kiosk.GetSecondsRemaining", function() return kioskSession().secondsRemaining end)
@@ -2510,13 +2519,25 @@ return function(env)
                 for _, key in ipairs({"isExpired", "isCompetitive", "isInLobby", "isActive", "isTimed"}) do
                     assert(kiosk[key] == nil or type(kiosk[key]) == "boolean", "account.kioskSession." .. key .. " needs a boolean")
                 end
-                if client == "forever" then
+                if client == "era" then
+                    assert(kiosk.templateSetIndex == nil or nonnegativeInteger(kiosk.templateSetIndex),
+                        "account.kioskSession.templateSetIndex needs a nonnegative integer")
+                elseif client == "forever" then
+                    local kinds = Enum.KioskExperience
+                    assert(kiosk.isHousingResetPending == nil or type(kiosk.isHousingResetPending) == "boolean",
+                        "account.kioskSession.isHousingResetPending needs a boolean")
+                    if kiosk.templateSetIDs ~= nil then
+                        assert(type(kiosk.templateSetIDs) == "table", "account.kioskSession.templateSetIDs needs a map")
+                        for experience, id in pairs(kiosk.templateSetIDs) do
+                            assert((experience == kinds.One or experience == kinds.Two) and nonnegativeInteger(id) and id > 0,
+                                "account.kioskSession.templateSetIDs needs KioskExperience keys and positive IDs")
+                        end
+                    end
                     local seconds = kiosk.secondsRemaining
                     assert(seconds == nil or (type(seconds) == "number" and seconds >= 0 and seconds < math.huge),
                         "account.kioskSession.secondsRemaining needs nonnegative seconds")
                     if kiosk.durations ~= nil then
                         assert(type(kiosk.durations) == "table", "account.kioskSession.durations needs a map")
-                        local kinds = Enum.KioskExperience
                         for experience, duration in pairs(kiosk.durations) do
                             assert((experience == kinds.One or experience == kinds.Two)
                                 and type(duration) == "number" and duration >= 0 and duration < math.huge,
@@ -9527,6 +9548,21 @@ return function(env)
                     end
                 end
                 return nodes
+            end)
+            -- The confirmation handlers send a request. The fixture records the call only.
+            def("C_AnimaDiversion.SelectAnimaNode", function(talentID, temporary)
+                local snapshot = diversion()
+                if snapshot.traceSelection ~= true then return end
+                local isSecret = _G.issecretvalue
+                if isSecret and (isSecret(talentID) or isSecret(temporary)) then return end
+                if not nonnegativeInteger(talentID) or talentID == 0 or type(temporary) ~= "boolean" then return end
+                for _, row in ipairs(record(snapshot.nodes)) do
+                    local node = record(row)
+                    if node.talentID == talentID and position(node.normalizedPosition) then
+                        S.animaSelectionRequest = { talentID = talentID, temporary = temporary }
+                        return
+                    end
+                end
             end)
         end
         def("C_Soulbinds.GetActiveSoulbindID", function()

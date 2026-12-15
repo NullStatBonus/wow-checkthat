@@ -250,7 +250,7 @@ local bootstrap = {
     "Blizzard_WeeklyRewards", "Blizzard_Collections", "Blizzard_SubscriptionInterstitialUI", "Blizzard_Kiosk",
     "Blizzard_AchievementUI", "Blizzard_Professions", "Blizzard_ProfessionsCustomerOrders", "Blizzard_NewPlayerExperience",
     "Blizzard_CooldownBroadcaster", "Blizzard_Transmog", "Blizzard_ChromieTimeUI",
-    "Blizzard_ItemInteractionUI", "Blizzard_BlackMarketUI", "Blizzard_IslandsQueueUI", "Blizzard_PartyPoseUI",
+    "Blizzard_ItemInteractionUI", "Blizzard_ItemUpgradeUI", "Blizzard_BlackMarketUI", "Blizzard_IslandsQueueUI", "Blizzard_PartyPoseUI",
     "Blizzard_AdventureMap", "Blizzard_AlliedRacesUI", "Blizzard_LegacySystem",
     "Blizzard_ArtifactUI", "Blizzard_AnimaDiversionUI", "Blizzard_CovenantPreviewUI", "Blizzard_OrderHallUI",
     "Blizzard_RuneforgeUI", "Blizzard_AzeriteUI", "Blizzard_AzeriteEssenceUI",
@@ -435,6 +435,11 @@ end
 -- Match explicit instructions inside a named method. The cached index keeps
 -- locations after compilation drops the text. Inherited functions retain them.
 local emptyGlobals = {
+    ["Blizzard_ActionBar/Shared/MultiCastActionBarFrame.lua"] = {
+        MultiCastFlyoutFrame_OnEnter = true, MultiCastFlyoutFrame_OnLeave = true, MultiCastFlyoutFrame_OnUpdate = true,
+    },
+    ["Blizzard_FrameXML/PVPHonorSystem.lua"] = {HonorExhaustionToolTipText = true},
+    ["Blizzard_FrameXML/Mainline/TalentFrameBase.lua"] = {TalentFrame_Load = true},
     ["Blizzard_FrameXML/Vanilla/WorldStateFrame.lua"] = {WorldStateScoreFrame_OnHide = true},
     ["Blizzard_TradeSkillUI/Vanilla/Blizzard_TradeSkillUI.lua"] = {TradeSkillFrame_OnMouseWheel = true},
     ["Blizzard_UIPanels_Game/Vanilla/ContainerFrame.lua"] = {ContainerFrame_UpdateSearchBox = true},
@@ -641,7 +646,7 @@ local function indexHooks(hooks, path, text, reviewed)
         if reviewed then
             local declaringOwner, declaringName = owner, name
             if not declaringOwner then
-                declaringOwner, declaringName = signature:match("^function%s+([%w_]+)[:%.]([%w_]+)%b()%s+end%s*$")
+                declaringOwner, declaringName = signature:match("^function%s+([%w_%.]+)[:%.]([%w_]+)%b()%s+end%s*$")
             end
             if declaringOwner and reviewed[declaringOwner .. "." .. declaringName] then mark(declaringName, line) end
         end
@@ -688,6 +693,23 @@ function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local index = { files = {}, byName = {}, text = {}, tutorials = {}, hooks = {} }
     if not late then
+        -- Class identity depends on the factory's private registry. Load the
+        -- active library before either client's fallback creates a root.
+        local addon = client == "era" and "Blizzard_SharedXML" or "middleclass"
+        local toc = M.readToc(folder, addon, client, client == "era")
+        for _, rel in ipairs(M.tocFiles(toc or "", gameTypes, "lua")) do
+            if rel == "middleclass.lua" then
+                local id = addon .. "/" .. rel
+                local path = folder .. "/" .. id
+                local text = readFile(path)
+                if text then
+                    index.files[1], index.middleclass = id, id
+                    index.text[id] = { text = text, path = path }
+                    indexHooks(index.hooks, path, text, { ["Object.initialize"] = true, ["Object.static.subclassed"] = true })
+                end
+                break
+            end
+        end
         local flavor = client == "era" and "Vanilla" or "Camelot"
         local xml = readFile(folder .. "/Blizzard_FrameXML/Bindings_" .. flavor .. ".xml")
         if xml then
@@ -816,7 +838,7 @@ function M.index(folder, client, late)
                   include = client == "forever" and (rel == "Shared/GameEvent.lua" or filename == "EventImplementation.lua"
                       or filename == "EventImplementationUtils.lua")
               end
-              if not skip[rel] and include then
+              if not skip[rel] and include and not (addon == "Blizzard_SharedXML" and rel == "middleclass.lua") then
                 local path = folder .. "/" .. addon .. "/" .. rel
                 local text = readFile(path)
                 if not text and addon == "Blizzard_BNet" then
@@ -896,6 +918,7 @@ function M.sandbox(index, st, late, registrants)
     local loading, journal = true, nil
     loadingNow = true
     local E = {}
+    if index.middleclass then E.g_middleClassLoaded = false end
     if registrants then
         -- Collect definitions without replaying post-login registrations.
         E.SettingsRegistrar = {registrants=registrants, AddRegistrant=_G.SettingsRegistrar.AddRegistrant}
@@ -1550,6 +1573,30 @@ function M.load(st, folder, client, env, late)
             st.clientHooks = st.clientHooks or {}
             st.clientHooks[path] = true
             return true
+        end
+    end
+    if index.middleclass and st.generated.class and type(rawget(E, "Object")) == "table" then
+        local source = "@" .. index.text[index.middleclass].path
+        local names = { "class", "instanceOf", "subclassOf", "includes" }
+        local complete = type(E.Object.static) == "table" and type(E.Object.__instanceDict) == "table"
+        for _, name in ipairs(names) do
+            local fn = rawget(E, name)
+            if not st.generated[name] or type(fn) ~= "function" or debug.getinfo(fn, "S").source ~= source then
+                complete = false
+            end
+        end
+        if complete then
+            rawset(_G, "Object", E.Object)
+            for _, name in ipairs(names) do rawset(_G, name, E[name]); installedPath(name) end
+            for _, part in ipairs({"static", "__instanceDict"}) do
+                for key, fn in pairs(Object[part]) do
+                    local path = "Object." .. part .. "." .. key
+                    if st.generated[path] and type(fn) == "function" then
+                        installedPath(path)
+                        markReviewedHook(path, key, fn)
+                    end
+                end
+            end
         end
     end
     if late and #index.tutorials > 0 then

@@ -663,6 +663,10 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Era's SharedXML Vanilla TOC and Forever's middleclass TOC load the class library. Its private registry requires a single root per client. Both pinned libraries define empty Object initialization and subclass callbacks. The Forever ItemUpgradeUI bootstrap supplies load, show and hide functions. The MultiCast flyout callbacks, honor exhaustion tooltip and talent loader are empty on this pin. Era retains a functional talent loader.
+
+Both GuildRegistrarFrame definitions call TurnInGuildCharter. The fixture records a request only. Forever Anima Diversion confirmation handlers supply the talent and temporary flag. The 7.3.5 TalentUI caller supplies the PvP failure list contract. Era CharacterCreate and Forever ReadinessCheck supply the kiosk template queries. The historical Gamescom panel establishes the lobby and housing flag shapes only. No corresponding live effects were measured.
+
 Both ActionBarFrame catalogs define a zero-argument multicast update. Classic and Shared MultiCastActionBarFrame read totem choices when handling it. The simulator uses a changed choice list as the trigger. Live timing is unmeasured. Both UIEventToastManager catalogs permit a level lookup with no results. Era's separate level display does not establish that the stock UI makes this call.
 
 Wrath and 7.3.5 QuestMapFrame establish the quest ID list and visible index reads. Native sort order is unknown. Legacy QuestInfo, LFDFrame and Cata PVPFrame supply the group-size, reward-cap and rated battleground reads. BattlefieldFrame and PVPUI support recording query attempts only.

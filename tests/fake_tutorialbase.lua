@@ -1,6 +1,6 @@
 -- Forever middleclass and Blizzard_TutorialManager/Blizzard_TutorialBase.lua.
 local st,installed,era,_,here,loadfile=...
-if era or not st.generated.class or not rawget(_G,"Class_TutorialBase") then return end
+if era or not rawget(_G,"Class_TutorialBase") then return end
 local function record(path,source)
     if st.generated[path] then
         st.generated[path],st.installedFrom[path]=nil,source or "fake_tutorialbase.lua"
@@ -8,8 +8,10 @@ local function record(path,source)
     end
 end
 -- Share one root so instanceOf recognizes subclasses created by addons.
-Object,class,instanceOf,subclassOf,includes=assert(loadfile(here.."/fake_middleclass.lua"))()
-for _,name in ipairs({"class","instanceOf","subclassOf","includes"}) do record(name) end
+if st.generated.class then
+    Object,class,instanceOf,subclassOf,includes=assert(loadfile(here.."/fake_middleclass.lua"))()
+    for _,name in ipairs({"class","instanceOf","subclassOf","includes"}) do record(name) end
+elseif st.installedFrom.class~="blizzard-ui" then return end
 local base=class("TutorialBase")
 for key,value in pairs(Class_TutorialBase.static) do base.static[key]=value end
 Class_TutorialBase=base

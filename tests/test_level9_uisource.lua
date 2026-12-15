@@ -21,6 +21,7 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(GetGlobalEnvironment()==_G and GetCurrentEnvironment()==_G)
         T.eq(st.uiSource.env.CheckThatScopeExample,true)
         T.eq(rawget(_G,"CheckThatScopeExample"),nil)
+        T.eq((st.clientHooks or {})["Object.static.subclassed"], nil)
     end)
 end
 
@@ -897,6 +898,37 @@ test("bootstrap scope: Forever progression interactions use their stock addon lo
     name, panel = "CovenantRenownFrame", renown
     ToggleCovenantRenown()
     T.eq(renown:IsShown(), false)
+end)
+
+test("bootstrap scope: Forever item upgrade delegates to its loaded addon", function()
+    local source = H.uiSourceDir("forever")
+    if not source then return end
+    local st = uisClient("forever", source)
+    st.onUIFailure = function(path) error("source call failed: " .. path, 0) end
+    for _, name in ipairs({"ItemUpgrade_LoadUI", "ShowItemUpgradeFrame", "HideItemUpgradeFrame"}) do
+        T.eq(st.installedFrom[name], "blizzard-ui", name)
+    end
+    local loaded, calls = false, {}
+    T.finally(H.stub(_G, "LoadAddOnWithErrorHandling", function(addon)
+        T.eq(addon, "Blizzard_ItemUpgradeUI")
+        if not loaded then return false, "DISABLED" end
+        return true
+    end))
+    T.finally(H.stub(C_AddOns, "IsAddOnLoaded", function(addon)
+        T.eq(addon, "Blizzard_ItemUpgradeUI")
+        return loaded
+    end))
+    T.finally(H.stub(_G, "ItemUpgradeFrame_Show", function() calls[#calls + 1] = "show" end))
+    T.finally(H.stub(_G, "ItemUpgradeFrame_Hide", function() calls[#calls + 1] = "hide" end))
+    T.same({ItemUpgrade_LoadUI()}, {false, "DISABLED"})
+    ShowItemUpgradeFrame()
+    HideItemUpgradeFrame()
+    T.same(calls, {})
+    loaded = true
+    local manager = Mixin(CreateFrame("Frame"), PlayerInteractionFrameManagerMixin)
+    manager:ShowFrame(Enum.PlayerInteractionType.ItemUpgrade)
+    HideItemUpgradeFrame()
+    T.same(calls, {"show", "hide"})
 end)
 
 test("bootstrap scope: Forever tutorial initialization uses the loaded NPE addon", function()
@@ -10179,6 +10211,11 @@ for _, client in ipairs({"era", "forever"}) do
             hooks[#hooks + 1] = "GameTooltip_AddNewbieTip"
             hooks[#hooks + 1] = "LocalizePlayerFrame_zhCN"
             hooks[#hooks + 1] = "LocalizePlayerFrame_zhTW"
+            hooks[#hooks + 1] = "MultiCastFlyoutFrame_OnEnter"
+            hooks[#hooks + 1] = "MultiCastFlyoutFrame_OnLeave"
+            hooks[#hooks + 1] = "MultiCastFlyoutFrame_OnUpdate"
+            hooks[#hooks + 1] = "HonorExhaustionToolTipText"
+            hooks[#hooks + 1] = "TalentFrame_Load"
             T.eq(st.clientHooks.FloatingChatFrame_UpdateScroll, nil)
         else
             hooks[#hooks + 1] = "AddFriendEntryFrame_Expand"
@@ -10189,6 +10226,7 @@ for _, client in ipairs({"era", "forever"}) do
             hooks[#hooks + 1] = "MerchantFrame_UpdateCurrencies"
             hooks[#hooks + 1] = "QuestInfo_ShowGroupSize"
             T.eq(st.clientHooks.GameTooltip_AddNewbieTip, nil)
+            T.eq(st.clientHooks.TalentFrame_Load, nil)
         end
         local calls = {}
         st.onDefault = function(path) calls[#calls + 1] = path end
@@ -10231,7 +10269,26 @@ for _, client in ipairs({"era", "forever"}) do
         end
         T.eq(st.clientHooks["CatalogShopDefaultProductCardMixin.OnLoad"], nil)
         T.eq(st.clientHooks["SliderControlFrameMixin.SetupSlider"], nil)
-        T.eq(st.clientHooks["Object.static.subclassed"], nil)
+        T.eq(st.clientHooks["Object.static.new"], nil)
+    end)
+end
+
+for _, client in ipairs({"era", "forever"}) do
+    test("stock middleclass: "..client.." shares one root across addon and UI classes", function()
+        local source = H.uiSourceDir(client)
+        if not source then return end
+        local st = uisClient(client, source)
+        T.eq(st.installedFrom.class, "blizzard-ui")
+        T.eq(st.uiSource.env.Object, Object)
+        T.eq(st.clientHooks["Object.static.subclassed"], true)
+        T.eq(st.clientHooks["Object.__instanceDict.initialize"], true)
+        T.eq(st.clientHooks["Object.static.new"], nil)
+        local base = client == "forever" and Class_TutorialBase or Object
+        local child = class("Sample", base)
+        function child:initialize() self.initialized = true end
+        local instance = child()
+        T.ok(instance.initialized and instanceOf(Object, instance) and instanceOf(base, instance))
+        T.eq(st.uiSource.env.g_middleClassLoaded, true)
     end)
 end
 

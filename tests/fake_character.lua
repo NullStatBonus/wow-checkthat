@@ -13348,6 +13348,14 @@ return function(env)
         d.CloseGuildBankFrame = function() close(_G.Enum.PlayerInteractionType.GuildBanker) end
         local closeRegistrar = client == "era" and "ClosePetitionRegistrar" or "CloseGuildRegistrar"
         d[closeRegistrar] = function() close(_G.Enum.PlayerInteractionType.Registrar) end
+        d.TurnInGuildCharter = function()
+            if not active(_G.Enum.PlayerInteractionType.Registrar) or S.interaction.valid == false
+                or d.IsInGuild() then return end
+            local petition = st.capi.get().petition
+            if type(petition) ~= "table" or petition.petitionType ~= "guild" or petition.isOriginator ~= true
+                or petition.filled ~= true or type(petition.title) ~= "string" or not petition.title:find("%S") then return end
+            petition.turnInRequest = { title = petition.title }
+        end
         -- PetitionFrame offers the owner's charter to the selected player.
         -- The fixture grants a specific recipient, without simulating remote acceptance.
         d.OfferPetition = function()
@@ -16779,6 +16787,12 @@ return function(env)
                 if S.talents then S.talents.failedTalentIDs = nil end
             end
             d.AreTalentsLocked = function() return (S.talents or {}).locked end
+            -- The historical PvP failure handler reads and clears its own list.
+            d.GetFailedPVPTalentIDs = function() return copy((S.talents or {}).failedPvpTalentIDs or {}) end
+            d.ClearFailedPVPTalentIDs = function()
+                if S.talents then S.talents.failedPvpTalentIDs = nil end
+            end
+            d.GetNumUnspentPvpTalents = function() return (S.talents or {}).unspentPvp or 0 end
 
             spec("GetPvpTalentSlotInfo", function(index)
                 local tr = traits()
@@ -18196,6 +18210,12 @@ return function(env)
             need(client == "forever", "talents.failedTalentIDs and talents.locked need Forever")
             validateIDs("talents.failedTalentIDs", v.failedTalentIDs)
             need(v.locked == nil or type(v.locked) == "boolean", "talents.locked needs a boolean")
+        end
+        if v.failedPvpTalentIDs ~= nil or v.unspentPvp ~= nil then
+            need(client == "forever", "talents.failedPvpTalentIDs and talents.unspentPvp need Forever")
+            validateIDs("talents.failedPvpTalentIDs", v.failedPvpTalentIDs)
+            need(v.unspentPvp == nil or v.unspentPvp == 0 or isID(v.unspentPvp),
+                "talents.unspentPvp needs a nonnegative integer")
         end
         local clear = v.clearInfo
         if clear ~= nil then

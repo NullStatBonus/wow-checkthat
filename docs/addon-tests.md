@@ -523,6 +523,12 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+With pinned UI source, addon classes and tutorials share Blizzard's `Object` root. The packaged class library remains available when the client source is absent.
+
+On either client, a filled guild petition owned by an unguilded player at a valid registrar can record `ctx.state().petition.turnInRequest.title`. This does not create a guild. Kiosk fixtures accept `templateSetIndex` on Era. Forever accepts `templateSetIDs` by kiosk experience, `isInLobby` and `isHousingResetPending`. These reads require `account.kioskEnabled=true`.
+
+Forever reads `talents.unspentPvp` and copies `talents.failedPvpTalentIDs` independently of normal talent failures. For a local Anima Diversion selection trace, set `traits.covenantSanctum.animaDiversion.traceSelection=true` and supply a node with a talent ID and normalized position. Inspect `ctx.state().animaSelectionRequest` for `talentID` and `temporary`. No currency or node changes follow.
+
 Both clients refresh the multicast bar once when `player.multiCastTotemSpells` changes. Use `{[2]={40,41}}` for an ordered list in slot 2 and `{}` to clear it. Level-up toast queries on either client copy the configured rows without consuming queued notifications.
 
 Pass an empty table to `GetQuestPOIs` after selecting the quest map. The simulator writes non-task quest IDs in fixture order. Era also resolves a visible POI index to its quest ID and log row. Era's `GetSuggestedGroupNum()` reads `questgiver.current.suggestedGroup`. Forever's reward cap bar reads the dungeon's `rewardCap`.

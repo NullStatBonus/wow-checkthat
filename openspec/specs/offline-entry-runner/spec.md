@@ -6087,3 +6087,17 @@ Level 9 SHALL publish changed multicast choices before notifying listeners and r
 #### Scenario: Edit a level toast
 - **WHEN** an addon modifies a returned toast
 - **THEN** subsequent queries and the pending notification queue remain unchanged
+
+### Requirement: Pinned class identity and tutorial ownership
+Level 9 SHALL use one class registry per simulated client when the pinned library is available and retain its packaged fallback otherwise.
+
+#### Scenario: An addon derives from a tutorial
+- **WHEN** a Forever addon constructs a subclass of the tutorial base
+- **THEN** instance checks recognize both the base and the active Object class
+
+### Requirement: Independent PvP failure records
+Forever SHALL keep PvP talent failure IDs separate from ordinary talent failures.
+
+#### Scenario: Clear PvP failures
+- **WHEN** a hook clears its PvP failure list
+- **THEN** ordinary talent failures remain available
