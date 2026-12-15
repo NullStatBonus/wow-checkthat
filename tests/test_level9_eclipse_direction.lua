@@ -30,4 +30,27 @@ test("Forever player snapshots leave Eclipse unavailable", function()
     end, W.FOREVER)
 end)
 
+test("Forever delivers a supplied direction once without exposing the Era getter", function()
+    W.ok(9, function(ctx)
+        local seen = {}
+        local frame = CreateFrame("Frame")
+        frame:RegisterEvent("ECLIPSE_DIRECTION_CHANGE")
+        frame:SetScript("OnEvent", function(_, _, direction, ...)
+            T.eq(select("#", ...), 0)
+            seen[#seen + 1] = direction
+        end)
+        ctx.character({ eclipseDirectionNotice = "moon" })
+        ctx.character({ eclipseDirectionNotice = false })
+        ctx.character({ player = { level = 12 } })
+        T.eq(GetEclipseDirection, nil)
+        T.same(seen, { "moon" })
+        T.raises(function() ctx.character({ eclipseDirectionNotice = 1 }) end, "eclipseDirectionNotice")
+        T.raises(function() ctx.character({ eclipseDirectionNotice = "moon\0sun" }) end, "eclipseDirectionNotice")
+    end, W.FOREVER)
+end)
+
+test("Era does not accept a second direction delivery path", function()
+    W.charError({ eclipseDirectionNotice = "moon" }, "eclipseDirectionNotice")
+end)
+
 finish()

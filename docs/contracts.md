@@ -805,10 +805,10 @@ Era LFGInfoDocumentation declares no arguments for `LFG_UPDATE_RANDOM_INFO`.
 Addons read the random dungeon catalog on both clients. A fixture change
 signals the new order independently of queue access.
 
-Era UnitDocumentation specifies one direction string for
+Both pinned UnitDocumentation files specify one synchronous direction string for
 `ECLIPSE_DIRECTION_CHANGE`. The historical Cata EclipseBarFrame recognizes
 `sun`, `moon` and `none`. Only Era exposes `GetEclipseDirection` in the
-two censuses. This models explicit direction changes without loading that UI.
+two censuses. Era models explicit direction changes without loading that UI. Forever accepts an incoming string only. The contract does not establish which values occur on Forever or what causes them.
 Neither callback has a live timing sample.
 
 Era UnitDocumentation and the loaded BuffFrame and AuraUtil support the

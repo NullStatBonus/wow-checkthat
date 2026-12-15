@@ -7143,3 +7143,10 @@ Level 9 SHALL read trainer requirements by visible index and Forever auction met
 #### Scenario: Recorded window query fixtures
 - **WHEN** a trainer row is hidden or a filtered key result is missing
 - **THEN** use visible indices and return nil for absent filtered metadata
+
+### Requirement: Forever direction notification
+Level 9 SHALL deliver an explicit Forever Eclipse direction string once without exposing an Era getter or replacing player state.
+
+#### Scenario: Incoming direction
+- **WHEN** a Forever test supplies a direction notice and then clears it
+- **THEN** the listener receives the supplied string once and clearing sends nothing

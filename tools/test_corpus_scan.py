@@ -1284,6 +1284,8 @@ return function() return nil, nil, nil, nil, {
                 client_inbound.add("ARENA_TEAM_INVITE_REQUEST")
             if client == "forever":
                 client_inbound.add("CHAT_MSG_COLLECTED_APPEARANCE")
+                expected["ECLIPSE_DIRECTION_CHANGE"] = ["incoming-eclipse"]
+                client_inbound.add("ECLIPSE_DIRECTION_CHANGE")
                 expected["ITEM_CHANGED"] = ["incoming-item"]
                 client_inbound.add("ITEM_CHANGED")
                 for name in ("CANCEL_ALL_LOOT_ROLLS", "ENCOUNTER_LOOT_RECEIVED",

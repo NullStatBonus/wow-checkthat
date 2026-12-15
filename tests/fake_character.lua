@@ -222,7 +222,7 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
 local AREAS = { "secrets", "player", "buildOptions", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "discord", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
-    "lootRolls", "lootNotifications", "itemNotifications", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
+    "lootRolls", "lootNotifications", "itemNotifications", "eclipseDirectionNotice", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
     "nameplates", "gossip", "interaction", "talkingHead", "splashScreen", "sounds", "journal", "encounters", "social", "lfg", "challenge", "traits", "softenemy", "softfriend", "softinteract", "mirrors", "equipmentSets", "chatBubbles", "raidProfiles", "achievements", "titles", "titleIcons" }
 
 local function atLeast(tiers, amount)
@@ -20218,6 +20218,11 @@ return function(env)
         end
         return copy(v)
     end
+    function build.eclipseDirectionNotice(v)
+        need(client == "forever" and type(v) == "string" and not v:find("\0", 1, true),
+            "eclipseDirectionNotice needs a Forever direction string without NUL")
+        return v
+    end
     function build.itemNotifications(v)
         need(type(v) == "table", "itemNotifications needs a record")
         if v.changed ~= nil then
@@ -21744,6 +21749,11 @@ return function(env)
         end
         if confirm then ev("CONFIRM_DISENCHANT_ROLL", confirm.rollID, confirm.rollType) end
         if needRoll then ev("MAIN_SPEC_NEED_ROLL", needRoll.rollID, needRoll.roll, needRoll.isWinning) end
+    end
+    -- Forever UnitDocumentation declares the notification without a direction getter.
+    function fires.eclipseDirectionNotice(direction)
+        S.eclipseDirectionNotice = nil
+        if type(direction) == "string" then ev("ECLIPSE_DIRECTION_CHANGE", direction) end
     end
     -- ItemDocumentation and SpellDocumentation supply payloads for incoming item notifications.
     function fires.itemNotifications(v)

@@ -404,8 +404,8 @@ def event_delivery(client, usage):
                 unchecked_types.add(name)
             elif received != kind and not (received == "nil" and expected.endswith("?")):
                 wrong_types.add((name, trigger, i, expected, received))
-    inbound = {name for name, actions in triggers.items() if actions <= {
-        "incoming-chat", "incoming-addon", "incoming-loot", "incoming-item", "incoming-arena", "incoming-diagnostic", "incoming-ping"}}
+    # A supplied notification proves delivery only. Mixed triggers still have an independent path.
+    inbound = {name for name, actions in triggers.items() if all(a.startswith("incoming-") for a in actions)}
     total = sum(weights.values())
     return {"interface": surface["interface"], "build": surface["build"],
             "names": len(weights), "observed": len(triggers),

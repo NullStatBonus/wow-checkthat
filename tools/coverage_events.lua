@@ -979,6 +979,7 @@ local function exercise(ctx)
             [Enum.BagIndex.Characterbanktab] = { slots = { [3] = 2589 } },
             [Enum.BagIndex.Accountbanktab] = { slots = { [2] = 2592 } },
         } })
+        change("incoming-eclipse", { eclipseDirectionNotice = "moon" })
         change("incoming-item", { itemNotifications = { changed = { previousHyperlink = "item:2589", newHyperlink = "item:2592" } } })
         change("incoming-loot", { lootNotifications = { cancelAll = true,
             questLoot = { questID = 34, itemLink = "item:2589", quantity = 2 },
