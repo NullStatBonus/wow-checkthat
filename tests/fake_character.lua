@@ -1139,6 +1139,17 @@ return function(env)
     d.GetDodgeChance = stat("dodge", 0)
     d.GetParryChance = stat("parry", 0)
     d.GetBlockChance = stat("block", 0)
+    if client == "forever" then
+        -- PlayerScriptDocumentation and UnitDocumentation expose these native reads independently of the character panel.
+        d.GetCorruption = stat("corruption", 0)
+        d.GetCorruptionResistance = stat("corruptionResistance", 0)
+        d.GetNegativeCorruptionEffectInfo = function() return copy(S.stats.corruptionEffects or {}) end
+        -- UnitDocumentation names both inputs but does not publish the client curve.
+        d.ResistancePercent = function(resistance, casterLevel)
+            local byResistance = (S.stats.resistancePercent or {})[casterLevel]
+            return byResistance and byResistance[resistance] or 0
+        end
+    end
     d.GetLootSpecialization = function() return S.player.lootSpecID or 0 end
     -- UnitPopup keeps client loot-spec capability separate from the active specialization.
     d.HasLootSpecializations = function() return (S.talents or {}).hasLootSpecializations == true end
@@ -5250,6 +5261,8 @@ return function(env)
         d.NextView = function() cycle(1) end
         d.PrevView = function() cycle(-1) end
     end
+    -- DetectWowMouse uses the legacy device detection result, not the current input type.
+    d.DetectWowMouse = function() return (S.input or {}).wowMouseDetected == true end
     d.MouselookStart = function() S.input = S.input or {}; S.input.mouselooking = true end
     d.MouselookStop = function() if S.input then S.input.mouselooking = false end end
     d.IsMouselooking = function()
@@ -7354,6 +7367,9 @@ return function(env)
     d.GetBackgroundLoadingStatus = function() return (S.player.net or {}).background or 0 end
     d.IsDebugBuild = function() return S.player.debugBuild == true end
     d.IsPublicTestClient = function() return S.player.publicTest == true end
+    if client == "forever" then
+        d.ShouldShowSpecialSplashScreen = function() return S.player.specialSplashScreen == true end
+    end
     d.GetNetStats = function() local n = S.player.net or {}; return n.bandwidthIn or 0, n.bandwidthOut or 0, n.latencyHome or 0, n.latencyWorld or 0 end
     d.LoggingCombat = function(flag)
         if flag ~= nil then S.player.loggingCombat = flag and true or false end
@@ -13638,6 +13654,10 @@ return function(env)
             return false
         end
         d.BNConnected = function() return (S.social or {}).connected == true end
+        -- Legacy ChatEdit_ExtractTellTarget splits off the opaque account Kstring.
+        d.BNTokenFindName = function(target)
+            if type(target) == "string" then return target:match("^(|Kq%d+|k)(.*)$") end
+        end
         d.BNFeaturesEnabled = function() return (S.social or {}).featuresEnabled == true end
         d.IsBNLogin = function() return (S.social or {}).bnLogin == true end
         d.BNIsSelf = function(id) return id ~= nil and selfAccount().bnetAccountID == id end
@@ -13869,12 +13889,21 @@ return function(env)
         end
         d["C_BattleNet.InviteFriend"] = function(id) invite(id, false) end
         d.BNInviteFriend = d["C_BattleNet.InviteFriend"]
-        d.BNRequestInviteFriend = function(id) invite(id, true) end
-        if client == "forever" then
-            -- QuestSession.lua confirms a request to join with the selected roles.
-            d.ConfirmBNRequestInviteFriend = function(id, tank, healer, dps)
-                invite(id, true, { tank = tank == true, healer = healer == true, dps = dps == true })
+        d.BNRequestInviteFriend = function(id)
+            -- QuestSession consumes the explicit server response before sending a join request.
+            local row = list((S.social or {}).joinConfirmations)[id]
+            if row then
+                local game = d["C_BattleNet.GetGameAccountInfoByID"](id)
+                if d.BNConnected() and game and game.isOnline then
+                    fire("BNET_REQUEST_INVITE_CONFIRMATION", id, row.questSessionActive, row.tank, row.healer, row.dps)
+                end
+                return
             end
+            invite(id, true)
+        end
+        -- QuestSession.lua confirms a request to join with the selected roles.
+        d.ConfirmBNRequestInviteFriend = function(id, tank, healer, dps)
+            invite(id, true, { tank = tank == true, healer = healer == true, dps = dps == true })
         end
         -- BattleNetDocumentation, FriendsListTemplates and Deprecated_BattleNet.
         -- Account mutations take a Battle.net ID. Search returns friend indices.
@@ -13926,12 +13955,20 @@ return function(env)
                 if text:find("#", 1, true) then return level.BattleTag end
                 return level.Title
             end)
+            local function verifyFriendInvite(guid, friendLevel)
+                local s = social()
+                s.pendingInvite = guid and { guid = guid, friendLevel = friendLevel } or nil
+                -- AddFriendTemplates displays the confirmed name and sends the staged invite on click.
+                local name = list(s.friendInviteNames)[guid]
+                if name and d.BNConnected() then
+                    fire("CONFIRM_BATTLE_NET_FRIEND_INVITE_SHOW", name, friendLevel)
+                end
+            end
             api("BNCheckBattleTagInviteToRecentAlly", function(guid)
-                social().pendingInvite = guid and { guid = guid, friendLevel = 1 } or nil
+                verifyFriendInvite(guid, 1)
             end)
             api("BNCheckTitleFriendInviteToUnit", function(unit)
-                local guid = _G.UnitGUID(unit)
-                social().pendingInvite = guid and { guid = guid, friendLevel = 3 } or nil
+                verifyFriendInvite(_G.UnitGUID(unit), 3)
             end)
             api("SendVerifiedBattleNetFriendInvite", function()
                 local r = social().pendingInvite
@@ -17300,6 +17337,8 @@ return function(env)
     end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        need(v.specialSplashScreen == nil or (client == "forever" and type(v.specialSplashScreen) == "boolean"),
+            "player.specialSplashScreen needs a Forever boolean")
         need(v.impulseID == nil or isID(v.impulseID), "player.impulseID needs a positive integer")
         for _, key in ipairs({ "looking", "turning" }) do
             need(v[key] == nil or type(v[key]) == "boolean", "player." .. key .. " needs a boolean")
@@ -18149,6 +18188,9 @@ return function(env)
         end
         local out = { buttons = {}, clickedButton = v.clickedButton, zoom = v.zoom, initialZoom = v.zoom, mouselooking = v.mouselooking, gamepad = copy(v.gamepad) }
         out.device = v.device
+        need(v.wowMouseDetected == nil or type(v.wowMouseDetected) == "boolean",
+            "input.wowMouseDetected needs a boolean")
+        out.wowMouseDetected = v.wowMouseDetected
         if v.alternateLanguage ~= nil then
             need(type(v.alternateLanguage) == "string" and v.alternateLanguage:match("^[A-Z][A-Z_]*$"),
                 "input.alternateLanguage needs an input language token")
@@ -18321,6 +18363,21 @@ return function(env)
     end
     function build.social(v)
         need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
+        if v.joinConfirmations ~= nil then
+            need(type(v.joinConfirmations) == "table", "social.joinConfirmations needs a game account ID map")
+            for id, row in pairs(v.joinConfirmations) do
+                need(isID(id) and type(row) == "table" and type(row.questSessionActive) == "boolean"
+                    and type(row.tank) == "boolean" and type(row.healer) == "boolean" and type(row.dps) == "boolean",
+                    "social.joinConfirmations needs game account IDs and boolean questSessionActive, tank, healer and dps")
+            end
+        end
+        if v.friendInviteNames ~= nil then
+            need(client == "forever" and type(v.friendInviteNames) == "table", "social.friendInviteNames needs a Forever GUID map")
+            for guid, name in pairs(v.friendInviteNames) do
+                need(type(guid) == "string" and guid ~= "" and type(name) == "string" and name ~= "",
+                    "social.friendInviteNames needs GUIDs and nonempty names")
+            end
+        end
         need(v.bnLogin == nil or type(v.bnLogin) == "boolean", "social.bnLogin must be boolean")
         need(v.disconnectResult == nil or type(v.disconnectResult) == "boolean", "social.disconnectResult must be boolean")
         local out = copy(v)
@@ -18811,7 +18868,38 @@ return function(env)
             "instance.difficultyCooldownUntil needs a nonnegative time")
         return copy(v)
     end
-    function build.stats(v) need(type(v) == "table", "stats is { crit =, dodge =, parry =, block =, meleeHaste =, expertise = }"); return copy(v) end
+    function build.stats(v)
+        need(type(v) == "table", "stats is { crit =, dodge =, parry =, block =, meleeHaste =, expertise = }")
+        for _, key in ipairs({ "corruption", "corruptionResistance" }) do
+            local n = v[key]
+            need(n == nil or type(n) == "number" and math.abs(n) < math.huge, "stats." .. key .. " needs a finite number")
+        end
+        if v.corruptionEffects ~= nil then
+            local effects = v.corruptionEffects
+            need(type(effects) == "table", "stats.corruptionEffects needs a list of effect rows")
+            for i, row in pairs(effects) do
+                need(isID(i) and i <= #effects and type(row) == "table" and type(row.name) == "string"
+                    and type(row.description) == "string" and type(row.minCorruption) == "number"
+                    and math.abs(row.minCorruption) < math.huge, "stats.corruptionEffects needs name, description and minCorruption")
+            end
+            for i = 1, #effects do
+                need(effects[i] ~= nil, "stats.corruptionEffects needs a list without holes")
+            end
+        end
+        if v.resistancePercent ~= nil then
+            need(type(v.resistancePercent) == "table", "stats.resistancePercent needs results by caster level and resistance")
+            for level, rows in pairs(v.resistancePercent) do
+                need(type(level) == "number" and math.abs(level) < math.huge and type(rows) == "table",
+                    "stats.resistancePercent needs numeric caster levels mapped to tables")
+                for resistance, percent in pairs(rows) do
+                    need(type(resistance) == "number" and math.abs(resistance) < math.huge
+                        and type(percent) == "number" and math.abs(percent) < math.huge,
+                        "stats.resistancePercent needs finite resistance and percent values")
+                end
+            end
+        end
+        return copy(v)
+    end
     function build.rest(v) need(type(v) == "table", "rest is { resting = true, id = 1, name = \"Rested\" }"); return copy(v) end
     function build.known(v)
         need(type(v) == "table", "known is a list of spell ids")

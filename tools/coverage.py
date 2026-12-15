@@ -147,13 +147,19 @@ FEATURE_PATHS = {
 }
 
 
+def gate_value(build, capture, gate):
+    if build and capture.get("build") == build:
+        values = [group[gate] for group in capture.values() if isinstance(group, dict) and gate in group]
+        if len(values) == 1 and isinstance(values[0], list) and len(values[0]) == 1:
+            return values[0][0]
+
+
 def deferred_features(build, names, capture):
     if not build or capture.get("build") != build:
         return {}
     deferred = {}
     for gate, pattern in FEATURE_PATHS.items():
-        values = [group[gate] for group in capture.values() if isinstance(group, dict) and gate in group]
-        if len(values) != 1 or not isinstance(values[0], list) or len(values[0]) != 1 or values[0][0] is not False:
+        if gate_value(build, capture, gate) is not False:
             continue
         match = re.compile(pattern).fullmatch
         for cat, name in names:
@@ -165,6 +171,46 @@ def deferred_features(build, names, capture):
                 continue
             deferred[cat, name] = gate
     return deferred
+
+
+# Only feature-specific callbacks. Shared queue and calendar signals stay active.
+EVENT_GATES = {
+    "C_ChallengeMode.IsChallengeModeEnabled": (
+        "CHALLENGE_MODE_START", "CHALLENGE_MODE_COMPLETED", "CHALLENGE_MODE_RESET",
+        "CHALLENGE_MODE_DEATH_COUNT_UPDATED", "CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN",
+        "CHALLENGE_MODE_KEYSTONE_SLOTTED"),
+    "C_GuildBank.IsGuildBankEnabled": ("GUILDBANKFRAME_OPENED", "GUILDBANKFRAME_CLOSED", "GUILDBANKBAGSLOTS_CHANGED"),
+    "C_ClubFinder.IsEnabled": ("CLUB_FINDER_CLUB_LIST_RETURNED",),
+    "C_RecentAllies.IsSystemSupported": ("LET_RECENT_ALLIES_SEE_LOCATION_SETTING_UPDATED",),
+    "C_EncounterWarnings.IsFeatureAvailable": ("ENCOUNTER_WARNING",),
+    "C_EncounterTimeline.IsFeatureAvailable": (
+        "ENCOUNTER_TIMELINE_EVENT_ADDED", "ENCOUNTER_TIMELINE_EVENT_REMOVED",
+        "ENCOUNTER_TIMELINE_EVENT_COLOR_CHANGED", "ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED"),
+    "C_PvP.IsWarModeFeatureEnabled": ("WAR_MODE_STATUS_UPDATE",),
+}
+
+
+def event_gaps(build, missing, capture, measured):
+    deferred = {}
+    for gate, events in EVENT_GATES.items():
+        # Timeline availability comes from the exact zero-argument sample.
+        # IsFeatureEnabled alone may reflect a player preference.
+        if gate in measured:
+            sample = measured[gate].get("")
+            if (not build or not isinstance(sample, dict) or sample.get("build") != build
+                    or type(sample.get("n")) is not int or sample["n"] != 1
+                    or not isinstance(sample.get("v"), dict) or set(sample["v"]) != {"1"}
+                    or sample["v"]["1"] is not False
+                    or any(gate in group for group in capture.values() if isinstance(group, dict))):
+                continue
+        elif gate_value(build, capture, gate) is not False:
+            continue
+        deferred.update((name, gate) for name in events if name in missing)
+    restriction = "C_CombatLog.IsCombatLogRestricted"
+    restricted = {name: restriction for name in ("COMBAT_LOG_EVENT", "COMBAT_LOG_EVENT_UNFILTERED")
+                  if name in missing and gate_value(build, capture, restriction) is True}
+    return {"active": [n for n in missing if n not in deferred and n not in restricted],
+            "deferredBy": deferred, "restrictedBy": restricted}
 
 
 def active_gaps(inventory, classes, deferred):
@@ -385,6 +431,10 @@ def report(client, families, result, prev, top_rows):
         if delivery:
             lines.append("  Simulator events received by the fixture: %d/%d used names (%s weighted by use)."
                          % (delivery["observed"], delivery["names"], pct(delivery["weightedShare"])))
+            if "eventGaps" in result.get("inventoryScope", {}):
+                gaps = result["inventoryScope"]["eventGaps"]
+                lines.append("  Unobserved events: %d active, %d deferred, %d restricted."
+                             % (len(gaps["active"]), len(gaps["deferredBy"]), len(gaps["restrictedBy"])))
             lines.append("  Without inbound message fixtures: %s weighted by use (%d names reached only by inbound fixtures)."
                          % (pct(delivery["withoutInboundShare"]), len(delivery["inboundOnly"])))
             lines.append("  Callback argument counts: %d mismatches, %d names without a documented range."
@@ -423,6 +473,9 @@ def main(argv=None, *, ui_files=None):
         doc = json.load(f)
     os.makedirs(args.out, exist_ok=True)
     captures = {}
+    if args.inventory:
+        with open(os.path.join(HERE, "clients", "measured-values.json"), encoding="utf-8") as f:
+            measured = json.load(f)["clients"]
     for client in args.client or ("era", "forever"):
         usage = doc["usage"].get(client) or {}
         names = [(cat, name) for cat, rows in usage.items() for name in rows]
@@ -456,6 +509,9 @@ def main(argv=None, *, ui_files=None):
             result["inventoryScope"] = scope
         if usage.get("events"):
             result["eventDelivery"] = event_delivery(client, usage["events"])
+            if args.inventory:
+                scope["eventGaps"] = event_gaps(surface["build"], result["eventDelivery"]["unobserved"],
+                                                capture, measured[client]["functions"])
         result["target"] = target(usage, classes, args.min_families)
         result["items"] = {"%s\t%s" % k: v[0] for k, v in sorted(classes.items())}
         path = os.path.join(args.out, client + ".json")

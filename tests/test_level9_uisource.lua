@@ -10168,6 +10168,38 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _, client in ipairs({"era", "forever"}) do
+    test("empty stock globals: " .. client .. " keeps its intentional no-op callbacks", function()
+        local source = H.uiSourceDir(client)
+        if not source then return end
+        local st = uisClient(client, source)
+        local hooks = {"nop", "Multibar_EmptyFunc"}
+        if client == "forever" then
+            hooks[#hooks + 1] = "BossBanner_AnimKillHold"
+            hooks[#hooks + 1] = "GameTooltip_AddNewbieTip"
+            hooks[#hooks + 1] = "LocalizePlayerFrame_zhCN"
+            hooks[#hooks + 1] = "LocalizePlayerFrame_zhTW"
+            T.eq(st.clientHooks.FloatingChatFrame_UpdateScroll, nil)
+        else
+            hooks[#hooks + 1] = "AddFriendEntryFrame_Expand"
+            hooks[#hooks + 1] = "FloatingChatFrame_UpdateScroll"
+            hooks[#hooks + 1] = "LootFrame_AdjustTextLocation"
+            hooks[#hooks + 1] = "LootFrame_InitAutoLootTable"
+            hooks[#hooks + 1] = "MerchantFrameItem_UpdateQuality"
+            hooks[#hooks + 1] = "MerchantFrame_UpdateCurrencies"
+            hooks[#hooks + 1] = "QuestInfo_ShowGroupSize"
+            T.eq(st.clientHooks.GameTooltip_AddNewbieTip, nil)
+        end
+        local calls = {}
+        st.onDefault = function(path) calls[#calls + 1] = path end
+        for _, name in ipairs(hooks) do
+            T.eq(st.clientHooks[name], true, name)
+            T.eq(select("#", _G[name]({})), 0, name)
+        end
+        T.same(calls, hooks)
+    end)
+end
+
 test("popup source: Forever uses the Camelot bind-warning result", function()
     local source = H.uiSourceDir("forever")
     if not source then return end

@@ -523,6 +523,25 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+Both clients read `input.wowMouseDetected` independently of the current input
+device. For a connected Battle.net friend with an online game account, supply
+`social.joinConfirmations[gameAccountID]={questSessionActive=true,tank=false,healer=true,dps=false}`.
+Requesting an invite now prompts for confirmation. The harness records the
+selected roles locally. Forever can also use `social.friendInviteNames[guid]`
+to display a name for friend verification. Changing location visibility with
+`SetAllowRecentAlliesSeeLocation` on Forever notifies listeners after the write.
+
+On Forever, supply `player.specialSplashScreen`, `stats.corruption`,
+`stats.corruptionResistance` and `stats.corruptionEffects` as needed. Each
+effect has a name, description and minimum corruption (`minCorruption`).
+Set `stats.resistancePercent[casterLevel][resistance]` for each observed pair.
+Unspecified pairs retain the offline default of zero.
+
+On either client, `C_WowSurvey.OpenSurvey()` sets `ctx.state().surveyOpenRequested`
+without opening a browser. On Forever, an eligible `progression.partyPoses`
+row with `hasExtraAction=true` allows `C_PartyPose.ExtraAction(id)` to record
+`ctx.state().partyPoseExtraActionRequest`. These traces cannot confirm service success.
+
 On both clients, `RunScript` leaves the supplied text in
 `ctx.character().scriptRequest`. On Forever, `C_ClickBindings.ExecuteBinding`
 records `targetToken`, `button` and `modifiers` in `clickBindingRequest`.

@@ -112,6 +112,52 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_event_scope_requires_exact_gates_and_keeps_raw_gaps(self):
+        gate = "C_ChallengeMode.IsChallengeModeEnabled"
+        timeline = "C_EncounterTimeline.IsFeatureAvailable"
+        missing = ["CHALLENGE_MODE_START", "ENCOUNTER_TIMELINE_EVENT_ADDED", "CHALLENGE_MODE_UNKNOWN",
+                   "LFG_UPDATE", "CALENDAR_UPDATE_GUILD_EVENTS"]
+        capture = {"build": "1", "match": {gate: [False], "C_EncounterTimeline.IsFeatureEnabled": [False],
+                                          "C_LFGInfo.IsLFDEnabled": [False], "C_GuildInfo.AreGuildEventsEnabled": [False]}}
+        measured = {timeline: {"": {"build": "1", "n": 1, "v": {"1": False}}}}
+        def scope():
+            return cov.event_gaps("1", missing, capture, measured)
+        self.assertEqual(scope()["deferredBy"], {missing[0]: gate, missing[1]: timeline})
+        self.assertEqual(scope()["active"], missing[2:])
+        for bad in (0, None, "false", True):
+            measured[timeline][""]["v"]["1"] = bad
+            self.assertEqual(scope()["active"], missing[1:])
+        measured[timeline][""]["v"]["1"] = False
+        measured[timeline][""]["v"]["2"] = True
+        self.assertEqual(scope()["active"], missing[1:])
+        del measured[timeline][""]["v"]["2"]
+        capture["match"][timeline] = [True]
+        self.assertEqual(scope()["active"], missing[1:])
+        del capture["match"][timeline]
+        measured[timeline][""]["build"] = "2"
+        self.assertEqual(scope()["active"], missing[1:])
+        for invalid in ([0], [False, False], [], [True], None):
+            capture["match"][gate] = invalid
+            self.assertEqual(scope()["active"], missing)
+        capture["match"][gate] = [False]
+        capture["value"] = {gate: [True]}
+        self.assertEqual(scope()["active"], missing)
+        capture["build"] = "2"
+        del capture["value"]
+        self.assertEqual(scope()["active"], missing)
+
+    def test_restricted_combat_events_stay_in_the_raw_delivery_denominator(self):
+        restriction = "C_CombatLog.IsCombatLogRestricted"
+        capture = {"build": "1", "value": {restriction: [True]}}
+        missing = ["COMBAT_LOG_EVENT", "COMBAT_LOG_EVENT_UNFILTERED", "COMBAT_LOG_OTHER"]
+        result = cov.event_gaps("1", missing, capture, {})
+        self.assertEqual(result["restrictedBy"], dict.fromkeys(missing[:2], restriction))
+        self.assertEqual(result["active"], missing[2:])
+        self.assertEqual(len(missing), 3)
+        for invalid in ([1], [False], [True, True]):
+            capture["value"][restriction] = invalid
+            self.assertEqual(cov.event_gaps("1", missing, capture, {})["active"], missing)
+
     def test_event_payload_checks_cover_every_callback_and_optional_arguments(self):
         rows = ("cast\tUNIT_SPELLCAST_CHANNEL_STOP\t4\ncast\tUNIT_SPELLCAST_CHANNEL_STOP\t5\n"
                 "cast\tUNIT_SPELLCAST_CHANNEL_STOP\t3\nload\tPLAYER_LOGIN\t1\n"
@@ -355,12 +401,13 @@ class CoverageTest(unittest.TestCase):
     def test_probe_counts_a_nothing_source_as_defaulted(self):
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels"),
                                     ("api", "GetResSicknessDuration"), ("api", "BuyGuildBankTab"), ("api", "RunScript"),
-                                    ("api", "GetCurrentEnvironment"),
+                                    ("api", "MouseOverrideCinematicDisable"), ("api", "GetCurrentEnvironment"),
                                     ("api", "GetStatisticsCategoryList")])
         self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetResSicknessDuration")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "BuyGuildBankTab")], ("modeled", "character-state"))
-        self.assertEqual(got[("api", "RunScript")], ("defaulted", "fake_typed.lua (nothing)"))
+        self.assertEqual(got[("api", "RunScript")], ("modeled", "fake_final.lua"))
+        self.assertEqual(got[("api", "MouseOverrideCinematicDisable")], ("defaulted", "fake_typed.lua (nothing)"))
         self.assertEqual(got[("api", "GetCurrentEnvironment")], ("defaulted", "fake_defaults.lua"))
         self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("modeled", "fake_guildachievements.lua"))
         self.assertEqual(got[("api", "GetNumDisplayChannels")], ("modeled", "character-state"))
@@ -470,7 +517,7 @@ return function() return nil, nil, nil, nil, {
                          for hook in ("OnEnter", "OnLeave"))
             if client == "forever":
                 empty.append(("tableMethods", "GameEvent.HandleUpdateBattlefieldStatus"))
-            script = ("api", "RunScript")
+            script = ("api", "MouseOverrideCinematicDisable")
             broken = [("tableMethods", name + ".OnLoad") for name in
                       ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
             got = cov.probe(client, keys + [template, button_hook, script] + items + controls + maps + empty + broken)
@@ -865,6 +912,7 @@ return function() return nil, nil, nil, nil, {
             if client == "forever":
                 expected.update(SHOW_FACTION_SELECT_UI=["bind-setup"], NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"])
                 expected["ACTIONBAR_SHOW_BOTTOMLEFT"] = ["request-bar"]
+                expected["LET_RECENT_ALLIES_SEE_LOCATION_SETTING_UPDATED"] = ["location-privacy"]
                 expected["WEAPON_SLOT_CHANGED"] = ["inventory", "repair-funds", "socket-items"]
                 expected.update(DIEL_CYCLE_CHANGED=["day-night"], WEATHER_CHANGED=["rain"],
                                 ANIMA_DIVERSION_OPEN=["anima-channel"], ANIMA_DIVERSION_CLOSE=["close-channel"],

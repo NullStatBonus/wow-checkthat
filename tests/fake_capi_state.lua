@@ -2440,6 +2440,8 @@ return function(env)
             if pending then return unpack(pending, 1, 4) end
         end)
         def("C_Reincarnation.StopReincarnation", function() pending = nil end)
+        -- WowSurveyUI accepts the survey invitation by requesting a browser open.
+        def("C_WowSurvey.OpenSurvey", function() S.surveyOpenRequested = true end)
         -- CharacterSelect and AccountSaveUI read the account flags after each status update.
         local function saveState() return S.account.save or {} end
         local setAccount = capi.areas.account
@@ -2821,7 +2823,13 @@ return function(env)
     end
     do
         def("GetAllowRecentAlliesSeeLocation", function() return S.account.allowRecentAlliesSeeLocation == true end)
-        def("SetAllowRecentAlliesSeeLocation", function(allow) S.account.allowRecentAlliesSeeLocation = allow == true end)
+        def("SetAllowRecentAlliesSeeLocation", function(allow)
+            local before = S.account.allowRecentAlliesSeeLocation == true
+            S.account.allowRecentAlliesSeeLocation = allow == true
+            if before ~= S.account.allowRecentAlliesSeeLocation then
+                event("LET_RECENT_ALLIES_SEE_LOCATION_SETTING_UPDATED")
+            end
+        end)
         def("C_AutoComplete.GetAutoCompleteRealms", function() return copy(S.account.realms or {}) end)
         def("GetAutoCompleteRealms", function() return _G.C_AutoComplete.GetAutoCompleteRealms() end)
     end
@@ -9044,9 +9052,13 @@ return function(env)
         end
         def("C_PartyPose.GetPartyPoseInfoByID", function(id) return partyPoseInfo("partyPoseID", id) end)
         def("C_PartyPose.GetPartyPoseInfoByMapID", function(id) return partyPoseInfo("mapID", id) end)
-        def("C_PartyPose.HasExtraAction", function(id)
+        local function hasPartyPoseExtraAction(id)
             local row = findPartyPose("partyPoseID", id)
             return row ~= nil and row.hasExtraAction == true
+        end
+        def("C_PartyPose.HasExtraAction", hasPartyPoseExtraAction)
+        def("C_PartyPose.ExtraAction", function(id)
+            if hasPartyPoseExtraAction(id) then S.partyPoseExtraActionRequest = id end
         end)
         -- IslandsQueueUI sends a difficulty or its preview reward quest ID.
         local function islandDifficulty(field, id)

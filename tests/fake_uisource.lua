@@ -431,6 +431,19 @@ end
 
 -- Match explicit instructions inside a named method. The cached index keeps
 -- locations after compilation drops the text. Inherited functions retain them.
+local emptyGlobals = {
+    ["Blizzard_SharedXMLBase/EnvironmentUtil.lua"] = {nop = true},
+    ["Blizzard_UIParent/Shared/UIParent.lua"] = {nop = true},
+    ["Blizzard_ActionBar/Shared/MultiActionBars.lua"] = {Multibar_EmptyFunc = true},
+    ["Blizzard_ChatFrameBase/Classic/FloatingChatFrame.lua"] = {FloatingChatFrame_UpdateScroll = true},
+    ["Blizzard_FrameXML/BossBannerToast.lua"] = {BossBanner_AnimKillHold = true},
+    ["Blizzard_SharedXML/SharedTooltipTemplates.lua"] = {GameTooltip_AddNewbieTip = true},
+    ["Blizzard_UIPanels_Game/Classic/FriendsFrame.lua"] = {AddFriendEntryFrame_Expand = true},
+    ["Blizzard_UIPanels_Game/Classic/LootFrame.lua"] = {LootFrame_AdjustTextLocation = true, LootFrame_InitAutoLootTable = true},
+    ["Blizzard_UIPanels_Game/Vanilla/MerchantFrame.lua"] = {MerchantFrameItem_UpdateQuality = true, MerchantFrame_UpdateCurrencies = true},
+    ["Blizzard_UIPanels_Game/Vanilla/QuestInfo.lua"] = {QuestInfo_ShowGroupSize = true},
+    ["Blizzard_UnitFrame/Camelot/Localization.lua"] = {LocalizePlayerFrame_zhCN = true, LocalizePlayerFrame_zhTW = true},
+}
 -- Reviewed empty overrides. Require both the declaring method and its reason.
 -- The installed function must still match the file, declaration line and empty body.
 local emptyOverrides = {
@@ -1462,6 +1475,14 @@ function M.load(st, folder, client, env, late)
         if files[#files]:match("^Blizzard_StoreUI/") and (name == "StoreFrame_OnAttributeChanged"
             or not rawget(E, "StoreFrame_OnAttributeChanged")) then value = nil end
         if name == "StaticPopupDialogs" or name == "SlashCmdList" or M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
+        local file = files[#files]
+        local reviewed = emptyGlobals[file]
+        if reviewed and reviewed[name] and env and env.emptyBody and type(value) == "function"
+            and debug.getinfo(value, "S").source == "@" .. index.text[file].path and env.emptyBody(value)
+            and type(target) == "function" and (target == st.generated[name] or env.emptyBody(target)) then
+            st.clientHooks = st.clientHooks or {}
+            st.clientHooks[name] = true
+        end
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function"
             and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")

@@ -663,6 +663,27 @@ More facts of this group, one per line:
 
 ### Request boundaries and stock dispatch
 
+Both pins expose survey opening and mouse detection. WowSurveyUI and the
+legacy mouse signature support a local request and a device flag. Historical
+ChatFrame splits a leading opaque Battle.net name token from message text.
+PartyInfo, QuestSession and AddFriendTemplates supply invite arguments.
+Forever PlayerScript, Unit and RecentAllies documentation supply character
+queries and the zero-argument location setting event. MatchCelebrationPartyPoseUI
+checks for an extra action before dispatch. No server outcome or resistance
+formula was measured.
+
+The pinned global callback review covers the shared empty binding and multibar
+functions, Era friend, chat, loot, merchant and quest callbacks and Forever
+banner, tooltip and localization callbacks. A reviewed source path and empty
+bytecode distinguish these from missing behavior. The active Era tooltip stays
+outside that classification.
+
+The event inventory uses the build recorded on each sample. Both timeline
+availability samples in `measured-values.json` are false. The separate
+enabled flag reflects player settings. The CTProbe inventories report combat
+log access restricted on Forever and unrestricted on Era. A restriction
+describes the capture context. It does not establish permanent unavailability.
+
 FrameScript and SlashCommands supply the script text signature. Forever
 SecureTemplates passes a unit token, button and modifier mask to ClickBindings.
 The harness records those arguments without executing scripts or bindings.

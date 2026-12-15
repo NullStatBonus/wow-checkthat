@@ -18,6 +18,9 @@ local function exercise(ctx)
     local function change(trigger, patch) action(trigger, ctx.character, patch) end
     collect("load", ctx.ns)
     action("render", ctx.advance, 1/32)
+    if SetAllowRecentAlliesSeeLocation then
+        action("location-privacy", SetAllowRecentAlliesSeeLocation, not GetAllowRecentAlliesSeeLocation())
+    end
     change("incoming-ping", { location = { minimapPing = { unitTarget = "player", x = 0.2, y = -0.1 } } })
     action("incoming-diagnostic", ctx.state, { incomingWarning = "Example exceeded its execution limit",
         incomingForbidden = { addon = "Example", call = "UseAction()" } })

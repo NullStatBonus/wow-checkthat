@@ -1,0 +1,3 @@
+- [x] 1.1 Check event scope with malformed, conflicting and stale evidence.
+- [x] 1.2 Verify empty globals, service requests, device and character queries.
+- [x] 1.3 Test location callbacks and document limits. Run source overlap checks.
