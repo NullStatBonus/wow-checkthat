@@ -594,3 +594,16 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) during an existing 
 3. During a watch, open a vendor conversation that also lists a quest.
    Check: if the quest-only menu is still missing, chat explains that the vendor choice counts as an option.
    Log: I13.options contains a nonzero option count and a quest count. I13.quests remains unchanged.
+
+## 24. Forever selection and Macros
+
+On Forever 71427 use CheckThat and the updated CTProbe. Start the Forever selection and Macros plan out of combat with Macros closed and no target. Either action can come first.
+
+1. Open Macros from the game menu.
+   Check: The window opens and the Macros card advances automatically.
+   Log: CTProbeDB.foreverPlan.macros records shown, parent, loadedBefore, sawLoad, loadedAfter and finished.
+2. Target a friendly NPC with a yellow circle that you cannot attack.
+   Check: The card passes automatically when the selection qualifies. Skip it if no such NPC is available.
+   Log: CTProbeDB.foreverPlan.yellow contains both reactions, selection types and colors.
+
+The final error check runs automatically. End the run and reload to save.

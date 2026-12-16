@@ -8,6 +8,12 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 On these builds, `/ctp gaps`, `ct gaps --check` and `ct gaps --preview` group step 12 by command. U1 and S3 use the main character. S4 uses the shallow node check on that character. Only starter and default binding checks need level 1. A collected reading can still fail calibration.
 
+## Two actions on Forever 71427
+
+Enable CheckThat and the updated CTProbe. Import `build/ctprobe-forever.ct`. Start with Macros closed. Open Macros from the game menu and target a friendly NPC with a yellow selection circle that you cannot attack. Either action can come first. Clear an existing target before selecting it again. Skip the selection if no NPC qualifies. The last card checks for Lua errors automatically. End the run before reloading to save. No watch command is needed.
+
+Only the named plan arms the listener. `CTProbeDB.foreverPlan` holds the latest run’s build, run ID, panel observations and yellow selection. If Macros already loaded, the panel can pass without a new load event. Only a previously unloaded panel with a recorded load event demonstrates the transition. `CTProbeDB.friendlySelection` keeps the first valid observation for each pair. No panel load call or frame scan runs. The two observations do not complete H4 or W13.
+
 ## Short follow-up for friendly targets and chat
 
 Use this only for the outstanding U6 and C7 checks. Keep the current saved data. Enable the updated CTProbe. Use one character and one login. Skip the other sections.

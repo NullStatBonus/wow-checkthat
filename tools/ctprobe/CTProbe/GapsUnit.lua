@@ -125,16 +125,36 @@ local function friendlySample(build, row)
     CTProbeDB.friendlySelection = CTProbeDB.friendlySelection or {}
     local samples = CTProbeDB.friendlySelection[build] or {}
     local key = reverse .. "-" .. kind
-    if samples[key] then return "friendly selection already saved" end
+    if samples[key] then return "friendly selection already saved", true end
     samples[key] = row
     CTProbeDB.friendlySelection[build] = samples
-    return "friendly selection saved in memory"
+    return "friendly selection saved in memory", true
 end
 function G.friendlyNotice(reason)
     if not G.watching or G.watching[reason] then return end
     G.watching[reason] = true
     ns.say("U6: " .. reason .. ".")
 end
+local function selectionReading(variant)
+    return {
+        color = G.ret("UnitSelectionColor", "target"),
+        colorExtended = G.ret("UnitSelectionColor", "target", true),
+        selectionType = G.ret("UnitSelectionType", "target"),
+        selectionTypeExtended = G.ret("UnitSelectionType", "target", true),
+        reaction = G.ret("UnitReaction", "player", "target"),
+        targetReaction = variant == "friendly" and G.ret("UnitReaction", "target", "player") or nil,
+        isPlayer = UnitIsPlayer("target") and true or false,
+    }
+end
+
+function G.planYellow(build)
+    if targetVariant() ~= "friendly" then return end
+    local row = selectionReading("friendly")
+    local _, saved = friendlySample(build, row)
+    if saved and row.selectionType.v[1] == 2 and row.color.v[1] == 1 and row.color.v[2] == 1
+            and row.color.v[3] == 0 then return row end
+end
+
 G.scene("U6", {
     events = { "PLAYER_TARGET_CHANGED" },
     read = function(event)
@@ -145,15 +165,7 @@ G.scene("U6", {
         local saved = G.has("U6", variant)
         local compare = variant == "friendly" and G.watching and G.refreshBuild()
         if saved and not compare then return nil end
-        local row = {
-            color = G.ret("UnitSelectionColor", "target"),
-            colorExtended = G.ret("UnitSelectionColor", "target", true),
-            selectionType = G.ret("UnitSelectionType", "target"),
-            selectionTypeExtended = G.ret("UnitSelectionType", "target", true),
-            reaction = G.ret("UnitReaction", "player", "target"),
-            targetReaction = variant == "friendly" and G.ret("UnitReaction", "target", "player") or nil,
-            isPlayer = UnitIsPlayer("target") and true or false,
-        }
+        local row = selectionReading(variant)
         if compare then G.friendlyNotice(friendlySample(compare, row)) end
         if event ~= "watch" and not saved then return variant, row end
     end,

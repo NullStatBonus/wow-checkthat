@@ -1,0 +1,47 @@
+ct: 1
+kind: plan
+addon: CTProbe
+title: Forever selection and Macros
+purpose: feature
+preamble: "Use Forever build 71427 with the updated CTProbe. Start out of combat with Macros closed. Either action can come first. If the NPC is already selected, clear your target first. Skip the NPC check if you cannot find one."
+handoff: "End the run with /ct end and confirm. Type /reload to save both records."
+commands: [/ctp]
+logs:
+  errors: { global: CheckThatDB, path: global.errors, format: strings, quiet: true, cap: 100 }
+  facts: { global: CheckThatDB, path: global.facts, format: strings, cap: 300 }
+requirements:
+  loaded: { text: CTProbe is loaded, probe: addon-loaded, name: CTProbe }
+sections:
+- id: forever
+  title: Forever observations
+  clients: [forever-camelot]
+  requires: [loaded]
+  steps:
+  - id: forever.macros
+    title: Open Macros
+    action: { kind: wait-event, text: Open Macros from the game menu. }
+    expect: The Macros window opens and the card advances automatically.
+    verify: [assertions]
+    auto: true
+    timeout: 120
+    assertions:
+    - { kind: fact, source: facts, addon: CTProbe, key: clientVersion, op: eq, value: 71427, scope: run, label: Forever build 71427 }
+    - { kind: fact, source: facts, addon: CTProbe, key: macroPanel, op: eq, value: 1, scope: run, label: Macros loaded under the main interface }
+  - id: forever.yellow
+    title: Find a yellow friendly NPC
+    action: { kind: wait-event, text: Target a friendly NPC with a yellow selection circle that you cannot attack. }
+    expect: The card advances automatically when the yellow selection qualifies.
+    verify: [assertions]
+    auto: true
+    timeout: 300
+    assertions:
+    - { kind: fact, source: facts, addon: CTProbe, key: yellowNPC, op: eq, value: 1, scope: run, label: Yellow selection and both reactions recorded }
+  - id: forever.errors
+    title: Check for Lua errors
+    action: { kind: wait-event, text: Wait five seconds for the final check. }
+    expect: The card completes automatically if no Lua error occurred during the run.
+    verify: [assertions]
+    auto: true
+    timeout: 5
+    assertions:
+    - { kind: log, source: errors, contains: '', absent: true, scope: run, label: No Lua errors during the run }

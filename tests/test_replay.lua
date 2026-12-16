@@ -48,6 +48,18 @@ test("the sounds plan replays with no problem (#229)", function()
     T.eq(#out.trace, 20)
 end)
 
+test("the Forever probe accepts early NPC evidence only on Forever", function()
+    local file = assert(io.open("build/ctprobe-forever.ct", "rb"))
+    local plan = file:read("*a")
+    file:close()
+    local hooks = dofile("tests/replay/ctprobe-forever.lua")
+    local out = Replay.run(ns, plan, { hooks = hooks, interface = 16001 })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.eq(#out.warnings, 0, table.concat(out.warnings, "; "))
+    T.eq(#out.trace, 3)
+    T.eq(#Replay.run(ns, plan, { hooks = hooks, interface = 11509 }).trace, 0)
+end)
+
 -- The CTProbe v19 collection plans (#424): every step settles once the readers' flags are set, on each client.
 for _, c in ipairs({
     { "collect-session", 21, 21 }, { "collect-fresh", 4, 5 }, { "collect-checks", 6, 5 }, { "collect-retry", 4, 4 }, { "collect-v20", 7, 6 }, { "collect-v21", 10, 10 },

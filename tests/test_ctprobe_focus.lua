@@ -137,6 +137,71 @@ test("71427 character batch isolates stats, specialization and item flags", func
     T.eq(G.db().H4, nil)
 end)
 
+test("Forever plan requires fresh yellow NPC and visible loaded Macros with the stock parent", function()
+    local st, fire = CP.probe(H, T, { client = "forever", widgets = true, gameData = true,
+        level8 = true, level9 = true, loggedIn = false, clock = { frameStep = 1/32 } })
+    local notify, facts, loaded, kind = nil, {}, false, 3
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
+    H.stub(_G, "CheckThat", {
+        OnRun = function(addon, fn) T.eq(addon, "CTProbe"); notify = fn end,
+        Report = function(addon, key, value)
+            T.eq(addon, "CTProbe")
+            facts[#facts+1] = key .. "=" .. value
+            return true
+        end,
+    })
+    st.loggedIn = true
+    fire("PLAYER_LOGIN")
+    T.ok(notify, "plan registration")
+    for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false,
+        UnitIsTapDenied = false, UnitCanAttack = false, UnitIsFriend = true }) do
+        H.stub(_G, k, function() return v end)
+    end
+    H.stub(_G, "UnitReaction", function(unit) return unit == "target" and 4 or 5 end)
+    H.stub(_G, "UnitSelectionType", function() return kind end)
+    H.stub(_G, "UnitSelectionColor", function() return kind == 2 and 1 or 0, 1, 0, 1 end)
+    H.stub(C_AddOns, "IsAddOnLoaded", function(name) T.eq(name, "Blizzard_MacroUI"); return loaded, loaded end)
+    H.stub(C_AddOns, "LoadAddOn", function() error("unexpected load") end)
+    H.stub(_G, "MacroFrame", CreateFrame("Frame", nil, UIParent))
+    MacroFrame:Hide()
+    local info = { plan = "Forever selection and Macros", runId = "one" }
+    notify("start", { plan = "Other" })
+    fire("PLAYER_TARGET_CHANGED")
+    T.eq(#facts, 0)
+    notify("start", info)
+    fire("PLAYER_TARGET_CHANGED")
+    T.same(facts, { "clientVersion=71427" })
+    kind = 2
+    fire("PLAYER_TARGET_CHANGED")
+    fire("PLAYER_TARGET_CHANGED")
+    T.same(facts, { "clientVersion=71427", "yellowNPC=1" })
+    T.same(CTProbeDB.friendlySelection["1.60.1.71427"]["4-2"].targetReaction.v, { 4 })
+    loaded = true
+    st.advance(0.5)
+    MacroFrame:SetParent(CreateFrame("Frame", nil, UIParent))
+    MacroFrame:Show()
+    st.advance(0.5)
+    MacroFrame:SetParent(UIParent)
+    loaded = false
+    st.advance(0.5)
+    T.eq(#facts, 2)
+    loaded = true
+    st.advance(0.5)
+    T.eq(#facts, 2)
+    fire("ADDON_LOADED", "Blizzard_MacroUI")
+    st.advance(1)
+    T.same(facts, { "clientVersion=71427", "yellowNPC=1", "macroPanel=1" })
+    notify("end", info)
+    notify("start", info)
+    T.ok(CTProbeDB.foreverPlan.macros.sawLoad)
+    st.advance(0.5)
+    T.eq(#facts, 4)
+    notify("end", info)
+    fire("PLAYER_TARGET_CHANGED")
+    st.advance(1)
+    T.eq(#facts, 4)
+end)
+
 test("watch keeps both friendly NPC selection outcomes after the first U6 reading", function()
     local _, G, fire = session()
     H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
