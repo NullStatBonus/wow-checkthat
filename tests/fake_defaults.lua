@@ -1230,7 +1230,7 @@ return function(env)
         d["ChatFrameEditBoxMixin.OnTextSet"] = function() end
         d["ScrollingFontMixin.GetFontString"] = function(self)
             if not rawget(self, "FontString") and type(self.CreateFontString) == "function" then
-                self.FontString = self:CreateFontString()
+                self.FontString = self:CreateFontString(nil, "ARTWORK", "GameFontNormal")
             end
             return rawget(self, "FontString")
         end

@@ -1967,8 +1967,10 @@ function M.load(st, folder, client, env, late)
         dialog:Hide()
         rawset(E, "WowTokenRedemptionFrame", redemption)
         rawset(E, "WowTokenDialog", dialog)
-        for _, key in ipairs({"Title", "Description", "ConfirmationDesc", "ConfirmationDescLine2", "PriceLabel", "CautionText"}) do
-            dialog[key] = dialog:CreateFontString()
+        for _, label in ipairs({ {"Title", "GameFontNormalLarge"}, {"Description", "GameFontHighlight"},
+            {"ConfirmationDesc", "GameFontNormal"}, {"ConfirmationDescLine2", "GameFontNormal"},
+            {"PriceLabel", "NumberFontNormal"}, {"CautionText", "GameFontRed"} }) do
+            dialog[label[1]] = dialog:CreateFontString(nil, "ARTWORK", label[2])
         end
         dialog.CompletionIcon, dialog.CautionIcon = dialog:CreateTexture(), dialog:CreateTexture()
         dialog.Spinner = _G.CreateFrame("Frame", nil, dialog)
@@ -2027,7 +2029,9 @@ function M.load(st, folder, client, env, late)
         local scene = _G.CreateFrame("ModelScene", nil, preview, "ModelSceneMixinTemplate")
         scene.CarouselLeftButton = _G.CreateFrame("Button", nil, scene)
         scene.CarouselRightButton = _G.CreateFrame("Button", nil, scene)
-        display.ModelScene, display.CarouselText, display.Name = scene, preview:CreateFontString(), preview:CreateFontString()
+        display.ModelScene = scene
+        display.CarouselText = preview:CreateFontString(nil, "ARTWORK", "GameFontNormalMed3")
+        display.Name = preview:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge")
         child:SetParent(preview)
         child:Show()
         -- The harness dispatches visibility scripts only to the frame that changed.

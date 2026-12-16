@@ -221,7 +221,7 @@ function api.FriendsFrame_UpdateFriendButton(b)
         row:Show()
         if kind==invite then
             local inviteID,accountName=BNGetFriendInviteInfo(id)
-            row.Name=row.Name or row:CreateFontString()
+            row.Name=row.Name or row:CreateFontString(nil,"ARTWORK","FriendsFont_Normal")
             row.Name:SetText(accountName)
             row.inviteID,row.inviteIndex=inviteID,id
         end

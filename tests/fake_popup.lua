@@ -626,7 +626,7 @@ function popup.initEdit(d)
     box:SetSize(box.baseWidth, 24)
     box:SetPoint("BOTTOM", d, "BOTTOM", 0, 45)
     box.SetDesiredWidth = box.SetWidth
-    box.Instructions = box:CreateFontString()
+    box.Instructions = box:CreateFontString(nil, "ARTWORK", "UserScaledFontGameDisableSmall")
     box.Instructions:SetPoint("TOPLEFT", 8, 0)
     box.Instructions:SetPoint("BOTTOMRIGHT", -8, 0)
     local setText = box.SetText
@@ -679,7 +679,7 @@ function popup.prepare(d, info)
             self:SetHeight(self.Text:GetStringHeight() + (money and money:IsShown() and money:GetHeight() or 0))
         end
         d.AlertIcon, d.DarkOverlay, d.Spinner = d:CreateTexture(), d:CreateTexture(), g.CreateFrame("Frame", nil, d)
-        d.SubText = d:CreateFontString()
+        d.SubText = d:CreateFontString(nil, "ARTWORK", "UserScaledFontGameNormalSmall")
         d.ProgressBarBorder, d.ProgressBarFill = d:CreateTexture(), d:CreateTexture()
         function d:OnCloseButtonClicked()
             if self.dialogInfo.OnCloseClicked then self.dialogInfo.OnCloseClicked(self, self.data) end

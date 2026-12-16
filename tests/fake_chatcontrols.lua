@@ -256,7 +256,7 @@ function api.FCF_CreateMinimizedFrame(f)
     b.conversationIcon=b.conversationIcon or b:CreateTexture()
     if f.isTemporary then
         setIcon(b.conversationIcon,f)
-        b.Text=b.Text or b:CreateFontString()
+        b.Text=b.Text or b:CreateFontString(nil,"ARTWORK","GameFontNormalSmall")
         b.Text:SetJustifyH("LEFT")
         b.Text:SetPoint("LEFT",b,"LEFT",30,0)
     else b.conversationIcon:Hide() end
@@ -359,7 +359,7 @@ local function temporary()
     local name,parent="ChatFrame"..id,era and UIParent or FullscreenFrame
     local t=CreateFrame("Button",name.."Tab",parent,"ChatTabTemplate",id)
     t:SetID(id)
-    t.Text=t.Text or t:CreateFontString(name.."TabText")
+    t.Text=t.Text or t:CreateFontString(name.."TabText","ARTWORK","GameFontNormalSmall")
     t:SetFontString(t.Text)
     t.sizePadding=10
     t.conversationIcon=t:CreateTexture(name.."TabConversationIcon")
@@ -375,7 +375,7 @@ local function temporary()
     f.channelList,f.messageTypeList,f.zoneChannelList={},{},{}
     f.editBox=Mixin(CreateFrame("EditBox",name.."EditBox",f),ChatFrameEditBoxBaseMixin,ChatFrameEditBoxMixin)
     f.editBox.chatFrame=f
-    for _,key in ipairs({"header","NewcomerHint","prompt","languageHeader"}) do f.editBox[key]=f.editBox:CreateFontString() end
+    for _,key in ipairs({"header","NewcomerHint","prompt","languageHeader"}) do f.editBox[key]=f.editBox:CreateFontString(nil,"ARTWORK","ChatFontNormal") end
     for _,key in ipairs({"focusLeft","focusMid","focusRight"}) do f.editBox[key]=f.editBox:CreateTexture() end
     for _,suffix in pairs(CHAT_FRAME_TEXTURES) do f:CreateTexture(name..suffix) end
     if era and GetCVarBool("chatMouseScroll") then

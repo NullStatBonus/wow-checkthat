@@ -693,6 +693,8 @@ Level 9 social fixtures use `ctx.character` for `social.clubs`, `social.finder`,
 
 Level 9 `ctx.state` accepts `calendar`, `mounts`, `petJournal`, `petBattle`, `petBattleData`, `petBattleQueue` and `petBattleDuel`. On Forever, supply `petJournal.legacySummonError={errorType=17, message="Unavailable"}` to simulate a legacy critter summon error. A battle action selects a move. Supply the next round with a new `petBattle` snapshot. See [fixture contracts](contracts.md#character-and-c_-state-models).
 
+At level 9, give a Lua-created font string a font template or call `SetFont` or `SetFontObject` before writing nonempty text. A bare font string raises `Font not set` on both clients.
+
 Level 9 widget fixtures can set `ctx.character({ input = { fieldSizes = { Title = 64 } } })` for a named font string's byte limit. Model fixtures under `screen.models.displays[displayID]` can supply `animations`, `geoReady` and `worldScale`. See [contracts](contracts.md) for simulator limits.
 
 ## Upgrades

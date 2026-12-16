@@ -688,6 +688,8 @@ No checkout or external service runs.
 
 ### Request traces and client services
 
+On both clients at level 9, assign a font before writing nonempty text to a Lua font string. For example, use `local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")`. You can also call `SetFont` or `SetFontObject` before `SetText`. A bare font string raises `Font not set` and keeps its initial nil text.
+
 On either client at level 9, use `ctx.namedTextColors(fontString)` to inspect a copy of the RGB triples for named color tags. After `fontString:SetText("|cnNORMAL_FONT_COLOR:Title|r")`, read `ctx.namedTextColors(fontString).NORMAL_FONT_COLOR`. The snapshot uses the current build's captured palette when text changes or the font string receives `OnColorsUpdated()`. Escaped tags, unknown names and item quality tags have no entry.
 
 On Forever at level 9, `ctx.itemTextColors(fontString)` returns a copy of the RGB triples for recognized item quality tags in the current text. For example, after `fontString:SetText("|cnIQ3:Rare|r")`, inspect `ctx.itemTextColors(fontString)[3]`. Set an override, then exercise the addon's refresh path. The snapshot changes when the font string receives `OnColorsUpdated()` or new text. The stock scrolling message frame refreshes lines with visible history entries. The source markup and base text color stay unchanged. This check covers item quality tags only. Confirm final appearance in game.

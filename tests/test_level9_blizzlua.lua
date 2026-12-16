@@ -407,7 +407,7 @@ for _,client in ipairs({"era","forever"}) do
     end)
     check("tooltip direction and main button state",function(st,D,set)
         local t=Mixin(CreateFrame("Frame"),HelpPlateTooltipMixin)
-        t.Text,t.LingerAndFade=t:CreateFontString(),t:CreateAnimationGroup()
+        t.Text,t.LingerAndFade=t:CreateFontString(nil, nil, "GameFontNormal"),t:CreateAnimationGroup()
         for _,dir in ipairs({"Up","Down","Left","Right"}) do
             t["Arrow"..dir],t["ArrowGlow"..dir]=t:CreateTexture(),t:CreateTexture()
         end
@@ -661,7 +661,7 @@ for _,client in ipairs({"era","forever"}) do
 
         local row=Mixin(CreateFrame("Frame",nil,b),BulletPointWithTextureMixin)
         b.MarkDirty=function(self) self.invalid=true end
-        row.Texture,row.Text,row.bulletPointTextureOffset=row:CreateTexture(),row:CreateFontString(),3
+        row.Texture,row.Text,row.bulletPointTextureOffset=row:CreateTexture(),row:CreateFontString(nil, nil, "GameFontNormal"),3
         row.Texture:SetHeight(32)
         row.Text:SetHeight(12)
         row.Text.IsRectValid=function() return true end
@@ -673,7 +673,7 @@ for _,client in ipairs({"era","forever"}) do
         assert(not row:IsDirty() and row.Text:GetNumPoints()==2)
 
         local d=Mixin(CreateFrame("Frame"),BaseNineSliceDialogMixin)
-        d.Contents={Title=d:CreateFontString(),Description=d:CreateFontString(),DescriptionDuplicate=d:CreateFontString(),
+        d.Contents={Title=d:CreateFontString(nil, nil, "GameFontNormal"),Description=d:CreateFontString(nil, nil, "GameFontNormal"),DescriptionDuplicate=d:CreateFontString(nil, nil, "GameFontNormal"),
             ParchmentTop=d:CreateTexture(),ParchmentBottom=d:CreateTexture()}
         d.topYOffset,d.parchmentXOffset,d.parchmentYPaddingTop,d.parchmentYPaddingBottom=0,1,2,3
         d.CenterBackground,d.Underlay,d.showUnderlay=d:CreateTexture(),CreateFrame("Frame"),true
@@ -1486,7 +1486,7 @@ for _,client in ipairs({"era","forever"}) do
     tooltip("padding follows item and footer visibility",function(t)
         local f=CreateFrame("Frame",nil,t)
         t.ItemTooltip=f
-        t.BottomFontString=t:CreateFontString()
+        t.BottomFontString=t:CreateFontString(nil, nil, "GameFontNormal")
         t:SetWidth(120)
         f:SetSize(130,44)
         GameTooltip_SetBottomText(t,"More",GREEN_FONT_COLOR)
@@ -1660,11 +1660,11 @@ for _,client in ipairs({"era","forever"}) do
             local mix=NarratableTooltipMixin
             f:CreateFontString():SetText("")
             f:CreateTexture()
-            f:CreateFontString():SetText("Name")
+            f:CreateFontString(nil, nil, "GameFontNormal"):SetText("Name")
             T.eq(mix.NarrationGetName(f),"Name")
             T.eq(mix.NarrationGetDescription(f),nil)
-            f:CreateFontString():SetText("First")
-            f:CreateFontString():SetText("Second")
+            f:CreateFontString(nil, nil, "GameFontNormal"):SetText("First")
+            f:CreateFontString(nil, nil, "GameFontNormal"):SetText("Second")
             T.eq(mix.NarrationGetDescription(f),"First"..NARRATION_SEPARATOR.."Second")
         end)
     end
@@ -2076,7 +2076,7 @@ for _,client in ipairs({"era","forever"}) do
     end)
     addon("changed rows distinguish disabled, reload and load on demand",function(g,panel)
         local row=CreateFrame("Frame")
-        row.Title,row.Status,row.Reload=row:CreateFontString(),row:CreateFontString(),row:CreateFontString()
+        row.Title,row.Status,row.Reload=row:CreateFontString(nil, nil, "GameFontNormal"),row:CreateFontString(nil, nil, "GameFontNormal"),row:CreateFontString(nil, nil, "GameFontNormal")
         row.Enabled=CreateFrame("CheckButton",nil,row)
         row.Enabled.CheckedTexture=row.Enabled:CreateTexture()
         row.LoadAddonButton=CreateFrame("Button",nil,row)
@@ -2657,7 +2657,7 @@ for _,client in ipairs({"era","forever"}) do
         local f=CreateFrame("Frame")
         H.stub(_G,"ModelPreviewFrame",f)
         local scene={CarouselLeftButton=CreateFrame("Button"),CarouselRightButton=CreateFrame("Button")}
-        f.Display={ModelScene=scene,Name=f:CreateFontString(),CarouselText=f:CreateFontString()}
+        f.Display={ModelScene=scene,Name=f:CreateFontString(nil, nil, "GameFontNormal"),CarouselText=f:CreateFontString(nil, nil, "GameFontNormal")}
         local actor={}
         function actor:SetModelByCreatureDisplayID(id) self.id=id end
         function actor:SetAnimationBlendOperation(value) self.blend=value end
@@ -2822,7 +2822,7 @@ do
     test("pad button gaps: arrow, known spells and cache cancellation",function()
         local b,source=pad()
         GamepadActionBarButtonFlyoutMixin.OnLoad(b)
-        b.Arrow,b.icon,b.Count=b:CreateTexture(),b:CreateTexture(),b:CreateFontString()
+        b.Arrow,b.icon,b.Count=b:CreateTexture(),b:CreateTexture(),b:CreateFontString(nil, nil, "GameFontNormal")
         b:SetSize(40,40)
         b.openArrowOffset,b.closedArrowOffset=4,-2
         function b:IsPopupOpen() return self.open end
@@ -8492,7 +8492,7 @@ for _, client in ipairs({ "era", "forever" }) do
         test("paper doll gaps: forever primary stats format labels, modifiers and tooltips",function()
             alertClient()
             local f=CreateFrame("Frame")
-            f.Value,f.Label=f:CreateFontString(),f:CreateFontString()
+            f.Value,f.Label=f:CreateFontString(nil, nil, "GameFontNormal"),f:CreateFontString(nil, nil, "GameFontNormal")
             H.stub(_G,"UnitStat",function() return 105,105,10,-5 end)
             H.stub(_G,"GetAttackPowerForStat",function() return 30 end)
             H.stub(_G,"GetPVPGearStatRules",function() return false end)
@@ -8621,7 +8621,7 @@ for _, client in ipairs({ "era", "forever" }) do
         f.threatIndicator=f:CreateTexture()
         f.threatNumericIndicator=CreateFrame("Frame",nil,f)
         local n=f.threatNumericIndicator
-        n.bg,n.text=n:CreateTexture(),n:CreateFontString()
+        n.bg,n.text=n:CreateTexture(),n:CreateFontString(nil, nil, "GameFontNormal")
         UnitFrameThreatIndicator_Initialize("target",f,"player")
         UnitFrameThreatIndicator_Initialize("target",f,"player")
         T.eq(f:IsEventRegistered("UNIT_THREAT_SITUATION_UPDATE"),true)
@@ -8688,7 +8688,7 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
     test("unit frame gaps: "..client.." full initialization connects bars and status value changes",function()
         local f,h,m=unitFrameFixture()
-        local name=f:CreateFontString()
+        local name=f:CreateFontString(nil, nil, "GameFontNormal")
         if client=="era" then UnitFrame_Initialize(f,"player",name,nil,h,h:CreateFontString(),m,m:CreateFontString())
         else UnitFrame_Initialize(f,"player",name,nil,nil,h,h:CreateFontString(),m,m:CreateFontString()) end
         T.eq(f.unit,"player")
@@ -8847,7 +8847,7 @@ for _, client in ipairs({ "era", "forever" }) do
                 parent.BottomCloseButton=CreateFrame("Button",nil,parent)
                 local f=Mixin(CreateFrame("Frame",nil,parent),SplashRightFeatureFrameMixin)
                 f.StartQuestButton=CreateFrame("Button",nil,f)
-                f.Title,f.Description=f:CreateFontString(),f:CreateFontString()
+                f.Title,f.Description=f:CreateFontString(nil, nil, "GameFontNormal"),f:CreateFontString(nil, nil, "GameFontNormal")
                 local info={hordeQuestID=42,allianceQuestID=43,shouldShowQuest=true,
                     rightFeatureTitle="Scout",rightFeatureDesc="Quest",rightFeatureDescSubText="Details"}
                 f:Setup(info)
@@ -8871,7 +8871,7 @@ for _, client in ipairs({ "era", "forever" }) do
                 local from=alertClient()
                 T.eq(from["FramerateFrameMixin.OnUpdate"],"blizzard-ui")
                 local f=Mixin(CreateFrame("Frame"),FramerateFrameMixin)
-                f.FramerateText=f:CreateFontString()
+                f.FramerateText=f:CreateFontString(nil, nil, "GameFontNormal")
                 local calls=0
                 function f:Layout() calls=calls+1 end
                 H.stub(_G,"GetFramerate",function() return 42.125 end)
@@ -8970,7 +8970,7 @@ for _, client in ipairs({ "era", "forever" }) do
                 T.eq(from["MirrorTimerMixin.Setup"],"blizzard-ui")
                 local f=Mixin(CreateFrame("Frame"),MirrorTimerMixin)
                 f.StatusBar=CreateFrame("StatusBar",nil,f)
-                f.Text=f:CreateFontString()
+                f.Text=f:CreateFontString(nil, nil, "GameFontNormal")
                 f:Setup("BREATH",6500,10000,true,"Air")
                 T.eq(f:GetScript("OnUpdate"),nil)
                 T.eq(f.Text:GetText(),"Air")
@@ -11674,7 +11674,7 @@ do
         a.Background=a:CreateTexture()
         a.BackgroundElements={a.Background}
         a.Tooltip=CreateFrame("Frame",nil,a)
-        a.Tooltip.Text=a.Tooltip:CreateFontString()
+        a.Tooltip.Text=a.Tooltip:CreateFontString(nil, nil, "GameFontNormal")
         a:OnLoad()
         return c,a
     end
@@ -11825,11 +11825,11 @@ for _,client in ipairs({"era","forever"}) do
     local function setup()
         local c=start()
         local f=alert(BNToastMixin)
-        for _,name in ipairs({"TopLine","MiddleLine","BottomLine","DoubleLine"}) do f[name]=f:CreateFontString() end
+        for _,name in ipairs({"TopLine","MiddleLine","BottomLine","DoubleLine"}) do f[name]=f:CreateFontString(nil, nil, "GameFontNormal") end
         f.IconTexture=f:CreateTexture()
         H.stub(_G,"BNToastFrameIconTexture",f.IconTexture)
         f.TooltipFrame=CreateFrame("Frame",nil,f)
-        f.TooltipFrame.Text=f.TooltipFrame:CreateFontString()
+        f.TooltipFrame.Text=f.TooltipFrame:CreateFontString(nil, nil, "GameFontNormal")
         f.TooltipFrame:Hide()
         f:OnLoad()
         return f,c
@@ -11949,7 +11949,7 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(IsPlayerInWorld(),true)
         st.advance(3600)
         local f=alert(BNetTimeAlertMixin)
-        f.Text=f:CreateFontString()
+        f.Text=f:CreateFontString(nil, nil, "GameFontNormal")
         f:OnLoad()
         T.ok(f:IsEventRegistered("SESSION_TIME_ALERT"))
         f:OnEvent("SESSION_TIME_ALERT",2000)
@@ -12506,7 +12506,7 @@ do
             f[key]=CreateFrame("Frame")
         end
         f.ActionButton=Mixin(CreateFrame("Button"),RecruitAFriendSocialViewActionButtonMixin)
-        f.FriendsDisabledText=f:CreateFontString()
+        f.FriendsDisabledText=f:CreateFontString(nil, nil, "GameFontNormal")
         local data={contentFrame=f,tabName="Fixture"}
         local disabled=true
         H.stub(C_SocialRestrictions,"IsFriendsDisabled",function() return disabled end)
@@ -12540,7 +12540,7 @@ do
         T.eq(RecruitAFriendFrameSocialViewMixin:ShouldInsertOnlineOfflineDividerForRecruits(),false)
         local row=Mixin(CreateFrame("Button"),RecruitListButtonMixin)
         row.DividerTexture,row.Background,row.Icon=row:CreateTexture(),row:CreateTexture(),row:CreateTexture()
-        row.Name,row.InfoText,row.Activities=row:CreateFontString(),row:CreateFontString(),{}
+        row.Name,row.InfoText,row.Activities=row:CreateFontString(nil, nil, "GameFontNormal"),row:CreateFontString(nil, nil, "GameFontNormal"),{}
         row:Init({isDivider=true})
         T.eq(row:GetHeight(),16)
         T.ok(not row:IsEnabled() and row.DividerTexture:IsShown())
@@ -12634,7 +12634,7 @@ do
         local st=start()
         st.character.set({group={type="raid",members={{name="A"}}}})
         local b=Mixin(CreateFrame("CheckButton"),RaidFrameSocialAllAssistMixin)
-        b.AllText=b:CreateFontString()
+        b.AllText=b:CreateFontString(nil, nil, "GameFontNormal")
         b:OnShow()
         T.ok(b:IsEventRegistered("PARTY_LEADER_CHANGED") and b:IsEnabled())
         b:SetChecked(true)
@@ -13766,7 +13766,7 @@ for _,client in ipairs({"era","forever"}) do
         local token=CreateFrame("Button")
         H.stub(g._G,"MerchantToken1",token)
         token.currencyID=42
-        local count=token:CreateFontString()
+        local count=token:CreateFontString(nil, nil, "GameFontNormal")
         token.count,token.Count=count,count
         H.stub(g.C_CurrencyInfo,"GetCurrencyInfo",function() return {quantity=100000} end)
         MerchantFrame_UpdateCurrencyAmounts()

@@ -1219,9 +1219,9 @@ local function chatFrameMethods(defs, env, era)
         if box then
             for key in pairs(edit) do box[key] = g.ChatFrameEditBoxMixin[key] end
             box.UpdateHeader = g.ChatFrameEditBoxMixin.UpdateHeader
-            box.header = box.header or box:CreateFontString()
-            box.prompt = box.prompt or box:CreateFontString()
-            if not era then box.NewcomerHint = rawget(box, "NewcomerHint") or box:CreateFontString() end
+            box.header = box.header or box:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+            box.prompt = box.prompt or box:CreateFontString(nil, "ARTWORK", "ChatFontNormal")
+            if not era then box.NewcomerHint = rawget(box, "NewcomerHint") or box:CreateFontString(nil, "ARTWORK", "ChatFontNormal") end
         end
         if era then frame.flashTimer = 0; return end
         -- Mainline/FloatingChatFrame.xml supplies these before OnLoad.
@@ -5311,7 +5311,7 @@ local function helpWidgets(defs, env, era, pool)
         tiles = pool("Frame", canvas, "HelpPlateTile")
         canvas:Hide()
         tooltip:Hide()
-        tooltip.Text = tooltip.Text or tooltip:CreateFontString()
+        tooltip.Text = tooltip.Text or tooltip:CreateFontString(nil, "ARTWORK", "GameFontHighlightLeft")
         tooltip:SetScript("OnHide", function(frame) frame.tutorialHelpInfo = nil end)
         function tooltip:Init(button, text, dir)
             self:SetParent(g.GetAppropriateTopLevelParent() or g.UIParent)

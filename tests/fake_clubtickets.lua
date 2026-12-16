@@ -299,7 +299,7 @@ function st.setupClubTickets(f)
     f:SetFrameStrata("DIALOG")
     f:SetPoint("TOP",UIParent,"TOP",0,-140)
     Mixin(f,CommunitiesTicketManagerDialogMixin)
-    for _,key in ipairs({"DialogLabel","LinkIDText","ExpiresText","UsesText"}) do f[key]=f:CreateFontString() end
+    for _,key in ipairs({"DialogLabel","LinkIDText","ExpiresText","UsesText"}) do f[key]=f:CreateFontString(nil,"ARTWORK",key=="DialogLabel" and "GameFontHighlight" or "GameFontDisableSmall") end
     f.IconRing,f.Icon=f:CreateTexture(),f:CreateTexture()
     f.InviteManager=CreateFrame("Frame",nil,f,"CommunitiesTicketManagerScrollFrameTemplate")
     f.InviteManager:SetSize(633,185)

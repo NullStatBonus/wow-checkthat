@@ -2525,7 +2525,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local bar = CreateFrame("StatusBar", nil, UIParent, "TextStatusBar")
         T.eq(bar.lockShow, 0)
         T.ok(bar:IsEventRegistered("CVAR_UPDATE"))
-        bar:SetBarText(bar:CreateFontString())
+        bar:SetBarText(bar:CreateFontString(nil, nil, "GameFontNormal"))
         bar:SetBarTextPrefix("Power")
         bar:SetBarTextZeroText("Empty")
         bar.showNumeric = true
@@ -2557,7 +2557,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local bar = Mixin(CreateFrame("StatusBar"), TextStatusBarMixin)
         bar.controlsShownState, bar.cvar, bar.textLockable = false, "statusText", true
         bar:InitializeTextStatusBar()
-        bar:SetBarText(bar:CreateFontString(), bar:CreateFontString(), bar:CreateFontString())
+        bar:SetBarText(bar:CreateFontString(nil, nil, "GameFontNormal"), bar:CreateFontString(nil, nil, "GameFontNormal"), bar:CreateFontString(nil, nil, "GameFontNormal"))
         bar:SetBarTextPrefix("Unit")
         bar:SetMinMaxValues(0, 20)
         bar:SetValue(3)
@@ -4238,7 +4238,7 @@ for _, toc in ipairs({ERA, FOREVER}) do
         T.eq(ok(9, function()
             local box = CreateFrame("EditBox")
             box.searchIcon, box.clearButton = box:CreateTexture(), CreateFrame("Button")
-            box.Instructions, box.instructionText = box:CreateFontString(), "Type"
+            box.Instructions, box.instructionText = box:CreateFontString(nil, nil, "GameFontNormal"), "Type"
             box.disabledColor = CreateColor(0, 0, 1, 1)
             function box:SetTextColor(...) self.tint = J(...) end
             InputBoxInstructions_OnDisable(box)
@@ -4365,8 +4365,8 @@ test("quest ui census: Era watch lines require watched objectives", function()
         ctx.character({ quests = { { id = 71, title = "Blank", watched = true },
             { id = 72, title = "Work", watched = true, objectives = { { text = "Find" } } } } })
         QuestWatchFrame = CreateFrame("Frame")
-        QuestWatchLine1 = QuestWatchFrame:CreateFontString()
-        QuestWatchLine2 = QuestWatchFrame:CreateFontString()
+        QuestWatchLine1 = QuestWatchFrame:CreateFontString(nil, nil, "GameFontNormal")
+        QuestWatchLine2 = QuestWatchFrame:CreateFontString(nil, nil, "GameFontNormal")
         QuestWatch_Update()
         local lines = J(QuestWatchFrame:IsShown(), QuestWatchLine1:GetText(), QuestWatchLine2:GetText(), QuestWatchFrame:GetHeight())
         RemoveQuestWatch(2)
@@ -4836,7 +4836,7 @@ test("social UI: chat color events, voice channel colors and mute override", fun
             speakForMe = true, voices = { { voiceID = 1 }, { voiceID = 9 } }, voiceOptions = { [1] = 9 } }
         ctx.state({ voice = v })
         local frame = { Tab = ChatFrame3Tab, editBox = CreateFrame("EditBox") }
-        frame.editBox.prompt = frame.editBox:CreateFontString()
+        frame.editBox.prompt = frame.editBox:CreateFontString(nil, nil, "GameFontNormal")
         frame.editBox.SetChatType = function(self, value) self.selected = value end
         frame.editBox.SetStickyType = function(self, value) self.sticky = value end
         VoiceTranscriptionFrame_UpdateVoiceTab(frame)
@@ -19708,10 +19708,10 @@ local function talentButtonFixture(mixin,template)
     if not template then
         Mixin(b,TalentDisplayMixin)
         b.Icon=b:CreateTexture()
-        b.SpendText=b:CreateFontString()
+        b.SpendText=b:CreateFontString(nil, nil, "GameFontNormal")
     end
     Mixin(b,mixin)
-    b.spendTextShadows={b:CreateFontString()}
+    b.spendTextShadows={b:CreateFontString(nil, nil, "GameFontNormal")}
     b:Init(owner)
     b:SetNodeID(42,true)
     return b,node,owner
@@ -20336,7 +20336,7 @@ test("world pin gaps: Forever quest classification, multiline account legend and
         local _,plain,atlas,size=q.GetQuestClassificationDetails(71,true)
         local _,text=q.GetQuestClassificationDetails(71)
         local lines=q.GetQuestLegendStrings(71)
-        local label=CreateFrame("Frame"):CreateFontString()
+        local label=CreateFrame("Frame"):CreateFontString(nil, nil, "GameFontNormal")
         function label:GetNumLines() return 2 end
         local shown=q.SetQuestLegendToFontString(71,label)
         return J(plain==QUEST_CLASSIFICATION_QUESTLINE,atlas,size,text:find("Coast",1,true)~=nil,#lines,
@@ -20366,7 +20366,7 @@ end)
 local function navFixture()
     local f=Mixin(CreateFrame("Frame"),SuperTrackedFrameMixin)
     f.Icon,f.IconBorder,f.Arrow=f:CreateTexture(),f:CreateTexture(),f:CreateTexture()
-    f.DistanceText=f:CreateFontString()
+    f.DistanceText=f:CreateFontString(nil, nil, "GameFontNormal")
     f:OnLoad()
     return f
 end
@@ -20590,7 +20590,7 @@ end)
 test("ping frame gaps: raid restrictions and tutorial category lifecycle",function()
     T.eq(ok(9,function()
         local f=Mixin(CreateFrame("CheckButton"),RaidFrameManagerRestrictPingsButtonMixin)
-        f.Text=f:CreateFontString()
+        f.Text=f:CreateFontString(nil, nil, "GameFontNormal")
         f:OnShow()
         f:UpdateLabel()
         local listening=f:IsEventRegistered("GROUP_ROSTER_UPDATE")
@@ -20718,7 +20718,7 @@ test("reward row gaps: renown rewards clear missing icons and pause on hover",fu
         local rewards={{name="One",icon=12,toastDescription="A"},{name="Two",toastDescription="B"}}
         H.stub(C_CovenantSanctumUI,"GetRenownRewardsForLevel",function() return rewards end)
         f.RewardIconMouseOver=CreateFrame("Frame",nil,f)
-        f.RewardIcon,f.RewardIconRing,f.RewardDescription=f:CreateTexture(),f:CreateTexture(),f:CreateFontString()
+        f.RewardIcon,f.RewardIconRing,f.RewardDescription=f:CreateTexture(),f:CreateTexture(),f:CreateFontString(nil, nil, "GameFontNormal")
         f:SetupRewardVisuals(2,3)
         local icon=J(f.RewardIcon:GetTexture(),f.RewardIcon:GetWidth(),f.RewardDescription:GetText())
         f.bannerData={covenantID=2,renownLevel=3}
@@ -20755,7 +20755,7 @@ test("reward row gaps: renown milestone, swirl and cleanup",function()
             f[k]=f:CreateTexture()
         end
         f.RewardIconMouseOver=CreateFrame("Frame",nil,f)
-        f.RewardDescription,f.RenownLabel=f:CreateFontString(),f:CreateFontString()
+        f.RewardDescription,f.RenownLabel=f:CreateFontString(nil, nil, "GameFontNormal"),f:CreateFontString(nil, nil, "GameFontNormal")
         f:SetScript("OnHide",f.OnHide)
         f:OnEvent("COVENANT_SANCTUM_RENOWN_LEVEL_CHANGED",1,0)
         local skipped=TopBannerManager_IsIdle()
@@ -21157,7 +21157,7 @@ for _,client in ipairs({"era","forever"}) do
         local function frame() return CreateFrame("Frame") end
         local basic,detail=frame(),frame()
         detail.FramesContainer,detail.CombatContainer,detail.MiscContainer=frame(),frame(),frame()
-        f.Expander={Label=f:CreateFontString()}
+        f.Expander={Label=f:CreateFontString(nil, nil, "GameFontNormal")}
         local container=frame()
         f.SettingsContainer=container
         container.ScrollChild={BasicOptionsContainer=basic,AdvancedOptionsContainer=detail}
@@ -21874,7 +21874,7 @@ for _,client in ipairs({"era","forever"}) do
     test(label.."backpack free count updates and tutorial thresholds",function()
         start()
         local pack=CreateFrame("Button")
-        pack.FreeSlots=pack:CreateFontString()
+        pack.FreeSlots=pack:CreateFontString(nil, nil, "GameFontNormal")
         H.stub(_G,"MainMenuBarBackpackButton",pack)
         H.stub(_G,"MainMenuBarBackpackButtonCount",pack.FreeSlots)
         local tutorial,total=nil,3
@@ -22209,7 +22209,7 @@ for _,client in ipairs({"era","forever"}) do
             function frame:GetSelectedClubInfo() return club end
             local list=Mixin(CreateFrame("Frame",nil,frame),CommunitiesMemberListMixin)
             frame.MemberList=list
-            list.MemberCount=list:CreateFontString()
+            list.MemberCount=list:CreateFontString(nil, nil, "GameFontNormal")
             list.ScrollBox=CreateFrame("Frame",nil,list)
             function list.ScrollBox:SetDataProvider(p) self.data=p end
             function list.ScrollBox:ForEachFrame() end
@@ -22661,7 +22661,7 @@ for _,client in ipairs({"era","forever"}) do
     panel("slider finalization clamps and preserves input origin",function(f,b)
         Mixin(f,SliderAndEditControlMixin)
         f.ValueBox=CreateFrame("EditBox")
-        f.Label=f:CreateFontString()
+        f.Label=f:CreateFontString(nil, nil, "GameFontNormal")
         f.Slider=CreateFrame("Slider")
         function f.ValueBox:SetOnValueFinalizedCallback(fn) self.commit=fn end
         function f.Slider:SetValue(value,user) self.input={value,user} end
@@ -23027,7 +23027,7 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(count,1)
     end)
     targetTest("level, pet badge and raid marker visibility",function(f,c,m,env)
-        f.highLevelTexture,f.levelText,f.petBattleIcon=f:CreateTexture(),f:CreateFontString(),f:CreateTexture()
+        f.highLevelTexture,f.levelText,f.petBattleIcon=f:CreateTexture(),f:CreateFontString(nil, nil, "GameFontNormal"),f:CreateTexture()
         c.HighLevelTexture,c.PetBattleIcon,m.LevelText=f.highLevelTexture,f.petBattleIcon,f.levelText
         m.LevelBackgroundCircle=f:CreateTexture()
         local level,pet,index=0,false,nil
@@ -23465,7 +23465,7 @@ for _,client in ipairs({"era","forever"}) do
     end)
     compactTest("health percentage, incoming heals and unknown level",function(f,o,env,st)
         st.character.set({player={health=1,maxHealth=3}})
-        f.statusText=f:CreateFontString()
+        f.statusText=f:CreateFontString(nil, nil, "GameFontNormal")
         o.displayStatusText,o.healthText=true,"perc"
         H.stub(env,"UnitIsConnected",function() return true end)
         CompactUnitFrame_UpdateStatusText(f)
@@ -23582,7 +23582,7 @@ for _,client in ipairs({"era","forever"}) do
             if i<3 then return "A"..i,0,2,nil,nil,nil,nil,nil,i==2,nil,false,"TANK" end
         end)
         local opts={filterGroupButtons={}}
-        d.filterOptions,d.memberCountLabel=opts,d:CreateFontString()
+        d.filterOptions,d.memberCountLabel=opts,d:CreateFontString(nil, nil, "GameFontNormal")
         local function button()
             local b=CreateFrame("Button")
             b:SetNormalTexture(1)
@@ -23637,7 +23637,7 @@ for _,client in ipairs({"era","forever"}) do
         H.stub(g,"CompactArenaFrame",{UpdateVisibility=function() end})
         H.stub(g,"ShouldShowRaidFrames",function() return true end)
         H.stub(g,"IsInRaid",function() return true end)
-        d.label=d:CreateFontString()
+        d.label=d:CreateFontString(nil, nil, "GameFontNormal")
         CompactRaidFrameManager_UpdateLabel(m)
         T.eq(d.label:GetText(),era and RAID_MEMBERS or RAID)
         m.container.enabled=false
@@ -23758,7 +23758,7 @@ for _,client in ipairs({"era","forever"}) do
             local b=Mixin(CreateFrame("CheckButton"),PetActionButtonMixin)
             b:SetID(1)
             b.index=2
-            b.icon,b.Flash,b.HotKey=b:CreateTexture(),b:CreateTexture(),b:CreateFontString()
+            b.icon,b.Flash,b.HotKey=b:CreateTexture(),b:CreateTexture(),b:CreateFontString(nil, nil, "GameFontNormal")
             b.cooldown,b.AutoCastOverlay=CreateFrame("Cooldown"),CreateFrame("Frame")
             function b.AutoCastOverlay:ShowAutoCastEnabled(v) self.auto=v end
             b:SetCheckedTexture(123)
@@ -23913,7 +23913,7 @@ for _,client in ipairs({"era","forever"}) do
         for _,key in ipairs({"Rate","Volume"}) do
             local s=Mixin(CreateFrame("Frame"),TTSSettingsSliderMixin)
             s.Slider=CreateFrame("Slider")
-            s.Low,s.High,s.Text=s:CreateFontString(),s:CreateFontString(),s:CreateFontString()
+            s.Low,s.High,s.Text=s:CreateFontString(nil, nil, "GameFontNormal"),s:CreateFontString(nil, nil, "GameFontNormal"),s:CreateFontString(nil, nil, "GameFontNormal")
             function s:MarkDirty() self.dirty=true end
             p["Adjust"..key.."Slider"]=s
             H.stub(g,"TEXTTOSPEECH_"..key:upper().."_MIN",0)
@@ -23940,7 +23940,7 @@ for _,client in ipairs({"era","forever"}) do
     end)
     speechTest("settings and chat selection",function(g)
         local b=CreateFrame("CheckButton","SpeechOptionsCheckbox1")
-        b.text=b:CreateFontString()
+        b.text=b:CreateFontString(nil, nil, "UserScaledFontGameHighlight")
         local value,key
         H.stub(g.C_TTSSettings,"SetSetting",function(k,v) key,value=k,v end)
         b:SetChecked(true)
@@ -23987,7 +23987,7 @@ for _,client in ipairs({"era","forever"}) do
         local p={TtsVoiceDropdown=CreateFrame("Frame"),TtsVoiceAlternateDropdown=CreateFrame("Frame"),
             PlaySampleButton=CreateFrame("Button"),PlaySampleAlternateButton=CreateFrame("Button"),
             UseAlternateVoiceForSystemMessagesCheckButton=CreateFrame("CheckButton")}
-        p.UseAlternateVoiceForSystemMessagesCheckButton.text=p.PlaySampleButton:CreateFontString()
+        p.UseAlternateVoiceForSystemMessagesCheckButton.text=p.PlaySampleButton:CreateFontString(nil, nil, "GameFontNormal")
         local f=CreateFrame("Frame")
         f.PanelContainer=p
         local commands,updates,menus=0,0,0
@@ -24102,7 +24102,7 @@ for _,client in ipairs({"era","forever"}) do
         end
         function p:GetTop() return 600 end
         function p.NarrateMyMessagesCheckButton:GetBottom() return 420 end
-        p.MoreVoicesURLContainer={Text=p:CreateFontString()}
+        p.MoreVoicesURLContainer={Text=p:CreateFontString(nil, nil, "UserScaledFontGameHighlight")}
         p.PlaySampleButton,p.PlaySampleAlternateButton=CreateFrame("Button"),CreateFrame("Button")
         p.TtsVoiceDropdown,p.TtsVoiceAlternateDropdown=CreateFrame("Button"),CreateFrame("Button")
         p.TextToSpeechFrameSeparator=CreateFrame("Frame")
@@ -24175,7 +24175,7 @@ for _,client in ipairs({"era","forever"}) do
         function f:SetTitle(t) self.title=t end
         function f:SetPortraitToAsset(t) self.asset=t end
         function f:UpdateTheme() self.themed=true end
-        f.NameFrame={Name=f:CreateFontString()}
+        f.NameFrame={Name=f:CreateFontString(nil, nil, "GameFontNormal")}
         f.gossipOptions={{orderIndex=1}}
         GossipFrameSharedMixin.Update(f)
         T.ok(f.themed)
@@ -24186,7 +24186,7 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(p:Find(6).info.questID,12)
         T.eq(p:Find(8).index,3)
         local t=Mixin(CreateFrame("Frame"),GossipGreetingTextMixin)
-        t.GreetingText=t:CreateFontString()
+        t.GreetingText=t:CreateFontString(nil, nil, "GameFontNormal")
         t:Setup(p:Find(1).text)
         T.eq(t:GetWidth(),270)
         T.eq(t.GreetingText:GetText(),"Hello")
@@ -24287,7 +24287,7 @@ local function statTest(name,fn)
             if env~=_G then H.stub(env,key,value) end
         end
         local f=CreateFrame("Frame")
-        f.Label,f.Value=f:CreateFontString(),f:CreateFontString()
+        f.Label,f.Value=f:CreateFontString(nil, nil, "GameFontNormal"),f:CreateFontString(nil, nil, "GameFontNormal")
         fn(f,set,st)
     end)
 end
@@ -25085,7 +25085,7 @@ if characterSource then
         local frame = CreateFrame("Frame")
         function frame:SetPortraitToAsset(icon) self.icon = icon end
         local bar = CreateFrame("StatusBar", nil, frame)
-        frame.rankBar, bar.text = bar, bar:CreateFontString()
+        frame.rankBar, bar.text = bar, bar:CreateFontString(nil, nil, "GameFontNormal")
         st.character.set({ professions = { archaeology = { name = "Archaeology", icon = 42, rank = 17, max = 75 } } })
         ArchaeologyFrame_OnEvent(frame, "SKILL_LINES_CHANGED")
         T.eq(frame.icon, 42)
@@ -25297,7 +25297,7 @@ if renownSource then
         T.eq(st.installedFrom["MajorFactionsRenownToastMixin.SetupRewardVisuals"], "blizzard-ui")
         local toast = Mixin(CreateFrame("Frame"), MajorFactionsRenownToastMixin)
         toast.RewardIcon, toast.RewardIconRing = toast:CreateTexture(), toast:CreateTexture()
-        toast.RewardIconMouseOver, toast.RewardDescription = CreateFrame("Frame"), toast:CreateFontString()
+        toast.RewardIconMouseOver, toast.RewardDescription = CreateFrame("Frame"), toast:CreateFontString(nil, nil, "GameFontNormal")
         toast:SetupRewardVisuals(72, 2)
         T.eq(toast.RewardIcon:GetTexture(), 123)
         T.eq(toast.RewardIcon:GetWidth(), 52)

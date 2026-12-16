@@ -35,11 +35,32 @@ local unresolved = {
     SimpleHTML = { GetContentHeight = true },
 }
 
+W.both("bare Lua font strings reject text only at level 9", function()
+    local label = UIParent:CreateFontString()
+    local ok = pcall(label.SetText, label, "probe")
+    return ok, label:GetText()
+end, "returned [false, nil]", "returned [true, probe]")
+
 for _, client in ipairs(W.BOTH) do
     test(client[1] .. " W23 fresh font references and explicit assignments", function()
         W.withState(9, function()
             local font = CreateFont()
             font:SetFont("Fonts\\FRIZQT__.TTF", 16, "OUTLINE")
+            local host = CreateFrame("Frame")
+            local bare = host:CreateFontString()
+            T.raises(function() bare:SetText("probe") end, "Font not set")
+            T.eq(bare:GetText(), nil)
+            bare:SetFont("Fonts\\FRIZQT__.TTF", 14, "")
+            bare:SetText("direct")
+            T.eq(bare:GetText(), "direct")
+            local assigned = host:CreateFontString()
+            assigned:SetFontObject(font)
+            assigned:SetText("object")
+            T.eq(assigned:GetText(), "object")
+            local styled = host:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            styled:SetText("template")
+            T.eq(styled:GetText(), "template")
+            T.eq(styled:GetFontObject(), GameFontNormal)
             for _, kind in ipairs({ "Button", "CheckButton" }) do
                 local button = CreateFrame(kind)
                 local label = button:CreateFontString()
@@ -98,11 +119,7 @@ for _, client in ipairs(W.BOTH) do
                         T.eq(got.cursorAfter, reading.cursorAfter, path .. ".cursorAfter")
                     end
                     -- #899: compare the supported parts without counting a full transition.
-                    if kind == "FontString" and name == "SetText" then
-                        compare(got.before, reading.before, path .. ".before")
-                        T.ok(type(reading.err) == "string" and reading.err:find("Font not set", 1, true), path .. ".err")
-                        T.same(reading.after, { isNil = true }, path .. ".after")
-                    elseif kind == "EditBox" and name == "SetCursorPosition" then
+                    if kind == "EditBox" and name == "SetCursorPosition" then
                         T.eq(reading.before, 0, path .. ".before")
                         T.eq(got.err, reading.err, path .. ".err")
                         compare(got.after, reading.after, path .. ".after")
@@ -128,7 +145,7 @@ for _, client in ipairs(W.BOTH) do
             -- Focused captures deliberately contain getters only.
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
-                T.eq(verified, 264)
+                T.eq(verified, 265)
                 T.eq(checks, client[1] == "era" and 1333 or 1503)
             else
                 T.eq(checks, client[1] == "era" and 201 or 215)

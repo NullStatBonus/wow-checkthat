@@ -1342,6 +1342,11 @@ local function member(frames, k)
         return function(self, n, layer, template, sublevel)
             if kind == "FontString" then sublevel = nil end
             local region = H.makeRegion(frames, self, n, kind, layer, sublevel, kind == "VectorGraphics" and template or nil)
+            if frames.l9 and kind == "FontString" then
+                -- W23 probes Lua-created regions. Synthesized XML labels have their own defaults.
+                ws(region).needsFont = true
+                if template and template ~= "" then region:SetFontObject(template) end
+            end
             if frames.l9 and frames.st and frames.st.sourceLocation then
                 ws(region).sourceLocation = frames.st.sourceLocation(3)
             end
@@ -4241,7 +4246,7 @@ function H.applyFields9(frames, fr, node, nested)
         local t = type(sub) == "table" and sub.t or sub
         if child == nil then
             if t == "Texture" then child = fr:CreateTexture()
-            elseif t == "FontString" then child = fr:CreateFontString()
+            elseif t == "FontString" then child = H.makeRegion(frames, fr, nil, t)
             elseif t == "MaskTexture" then child = fr:CreateMaskTexture()
             else
                 child = stubFrame(frames, nil, nil, t, fr)
@@ -4698,7 +4703,9 @@ function H.applyTemplates(frames, f, templates, onLoads)
                 local overlay = rawget(f, "TextOverlayContainer")
                 if overlay and rawget(overlay, key) then rawset(f, key, overlay[key]) end
                 if rawget(f, key) == nil and type(f.CreateFontString) == "function" then
-                    local fs = f:CreateFontString(fname and (fname .. key) or nil, "OVERLAY")
+                    local font = key == "Name" and "GameFontHighlightSmallOutline" or key == "Count" and "NumberFontNormal"
+                        or frames.surface.client == "era" and "LetterAndNumberFontNormalSmallGray" or "NumberFontNormalSmallGray"
+                    local fs = f:CreateFontString(fname and (fname .. key) or nil, "OVERLAY", font)
                     rawset(f, key, fs)
                     if fname then rawset(_G, fname .. key, fs) end
                 end

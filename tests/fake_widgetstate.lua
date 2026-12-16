@@ -1107,8 +1107,12 @@ function M.namedTextColors(frames, font)
 end
 function X.SetText(self, v)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
-    self.text = v
     local kind = kindOf(self)
+    if kind == "fontstring" and v ~= nil and v ~= "" and W[self].needsFont and not W[self].font then
+        local object = slots(self).FontObject
+        if not (object and object[1]) then error("FontString:SetText(): Font not set", 2) end
+    end
+    self.text = v
     if kind == "fontstring" then X.OnColorsUpdated(self) end
     if kind == "editbox" then
         local t = slots(self)

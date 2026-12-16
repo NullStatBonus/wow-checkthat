@@ -1734,7 +1734,7 @@ u.ForEachChatFrame(function(frame)
     local name = box:GetName()
     box.header = g[name.."Header"] or box.header
     if not era then
-        box.languageHeader = box.languageHeader or box:CreateFontString()
+        box.languageHeader = box.languageHeader or box:CreateFontString(nil,"ARTWORK","ChatFontNormal")
         for _,side in ipairs({"Left","Mid","Right"}) do
             local texture = g[name.."Focus"..side] or box:CreateTexture()
             box["focus"..side] = texture

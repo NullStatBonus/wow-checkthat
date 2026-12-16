@@ -251,7 +251,7 @@ function area:OnAdded(map)
         self.Label=f
         if not f.labelInfoByType then
             Mixin(f,AreaLabelFrameMixin)
-            f.Name,f.Description,f.Texture=f:CreateFontString(),f:CreateFontString(),f:CreateTexture()
+            f.Name,f.Description,f.Texture=f:CreateFontString(nil,"ARTWORK","WorldMapTextFont"),f:CreateFontString(nil,"ARTWORK","SubZoneTextFont"),f:CreateTexture()
             f:OnLoad()
         end
         if era then

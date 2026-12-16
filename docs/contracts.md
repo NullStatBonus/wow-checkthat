@@ -1901,7 +1901,7 @@ size 8191, alpha gradient (-1, 0), scale animation mode zero and black shadow
 with full alpha. Their initial width does not constrain text wrapping.
 
 Full historical W23 captures include 266 setter calls per client. Replay runs
-the probe sequence in order and compares 264 before/error/after triples on
+the probe sequence in order and compares 265 before/error/after triples on
 each client. Focused getter captures provide no setter evidence. Fresh buttons
 have nil text. Sliders and status bars stay at zero before the first range.
 Fresh font strings report 1 by 1, allow wrapping, have no font object and
@@ -1921,11 +1921,16 @@ lines and font strings, setting alpha to 0.5 changed vertex alpha to 128/255.
 Font string text color reflected the preceding vertex color. A fresh status
 bar had no fill texture and stayed white after a color change.
 
-Two transitions per client have partial checks (#899). Replay checks the
-initial nil text of an unstyled font string. Setting text raised a missing
-font error in both clients and left the text nil. The simulator accepts
-the write. Replay also checks that setting the edit box cursor to zero
-succeeds and leaves it at zero. The preceding cursor read zero in game
+On Era 71313 and Forever 71309, setting nonempty text on an unstyled
+Lua font string raised a missing font error and left its text nil. Level 9
+checks this before changing the text. An assigned font, font object or
+template permits writes. This check does not validate font files or template
+names. Synthetic XML labels can lack inheritance data. The harness keeps
+their previous behavior and uses explicit fonts for stock Lua labels.
+
+One transition per client has partial checks (#899). Replay checks that
+setting the edit box cursor to zero succeeds and leaves it at zero.
+The preceding cursor read zero in game
 and five in the simulator. The original scan cannot identify the cause.
 New full W23 readings record `cursorAfter` after each edit box setter from
 `SetText` up to the call before `SetCursorPosition`. Focused readings omit setters.

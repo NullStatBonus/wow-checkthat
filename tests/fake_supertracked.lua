@@ -22,7 +22,7 @@ function st.setupSuperTrackedFrame(f)
     end
     f.Icon=f:CreateTexture(nil,"BACKGROUND")
     f.Arrow=f:CreateTexture(nil,"BACKGROUND")
-    f.DistanceText=f:CreateFontString(nil,"BACKGROUND")
+    f.DistanceText=f:CreateFontString(nil,"BACKGROUND","GameFontNormal")
     f.DistanceText:SetFontObject(GameFontNormal)
     f.IconBorder=f:CreateTexture(nil,"OVERLAY")
     f.Icon:SetAtlas("Navigation-Tracked-Icon",true)

@@ -1395,7 +1395,7 @@ if H.uiSourceDir("forever") then
         st.character.set({player={totems={{name="Ward",start=1,duration=8,modRate=2,cannotDismiss=true}}}})
         local button=CreateFrame("Button")
         button.slot=1
-        button.Duration=button:CreateFontString()
+        button.Duration=button:CreateFontString(nil, nil, "GameFontNormal")
         SetCVar("buffDurations","1")
         st.advance(1.25)
         TotemButtonMixin.OnUpdate(button,0)
@@ -4017,7 +4017,7 @@ for _,client in ipairs({"era","forever"}) do
     end)
     test(label.."numeric text retarget and snap",function()
         local _,f=region()
-        local n=Mixin(f:CreateFontString(),AnimatedNumericFontStringMixin)
+        local n=Mixin(f:CreateFontString(nil, nil, "GameFontNormal"),AnimatedNumericFontStringMixin)
         T.eq(n:GetAnimatedDurationTimeSec(),1)
         n:SetAnimatedDurationTimeSec(2)
         n:SetAnimatedValue(10); n:UpdateAnimatedValue(.1)
@@ -6814,10 +6814,11 @@ interfaceTest("swing expiry clears update and reveals pending range warning",fun
     timer.Background=timer:CreateTexture()
     timer.Border=timer:CreateTexture()
     local bar=CreateFrame("StatusBar",nil,timer)
+    bar:SetMinMaxValues(0,1)
     timer.StatusBar=bar
     bar.Pip=bar:CreateTexture()
-    bar.TypeLabel=bar:CreateFontString()
-    bar.TimeLabel=bar:CreateFontString()
+    bar.TypeLabel=bar:CreateFontString(nil, nil, "GameFontHighlightSmall")
+    bar.TimeLabel=bar:CreateFontString(nil, nil, "GameFontHighlightSmall")
     timer.swingType=Enum.PlayerSwingType.OffHand
     timer.visibility=Enum.EditModeSwingTimerVisibility.Always
     timer:OnEvent("PLAYER_SWING",2,Enum.PlayerSwingType.Ranged)
@@ -7133,7 +7134,7 @@ for _, client in ipairs({ "era", "forever" }) do
 
         test("navigation source: " .. client .. " queue, roles, map and tooltip helpers", function()
             local st = uisClient(client, source)
-            local tooltip = { BottomFontString = UIParent:CreateFontString() }
+            local tooltip = { BottomFontString = UIParent:CreateFontString(nil, nil, "GameFontNormal") }
             tooltip.BottomFontString:Hide()
             GameTooltip_SetBottomText(tooltip, "Tip", CreateColor(1, 0, 0))
             T.eq(tooltip.BottomFontString:GetText(), "Tip")
@@ -7153,7 +7154,7 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(AutoCompleteBox:IsShown(), false)
             local entry = CreateFrame("Frame")
             for name in ("Title Status SubTitle TimeInQueue AverageWait ExtraText AssignedSpec TanksFound HealersFound DamagersFound"):gmatch("%S+") do
-                entry[name] = entry:CreateFontString()
+                entry[name] = entry:CreateFontString(nil, nil, "GameFontNormal")
                 entry[name]:SetHeight(10)
             end
             local icons = {}
@@ -8375,7 +8376,7 @@ for _, client in ipairs({"era", "forever"}) do
         T.eq(#init, client == "era" and 1 or 2)
         desc.click()
         T.eq(desc.selected(), true)
-        local text = UIParent:CreateFontString()
+        local text = UIParent:CreateFontString(nil, nil, "GameFontNormal")
         ctx.name = "New"
         init[#init]({fontString=text})
         T.eq(text:GetText(), "New")
@@ -8497,7 +8498,7 @@ test("shared controls: Forever stat rows clear old state and respect dynamic vis
     local st = uisClient("forever", H.uiSourceDir("forever"))
     st.onUIFailure = function(path) error("client callback failed: "..path) end
     local f = Mixin(CreateFrame("Frame"), CharacterStatFrameScrollBoxIconElementMixin)
-    f.Value, f.Label, f.Background, f.Icon = f:CreateFontString(), f:CreateFontString(), f:CreateTexture(), f:CreateTexture()
+    f.Value, f.Label, f.Background, f.Icon = f:CreateFontString(nil, nil, "GameFontNormal"), f:CreateFontString(nil, nil, "GameFontNormal"), f:CreateTexture(), f:CreateTexture()
     f:Init({statIndex=1, numericValue=0, valueText="Zero", texture=123, tooltip="First"})
     T.eq(f.numericValue, 0)
     T.eq(f.Value:GetText(), "Zero")
@@ -10146,7 +10147,7 @@ for _,client in ipairs({"era","forever"}) do
     test("text frame gaps: "..client.." icon press, enable, formatter restoration and callback",function()
         textClient()
         local b=Mixin(CreateFrame("Button"),SquareIconButtonMixin)
-        b.Icon,b.Text=b:CreateTexture(),b:CreateFontString()
+        b.Icon,b.Text=b:CreateTexture(),b:CreateFontString(nil, nil, "GameFontNormal")
         b.icon,b.iconSize,b.useIconAsHighlight=321,15,true
         b:OnLoad()
         T.eq(b.Icon:GetTexture(),321)
@@ -10178,7 +10179,7 @@ for _,client in ipairs({"era","forever"}) do
     test("text frame gaps: "..client.." dropdown ignores hidden selections and respects overrides",function()
         textClient()
         local b=Mixin(CreateFrame("Button"),DropdownSelectionTextMixin)
-        b.Text=b:CreateFontString()
+        b.Text=b:CreateFontString(nil, nil, "GameFontNormal")
         b.resizeToText,b.resizeToTextPadding,b.resizeToTextMinWidth,b.resizeToTextMaxWidth=true,4,22,50
         b:OnLoad()
         b:SetDefaultText("A")
@@ -10204,12 +10205,12 @@ for _,client in ipairs({"era","forever"}) do
     test("text frame gaps: "..client.." header padding and font fallback",function()
         textClient()
         local h=Mixin(CreateFrame("Frame"),DialogHeaderMixin)
-        h.Text,h.headerTextPadding,h.textString=h:CreateFontString(),12,"Heading"
+        h.Text,h.headerTextPadding,h.textString=h:CreateFontString(nil, nil, "GameFontNormal"),12,"Heading"
         h.Text:SetWidth(28)
         h:OnLoad()
         T.eq(h.Text:GetText(),"Heading")
         T.eq(h:GetWidth(),40)
-        local f=Mixin(h:CreateFontString(),ShrinkUntilTruncateFontStringMixin)
+        local f=Mixin(h:CreateFontString(nil, nil, "GameFontNormal"),ShrinkUntilTruncateFontStringMixin)
         local font,seen=nil,{}
         f.SetFontObject=function(_,v) font=v;seen[#seen+1]=v end
         f.IsTruncated=function() return font=="Large" end
@@ -10244,7 +10245,7 @@ test("text frame gaps: era tree change refreshes and label follows stepper state
     local b=Mixin({Update=function(self) self.last=self:GetTreeID() end},SelectableButtonMixin)
     b:SetTreeID(42)
     T.eq(b.last,42)
-    local d=Mixin({Label=UIParent:CreateFontString(),Dropdown=CreateFrame("Button"),
+    local d=Mixin({Label=UIParent:CreateFontString(nil, nil, "GameFontNormal"),Dropdown=CreateFrame("Button"),
         IncrementButton=CreateFrame("Button"),DecrementButton=CreateFrame("Button")},DropdownWithSteppersAndLabelMixin)
     d.Dropdown.CollectSelectionData=function() return nil,{} end
     d:SetText("Choice")
@@ -10269,7 +10270,7 @@ for _,client in ipairs({"era","forever"}) do
         local large,small=UIParent:CreateFontString(),UIParent:CreateFontString()
         large:SetFont("large",20)
         small:SetFont("small",10)
-        local f=Mixin(UIParent:CreateFontString(),ShrinkUntilTruncateFontStringMixin)
+        local f=Mixin(UIParent:CreateFontString(nil, nil, "GameFontNormal"),ShrinkUntilTruncateFontStringMixin)
         f:SetWordWrap(false)
         f:SetWidth(25)
         f:SetFontObjectsToTry(large,small)
@@ -10384,7 +10385,7 @@ for _,client in ipairs({"era","forever"}) do
         r:GenerateCallbackEvents({"Changed"})
         T.eq(r.Event.Changed,"Changed")
         local b=Mixin(CreateFrame("Button"),WowStyle1DropdownMixin)
-        b.Text=b:CreateFontString()
+        b.Text=b:CreateFontString(nil, nil, "GameFontNormal")
         b:SetDefaultText("Ready")
         T.eq(b.Text:GetText(),"Ready")
         b:OverrideText("Fixed")
@@ -10565,7 +10566,7 @@ test("remaining stock panel wiring: Forever keeps inherited and XML callbacks", 
     local portrait = CreateFrame("Frame")
     portrait.PuckBorder = portrait:CreateTexture()
     portrait.Portrait = portrait:CreateTexture()
-    portrait.LevelDisplayFrame = {LevelText = portrait:CreateFontString()}
+    portrait.LevelDisplayFrame = {LevelText = portrait:CreateFontString(nil, nil, "GameFontNormal")}
     local info = {portraitIconID = 134400, level = 8}
     AdventuresLevelPortraitMixin.SetupPortrait(portrait, info)
     T.eq(portrait.info, info)
@@ -12873,7 +12874,7 @@ for _,client in ipairs({"era","forever"}) do
             local coin=Mixin(CreateFrame("Frame",nil,frame),MoneyDenominationDisplayMixin)
             frame[kind.."Display"]=coin
             coin.Icon=coin:CreateTexture()
-            coin.Text=coin:CreateFontString()
+            coin.Text=coin:CreateFontString(nil, nil, "GameFontNormal")
             coin.displayType=MoneyDenominationDisplayType[kind]
             coin:OnLoad()
         end
@@ -12989,7 +12990,7 @@ for _,client in ipairs({"era","forever"}) do
         f.Slider=Mixin(CreateFrame("Slider",nil,f),PropertyBindingMixin,PropertySliderMixin,UnitPopupVoiceSpeakerVolumeSliderMixin)
         f.Toggle=Mixin(CreateFrame("Button",nil,f),PropertyBindingMixin,PropertyButtonMixin,UnitPopupToggleDeafenMixin)
         f.Toggle.Icon=f.Toggle:CreateTexture()
-        f.Text=f:CreateFontString()
+        f.Text=f:CreateFontString(nil, nil, "GameFontNormal")
         f.Slider:SetMinMaxValues(0,100)
         f.Slider:OnLoad()
         f.Toggle:OnLoad()
@@ -13358,13 +13359,13 @@ local function iconPopup()
     selected.Icon=selected:CreateTexture()
     local labels=frame()
     labels.Layout=function(self) self.laidOut=true end
-    labels.SelectedIconDescription=labels:CreateFontString()
+    labels.SelectedIconDescription=labels:CreateFontString(nil, nil, "GameFontNormal")
     local drop=frame()
     function drop:SetupMenu(fn) self.menu=fn end
     p.BorderBox={IconTypeDropdown=drop,SelectedIconArea={SelectedIconButton=selected,SelectedIconText=labels},
         IconSelectorEditBox=Mixin(CreateFrame("EditBox",nil,p),IconSelectorEditBoxMixin),
         OkayButton=CreateFrame("Button",nil,p),CancelButton=CreateFrame("Button",nil,p),
-        EditBoxHeaderText=p:CreateFontString(),IconDragArea=frame(),IconSelectionText=frame()}
+        EditBoxHeaderText=p:CreateFontString(nil, nil, "GameFontNormal"),IconDragArea=frame(),IconSelectionText=frame()}
     p.editBoxHeaderText="Name"
     local list=frame()
     function list:SetSetupCallback(fn) self.setup=fn end
@@ -13621,7 +13622,7 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(desc.selected())
         T.eq(GetRaidTargetIndex("player"),1)
         local b=CreateFrame("Button")
-        b.fontString=b:CreateFontString()
+        b.fontString=b:CreateFontString(nil, nil, "GameFontNormal")
         function b:AttachTexture()
             self.icon=self:CreateTexture()
             self.icon.SetSpriteSheetCell=function(_,cell) self.cell=cell end
@@ -13892,8 +13893,8 @@ for _,client in ipairs({"era","forever"}) do
     local function errorPanel()
         local f=Mixin(CreateFrame("Frame"),ScriptErrorsFrameMixin)
         f:Hide()
-        f.Title=f:CreateFontString()
-        f.IndexLabel=f:CreateFontString()
+        f.Title=f:CreateFontString(nil, nil, "GameFontNormal")
+        f.IndexLabel=f:CreateFontString(nil, nil, "GameFontNormal")
         f.PreviousError=CreateFrame("Button",nil,f)
         f.NextError=CreateFrame("Button",nil,f)
         f.ScrollFrame=CreateFrame("ScrollFrame",nil,f)
@@ -14656,7 +14657,7 @@ for _,client in ipairs({"era","forever"}) do
     test(label.."screenshot mode validates only left clicks and restores the parent",function()
         trackingClient(client)
         local screen=Mixin(CreateFrame("Frame"),ScreenshotModeFrameMixin)
-        local msg=screen:CreateFontString()
+        local msg=screen:CreateFontString(nil, nil, "GameFontNormal")
         H.stub(_G,"ReportFrame",{reportInfo={plotIndex=9},enteringScreenshotMode=true,
             ScreenshotReportingFrame={ScreenshotError=msg}})
         local reason=Enum.InvalidPlotScreenshotReason.Facing
@@ -14695,8 +14696,8 @@ for _,client in ipairs({"era","forever"}) do
         local shot=f.ScreenshotReportingFrame
         shot.TakeScreenshotButton=CreateFrame("Button",nil,shot)
         shot.ScreenshotPreview=shot:CreateTexture()
-        shot.ScreenshotError=shot:CreateFontString()
-        shot.ScreenshotEmptyText=shot:CreateFontString()
+        shot.ScreenshotError=shot:CreateFontString(nil, nil, "GameFontNormal")
+        shot.ScreenshotEmptyText=shot:CreateFontString(nil, nil, "GameFontNormal")
         f:OnLoad()
         local kind,major,m=Enum.ReportType.Mail,Enum.ReportMajorCategory.InappropriateName,Enum.ReportMinorCategory
         local info=ReportInfo:CreateMailReportInfo(kind,1)
@@ -14754,9 +14755,9 @@ do
         init(detail.ScrollBox)
         detail.CloseButton=CreateFrame("Button",nil,detail)
         s.MinimizeContainer={SourceWindow=detail,LocalPlayerEntry=CreateFrame("Frame"),
-            ScrollBox=CreateFrame("Frame",nil,s,"WowScrollBoxList"),NotActive=s:CreateFontString()}
+            ScrollBox=CreateFrame("Frame",nil,s,"WowScrollBoxList"),NotActive=s:CreateFontString(nil, nil, "GameFontNormal")}
         init(s.MinimizeContainer.ScrollBox)
-        s.SessionTimer=s:CreateFontString()
+        s.SessionTimer=s:CreateFontString(nil, nil, "GameFontNormal")
         s.damageMeterType,s.sessionType=t.Dps,k.Current
         return s,detail,t,k
     end
@@ -15318,7 +15319,7 @@ test("social shared gaps: restriction trumps loading and list visibility recover
     trackingClient("forever")
     local f=Mixin(CreateFrame("Frame"),SocialUIContactsFrameMixin)
     for _,key in ipairs({"ScrollBox","ScrollBar","LoadingSpinner","FilterBar","TopDivider"}) do f[key]=CreateFrame("Frame",nil,f) end
-    f.FriendsDisabledText=f:CreateFontString()
+    f.FriendsDisabledText=f:CreateFontString(nil, nil, "GameFontNormal")
     local blocked=true
     H.stub(C_SocialRestrictions,"IsFriendsDisabled",function() return blocked end)
     local data={contentFrame=f,tabName="Friends"}
@@ -16688,7 +16689,7 @@ for _,client in ipairs({"era","forever"}) do
     end)
     local function hint(parent)
         local h=CreateFrame("Frame",nil,parent)
-        h.Text=h:CreateFontString()
+        h.Text=h:CreateFontString(nil, nil, "GameFontNormal")
         for _,key in ipairs({"FadeInAnim","FadeOutAnim"}) do
             h[key]={Play=function(a) a.play=true end,Stop=function(a) a.play=false end,
                 IsPlaying=function(a) return a.play end}
@@ -17260,7 +17261,7 @@ for _,client in ipairs({"era","forever"}) do
     test(label.."tooltip line spacing and reuse",function()
         setup()
         H.stub(_G,"FriendsTooltip",{height=2,maxWidth=0})
-        local line=CreateFrame("Frame"):CreateFontString()
+        local line=CreateFrame("Frame"):CreateFontString(nil, nil, "GameFontNormal")
         line:SetSize(180,10)
         function line:GetStringWidth() return 50 end
         line:Hide()
@@ -17283,7 +17284,7 @@ for _,client in ipairs({"era","forever"}) do
             T.ok(not alert:IsShown())
             return
         end
-        local list={ScrollBox=CreateFrame("Frame"),ScrollBar=CreateFrame("Frame"),FriendsDisabledText=CreateFrame("Frame"):CreateFontString()}
+        local list={ScrollBox=CreateFrame("Frame"),ScrollBar=CreateFrame("Frame"),FriendsDisabledText=CreateFrame("Frame"):CreateFontString(nil, nil, "GameFontNormal")}
         H.stub(_G,"FriendsFrameAddFriendButton",CreateFrame("Button"))
         H.stub(_G,"SOCIAL_TAB_UNAVAILABLE","No %s")
         H.stub(_G,"SOCIAL_UI_FRIENDS_TAB_NAME","friends")
@@ -17733,10 +17734,10 @@ test("book controls: era pages follow each skill line and shrink with the spell 
         "SpellBookSpellIconsFrame","SpellBookSideTabsFrame","SpellBookPageNavigationFrame"}) do
         H.stub(_G,name,CreateFrame("Button"))
     end
-    for _,name in ipairs({"SpellBookTitleText","SpellBookPageText"}) do H.stub(_G,name,f:CreateFontString()) end
+    for _,name in ipairs({"SpellBookTitleText","SpellBookPageText"}) do H.stub(_G,name,f:CreateFontString(nil, nil, "GameFontNormal")) end
     for i=1,3 do
         local tab=CreateFrame("Button")
-        tab.Text=tab:CreateFontString()
+        tab.Text=tab:CreateFontString(nil, nil, "GameFontNormal")
         H.stub(_G,"SpellBookFrameTabButton"..i,tab)
     end
     for i=1,8 do
@@ -17811,7 +17812,7 @@ for _,client in ipairs({"era","forever"}) do
         uisClient(client,H.uiSourceDir(client))
         local b=Mixin(CreateFrame("CheckButton"),SpellFlyoutPopupButtonMixin)
         function b:GetName() return "BookPopup" end
-        local count,icon=b:CreateFontString(),b:CreateTexture()
+        local count,icon=b:CreateFontString(nil, nil, "GameFontNormal"),b:CreateTexture()
         if client=="era" then
             H.stub(_G,"BookPopupCount",count)
             H.stub(_G,"BookPopupIcon",icon)
@@ -17844,7 +17845,7 @@ test("book controls: era clears hidden spells and restores passive display",func
     function b:ClearPopup() self.cleared=true end
     H.stub(_G,"SpellBookFrame",{bookType=BOOKTYPE_SPELL})
     for _,suffix in ipairs({"IconTexture","NormalTexture","Highlight"}) do H.stub(_G,"BookRow"..suffix,b:CreateTexture()) end
-    b.SpellName,b.SpellSubName=b:CreateFontString(),b:CreateFontString()
+    b.SpellName,b.SpellSubName=b:CreateFontString(nil, nil, "GameFontNormal"),b:CreateFontString(nil, nil, "GameFontNormal")
     H.stub(_G,"BookRowSpellName",b.SpellName)
     H.stub(_G,"BookRowSubSpellName",b.SpellSubName)
     H.stub(_G,"BookRowAutoCastOverlay",CreateFrame("Frame"))
@@ -18076,7 +18077,7 @@ test("action edit: binding callbacks, prompt visibility, pet loss and title sizi
     local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
     st.onUIFailure=function(path) error(path) end
     local title=CreateFrame("Frame")
-    title.TitleText=title:CreateFontString()
+    title.TitleText=title:CreateFontString(nil, nil, "GameFontNormal")
     title.TitleText:SetSize(50,20)
     title.Title="Move"
     GamepadActionBarEditFrameInfoFrameTitleBoxMixin.OnLoad(title)
@@ -18109,7 +18110,7 @@ test("action edit: binding callbacks, prompt visibility, pet loss and title sizi
     H.stub(_G,"GAMEPAD_EDIT_FRAME_ABORT_BIND_PET_NOT_ACTIVE","lost")
     m.ActionTooltip=CreateFrame("GameTooltip")
     m.BindingInfoFrame=CreateFrame("Frame")
-    m.BindingInfoFrame.ActionName=m.BindingInfoFrame:CreateFontString()
+    m.BindingInfoFrame.ActionName=m.BindingInfoFrame:CreateFontString(nil, nil, "GameFontNormal")
     m.BindingInfoFrame.ActionIcon=m.BindingInfoFrame:CreateTexture()
     m.EditActionBarsInfoFrame=CreateFrame("Frame")
     m.inputBindingGroups={bindingModeModified={},editModeModified={}}
@@ -18839,12 +18840,12 @@ if H.uiSourceDir("forever") then
         panel.companionLevel=7
         panel.companionInfo={name="Scout",description="Guide"}
         local level=Mixin(CreateFrame("Frame"),CompanionLevelFrameMixin)
-        level.CompanionLevel=level:CreateFontString()
+        level.CompanionLevel=level:CreateFontString(nil, nil, "GameFontNormal")
         level:Refresh()
         T.eq(tostring(level.CompanionLevel:GetText()),"7")
         local info=Mixin(CreateFrame("Frame"),CompanionInfoFrameMixin)
-        info.CompanionName=info:CreateFontString()
-        info.CompanionDescription=info:CreateFontString()
+        info.CompanionName=info:CreateFontString(nil, nil, "GameFontNormal")
+        info.CompanionDescription=info:CreateFontString(nil, nil, "GameFontNormal")
         info:Refresh()
         T.eq(info.CompanionName:GetText(),"Scout")
         T.eq(info.CompanionDescription:GetText(),"Guide")

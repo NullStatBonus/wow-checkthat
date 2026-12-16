@@ -108,7 +108,7 @@ function F.TextToSpeechFrame_CreateCheckboxes(frame,types,template)
         end
         b.type=kind
         b:SetChecked(TextToSpeechFrame_GetChatTypeEnabled(kind))
-        b.text=b.text or b:CreateFontString()
+        b.text=b.text or b:CreateFontString(nil,"ARTWORK","UserScaledFontGameHighlight")
         b.text:SetWidth(0)
         b.text:SetText((kind=="LOOT" or kind=="MONEY") and _G[kind.."_TTS_LABEL"] or _G[kind] or kind)
         b.text:SetVertexColor(GetMessageTypeColor(kind))

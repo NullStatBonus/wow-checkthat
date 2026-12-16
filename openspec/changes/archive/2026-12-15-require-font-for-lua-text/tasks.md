@@ -1,0 +1,4 @@
+- [x] Reproduce the missing error and unchanged text from W23 on both clients.
+- [x] Check explicit font, object, template and legacy paths.
+- [x] Verify pinned UI providers against the pre-change checkout.
+- [x] Validate affected label fixtures.
