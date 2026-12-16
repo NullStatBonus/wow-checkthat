@@ -208,6 +208,43 @@ local function logged(text)
     end
 end
 
+test("watch samples an already selected friendly NPC without fabricating a target change", function()
+    local _, G, fire = session()
+    for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false,
+        UnitIsTapDenied = false, UnitCanAttack = false, UnitIsFriend = true }) do
+        H.stub(_G, k, function() return v end)
+    end
+    local reverse = 5
+    H.stub(_G, "UnitReaction", function(unit)
+        if unit == "player" then return 5 end
+        return reverse
+    end)
+    H.stub(_G, "UnitSelectionType", function() return 3 end)
+    H.stub(_G, "UnitSelectionColor", function() return 0, 1, 0, 1 end)
+    SlashCmdList.CTPROBE("gaps play")
+    T.eq(CTProbeDB.friendlySelection, nil)
+    SlashCmdList.CTPROBE("gaps watch")
+    T.ok(logged("U6: friendly selection saved"))
+    T.same(CTProbeDB.friendlySelection[G.build()]["5-3"].targetReaction.v, { 5 })
+    T.eq(G.has("U6"), false)
+    reverse = nil
+    fire("PLAYER_TARGET_CHANGED")
+    fire("PLAYER_TARGET_CHANGED")
+    local _, count = table.concat(CTProbeDB.log, "\n"):gsub("U6: reverse reaction unavailable", "")
+    T.eq(count, 1)
+    T.eq(CTProbeDB.friendlySelection[G.build()]["5-3"].targetReaction.v[1], 5)
+    reverse = 4
+    SlashCmdList.CTPROBE("gaps watch")
+    T.ok(CTProbeDB.friendlySelection[G.build()]["4-3"])
+    H.stub(_G, "UnitIsPlayer", function() error("private target") end)
+    fire("PLAYER_TARGET_CHANGED")
+    T.ok(logged("U6: target classification failed"))
+    G.readers.U6.spec.read = function() error("private target") end
+    fire("PLAYER_TARGET_CHANGED")
+    T.ok(logged("U6: target reader failed"))
+    T.ok(not logged("private target"))
+end)
+
 test("chat diagnostics distinguish modes and rejected events without saving text", function()
     local st, G, fire = session()
     local hook

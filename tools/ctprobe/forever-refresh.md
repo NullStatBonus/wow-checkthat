@@ -10,7 +10,7 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 Use this only for the outstanding U6 and C7 checks. Keep the current saved data. Enable the updated CTProbe. Use one character and one login. Skip the other sections.
 
-1. Skip this step if U6 is complete. Type `/ctp gaps watch`. Change your target to a living friendly NPC with a green selection circle. If you encounter a friendly NPC with a yellow circle that you cannot attack, target it too. Continue if none appears.
+1. Skip this step if U6 is complete. Type `/ctp gaps watch`. If a living friendly NPC with a green selection circle is already selected, watch checks it immediately. Otherwise select one. Look for a U6 message. Each message appears once per watch. If the reading is unavailable, save once and stop trying that target. If you encounter a friendly NPC with a yellow circle that you cannot attack, target it too. Continue if none appears.
 2. Skip this step if C7 is complete. Type `/ctp gaps play`. Wait for the C7 message and the play mode confirmation. Stay in play mode until you save. Check that the first chat window shows Say and System messages. Let a normal Say line arrive. Use `/roll` outside a group if SYSTEM is pending. Wait a few seconds for the saved messages. If either stays pending, save once and stop.
 3. Type `/reload` to save both checks. No repeat of previous scans is needed.
 

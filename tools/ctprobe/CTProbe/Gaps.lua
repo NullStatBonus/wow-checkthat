@@ -378,6 +378,7 @@ function G.onScene(e, ...)
         local ok, variant, v = pcall(r.spec.read, e, ...)
         if not ok then
             if not G.watching then G.fail(r.id, variant)
+            elseif r.id == "U6" then G.friendlyNotice("target reader failed")
             elseif r.id == "C7" and publicChat[e] then G.chatMiss(G.watching, e:sub(10), "reader failed") end
         elseif variant ~= nil then
             G.refresh()

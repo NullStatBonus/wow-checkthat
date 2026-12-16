@@ -106,30 +106,42 @@ function G.fixStale(recs)
 end
 -- #911: keep both directions on repeat visits without changing the first U6 reading.
 local function friendlySample(build, row)
-    if row.isPlayer or row.reaction.n ~= 1 or row.reaction.v[1] ~= 5 or row.targetReaction.n ~= 1
-            or row.selectionType.n ~= 1 or row.selectionTypeExtended.n ~= 1
-            or type(row.selectionTypeExtended.v[1]) ~= "number" then return end
-    local reverse, kind = row.targetReaction.v[1], row.selectionType.v[1]
-    if type(reverse) ~= "number" or reverse < 1 or reverse > 8 or reverse % 1 ~= 0
-            or (kind ~= 2 and kind ~= 3) then return end
+    if row.isPlayer then return "target is a player" end
+    if row.reaction.n ~= 1 or row.reaction.v[1] ~= 5 then return "need a friendly NPC with reaction 5" end
+    local reverse = row.targetReaction.n == 1 and row.targetReaction.v[1]
+    if type(reverse) ~= "number" or reverse < 1 or reverse > 8 or reverse % 1 ~= 0 then
+        return "reverse reaction unavailable"
+    end
+    local kind = row.selectionType.n == 1 and row.selectionType.v[1]
+    if (kind ~= 2 and kind ~= 3) or row.selectionTypeExtended.n ~= 1
+            or type(row.selectionTypeExtended.v[1]) ~= "number" then return "selection type unavailable" end
     for _, color in ipairs({ row.color, row.colorExtended }) do
-        if color.n ~= 4 then return end
+        if color.n ~= 4 then return "selection color unavailable" end
         for i = 1, 4 do
             local v = color.v[i]
-            if type(v) ~= "number" or not (v >= 0 and v <= 1) then return end
+            if type(v) ~= "number" or not (v >= 0 and v <= 1) then return "selection color unavailable" end
         end
     end
     CTProbeDB.friendlySelection = CTProbeDB.friendlySelection or {}
     local samples = CTProbeDB.friendlySelection[build] or {}
     local key = reverse .. "-" .. kind
-    samples[key] = samples[key] or row
+    if samples[key] then return "friendly selection already saved" end
+    samples[key] = row
     CTProbeDB.friendlySelection[build] = samples
+    return "friendly selection saved in memory"
+end
+function G.friendlyNotice(reason)
+    if not G.watching or G.watching[reason] then return end
+    G.watching[reason] = true
+    ns.say("U6: " .. reason .. ".")
 end
 G.scene("U6", {
     events = { "PLAYER_TARGET_CHANGED" },
-    read = function()
+    read = function(event)
         local okV, variant = pcall(targetVariant)
-        if not okV or not variant then return nil end
+        if not okV then return G.friendlyNotice("target classification failed") end
+        if not event and variant ~= "friendly" then return G.friendlyNotice("waiting for a friendly NPC") end
+        if not variant then return nil end
         local saved = G.has("U6", variant)
         local compare = variant == "friendly" and G.watching and G.refreshBuild()
         if saved and not compare then return nil end
@@ -142,10 +154,15 @@ G.scene("U6", {
             targetReaction = variant == "friendly" and G.ret("UnitReaction", "target", "player") or nil,
             isPlayer = UnitIsPlayer("target") and true or false,
         }
-        if compare then friendlySample(compare, row) end
-        if not saved then return variant, row end
+        if compare then G.friendlyNotice(friendlySample(compare, row)) end
+        if event and not saved then return variant, row end
     end,
 })
+
+-- Read an existing target for diagnostics only. No target change occurred.
+function G.watchFriendly()
+    if not pcall(G.readers.U6.spec.read) then G.friendlyNotice("target reader failed") end
+end
 
 -- U7: UnitNameUnmodified("player"): only the type and length of each return (the call returns the name and the realm).
 G.idle("U7", function()
