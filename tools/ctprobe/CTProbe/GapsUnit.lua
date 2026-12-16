@@ -104,12 +104,36 @@ function G.fixStale(recs)
     local r = type(h) == "table" and type(h.reaction) == "table" and type(h.reaction.v) == "table" and h.reaction.v[1]
     if r == 4 then u6.v.neutralAttackable = u6.v.neutralAttackable or h; u6.v.hostile = nil end
 end
+-- #911: keep both directions on repeat visits without changing the first U6 reading.
+local function friendlySample(build, row)
+    if row.isPlayer or row.reaction.n ~= 1 or row.reaction.v[1] ~= 5 or row.targetReaction.n ~= 1
+            or row.selectionType.n ~= 1 or row.selectionTypeExtended.n ~= 1
+            or type(row.selectionTypeExtended.v[1]) ~= "number" then return end
+    local reverse, kind = row.targetReaction.v[1], row.selectionType.v[1]
+    if type(reverse) ~= "number" or reverse < 1 or reverse > 8 or reverse % 1 ~= 0
+            or (kind ~= 2 and kind ~= 3) then return end
+    for _, color in ipairs({ row.color, row.colorExtended }) do
+        if color.n ~= 4 then return end
+        for i = 1, 4 do
+            local v = color.v[i]
+            if type(v) ~= "number" or not (v >= 0 and v <= 1) then return end
+        end
+    end
+    CTProbeDB.friendlySelection = CTProbeDB.friendlySelection or {}
+    local samples = CTProbeDB.friendlySelection[build] or {}
+    local key = reverse .. "-" .. kind
+    samples[key] = samples[key] or row
+    CTProbeDB.friendlySelection[build] = samples
+end
 G.scene("U6", {
     events = { "PLAYER_TARGET_CHANGED" },
     read = function()
         local okV, variant = pcall(targetVariant)
-        if not okV or not variant or G.has("U6", variant) then return nil end
-        return variant, {
+        if not okV or not variant then return nil end
+        local saved = G.has("U6", variant)
+        local compare = variant == "friendly" and G.watching and G.refreshBuild()
+        if saved and not compare then return nil end
+        local row = {
             color = G.ret("UnitSelectionColor", "target"),
             colorExtended = G.ret("UnitSelectionColor", "target", true),
             selectionType = G.ret("UnitSelectionType", "target"),
@@ -118,6 +142,8 @@ G.scene("U6", {
             targetReaction = variant == "friendly" and G.ret("UnitReaction", "target", "player") or nil,
             isPlayer = UnitIsPlayer("target") and true or false,
         }
+        if compare then friendlySample(compare, row) end
+        if not saved then return variant, row end
     end,
 })
 

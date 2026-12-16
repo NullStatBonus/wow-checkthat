@@ -1,0 +1,3 @@
+- [x] Demonstrate the skipped repeat observation and rejected color case.
+- [x] Isolate diagnostic results from calibration and preserve the first reading.
+- [x] Replay both clients and document one combined follow-up.

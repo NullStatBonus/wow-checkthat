@@ -137,6 +137,44 @@ test("71427 character batch isolates stats, specialization and item flags", func
     T.eq(G.db().H4, nil)
 end)
 
+test("watch keeps both friendly NPC selection outcomes after the first U6 reading", function()
+    local _, G, fire = session()
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
+    local old = { reaction = { n = 1, v = { 5 } } }
+    G.put("U6", old, "friendly")
+    for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false,
+        UnitIsTapDenied = false, UnitCanAttack = false, UnitIsFriend = true }) do
+        H.stub(_G, k, function() return v end)
+    end
+    local reverse, kind, bad = 4, 2, true
+    H.stub(_G, "UnitReaction", function(unit) return unit == "target" and reverse or 5 end)
+    H.stub(_G, "UnitSelectionType", function() return kind end)
+    H.stub(_G, "UnitSelectionColor", function() return bad and -1 or kind == 2 and 1 or 0, 1, 0, 1 end)
+    SlashCmdList.CTPROBE("gaps watch")
+    fire("PLAYER_TARGET_CHANGED")
+    T.eq(CTProbeDB.friendlySelection, nil)
+    bad = false
+    fire("PLAYER_TARGET_CHANGED")
+    local samples = assert(CTProbeDB.friendlySelection, "missing follow-up")["1.60.1.71427"]
+    local yellow = samples["4-2"]
+    T.same(yellow.targetReaction.v, { 4 })
+    T.same(yellow.color.v, { 1, 1, 0, 1 })
+    fire("PLAYER_TARGET_CHANGED")
+    T.eq(samples["4-2"], yellow)
+    reverse, kind = 5, 3
+    fire("PLAYER_TARGET_CHANGED")
+    T.same(samples["5-3"].color.v, { 0, 1, 0, 1 })
+    reverse = 4
+    fire("PLAYER_TARGET_CHANGED")
+    T.same(samples["4-3"].selectionType.v, { 3 })
+    T.eq(G.db().U6.v.friendly, old)
+    T.eq(old.targetReaction, nil)
+    SlashCmdList.CTPROBE("gaps play")
+    reverse, kind = 5, 2
+    fire("PLAYER_TARGET_CHANGED")
+    T.eq(samples["5-2"], nil)
+end)
+
 test("71427 play listens only for the seven additional scenes and stops on mode change", function()
     local st, G = session()
     H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
