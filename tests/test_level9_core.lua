@@ -3818,6 +3818,8 @@ for _, client in ipairs({ "era", "forever" }) do
             local child=CreateFrame("Frame",nil,info.DetailsFrame)
             child.Details=child:CreateFontString()
             info.DetailsFrame:SetScrollChild(child)
+            T.eq(info.EditMOTDButton:GetFontString(), info.EditMOTDButton.Text)
+            T.eq(info.EditDetailsButton:GetFontString(), info.EditDetailsButton.Text)
             CommunitiesGuildInfoFrame_OnLoad(info)
             T.ok(info:IsEventRegistered("GUILD_MOTD"))
             CommunitiesGuildInfoFrame_OnShow(info)

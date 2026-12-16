@@ -33,16 +33,43 @@ end
 -- Locations, generated names and scale depend on the host. Font initialization,
 -- pushed offsets and measured HTML height still need matching context (#899).
 local contextual = { GetSourceLocation = true, GetDebugName = true }
-local button = { GetNormalFontObject = true, GetHighlightFontObject = true, GetDisabledFontObject = true,
-    GetFontString = true, GetPushedTextOffset = true }
+local button = { GetPushedTextOffset = true }
 local unresolved = {
     Button = button, CheckButton = button,
     FontString = { GetFont = true, GetFontHeight = true, GetLineHeight = true },
-    EditBox = { GetFont = true }, MessageFrame = { GetFont = true },
     SimpleHTML = { GetContentHeight = true },
 }
 
 for _, client in ipairs(W.BOTH) do
+    test(client[1] .. " W23 fresh font references and explicit assignments", function()
+        W.withState(9, function()
+            local font = CreateFont()
+            font:SetFont("Fonts\\FRIZQT__.TTF", 16, "OUTLINE")
+            for _, kind in ipairs({ "Button", "CheckButton" }) do
+                local button = CreateFrame(kind)
+                local label = button:CreateFontString()
+                for _, key in ipairs({ "FontString", "NormalFontObject", "HighlightFontObject", "DisabledFontObject" }) do
+                    local get, set = button["Get" .. key], button["Set" .. key]
+                    T.eq(select("#", get(button)), 1)
+                    T.eq(get(button), nil, kind .. "." .. key)
+                    local value = key == "FontString" and label or font
+                    set(button, value)
+                    T.eq(get(button), value)
+                end
+            end
+            for _, kind in ipairs({ "EditBox", "MessageFrame" }) do
+                local widget = CreateFrame(kind)
+                T.eq(select("#", widget:GetFont()), 3)
+                T.same({ widget:GetFont() }, { nil, 0, "" })
+                T.ok(widget:GetFontObject())
+                T.same({ widget:GetFont() }, { nil, 0, "" })
+                widget:SetFontObject(font)
+                T.same({ widget:GetFont() }, { font:GetFont() })
+                widget:SetFont("custom.ttf", 14)
+                T.same({ widget:GetFont() }, { "custom.ttf", 14, "" })
+            end
+        end, client[2], nil, H.uiSourceDir(client[1]))
+    end)
     test(client[1] .. " W23 widget getters and recorded setter transitions", function()
         W.withRealData()
         W.final(function(ctx, st)
@@ -95,7 +122,7 @@ for _, client in ipairs(W.BOTH) do
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
                 T.eq(verified, 264)
-                T.eq(checks, client[1] == "era" and 1323 or 1493)
+                T.eq(checks, client[1] == "era" and 1333 or 1503)
             else
                 T.eq(checks, client[1] == "era" and 201 or 215)
             end

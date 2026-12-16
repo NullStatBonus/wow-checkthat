@@ -741,7 +741,6 @@ do
         local t = g["ChatFrame"..i.."Tab"]
         if t then
             t:SetID(i)
-            t.GetFontString = function(self) return self.Text end
         end
     end
     local function position(frame)

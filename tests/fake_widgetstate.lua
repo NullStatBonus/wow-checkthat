@@ -72,10 +72,12 @@ local function defaultFontReference(self, slots)
     if not create then return nil end
     local font = create()
     slots.FontObject = pack(font)
+    slots.initialFont = font
     return font
 end
 local DEFAULT9 = {
     IsEnabled = D(true), GetWindow = D(nil),
+    GetFontString = D(nil), GetNormalFontObject = D(nil), GetHighlightFontObject = D(nil), GetDisabledFontObject = D(nil),
     GetFrameLevel = function(self) return levelOf(self) end,
     GetFrameStrata = function(self) return strataOf(self) end,
     GetBlendMode = D("BLEND"), GetDrawLayer = D("ARTWORK", 0), GetJustifyH = D("CENTER"), GetJustifyV = D("MIDDLE"),

@@ -1484,6 +1484,16 @@ local REAL8 = {
             f = fonts and H.widgetName(self) and fonts[H.widgetName(self)]
         end
         if f then return f[1], f[2], f[3] end
+        -- W23: both widgets expose a Font reference before they have a font path or size.
+        local frames = rawget(self, "_frames8")
+        if frames and frames.l9 and (self.kind == "EditBox" or self.kind == "MessageFrame") then
+            local state = W[self] and W[self].s9
+            local object = state and state.FontObject and state.FontObject[1]
+            if not object or object == state.initialFont then return nil, 0, "" end
+            if type(object) == "table" and type(object.GetObjectType) == "function" and object:GetObjectType() == "Font" then
+                return object:GetFont()
+            end
+        end
         return "Fonts\\FRIZQT__.TTF", 12, "" -- (unmeasured, chosen, gap W7: the game's default font)
     end,
     -- W23: fresh frames start at 0 by 0.
@@ -4241,6 +4251,10 @@ function H.applyFields9(frames, fr, node, nested)
             rawset(fr, key, child)
         end
         if type(child) == "table" and type(sub) == "table" then H.applyFields9(frames, child, sub, true) end
+        -- Named buttons such as ChatFrame3Tab are used by stock Lua during startup.
+        if key == "Text" and t == "FontString" and (node.t == "Button" or node.t == "CheckButton") then
+            fr:SetFontString(child)
+        end
         H.defaultView9(child)
     end
 end
@@ -5133,11 +5147,13 @@ function H.xmlChild(frames, parent, c, onLoads)
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
     if frames.l9 then
         H.applyRoot(frames, child, parent, c, c.inherits)
-        -- A ButtonText parentKey named "text" occupies the harness's usual text slot.
-        if c.type == "FontString" and c.parentKey == "text" and parent:IsObjectType("Button") then
+        -- ButtonText defaults to Text. A lowercase "text" key also occupies the harness's usual text slot.
+        if c.type == "FontString" and (c.parentKey == "Text" or c.parentKey == "text") and parent:IsObjectType("Button") then
             parent:SetFontString(child)
-            ws(parent).buttonLabel = child
-            rawset(parent, "GetText", function(self) return ws(self).buttonLabel:GetText() end)
+            if c.parentKey == "text" then
+                ws(parent).buttonLabel = child
+                rawset(parent, "GetText", function(self) return ws(self).buttonLabel:GetText() end)
+            end
         end
         if frames.setupUnitPingIcon and c.parentKey == "pingIconFrame" and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
     else

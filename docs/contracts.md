@@ -1873,16 +1873,16 @@ All 14 report two false values for `IsProtected` and allow protected state chang
 at idle. The W19 secure handler reports two true values. These observations
 do not establish behavior during combat.
 
-Historical W23 replay uses the bundled widget recordings. It compares 1,323 of
-1,368 fresh getter values on Era and 1,493 of 1,538 on Forever. W23 recorded
+Historical W23 replay uses the bundled widget recordings. It compares 1,333 of
+1,368 fresh getter values on Era and 1,503 of 1,538 on Forever. W23 recorded
 the same effective scale for 14 widget types on each build (about 0.90 on Era
 and 0.99 on Forever). Replay uses the plain frame as the reference for the
 other 13 widgets. This checks scale inheritance only.
 
-Of the remaining 45 readings per client, 14 creation locations have a separate
+Of the remaining 35 readings per client, 14 creation locations have a separate
 check for the probe filename and a positive line number. Exact line numbers
 vary by source revision. The other readings are the scale reference, 14
-generated debug names and 16 font, button text offset and HTML height results.
+generated debug names and six font, button text offset and HTML height results.
 The 11 fresh frame types return one nil for `GetWindow`.
 Lines reject `GetPoint()` and `GetNumPoints()` with a wrong object type error.
 Calls without the vertex index, texture mask index, message ID or text for
@@ -1905,8 +1905,12 @@ the probe sequence in order and compares 264 before/error/after triples on
 each client. Focused getter captures provide no setter evidence. Fresh buttons
 have nil text. Sliders and status bars stay at zero before the first range.
 Fresh font strings report 1 by 1, allow wrapping, have no font object and
-report draw sublevel zero. Edit boxes and message frames start with a Font
-object. The default font names are unknown. Line rotation returns a second
+report draw sublevel zero. Fresh buttons and check buttons return one nil
+for the label and each normal, highlight and disabled font reference. The
+level 9 XML loader binds a button's `Text` or `text` font string to
+`GetFontString()`. Edit boxes and message frames start with a Font reference,
+but `GetFont()` returns nil, zero and an empty string. The default font names
+are unknown. Line rotation returns a second
 table. Its center coordinates follow the texture model by assumption.
 SimpleHTML font, alignment and text color calls without a text type failed.
 
