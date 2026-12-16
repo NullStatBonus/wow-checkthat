@@ -1119,7 +1119,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 14)
+        self.assertEqual(result["format"], 15)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])
@@ -1421,6 +1421,58 @@ end)
                             self.assertNotIn("/ct end", guide)
                         with patch.dict(current, build="old"):
                             self.assertTrue(self.report()["verified"])
+
+    def test_probe_selection_conflicts_stop_repeat_checks_even_after_an_older_pass(self):
+        for client in ("era", "forever"):
+            original = self.runs[client + "-private"]
+            latest = dict(original, build="2", order=list(original["steps"])[:-1])
+            with patch.dict(self.probes, {client: dict(status="incompatible", build="2")}):
+                for ended in (None, 123):
+                    for retain in (True, False):
+                        key = "latest" if retain else client + "-private"
+                        with self.subTest(client=client, ended=ended, retain=retain), patch.dict(
+                                self.runs, {key: dict(latest, endedAt=ended)}), tempfile.TemporaryDirectory() as d:
+                            report = self.report()
+                            v.write_handoff(d, self.plan, report, self.got)
+                            guide = (Path(d) / "guide.txt").read_text()
+                            self.assertIn("selection", guide)
+                            self.assertNotIn("/ct import", guide)
+                            self.assertNotIn("/ct end", guide)
+                            self.assertNotIn("/ct focus", guide)
+                            self.assertNotIn("private", json.dumps(report))
+                            row = report["clients"][client]
+                            self.assertFalse(row["verified"])
+                            self.assertIn("stale-build", row["evidence"]["row.restore"])
+                            conflict = "selection-conflict" if ended else "open-selection-conflict"
+                            self.assertEqual(row["probeConflicts"], {"row.restore": [conflict]})
+
+    def test_legacy_handoff_without_probe_conflicts_preserves_finished_checks(self):
+        self.probes["forever"] = dict(status="incompatible", build="2")
+        self.runs["forever-private"]["build"] = "2"
+        report = self.report()
+        report["format"] = 14
+        self.assertEqual(report["clients"]["forever"].pop("probeConflicts"), {})
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("Recheck saved results", guide)
+            self.assertNotIn("/ct import", guide)
+
+    def test_probe_partial_is_visible_when_a_simulator_build_pass_exists(self):
+        self.probes["forever"] = dict(status="incompatible", build="2")
+        rec = dict(verdict="partial", attempts=[dict(verdict="partial", claimed="partial", note="private")])
+        self.runs["latest"] = dict(self.runs["forever-private"], build="2", steps={"row.restore": rec})
+        report = self.report()
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("row.restore", guide)
+            self.assertIn("partial", guide)
+            self.assertNotIn("/ct import", guide)
+            self.assertNotIn("private", guide)
+        self.assertEqual(report["clients"]["forever"]["probeConflicts"], {"row.restore": ["partial"]})
+        self.assertNotIn("probeConflicts", report["clients"]["era"])
+        self.assertNotIn("private", json.dumps(report))
 
     def test_newer_probe_does_not_erase_open_matches_on_the_simulator_build(self):
         run = self.runs["era-private"]

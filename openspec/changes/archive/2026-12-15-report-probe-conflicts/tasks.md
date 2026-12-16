@@ -1,0 +1,3 @@
+- [x] Reproduce incorrect repeat instructions and concealed conflicts on both clients.
+- [x] Surface separate probe-build conflicts without player data.
+- [x] Check legacy guides, finished matches and open runs.

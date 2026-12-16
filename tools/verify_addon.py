@@ -70,7 +70,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
     checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
     predictions = ct.test_predictions({"results": [r for r in got["results"]
                                                     if (r["client"], r.get("scenario")) in checked]})
-    report = dict(format=14, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
+    report = dict(format=15, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
                   strictFailures=len(strict), seededControlsPassed=seed_ok, clients={})
     for cl, flavor in ct.CLIENT_ALIAS.items():
@@ -124,7 +124,13 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
             {flavor: predicted}, runs, plan, version, {cl: observed}, pending_steps=unfinished)
         waiting = {r["step"] for source in (evidence, pending) for r in source["rows"] if r["status"] == "open-matched"}
         finished = {r["step"] for r in pending["rows"] if r["status"] == "matched"}
-        disputed = step_conflicts | {r["step"] for r in pending["rows"] if ct.evidence_conflict(r["status"])}
+        # Probe-build conflicts inform the handoff without changing census-build evidence.
+        probe_conflicts = {}
+        if observed != build:
+            for row in pending["rows"]:
+                if ct.evidence_conflict(row["status"]):
+                    probe_conflicts.setdefault(row["step"], set()).add(row["status"])
+        disputed = step_conflicts | probe_conflicts.keys()
         calibration = [sid for sid in unresolved if sid in finished and sid not in disputed]
         retry = {r["step"] for source in (evidence, pending) for r in source["rows"]
                  if r["status"].startswith("open-") and ct.evidence_conflict(r["status"])}
@@ -141,6 +147,9 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                                      completeRunWriters=writers, categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
                                      openConflicts=sorted(retry), unlinked=missing, unknownSteps=extra, offlineBlock=block,
                                      offlinePassed=offline, verified=offline and live)
+        if observed != build:
+            report["clients"][cl]["probeConflicts"] = {
+                sid: sorted(statuses) for sid, statuses in probe_conflicts.items()}
         if pins is not None:
             report["clients"][cl]["uiSourcePin"] = pins[cl]
     for key in ("offlinePassed", "verified"):
@@ -945,8 +954,12 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("Client calibration is incomplete. See builds and probe in the report.")
             if not result["attributedCalls"]:
                 lines.append("Check measuredCalls for API answers from an older or unknown build. Refresh those measurements.")
+            probe_conflicts = result.get("probeConflicts", {})
+            for sid, statuses in probe_conflicts.items():
+                lines.append(f"Review {sid} on the probe build ({', '.join(statuses)}) before requesting another check.")
             if any(status in ("selection-conflict", "open-selection-conflict")
-                   for states in result["evidence"].values() for status in states):
+                   for source in (result["evidence"], probe_conflicts)
+                   for states in source.values() for status in states):
                 lines.append("The saved results conflict with the run's category selection or step order. "
                              "Check the original export and collect the latest saved revision before requesting player checks.")
                 continue
