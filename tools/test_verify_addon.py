@@ -17,6 +17,14 @@ I6_SYNTHETIC_IDS = ("12731", "12752", "12756", "12757", "17064", "17067", "17068
                     "17075", "17078", "18202", "18203", "18204", "18205", "18813")
 
 
+def synthetic_flags(m4):
+    """Model the explicit 71427 booleans for tests that realign archived profiles."""
+    for row in m4["rules"].values():
+        if row["active"] == {"err": True}:
+            row["active"] = False
+    m4["preservesFalse"] = True
+
+
 def aligned_gaps():
     """Isolate behavior mutations from the separate build provenance check."""
     bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
@@ -26,6 +34,7 @@ def aligned_gaps():
                 row["sourceBuild"] = bundle["build"]
     forever = bundles["forever"]
     if forever["build"] == "1.60.1.71346":
+        synthetic_flags(next(iter(forever["gaps"]["M4"].values()))["v"])
         forever["gaps"]["S13"]["MAGE-Gnome-10"]["v"]["classID"] = 8
         items = next(iter(forever["gaps"]["I6"].values()))["v"]["items"]
         # Synthetic values for the 14 IDs omitted by the archived 71309 scan.
@@ -51,6 +60,45 @@ class Verification(unittest.TestCase):
         if bundle["build"] == "1.60.1.71346":
             self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
             self.assertEqual(next(iter(bundle["gaps"]["W23"].values()))["sourceBuild"], "1.60.1.71309")
+
+    def test_game_rule_errors_and_extra_returns_cannot_receive_live_credit(self):
+        build = "1.60.1.71427"
+        row = dict(active={"err": True}, float=0)
+        data = dict(rules={"Flag": row}, n=1, invalid={key: {"err": "usage"} for key in ("active", "float")})
+        rules = {"Flag": 1}
+        bundle = dict(build=build, gaps={"M4": {"one": {"v": data}}})
+        with patch.dict(v.CALIBRATION_FIELDS, {"M4": ("rules", "invalid")}, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever", rules), "missing")
+            bundle["gaps"]["M4"]["one"]["sourceBuild"] = "1.60.1.71309"
+            self.assertEqual(v.gap_build(bundle, "forever", rules), "mixed")
+        data["preservesFalse"] = True
+        self.assertEqual(v.rule_gap(data, build, rules, {}), "missing")
+        row["active"] = False
+        for api, value in (("IsGameRuleActive", False), ("GetGameRuleAsFloat", 0)):
+            template = dict(build=build, n=1, v={"1": value})
+            functions = {"C_GameRules." + api: {"1": template}}
+            self.assertIsNone(v.rule_gap(data, build, rules, functions))
+            template["n"] = 2
+            self.assertEqual(v.rule_gap(data, build, rules, functions), "missing")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_game_rule_replay_rejects_ambiguous_current_flags(self):
+        bundle = aligned_gaps()["forever"]
+        rows = bundle["gaps"]["M4"]
+        data = next(iter(rows.values()))["v"]
+        with tempfile.TemporaryDirectory() as tmp:
+            def replay():
+                payload = {"forever": dict(build=bundle["build"], gaps={"M4": rows})}
+                Path(tmp, "M4.json").write_text(json.dumps(payload))
+                return ct.run_luajit(["tests/test_level9_forever_calibration.lua", "Forever M4"],
+                                     ct.ROOT, env=dict(os.environ, CT_CALIBRATION_DIR=tmp))
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            data.pop("preservesFalse", None)
+            data["rules"]["AchievementsPanelDisabled"]["active"] = {"err": True}
+            result = replay()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ambiguous current game rule", result.stdout + result.stderr)
 
     def test_refresh_checklist_accounts_for_each_required_group_once(self):
         guide = (Path(ct.ROOT) / "tools/ctprobe/forever-refresh.md").read_text()
@@ -669,7 +717,8 @@ class Verification(unittest.TestCase):
 
             with patch.dict(m4, rules={"Other": {"float": 0, "active": True}}, n=1):
                 self.assertEqual(read_builds()["forever"]["gaps"], "missing")
-            with patch.dict(m4, preservesFalse=True):
+            synthetic_flags(m4)
+            with patch.dict(m4, preservesFalse=False):
                 self.assertEqual(v.rule_gap(m4, "1", rules, {}), "missing")
             with patch.dict(m4, invalid={"active": {"err": "usage"}}):
                 self.assertEqual(v.rule_gap(m4, "1", rules, {}), "missing")

@@ -1,0 +1,3 @@
+- [x] Compare the 71427 M4 record and all 338 matching value templates.
+- [x] Prove the prior current-build false pass in Python and Lua.
+- [x] Reject ambiguous current flags and extra returns while retaining archived checks.

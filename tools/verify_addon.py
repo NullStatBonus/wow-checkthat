@@ -224,7 +224,7 @@ def calibration_groups(client):
             or (client == "era" and name not in ("M3", "M4", "I14", "I17", "S4", "S6", "S13"))}
 
 
-def rule_gap(data, build, rules, functions):
+def rule_gap(data, build, rules, functions, *, archived=False):
     """M4 retains the first result. Only compare it with the same build and argument."""
     invalid = data.get("invalid")
     for field in ("active", "float"):
@@ -242,8 +242,9 @@ def rule_gap(data, build, rules, functions):
         for field, api in (("active", "IsGameRuleActive"), ("float", "GetGameRuleAsFloat")):
             value = row.get(field)
             if field == "active":
-                # Old M4 folded false and errors together. Do not compare those rows.
-                if "preservesFalse" not in data and isinstance(value, dict) and value.keys() == {"err"} and value["err"] is True:
+                # Only historical diagnostics may tolerate the old false/error encoding.
+                if (archived and build in ("1.60.1.71309", "1.60.1.71346") and "preservesFalse" not in data
+                        and isinstance(value, dict) and value.keys() == {"err"} and value["err"] is True):
                     continue
                 if type(value) is not bool:
                     return "missing"
@@ -254,7 +255,7 @@ def rule_gap(data, build, rules, functions):
             sample = functions.get("C_GameRules." + api, {}).get(str(rules[name]))
             if not isinstance(sample, dict) or sample.get("build") != build:
                 continue
-            if not valid_value(sample) or sample["n"] < 1:
+            if not valid_value(sample) or sample["n"] != 1:
                 return "missing"
             values = sample["v"]
             first = values.get("1") if isinstance(values, dict) else values[0] if values else None
@@ -700,7 +701,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                         or data["accountUntilEquip"] + data["accountNil"] > data["items"]):
                     return "missing"
             if name == "M4":
-                issue = rule_gap(data, row.get("sourceBuild", build), rules, functions)
+                source = row.get("sourceBuild", build)
+                issue = rule_gap(data, source, rules, functions, archived=source in archives)
                 if issue:
                     return issue
             if name == "M1" and any(type(data.get(key)) is not int for key in (

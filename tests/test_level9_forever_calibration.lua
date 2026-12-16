@@ -7,7 +7,7 @@ for _, id in ipairs({ "M3", "M4" }) do
     test("level 9: Forever " .. id .. " replay", function()
         W.withRealData()
         W.final(function(ctx, st)
-            local expected = sample(st, id)
+            local expected, source = sample(st, id)
             local actual
             readers()(id, function(result) actual = result end)
             for _ = 1, 14 do
@@ -23,6 +23,10 @@ for _, id in ipairs({ "M3", "M4" }) do
                 -- supports false for these rules, but cannot settle the current build.
                 for name, row in pairs(expected.rules) do
                     if not expected.preservesFalse and type(row.active) == "table" and row.active.err then
+                        T.ok(source ~= st.surface.build and (source == "1.60.1.71309" or source == "1.60.1.71346")
+                            and expected.preservesFalse == nil,
+                            "ambiguous current game rule: " .. name)
+                        T.same(row.active, { err = true }, name)
                         T.eq(actual.rules[name].active, false, name)
                         T.eq(actual.rules[name].float, row.float, name)
                     else
