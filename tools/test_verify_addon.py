@@ -1267,6 +1267,30 @@ end)
         self.assertTrue(self.report()["verified"])
         self.assertEqual(writers(), [])
 
+    def test_reordered_saved_steps_cannot_supply_complete_run_writers(self):
+        run = self.runs["era-private"]
+        order = list(run["steps"])
+        run.update(order=order, selected={"rows": True}, cat=dict.fromkeys(order, "rows"), writerVersion="1.5.0")
+        # The background check may finish before the reload card advances.
+        for sid, time in zip(order, (1, 3, 2, 4)):
+            run["steps"][sid]["attempts"][0]["finished"] = time
+        self.assertEqual(self.report()["clients"]["era"]["completeRunWriters"], ["1.5.0"])
+        run["order"] = list(reversed(order))
+        result = self.report()["clients"]["era"]
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["completeRunWriters"], [])
+        self.assertEqual(result["evidence"]["row.restore"], ["selection-conflict"])
+        run["planDigest"] = "old"
+        self.assertEqual(self.report()["clients"]["era"]["evidence"]["row.restore"], ["stale-plan", "missing"])
+
+    def test_failed_fact_rejects_reordered_saved_steps(self):
+        run = self.runs["era-private"]
+        run.update(runId="case", order=list(reversed(run["steps"])))
+        with patch.object(ct, "latest_runs", return_value={"case": run}), \
+                patch.object(ct, "revision_conflicts", return_value=0):
+            with self.assertRaisesRegex(ValueError, "step conflicts with the saved selection or order"):
+                ct.failed_fact(self.plan, "unused", "case", "0.1.0", ("row.restore", "offset"))
+
     def test_complete_requires_independent_evidence(self):
         good = self.report()
         self.assertTrue(good["verified"], good)

@@ -39,7 +39,7 @@ class Candidate(unittest.TestCase):
             def clean(names):
                 return dict(level="HIGH", passed=len(names), failed=0, scenarios=sorted(names), interactions=2,
                             unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
-            seeds = dict(build=builds["census"], expected=len(cases), executed=len(cases), detected=len(cases),
+            seeds = dict(source="skipped", build=builds["census"], expected=len(cases), executed=len(cases), detected=len(cases),
                          missed=[], cases=cases, confidence=clean(cases))
             self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[],
                 completeRunWriters=["1.4.0"], pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
@@ -94,6 +94,8 @@ class Candidate(unittest.TestCase):
         for path, value in (("planDigest", "old"), ("offlinePassed", False),
                             ("clients.era.offlinePassed", False), ("clients.era.uiSourcePin", self.pins["forever"]),
                             ("clients.forever.confidence.uiSourceProviders", 0),
+                            ("clients.era.confidence.uiSourcePin", self.pins["forever"]),
+                            ("clients.forever.seeds.confidence.uiSourcePin", self.pins["era"]),
                             ("clients.forever.seeds.detected", 0), ("clients.era.scenarios", []),
                             ("clients.era.strictFailures", 1), ("clients.forever.verified", True),
                             ("clients.other", {})):
@@ -208,9 +210,14 @@ class Candidate(unittest.TestCase):
                             ("clients.forever.evidence.row.restore", ["matched", "open-partial"]),
                             ("clients.forever.probe.build", "old"), ("clients.era.probe.differences", ["dragAnchor"]),
                             ("clients.era.pendingSteps", ["row.saved"]), ("clients.forever.seeds.detected", 0),
+                            ("clients.era.confidence.uiSourceProviders", 0),
+                            ("clients.forever.seeds.confidence.uiSourceProviders", 42),
+                            ("clients.era.confidence.uiSourcePin", "a" * 40),
+                            ("clients.forever.seeds.source", "enabled"),
                             ("clients.era.completeRunWriters", []), ("clients.forever.completeRunWriters", ["sensitive"]),
                             ("clients.era.completeRunWriters", ["unknown"]),
                             ("clients.forever.completeRunWriters", ["1.4.0", "unknown"]),
+                            ("clients.forever.completeRunWriters", ["1.4.0", "99.0.0"]),
                             ("clients.era.measurementInventory.invalid", False),
                             ("clients.forever.measurementInventory.current", 0),
                             ("clients.forever.measurementInventory.extra", "sensitive"),
@@ -221,7 +228,7 @@ class Candidate(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(SystemExit):
                 data = copy.deepcopy(self.data)
                 row = data
-                *parts, key = path.split(".", 3)
+                *parts, key = path.split(".", 3 if ".evidence." in path else -1)
                 for part in parts:
                     row = row[part]
                 row[key] = value

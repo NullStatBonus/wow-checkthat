@@ -1375,8 +1375,19 @@ def step_categories(plan):
             for sec in plan["sections"] for st in sec["steps"]}
 
 
-def selection_conflict(run, sid, category, order):
-    return ((order is not None and order[sid] != 1)
+def saved_order_conflicts(run, positions):
+    if "order" not in run:
+        return set()
+    order = run["order"]
+    known = [positions[sid] for sid in order if sid in positions]
+    if known != sorted(known):
+        return set(positions)
+    counts = collections.Counter(order)
+    return {sid for sid in positions if counts[sid] != 1}
+
+
+def selection_conflict(run, sid, category, order_conflicts):
+    return (sid in order_conflicts
             or (category and run.get("cat", {}).get(sid, category) != category)
             or (category and "selected" in run and run["selected"].get(category) is not True))
 
@@ -1401,8 +1412,9 @@ def failed_fact(plan, dest, rid, version, selector):
         raise ValueError("run does not match client, plan or expected version")
     with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
         build = json.load(f)["build"]
-    order = collections.Counter(run["order"]) if "order" in run else None
-    if selection_conflict(run, step["id"], step_categories(plan)[step["id"]], order):
+    categories = step_categories(plan)
+    positions = {sid: i for i, sid in enumerate(categories)}
+    if selection_conflict(run, step["id"], categories[step["id"]], saved_order_conflicts(run, positions)):
         raise ValueError("step conflicts with the saved selection or order")
     record = run["steps"].get(step["id"], {})
     attempt = (record.get("attempts") or [{}])[-1]
@@ -3120,7 +3132,9 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
     digest = encode(plan).split("!")[2]
     steps = {st["id"]: st for sec in plan["sections"] for st in sec["steps"]}
     categories = step_categories(plan)
-    orders = {rid: collections.Counter(run["order"]) for rid, run in runs.items() if "order" in run}
+    positions = {sid: i for i, sid in enumerate(steps)}
+    order_conflicts = {rid: saved_order_conflicts(run, positions) for rid, run in runs.items()
+                       if run.get("planDigest") == digest}
     rows = []
     for fl, predictions_for_client in preds.items():
         client = CLIENT_ALIAS.get(fl, fl)
@@ -3134,7 +3148,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                 if not rec or (rec.get("verdict") == "deselected" and not rec.get("attempts")):
                     continue
                 finished = _pos(run.get("endedAt"))
-                disputed = selection_conflict(run, sid, categories.get(sid), orders.get(rid))
+                disputed = selection_conflict(run, sid, categories.get(sid), order_conflicts.get(rid, ()))
                 attempts = rec.get("attempts") or []
                 if not finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
                     # Only a current, consistently selected card can be resumed.

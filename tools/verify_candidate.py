@@ -40,11 +40,17 @@ def summary(report, tree):
                 for suffix in ("Vanilla", "Camelot")}
     if len(versions) != 1 or None in versions:
         sys.exit("Candidate TOC versions differ or are missing")
+    version = versions.pop()
+    if verify_addon.writer_version(version) == "unknown":
+        sys.exit("Invalid candidate TOC version")
+    candidate = tuple(map(int, version.split(".")))
     clients = {}
     for client, result in report["clients"].items():
         writers = result.get("completeRunWriters")
         if not isinstance(writers, list) or not writers or any(verify_addon.writer_version(v) == "unknown" for v in writers):
             sys.exit(f"No valid complete RowCheck run provenance for {client}")
+        if any(tuple(map(int, v.split("."))) > candidate for v in writers):
+            sys.exit(f"RowCheck run writer newer than the candidate for {client}")
         calls = result["measuredCalls"]
         totals = {key: sum(c.get(key, 0) for c in calls.values()) for key in ("exact", "derived")}
         clients[client] = dict(completeRunWriters=writers, build=result["builds"]["census"], steps=len(result["evidence"]),
@@ -55,7 +61,7 @@ def summary(report, tree):
                                typedDefaults=len(result["confidence"]["typedDefaults"]),
                                detected=result["seeds"]["detected"],
                                expected=result["seeds"]["expected"])
-    return dict(tree=tree, checkThat=versions.pop(), pilot="RowCheck", version=report["version"],
+    return dict(tree=tree, checkThat=version, pilot="RowCheck", version=report["version"],
                 planDigest=digest, clients=clients, verified=True)
 
 

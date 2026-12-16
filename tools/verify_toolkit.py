@@ -82,13 +82,15 @@ def check_pilot(data, plan, *, live=False, pins=None):
     builds, inventories = verify_addon.calibration_sources()
     for client, flavor in ct.CLIENT_ALIAS.items():
         result = data["clients"][client]
+        seeds = result.get("seeds", {})
+        checks = (result.get("confidence", {}), seeds.get("confidence", {}))
         if pins is None:
-            if "uiSourcePin" in result:
+            if ("uiSourcePin" in result or seeds.get("source") != "skipped"
+                    or any("uiSourcePin" in row or "uiSourceProviders" in row for row in checks)):
                 sys.exit(f"Unexpected RowCheck {client} UI source")
-        elif (result.get("uiSourcePin") != pins[client]
-              or not ct._pos(result.get("confidence", {}).get("uiSourceProviders"))
-              or result.get("seeds", {}).get("source") != "enabled"
-              or not ct._pos(result["seeds"].get("confidence", {}).get("uiSourceProviders"))):
+        elif (result.get("uiSourcePin") != pins[client] or seeds.get("source") != "enabled"
+              or any(not ct._pos(row.get("uiSourceProviders"))
+                     or row.get("uiSourcePin", pins[client]) != pins[client] for row in checks)):
             sys.exit(f"Missing or incorrect RowCheck {client} UI source")
         expected_build = builds[client]["census"]
         # Offline packages can replay historical fixtures only with an explicit
@@ -143,7 +145,6 @@ def check_pilot(data, plan, *, live=False, pins=None):
                     or "failedCheck" in row or row.get("missingEvents", None if sequence else []) != []
                     or row.get("matchedEvents", []) != sequence):
                 sys.exit(f"Invalid RowCheck {client} scenario evidence")
-        seeds = result.get("seeds", {})
         if not corpus_scan.complete_seeds(seeds) or not clean_controls(seeds["confidence"], corpus_scan.SEEDS):
             sys.exit(f"Incomplete RowCheck {client} seeded controls")
 

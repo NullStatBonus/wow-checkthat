@@ -19,9 +19,9 @@ local function panel(_, delta)
     if wasOpen or f:GetParent() ~= UIParent or not (before or sawLoad) then return end
     local loaded, finished = C_AddOns.IsAddOnLoaded("Blizzard_MacroUI")
     if not loaded or not finished then return end
-    CTProbeDB.foreverPlan.macros = { loadedBefore = before, loadedAfter = loaded, finished = finished,
-        sawLoad = sawLoad, parent = "UIParent", shown = true }
     if CheckThat.Report("CTProbe", "macroPanel", 1) then
+        CTProbeDB.foreverPlan.macros = { loadedBefore = before, loadedAfter = loaded, finished = finished,
+            sawLoad = sawLoad, parent = "UIParent", shown = true }
         frame:SetScript("OnUpdate", nil)
         frame:UnregisterEvent("ADDON_LOADED")
     end
@@ -37,11 +37,14 @@ local function run(event, info)
     wasOpen = MacroFrame and not MacroFrame:IsForbidden() and MacroFrame:IsShown()
     local saved = CTProbeDB.foreverPlan
     if type(saved) ~= "table" or saved.runId ~= info.runId then
-        CTProbeDB.foreverPlan = { build = build, runId = info.runId }
+        saved = { build = build, runId = info.runId }
+        CTProbeDB.foreverPlan = saved
     end
-    frame:RegisterEvent("PLAYER_TARGET_CHANGED")
-    frame:RegisterEvent("ADDON_LOADED")
-    frame:SetScript("OnUpdate", panel)
+    if not saved.yellow then frame:RegisterEvent("PLAYER_TARGET_CHANGED") end
+    if not saved.macros then
+        frame:RegisterEvent("ADDON_LOADED")
+        frame:SetScript("OnUpdate", panel)
+    end
     CheckThat.Report("CTProbe", "clientVersion", 71427)
 end
 
@@ -56,9 +59,9 @@ frame:SetScript("OnEvent", function(_, event, name)
         if name == "Blizzard_MacroUI" then sawLoad = true end
     elseif event == "PLAYER_TARGET_CHANGED" then
         local ok, row = pcall(G.planYellow, build)
-        if ok and row then
+        if ok and row and CheckThat.Report("CTProbe", "yellowNPC", 1) then
             CTProbeDB.foreverPlan.yellow = row
-            if CheckThat.Report("CTProbe", "yellowNPC", 1) then frame:UnregisterEvent(event) end
+            frame:UnregisterEvent(event)
         end
     end
 end)
