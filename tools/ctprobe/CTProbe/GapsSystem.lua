@@ -531,7 +531,7 @@ local function chatRecord(variant, text)
 end
 -- A filtered event and unrelated output can share a frame. For focused
 -- public chat, match the body in memory and discard non-unique matches.
-local function chatMiss(watch, kind, reason)
+function G.chatMiss(watch, kind, reason)
     if watch[kind] or G.has("C7", kind) then return end
     watch[kind] = true
     ns.say("C7: " .. kind .. " event " .. reason .. ".")
@@ -560,15 +560,15 @@ local function chatNewFrame()
             if not frame.overflow and event.matches == 1 and event.line.matches == 1 then
                 chatRecord(kind, event.line.text)
             elseif frame.overflow then
-                chatMiss(watch, kind, "exceeded the per-frame limit")
+                G.chatMiss(watch, kind, "exceeded the per-frame limit")
             elseif event.matches > 0 then
-                chatMiss(watch, kind, "had multiple possible matches")
+                G.chatMiss(watch, kind, "had multiple possible matches")
             elseif frame.unreadable then
-                chatMiss(watch, kind, "had no match and a line was unreadable")
+                G.chatMiss(watch, kind, "had no match and a line was unreadable")
             elseif #lines == 0 then
-                chatMiss(watch, kind, "had no line in the first chat window")
+                G.chatMiss(watch, kind, "had no line in the first chat window")
             else
-                chatMiss(watch, kind, "did not match the first chat window")
+                G.chatMiss(watch, kind, "did not match the first chat window")
             end
         end
     end)
@@ -608,10 +608,10 @@ G.scene("C7", {
         chatNewFrame()
         if G.watching then
             if private(body) or type(body) ~= "string" or body == "" then
-                chatMiss(G.watching, variant, "text unavailable")
+                G.chatMiss(G.watching, variant, "text unavailable")
             elseif #chat.events >= 5 then
                 chat.overflow = true
-                chatMiss(G.watching, variant, "exceeded the per-frame limit")
+                G.chatMiss(G.watching, variant, "exceeded the per-frame limit")
             else
                 local info = variant ~= "CHANNEL" and ChatTypeInfo and ChatTypeInfo[variant]
                 chat.events[#chat.events + 1] = { kind = variant, body = body, id = info and info.id, matches = 0 }

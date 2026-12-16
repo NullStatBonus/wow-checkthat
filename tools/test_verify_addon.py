@@ -194,6 +194,11 @@ class Verification(unittest.TestCase):
             system["shape"] = "a a 9 (9-9)"
             result = replay()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            system["shape"] = "a a a 9 (9-9)"
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            system["shape"] = "a a a 9 (9:9)"
+            self.assertNotEqual(replay().returncode, 0)
             system["shape"] = "a a 9 (9:9)"
             self.assertNotEqual(replay().returncode, 0)
 

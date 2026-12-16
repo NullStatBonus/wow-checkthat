@@ -377,7 +377,8 @@ function G.onScene(e, ...)
     for _, r in ipairs(G.sceneEvents and G.sceneEvents[e] or {}) do
         local ok, variant, v = pcall(r.spec.read, e, ...)
         if not ok then
-            if not G.watching then G.fail(r.id, variant) end
+            if not G.watching then G.fail(r.id, variant)
+            elseif r.id == "C7" and publicChat[e] then G.chatMiss(G.watching, e:sub(10), "reader failed") end
         elseif variant ~= nil then
             G.refresh()
             G.put(r.id, v, variant)

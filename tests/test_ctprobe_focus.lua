@@ -332,6 +332,28 @@ test("play reports a missing chat line once without recording feedback as eviden
     T.ok(not logged("Private"))
 end)
 
+test("play reports reader exceptions once without saving error text or blocking a retry", function()
+    local st, G, fire = session()
+    local hook
+    H.stub(_G, "hooksecurefunc", function(t, name, fn)
+        if t == ChatFrame1 and name == "AddMessage" then hook = fn end
+    end)
+    SlashCmdList.CTPROBE("gaps play")
+    local spec = G.readers.C7.spec
+    local read = spec.read
+    spec.read = function(_, body) error("private error " .. body) end
+    for i = 1, 2 do fire("CHAT_MSG_SAY", "PrivateBody") end
+    spec.read = read
+    local _, count = table.concat(CTProbeDB.log, "\n"):gsub("C7: SAY event reader failed", "")
+    T.eq(count, 1)
+    T.ok(not logged("private error") and not logged("PrivateBody"))
+    T.eq(G.has("C7"), false)
+    fire("CHAT_MSG_SAY", "Retry")
+    hook(ChatFrame1, "[Sender] says: Retry")
+    st.advance(0.1)
+    T.ok(G.has("C7", "SAY"))
+end)
+
 test("play reports failed chat setup and retries the hook on the next play command", function()
     local _, G = session()
     local tries = 0

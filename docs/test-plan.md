@@ -576,7 +576,7 @@ Use a private copy of the previous save. Start outside combat on Forever build 7
    Log: follow the [additional scenes](../tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.
 4. Wait for a missing public chat type to appear in the first chat window.
    Check: CTProbe confirms a unique match or explains the first missed event of that type. A missed event stays pending.
-   Log: CTProbeDB.log shows the C7 type. CTProbeDB.gaps holds its line structure. The preview lists any chat types still missing on that build.
+   Log: CTProbeDB.log shows the C7 type. A reader failure omits the error text. CTProbeDB.gaps holds its line structure. The preview lists any chat types still missing on that build.
 
 ## 23. Focused scene readiness (CTProbe)
 
