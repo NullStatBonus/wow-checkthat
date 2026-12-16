@@ -304,6 +304,10 @@ The candidate command checks build alignment before creating an archive or launc
 
 Use `ct gaps --src /path/to/CTProbe.lua --preview` to check a merge in memory. Pass `-o` to select a different existing bundle. Exit 0 means the source, census and required readings agree on the build. Exit 1 means missing or mismatched evidence. Exit 2 means invalid input. Use `--check` for the incoming file alone. Preview checks C7 chat structure and compares U6 outcomes for matching recorded inputs on the same build. A U6 mismatch needs investigation even if all scene names are present. Replay still needs to pass. Build 71427 stays pending against a 71346 census.
 
+Run `python3 tools/preview_calibration.py /path/to/CTProbe.lua all` to check all required Forever groups from one save. The command parses the save once. It runs the calibration files in parallel, using `CT_JOBS` or up to eight workers by default. Keep Forever test names identifiable with `forever` or `Camelot`. Each group needs a current sample and a completed comparison. A failure in any case for the group overrides a match in another case.
+
+The summary separates direct matches, static round trips and unresolved groups. Exit 0 requires all groups to match directly. Exit 1 indicates a static-only match or unresolved group. Exit 2 indicates invalid input or an incomplete runner. This diagnostic cannot issue release credit.
+
 To compare one private Forever group against the bundled simulator, run a named calibration test from the repository root.
 
 ```sh

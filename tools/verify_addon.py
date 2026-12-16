@@ -583,7 +583,7 @@ def public_chat_gap(rows):
                 return "missing"
 
 
-def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
+def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False, issues=None):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
     current_trees, archived_trees = set(), set()
@@ -802,6 +802,10 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
         rows = gaps.get(name, {})
         current = {key: row for key, row in rows.items() if row.get("sourceBuild", build) == build}
         issue = check(name, fields, current)
+        if issue and issues is not None:
+            issues[name] = issue
+            first_issue = first_issue or issue
+            continue
         if len(current) != len(rows) or (name == "S13" and archived_trees - current_trees):
             # An archived session can explain a missing scene, never supply it.
             known = all(row.get("sourceBuild", build) in (build, *archives) for row in rows.values())

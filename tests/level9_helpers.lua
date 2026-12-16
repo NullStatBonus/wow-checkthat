@@ -16,6 +16,7 @@ local function calibration(path)
     local source = "tools/clients/measured-gaps.json"
     local preview = (not path or path == source) and not candidateLog and package.loaded["checkthat.preview"]
     local log = not path and (candidateLog or preview)
+    local batch = preview and package.loaded["checkthat.previewBatch"]
     local open = io.open
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
@@ -30,6 +31,9 @@ local function calibration(path)
     return function(st, id, replay)
         local surface = st.surface
         assert(id:match("^[A-Z]+%d+$"), "missing measurement: " .. id)
+        if batch then
+            if path then batch.companion = false else batch[id] = false end
+        end
         local data = clients or decode(dir .. "/" .. id .. ".json")
         local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
@@ -73,7 +77,9 @@ local function calibration(path)
             end
         end
         assert(observed, label .. " missing observation")
-        if log and newest == math.huge then
+        if batch then
+            if not path then batch[id] = true end
+        elseif log and newest == math.huge then
             local file = assert(open(log, "a"))
             assert(file:write(preview and "preview " or "", label, "\n"))
             assert(file:close())

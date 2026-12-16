@@ -1,5 +1,6 @@
-"""Run a single private Forever comparison without updating fixtures or earning credit."""
+"""Run private Forever comparisons without updating fixtures or earning credit."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
@@ -47,6 +48,56 @@ def replay(data, group, area, name, *, static=False):
         return result.returncode == 0 and log.exists() and "preview forever " + group in log.read_text().splitlines()
 
 
+def batch(data, areas=None):
+    """Replay each test file once. A failed case vetoes all successes for the same group."""
+    required = set(verify_addon.calibration_groups("forever"))
+    current = {gid: {k: row for k, row in data["gaps"].get(gid, {}).items()
+                     if row.get("sourceBuild") == data["build"]} for gid in required}
+    issues = {}
+    verify_addon.gap_build(dict(build=data["build"], gaps=current), "forever", issues=issues)
+    if data["build"] == "1.60.1.71427" and current.get("T4", {}).keys() - current.get("T3", {}).keys():
+        issues["T4"] = "missing companion"
+    tests = Path(ct.ROOT) / "tests"
+    files = (sorted(tests.glob("test_level9_*_calibration.lua")) if areas is None else
+             [tests / f"test_level9_{area}_calibration.lua" for area in areas])
+    matched, failed, static = set(), set(issues), set()
+    with tempfile.TemporaryDirectory() as tmp:
+        for gid, rows in current.items():
+            if rows:
+                snapshot = {"forever": {"build": data["build"], "gaps": {gid: rows}}}
+                (Path(tmp) / (gid + ".json")).write_text(json.dumps(snapshot, allow_nan=False))
+        env = verify_toolkit.packaged_env()
+        env.pop("CT_CALIBRATION_LOG", None)
+        env["CT_CALIBRATION_DIR"] = tmp
+
+        def run(path):
+            log = Path(tmp) / (path.name + ".log")
+            setup = ('package.loaded["checkthat.preview"] = os.getenv("CT_PREVIEW_LOG"); '
+                     'package.loaded["checkthat.previewBatch"] = {}')
+            result = ct.run_luajit(["-e", setup, str(path)], cwd=ct.ROOT, env=dict(env, CT_PREVIEW_LOG=str(log)))
+            lines = log.read_text().splitlines() if log.exists() else []
+            if result.returncode not in (0, 1) or not lines or lines.pop() != "done":
+                raise ValueError(f"incomplete diagnostic for {path.name}")
+            if "unknown failed" in lines:
+                raise ValueError(f"test failed before reading a sample in {path.name}")
+            return lines
+
+        jobs = int(env["CT_JOBS"]) if env.get("CT_JOBS") else None
+        with ThreadPoolExecutor(max_workers=ct.test_workers(jobs, files)) as pool:
+            for lines in pool.map(run, files):
+                for line in lines:
+                    gid, outcome = line.split()
+                    if gid in required:
+                        (matched if outcome == "matched" else failed).add(gid)
+    matched -= failed
+    for gid, area, name in (("I6", "item_fields", "forever I6 all"), ("S4", "tree", "Forever S4"),
+                            ("S13", "tree", "Forever S13")):
+        if gid in failed and gid not in issues and (gid == "I6" or not issues.keys() & {"S3", "S4", "S13"}):
+            if replay(data, gid, area, name, static=True):
+                static.add(gid)
+    return {"matched": matched, "static": static, "unresolved": required - matched - static}
+
+
 def friendly_results(samples, build):
     """Compare each reverse reaction independently, even when the same inputs disagree."""
     if not isinstance(samples, dict) or not isinstance(samples.get(build, {}), dict):
@@ -69,22 +120,36 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("group")
-    parser.add_argument("area")
-    parser.add_argument("name")
+    parser.add_argument("area", nargs="?")
+    parser.add_argument("name", nargs="?")
     parser.add_argument("--static", action="store_true", help="test ingestion of captured item or trait data")
     args = parser.parse_args()
+    if args.group == "all":
+        if args.area or args.name or args.static:
+            parser.error("all takes only the saved file")
+    elif not args.area or not args.name:
+        parser.error("supply a group, area and test name or all")
     try:
         db = ct.sv_json(args.source).get("CTProbeDB")
         data = ct.probe_db_gaps(db, args.source).get("forever")
         if not data:
             raise ValueError("no Forever observations")
         pairs = {}
-        if args.group == "U6":
+        if args.group in ("U6", "all"):
             pairs = friendly_results(db.get("friendlySelection", {}), data["build"])
             if not pairs:
                 print("No current friendly selection diagnostics.")
             for key, matched in sorted(pairs.items()):
                 print(f"Diagnostic only. Reverse reaction {key[0]}, type {key[2]}", "matched" if matched else "failed")
+        if args.group == "all":
+            groups = batch(data)
+            if not all(pairs.values()):
+                groups["matched"].discard("U6")
+                groups["unresolved"].add("U6")
+            print("Diagnostic only, no credit. Forever", data["build"])
+            for kind, ids in groups.items():
+                print(kind, len(ids), *([] if kind == "matched" else sorted(ids)))
+            return int(bool(groups["static"] or groups["unresolved"]))
         ok = replay(data, args.group, args.area, args.name, static=args.static)
     except (OSError, ValueError) as error:
         parser.error(str(error))

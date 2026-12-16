@@ -113,3 +113,25 @@ class Preview(unittest.TestCase):
         data["gaps"]["T3"]["other"] = {"sourceBuild": data["build"], "v": {}}
         with self.assertRaisesRegex(ValueError, "profile"):
             preview.replay(data, "T4", "tooltip", "forever CTProbe T4")
+
+    def test_batch_separates_comparisons_from_static_and_missing(self):
+        from test_verify_addon import aligned_gaps
+        data = aligned_gaps()["forever"]
+        data["build"] = "1.60.1.71427"
+        for key in ("U6", "U7", "W16", "I6", "H1", "H2", "H7", "T2"):
+            for row in data["gaps"][key].values():
+                row["sourceBuild"] = data["build"]
+        # A failed U6 case must not suppress U7 in the same process.
+        for row in data["gaps"]["U6"].values():
+            for scene in row["v"].values():
+                scene["color"]["v"][0] = 0.123
+        next(iter(data["gaps"]["I6"].values()))["v"]["items"]["15741"] = '{"b":1,"l":0,"p":4000,"r":0,"s":1,"x":0}'
+        # The next T2 check will pass. It must not erase the first comparison failure.
+        next(iter(data["gaps"]["T2"].values()))["v"]["uncachedLink"]["numLines"] = 999
+        keys = ("U6", "U7", "W16", "I6", "H4", "H1", "H2", "H7", "T2")
+        groups = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in keys}
+        with patch.dict(preview.verify_addon.CALIBRATION_FIELDS, groups, clear=True), \
+                patch.dict(os.environ, CT_CALIBRATION_LOG="inherited", CT_RUN_TESTNAME="nothing"):
+            result = preview.batch(data, ["selection", "dialog", "item_fields", "toc", "cache"])
+        self.assertEqual(result, {"matched": {"U7", "W16", "H1", "H2", "H7"}, "static": {"I6"},
+                                  "unresolved": {"U6", "H4", "T2"}})
