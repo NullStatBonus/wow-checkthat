@@ -1,4 +1,5 @@
 """Private diagnostics never grant build credit."""
+import io
 import os
 from pathlib import Path
 import sys
@@ -28,3 +29,36 @@ class Preview(unittest.TestCase):
             del data["gaps"]["U7"]["new"]
             with self.assertRaisesRegex(ValueError, "no current"):
                 preview.replay(data, "U7", "selection", "forever U7")
+
+    def test_friendly_samples_are_independent(self):
+        build = "1.60.1.71427"
+
+        def packed(*values):
+            return {"n": len(values), "v": list(values)}
+
+        def sample(reverse, kind):
+            color = packed(1 if kind == 2 else 0, 1, 0, 1)
+            return dict(isPlayer=False, reaction=packed(5), targetReaction=packed(reverse),
+                        selectionType=packed(kind), selectionTypeExtended=packed(kind),
+                        color=color, colorExtended=color)
+
+        old = {"1.60.1.71346": {"5-2": sample(5, 2)}}
+        self.assertEqual(preview.friendly_results(old, build), {})
+        rows = {"4-2": sample(4, 2), "5-3": sample(5, 3), "5-2": sample(5, 2)}
+        self.assertEqual(preview.friendly_results({**old, build: rows}, build),
+                         {"4-2": True, "5-3": True, "5-2": False})
+        for bad in ({"private": sample(4, 2)}, {"5-2": sample(4, 2)}, {"4-2": {}},
+                    {"4-2": dict(sample(4, 2), isPlayer=True)}, {"4-2": None}):
+            with self.assertRaisesRegex(ValueError, "invalid friendly"):
+                preview.friendly_results({build: bad}, build)
+
+        for main, diagnostic, expected in (("4-2", "5-3", 0), ("5-2", "4-2", 1), ("4-2", "5-2", 1)):
+            record = {"U6": {"v": {"friendly": rows[main]}}}
+            db = dict(gaps={build: {"MAGE-Gnome-1": record}}, gapsInfo={build: {"toc": 16001}},
+                      friendlySelection={build: {diagnostic: rows[diagnostic]}})
+            with patch.object(preview.ct, "sv_json", return_value={"CTProbeDB": db}), \
+                    patch.object(sys, "argv", ["preview", "file", "U6", "selection", "forever U6"]), \
+                    patch.object(sys, "stdout", io.StringIO()) as output:
+                self.assertEqual(preview.main(), expected)
+                self.assertIn("Reverse reaction", output.getvalue())
+                self.assertNotIn("MAGE", output.getvalue())

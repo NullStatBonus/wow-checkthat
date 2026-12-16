@@ -4552,7 +4552,10 @@ def valid_frame_scan(scan, client, build, *, importing=False):
 def probe_gaps(sv_path):
     """{client: {"build": build, "gaps": {id: {character: reading}}}} from CTProbeDB.gaps. Every key must be a gap of tools/ctprobe/gaps.json that
     the probe reads (category A, B or C on that client): any other key is an error, so the probe never writes what this importer does not read."""
-    db = sv_json(sv_path).get("CTProbeDB")
+    return probe_db_gaps(sv_json(sv_path).get("CTProbeDB"), sv_path)
+
+
+def probe_db_gaps(db, sv_path):
     saved = db.get("gaps") if isinstance(db, dict) else None
     if not isinstance(saved, dict):
         return {}
