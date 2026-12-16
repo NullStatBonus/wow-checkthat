@@ -70,6 +70,7 @@ end
 button:SetScript("OnEvent", function(_, event, name, success)
     if event == "ADDON_LOADED" and name == addon then
         SeedDB = SeedDB or {}
+        if SeedDB.enabled == nil then SeedDB.enabled = true end
         if SeedDB.old then
             SeedDB.count = SeedDB.old
             SeedDB.old = nil

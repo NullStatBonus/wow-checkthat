@@ -565,11 +565,13 @@ SEEDS = {
     "combat": ("and ns.pending", "and not ns.pending", "combat recovery: expected true, got nil"),
     "server": ("ns.balance = GetMoney()", "ns.balance = 150", "settled balance: expected 50, got 150"),
     "settings": ("not SeedDB.enabled", "SeedDB.enabled", "saved click: expected true, got false"),
+    "disabled": ("SeedDB.enabled == nil", "not SeedDB.enabled", "disabled after reload: expected false, got true"),
     "keyboard": ('key == "ESCAPE"', 'key == "ENTER"', "escape hides button: expected false, got true"),
     "scroll": ("ns.row - delta", "ns.row + delta", "next row: expected 2, got 0"),
     "background": ("if owner and queued", "if owner and button:IsShown() and queued", "hidden report: expected [SeedTests] ready=1, got nil"),
     "report-burst": ("and queued ~= owner", "", "single burst report: expected 1, got 2"),
     "row-delay": ("self.binding == binding", "true", "late row icon: expected 134401, got 134400"),
+    "overlap": ("if queued == owner then queued = nil end", "queued = nil", "one replacement burst: expected 1, got 2"),
     "replacement": ("owner == active", "active and owner.runId == active.runId", "stale reports: expected 0, got 1"),
     "resume": ("if CheckThat.ActiveRun(addon) then", "if false then", "restored fact: expected [SeedTests] restored=17, got nil"),
     "item-switch": ("and name == ns.pendingItem then", "and ns.pendingItem then",
@@ -640,6 +642,7 @@ def _seeded_report(jobs, sources, local):
                  "migration": [load, load], "viewport": [load, load], "events": [bag],
                  "combat": [bag, regen],
                  "server": [money, money], "background": [bag], "report-burst": [bag, bag, bag],
+                 "overlap": [bag, bag, bag], "disabled": [load, load],
                  "replacement": [bag, bag], "resume": [load, load]}
     cases = {}
     for key, (_, _, diagnostic) in SEEDS.items():
@@ -657,6 +660,8 @@ def _seeded_report(jobs, sources, local):
     cases["report-burst"]["checks"].extend(["burst deferred", "burst fact", "next burst delivered"])
     cases["row-delay"].extend(["new row icon", "current row text"])
     cases["background"]["checks"].extend(["no early report", "single hidden report"])
+    cases["overlap"]["checks"].extend(["old callback silent", "replacement burst fact"])
+    cases["disabled"]["checks"].extend(["initial setting", "setting disabled"])
     cases["replacement"]["checks"].extend(["new run report", "single new run report"])
     cases["resume"]["checks"].extend(["no initial report", "single restored fact"])
     required = {c: cases for c in clients}

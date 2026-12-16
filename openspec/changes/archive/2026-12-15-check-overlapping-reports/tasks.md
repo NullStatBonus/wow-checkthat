@@ -1,0 +1,3 @@
+- [x] Add clean cases with exact events and independently targeted faults.
+- [x] Compare standalone reports at one and two workers.
+- [x] Verify all 48 pairs with the pinned UI sources and update author guidance.
