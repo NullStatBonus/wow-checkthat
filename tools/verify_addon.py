@@ -638,25 +638,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
             if len(rows) == 1:
                 capture = next(iter(rows.values()))
                 frames = capture["v"]["frames"]
-                total = capture["v"].get("total")
-                # The old index-based Forever scan missed 22 names across reloads.
-                legacy = (client == "forever" and capture.get("sourceBuild", build) == "1.60.1.71346"
-                          and total == 10732 and len(frames) == 10710)
-                if type(total) is not int or (total != len(frames) and not legacy):
+                if not ct.valid_frame_scan(capture["v"], client, capture.get("sourceBuild", build)):
                     return "missing"
-                parent_fields = {"parent", "root", "parentAnonymous", "parentErr"}
-                for key, frame in frames.items():
-                    if not isinstance(key, str) or not key or not isinstance(frame, dict):
-                        return "missing"
-                    outcomes = frame.keys() & parent_fields
-                    if len(outcomes) != 1:
-                        return "missing"
-                    outcome = outcomes.pop()
-                    if outcome == "parent":
-                        if not isinstance(frame["parent"], str) or not frame["parent"]:
-                            return "missing"
-                    elif frame[outcome] is not True:
-                        return "missing"
                 expected = {"ActionButton1": "MainActionBarButtonContainer1", "ActionBarActionEventsFrame": None}
                 if client == "forever":
                     expected["BackpackTokenFrame"] = "ContainerFrame1"

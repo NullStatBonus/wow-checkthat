@@ -187,6 +187,7 @@ end
 -- the parent's name, or "" for a frame with no parent (a root). Only a frame the census lists, and a parent the census lists
 -- (or UIParent), count; a "$name" template, an anonymous parent or a parent the census lacks is left to the name-prefix rule.
 local function addParents(out)
+    local validateScan = dofile(here .. "/tests/frame_parent_scan.lua")
     local gaps = jns.Json.Decode(readAll(here .. "/tools/clients/measured-gaps.json") or "{}")
     out.parents = out.parents or {}
     for _, client in ipairs({ "era", "forever" }) do
@@ -207,6 +208,9 @@ local function addParents(out)
             if current and full then
                 assert(not complete and next(char.v.frames), client .. " ambiguous or empty W13 capture")
                 complete = true
+            end
+            if current and char.v.frames then
+                validateScan(char.v, client, data.build, (gaps.format or 1) == 1)
             end
             for name, f in pairs(current and char.v.frames or {}) do
                 if census[name] and census[name].kind and not name:find("$", 1, true) then

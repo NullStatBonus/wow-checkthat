@@ -1,6 +1,7 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local sample = W.calibration()
+local validateScan = dofile("tests/frame_parent_scan.lua")
 
 local function representativeParents(recorded, client)
     local action, events = recorded.ActionButton1, recorded.ActionBarActionEventsFrame
@@ -13,20 +14,7 @@ local function representativeParents(recorded, client)
 end
 
 local function compareParents(frames, parents, recorded)
-    local fields = { "parent", "root", "parentAnonymous", "parentErr" }
     for key, row in pairs(recorded) do
-        local count = 0
-        for _, field in ipairs(fields) do
-            if row[field] ~= nil then
-                count = count + 1
-                if field == "parent" then
-                    T.ok(type(row.parent) == "string" and row.parent ~= "", "W13 parent outcome")
-                else
-                    T.eq(row[field], true, "W13 parent outcome")
-                end
-            end
-        end
-        T.ok(type(key) == "string" and key ~= "" and count == 1, "W13 parent outcome")
         if frames[key] and frames[key].kind and not key:find("$", 1, true) then
             local parent = row.parent
             if row.root then
@@ -62,10 +50,7 @@ for _, client in ipairs(W.BOTH) do
                 if row.complete == true then
                     assert(not complete, "ambiguous W13 capture")
                     complete = assert(row.frames, "missing W13 frame observations")
-                    local count = 0
-                    for _ in pairs(complete) do count = count + 1 end
-                    local legacy = name == "forever" and source == "1.60.1.71346" and row.total == 10732 and count == 10710
-                    T.ok(count == row.total or legacy, "W13 frame count differs from the observation")
+                    validateScan(row, name, source)
                     representativeParents(complete, name)
                     T.ok(complete.MainActionBarButtonContainer1 and (name ~= "forever" or complete.ContainerFrame1),
                         "W13 missing observed parent frame")

@@ -413,13 +413,25 @@ class Importer(unittest.TestCase):
             self.assertEqual(frames[other], dict(partial, sourceBuild=last))
             self.assertRegex(self.ct.gap_readiness(result, "era")[0], "era: 0 of ")
 
+    def test_complete_frame_import_validates_declared_total(self):
+        from unittest.mock import patch
+        row = {"complete": True, "frames": {"A": {"root": True}}}
+        db = {"gapsInfo": {"1.2.3.4": {"toc": 11509}},
+              "gaps": {"1.2.3.4": {"WARRIOR-Human-60": {"W13": {"v": row}}}}}
+        with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
+            for total in (2, True):
+                row["total"] = total
+                with self.subTest(total=total), self.assertRaisesRegex(ValueError, "W13"):
+                    self.ct.probe_gaps(self.src)
+
     def test_empty_and_corrupt_frame_maps_cannot_replace_finished_scans(self):
         from unittest.mock import patch
         row = {"complete": True}
         db = {"gapsInfo": {"1.2.3.4": {"toc": 11509}},
               "gaps": {"1.2.3.4": {"WARRIOR-Human-60": {"W13": {"v": row}}}}}
         with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
-            for frames in ({}, [], {"FrameA": "invalid"}, {"FrameA": {}}):
+            for frames in ({}, [], {"FrameA": "invalid"}, {"FrameA": {}},
+                           {"FrameA": {"type": "Frame"}}, {"FrameA": {"root": True, "parent": "UIParent"}}):
                 row["frames"] = frames
                 with self.subTest(frames=frames), self.assertRaisesRegex(ValueError, "W13"):
                     self.ct.probe_gaps(self.src)

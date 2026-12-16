@@ -4503,6 +4503,33 @@ def _store_gap(rows, gid, key, reading):
     rows[key] = reading
 
 
+def valid_frame_scan(scan, client, build, *, importing=False):
+    frames = scan.get("frames")
+    if not isinstance(frames, dict) or not frames:
+        return False
+    # Preserve older imports without totals. Calibration always requires a count.
+    if not importing or "total" in scan:
+        total = scan.get("total")
+        # The old index-based Forever scan missed 22 names across reloads.
+        legacy = client == "forever" and build == "1.60.1.71346" and total == 10732 and len(frames) == 10710
+        if type(total) is not int or (total != len(frames) and not legacy):
+            return False
+    fields = {"parent", "root", "parentAnonymous", "parentErr"}
+    for key, frame in frames.items():
+        if not isinstance(key, str) or not key or not isinstance(frame, dict):
+            return False
+        outcomes = frame.keys() & fields
+        if len(outcomes) != 1:
+            return False
+        outcome = outcomes.pop()
+        if outcome == "parent":
+            if not isinstance(frame["parent"], str) or not frame["parent"]:
+                return False
+        elif frame[outcome] is not True:
+            return False
+    return True
+
+
 def probe_gaps(sv_path):
     """{client: {"build": build, "gaps": {id: {character: reading}}}} from CTProbeDB.gaps. Every key must be a gap of tools/ctprobe/gaps.json that
     the probe reads (category A, B or C on that client): any other key is an error, so the probe never writes what this importer does not read."""
@@ -4536,9 +4563,7 @@ def probe_gaps(sv_path):
                 if not isinstance(reading, dict):
                     raise ValueError("invalid gap reading for " + gid)
                 if gid == "W13" and GAP_DONE[gid](reading):
-                    frames = reading["v"].get("frames")
-                    if not isinstance(frames, dict) or not frames or any(
-                            not isinstance(frame, dict) or not frame for frame in frames.values()):
+                    if not valid_frame_scan(reading["v"], client, build, importing=True):
                         raise ValueError("invalid completed W13 frame map")
                 if gid == "I6":
                     if not _item_fields_complete(reading):

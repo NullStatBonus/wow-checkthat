@@ -10,7 +10,8 @@ class FrameParents(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = Path(__file__).resolve().parents[1]
-            for path in ("CheckThat/Model/Json.lua", "tests/fake_xml.lua", "tools/frame_fields_from_source.lua"):
+            for path in ("CheckThat/Model/Json.lua", "tests/fake_xml.lua",
+                         "tests/frame_parent_scan.lua", "tools/frame_fields_from_source.lua"):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).symlink_to(source / path)
             clients = root / "tools/clients"
@@ -34,6 +35,19 @@ class FrameParents(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             saved = output.read_text()
             self.assertEqual(json.loads(saved)["parents"]["forever"], {"A": "", "C": ""})
+            for key in ("full", "first"):
+                observed = rows[key]["v"]["frames"]
+                old = observed["A"]
+                for bad in ({"root": True, "parent": "UIParent"}, {"type": "Frame"}, {"root": 1}):
+                    observed["A"] = bad
+                    with self.subTest(key=key, bad=bad):
+                        self.assertIn("W13 parent outcome", generate().stderr)
+                        self.assertEqual(output.read_text(), saved)
+                observed["A"] = old
+            rows["full"]["v"]["total"] = 2
+            self.assertIn("W13 frame count", generate().stderr)
+            self.assertEqual(output.read_text(), saved)
+            rows["full"]["v"]["total"] = 1
             rows["first"]["sourceBuild"] = "2"
             self.assertIn("source mismatch", generate().stderr)
             self.assertEqual(output.read_text(), saved)
@@ -47,7 +61,7 @@ class FrameParents(unittest.TestCase):
             bundle["era"]["gaps"]["W13"] = {"full": rows["full"]}
             rows["full"] = dict(rows["full"], sourceBuild="1.60.1.71309")
             self.assertIn("missing complete W13", generate().stderr)
-            rows["current"] = {"v": {"complete": True, "frames": {"A": parent}}}
+            rows["current"] = {"v": {"complete": True, "total": 1, "frames": {"A": parent}}}
             result = generate()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(output.read_text())["parents"]["forever"], {"A": "UIParent", "B": "", "C": ""})
