@@ -1381,6 +1381,10 @@ def selection_conflict(run, sid, category, order):
             or (category and "selected" in run and run["selected"].get(category) is not True))
 
 
+def attempt_on_build(attempt, run, build):
+    return attempt.get("build", run.get("build")) == build and attempt.get("finishedBuild", build) == build
+
+
 def failed_fact(plan, dest, rid, version, selector):
     """Read the final attempt, never a later entry in the session log."""
     step, index, check = replay_fact(plan, selector)
@@ -1403,7 +1407,7 @@ def failed_fact(plan, dest, rid, version, selector):
     record = run["steps"].get(step["id"], {})
     attempt = (record.get("attempts") or [{}])[-1]
     outcomes = attempt.get("outcomes", [])
-    if (attempt.get("build", run.get("build")) != build or record.get("verdict") != "fail"
+    if (not attempt_on_build(attempt, run, build) or record.get("verdict") != "fail"
             or attempt.get("verdict") != "fail" or len(outcomes) != len(step["assertions"])):
         raise ValueError("need a failed final attempt on the simulator build")
     outcome = outcomes[index]
@@ -3136,7 +3140,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                     # Only a current, consistently selected card can be resumed.
                     attempt = attempts[-1] if attempts else {}
                     if (run.get("targetVersion") != version or run.get("planDigest") != digest
-                            or attempt.get("build", run.get("build")) != build):
+                            or not attempt_on_build(attempt, run, build)):
                         continue
                     if not disputed:
                         if pending_steps is not None:
@@ -3150,7 +3154,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                     row["status"] = "stale-version"
                 elif run.get("planDigest") != digest:
                     row["status"] = "stale-plan"
-                elif attempt.get("build", run.get("build")) != build:
+                elif not attempt_on_build(attempt, run, build):
                     row["status"] = "stale-build"
                 else:
                     compared = compared or finished
@@ -5958,7 +5962,10 @@ def report_text(runs, dest=None, stacks=True, failed_only=False, step=None):
                 out.append("- %s: unverified, %s" % (sid, classify(None)[1]))
                 continue
             for at in rec.get("attempts") or []:
-                if at.get("build") and at["build"] != r.get("build"):
+                if "finishedBuild" in at:
+                    out.append("- %s attempt %s opened on build %s and finished on build %s." %
+                               (sid, at.get("n"), at.get("build", r.get("build")), at["finishedBuild"]))
+                elif at.get("build") and at["build"] != r.get("build"):
                     out.append("- %s attempt %s ran on build %s." % (sid, at.get("n"), at["build"]))
             shots = (run_shots(dest, rid) if dest else {}).get(sid, [])
             mark = ", recorded by CheckThat" if by_checkthat(rec) else ""
@@ -6029,7 +6036,12 @@ def run_model(rid, r, stacks=None, lines=False):
         s = {"id": sid, "category": (r.get("cat") or {}).get(sid), "attempt": done[-1].get("n") if done else None, "result": result, "verdict": rec.get("verdict"), "reason": why,
              "attempts": len(rec.get("attempts") or []), "awaitingRetry": awaiting_retry(rec), "recordedByCheckThat": by_checkthat(rec),
              "macroStale": rec.get("macroStale") if isinstance(rec.get("macroStale"), int) else 0}
-        builds = [{"attempt": a.get("n"), "build": a["build"]} for a in rec.get("attempts") or [] if a.get("build")]
+        builds = []
+        for a in rec.get("attempts") or []:
+            if a.get("build") or "finishedBuild" in a:
+                builds.append(dict(attempt=a.get("n"), build=a.get("build", r.get("build"))))
+                if "finishedBuild" in a:
+                    builds[-1]["finishedBuild"] = a["finishedBuild"]
         if builds:
             s["attemptBuilds"] = builds
         if done and unticked(done[-1]) is not None:

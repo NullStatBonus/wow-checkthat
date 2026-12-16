@@ -46,7 +46,7 @@ class FactReplay(unittest.TestCase):
         for obj, change in [
             (self.run, dict(planDigest="old")), (self.run, dict(build="old")),
             (self.run, dict(endedAt=None)), (self.run, dict(targetVersion="old")),
-            (self.attempt, dict(build="older")), (self.record, dict(verdict="pending")),
+            (self.attempt, dict(finishedBuild="newer")), (self.attempt, dict(build="older")), (self.record, dict(verdict="pending")),
             (self.attempt, dict(outcomes=[self.outcome])), (self.outcome, dict(diagnostic=True)),
             (self.outcome, dict(result="pass")), (self.outcome, dict(hits=[self.hit, self.hit])),
             (self.hit, dict(line="[RowCheck] other=190")), (self.hit, dict(line="[RowCheck] offset=191")),

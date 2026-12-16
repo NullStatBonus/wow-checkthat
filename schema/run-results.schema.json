@@ -236,6 +236,10 @@
      "type": "string",
      "description": "The client build when the attempt opened, as the run's build is written. Absent when the client could not say."
     },
+    "finishedBuild": {
+     "type": "string",
+     "description": "Since formatRev 9. The build when the verdict was recorded, if it differs from the opening build."
+    },
     "formatRev": {
      "type": "integer",
      "minimum": 1,

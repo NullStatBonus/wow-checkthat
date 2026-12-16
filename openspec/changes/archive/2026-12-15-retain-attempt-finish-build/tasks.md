@@ -1,0 +1,3 @@
+- [x] Reproduce missing finish builds and false acceptance by drift and numeric replay.
+- [x] Add the optional field, update the schema and document report behavior.
+- [x] Verify mixed attempts, earlier exports and ending completed RowCheck runs after a patch on both clients.

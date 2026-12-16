@@ -7119,6 +7119,10 @@ class Drift(unittest.TestCase):
         for key, value in (("planDigest", "old"), ("targetVersion", None), ("client", "forever-camelot")):
             with self.subTest(key=key), unittest.mock.patch.dict(run, {key: value}):
                 self.assertFalse(check()["complete"])
+        with unittest.mock.patch.dict(attempt, finishedBuild="3"):
+            self.assertFalse(check()["complete"])
+            self.assertEqual(check()["rows"][0]["status"], "stale-build")
+            self.assertFalse(ct.drift_evidence(preds, runs, plan, "2", {"era": "3"})["complete"])
         for patch in ({"build": "old"}, {"outcomes": []}, {"outcomes": [{"result": "pass", "diagnostic": True}]},
                       {"outcomes": [{"result": "fail"}]}, {"outcomes": [{"result": "unverified"}]}):
             with self.subTest(patch=patch), unittest.mock.patch.dict(attempt, patch):
@@ -8374,6 +8378,10 @@ class Results(unittest.TestCase):
         self.assertEqual(run["steps"][0]["attempts"], 2)
         self.assertEqual(run["steps"][0]["attemptBuilds"], [{"attempt": 2, "build": "1.60.1.71309"}])
         self.assertIn("1.60.1.71309", ct.report_text(runs))
+        steps["a"]["attempts"][1]["finishedBuild"] = "1.60.1.71427"
+        self.assertIn("finished on build 1.60.1.71427", ct.report_text(runs))
+        self.assertEqual(json.loads(ct.report_json(runs))["runs"][0]["steps"][0]["attemptBuilds"],
+                         [dict(attempt=2, build="1.60.1.71309", finishedBuild="1.60.1.71427")])
 
     def test_ordered_missing_record_is_unverified_in_all_reports(self):
         runs = self.run_with({"done": {"verdict": "pass", "attempts": []}}, order=["done", "absent"])

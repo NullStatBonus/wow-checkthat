@@ -18,7 +18,7 @@ end
 -- The format of the saved run record (docs/results-format.md). MAJOR is the `ct` key: it rises only for a change that breaks a
 -- reader (a key removed, renamed or given another meaning), and a CheckThat that knows an older major leaves such a run alone.
 -- FORMAT_REV rises with every additive change (a new optional key). It only ever goes up on a run.
-Run.MAJOR, Run.FORMAT_REV = 1, 8 -- 8: captures on an attempt (#225)
+Run.MAJOR, Run.FORMAT_REV = 1, 9 -- 9: finishedBuild when an attempt spans a client update
 
 -- An absent ct is a run from before it was kept. Any present ct that is not a whole number from 1 up to MAJOR is a run this version
 -- cannot read: a higher major, but also a text, a fraction or a table, which a writer that knows more may use.
@@ -738,6 +738,7 @@ function Run.Verdict(run, ctx, id, verdict, note, by, holdUnlessMet)
     end
     a.claimed, a.by = verdict, by
     a.verdict, a.note, a.finished = effective, note, ctx.now
+    if ctx.build ~= (a.build or run.build) then a.finishedBuild = ctx.build end
     -- The values this attempt's passing capture checks took (formatRev 8), kept only with a pass or partial result; absent otherwise.
     a.captures = GIVES[effective] and took or nil
     a.formatRev = Run.FORMAT_REV -- the format this attempt was written in (a run can hold attempts of several versions)

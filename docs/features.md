@@ -149,6 +149,8 @@ Debug log: `cleanup of <step id> shown next`.
 
 When a run starts, CheckThat reads the `Version` line of the TOC file of the plan's addon (not its own) and saves it as `targetVersion` on the run. It lets a tool name the addon version a result belongs to: `ct diff` shows it in its header and `ct trend --by target` names each column by it. The key is missing when the addon is not installed, has no version or the client cannot say. It is never the text "unknown", and a tool reads a missing key as unknown. A run that is reopened or continued keeps the version it started with. `writerVersion` is the version of CheckThat and is a different key (see [Results format](results-format.md)).
 
+The game build belongs to each attempt. If a patch occurs between opening a step and recording its result, the attempt keeps its opening `build` and adds `finishedBuild`. Ending the run after a patch preserves completed results. A background check still waiting for evidence can cross an update.
+
 ## Which lines decided a check
 
 A check that did not pass says what it looked at, so a reviewer or another tool can name the log lines that decided it. CheckThat saves this on the outcome of the attempt (the same read the check judged, so the lines cannot differ from the result). The results string stays version 1 and every key is optional (see [Results format](results-format.md) for the version numbers and the rules for a tool that reads a run): a run saved by an earlier version has none of them, and a tool reads that as unknown, never as zero.

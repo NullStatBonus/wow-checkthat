@@ -65,7 +65,14 @@ local function check(offset, verdict, want, selected, export)
     local result = assert(app.Verdict(verdict))
     assert(result.verdict == want, tostring(offset) .. ": expected " .. want .. ", got " .. result.verdict)
     if export then
+        -- The player can end a completed run after a patch without replaying the cards.
+        app.env.GetBuildInfo = function() return version, tostring(tonumber(build) + 1), "", interface end
         assert(app.End(run.runId))
+        for _, record in pairs(run.steps) do
+            for _, attempt in ipairs(record.attempts) do
+                assert(attempt.build == arg[3] and not attempt.finishedBuild, "ending changed completed evidence")
+            end
+        end
         io.write((assert(app.Export(run.runId))), "\n")
     end
 end
