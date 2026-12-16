@@ -13,9 +13,16 @@ for _, client in ipairs(W.BOTH) do
             gameData = true, level8 = true, level9 = true })
         local row, build = sample(st, "I6")
         T.eq(row.complete, true)
+        local required = { "b", "l", "p", "s", "x" }
         local count = 0
         for id, packed in pairs(row.items) do
             local v = assert(ns.Json.Decode(packed))
+            T.ok(v.r == 0 or v.r == 1, id .. " missing or invalid reagent flag")
+            for _, key in ipairs(required) do
+                local n = v[key]
+                if type(n) ~= "number" or n < 0 or n % 1 ~= 0 then error(id .. " invalid field " .. key) end
+            end
+            T.ok(v.s > 0 and (v.t == nil or v.t > 0 and v.t % 1 == 0), id .. " invalid stack or set ID")
             local info = { C_Item.GetItemInfo(tonumber(id)) }
             T.eq(info[5], v.l, id .. " minimum level")
             T.eq(info[8], v.s, id .. " stack size")

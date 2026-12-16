@@ -4378,10 +4378,11 @@ FOREVER_REFRESH_BUILDS = {
 
 
 def item_scope_matches(client, build, items):
-    if client != "forever" or build not in FOREVER_REFRESH_BUILDS:
+    if not ((client == "era" and build == "1.15.9.71313")
+            or (client == "forever" and build in FOREVER_REFRESH_BUILDS)):
         return True
     try:
-        with open(os.path.join(ROOT, "tools", "recordings", "forever-items.json"), encoding="utf-8") as source:
+        with open(os.path.join(ROOT, "tools", "recordings", client + "-items.json"), encoding="utf-8") as source:
             recorded = json.load(source)["items"]
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -4394,14 +4395,17 @@ def item_field_rows(items):
         items = {str(i): row for i, row in enumerate(items, 1)}
     if not isinstance(items, dict):
         raise ValueError("invalid I6 item table")
+    required = {"b", "l", "p", "r", "s", "x"}
+    allowed = required | {"t"}
     for key, raw in items.items():
         try:
             row = json.loads(raw) if isinstance(raw, str) else raw
         except ValueError:
             raise ValueError("invalid I6 item row") from None
         if (not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]*", key)
-                or not isinstance(row, dict) or not row or not row.keys() <= {"b", "p", "l", "s", "x", "t", "r"}
-                or any(type(n) is not int for n in row.values()) or row.get("r", 0) not in (0, 1)):
+                or not isinstance(row, dict) or not required <= row.keys() <= allowed
+                or any(type(n) is not int or n < 0 for n in row.values())
+                or not row["s"] or row["r"] not in (0, 1) or row.get("t") == 0):
             raise ValueError("invalid I6 item row")
         yield key, row
 

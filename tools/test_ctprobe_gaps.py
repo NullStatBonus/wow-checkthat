@@ -336,15 +336,15 @@ class Importer(unittest.TestCase):
         self.assertEqual(fr["parent"], "UIParent")
         self.assertNotIn("name", fr, "private key dropped after unpacking W13 frame")
 
-    def test_short_current_forever_item_scan_cannot_replace_complete_capture(self):
-        for build in ("1.60.1.71346", "1.60.1.71427"):
+    def test_short_current_item_scan_cannot_replace_complete_capture(self):
+        for build, toc in (("1.15.9.71313", 11509), ("1.60.1.71346", 16001), ("1.60.1.71427", 16001)):
             with self.subTest(build=build):
-                self._test_short_current_forever(build)
+                self._test_short_current_scan(build, toc)
 
-    def _test_short_current_forever(self, build):
+    def _test_short_current_scan(self, build, toc):
         from unittest.mock import patch
-        rec = {"complete": True, "items": {"2589": '{"p":13}'}}
-        db = {"gapsInfo": {build: {"toc": 16001}},
+        rec = {"complete": True, "items": {"2589": '{"b":0,"l":0,"p":13,"r":1,"s":20,"x":0}'}}
+        db = {"gapsInfo": {build: {"toc": toc}},
               "gaps": {build: {"MAGE-Human-60": {"I6": {"v": rec}}}}}
         with patch.object(self.ct, "sv_json", return_value={"CTProbeDB": db}):
             with self.assertRaisesRegex(ValueError, "I6 item IDs"):

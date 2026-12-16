@@ -754,8 +754,17 @@ class Verification(unittest.TestCase):
         gaps = aligned_gaps()
         for client, bundle in gaps.items():
             row = next(iter(bundle["gaps"]["I6"].values()))["v"]
-            with patch.dict(row, items={"2589": '{"p":false}'}):
-                self.assertEqual(v.gap_build(bundle, client), "missing")
+            items = row["items"]
+            full = json.loads(items["2589"])
+            with patch.dict(v.CALIBRATION_FIELDS, {"I6": ("items",)}, clear=True):
+                self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+                for bad in ({"p": False}, {k: n for k, n in full.items() if k != "r"},
+                            dict(full, s=0), dict(full, p=-1), dict(full, t=0)):
+                    with self.subTest(client=client, bad=bad), patch.dict(items, {"2589": json.dumps(bad)}):
+                        self.assertEqual(v.gap_build(bundle, client), "missing")
+                with patch.dict(items):
+                    items["999999"] = items.pop("2589")
+                    self.assertEqual(v.gap_build(bundle, client), "missing")
 
     def test_current_forever_item_fields_require_exact_recorded_ids(self):
         bundle = aligned_gaps()["forever"]
