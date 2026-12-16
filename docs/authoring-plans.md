@@ -331,7 +331,7 @@ ct replay examples/RowCheck/plans/row.yaml --run <run-id> --dest evidence --expe
 ct replay examples/RowCheck/plans/row.yaml --sv build/row-offset --fact row.restore offset
 ```
 
-Both commands exit 1 when they reproduce the failure. Use `-o` for a separate JUnit report. Exit 2 means the tool could not establish the case. Omit `--save-fixture` for a one-time comparison. The tool reads the last attempt of the latest collected revision. It checks the addon, target version, plan digest and client build. A matching failure must include one intact numeric hit for the selected key. A player judgment alone cannot supply one.
+Both commands exit 1 when they reproduce the failure. Use `-o` for a separate JUnit report. Exit 2 means the tool could not establish the case. Omit `--save-fixture` for a one-time comparison. The tool reads the last attempt of the latest collected revision. It checks the addon, target version, plan digest and client build. If the export records a step order, the step must appear exactly once. Its saved category and selection must agree with the plan when present. Earlier exports can omit these fields. A matching failure must include one intact numeric hit for the selected key. A player judgment alone cannot supply one.
 
 Use a single required last-value comparison on `CheckThatDB.global.facts` with a strings log. Supported operators are `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between` and `approx`. Counts and references to captured values need more context. The fixture holds the plan digest and one reconstructed fact with its addon, key and numeric value. Review the value for sensitive information before sharing it. Keep raw saved variables private.
 

@@ -31,6 +31,16 @@ class FactReplay(unittest.TestCase):
             ct.write_revision(dest, self.run)
             return ct.failed_fact(self.plan, dest, "case", "0.1.0", ("row.restore", "offset"))
 
+    def test_fixture_requires_consistent_step_selection_when_recorded(self):
+        sid = "row.restore"
+        self.assertEqual(self.extract(), "[RowCheck] offset=190")  # Older export.
+        self.run.update(order=[sid], cat={sid: "rows"}, selected={"rows": True})
+        self.assertEqual(self.extract(), "[RowCheck] offset=190")
+        for change in (dict(order=[]), dict(order=[sid, sid]), dict(cat={sid: "unrelated"}),
+                       dict(selected={}), dict(selected={"rows": False}), dict(selected={"rows": 1})):
+            with self.subTest(change=change), patch.dict(self.run, change), self.assertRaisesRegex(ValueError, "selection"):
+                self.extract()
+
     def test_refuse_unrelated_private_or_incomplete_evidence(self):
         self.assertEqual(self.extract(), "[RowCheck] offset=190")
         for obj, change in [

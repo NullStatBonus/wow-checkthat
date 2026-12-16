@@ -1370,6 +1370,17 @@ def replay_fact(plan, selector):
     return step, index, check
 
 
+def step_categories(plan):
+    return {st["id"]: st.get("category", sec.get("category", sec.get("id")))
+            for sec in plan["sections"] for st in sec["steps"]}
+
+
+def selection_conflict(run, sid, category, order):
+    return ((order is not None and order[sid] != 1)
+            or (category and run.get("cat", {}).get(sid, category) != category)
+            or (category and "selected" in run and run["selected"].get(category) is not True))
+
+
 def failed_fact(plan, dest, rid, version, selector):
     """Read the final attempt, never a later entry in the session log."""
     step, index, check = replay_fact(plan, selector)
@@ -1386,6 +1397,9 @@ def failed_fact(plan, dest, rid, version, selector):
         raise ValueError("run does not match client, plan or expected version")
     with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
         build = json.load(f)["build"]
+    order = collections.Counter(run["order"]) if "order" in run else None
+    if selection_conflict(run, step["id"], step_categories(plan)[step["id"]], order):
+        raise ValueError("step conflicts with the saved selection or order")
     record = run["steps"].get(step["id"], {})
     attempt = (record.get("attempts") or [{}])[-1]
     outcomes = attempt.get("outcomes", [])
@@ -3101,8 +3115,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
     """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
     digest = encode(plan).split("!")[2]
     steps = {st["id"]: st for sec in plan["sections"] for st in sec["steps"]}
-    categories = {st["id"]: st.get("category", sec.get("category", sec.get("id")))
-                  for sec in plan["sections"] for st in sec["steps"]}
+    categories = step_categories(plan)
     orders = {rid: collections.Counter(run["order"]) for rid, run in runs.items() if "order" in run}
     rows = []
     for fl, predictions_for_client in preds.items():
@@ -3117,10 +3130,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                 if not rec or (rec.get("verdict") == "deselected" and not rec.get("attempts")):
                     continue
                 finished = _pos(run.get("endedAt"))
-                category = categories.get(sid)
-                selection_conflict = ((rid in orders and orders[rid][sid] != 1)
-                                      or (category and run.get("cat", {}).get(sid, category) != category)
-                                      or (category and "selected" in run and run["selected"].get(category) is not True))
+                disputed = selection_conflict(run, sid, categories.get(sid), orders.get(rid))
                 attempts = rec.get("attempts") or []
                 if not finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
                     # Only a current, consistently selected card can be resumed.
@@ -3128,7 +3138,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                     if (run.get("targetVersion") != version or run.get("planDigest") != digest
                             or attempt.get("build", run.get("build")) != build):
                         continue
-                    if not selection_conflict:
+                    if not disputed:
                         if pending_steps is not None:
                             pending_steps.add(sid)
                         continue
@@ -3150,7 +3160,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                     assertions = step.get("assertions") or []
                     outcomes = attempt.get("outcomes") or []
                     required = [i for i, a in enumerate(assertions) if not a.get("diagnostic")]
-                    if selection_conflict:
+                    if disputed:
                         row["status"] = "selection-conflict"
                     elif attempt.get("evidence") == "contradicts" or attempt.get("claimed", result) != result and result == "fail":
                         row["status"] = "contradicted"
