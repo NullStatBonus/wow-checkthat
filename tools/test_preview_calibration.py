@@ -1,4 +1,5 @@
 """Private diagnostics never grant build credit."""
+import hashlib
 import io
 import json
 import os
@@ -99,6 +100,28 @@ class Preview(unittest.TestCase):
         items = next(iter(data["gaps"]["I6"].values()))["v"]["items"]
         items["15741"] = '{"b":1,"l":0,"p":4000,"r":0,"s":1,"x":0}'
         self.assertFalse(preview.replay(data, "I6", "item_fields", "forever I6 all"))
+        self.assertTrue(preview.replay(data, "I6", "item_fields", "forever I6 all", static=True))
+        self.assertTrue(preview.replay(data, "S4", "tree", "Forever S4", static=True))
+        self.assertTrue(preview.replay(data, "S13", "tree", "Forever S13", static=True))
+
+    def test_forever_71427_recorded_items_and_rogue_tree(self):
+        root = Path(preview.ct.ROOT)
+        fixture = json.loads((root / "tests/fixtures/CTProbe/forever-71427-static.json").read_text())
+        source = json.loads((root / "tools/clients/measured-gaps.json").read_text())["clients"]["forever"]
+        build, delta = fixture["build"], fixture["I6"]
+        base, = [r["v"] for r in source["gaps"]["I6"].values() if r["sourceBuild"] == delta["base"]]
+        items = dict(base["items"])
+        for key, value in delta["changed"].items():
+            items[key] = json.dumps(value, sort_keys=True, separators=(",", ":"))
+        packed = json.dumps(items, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(hashlib.sha256(packed).hexdigest(), delta["sha256"])
+        self.assertEqual(len(items), 20294)
+        self.assertEqual(len(fixture["S4"]["trees"][0]["nodeList"]["v"][0]), 54)
+        self.assertEqual(len(fixture["S13"]["hashes"][0]["v"]), 16)
+        readings = {k: fixture[k] for k in ("S3", "S4", "S13")}
+        readings["I6"] = {"items": items, "complete": True}
+        data = {"build": build, "gaps": {
+            gid: {"profile": {"sourceBuild": build, "v": value}} for gid, value in readings.items()}}
         self.assertTrue(preview.replay(data, "I6", "item_fields", "forever I6 all", static=True))
         self.assertTrue(preview.replay(data, "S4", "tree", "Forever S4", static=True))
         self.assertTrue(preview.replay(data, "S13", "tree", "Forever S13", static=True))
