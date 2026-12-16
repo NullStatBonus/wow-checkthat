@@ -13,7 +13,20 @@ local function representativeParents(recorded, client)
 end
 
 local function compareParents(frames, parents, recorded)
+    local fields = { "parent", "root", "parentAnonymous", "parentErr" }
     for key, row in pairs(recorded) do
+        local count = 0
+        for _, field in ipairs(fields) do
+            if row[field] ~= nil then
+                count = count + 1
+                if field == "parent" then
+                    T.ok(type(row.parent) == "string" and row.parent ~= "", "W13 parent outcome")
+                else
+                    T.eq(row[field], true, "W13 parent outcome")
+                end
+            end
+        end
+        T.ok(type(key) == "string" and key ~= "" and count == 1, "W13 parent outcome")
         if frames[key] and frames[key].kind and not key:find("$", 1, true) then
             local parent = row.parent
             if row.root then

@@ -220,6 +220,10 @@ class Verification(unittest.TestCase):
 
             del rows["duplicate"]
             full = current["v"]
+            with patch.dict(full["frames"], MainActionBarButtonContainer1={"type": "Frame"}):
+                result = replay()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("W13 parent outcome", result.stdout + result.stderr)
             full["frames"] = {key: full["frames"][key] for key in
                               ("ActionButton1", "ActionBarActionEventsFrame", "BackpackTokenFrame")}
             result = replay()
@@ -259,6 +263,10 @@ class Verification(unittest.TestCase):
                 self.assertEqual(v.gap_build(bundle, client), bundle["build"])
                 keep = {k: rec["frames"][k] for k in ("ActionButton1", "ActionBarActionEventsFrame", "BackpackTokenFrame")
                         if k in rec["frames"]}
+                for bad in ({"type": "Frame"}, {"root": True, "parent": "UIParent"},
+                            {"parent": ""}, {"parentErr": 1}, {"parentAnonymous": False}):
+                    with patch.dict(rec["frames"], MainActionBarButtonContainer1=bad):
+                        self.assertEqual(v.gap_build(bundle, client), "missing")
                 with patch.dict(rec, frames=keep):
                     self.assertEqual(v.gap_build(bundle, client), "missing")
                 with patch.dict(rec, frames=keep, total=len(keep)):

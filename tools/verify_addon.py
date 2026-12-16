@@ -644,12 +644,25 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                           and total == 10732 and len(frames) == 10710)
                 if type(total) is not int or (total != len(frames) and not legacy):
                     return "missing"
+                parent_fields = {"parent", "root", "parentAnonymous", "parentErr"}
+                for key, frame in frames.items():
+                    if not isinstance(key, str) or not key or not isinstance(frame, dict):
+                        return "missing"
+                    outcomes = frame.keys() & parent_fields
+                    if len(outcomes) != 1:
+                        return "missing"
+                    outcome = outcomes.pop()
+                    if outcome == "parent":
+                        if not isinstance(frame["parent"], str) or not frame["parent"]:
+                            return "missing"
+                    elif frame[outcome] is not True:
+                        return "missing"
                 expected = {"ActionButton1": "MainActionBarButtonContainer1", "ActionBarActionEventsFrame": None}
                 if client == "forever":
                     expected["BackpackTokenFrame"] = "ContainerFrame1"
                 for key, parent in expected.items():
                     frame = frames.get(key)
-                    if (not isinstance(frame, dict) or frame.get("parent") != parent
+                    if (not frame or frame.get("parent") != parent
                             or (parent and not isinstance(frames.get(parent), dict))
                             or (frame.get("root") is True) != (parent is None)):
                         return "missing"
