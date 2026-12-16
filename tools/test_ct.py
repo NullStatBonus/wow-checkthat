@@ -3636,7 +3636,7 @@ class PlanSkill(unittest.TestCase):
         self.assertIn("Blizzard UI Lua", main)
         with open(os.path.join(skill_dir, "offline.md"), encoding="utf-8") as guide:
             offline = guide.read()
-        for term in ("--prepare era", "--prepare forever", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors", "ct test --ui-source", "ct offline", "--ui-source --client both", "uiSourcePin"):
+        for term in ("--prepare era", "--prepare forever", "configured local checkout", ".ct.env", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors", "ct test --ui-source", "ct offline", "--ui-source --client both", "uiSourcePin"):
             self.assertIn(term, offline)
         self.assertLess(len(main.split()), 1800, "SKILL.md must stay compact under progressive disclosure")
         self.assertNotIn("Read `$CT/docs/test-plan.md`", main)

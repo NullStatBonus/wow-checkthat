@@ -291,6 +291,7 @@ class UISourceTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "CT_UI_SOURCE_FOREVER"):
                             ui.verified_pins()
 
+    @mock.patch.dict(ui.os.environ, CT_UI_SOURCE_ERA="")
     def test_load_on_demand_requires_a_matching_exercised_provider(self):
         key = ("api", "MacroFrame_SaveMacro")
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui.subprocess, "check_output") as run:
@@ -320,6 +321,31 @@ class UISourceTest(unittest.TestCase):
             output.assert_any_call("api MacroFrame_SaveMacro: defaulted (blizzard-ui (nothing))")
             output.assert_any_call("api MacroFrame_SaveMacro after load: Blizzard_MacroUI -> EditMacro")
 
+    def test_author_preparation_reuses_configured_checkout_without_downloading(self):
+        for client in ui.PINS:
+            key = "CT_UI_SOURCE_" + client.upper()
+            with self.subTest(client=client), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.dict(ui.os.environ, {key: "", "CT_ENV": str(Path(tmp) / "source.env")}), \
+                    mock.patch("sys.argv", ["ui_source.py", "--prepare", client]), \
+                    mock.patch.object(ui, "checkout") as download, mock.patch.object(ui, "verify_checkout") as verify, \
+                    mock.patch.object(ui.cov, "probe", return_value={("api", "Accumulate"): ("modeled", "Blizzard UI Lua")}) as probe, \
+                    mock.patch("builtins.print") as output:
+                del ui.os.environ[key]
+                path = Path(tmp).resolve() / "local UI"
+                (path / ".git").mkdir(parents=True)
+                Path(tmp, "source.env").write_text(f'{key}="{path}"\n')
+                self.assertEqual(ui.main(), 0)
+                download.assert_not_called()
+                verify.assert_called_once_with(path, ui.PINS[client][1], mock.ANY)
+                self.assertEqual(probe.call_args.kwargs["env"][key], str(path))
+                output.assert_any_call(f"{key}={path}")
+                ui.os.environ[key] = str(path / "missing")
+                with self.assertRaisesRegex(ValueError, key):
+                    ui.main()
+                download.assert_not_called()
+                probe.assert_called_once()
+
+    @mock.patch.dict(ui.os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
     def test_author_preparation_checks_only_requested_pin_and_actual_providers(self):
         for client, (folder, pin) in ui.PINS.items():
             with self.subTest(client=client), tempfile.TemporaryDirectory() as tmp, \

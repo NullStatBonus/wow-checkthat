@@ -4,7 +4,7 @@ Read this file only when the scope has logic that can run in the fake client (`o
 
 ## Check Blizzard UI Lua before level 9 tests
 
-For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accumulate` or use `--prepare forever`. Replace the example helper with the exact census name each test depends on. Repeat `--helper` as needed. Git downloads missing pinned UI files once. The probe checks the client build and loads providers through the harness.
+For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accumulate` or use `--prepare forever`. Replace the example helper with the exact census name each test depends on. Repeat `--helper` as needed. Run from the addon folder so the command reads its `.ct.env`. Reuse the configured local checkout for each client. A missing or incorrect configured checkout blocks preparation. Correct the path or clear that variable to use the toolkit cache. Git downloads missing pinned UI files once. The probe checks the client build and loads providers through the harness.
 
 Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to both `ct test` and `ct offline` in the same environment. Set both for a combined run. Quote paths and never evaluate command output. See `$CT/docs/offline-and-recordings.md` for setup and recovery.
 

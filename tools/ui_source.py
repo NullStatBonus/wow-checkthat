@@ -281,10 +281,15 @@ def report_calls(out, client, root, files, event_scope=None, verified=None, *, c
 
 def prepare(client, build, helpers):
     folder, pin = PINS[client]
-    path = build / folder
     surface = json.loads((ROOT / "tools/clients" / (client + ".json")).read_text())
-    checkout(path, pin, surface["build"])
     key = "CT_UI_SOURCE_" + client.upper()
+    if os.environ.get(key):
+        verified_pins([client])
+        path = Path(os.environ[key]).resolve()
+    else:
+        build.mkdir(exist_ok=True)
+        path = build / folder
+        checkout(path, pin, surface["build"])
     rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
     require_source(client, rows)
     verified = cov.verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
@@ -311,10 +316,11 @@ def main():
         parser.error("--helper needs --prepare")
     base = args.base
     build = ROOT / "build"
-    build.mkdir(exist_ok=True)
     if args.prepare:
+        cov.load_env()
         prepare(args.prepare, build, args.helper)
         return 0
+    build.mkdir(exist_ok=True)
     env = {}
     for client, (folder, pin) in PINS.items():
         name = Path("tools/clients") / (client + ".json")
