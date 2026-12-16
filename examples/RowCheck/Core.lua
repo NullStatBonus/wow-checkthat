@@ -62,10 +62,12 @@ panel:SetScript("OnEvent", function(_, _, name)
     if CheckThat.ActiveRun(addon) then
         CheckThat.Report(addon, "restored", RowCheckDB.selected or 0)
     end
-    CheckThat.OnRun(addon, function(event)
+    CheckThat.OnRun(addon, function(event, info)
         if event == "start" then
             ns.selectLast:Show()
-            ns.check:Show()
+            -- The bundled plan measures position automatically on the final card.
+            -- Keep the manual control for other plans, including older imports.
+            ns.check:SetShown(info.digest ~= "12624de6")
             panel:Show()
             showSelection()
         else

@@ -20,7 +20,7 @@ Both clients must verify the named scenario. Replay supplies synthetic facts. It
 
 Install the RowCheck folder beside CheckThat and enable both. On each client use `/ct import` to paste the contents of `build/row.ct`. Start the plan with `/ct start RowCheck`. Keep the list unobstructed.
 
-Follow the three cards. Select row 12 once and reload with Run. A background check reads the saved selection during loading. The final card measures the position automatically. Leave the list untouched. Press Pass if the full selected label is visible. Press Partial for clipping, Fail for a missing row, or Skip if you cannot see the list. Use Undo to repeat a decision. If you return after another reload, use `/ct status run` to confirm RowCheck is active. Open `/ct tracker` to find the unfinished card. End the run and reload to save the results.
+Follow the three cards. Click **Select row 12** once, even if the row is already selected. Use **Run** on the next card to reload. The bundled plan hides the **Check position** button used by older manual plans. A background check reads the saved selection during loading. The final card measures the position automatically. Leave the list untouched. Press Pass if the full selected label is visible. Press Partial for clipping, Fail for a missing row, or Skip if you cannot see the list. Use Undo to repeat a decision. If you return after another reload, use `/ct status run` to confirm RowCheck is active. Open `/ct tracker` to find the unfinished card. Type `/ct end` and choose **Yes**. Wait for **Run ended.** before `/reload` to save the results.
 
 ## Compare evidence
 

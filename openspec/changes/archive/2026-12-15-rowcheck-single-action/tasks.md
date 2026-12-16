@@ -1,0 +1,2 @@
+- [x] Verify actual callbacks on both clients and preserve manual plan controls.
+- [x] Run paired offline controls and update the example instructions.

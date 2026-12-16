@@ -4,6 +4,7 @@ ct.test("last row survives reload", {
     scenario = "row.restore", predicts = { "row.select", "row.reload", "row.saved", "row.restore" },
 }, function(ctx)
     ctx.run("start", { plan = "Row selection" })
+    ctx.eq(ctx.ns.check:IsShown(), true, "manual plans keep the position button")
     ctx.click(ctx.ns.selectLast)
     ctx.eq(RowCheckDB.selected, 12, "last row selected")
     ctx.same(ctx.reports(), { "[RowCheck] version=100", "[RowCheck] selected=12" }, "selection before reload")

@@ -36,6 +36,7 @@ local function check(offset, verdict, want, selected, export)
     assert(app.ImportPlan(plan))
     local run = assert(app.Start("RowCheck"))
     assert(app.Begin())
+    assert(row.selectLast:IsShown() and not row.check:IsShown(), "only Select row 12 should be available")
     -- The previous test build was still loaded when the new plan arrived.
     local report = CheckThat.Report
     CheckThat.Report = function(addon, key, value)
@@ -49,7 +50,8 @@ local function check(offset, verdict, want, selected, export)
     assert(app.Begin())
     -- A correct measurement made before reload must never pass the final step.
     row.scroll.GetVerticalScroll = function() return 192 end
-    row.check:Click()
+    -- Simulate an old manual report even though its button is hidden.
+    row.check:GetScript("OnClick")(row.check)
     assert(not app.AutoSettle() and run.steps["row.saved"].verdict == "pending")
     app, row = loadClient(db)
     app.MarkReloaded()

@@ -416,11 +416,11 @@ Before starting with no run open, type `/reload`.
 Check: The game loads without an execution limit warning.
 Log: The debug report shows `handler: off`. Check General.log for execution limit warnings at login and during the reload in step 2.
 
-Use the [RowCheck example](../examples/RowCheck/README.md) on each client. Start the plan with the list unobstructed.
+Use the [RowCheck example](../examples/RowCheck/README.md) on each client. Start the plan with the list unobstructed. The only RowCheck button should be **Select row 12**.
 
 1. Click Select row 12.
-   Check: The list moves to the last row and the card advances.
-   Log: `[RowCheck] selected=12`.
+   Check: The last row is selected and the card advances.
+   Log: `[RowCheck] version=100` and `[RowCheck] selected=12`.
 2. Press Run.
    Check: The list returns after reload.
    Log: `[ct] resumed run`, `[RowCheck] restored=12` and `row.saved` passes in the background. Check for `[errors] observing client error frame` and any execution warnings.

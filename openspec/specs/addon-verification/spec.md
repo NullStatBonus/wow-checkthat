@@ -1231,3 +1231,13 @@ A handoff for an open run SHALL identify the in-game route to the original chara
 - **WHEN** a completed open run awaits collection
 - **THEN** the guide points to Past runs and Open run without printing a character name
 - **AND** it requests confirmation before saving without asking to repeat the checks
+
+### Requirement: Unambiguous RowCheck selection
+
+RowCheck SHALL hide its manual position action during the bundled automatic plan and retain it for older manual plans.
+
+#### Scenario: A saved selection exists
+
+- **WHEN** the bundled RowCheck run starts
+- **THEN** only the selection button is available before reload
+- **AND** a premature position report cannot satisfy the reload check
