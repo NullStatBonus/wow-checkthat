@@ -13,7 +13,8 @@ package.loaded["checkthat.recordedBundled"] = false
 local candidateLog = os.getenv("CT_CALIBRATION_LOG")
 local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3 }
 local function calibration(path)
-    local log = not path and candidateLog
+    local preview = not path and not candidateLog and package.loaded["checkthat.preview"]
+    local log = not path and (candidateLog or preview)
     local open = io.open
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
@@ -32,13 +33,19 @@ local function calibration(path)
         local data = clients or decode(dir .. "/" .. id .. ".json")
         local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
-        assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
+        if preview then
+            assert(dir and surface.client == "forever" and foreverBuildOrder[surface.build]
+                and (foreverBuildOrder[client.build] or 0) >= foreverBuildOrder[surface.build], label .. " unsupported preview")
+        else
+            assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
+        end
         local rows = assert(client.gaps[id], label .. " missing measurement")
         local selected, newest = {}, 0
         for key, reading in pairs(rows) do
             local build = reading.sourceBuild or client.build
-            local rank = build == surface.build and math.huge or foreverBuildOrder[build]
-            if build ~= surface.build then
+            if preview then assert(reading.sourceBuild == client.build, label .. " stale preview") end
+            local rank = build == client.build and math.huge or foreverBuildOrder[build]
+            if build ~= client.build then
                 assert((not path or path == source) and surface.client == "forever" and rank
                     and rank < (foreverBuildOrder[surface.build] or 0), label .. " observation build mismatch")
             end
@@ -68,7 +75,7 @@ local function calibration(path)
         assert(observed, label .. " missing observation")
         if log and newest == math.huge then
             local file = assert(open(log, "a"))
-            assert(file:write(label, "\n"))
+            assert(file:write(preview and "preview " or "", label, "\n"))
             assert(file:close())
         end
         if not replay then return rows[key].v, rows[key].sourceBuild or client.build, key end

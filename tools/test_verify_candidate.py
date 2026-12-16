@@ -281,8 +281,11 @@ assert(f:close())
                 "W24": {"old": historical, "new": {"v": "current"}},
                 "W25": {"old": historical},
                 "W26": {"new": {"v": "explicit"}},
+                "W27": {"new": {"v": "future", "sourceBuild": "1.60.1.71427"}},
             }.items():
                 snapshot = {"forever": dict(build=build, gaps={group: rows})}
+                if group == "W27":
+                    snapshot["forever"]["build"] = "1.60.1.71427"
                 (root / f"{group}.json").write_text(json.dumps(snapshot))
             log = root / "replay.log"
             env = live.verify_toolkit.packaged_env()
@@ -292,7 +295,10 @@ local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local st = { surface = { client = "forever", build = "1.60.1.71346" } }
 local calls = 0
+package.loaded["checkthat.preview"] = os.getenv("CT_CALIBRATION_LOG")
 local sample = W.calibration()
+local ok, err = pcall(sample, st, "W27")
+assert(not ok and err:find("calibration build mismatch"))
 sample(st, "W24", function(value)
     assert(value == "current")
     calls = calls + 1
