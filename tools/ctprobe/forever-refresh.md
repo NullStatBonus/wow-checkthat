@@ -36,7 +36,7 @@ Skip this section if all seven scenes are already saved on this build. Start wit
 3. Point at the black CTProbe box. It disappears.
 4. Open the world map for a second, then close it.
 5. Open an empty chat box, wait a second without typing, then press Escape.
-6. Use a spell that gives you a helpful effect. Let ordinary say, yell, channel and system messages arrive in the first chat window while you play. CTProbe confirms each new type in memory. Wait for `C7: complete` before reloading if you need all four. If an event arrives without a matching line, check that the first chat window displays that type. If the hook or registration fails, repeat `/ctp gaps play` after login. Do not send test messages.
+6. Use a spell that gives you a helpful effect. Let ordinary say, yell, channel and system messages arrive in the first chat window while you play. CTProbe confirms each new type in memory. Wait for `C7: complete` before reloading if you need all four. If an event has no unique match, check that the first window displays that type. Identical or reformatted lines can stay pending. Let a distinct line arrive in a later frame. If the hook or registration fails, repeat `/ctp gaps play` after login. Do not send test messages.
 7. Type `/ctp gaps off` and then `/reload`. You can move the item back now.
 
 ## Isolated checks

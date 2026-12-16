@@ -45,11 +45,17 @@ for _, client in ipairs(W.BOTH) do
         W.final(function(_, st)
             local frames, parents = st.surface.game.frames, st.frames.parents9
             local complete
-            sample(st, "W13", function(row)
+            sample(st, "W13", function(row, source)
                 if row.complete == true then
                     assert(not complete, "ambiguous W13 capture")
                     complete = assert(row.frames, "missing W13 frame observations")
+                    local count = 0
+                    for _ in pairs(complete) do count = count + 1 end
+                    local legacy = name == "forever" and source == "1.60.1.71346" and row.total == 10732 and count == 10710
+                    T.ok(count == row.total or legacy, "W13 frame count differs from the observation")
                     representativeParents(complete, name)
+                    T.ok(complete.MainActionBarButtonContainer1 and (name ~= "forever" or complete.ContainerFrame1),
+                        "W13 missing observed parent frame")
                     compareParents(frames, parents, complete)
                     T.ok(rawequal(ActionButton1:GetParent(), assert(_G[complete.ActionButton1.parent])))
                     T.eq(ActionBarActionEventsFrame:GetParent(), nil)

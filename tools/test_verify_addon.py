@@ -218,6 +218,14 @@ class Verification(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("ambiguous W13", result.stdout + result.stderr)
 
+            del rows["duplicate"]
+            full = current["v"]
+            full["frames"] = {key: full["frames"][key] for key in
+                              ("ActionButton1", "ActionBarActionEventsFrame", "BackpackTokenFrame")}
+            result = replay()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("W13 frame count", result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_friendly_selection_uses_independent_reactions(self):
         bundle = aligned_gaps()["forever"]
@@ -243,6 +251,22 @@ class Verification(unittest.TestCase):
             self.assertIn("invalid friendly target reaction", result.stdout + result.stderr)
             del row["targetReaction"]
             self.assertNotEqual(replay().returncode, 0)
+
+    def test_frame_parent_credit_rejects_truncated_complete_scans(self):
+        for client, bundle in aligned_gaps().items():
+            rec = next(r["v"] for r in bundle["gaps"]["W13"].values() if r["v"].get("complete"))
+            with patch.dict(v.CALIBRATION_FIELDS, {"W13": ("frames",)}, clear=True):
+                self.assertEqual(v.gap_build(bundle, client), bundle["build"])
+                keep = {k: rec["frames"][k] for k in ("ActionButton1", "ActionBarActionEventsFrame", "BackpackTokenFrame")
+                        if k in rec["frames"]}
+                with patch.dict(rec, frames=keep):
+                    self.assertEqual(v.gap_build(bundle, client), "missing")
+                with patch.dict(rec, frames=keep, total=len(keep)):
+                    self.assertEqual(v.gap_build(bundle, client), "missing")
+                with patch.dict(rec, total=len(rec["frames"]) + 1):
+                    self.assertEqual(v.gap_build(bundle, client), "missing")
+                with patch.dict(rec, total=True):
+                    self.assertEqual(v.gap_build(bundle, client), "missing")
 
     def test_current_sessions_must_independently_supply_all_scenes(self):
         for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
@@ -697,6 +721,9 @@ class Verification(unittest.TestCase):
                     for row in rows.values():
                         row.pop("sourceBuild", None)
                 gaps[cl]["build"] = "1"
+                for row in gaps[cl]["gaps"]["W13"].values():
+                    if row["v"].get("complete"):
+                        row["v"]["total"] = len(row["v"]["frames"])
 
             def read_builds():
                 for filename, data in (("values", clients), ("gaps", gaps)):

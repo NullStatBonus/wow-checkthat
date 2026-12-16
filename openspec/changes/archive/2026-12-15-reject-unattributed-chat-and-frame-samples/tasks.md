@@ -1,0 +1,3 @@
+- [x] Reproduce filtered messages and truncated scans passing incorrectly.
+- [x] Test both listener orders, secret values, duplicate bodies and watch changes.
+- [x] Verify frame counts, roots and recorded parents on both pins.

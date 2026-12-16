@@ -197,6 +197,51 @@ test("play reports chat progress across profiles and pairs separate lines in one
     T.ok(not logged("Private") and not logged("Sender"))
 end)
 
+test("play never assigns filtered chat or unrelated output to another event", function()
+    local st, G, fire = session()
+    local hook
+    H.stub(_G, "hooksecurefunc", function(t, name, fn)
+        if t == ChatFrame1 and name == "AddMessage" then hook = fn end
+    end)
+    SlashCmdList.CTPROBE("gaps play")
+    for _, first in ipairs({ true, false }) do
+        G.db().C7 = nil
+        hook(ChatFrame1, "Addon diagnostic")
+        fire("CHAT_MSG_SAY", "Filtered")
+        if first then hook(ChatFrame1, "[Sender] yells: Visible") end
+        fire("CHAT_MSG_YELL", "Visible")
+        if not first then hook(ChatFrame1, "[Sender] yells: Visible") end
+        st.advance(0.1)
+        T.eq(G.has("C7", "SAY"), false)
+        T.eq(G.db().C7.v.YELL.shape, "[a] a: a")
+    end
+    T.ok(not logged("Filtered") and not logged("Visible") and not logged("Sender"))
+end)
+
+test("play drops ambiguous, secret and previous-watch lines", function()
+    local st, G, fire = session()
+    local hook
+    H.stub(_G, "issecretvalue", function(v) return v == "Restricted" end)
+    H.stub(_G, "hooksecurefunc", function(t, name, fn)
+        if t == ChatFrame1 and name == "AddMessage" then hook = fn end
+    end)
+    SlashCmdList.CTPROBE("gaps play")
+    hook(ChatFrame1, "Restricted")
+    fire("CHAT_MSG_SYSTEM", "Restricted")
+    fire("CHAT_MSG_SAY", "Same")
+    fire("CHAT_MSG_YELL", "Same")
+    hook(ChatFrame1, "Same")
+    st.advance(0.1)
+    T.eq(G.has("C7"), false)
+    hook(ChatFrame1, "Old")
+    SlashCmdList.CTPROBE("gaps play")
+    fire("CHAT_MSG_SYSTEM", "New")
+    hook(ChatFrame1, "New")
+    st.advance(0.1)
+    T.ok(G.has("C7", "SYSTEM"))
+    T.ok(not logged("Restricted"))
+end)
+
 test("play reports a missing chat line once without recording feedback as evidence", function()
     local st, G, fire = session()
     local hook

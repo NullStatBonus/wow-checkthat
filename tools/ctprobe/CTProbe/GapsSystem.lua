@@ -499,22 +499,7 @@ end)
 -- hyperlink labels keep their brackets, and the link types and colour codes are listed. No name, channel name or message text is kept.
 -- Either listener can run first. Consume each event and line once, including
 -- repeated kinds already saved. Never pair across frames or report raw text.
-local chat = { events = {}, lines = {}, clearing = false }
-local function chatNewFrame()
-    if chat.clearing then return end
-    chat.clearing = true
-    C_Timer.After(0, function()
-        local pending = chat.events
-        chat.clearing = false; chat.events = {}; chat.lines = {}
-        if not G.watching or not G.sceneEnabled("C7") then return end
-        for _, missed in ipairs(pending) do
-            if not G.watching[missed] and not G.has("C7", missed) then
-                G.watching[missed] = true
-                ns.say("C7: " .. missed .. " event arrived without a matching line in the first chat window.")
-            end
-        end
-    end)
-end
+local chat
 local function chatShape(text)
     local colors, links = {}, {}
     local s = text:gsub("|c(%x%x%x%x%x%x%x%x)", function(c) colors[#colors + 1] = c; return "\1" end)
@@ -544,24 +529,74 @@ local function chatRecord(variant, text)
         G.chatProgress()
     end
 end
+-- A filtered event and unrelated output can share a frame. For focused
+-- public chat, match the body in memory and discard non-unique matches.
+local function chatNewFrame()
+    local watch = G.watching
+    if chat and chat.watch == watch then return end
+    local frame = { watch = watch, events = {}, lines = {} }
+    chat = frame
+    C_Timer.After(0, function()
+        if chat ~= frame then return end
+        chat = nil
+        if not watch or watch ~= G.watching or not G.sceneEnabled("C7") then return end
+        local events, lines = frame.events, frame.lines
+        for _, event in ipairs(events) do
+            for _, line in ipairs(lines) do
+                if (not event.id or not line.id or event.id == line.id) and line.text:find(event.body, 1, true) then
+                    event.matches = event.matches + 1
+                    line.matches = line.matches + 1
+                    event.line = line
+                end
+            end
+        end
+        for _, event in ipairs(events) do
+            local kind = event.kind
+            if not frame.overflow and event.matches == 1 and event.line.matches == 1 then
+                chatRecord(kind, event.line.text)
+            elseif not watch[kind] and not G.has("C7", kind) then
+                watch[kind] = true
+                ns.say("C7: " .. kind .. " event arrived without a unique matching line in the first chat window.")
+            end
+        end
+    end)
+end
+local function private(value)
+    return type(issecretvalue) == "function" and issecretvalue(value)
+end
 G.scene("C7", {
     events = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY", "CHAT_MSG_RAID", "CHAT_MSG_CHANNEL", "CHAT_MSG_WHISPER",
         "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_EMOTE", "CHAT_MSG_SYSTEM", "CHAT_MSG_LOOT" },
     setup = function()
         local cf = rawget(_G, "ChatFrame1")
         if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return false end
-        hooksecurefunc(cf, "AddMessage", function(_, text)
-            if not G.sceneEnabled("C7") or type(text) ~= "string" then return end
+        hooksecurefunc(cf, "AddMessage", function(_, text, _, _, _, id)
+            if not G.sceneEnabled("C7") or private(text) or type(text) ~= "string" then return end
             if text:find("|cff66ccffCTProbe|r ", 1, true) then return end
             chatNewFrame()
+            if G.watching then
+                if #chat.lines >= 5 then chat.overflow = true
+                elseif not private(id) then
+                    chat.lines[#chat.lines + 1] = { text = text, id = id, matches = 0 }
+                end
+                return
+            end
             local variant = table.remove(chat.events, 1)
             if variant then chatRecord(variant, text)
             elseif #chat.lines < 5 then chat.lines[#chat.lines + 1] = text end
         end)
     end,
-    read = function(event)
+    read = function(event, body)
         local variant = event:gsub("^CHAT_MSG_", "")
         chatNewFrame()
+        if G.watching then
+            if #chat.events >= 5 then chat.overflow = true
+            elseif not private(body) and type(body) == "string" and body ~= "" then
+                local info = variant ~= "CHANNEL" and ChatTypeInfo and ChatTypeInfo[variant]
+                chat.events[#chat.events + 1] = { kind = variant, body = body, id = info and info.id, matches = 0 }
+            end
+            return
+        end
         local added = table.remove(chat.lines, 1)
         if added then chatRecord(variant, added)
         elseif #chat.events < 5 then chat.events[#chat.events + 1] = variant end
