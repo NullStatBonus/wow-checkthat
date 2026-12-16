@@ -13,12 +13,12 @@ package.loaded["checkthat.recordedBundled"] = false
 local candidateLog = os.getenv("CT_CALIBRATION_LOG")
 local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3 }
 local function calibration(path)
-    local preview = not path and not candidateLog and package.loaded["checkthat.preview"]
+    local source = "tools/clients/measured-gaps.json"
+    local preview = (not path or path == source) and not candidateLog and package.loaded["checkthat.preview"]
     local log = not path and (candidateLog or preview)
     local open = io.open
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
-    local source = "tools/clients/measured-gaps.json"
     local dir = (not path or path == source) and os.getenv("CT_CALIBRATION_DIR")
     local function decode(file)
         local f = assert(open(file, "rb"), "missing measurement: " .. file)

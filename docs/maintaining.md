@@ -313,6 +313,10 @@ python3 tools/preview_calibration.py /path/to/CTProbe.lua U6 selection 'forever 
 
 The arguments select the saved file, group, test file area and literal test name fragment. Only rows from the latest saved build enter the temporary fixture. Both builds must appear in the reviewed Forever build order. The recording can be newer than the simulator. A match requires the test to read that group and pass. It grants no release credit. Keep the saved file private.
 
+Use `W16 dialog 'forever W16'` for the popup and `T4 tooltip 'forever CTProbe T4'` for tooltip refresh. The 71427 tooltip comparison needs T3 on the same build and profile. The companion does not count as a separate T3 replay.
+
+To check static data ingestion, add `--static` to a comparison for `I6 item_fields 'forever I6 all'`, `S4 tree 'Forever S4'` or `S13 tree 'Forever S13'`. This mode supplies the captured item or trait data to the corresponding provider while retaining the bundled API surface. A match checks the round trip through the simulated API. It cannot establish independent agreement with the bundled data. Omit the flag to check that agreement.
+
 The U6 command also replays each current friendly NPC diagnostic separately. It reports the target-to-player reaction and selection type. A failure in either the original group or any diagnostic returns exit 1. Missing diagnostics leave the original result unchanged. Never use a later diagnostic to infer a missing reverse reaction in an older scene.
 
 The importer retains separate C7, U6, I3, I7, I13 and I18 scenes for one build and profile. Conversation replay checks each profile separately. A menu with both a quest and a vendor choice covers the options case. The quest-only case still requires zero options. A repeated scene replaces its earlier reading. The W6 exception for long strings accepts only matching row counts and known row codes. Candidate replays ignore inherited test filters. H4 requires all 38 reviewed addon results including explicit skips. Keep native load experiments disabled.

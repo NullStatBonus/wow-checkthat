@@ -1,0 +1,3 @@
+- [x] Isolate popup comparisons and reject stale or mismatched tooltip companions.
+- [x] Compare against the default provider and test explicit static data ingestion separately.
+- [x] Replay the five affected groups and check candidate isolation.

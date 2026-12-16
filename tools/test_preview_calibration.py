@@ -1,5 +1,6 @@
 """Private diagnostics never grant build credit."""
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -64,7 +65,6 @@ class Preview(unittest.TestCase):
                 self.assertNotIn("MAGE", output.getvalue())
 
     def test_session_dependent_addon_and_clock(self):
-        import json
         data = json.loads((Path(preview.ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]["forever"]
         build = data["build"] = "1.60.1.71427"
         for key in ("M1", "H9"):
@@ -85,3 +85,31 @@ class Preview(unittest.TestCase):
                        dict(calendarMinusGameMinutes=1), dict(serverMinusTimeSeconds=1)):
             with patch.dict(clock, change):
                 self.assertFalse(preview.replay(data, "M1", "calendar", "forever M1"))
+
+    def test_static_replay_requires_explicit_opt_in(self):
+        from test_verify_addon import aligned_gaps
+        data = aligned_gaps()["forever"]
+        data["build"] = "1.60.1.71427"
+        for key in ("I6", "S3", "S4", "S13", "W16"):
+            for row in data["gaps"][key].values():
+                row["sourceBuild"] = data["build"]
+        self.assertTrue(preview.replay(data, "W16", "dialog", "forever W16"))
+        with self.assertRaisesRegex(ValueError, "static"):
+            preview.replay(data, "W16", "dialog", "forever W16", static=True)
+        items = next(iter(data["gaps"]["I6"].values()))["v"]["items"]
+        items["15741"] = '{"b":1,"l":0,"p":4000,"r":0,"s":1,"x":0}'
+        self.assertFalse(preview.replay(data, "I6", "item_fields", "forever I6 all"))
+        self.assertTrue(preview.replay(data, "I6", "item_fields", "forever I6 all", static=True))
+        self.assertTrue(preview.replay(data, "S4", "tree", "Forever S4", static=True))
+        self.assertTrue(preview.replay(data, "S13", "tree", "Forever S13", static=True))
+
+    def test_tooltip_preview_needs_a_current_companion(self):
+        data = {"build": "1.60.1.71427", "gaps": {
+            "T4": {"one": {"sourceBuild": "1.60.1.71427"}},
+            "T3": {"old": {"sourceBuild": "1.60.1.71346"}}}}
+        with self.assertRaisesRegex(ValueError, "no current readings for T3"):
+            preview.replay(data, "T4", "tooltip", "forever CTProbe T4")
+
+        data["gaps"]["T3"]["other"] = {"sourceBuild": data["build"], "v": {}}
+        with self.assertRaisesRegex(ValueError, "profile"):
+            preview.replay(data, "T4", "tooltip", "forever CTProbe T4")

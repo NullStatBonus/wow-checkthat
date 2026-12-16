@@ -46,9 +46,9 @@ local function probePopup(ctx, result)
     StaticPopupDialogs[key] = nil
 end
 
-test("level 9: static popup behavior matches both W16 captures", function()
-    for _, client in ipairs(W.BOTH) do
-        local name, toc = client[1], client[2]
+for _, client in ipairs(W.BOTH) do
+    local name, toc = client[1], client[2]
+    test("level 9: static popup behavior matches " .. name .. " W16 capture", function()
         local result, expected = {}, nil
         W.final(function(ctx, st)
             expected = sample(st, "W16")
@@ -64,7 +64,7 @@ test("level 9: static popup behavior matches both W16 captures", function()
         T.eq(result.visibleArity, expected.visibleFn.n, name .. " W16 StaticPopup_Visible")
         -- Popup height uses simulated font metrics. Compare whether the dialog was sized.
         T.eq(result.height > 0, expected.size.v[2] > 0, name .. " W16 positive height")
-    end
-end)
+    end)
+end
 
 W.finish()

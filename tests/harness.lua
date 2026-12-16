@@ -3346,10 +3346,17 @@ end
     if surface then H.applySurface(st, surface) end
     local claimedByAddons = opts.addons and H.addons(opts.addons, st.level9) or {}
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
+        -- A private round trip tests the captured static data on its own build.
+        -- Keep the actual API surface and candidate comparisons pinned.
+        local dataBuild = surface.build
+        if surface.client == "forever" and hostPackage.loaded["checkthat.preview"]
+                and hostPackage.loaded["checkthat.staticSnapshot"] and not os.getenv("CT_CALIBRATION_LOG") then
+            dataBuild = assert(hostPackage.loaded["checkthat.previewBuild"])
+        end
         -- Level 9 (feat/bar-capi): the client's event list answers C_EventUtils.IsEventValid when the run gave none (tools/events/<client>.json).
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
-            cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and surface.build or nil),
-            recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, surface.build) or nil,
+            cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and dataBuild or nil),
+            recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, dataBuild) or nil,
             generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
