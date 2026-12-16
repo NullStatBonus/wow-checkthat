@@ -140,7 +140,7 @@ G.scene("U6", {
     read = function(event)
         local okV, variant = pcall(targetVariant)
         if not okV then return G.friendlyNotice("target classification failed") end
-        if not event and variant ~= "friendly" then return G.friendlyNotice("waiting for a friendly NPC") end
+        if event == "watch" and variant ~= "friendly" then return G.friendlyNotice("waiting for a friendly NPC") end
         if not variant then return nil end
         local saved = G.has("U6", variant)
         local compare = variant == "friendly" and G.watching and G.refreshBuild()
@@ -155,13 +155,13 @@ G.scene("U6", {
             isPlayer = UnitIsPlayer("target") and true or false,
         }
         if compare then G.friendlyNotice(friendlySample(compare, row)) end
-        if event and not saved then return variant, row end
+        if event ~= "watch" and not saved then return variant, row end
     end,
 })
 
 -- Read an existing target for diagnostics only. No target change occurred.
 function G.watchFriendly()
-    if not pcall(G.readers.U6.spec.read) then G.friendlyNotice("target reader failed") end
+    if not pcall(G.readers.U6.spec.read, "watch") then G.friendlyNotice("target reader failed") end
 end
 
 -- U7: UnitNameUnmodified("player"): only the type and length of each return (the call returns the name and the realm).

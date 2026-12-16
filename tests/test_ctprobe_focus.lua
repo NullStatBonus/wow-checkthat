@@ -244,6 +244,10 @@ test("watch samples an already selected friendly NPC without fabricating a targe
     T.ok(logged("U6: friendly selection saved"))
     T.same(CTProbeDB.friendlySelection[G.build()]["5-3"].targetReaction.v, { 5 })
     T.eq(G.has("U6"), false)
+    local variant, row = G.readers.U6.spec.read()
+    T.eq(variant, "friendly", "direct calibration read")
+    T.same(row.targetReaction.v, { 5 })
+    T.eq(G.has("U6"), false)
     reverse = nil
     fire("PLAYER_TARGET_CHANGED")
     fire("PLAYER_TARGET_CHANGED")
