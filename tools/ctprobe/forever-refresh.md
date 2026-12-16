@@ -6,6 +6,8 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 **Setup** Use the six development folders from this directory. The regular deployment script copies CTProbe alone. The companions supply startup, dependency and reload observations. Keep CheckThat installed for the tick sound. For full coverage use a level 10 character and a level 1 character with your existing bindings. Missing prerequisites leave individual gaps open.
 
+On these builds, `/ctp gaps`, `ct gaps --check` and `ct gaps --preview` group step 12 by command. U1 and S3 use the main character. S4 uses the shallow node check on that character. Only starter and default binding checks need level 1. A collected reading can still fail calibration.
+
 ## Short follow-up for friendly targets and chat
 
 Use this only for the outstanding U6 and C7 checks. Keep the current saved data. Enable the updated CTProbe. Use one character and one login. Skip the other sections.

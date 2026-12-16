@@ -208,6 +208,23 @@ local function logged(text)
     end
 end
 
+test("refresh readiness separates character and node checks from the starter", function()
+    local _, G = session()
+    G.db()
+    local main = { U1 = { v = { stats = {1} } }, S3 = { v = { specs = {1} } },
+        S4 = { v = { treeIDs = {1} } }, U2 = { v = { defense = {1} } } }
+    CTProbeDB.gaps[G.build()]["MAGE-Gnome-10"] = main
+    for _, id in ipairs({ "U1", "S3", "S4" }) do T.ok(G.collected({ id = id, cat = "C" }), id) end
+    T.eq(G.collected({ id = "U2", cat = "C" }), false)
+    main.S3 = { err = "failed" }
+    main.S4 = nil
+    G.report()
+    T.ok(logged("/ctp gaps character"))
+    T.ok(logged("/ctp gaps nodes"))
+    T.ok(logged("/ctp gaps starter"))
+    T.ok(not logged("collect-fresh"))
+end)
+
 test("watch samples an already selected friendly NPC without fabricating a target change", function()
     local _, G, fire = session()
     for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false,

@@ -496,6 +496,9 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1 build 713
 7. On a level 1 character, type `/ctp gaps starter`.
    Check: the probe reports saved readings or names missing groups.
    Log: the level 1 character holds up to five starter records.
+8. After the main and starter checks, type `/ctp gaps`.
+   Check: each missing step 12 command appears once. Completed main checks do not request a new character.
+   Log: compare the pending IDs with `ct gaps --check` after saving.
 
 ## 19. Separate Forever readers (CTProbe)
 

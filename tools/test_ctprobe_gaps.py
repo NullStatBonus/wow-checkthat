@@ -295,6 +295,31 @@ class Importer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "M4"):
             self.ct.probe_gaps(self.src)
 
+    def test_refresh_reports_main_and_starter_readings_separately(self):
+        for build in self.ct.FOREVER_REFRESH_BUILDS:
+            gaps = {gid: {"MAGE-Gnome-10": {"v": {field: [1]}}}
+                    for gid, field in (("U1", "stats"), ("S3", "specs"), ("S4", "treeIDs"), ("U2", "defense"))}
+            bundle = {"build": build, "gaps": gaps}
+            def pending():
+                return " ".join(line for line in self.ct.gap_readiness({"forever": bundle}, "forever")
+                                if "step 12" in line)
+            self.assertEqual(pending().count("/ctp gaps starter"), 1)
+            self.assertIn("U2", pending())
+            self.assertNotIn("U1 ", pending())
+            self.assertNotIn("collect-fresh", pending())
+            for gid in ("U2", "U4", "U12", "S2", "I12"):
+                gaps[gid] = {"MAGE-Gnome-1": {"v": {"ok": True}}}
+            self.assertIn("/ctp gaps bindings", pending())
+            gaps["C5"] = {"MAGE-Gnome-1": {"v": {"ok": True}}}
+            self.assertEqual(pending(), "")
+            gaps["S4"]["MAGE-Gnome-10"]["sourceBuild"] = "older"
+            gaps["S3"]["MAGE-Gnome-10"] = {"err": "failed"}
+            self.assertIn("/ctp gaps nodes", pending())
+            self.assertIn("/ctp gaps character", pending())
+            self.assertNotIn("level 1", pending())
+            bundle["build"] = "1.60.1.71309"
+            self.assertIn("collect-fresh", pending())
+
     def test_readiness_counts_a_fresh_character_gap_only_from_a_level_1_character(self):
         found = self.ct.probe_gaps(self.src)
         lines = self.ct.gap_readiness(found, "era")

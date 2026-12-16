@@ -445,14 +445,18 @@ function G.chatProgress()
     if #missing == 0 then say("C7: complete. /reload to save when finished.")
     else say("C7: waiting for " .. table.concat(missing, " ") .. " in the first chat window.") end
 end
+local mainFields = { U1 = "stats", S3 = "specs", S4 = "treeIDs" }
 local function collected(g)
     local b = CTProbeDB and CTProbeDB.gaps and CTProbeDB.gaps[G.build()]
     if not b then return false end
     local scenes = scenesByClient[G.client()][g.id]
     if scenes then return #missingScenes(b, g.id, scenes) == 0 end
+    local field = g.cat == "C" and G.refreshBuild() and mainFields[g.id]
     for key, recs in pairs(b) do
         local rec = recs[g.id]
-        if rec and (g.cat ~= "C" or key:find("%-1$")) and (not G.DONE[g.id] or G.DONE[g.id](rec)) then return true end
+        if field then
+            if rec and observed(rec, field) then return true end
+        elseif rec and (g.cat ~= "C" or key:find("%-1$")) and (not G.DONE[g.id] or G.DONE[g.id](rec)) then return true end
     end
     return false
 end
@@ -478,7 +482,19 @@ function G.report()
     say(("gaps: %d of %d collected on this client"):format(done, total))
     if #idle > 0 then say("gaps: not read yet: " .. table.concat(idle, " ")) end
     for _, s in ipairs(ns.gapSteps or {}) do
-        if byStep[s.step] then say(("gaps: step %d%s, waiting for %s: %s"):format(s.step, s.optional and " (optional)" or "", table.concat(byStep[s.step], " "), s.text)) end
+        if s.step == 12 and byStep[12] and G.refreshBuild() then
+            local actions, ids = {}, {}
+            for _, id in ipairs(byStep[12]) do
+                local action = "level 1, /ctp gaps starter"
+                if id == "C5" then action = "level 1 with default keys only, /ctp gaps bindings"
+                elseif mainFields[id] then action = "main character, /ctp gaps " .. (id == "S4" and "nodes" or "character") end
+                if not ids[action] then actions[#actions + 1] = action; ids[action] = {} end
+                table.insert(ids[action], id)
+            end
+            for _, action in ipairs(actions) do
+                say("gaps: step 12, waiting for " .. table.concat(ids[action], " ") .. ": " .. action)
+            end
+        elseif byStep[s.step] then say(("gaps: step %d%s, waiting for %s: %s"):format(s.step, s.optional and " (optional)" or "", table.concat(byStep[s.step], " "), s.text)) end
     end
     if #errs > 0 then say("gaps: read with an error (kept): " .. table.concat(errs, " ")) end
     if #plan > 0 then say("gaps: the CheckThat self-test plan covers " .. table.concat(plan, " ")) end

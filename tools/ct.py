@@ -4614,11 +4614,15 @@ def missing_scenes(client, gid, rows):
     return sorted(required)
 
 
+REFRESH_MAIN_FIELDS = {"U1": "stats", "S3": "specs", "S4": "treeIDs"}
+
+
 def gap_readiness(found, client):
     """Lines saying what the client still needs: collected, by session step, the self-test plan's gaps, and those not on this client."""
     m = gap_manifest()
     bundle = found.get(client) or {}
     have, build = bundle.get("gaps", {}), bundle.get("build")
+    refresh = client == "forever" and build in FOREVER_REFRESH_BUILDS
     scenes = []
     done, total, by_step, idle, plan = 0, 0, {}, [], []
     for g in m["gaps"]:
@@ -4628,8 +4632,12 @@ def gap_readiness(found, client):
             plan.append(g["id"]); continue
         total += 1
         chars = have.get(g["id"], {})
+        field = REFRESH_MAIN_FIELDS.get(g["id"]) if refresh else None
         eligible = [r for c, r in chars.items() if r.get("sourceBuild", build) == build
-                    and (g["category"] != "C" or c.endswith("-1"))]
+                    and (g["category"] != "C" or field or c.endswith("-1"))]
+        if field:
+            eligible = [r for r in eligible if isinstance(r.get("v"), dict)
+                        and isinstance(r["v"].get(field), (dict, list)) and r["v"][field]]
         if g["id"] == "I10":
             eligible = [r for r in eligible if item_moves_complete(r.get("v"), require_return=client == "forever")]
         if g["id"] in PROFILE_SCENES:
@@ -4652,7 +4660,19 @@ def gap_readiness(found, client):
     if idle:
         lines.append("%s: not read yet: %s" % (client, " ".join(idle)))
     for s in m["steps"]:
-        if s["step"] in by_step:
+        if refresh and s["step"] == 12:
+            actions = {}
+            for gid in by_step.get(12, []):
+                if gid == "C5":
+                    action = "level 1 with default keys only, /ctp gaps bindings"
+                elif gid in REFRESH_MAIN_FIELDS:
+                    action = "main character, /ctp gaps " + ("nodes" if gid == "S4" else "character")
+                else:
+                    action = "level 1, /ctp gaps starter"
+                actions.setdefault(action, []).append(gid)
+            for action, ids in actions.items():
+                lines.append(f"{client}: step 12, waiting for {' '.join(ids)}: {action}")
+        elif s["step"] in by_step:
             lines.append("%s: step %d%s, waiting for %s: %s" % (client, s["step"], " (optional)" if s.get("optional") else "", " ".join(by_step[s["step"]]), s["text"]))
     if plan:
         lines.append("%s: the CheckThat self-test plan covers %s (ct verify reads its run)" % (client, " ".join(plan)))
