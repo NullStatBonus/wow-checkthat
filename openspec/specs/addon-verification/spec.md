@@ -1120,3 +1120,14 @@ When the builds differ, the verification report SHALL list probe-build conflicts
 #### Scenario: Inconsistent order in the probe build export
 - **WHEN** a finished or open probe-build result is missing from its saved step order
 - **THEN** the guide withholds import, focus and end instructions for that client
+
+### Requirement: Explain missed public chat observations
+CTProbe SHALL distinguish focused watch and play in its session log. It SHALL report the first missed event per pending public chat type during play without message text or sender identifiers.
+
+#### Scenario: The event body is unavailable
+- **WHEN** a public chat event carries unreadable text during play
+- **THEN** the probe reports the event type and reason while keeping the scene pending
+
+#### Scenario: A later event succeeds
+- **WHEN** an unambiguous match arrives after a warning
+- **THEN** the probe records its structure and confirms success

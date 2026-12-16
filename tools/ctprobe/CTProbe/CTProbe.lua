@@ -2914,7 +2914,8 @@ SlashCmdList.CTPROBE = function(msg)
         elseif group == "watch" or group == "play" then
             CTProbeDB.gapsScenes = nil
             gaps().scenesOn(group == "play" and "play" or true)
-            say("gaps: watching selected scenes until reload")
+            say("gaps: watching selected scenes until reload in " ..
+                (group == "play" and "play mode." or "watch mode. C7 is off."))
         elseif group == "editmode" then
             gaps().readEditMode()
         elseif group == "companions" then

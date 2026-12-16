@@ -479,7 +479,7 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1 build 713
    Check: the probe reports saved readings or names missing groups.
    Log: the current build and character hold up to 24 baseline records in `CTProbeDB.gaps`.
 2. Type `/ctp gaps watch`.
-   Check: chat says the probe watches selected scenes until reload.
+   Check: chat identifies watch mode and says C7 is off.
    Log: `CTProbeDB.gapsScenes` is off. Only the selected scene readers run.
 3. With the watch active, open a nonempty loot window without auto-looting.
    Check: the items stay in the loot window.
@@ -572,10 +572,10 @@ Use a private copy of the previous save. Start outside combat on Forever build 7
    Check: three readings finish in about three seconds.
    Log: U1, S3 and I14 use the running build.
 3. After saving, type `/ctp gaps play` on a level 10 character.
-   Check: C7 lists missing chat types or confirms completion. A black hover box appears unless you already used it on this build.
+   Check: chat confirms play mode. C7 lists missing chat types or confirms completion. A black hover box appears unless you already used it on this build.
    Log: follow the [additional scenes](../tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.
 4. Wait for a missing public chat type to appear in the first chat window.
-   Check: CTProbe confirms a unique match before you reload. A message with no unique match stays pending.
+   Check: CTProbe confirms a unique match or explains the first missed event of that type. A missed event stays pending.
    Log: CTProbeDB.log shows the C7 type. CTProbeDB.gaps holds its line structure. The preview lists any chat types still missing on that build.
 
 ## 23. Focused scene readiness (CTProbe)

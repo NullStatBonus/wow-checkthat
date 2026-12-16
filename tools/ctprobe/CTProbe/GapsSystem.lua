@@ -531,6 +531,11 @@ local function chatRecord(variant, text)
 end
 -- A filtered event and unrelated output can share a frame. For focused
 -- public chat, match the body in memory and discard non-unique matches.
+local function chatMiss(watch, kind, reason)
+    if watch[kind] or G.has("C7", kind) then return end
+    watch[kind] = true
+    ns.say("C7: " .. kind .. " event " .. reason .. ".")
+end
 local function chatNewFrame()
     local watch = G.watching
     if chat and chat.watch == watch then return end
@@ -554,9 +559,16 @@ local function chatNewFrame()
             local kind = event.kind
             if not frame.overflow and event.matches == 1 and event.line.matches == 1 then
                 chatRecord(kind, event.line.text)
-            elseif not watch[kind] and not G.has("C7", kind) then
-                watch[kind] = true
-                ns.say("C7: " .. kind .. " event arrived without a unique matching line in the first chat window.")
+            elseif frame.overflow then
+                chatMiss(watch, kind, "exceeded the per-frame limit")
+            elseif event.matches > 0 then
+                chatMiss(watch, kind, "had multiple possible matches")
+            elseif frame.unreadable then
+                chatMiss(watch, kind, "had no match and a line was unreadable")
+            elseif #lines == 0 then
+                chatMiss(watch, kind, "had no line in the first chat window")
+            else
+                chatMiss(watch, kind, "did not match the first chat window")
             end
         end
     end)
@@ -571,12 +583,17 @@ G.scene("C7", {
         local cf = rawget(_G, "ChatFrame1")
         if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return false end
         hooksecurefunc(cf, "AddMessage", function(_, text, _, _, _, id)
-            if not G.sceneEnabled("C7") or private(text) or type(text) ~= "string" then return end
+            if not G.sceneEnabled("C7") then return end
+            if private(text) or (G.watching and private(id)) then
+                if G.watching then chatNewFrame(); chat.unreadable = true end
+                return
+            end
+            if type(text) ~= "string" then return end
             if text:find("|cff66ccffCTProbe|r ", 1, true) then return end
             chatNewFrame()
             if G.watching then
                 if #chat.lines >= 5 then chat.overflow = true
-                elseif not private(id) then
+                else
                     chat.lines[#chat.lines + 1] = { text = text, id = id, matches = 0 }
                 end
                 return
@@ -590,8 +607,12 @@ G.scene("C7", {
         local variant = event:gsub("^CHAT_MSG_", "")
         chatNewFrame()
         if G.watching then
-            if #chat.events >= 5 then chat.overflow = true
-            elseif not private(body) and type(body) == "string" and body ~= "" then
+            if private(body) or type(body) ~= "string" or body == "" then
+                chatMiss(G.watching, variant, "text unavailable")
+            elseif #chat.events >= 5 then
+                chat.overflow = true
+                chatMiss(G.watching, variant, "exceeded the per-frame limit")
+            else
                 local info = variant ~= "CHANNEL" and ChatTypeInfo and ChatTypeInfo[variant]
                 chat.events[#chat.events + 1] = { kind = variant, body = body, id = info and info.id, matches = 0 }
             end
