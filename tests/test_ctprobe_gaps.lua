@@ -764,6 +764,23 @@ test("v20: opening Edit Mode reads I17 by itself when the scenes are on", functi
     T.eq(rec.v.open.list.count, 1)
 end)
 
+test("U6 records both friendly reaction directions independently", function()
+    local st, fire, G = session("forever")
+    SlashCmdList.CTPROBE("gaps watch")
+    for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false,
+        UnitIsTapDenied = false, UnitCanAttack = false, UnitIsFriend = true }) do
+        H.stub(_G, k, function() return v end)
+    end
+    H.stub(_G, "UnitReaction", function(a, b)
+        if a == "player" and b == "target" then return 5 end
+        if a == "target" and b == "player" then return 4 end
+    end)
+    fire("PLAYER_TARGET_CHANGED"); st.advance(0.1)
+    local rec = G.db().U6.v.friendly
+    T.same(rec.reaction, { n = 1, v = { 5 } })
+    T.same(rec.targetReaction, { n = 1, v = { 4 } })
+end)
+
 test("v20: U6 reads a red creature as hostile and moves a v19 yellow hostile reading to neutralAttackable", function()
     local st, fire, G = session("era")
     SlashCmdList.CTPROBE("gaps on")

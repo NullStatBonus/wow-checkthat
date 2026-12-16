@@ -1,0 +1,3 @@
+- [x] Reproduce missing reverse reaction and conflicting colors.
+- [x] Test independent reaction inputs, legacy rows and malformed values.
+- [x] Verify the old yellow mismatch remains visible.

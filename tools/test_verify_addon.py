@@ -170,6 +170,32 @@ class Verification(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("ambiguous W13", result.stdout + result.stderr)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_friendly_selection_uses_independent_reactions(self):
+        bundle = aligned_gaps()["forever"]
+        row = next(r["v"]["friendly"] for r in bundle["gaps"]["U6"].values() if "friendly" in r["v"])
+        row["reaction"] = dict(n=1, v=[5])
+        row["targetReaction"] = dict(n=1, v=[4])
+        for key in ("color", "colorExtended"):
+            row[key] = dict(n=4, v=[1, 1, 0, 1])
+        for key in ("selectionType", "selectionTypeExtended"):
+            row[key] = dict(n=1, v=[2])
+        with tempfile.TemporaryDirectory() as tmp:
+            def replay():
+                data = {"forever": dict(build=bundle["build"], gaps={"U6": {"one": {"v": {"friendly": row}}}})}
+                Path(tmp, "U6.json").write_text(json.dumps(data))
+                return ct.run_luajit(["tests/test_level9_selection_calibration.lua", "forever U6"],
+                                     ct.ROOT, env=dict(os.environ, CT_CALIBRATION_DIR=tmp))
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            row["targetReaction"]["v"] = [5]
+            self.assertNotEqual(replay().returncode, 0)
+            row["targetReaction"]["v"] = [0]
+            result = replay()
+            self.assertIn("invalid friendly target reaction", result.stdout + result.stderr)
+            del row["targetReaction"]
+            self.assertNotEqual(replay().returncode, 0)
+
     def test_current_sessions_must_independently_supply_all_scenes(self):
         for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
             with self.subTest(build=current):

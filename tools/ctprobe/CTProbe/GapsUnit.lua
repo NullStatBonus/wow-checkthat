@@ -115,6 +115,7 @@ G.scene("U6", {
             selectionType = G.ret("UnitSelectionType", "target"),
             selectionTypeExtended = G.ret("UnitSelectionType", "target", true),
             reaction = G.ret("UnitReaction", "player", "target"),
+            targetReaction = variant == "friendly" and G.ret("UnitReaction", "target", "player") or nil,
             isPlayer = UnitIsPlayer("target") and true or false,
         }
     end,

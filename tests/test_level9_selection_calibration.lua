@@ -13,7 +13,15 @@ for _, client in ipairs(W.BOTH) do
                     local reaction = row.reaction.v[1]
                     -- The v19 reader labeled an attackable yellow target "hostile".
                     local expected = variant == "hostile" and reaction == 4 and "neutralAttackable" or variant
-                    ctx.character({ target = {
+                    -- For friendly units UnitReaction reads the destination's reaction.
+                    -- Older captures have no reverse reading. Keep the player default.
+                    local reverse = 5
+                    if row.targetReaction ~= nil then
+                        reverse = row.targetReaction.v[1]
+                        T.ok(variant == "friendly" and type(reverse) == "number" and reverse >= 1
+                            and reverse <= 8 and reverse % 1 == 0, "invalid friendly target reaction")
+                    end
+                    ctx.character({ player = { reaction = reverse }, target = {
                         name = "Selection target",
                         reaction = reaction,
                         hostile = reaction <= 4,
@@ -24,6 +32,7 @@ for _, client in ipairs(W.BOTH) do
                     } })
                     local actual, selection = read("U6")
                     T.eq(actual, expected, variant)
+                    if row.targetReaction == nil then selection.targetReaction = nil end
                     T.same(selection, row, variant)
                 end
             end)
