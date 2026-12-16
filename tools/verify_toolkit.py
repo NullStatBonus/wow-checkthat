@@ -75,7 +75,8 @@ def check_pilot(data, plan, *, live=False, pins=None):
     if (plan != expected or data.get("addon") != "RowCheck" or data.get("version") != "0.1.0"
             or data.get("verified") is not live or data.get("replayPassed") is not True
             or data.get("seededControlsPassed") is not True
-            or not counts_match(data, strictFailures=0, conflictingRevisions=0, unreadableRevisions=0)):
+            or not counts_match(data, format=verify_addon.REPORT_FORMAT, strictFailures=0,
+                                conflictingRevisions=0, unreadableRevisions=0)):
         sys.exit("Invalid RowCheck claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
     builds, inventories = verify_addon.calibration_sources()
@@ -108,7 +109,8 @@ def check_pilot(data, plan, *, live=False, pins=None):
             sys.exit(f"Invalid RowCheck {client} measured calls")
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]]
-        if result.get("verified") is not live or result.get("unresolved") != ([] if live else steps):
+        if ("probeConflicts" in result or result.get("verified") is not live
+                or result.get("unresolved") != ([] if live else steps)):
             sys.exit(f"Invalid RowCheck {client} live check status")
         if (result.get("offlinePassed") is not True or not counts_match(result, strictFailures=0)
                 or any(result.get(k) != [] for k in ("openConflicts", "pendingSteps", "pendingEnd",
@@ -138,7 +140,8 @@ def check_pilot(data, plan, *, live=False, pins=None):
             case = cases[row["scenario"]]
             sequence = case["eventSequence"] if isinstance(case, dict) else []
             if (row.get("client") != client or row.get("status") != "verified" or row.get("missingChecks") != []
-                    or row.get("missingEvents") or row.get("matchedEvents", []) != sequence):
+                    or "failedCheck" in row or row.get("missingEvents", None if sequence else []) != []
+                    or row.get("matchedEvents", []) != sequence):
                 sys.exit(f"Invalid RowCheck {client} scenario evidence")
         seeds = result.get("seeds", {})
         if not corpus_scan.complete_seeds(seeds) or not clean_controls(seeds["confidence"], corpus_scan.SEEDS):

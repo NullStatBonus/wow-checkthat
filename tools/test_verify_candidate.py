@@ -27,7 +27,7 @@ class Candidate(unittest.TestCase):
         mocked = patch.object(verify_addon, "calibration_sources", return_value=(self.builds, self.inventories))
         mocked.start()
         self.addCleanup(mocked.stop)
-        self.data = dict(verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
+        self.data = dict(format=15, verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
                          strictFailures=0, seededControlsPassed=True, conflictingRevisions=0, unreadableRevisions=0,
                          planDigest=ct.encode(self.plan).split("!")[2], clients={}, private="sensitive")
         for client, builds in self.builds.items():
@@ -176,6 +176,29 @@ class Candidate(unittest.TestCase):
         row["observations"] = {"row.restore": [{"verdict": "fail"}]}
         with self.assertRaises(SystemExit):
             live.summary(self.data, "a" * 40)
+
+    def test_pilot_refuses_stale_formats_conflicts_and_missing_event_results(self):
+        for pinned in (False, True):
+            for change in ("missing", "previous", "float", "conflict", "missingEvents", "failedCheck"):
+                with self.subTest(pinned=pinned, change=change), self.assertRaises(SystemExit):
+                    data = self.pinned_report() if pinned else copy.deepcopy(self.data)
+                    row = data["clients"]["forever"]
+                    if change == "missing":
+                        del data["format"]
+                    elif change == "previous":
+                        data["format"] = 14
+                    elif change == "float":
+                        data["format"] = 15.0
+                    elif change == "conflict":
+                        row["probeConflicts"] = {"row.restore": ["open-fail"]}
+                    elif change == "missingEvents":
+                        del row["scenarios"][0]["missingEvents"]
+                    else:
+                        row["scenarios"][0]["failedCheck"] = "background restore"
+                    if pinned:
+                        live.pinned_summary(data, self.pins)
+                    else:
+                        live.summary(data, "a" * 40)
 
     def test_false_passes(self):
         for path, value in (("verified", False), ("planDigest", "old"), ("version", "0"), ("conflictingRevisions", 1),

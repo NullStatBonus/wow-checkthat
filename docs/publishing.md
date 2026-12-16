@@ -69,7 +69,7 @@ CT_ENV=build/ui-source.env .venv/bin/python tools/verify_candidate.py --dest <ev
 
 The command extracts the committed Git tree into a new folder and launches the two-client verification there. Before reading private evidence, it runs `luajit tests/run.lua _calibration.lua` with packaged providers. Every required measurement group must be read for each client and all calibration assertions must pass. This checks the recorded cases only. It accepts no previous report. A failed or incomplete run emits no success JSON. Use [the private verification guide](addon-tests.md#verify-both-clients) to review unresolved checks.
 
-Each step needs a finished match on the current build. Older plans, versions and builds may remain in the history. Missing results, unknown statuses and unresolved observations block the claim.
+The release checks require the current report format. A probe conflict, a failed check or a missing event result blocks approval even if the summary says the scenario passed. Each step needs a finished match on the current build. Older plans, versions and builds may remain in the history. Missing results, unknown statuses and unresolved observations block the claim.
 
 After the live comparison succeeds, the gate runs the same candidate again with both pinned Blizzard UI trees and no private input arguments. Both modes must pass the same plan, scenarios and seeded controls. The second run supplies no live credit. The `pinnedUI` summary gives each client's UI commit, minimum provider counts for the pilot and clean controls, and detected and expected faults. If either run fails, the gate emits no success JSON.
 

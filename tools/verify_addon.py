@@ -10,6 +10,8 @@ import tempfile
 import corpus_scan
 import ct
 
+REPORT_FORMAT = 15
+
 
 def writer_version(value):
     return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", value) else "unknown"
@@ -70,7 +72,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
     checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
     predictions = ct.test_predictions({"results": [r for r in got["results"]
                                                     if (r["client"], r.get("scenario")) in checked]})
-    report = dict(format=15, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
+    report = dict(format=REPORT_FORMAT, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
                   strictFailures=len(strict), seededControlsPassed=seed_ok, clients={})
     for cl, flavor in ct.CLIENT_ALIAS.items():

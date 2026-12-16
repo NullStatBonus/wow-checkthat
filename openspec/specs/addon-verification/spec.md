@@ -1138,3 +1138,10 @@ The shared JSON reader SHALL decode unescaped keys and string values without joi
 #### Scenario: Plain and escaped strings share a snapshot
 - **WHEN** the reader encounters empty, plain and escaped strings in one snapshot
 - **THEN** it returns the original values and joins fragments only for strings that contain escapes
+
+### Requirement: Consistent pilot release reports
+Every RowCheck release comparison SHALL require the current integer verification format and reject contradictory probe or scenario details.
+
+#### Scenario: Successful summary with contradictory details
+- **WHEN** a live or offline report includes a different-build probe conflict field, a failed check or no missing-event result for a required event sequence
+- **THEN** the gate rejects the report even if the scenario status is verified
