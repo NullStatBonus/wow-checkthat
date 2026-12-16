@@ -2017,7 +2017,7 @@ local function run(spec, opts)
         if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:find("%z") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
         local stock = STOCK_ADDONS[surface.client][n:lower()]
         if stock then n = stock.name end
-        -- Era's Macro UI replaces its save placeholder when the pinned XML creates MacroFrame.
+        -- Pinned Macro UI bootstrap functions already ran at startup. Load only the editor here.
         local stockToc = n == "Blizzard_MacroUI" and cur.st.stockMacroUIToc
         if stock and not stockToc then
             if inspect then return stock end
@@ -2054,6 +2054,7 @@ local function run(spec, opts)
             local derr, cerr, chunks
             ldeps, derr = loadDeps(tocOpts, dtoc, seen)
             if not ldeps then return "DEP_MISSING", derr end
+            tocOpts.skipBootstrap = stockToc ~= nil
             chunks, cerr = compileToc(Lua51, H, dtoc, tocOpts)
             if not chunks then return "CORRUPT", cerr end
             H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$")

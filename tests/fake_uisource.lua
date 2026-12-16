@@ -694,8 +694,9 @@ end
 function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local index = { files = {}, byName = {}, text = {}, tutorials = {}, hooks = {} }
-    if late and client == "era" then
-        local toc = folder .. "/Blizzard_MacroUI/Blizzard_MacroUI_Classic.toc"
+    if late then
+        local suffix = client == "era" and "_Classic" or ""
+        local toc = folder .. "/Blizzard_MacroUI/Blizzard_MacroUI" .. suffix .. ".toc"
         if readFile(toc) then index.macroUIToc = toc end
     end
     if not late then

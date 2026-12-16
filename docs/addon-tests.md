@@ -749,6 +749,12 @@ For the idle readings of `GetRaisedFrameLevel` and `IsPreventingSecretValues`,
 use a fresh anonymous frame. A raised or restricted frame still reports a
 default. Do not infer stack order or secret handling from the idle result.
 
+With the pinned Forever UI source at level 9, call `ShowMacroFrame()` to
+open the stock editor. Its first load fires `ADDON_LOADED` for
+`Blizzard_MacroUI`. Check `MacroFrame:IsShown()` and
+`MacroFrame:GetParent() == UIParent`. Reopening keeps the same startup
+function and does not fire another load event.
+
 With pinned Era UI source, call `MacroFrame_LoadUI()` to load the stock
 macro editor. The editor replaces the empty save function before
 `ADDON_LOADED`. Without the stock TOC, the runner reports the addon load

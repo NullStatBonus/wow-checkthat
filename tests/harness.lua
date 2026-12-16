@@ -3427,7 +3427,7 @@ for t in ("standard forever camelot mists cata wrath tbc vanilla plunderstorm wo
 -- A TOC line with its [Variable]s filled in and its [Directive value]s read. Returns the line without them, or nil when a
 -- directive leaves the line out on this client (an AllowLoadGameType that names known types but not this one, an
 -- ExcludeLoadGameType that names it, an AllowLoadTextLocale without the locale, Glue or Secure only).
-function H.tocLine(line, client, locale)
+function H.tocLine(line, client, locale, skipBootstrap)
     local g = H.TOC_GAME[client] or H.TOC_GAME.era
     locale = locale or "enUS"
     local keep = true
@@ -3458,6 +3458,7 @@ function H.tocLine(line, client, locale)
             if list[1] == "secure" then keep = false end
             return ""
         elseif n == "bootstrap" or n == "loadintoenvironment" then
+            if n == "bootstrap" and skipBootstrap then keep = false end
             return ""
         end
         return nil -- not a directive: the text stays (a file name with brackets)
@@ -3625,7 +3626,7 @@ function H.tocFiles(toc, opts)
     for line in io.lines(toc) do
         line = line:gsub("\r", "")
         if line:match("%S") and not line:match("^%s*#") then
-            if opts and opts.client then line = H.tocLine(line, opts.client, opts.locale) end
+            if opts and opts.client then line = H.tocLine(line, opts.client, opts.locale, opts.skipBootstrap) end
             if line then
                 local ok, err = add(dir, line)
                 if not ok then return nil, err end
