@@ -135,3 +135,40 @@ class Preview(unittest.TestCase):
             result = preview.batch(data, ["selection", "dialog", "item_fields", "toc", "cache"])
         self.assertEqual(result, {"matched": {"U7", "W16", "H1", "H2", "H7"}, "static": {"I6"},
                                   "unresolved": {"U6", "H4", "T2"}})
+
+    def test_era_auto_detection_and_build_isolation(self):
+        build = "1.15.9.71313"
+        raw = {"U7": {"v": {"n": 2, "1": {"type": "string", "len": 8}, "2": {"type": "nil"}}}}
+        db = dict(gaps={build: {"WARRIOR-Human-1": raw}}, gapsInfo={build: {"toc": 11509}})
+        with patch.object(preview.ct, "sv_json", return_value={"CTProbeDB": db}), \
+                patch.object(sys, "argv", ["preview", "file", "U7", "selection", "era U7"]), \
+                patch.object(sys, "stdout", io.StringIO()) as output:
+            self.assertEqual(preview.main(), 0)
+            self.assertIn("Era " + build, output.getvalue())
+        data = preview.ct.probe_db_gaps(db, "test")["era"]
+        self.assertFalse(preview.replay(data, "U7", "selection", "forever U7", client="era"))
+        data["build"] = data["gaps"]["U7"]["WARRIOR-Human-1"]["sourceBuild"] = "1.15.9.99999"
+        self.assertFalse(preview.replay(data, "U7", "selection", "era U7", client="era"))
+
+    def test_era_batch_uses_era_groups_and_vanilla_reload_cases(self):
+        from test_verify_addon import aligned_gaps
+        data = aligned_gaps()["era"]
+        keys = ("H3", "H5", "S5", "S3", "S4")
+        groups = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in keys}
+        with patch.dict(preview.verify_addon.CALIBRATION_FIELDS, groups, clear=True):
+            result = preview.batch(data, ["reload", "talent"], client="era")
+        self.assertEqual(result, {"matched": {"H3", "H5", "S5", "S3"}, "static": set(), "unresolved": set()})
+
+    def test_batch_rejects_mixed_client_save(self):
+        db = {"gaps": {}, "gapsInfo": {}}
+        for build, toc in (("1.15.9.71313", 11509), ("1.60.1.71427", 16001)):
+            db["gaps"][build] = {"WARRIOR-Human-1": {"U7": {"v": {"n": 2}}}}
+            db["gapsInfo"][build] = {"toc": toc}
+        with patch.object(preview.ct, "sv_json", return_value={"CTProbeDB": db}), \
+                patch.object(sys, "argv", ["preview", "file", "all"]), \
+                patch.object(sys, "stderr", io.StringIO()) as output, \
+                patch.object(preview, "batch") as compare, self.assertRaises(SystemExit) as error:
+            preview.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn("exactly one client", output.getvalue())
+        compare.assert_not_called()

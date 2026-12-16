@@ -6423,13 +6423,15 @@ return function()
     local batch = hostPackage and hostPackage.loaded["checkthat.previewBatch"]
     if batch and os.getenv("CT_CALIBRATION_LOG") then batch = nil end
     local outcomes = batch and {}
+    local client = batch and assert(os.getenv("CT_PREVIEW_CLIENT"))
+    local suffix = client == "era" and "Vanilla" or "Camelot"
     local function trace(e)
         local tb = debug.traceback(tostring(e), 2)
         return (tb:gsub("\n[^\n]*tests/harness%.lua[^\n]*", ""))
     end
     local function test(name, fn)
         if pattern and not name:find(pattern, 1, true) then return end
-        if batch and not (name:lower():find("forever", 1, true) or name:find("Camelot", 1, true)) then return end
+        if batch and not (name:lower():find("%f[%a]" .. client .. "%f[%A]") or name:find(suffix, 1, true)) then return end
         running = true
         local ok, err = xpcall(fn, trace)
         running = false

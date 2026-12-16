@@ -1,0 +1,3 @@
+- [x] Test Era selection, build mismatches and mixed input rejection.
+- [x] Exercise Vanilla reload tests and Era talent groups.
+- [x] Compare the two mounted captures separately.

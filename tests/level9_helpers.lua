@@ -38,8 +38,10 @@ local function calibration(path)
         local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
         if preview then
-            assert(dir and surface.client == "forever" and foreverBuildOrder[surface.build]
-                and (foreverBuildOrder[client.build] or 0) >= foreverBuildOrder[surface.build], label .. " unsupported preview")
+            local era = surface.client == "era" and client.build and client.build == surface.build
+            local forever = surface.client == "forever" and foreverBuildOrder[surface.build]
+                and (foreverBuildOrder[client.build] or 0) >= foreverBuildOrder[surface.build]
+            assert(dir and (era or forever), label .. " unsupported preview")
         else
             assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
         end

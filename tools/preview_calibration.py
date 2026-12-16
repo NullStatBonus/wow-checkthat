@@ -1,4 +1,4 @@
-"""Run private Forever comparisons without updating fixtures or earning credit."""
+"""Run private Era or Forever comparisons without updating fixtures or earning credit."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -11,11 +11,11 @@ import verify_addon
 import verify_toolkit
 
 
-def replay(data, group, area, name, *, static=False):
+def replay(data, group, area, name, *, client="forever", static=False):
     if not re.fullmatch(r"[A-Z]+[0-9]+", group) or not re.fullmatch(r"[a-z0-9_]+", area):
         raise ValueError("invalid group or calibration area")
-    if static and group not in ("I6", "S4", "S13"):
-        raise ValueError("static preview supports I6, S4 and S13 only")
+    if static and (client != "forever" or group not in ("I6", "S4", "S13")):
+        raise ValueError("static preview supports Forever I6, S4 and S13 only")
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "preview.log"
         # T4 needs the same profile's tooltip footer. The companion earns no receipt.
@@ -31,7 +31,7 @@ def replay(data, group, area, name, *, static=False):
             if gid == "T3" and "T4" in current and current["T4"].keys() - rows.keys():
                 raise ValueError("missing T3 for the T4 profile")
             current[gid] = rows
-            snapshot = {"forever": {"build": data["build"], "gaps": {gid: rows}}}
+            snapshot = {client: {"build": data["build"], "gaps": {gid: rows}}}
             (Path(tmp) / (gid + ".json")).write_text(json.dumps(snapshot, allow_nan=False))
         env = verify_toolkit.packaged_env()
         env.pop("CT_CALIBRATION_LOG", None)
@@ -45,16 +45,16 @@ def replay(data, group, area, name, *, static=False):
                       '; package.loaded["checkthat.previewBuild"] = os.getenv("CT_PREVIEW_BUILD")')
         result = ct.run_luajit(["-e", setup,
                                 f"tests/test_level9_{area}_calibration.lua", name], cwd=ct.ROOT, env=env)
-        return result.returncode == 0 and log.exists() and "preview forever " + group in log.read_text().splitlines()
+        return result.returncode == 0 and log.exists() and f"preview {client} {group}" in log.read_text().splitlines()
 
 
-def batch(data, areas=None):
+def batch(data, areas=None, *, client="forever"):
     """Replay each test file once. A failed case vetoes all successes for the same group."""
-    required = set(verify_addon.calibration_groups("forever"))
+    required = set(verify_addon.calibration_groups(client))
     current = {gid: {k: row for k, row in data["gaps"].get(gid, {}).items()
                      if row.get("sourceBuild") == data["build"]} for gid in required}
     issues = {}
-    verify_addon.gap_build(dict(build=data["build"], gaps=current), "forever", issues=issues)
+    verify_addon.gap_build(dict(build=data["build"], gaps=current), client, issues=issues)
     if data["build"] == "1.60.1.71427" and current.get("T4", {}).keys() - current.get("T3", {}).keys():
         issues["T4"] = "missing companion"
     tests = Path(ct.ROOT) / "tests"
@@ -64,11 +64,11 @@ def batch(data, areas=None):
     with tempfile.TemporaryDirectory() as tmp:
         for gid, rows in current.items():
             if rows:
-                snapshot = {"forever": {"build": data["build"], "gaps": {gid: rows}}}
+                snapshot = {client: {"build": data["build"], "gaps": {gid: rows}}}
                 (Path(tmp) / (gid + ".json")).write_text(json.dumps(snapshot, allow_nan=False))
         env = verify_toolkit.packaged_env()
         env.pop("CT_CALIBRATION_LOG", None)
-        env["CT_CALIBRATION_DIR"] = tmp
+        env.update(CT_CALIBRATION_DIR=tmp, CT_PREVIEW_CLIENT=client)
 
         def run(path):
             log = Path(tmp) / (path.name + ".log")
@@ -92,9 +92,12 @@ def batch(data, areas=None):
     matched -= failed
     for gid, area, name in (("I6", "item_fields", "forever I6 all"), ("S4", "tree", "Forever S4"),
                             ("S13", "tree", "Forever S13")):
-        if gid in failed and gid not in issues and (gid == "I6" or not issues.keys() & {"S3", "S4", "S13"}):
-            if replay(data, gid, area, name, static=True):
-                static.add(gid)
+        if client != "forever" or gid not in failed or gid in issues:
+            continue
+        if gid != "I6" and issues.keys() & {"S3", "S4", "S13"}:
+            continue
+        if replay(data, gid, area, name, static=True):
+            static.add(gid)
     return {"matched": matched, "static": static, "unresolved": required - matched - static}
 
 
@@ -131,29 +134,32 @@ def main():
         parser.error("supply a group, area and test name or all")
     try:
         db = ct.sv_json(args.source).get("CTProbeDB")
-        data = ct.probe_db_gaps(db, args.source).get("forever")
-        if not data:
-            raise ValueError("no Forever observations")
+        captures = ct.probe_db_gaps(db, args.source)
+        if len(captures) != 1:
+            raise ValueError("supply observations from exactly one client")
+        client, data = next(iter(captures.items()))
+        label = "Era" if client == "era" else "Forever"
         pairs = {}
-        if args.group in ("U6", "all"):
+        if client == "forever" and args.group in ("U6", "all"):
             pairs = friendly_results(db.get("friendlySelection", {}), data["build"])
             if not pairs:
                 print("No current friendly selection diagnostics.")
             for key, matched in sorted(pairs.items()):
                 print(f"Diagnostic only. Reverse reaction {key[0]}, type {key[2]}", "matched" if matched else "failed")
         if args.group == "all":
-            groups = batch(data)
+            groups = batch(data, client=client)
             if not all(pairs.values()):
                 groups["matched"].discard("U6")
                 groups["unresolved"].add("U6")
-            print("Diagnostic only, no credit. Forever", data["build"])
+            print("Diagnostic only, no credit.", label, data["build"])
             for kind, ids in groups.items():
                 print(kind, len(ids), *([] if kind == "matched" else sorted(ids)))
             return int(bool(groups["static"] or groups["unresolved"]))
-        ok = replay(data, args.group, args.area, args.name, static=args.static)
+        ok = replay(data, args.group, args.area, args.name, client=client, static=args.static)
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    print("Static round trip, no credit. Forever" if args.static else "Diagnostic only, no credit. Forever", data["build"], args.group, "matched" if ok else "failed")
+    print("Static round trip, no credit." if args.static else "Diagnostic only, no credit.",
+          label, data["build"], args.group, "matched" if ok else "failed")
     return 0 if ok and all(pairs.values()) else 1
 
 

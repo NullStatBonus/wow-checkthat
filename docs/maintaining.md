@@ -304,24 +304,25 @@ The candidate command checks build alignment before creating an archive or launc
 
 Use `ct gaps --src /path/to/CTProbe.lua --preview` to check a merge in memory. Pass `-o` to select a different existing bundle. Exit 0 means the source, census and required readings agree on the build. Exit 1 means missing or mismatched evidence. Exit 2 means invalid input. Use `--check` for the incoming file alone. Preview checks C7 chat structure and compares U6 outcomes for matching recorded inputs on the same build. A U6 mismatch needs investigation even if all scene names are present. Replay still needs to pass. Build 71427 stays pending against a 71346 census.
 
-Run `python3 tools/preview_calibration.py /path/to/CTProbe.lua all` to check all required Forever groups from one save. The command parses the save once. It runs the calibration files in parallel, using `CT_JOBS` or up to eight workers by default. Keep Forever test names identifiable with `forever` or `Camelot`. Each group needs a current sample and a completed comparison. A failure in any case for the group overrides a match in another case.
+Run `python3 tools/preview_calibration.py /path/to/CTProbe.lua all` to check all required groups from one Era or Forever save. The command parses the save once and uses the recorded interface number to select the client. Use separate saves for each client. Era requires the exact bundled census build. It runs the calibration files in parallel, using `CT_JOBS` or up to eight workers by default. Include the client word (`era` or `forever`) or TOC suffix (`Vanilla` or `Camelot`) in each client test name. Each group needs a current sample and a completed comparison. A failure in any case for the group overrides a match in another case.
 
 The summary separates direct matches, static round trips and unresolved groups. Exit 0 requires all groups to match directly. Exit 1 indicates a static-only match or unresolved group. Exit 2 indicates invalid input or an incomplete runner. This diagnostic cannot issue release credit.
 
-To compare one private Forever group against the bundled simulator, run a named calibration test from the repository root.
+To compare one private group against the bundled simulator, run a named calibration test from the repository root.
 
 ```sh
+python3 tools/preview_calibration.py /path/to/era/CTProbe.lua U7 selection 'era U7'
 python3 tools/preview_calibration.py /path/to/CTProbe.lua C7 chat 'C7 forever'
 python3 tools/preview_calibration.py /path/to/CTProbe.lua U6 selection 'forever U6'
 ```
 
-The arguments select the saved file, group, test file area and literal test name fragment. Only rows from the latest saved build enter the temporary fixture. Both builds must appear in the reviewed Forever build order. The recording can be newer than the simulator. A match requires the test to read that group and pass. It grants no release credit. Keep the saved file private.
+The arguments select the saved file, group, test file area and literal test name fragment. Only rows from the latest saved build enter the temporary fixture. For Forever, both builds must appear in the reviewed build order. The recording can be newer than the simulator. A match requires the test to read that group and pass. It grants no release credit. Keep the saved file private.
 
 Use `W16 dialog 'forever W16'` for the popup and `T4 tooltip 'forever CTProbe T4'` for tooltip refresh. The 71427 tooltip comparison needs T3 on the same build and profile. The companion does not count as a separate T3 replay.
 
-To check static data ingestion, add `--static` to a comparison for `I6 item_fields 'forever I6 all'`, `S4 tree 'Forever S4'` or `S13 tree 'Forever S13'`. This mode supplies the captured item or trait data to the corresponding provider while retaining the bundled API surface. A match checks the round trip through the simulated API. It cannot establish independent agreement with the bundled data. Omit the flag to check that agreement.
+To check Forever static data ingestion, add `--static` to a comparison for `I6 item_fields 'forever I6 all'`, `S4 tree 'Forever S4'` or `S13 tree 'Forever S13'`. This mode supplies the captured item or trait data to the corresponding provider while retaining the bundled API surface. A match checks the round trip through the simulated API. It cannot establish independent agreement with the bundled data. Omit the flag to check that agreement.
 
-The U6 command also replays each current friendly NPC diagnostic separately. It reports the target-to-player reaction and selection type. A failure in either the original group or any diagnostic returns exit 1. Missing diagnostics leave the original result unchanged. Never use a later diagnostic to infer a missing reverse reaction in an older scene.
+For Forever, the U6 command also replays each current friendly NPC diagnostic separately. It reports the target-to-player reaction and selection type. A failure in either the original group or any diagnostic returns exit 1. Missing diagnostics leave the original result unchanged. Never use a later diagnostic to infer a missing reverse reaction in an older scene.
 
 The importer retains separate C7, U6, I3, I7, I13 and I18 scenes for one build and profile. Conversation replay checks each profile separately. A menu with both a quest and a vendor choice covers the options case. The quest-only case still requires zero options. A repeated scene replaces its earlier reading. The W6 exception for long strings accepts only matching row counts and known row codes. Candidate replays ignore inherited test filters. H4 requires all 38 reviewed addon results including explicit skips. Keep native load experiments disabled.
 
