@@ -231,6 +231,31 @@ test("S4 node lists reject Era before reading a trait API", function()
     T.eq(called, false)
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " W23 isolates EditBox cursor changes between text and position setters", function()
+        local st, _, G = session(client)
+        local create = CreateFrame
+        local stages = { SetText = 5, SetMaxLetters = 4, SetNumeric = 3, SetMultiLine = 2, SetEnabled = 1 }
+        H.stub(_G, "CreateFrame", function(kind, ...)
+            local f = create(kind, ...)
+            if kind == "EditBox" then
+                local cursor = 0
+                for method, value in pairs(stages) do
+                    f[method] = function() cursor = value end
+                end
+                f.GetCursorPosition = function() return cursor end
+            end
+            return f
+        end)
+        runIds(st, G, { "W23" })
+        local setters = G.db().W23.v.types.EditBox.setters
+        for method, value in pairs(stages) do
+            T.eq(setters[method].cursorAfter, value, client .. " " .. method)
+        end
+        T.eq(setters.SetCursorPosition.cursorAfter, nil)
+    end)
+end
+
 test("W23 and the template readers make EditBoxes that never take the keyboard and end hidden", function()
     local st, _, G = session("era")
     local boxes, auto = {}, {}

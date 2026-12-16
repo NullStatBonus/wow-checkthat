@@ -1,0 +1,3 @@
+- [x] Reproduce skipped mutations in archived observations.
+- [x] Compare supported fields without issuing full credit.
+- [x] Verify independent cursor readings on both simulated clients and reject modified evidence.

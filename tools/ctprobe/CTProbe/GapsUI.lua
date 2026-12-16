@@ -1131,11 +1131,15 @@ G.async("W23", function(finish)
         for _, m in ipairs(names) do
             if m:find("^Get") or m:find("^Is") or m:find("^Has") or m:find("^Can") then e.getters[m] = compact(callm(w, m)) end
         end
+        local trackCursor = false
         for _, s in ipairs(W23_SETTERS) do
             if type(w[s[1]]) == "function" then
                 local rec = { before = compact(callm(w, s[2])) }
                 rec.err = G.errText(w[s[1]], w, unpack(s[3]))
                 rec.after = compact(callm(w, s[2]))
+                if kind == "EditBox" and s[1] == "SetText" then trackCursor = true end
+                if s[1] == "SetCursorPosition" then trackCursor = false end
+                if trackCursor then rec.cursorAfter = compact(callm(w, "GetCursorPosition")) end
                 e.setters[s[1]] = rec
             end
         end

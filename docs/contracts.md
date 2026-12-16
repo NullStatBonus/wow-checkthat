@@ -1921,10 +1921,14 @@ lines and font strings, setting alpha to 0.5 changed vertex alpha to 128/255.
 Font string text color reflected the preceding vertex color. A fresh status
 bar had no fill texture and stayed white after a color change.
 
-Two transitions per client remain outside that comparison (#899). Setting
-text on an unstyled font string raised a missing font error. The edit box
-cursor read zero after text, length, numeric and multiline changes. The
-recording does not isolate which call determined the cursor position.
+Two transitions per client have partial checks (#899). Replay checks the
+initial nil text of an unstyled font string. Setting text raised a missing
+font error in both clients and left the text nil. The simulator accepts
+the write. Replay also checks that setting the edit box cursor to zero
+succeeds and leaves it at zero. The preceding cursor read zero in game
+and five in the simulator. The original scan cannot identify the cause.
+New full W23 readings record `cursorAfter` after each edit box setter from
+`SetText` up to the call before `SetCursorPosition`. Focused readings omit setters.
 
 The Forever 1.60.1.71427 watch recorded the following observations. The
 bundled census still targets 71346. These comparisons do not certify 71427.

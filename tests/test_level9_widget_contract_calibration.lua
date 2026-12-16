@@ -12,11 +12,6 @@ local function outcome(value)
     return value
 end
 
--- #899: these transitions still differ. Never count them as verified.
-local pending = {
-    FontString = { SetText = true }, EditBox = { SetCursorPosition = true },
-}
-
 -- Native dimensions and alpha use single precision. Keep tuple shape and nil markers exact.
 local function compare(actual, expected, path)
     actual, expected = outcome(actual), outcome(expected)
@@ -99,7 +94,19 @@ for _, client in ipairs(W.BOTH) do
                     local got = assert(observed[kind].setters[name], path)
                     T.ok(reading.before ~= nil and reading.after ~= nil, path)
                     T.ok(reading.err == false or type(reading.err) == "string" and reading.err ~= "", path)
-                    if not (pending[kind] and pending[kind][name]) then
+                    if reading.cursorAfter ~= nil then
+                        T.eq(got.cursorAfter, reading.cursorAfter, path .. ".cursorAfter")
+                    end
+                    -- #899: compare the supported parts without counting a full transition.
+                    if kind == "FontString" and name == "SetText" then
+                        compare(got.before, reading.before, path .. ".before")
+                        T.ok(type(reading.err) == "string" and reading.err:find("Font not set", 1, true), path .. ".err")
+                        T.same(reading.after, { isNil = true }, path .. ".after")
+                    elseif kind == "EditBox" and name == "SetCursorPosition" then
+                        T.eq(reading.before, 0, path .. ".before")
+                        T.eq(got.err, reading.err, path .. ".err")
+                        compare(got.after, reading.after, path .. ".after")
+                    else
                         compare(got.before, reading.before, path .. ".before")
                         if reading.err then
                             T.ok(type(got.err) == "string" and got.err ~= "", path .. ".err")
