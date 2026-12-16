@@ -2546,7 +2546,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     break
 
         providers = {}
-        skipped_scenarios = set()
+        skipped_scenarios, filtered_scenarios = set(), set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
         chosen = collections.defaultdict(set)
         unexplained = collections.defaultdict(set)
@@ -2578,6 +2578,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if res.get("guessedKeys"):
                 guessed_by_client.setdefault(cl, set()).update(res["guessedKeys"])
             skipped_scenarios.update((cl, sid) for sid in res.get("skippedScenarios") or [])
+            filtered_scenarios.update((cl, sid) for sid in res.get("filteredScenarios") or [])
             left += res.get("leftOut") or 0
             names = res.get("nilReads") or []
             names_by_client.setdefault(cl, set()).update(names)
@@ -2610,7 +2611,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         for cl in ("era", "forever"):
             if cl in iface_by_client:
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
-    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
+    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
             "measuredCalls": measured, "mockAnswers": mocks,
             "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
             "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,
@@ -2671,7 +2672,7 @@ def scenario_report(got, required):
             missing = labels
             if not matches:
                 status = "skipped" if (client, name) in got["skippedScenarios"] else "missing"
-            elif len(matches) > 1:
+            elif len(matches) > 1 or (client, name) in got.get("filteredScenarios", ()):
                 status = "duplicate"
             else:
                 test = matches[0]

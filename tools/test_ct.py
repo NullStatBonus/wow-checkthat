@@ -1933,6 +1933,36 @@ ct.test("only", { scenario = "solo", clients = {"era"} }, function() end)
             self.assertEqual(self.run_test(*args)[0], 2)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_name_filter_cannot_hide_a_duplicate_required_scenario(self):
+        required = {client: {"update": ["ready"]} for client in ("era", "forever")}
+        folder = self.folder({"checks.json": json.dumps(required), "tests/test_selected.lua": """
+local ct = ...
+ct.test("primary", {scenario="update", clients={"era"}}, function(ctx) ctx.ok(true, "ready") end)
+ct.test("primary", {scenario="update", clients={"forever"}}, function(ctx) ctx.ok(true, "ready") end)
+""", "tests/test_other.lua": """
+local ct = ...
+ct.test("secondary", {scenario="update", clients={"forever"}}, function() error("filtered body ran") end)
+"""}, bare=True)
+        args = [folder, "--require-scenarios", os.path.join(folder, "checks.json"), "--name", "primary"]
+        for fmt in ("json", "text", "junit"):
+            with self.subTest(fmt=fmt):
+                code, out, err = self.run_test(*args, "--format", fmt)
+                self.assertEqual(code, 1, err + out)
+                self.assertIn("duplicate", out)
+                self.assertNotIn("filtered body ran", out)
+                if fmt == "json":
+                    report = json.loads(out)
+                    self.assertEqual(report["passed"], 2)
+                    self.assertEqual({r["client"]: r["status"] for r in report["scenarios"]},
+                                     {"era": "verified", "forever": "duplicate"})
+
+    def test_scenario_report_accepts_legacy_results_without_filtered_registrations(self):
+        got = {"results": [dict(client="era", scenario="update", ok=True, checks=["ready"])],
+               "skippedScenarios": {("era", "update")}}
+        # Older results also recorded tests intended only for the other client as skipped.
+        self.assertEqual(ct.scenario_report(got, {"era": {"update": ["ready"]}})[0]["status"], "verified")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_scenario_event_origin_separates_injection_from_combat_and_reload(self):
         folder = self.folder({"Core.lua": """
 local f = CreateFrame("Frame")

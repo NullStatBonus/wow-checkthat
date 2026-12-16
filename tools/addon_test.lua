@@ -116,6 +116,12 @@ for _, t in ipairs(tests) do
     if named and not forClient then out.leftOut = out.leftOut + 1 end
     if job.checkScenarios and t.options.scenario and not (forClient and named) then
         out.skippedScenarios[#out.skippedScenarios + 1] = t.options.scenario
+        if forClient then
+            -- A name filter skips execution, not this client's scenario registration.
+            out.format = 2
+            out.filteredScenarios = out.filteredScenarios or {}
+            out.filteredScenarios[#out.filteredScenarios + 1] = t.options.scenario
+        end
     end
     if forClient and named then
         local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
