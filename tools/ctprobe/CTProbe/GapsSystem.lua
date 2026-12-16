@@ -497,13 +497,23 @@ end)
 -- C7: the text ChatFrame1 adds for a chat line. Hooks ChatFrame1.AddMessage once (setup) and, after each CHAT_MSG_ event, reads the first
 -- line added since. Only the STRUCTURE is saved: every run of letters becomes "a", every run of digits "9", every non-ASCII run "u",
 -- hyperlink labels keep their brackets, and the link types and colour codes are listed. No name, channel name or message text is kept.
--- ChatFrame1 may get a CHAT_MSG_ event before or after CTProbe does. The AddMessage hook keeps the lines added this frame; the event sets a flag
--- for this frame (the hook takes the next line while it is on) or takes the first line already added this frame. Both clear on the next frame.
-local chat = { flag = nil, lines = {}, clearing = false }
+-- Either listener can run first. Consume each event and line once, including
+-- repeated kinds already saved. Never pair across frames or report raw text.
+local chat = { events = {}, lines = {}, clearing = false }
 local function chatNewFrame()
     if chat.clearing then return end
     chat.clearing = true
-    C_Timer.After(0, function() chat.clearing = false; chat.flag = nil; chat.lines = {} end)
+    C_Timer.After(0, function()
+        local pending = chat.events
+        chat.clearing = false; chat.events = {}; chat.lines = {}
+        if not G.watching or not G.sceneEnabled("C7") then return end
+        for _, missed in ipairs(pending) do
+            if not G.watching[missed] and not G.has("C7", missed) then
+                G.watching[missed] = true
+                ns.say("C7: " .. missed .. " event arrived without a matching line in the first chat window.")
+            end
+        end
+    end)
 end
 local function chatShape(text)
     local colors, links = {}, {}
@@ -529,27 +539,32 @@ local function chatRecord(variant, text)
     rec.timestampCvar = first("C_CVar.GetCVar", "showTimestamps")
     rec.timestampFormat = type(rawget(_G, "CHAT_TIMESTAMP_FORMAT")) == "string" and G.text(CHAT_TIMESTAMP_FORMAT) or own(type(rawget(_G, "CHAT_TIMESTAMP_FORMAT")))
     G.sceneRead("C7", variant, rec)
+    if G.watching and G.sceneEnabled("C7") then
+        ns.say("C7: saved " .. variant .. " in memory.")
+        G.chatProgress()
+    end
 end
 G.scene("C7", {
     events = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY", "CHAT_MSG_RAID", "CHAT_MSG_CHANNEL", "CHAT_MSG_WHISPER",
         "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_EMOTE", "CHAT_MSG_SYSTEM", "CHAT_MSG_LOOT" },
     setup = function()
         local cf = rawget(_G, "ChatFrame1")
-        if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return end
+        if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return false end
         hooksecurefunc(cf, "AddMessage", function(_, text)
             if not G.sceneEnabled("C7") or type(text) ~= "string" then return end
+            if text:find("|cff66ccffCTProbe|r ", 1, true) then return end
             chatNewFrame()
-            local variant = chat.flag
-            if variant then chat.flag = nil; chatRecord(variant, text)
+            local variant = table.remove(chat.events, 1)
+            if variant then chatRecord(variant, text)
             elseif #chat.lines < 5 then chat.lines[#chat.lines + 1] = text end
         end)
     end,
     read = function(event)
         local variant = event:gsub("^CHAT_MSG_", "")
-        if G.has("C7", variant) then return nil end
         chatNewFrame()
-        local added = chat.lines[1]
-        if added then chatRecord(variant, added) else chat.flag = variant end
+        local added = table.remove(chat.lines, 1)
+        if added then chatRecord(variant, added)
+        elseif #chat.events < 5 then chat.events[#chat.events + 1] = variant end
         return nil
     end,
 })

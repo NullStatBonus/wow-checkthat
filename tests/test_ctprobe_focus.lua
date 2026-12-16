@@ -164,6 +164,92 @@ test("71427 play listens only for the seven additional scenes and stops on mode 
     T.eq(G.db().W18, nil)
 end)
 
+local function logged(text)
+    for _, line in ipairs(CTProbeDB.log) do
+        if line:find(text, 1, true) then return true end
+    end
+end
+
+test("play reports chat progress across profiles and pairs separate lines in one frame", function()
+    local st, G, fire = session()
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
+    local hook
+    H.stub(_G, "hooksecurefunc", function(t, name, fn)
+        if t == ChatFrame1 and name == "AddMessage" then hook = fn end
+    end)
+    G.db()
+    CTProbeDB.gaps[G.build()]["MAGE-Gnome-10"] = { C7 = { v = { CHANNEL = { shape = "a" }, YELL = { shape = "a" } } } }
+    SlashCmdList.CTPROBE("gaps play")
+    T.ok(logged("C7: waiting for SAY SYSTEM"))
+    hook(ChatFrame1, "|cff66ccffCTProbe|r test")
+    hook(ChatFrame1, "[Sender] says: Private")
+    fire("CHAT_MSG_SAY", "Private")
+    hook(ChatFrame1, "Earlier")
+    fire("CHAT_MSG_SAY", "Earlier")
+    fire("CHAT_MSG_SYSTEM", "Sender rolls 24 (1-100)")
+    hook(ChatFrame1, "Sender rolls 24 (1-100)")
+    st.advance(0.1)
+    T.eq(G.db().C7.v.SAY.shape, "[a] a: a")
+    T.eq(G.db().C7.v.SYSTEM.shape, "a a 9 (9-9)")
+    T.ok(logged("C7: saved SAY"))
+    T.ok(logged("C7: saved SYSTEM"))
+    T.ok(logged("C7: complete"))
+    T.ok(not logged("Private") and not logged("Sender"))
+end)
+
+test("play reports a missing chat line once without recording feedback as evidence", function()
+    local st, G, fire = session()
+    local hook
+    H.stub(_G, "hooksecurefunc", function(t, name, fn)
+        if t == ChatFrame1 and name == "AddMessage" then hook = fn end
+    end)
+    SlashCmdList.CTPROBE("gaps play")
+    for i = 1, 2 do
+        fire("CHAT_MSG_SYSTEM", "Private")
+        hook(ChatFrame1, "|cff66ccffCTProbe|r feedback")
+        st.advance(0.1)
+    end
+    local _, count = table.concat(CTProbeDB.log, "\n"):gsub("C7: SYSTEM event", "")
+    T.eq(count, 1)
+    T.eq(G.has("C7", "SYSTEM"), false)
+    T.ok(not logged("Private"))
+end)
+
+test("play reports failed chat setup and retries the hook on the next play command", function()
+    local _, G = session()
+    local tries = 0
+    H.stub(_G, "hooksecurefunc", function(t, name)
+        if t == ChatFrame1 and name == "AddMessage" then
+            tries = tries + 1
+            if tries == 1 then error("Private") end
+        end
+    end)
+    SlashCmdList.CTPROBE("gaps play")
+    T.ok(logged("C7: chat hook unavailable"))
+    T.ok(not logged("Private"))
+    SlashCmdList.CTPROBE("gaps play")
+    T.eq(tries, 2)
+    T.ok(logged("C7: waiting for"))
+    T.eq(G.has("C7"), false)
+end)
+
+test("play reports a rejected public event without logging the registration error", function()
+    session()
+    local create = CreateFrame
+    H.stub(_G, "CreateFrame", function(...)
+        local f = create(...)
+        local register = f.RegisterEvent
+        f.RegisterEvent = function(self, event)
+            if event == "CHAT_MSG_SAY" then error("Private") end
+            return register(self, event)
+        end
+        return f
+    end)
+    SlashCmdList.CTPROBE("gaps play")
+    T.ok(logged("C7: cannot register CHAT_MSG_SAY"))
+    T.ok(not logged("Private"))
+end)
+
 test("play keeps the first two item moves while waiting for other scenes", function()
     local st, G = session()
     H.stub(_G, "GetCursorInfo", function() return nil end)

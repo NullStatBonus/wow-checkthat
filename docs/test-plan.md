@@ -569,8 +569,11 @@ Use a private copy of the previous save. Start outside combat on Forever build 7
    Check: three readings finish in about three seconds.
    Log: U1, S3 and I14 use the running build.
 3. After saving, type `/ctp gaps play` on a level 10 character.
-   Check: a black hover box appears unless you already used it on this build.
+   Check: C7 lists missing chat types or confirms completion. A black hover box appears unless you already used it on this build.
    Log: follow the [additional scenes](../tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.
+4. Wait for a missing public chat type to appear in the first chat window.
+   Check: CTProbe confirms the type before you reload.
+   Log: CTProbeDB.log shows the C7 type. CTProbeDB.gaps holds its line structure.
 
 ## 23. Focused scene readiness (CTProbe)
 

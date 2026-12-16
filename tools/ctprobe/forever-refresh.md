@@ -29,14 +29,14 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 ## Additional scenes for a new build
 
-Skip this section if all seven scenes are already saved on this build. Start with a movable bag item and an empty bag slot. Type `/ctp gaps play`. This replaces the watch. The probe briefly inserts a test link into a focused, visible, empty chat box. It removes only the exact test link. If the text changes or a link remains, press Escape. It sends no messages.
+Skip this section if all seven scenes are already saved on this build. Start with a movable bag item and an empty bag slot. Type `/ctp gaps play`. This replaces the watch. Check the C7 line for the public chat types still missing on this build. The probe briefly inserts a test link into a focused, visible, empty chat box. It removes only the exact test link. If the text changes or a link remains, press Escape. It sends no messages.
 
 1. Pick up the item and put it back in the same slot. Wait six seconds.
 2. Move the same item to the empty slot. Leave it there until the probe stops. I10 needs both moves on one character at the same level. If an older probe grouped them together, check the saved events with `ct gaps --preview` before repeating them.
 3. Point at the black CTProbe box. It disappears.
 4. Open the world map for a second, then close it.
 5. Open an empty chat box, wait a second without typing, then press Escape.
-6. Use a spell that gives you a helpful effect. Let ordinary say, yell, channel and system messages arrive in the first chat window while you play. Do not send test messages.
+6. Use a spell that gives you a helpful effect. Let ordinary say, yell, channel and system messages arrive in the first chat window while you play. CTProbe confirms each new type in memory. Wait for `C7: complete` before reloading if you need all four. If an event arrives without a matching line, check that the first chat window displays that type. If the hook or registration fails, repeat `/ctp gaps play` after login. Do not send test messages.
 7. Type `/ctp gaps off` and then `/reload`. You can move the item back now.
 
 ## Isolated checks

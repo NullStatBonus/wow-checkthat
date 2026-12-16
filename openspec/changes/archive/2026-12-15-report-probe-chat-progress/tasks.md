@@ -1,0 +1,3 @@
+- [x] Test repeated messages, mixed delivery order, missing lines, failed setup, privacy and profile aggregation.
+- [x] Report focused progress, retry setup and consume each line once.
+- [x] Update the capture guide and manual checks.

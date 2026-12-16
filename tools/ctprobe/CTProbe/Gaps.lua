@@ -340,17 +340,26 @@ local installed = {}
 function G.scenesOn(focused)
     G.watching = focused and { selected = focused == "play" and play or watched } or nil
     if G.hoverUpdate then G.hoverUpdate() end
-    if sceneFrame and narrow == focused then return end
+    if sceneFrame and narrow == focused and focused ~= "play" then return end
     narrow = focused
     if sceneFrame then sceneFrame:UnregisterAllEvents() else sceneFrame = CreateFrame("Frame") end
     local by = {}
     for _, id in ipairs(order) do
         local r = readers[id]
         if r.kind == "scene" and forClient(id) and (not focused or G.watching.selected[id]) then
-            if r.spec.setup and not installed[id] then installed[id] = pcall(r.spec.setup) end
+            if r.spec.setup and not installed[id] then
+                local ok, ready = pcall(r.spec.setup)
+                installed[id] = ok and ready ~= false
+            end
             for _, e in ipairs(r.spec.events or {}) do
                 if not focused or id ~= "C7" or publicChat[e] then
-                    if not by[e] then by[e] = {}; pcall(sceneFrame.RegisterEvent, sceneFrame, e) end
+                    if not by[e] then
+                        by[e] = {}
+                        local ok, registered = pcall(sceneFrame.RegisterEvent, sceneFrame, e)
+                        if focused == "play" and publicChat[e] and (not ok or registered == false) then
+                            say("C7: cannot register " .. e)
+                        end
+                    end
                     by[e][#by[e] + 1] = r
                 end
             end
@@ -360,6 +369,7 @@ function G.scenesOn(focused)
         for _, fn in ipairs(sceneHooks) do if not installed[fn] then installed[fn] = pcall(fn) end end
     end
     G.sceneEvents = by
+    if focused == "play" then G.chatProgress() end
     sceneFrame:SetScript("OnEvent", function(_, e, ...) G.onScene(e, ...) end)
 end
 function G.onScene(e, ...)
@@ -415,20 +425,29 @@ local scenesByClient = {
     forever = { I13 = { "options", "quests", "empty" }, C7 = { "SAY", "CHANNEL", "SYSTEM", "YELL" },
         U6 = { "dead", "friendly", "hostile", "neutralAttackable", "player", "tapped" } },
 }
+local function missingScenes(b, id, scenes)
+    local missing = {}
+    for _, variant in ipairs(scenes) do
+        local found = false
+        for _, recs in pairs(b or {}) do
+            if recs[id] and observed(recs[id], variant) then found = true; break end
+        end
+        if not found then missing[#missing + 1] = variant end
+    end
+    return missing
+end
+function G.chatProgress()
+    if not installed.C7 then say("C7: chat hook unavailable. Repeat /ctp gaps play after login.") return end
+    local b = CTProbeDB.gaps and CTProbeDB.gaps[G.build()]
+    local missing = missingScenes(b, "C7", scenesByClient[G.client()].C7)
+    if #missing == 0 then say("C7: complete. /reload to save when finished.")
+    else say("C7: waiting for " .. table.concat(missing, " ") .. " in the first chat window.") end
+end
 local function collected(g)
     local b = CTProbeDB and CTProbeDB.gaps and CTProbeDB.gaps[G.build()]
     if not b then return false end
     local scenes = scenesByClient[G.client()][g.id]
-    if scenes then
-        for _, variant in ipairs(scenes) do
-            local found = false
-            for _, recs in pairs(b) do
-                if recs[g.id] and observed(recs[g.id], variant) then found = true; break end
-            end
-            if not found then return false end
-        end
-        return true
-    end
+    if scenes then return #missingScenes(b, g.id, scenes) == 0 end
     for key, recs in pairs(b) do
         local rec = recs[g.id]
         if rec and (g.cat ~= "C" or key:find("%-1$")) and (not G.DONE[g.id] or G.DONE[g.id](rec)) then return true end
