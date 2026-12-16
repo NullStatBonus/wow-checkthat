@@ -1,0 +1,3 @@
+- [x] Reproduce false passes with conflicting colors and missing chat data.
+- [x] Cover profile, build, reverse reaction and malformed inputs.
+- [x] Check the private 71427 merge in memory and regenerate player instructions.

@@ -268,18 +268,55 @@ class Verification(unittest.TestCase):
                 with patch.dict(rec, total=True):
                     self.assertEqual(v.gap_build(bundle, client), "missing")
 
+    def test_selection_preflight_compares_matching_inputs_on_one_build(self):
+        from copy import deepcopy
+        bundle = aligned_gaps()["forever"]
+        rows = bundle["gaps"]["U6"]
+        original = next(r["v"]["friendly"] for r in rows.values() if "friendly" in r["v"])
+        other = deepcopy(original)
+        extra = {"sourceBuild": bundle["build"], "v": {"friendly": other}}
+        rows["extra"] = extra
+        with patch.dict(v.CALIBRATION_FIELDS, {"U6": ()}, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
+            for key in ("color", "colorExtended"):
+                other[key]["v"] = [1, 1, 0, 1]
+            for key in ("selectionType", "selectionTypeExtended"):
+                other[key]["v"] = [2]
+            self.assertEqual(v.gap_build(bundle, "forever"), "mismatch")
+            other["targetReaction"] = dict(n=1, v=[4])
+            self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
+            other["targetReaction"]["v"] = [False]
+            self.assertEqual(v.gap_build(bundle, "forever"), "missing")
+            del other["targetReaction"]
+            extra["sourceBuild"] = "1.60.1.71309"
+            self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
+
+    def test_public_chat_preflight_requires_observed_layout_and_metadata(self):
+        bundle = aligned_gaps()["forever"]
+        rows = bundle["gaps"]["C7"]
+        say = next(r["v"]["SAY"] for r in rows.values() if "SAY" in r["v"])
+        with patch.dict(v.CALIBRATION_FIELDS, {"C7": ()}, clear=True):
+            self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
+            for change in (dict(shape=""), dict(linkTypes=["channel"]), dict(colorCodes=True),
+                           dict(colors=["invalid"]), dict(timestampCvar=None)):
+                with patch.dict(say, change):
+                    self.assertEqual(v.gap_build(bundle, "forever"), "missing", change)
+
     def test_current_sessions_must_independently_supply_all_scenes(self):
         for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
             with self.subTest(build=current):
                 self._check_scene_history(current, older)
 
     def _check_scene_history(self, current, older):
-        rows = {"old": dict(sourceBuild=older, v={"SAY": [1]}),
-                "new": dict(sourceBuild=current, v={"CHANNEL": [1], "SYSTEM": [1], "YELL": [1]})}
+        captures = aligned_gaps()["forever"]["gaps"]["C7"]
+        lines = {k: v for r in captures.values() for k, v in r["v"].items()}
+        say = lines.pop("SAY")
+        rows = {"old": dict(sourceBuild=older, v={"SAY": say}),
+                "new": dict(sourceBuild=current, v=lines)}
         bundle = dict(build=current, gaps={"C7": rows, "unrelated": {"old": rows["old"]}})
         with patch.dict(v.CALIBRATION_FIELDS, {"C7": ("SAY",)}, clear=True):
             self.assertEqual(v.gap_build(bundle, "forever"), "mixed")
-            rows["new"]["v"]["SAY"] = [1]
+            rows["new"]["v"]["SAY"] = say
             self.assertEqual(v.gap_build(bundle, "forever"), current)
             with patch.dict(rows["old"], sourceBuild="1.60.1.71428"):
                 self.assertNotEqual(v.gap_build(bundle, "forever"), current)

@@ -50,7 +50,7 @@
   {
    "step": 10,
    "minutes": 2,
-   "text": "Wait for any chat line. Then /reload and log out."
+   "text": "If C7 is pending, wait for SAY in the first chat window. Forever also needs CHANNEL, SYSTEM and YELL. Then /reload and log out."
   },
   {
    "step": 11,

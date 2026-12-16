@@ -515,6 +515,62 @@ def tree_hashes(data):
     return out
 
 
+def selection_gap(rows, client, build):
+    """One set of selection outputs per build and independently recorded input."""
+    seen = {}
+    for row in rows.values():
+        for kind, scene in row["v"].items():
+            if not isinstance(scene, dict) or type(scene.get("isPlayer")) is not bool:
+                return "missing"
+            inputs = [row.get("sourceBuild", build), kind, scene["isPlayer"]]
+            for key in ("reaction", "targetReaction"):
+                if key == "targetReaction" and key not in scene:
+                    continue
+                packed = scene.get(key)
+                values = packed.get("v") if isinstance(packed, dict) else None
+                if (not isinstance(values, list) or len(values) != 1 or type(values[0]) is not int
+                        or not 1 <= values[0] <= 8 or type(packed.get("n")) is not int or packed["n"] != 1):
+                    return "missing"
+                inputs.append(values[0])
+            result = {}
+            for key in ("color", "colorExtended", "selectionType", "selectionTypeExtended"):
+                packed = scene.get(key)
+                if client == "era" and key.startswith("selectionType"):
+                    if not isinstance(packed, dict) or packed.get("missing") is not True:
+                        return "missing"
+                    continue
+                values = packed.get("v") if isinstance(packed, dict) else None
+                size = 4 if key.startswith("color") else 1
+                if (not isinstance(values, list) or len(values) != size or type(packed.get("n")) is not int
+                        or packed["n"] != size):
+                    return "missing"
+                if size == 4 and any(type(x) not in (int, float) or not 0 <= x <= 1 for x in values):
+                    return "missing"
+                if size == 1 and type(values[0]) is not int:
+                    return "missing"
+                result[key] = values
+            if seen.setdefault(tuple(inputs), result) != result:
+                return "mismatch"
+
+
+def public_chat_gap(rows):
+    for row in rows.values():
+        for kind, line in row["v"].items():
+            if kind not in ("SAY", "YELL", "CHANNEL", "SYSTEM"):
+                continue
+            if not isinstance(line, dict):
+                return "missing"
+            links, colors = line.get("linkTypes"), line.get("colors")
+            prefix = ["channel", "player"] if kind == "CHANNEL" else ["player"]
+            if (not all(isinstance(line.get(k), str) and line[k] for k in ("shape", "timestampCvar", "timestampFormat"))
+                    or not isinstance(links, list) or not all(isinstance(link, str) for link in links)
+                    or (kind != "SYSTEM" and links[:len(prefix)] != prefix)
+                    or not isinstance(colors, list) or type(line.get("colorCodes")) is not int
+                    or line["colorCodes"] < len(colors)
+                    or any(not isinstance(c, str) or not re.fullmatch(r"[0-9a-fA-F]{8}", c) for c in colors)):
+                return "missing"
+
+
 def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
     build = bundle["build"]
     gaps = bundle.get("gaps", {})
@@ -539,6 +595,12 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False):
                 r.get("v") is None and r.get("err") == "integer overflow attempting to store 2147483648")}
         if name in ct.REQUIRED_SCENES and rows:
             if any(not isinstance(row.get("v"), dict) or not row["v"] for row in rows.values()):
+                return "missing"
+            if name == "U6":
+                issue = selection_gap(rows, client, build)
+                if issue:
+                    return issue
+            if name == "C7" and public_chat_gap(rows):
                 return "missing"
             if name == "I13":
                 # Every menu replays separately. Check its label against the observed counts.

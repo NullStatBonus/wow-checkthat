@@ -205,6 +205,10 @@ class Importer(unittest.TestCase):
         def report(client):
             return self.ct.gap_readiness({client: bundle}, client)
         self.assertIn("forever: C7 missing current scenes: SAY", report("forever"))
+        instructions = next(line for line in report("forever") if "step 10," in line)
+        self.assertNotIn("any chat line", instructions)
+        self.assertIn("SAY", instructions)
+        self.assertIn("SYSTEM", instructions)
         self.assertIn("0 of", report("forever")[0])
         rows["two"]["v"]["SAY"] = {}
         self.assertIn("0 of", report("forever")[0])
@@ -495,13 +499,17 @@ class Importer(unittest.TestCase):
                 code = self.ct.main(["gaps", "--src", self.src, "--preview", "-o", path])
             return code, stream.getvalue()
 
-        with patch.dict(verify_addon.CALIBRATION_FIELDS, {"U6": ()}, clear=True):
+        with open(os.path.join(ROOT, "tools", "clients", "measured-gaps.json")) as source:
+            captures = json.load(source)["clients"][client]["gaps"]["U6"]
+        scenes = {k: v for rec in captures.values() for k, v in rec["v"].items()}
+        db = self.ct.sv_json(self.src)
+        db["CTProbeDB"]["gaps"][build]["WARRIOR-Human-60"]["U6"]["v"] = {"hostile": scenes.pop("hostile")}
+        with patch.dict(verify_addon.CALIBRATION_FIELDS, {"U6": ()}, clear=True), patch.object(self.ct, "sv_json", return_value=db):
             code, message = preview()
             self.assertEqual(code, 1, message)
             self.assertIn("U6: missing", message)
             self.assertFalse(os.path.exists(path))
-            rows = {"WARRIOR-Human-60": dict(sourceBuild=build, v={key: [1] for key in
-                    ("friendly", "dead", "neutralAttackable")})}
+            rows = {"WARRIOR-Human-60": dict(sourceBuild=build, v=scenes)}
             previous = json.dumps(dict(format=2, clients={client: dict(build=build, gaps=dict(U6=rows))}))
             with open(path, "w") as dest:
                 dest.write(previous)
