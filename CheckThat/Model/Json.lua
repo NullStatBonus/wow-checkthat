@@ -125,16 +125,20 @@ end
 
 local dec
 
+local unescape = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
+
 local function decString(s, i)
-    local out, j = {}, i + 1
+    local out, j = nil, i + 1
     while true do
         local a = s:find('["\\]', j)
         if not a then fail(s, i, "unterminated string") end
+        local closing = s:byte(a) == 34
+        if closing and not out then return s:sub(j, a - 1), a + 1 end
+        out = out or {}
         out[#out + 1] = s:sub(j, a - 1)
-        if s:sub(a, a) == '"' then return table.concat(out), a + 1 end
+        if closing then return table.concat(out), a + 1 end
         local e = s:sub(a + 1, a + 1)
-        local map = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
-        if map[e] then out[#out + 1] = map[e]; j = a + 2
+        if unescape[e] then out[#out + 1] = unescape[e]; j = a + 2
         elseif e == "u" then
             local h = s:sub(a + 2, a + 5)
             if not h:match("^%x%x%x%x$") then fail(s, a, "bad escape") end
