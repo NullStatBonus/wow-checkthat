@@ -1221,3 +1221,13 @@ Level 9 SHALL distinguish account and character enablement and replay calendar o
 
 - **WHEN** the server time was one second below the later local timestamp
 - **THEN** the replay advances one second between reads and still checks exact simultaneous time and calendar agreement
+
+### Requirement: Confirm run completion before collection
+
+A handoff for an open run SHALL identify the in-game route to the original character and tell the player to confirm closure and wait for the chat acknowledgement before reloading.
+
+#### Scenario: The original character is unknown
+
+- **WHEN** a completed open run awaits collection
+- **THEN** the guide points to Past runs and Open run without printing a character name
+- **AND** it requests confirmation before saving without asking to repeat the checks

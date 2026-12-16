@@ -990,10 +990,20 @@ def write_handoff(folder, plan, report, got, hooks=None):
                     if value:
                         lines.append(f"    {label}  {value}")
 
+            def find_run():
+                lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
+                lines.append("If needed, use /ct settings home. Past runs lists the character for each run.")
+                lines.append("On that character, select the matching run and choose Open run.")
+
+            def close_run(action):
+                lines.append(f"When complete, {action} and choose Yes in the confirmation window.")
+                lines.append('Wait for "Run ended." in chat. Then use /reload and collect the saved results.')
+
             def finish_instructions():
                 lines.append("Let automatic checks finish. For player decisions, use Pass only if the result matches.")
                 lines.append("Use Partial for a small problem, Fail for a wrong result or Skip if you cannot check it.")
-                lines.append("Use Undo to retry the last result. When finished, end the run, reload and collect the results.")
+                lines.append("Use Undo to retry the last result.")
+                close_run("select End run in the card menu")
 
             previous = []
 
@@ -1017,7 +1027,7 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 instruction("Automatic checks", ", ".join(labels))
 
             if result.get("pendingSteps"):
-                lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
+                find_run()
                 lines.append("Use /ct tracker to continue the open cards. Let background checks finish.")
                 for sec in plan["sections"]:
                     for step in sec["steps"]:
@@ -1031,8 +1041,9 @@ def write_handoff(folder, plan, report, got, hooks=None):
             remaining = [sid for sid in result["unresolved"]
                          if sid not in result["pendingEnd"] and sid not in result["pendingCalibration"]]
             if result["pendingEnd"]:
-                lines.append(f'On the original character, use /ct status run to confirm {plan["addon"]} is active.')
-                lines.append("If complete, use /ct end, reload and collect. If it already ended, collect the latest saved results.")
+                find_run()
+                close_run("use /ct end")
+                lines.append("If it already ended, collect the latest saved results.")
             if not remaining:
                 lines.append("No new player checks requested.")
                 continue
