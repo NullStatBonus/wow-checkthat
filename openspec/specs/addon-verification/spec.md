@@ -1206,3 +1206,18 @@ A private U6 preview SHALL replay every available friendly NPC diagnostic from t
 
 - **WHEN** no matching build has a friendly diagnostic
 - **THEN** the original U6 result stands without substitution from prior builds
+
+### Requirement: Session context in addon and calendar comparisons
+
+Level 9 SHALL distinguish account and character enablement and replay calendar observations without assuming a fixed capture day.
+
+#### Scenario: An addon is disabled for one character
+
+- **WHEN** that character differs from the enabled account default
+- **THEN** the aggregate state is Some and the character state is None
+- **AND** a saved override survives reset and reload
+
+#### Scenario: A clock tick separates consecutive readings
+
+- **WHEN** the server time was one second below the later local timestamp
+- **THEN** the replay advances one second between reads and still checks exact simultaneous time and calendar agreement

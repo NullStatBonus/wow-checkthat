@@ -62,3 +62,26 @@ class Preview(unittest.TestCase):
                 self.assertEqual(preview.main(), expected)
                 self.assertIn("Reverse reaction", output.getvalue())
                 self.assertNotIn("MAGE", output.getvalue())
+
+    def test_session_dependent_addon_and_clock(self):
+        import json
+        data = json.loads((Path(preview.ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]["forever"]
+        build = data["build"] = "1.60.1.71427"
+        for key in ("M1", "H9"):
+            row = next(iter(data["gaps"][key].values()))
+            data["gaps"][key] = {"profile": row}
+            row["sourceBuild"] = build
+        enable = row["v"]["enable"]
+        for addon in ("CTProbe", "ctprobe"):
+            for call in ("nameOnly", "nameNil"):
+                enable[addon][call]["v"] = [1]
+        self.assertTrue(preview.replay(data, "H9", "addon", "forever H9"))
+        enable["ctprobe"]["nameNil"]["v"] = [2]
+        self.assertFalse(preview.replay(data, "H9", "addon", "forever H9"))
+        clock = data["gaps"]["M1"]["profile"]["v"]
+        clock.update(calendarWeekdayRange=3, serverMinusTimeSeconds=-1)
+        self.assertTrue(preview.replay(data, "M1", "calendar", "forever M1"))
+        for change in (dict(calendarWeekdayRange=8), dict(serverMinusTimeSeconds=-2),
+                       dict(calendarMinusGameMinutes=1), dict(serverMinusTimeSeconds=1)):
+            with patch.dict(clock, change):
+                self.assertFalse(preview.replay(data, "M1", "calendar", "forever M1"))

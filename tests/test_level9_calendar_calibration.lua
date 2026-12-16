@@ -16,6 +16,23 @@ for _, client in ipairs(W.BOTH) do
         T.eq(read("M1").calendarMinusGameMinutes, 0)
         st.character.set({ player = { realmOffsetMinutes = expected.gameMinusLocalMinutes,
             serverLocalOffsetSeconds = expected.serverLocalMinusTimeSeconds } })
+        -- The probe stores the realm weekday but no date. Anchor it to this
+        -- week, accounting for the realm clock crossing local midnight.
+        local weekday = expected.calendarWeekdayRange
+        T.ok(weekday >= 1 and weekday <= 7 and weekday % 1 == 0)
+        local shift = math.floor((hour * 60 + minute + expected.gameMinusLocalMinutes) / 1440)
+        st.now = 1 + (weekday - 1 - shift) * 86400
+        -- GetServerTime precedes time(). Replay a one-second tick between calls
+        -- only when observed, keeping the same-instant comparison exact.
+        T.eq(GetServerTime(), time())
+        if expected.serverMinusTimeSeconds == -1 then
+            local serverTime = GetServerTime
+            H.stub(_G, "GetServerTime", function()
+                local result = serverTime()
+                st.now = st.now + 1
+                return result
+            end)
+        end
         T.same(read("M1"), expected)
         st.character.set({ player = { realmOffsetMinutes = -1, serverLocalOffsetSeconds = 0 } })
         st.now = 1 + 86400 - hour * 3600 - minute * 60

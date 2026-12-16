@@ -1,0 +1,4 @@
+- [x] Check both pinned provider inventories and native H9 observations.
+- [x] Test character overrides, save, reset and reload on both clients.
+- [x] Replay weekday and clock boundary changes and reject contradictory readings.
+- [x] Compare against the trusted UI source baseline.

@@ -444,10 +444,32 @@ return function(env)
     d["C_AddOns.GetNumAddOns"] = function() return #list end
     d.GetNumAddOns = d["C_AddOns.GetNumAddOns"]
     -- H9 and both pinned AddOnsDocumentation files give six results. Older levels keep the seventh.
-    -- Level 9: C_AddOns.DisableAddOn and EnableAddOn keep a flag per addon (wiki: API C_AddOns.DisableAddOn); a disabled addon has
-    -- enable state 0 and is not loadable (reason "DISABLED"). Levels 1 to 8 answer as before.
-    local disabled = {}
-    local function off(a) return env.level9 and a ~= nil and disabled[a.name:lower()] == true end
+    -- AddonList uses a character GUID or nil for all characters. Keep only
+    -- exceptions to the account default. H9 also observes Some (1).
+    local disabled, exceptions = {}, {}
+    local function scoped(character)
+        return type(character) == "string" and character ~= "" and character ~= "0"
+    end
+    local function setDisabled(a, character, value)
+        local key = a.name:lower()
+        if not scoped(character) then
+            disabled[key], exceptions[key] = value or nil, nil
+            return
+        end
+        local flags = exceptions[key] or {}
+        flags[character] = (disabled[key] == true) ~= value or nil
+        exceptions[key] = next(flags) and flags or nil
+    end
+    local function off(a, character)
+        if not env.level9 or not a then return false end
+        local key = a.name:lower()
+        local value, flags = disabled[key] == true, exceptions[key]
+        if flags then
+            if not scoped(character) then character = _G.UnitGUID("player") end
+            if flags[character] then return not value end
+        end
+        return value
+    end
     -- Read dormant sibling TOCs without loading their chunks. A loaded record always wins.
     local dormant, failed = {}, {}
     local function metadata(n)
@@ -460,9 +482,9 @@ return function(env)
         local v = a.fields.loadondemand or a.fields.LoadOnDemand
         return v == "1" or v == 1 or v == true
     end
-    local function loadable(a, onlyDemand, seen)
+    local function loadable(a, onlyDemand, seen, character)
         if not a then return false, "MISSING" end
-        if off(a) then return false, "DISABLED" end
+        if off(a, character) then return false, "DISABLED" end
         if a.reason then return false, a.reason end
         if onlyDemand and not demand(a) then return false, "NOT_DEMAND_LOADED" end
         if failed[a.name:lower()] then return false, failed[a.name:lower()] end
@@ -472,7 +494,7 @@ return function(env)
             seen[a] = true
             for _, dep in ipairs(a.deps) do
                 if dep.required then
-                    local ok, reason = loadable(metadata(dep.name), false, seen)
+                    local ok, reason = loadable(metadata(dep.name), false, seen, character)
                     if not ok then return false, reason:match("^DEP_") and reason or "DEP_" .. reason end
                 end
             end
@@ -490,7 +512,7 @@ return function(env)
         end
         d["C_AddOns.GetAddOnDependencies"] = function(n) return dependencies(n, true) end
         d["C_AddOns.GetAddOnOptionalDependencies"] = function(n) return dependencies(n, false) end
-        d["C_AddOns.IsAddOnLoadable"] = function(n, _, onlyDemand) return loadable(metadata(n), onlyDemand) end
+        d["C_AddOns.IsAddOnLoadable"] = function(n, character, onlyDemand) return loadable(metadata(n), onlyDemand, nil, character) end
         d["C_AddOns.DoesAddOnHaveLoadError"] = function(n)
             local a = find(n)
             if a and a.loader then return a.loader.loadError == true end
@@ -533,20 +555,28 @@ return function(env)
         local versionCheck
         local function snapshot(flags)
             local out = {}
-            for k, v in pairs(flags or {}) do out[k] = v end
+            for k, v in pairs(flags or {}) do out[k] = type(v) == "table" and snapshot(v) or v end
             return out
         end
         local function reset()
-            disabled, versionCheck = snapshot(saved.disabled), saved.versionCheck ~= false
+            disabled, exceptions = snapshot(saved.disabled), snapshot(saved.exceptions)
+            versionCheck = saved.versionCheck ~= false
         end
         reset()
         api("ResetAddOns", reset)
-        api("SaveAddOns", function() saved.disabled, saved.versionCheck = snapshot(disabled), versionCheck end)
-        api("DisableAllAddOns", function()
-            for _, a in ipairs(list) do disabled[a.name:lower()] = true end
+        api("SaveAddOns", function()
+            saved.disabled, saved.exceptions = snapshot(disabled), snapshot(exceptions)
+            saved.versionCheck = versionCheck
         end)
-        api("EnableAllAddOns", function() disabled = {} end)
-        api("ResetDisabledAddOns", function() disabled = {} end)
+        local function enableAll() disabled, exceptions = {}, {} end
+        api("DisableAllAddOns", function(character)
+            for _, a in ipairs(list) do setDisabled(a, character, true) end
+        end)
+        api("EnableAllAddOns", function(character)
+            if not scoped(character) then return enableAll() end
+            for _, a in ipairs(list) do setDisabled(a, character, false) end
+        end)
+        api("ResetDisabledAddOns", enableAll)
         api("IsAddonVersionCheckEnabled", function() return versionCheck end)
         api("SetAddonVersionCheck", function(on) versionCheck = on == true end)
         api("GetScriptsDisallowedForBeta", function() return st.capi.get().flags.scriptsDisallowedForBeta == true end)
@@ -566,23 +596,30 @@ return function(env)
         end)
     end
     d["C_AddOns.DoesAddOnExist"] = function(n) return metadata(n) ~= nil end
-    d["C_AddOns.GetAddOnEnableState"] = function(n)
+    d["C_AddOns.GetAddOnEnableState"] = function(n, character)
         if env.level9 and n == nil then
             error("bad argument #1 to '?' (Usage: local state = C_AddOns.GetAddOnEnableState(name [, character]))", 2)
         end
         local a = metadata(n)
-        if a and not off(a) then return 2 end
+        if a and not scoped(character) and exceptions[a.name:lower()] then return 1 end
+        if a and not off(a, character) then return 2 end
         return 0
     end
     -- The older global takes (character, addon); with one argument it is the addon (wiki: API GetAddOnEnableState).
-    d.GetAddOnEnableState = function(a, b) if b ~= nil then return d["C_AddOns.GetAddOnEnableState"](b) end; return d["C_AddOns.GetAddOnEnableState"](a) end
+    d.GetAddOnEnableState = function(a, b) if b ~= nil then return d["C_AddOns.GetAddOnEnableState"](b, a) end; return d["C_AddOns.GetAddOnEnableState"](a) end
     -- Level 9 reads the X-/LoadOnDemand field of the addon's TOC (wiki: TOC format); older levels answer false.
     d["C_AddOns.IsAddOnLoadOnDemand"] = function(n)
         local a = env.level9 and metadata(n)
         return a and demand(a) or false
     end
-    d["C_AddOns.EnableAddOn"] = function(n) local a = env.level9 and metadata(n); if a then disabled[a.name:lower()] = nil end end
-    d["C_AddOns.DisableAddOn"] = function(n) local a = env.level9 and metadata(n); if a then disabled[a.name:lower()] = true end end
+    d["C_AddOns.EnableAddOn"] = function(n, character)
+        local a = env.level9 and metadata(n)
+        if a then setDisabled(a, character, false) end
+    end
+    d["C_AddOns.DisableAddOn"] = function(n, character)
+        local a = env.level9 and metadata(n)
+        if a then setDisabled(a, character, true) end
+    end
 
     -- Addon messages: a prefix registers, a message is kept for ctx.addonSent and never arrives (wiki: API
     -- C_ChatInfo.SendAddonMessage). Forever answers an Enum.RegisterAddonMessagePrefixResult, Era a boolean.
@@ -1351,9 +1388,10 @@ return function(env)
             if installed then return true end
             -- level 9 (#400): the runner loads a load-on-demand folder beside the addon; without it nothing else is installed
             if env.loadOnDemand then
-                if type(n) == "string" and disabled[n:lower()] then return false, "DISABLED" end
-                if next(disabled) then
-                    local _, reason = loadable(metadata(n), true)
+                if next(disabled) or next(exceptions) then
+                    local a = metadata(n)
+                    if off(a) then return false, "DISABLED" end
+                    local _, reason = loadable(a, true)
                     if reason == "DEP_DISABLED" then return false, reason end
                 end
                 local ok, reason = env.loadOnDemand(n)

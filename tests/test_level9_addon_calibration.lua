@@ -9,11 +9,46 @@ end
 
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
+    test(name .. " character addon preferences survive save and reload", function()
+        W.final(function(ctx)
+            local me, other = UnitGUID("player"), "Player-1-999999"
+            local a = C_AddOns
+            a.DisableAddOn("mockaddon", other)
+            T.eq(a.GetAddOnEnableState("MockAddon"), 1)
+            T.eq(a.GetAddOnEnableState("MockAddon", me), 2)
+            T.eq(a.GetAddOnEnableState("MockAddon", other), 0)
+            T.eq(a.IsAddOnLoadable("MockAddon", other), false)
+            T.eq(select(4, a.GetAddOnInfo("MockAddon")), true)
+            a.SaveAddOns()
+            a.EnableAddOn("MockAddon", other)
+            T.eq(a.GetAddOnEnableState("MockAddon"), 2)
+            a.ResetAddOns()
+            T.eq(a.GetAddOnEnableState("MockAddon"), 1)
+            ctx.reload()
+            a = C_AddOns
+            T.eq(a.GetAddOnEnableState("MockAddon", other), 0)
+            a.DisableAllAddOns()
+            a.EnableAddOn("MockAddon", me)
+            T.eq(a.GetAddOnEnableState("MockAddon"), 1)
+            T.eq(a.GetAddOnEnableState("MockAddon", other), 0)
+            T.eq(a.IsAddOnLoadable("MockAddon", me), true)
+            a.EnableAllAddOns(other)
+            T.eq(a.GetAddOnEnableState("MockAddon", other), 2)
+            a.DisableAllAddOns(me)
+            T.eq(select(5, a.GetAddOnInfo("MockAddon")), "DISABLED")
+            a.EnableAddOn("MockAddon")
+            T.eq(a.GetAddOnEnableState("MockAddon"), 2)
+        end, toc)
+    end)
     test("level 9: addon queries match " .. name .. " H9", function()
         local fields = H.tocFields(toc)
         W.final(function(_, st)
             local h = sample(st, "H9")
             local api = C_AddOns
+            -- The running probe can be enabled on only some characters.
+            if h.enable.CTProbe.nameOnly.v[1] == 1 then
+                api.DisableAddOn("MockAddon", "Player-1-999999")
+            end
             for probe, addon in pairs({ CTProbe = "MockAddon", ctprobe = "mockaddon", CTProbeNoSuchAddon = "CTProbeNoSuchAddon" }) do
                 local info = h.info[probe]
                 -- The run loads the fixture's TOC. Sparse returns have string keys in JSON.
