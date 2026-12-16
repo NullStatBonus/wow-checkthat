@@ -986,19 +986,42 @@ def export_form(run):
 def note_problem(dest, text):
     """Keep what collect could not store, so a later status still shows it."""
     p = os.path.join(dest, "problems.log")
-    old = open(p, encoding="utf-8").read().splitlines() if os.path.exists(p) else []
-    if text not in old:
-        with open(p, "a", encoding="utf-8") as fh:
-            fh.write(text + "\n")
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as fh:
+            if text in fh.read().splitlines():
+                return
+    with open(p, "a", encoding="utf-8") as fh:
+        fh.write(text + "\n")
+
+def revision_aliases(folder, files):
+    """Inspect only duplicate revision numbers, including copies made outside collect."""
+    copies = collections.defaultdict(list)
+    for path in files:
+        number = int(os.path.basename(path)[1:-5])
+        copies[number].append(path)
+    for number, paths in copies.items():
+        if len(paths) < 2:
+            continue
+        try:
+            if len({canonical(export_form(read_revision(path))) for path in paths}) == 1:
+                continue
+        except (ValueError, OSError):
+            # A readable pass cannot resolve a damaged copy of the same revision.
+            pass
+        yield (os.path.basename(folder), str(number)), ", ".join(map(os.path.basename, paths))
+
 
 def revision_conflicts(dest):
-    """Count distinct collisions in existing collection logs and rejected imports."""
+    """Count distinct run/revision collisions in stored copies, collection logs and rejected imports."""
+    conflicts = {key for folder in glob.glob(os.path.join(dest, "runs", "*"))
+                 for key, _ in revision_aliases(folder, rev_files(folder))}
     try:
         with open(os.path.join(dest, "problems.log"), encoding="utf-8") as fh:
             pattern = re.compile(r"run (.+) revision (\S+) already stored with different content")
-            return len({match.groups() for line in fh if (match := pattern.match(line))})
+            conflicts.update((safe_name(match[1]), match[2]) for line in fh if (match := pattern.match(line)))
     except FileNotFoundError:
-        return 0
+        pass
+    return len(conflicts)
 
 
 def write_revision(dest, run):
@@ -3159,8 +3182,6 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
 
 def drift_text(rep):
     out = []
-    for fl, s in sorted(rep["flavors"].items()):
-        out.append("%s: %s" % (fl, "%d of %d predictions matched (%.0f%%)" % (s["matched"], s["total"], 100 * s["score"]) if s["total"] else "no run to compare"))
     if "evidence" in rep:
         out.append("Evidence " + ("complete" if rep["evidence"]["complete"] else "incomplete"))
         conflicts = rep["evidence"].get("conflictingRevisions")
@@ -3169,8 +3190,17 @@ def drift_text(rep):
         unreadable = rep["evidence"].get("unreadableRevisions")
         if unreadable:
             out.append("  %d unreadable revision(s). Check the evidence folder." % unreadable)
+        statuses = collections.defaultdict(lambda: collections.defaultdict(set))
+        for row in rep["evidence"]["rows"]:
+            statuses[row["client"]][row["step"]].add(row["status"])
+        for client, steps in sorted(statuses.items()):
+            matched = sum("matched" in results and not any(map(evidence_conflict, results)) for results in steps.values())
+            out.append(f"{client}: {matched} of {len(steps)} steps have matching current evidence")
         for row in rep["evidence"]["rows"]:
             out.append("  %s  %s  %s  %s" % (row["client"], row.get("run", "-"), row["step"], row["status"]))
+        out.append("Historical comparison (partial counts as pass)")
+    for fl, s in sorted(rep["flavors"].items()):
+        out.append("%s: %s" % (fl, "%d of %d predictions matched (%.0f%%)" % (s["matched"], s["total"], 100 * s["score"]) if s["total"] else "no run to compare"))
     if rep.get("leftOut"):
         out.append("left out, another addon version: " + ", ".join(rep["leftOut"]))
     for d in rep["drift"]:
@@ -6061,6 +6091,8 @@ def status_data(dest, now=None):
     for rp in sorted(glob.glob(os.path.join(runs_dir, "*"))):
         rid, good, bad = os.path.basename(rp), None, []
         files = rev_files(rp)
+        for (_, revision), names in revision_aliases(rp, files):
+            problems.append(f"run {rid} revision {revision} has conflicting copies ({names})")
         for p in files:
             try:
                 good = (p, read_revision(p))

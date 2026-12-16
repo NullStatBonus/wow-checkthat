@@ -7033,6 +7033,24 @@ class Drift(unittest.TestCase):
                     self.assertEqual((fixture / "fixture.json").read_text(), meta)
                     self.assertEqual((fixture / "CheckThat.lua").read_text(), saved)
 
+    def test_duplicate_revision_numbers_compare_exported_content(self):
+        with tempfile.TemporaryDirectory() as dest:
+            run = dict(runId="R/1", revision=1, steps={}, current="a")
+            ct.write_revision(dest, run)
+            folder = Path(dest, "runs/R_1")
+            alias = folder / "r01.json"
+            alias.write_text(json.dumps(dict(run, current="b")))
+            self.assertEqual(ct.revision_conflicts(dest), 0)
+            alias.write_text(json.dumps(dict(run, steps={"a": {"verdict": "fail"}})))
+            self.assertEqual(ct.revision_conflicts(dest), 1)
+            self.assertTrue(any("r01.json" in p and "r1.json" in p for p in ct.status_data(dest)[1]))
+            ct.note_problem(dest, "run R/1 revision 1 already stored with different content")
+            self.assertEqual(ct.revision_conflicts(dest), 1)
+            ct.write_revision(dest, dict(run, revision=2))
+            (folder / "r02.json").write_text("{")
+            self.assertEqual(ct.revision_conflicts(dest), 2)
+            self.assertEqual(json.loads(alias.read_text())["steps"]["a"]["verdict"], "fail")
+
     def test_strict_revision_identity(self):
         with tempfile.TemporaryDirectory() as dest:
             run = dict(runId="R/1", revision=1, steps={})
@@ -7106,6 +7124,9 @@ class Drift(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("1 conflicting revision", out)
         self.assertEqual(self.drift_cli("pass", checked=True, conflict=True)[0], 0)
+        code, out = self.drift_cli("pass", *args, checked=True, duplicate=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 conflicting revision", out)
         code, out = self.drift_cli("pass", *args, checked=True, renamed=True)
         self.assertEqual(code, 1)
         self.assertIn("1 unreadable revision", out)
@@ -7117,6 +7138,22 @@ class Drift(unittest.TestCase):
         code, out = self.drift_cli("partial", *args, checked=True)
         self.assertEqual(code, 1)
         self.assertIn("partial", out)
+
+    def test_evidence_text_counts_each_step_once_and_separates_historical_scores(self):
+        rep = ct.drift_report(self.preds(a="pass"), self.runs({"a": "partial"}))
+        original = ct.drift_text(rep)
+        self.assertIn("era: 1 of 1 predictions matched (100%)", original)
+        statuses = {"era": {"a": ["matched", "partial"], "b": ["matched", "matched", "stale-plan"],
+                            "c": ["open-matched", "missing"], "d": ["matched", "open-contradicted"]},
+                    "forever": {"a": ["matched"], "b": ["stale-build", "missing"]}}
+        rows = [dict(client=client, step=sid, status=status) for client, steps in statuses.items()
+                for sid, values in steps.items() for status in values]
+        rep["evidence"] = dict(complete=False, rows=rows)
+        text = ct.drift_text(rep)
+        self.assertTrue(text.startswith("Evidence incomplete"))
+        self.assertIn("era: 1 of 4 steps have matching current evidence", text)
+        self.assertIn("forever: 1 of 2 steps have matching current evidence", text)
+        self.assertIn("Historical comparison (partial counts as pass)\n" + original, text)
 
     def test_matching_predictions_score_and_a_wrong_one_is_drift(self):
         rep = ct.drift_report(self.preds(a="pass", b="pass", c="fail"), self.runs({"a": "pass", "b": "fail", "c": "fail"}))
@@ -7167,7 +7204,7 @@ class Drift(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("no predicts", out.stderr)
 
-    def drift_cli(self, results, *extra, version="1.0", mutate=None, checked=False, damaged=False, conflict=False, renamed=False):
+    def drift_cli(self, results, *extra, version="1.0", mutate=None, checked=False, damaged=False, conflict=False, renamed=False, duplicate=False):
         p = ct.load_yaml(self.PLAN)
         first = p["sections"][0]["steps"][0]["id"]
         p["offline"].update(level=6, tocs={"era": p["offline"]["toc"]}, predicts={first: ["offline.1"]})
@@ -7190,6 +7227,9 @@ class Drift(unittest.TestCase):
             (records / "r1.json").write_text(json.dumps(run["R-1"]))
             if conflict:
                 ct.note_problem(d, "run R-1 revision 1 already stored with different content; kept the first")
+            if duplicate:
+                other = dict(run["R-1"], steps={first: {"verdict": "fail"}})
+                (records / "r01.json").write_text(json.dumps(other))
             if renamed:
                 (records / "r1.json").rename(records / "r2.json")
             if damaged:
