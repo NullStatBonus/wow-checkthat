@@ -14,16 +14,12 @@ end
 for _, client in ipairs(W.BOTH) do
     test("level 9 C7 " .. client[1] .. ": chat scene records simulated lines", function()
         W.final(function(ctx, st)
-            local ns = { pack = function(...) return { n = select("#", ...), ... } end }
+            local ns = { say = function() end, pack = function(...) return { n = select("#", ...), ... } end }
             gaps("CTProbe", ns)
             system("CTProbe", ns)
             local probe = ns.gaps
-            CTProbeDB = { gapsScenes = true }
-            local scene = probe.readers.C7.spec
-            scene.setup()
-            local listener = CreateFrame("Frame")
-            for _, event in ipairs(scene.events) do listener:RegisterEvent(event) end
-            listener:SetScript("OnEvent", function(_, event) scene.read(event) end)
+            CTProbeDB = { gapsScenes = client[1] == "era" }
+            probe.scenesOn(client[1] == "forever" and "play" or nil)
 
             local lineID = 700
             local function replay(kind, text, class, reference)
@@ -44,6 +40,7 @@ for _, client in ipairs(W.BOTH) do
                         guid = "Player-1-700", channel = kind == "CHANNEL" and "Testrelay" or nil,
                     } })
                 end
+                ctx.advance(0) -- Focused play pairs the chat event and line on the next frame.
                 local record = assert(probe.db().C7, kind .. " did not add a chat line")
                 return assert(record.v[kind], kind .. " did not record a chat line")
             end
@@ -52,8 +49,15 @@ for _, client in ipairs(W.BOTH) do
                 ctx.character({ channels = { { name = "Testrelay" } } })
                 ChatFrame1:AddChannel("Testrelay")
             end
-            local classes = { ffabd473 = "HUNTER", ffaad372 = "HUNTER", ff3fc7eb = "MAGE", ffff7c0a = "DRUID",
-                fffff468 = "ROGUE", ffc69b6d = "WARRIOR", ffffffff = "PRIEST", ff0070dd = "SHAMAN" }
+            -- Pick a synthetic sender from this census. Era shares a color across two classes.
+            local classes = {}
+            for path, fields in pairs(st.surface.game.fields) do
+                local class = path:match("^RAID_CLASS_COLORS%.(%u+)$")
+                if class and fields.colorStr then
+                    local current = classes[fields.colorStr]
+                    if not current or class < current then classes[fields.colorStr] = class end
+                end
+            end
             local seen = {}
             sample(st, "C7", function(reading)
                 for kind, reference in pairs(reading) do
@@ -63,7 +67,7 @@ for _, client in ipairs(W.BOTH) do
                     elseif reference.linkTypes[2] == "item" then
                         text = "Synthetic |cnIQ2:|Hitem:42|h[Sample Item]|h|r"
                     end
-                    local class = reference.colors[1] and assert(classes[reference.colors[1]])
+                    local class = reference.colors[1] and assert(classes[reference.colors[1]], "unknown sender color")
                     local actual = replay(kind, text, class, reference)
                     T.same(actual.colors, reference.colors)
                     T.eq(actual.colorCodes, reference.colorCodes)

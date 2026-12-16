@@ -198,6 +198,30 @@ class Verification(unittest.TestCase):
             self.assertNotEqual(replay().returncode, 0)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_chat_replay_uses_each_clients_census_colors(self):
+        data = {}
+        for client, bundle in aligned_gaps().items():
+            fields = json.loads(Path(ct.ROOT, "tools/clients", client + ".json").read_text())["fields"]
+            rows = bundle["gaps"]["C7"]
+            say = next(r["v"]["SAY"] for r in rows.values() if "SAY" in r["v"])
+            for key, value in fields.items():
+                if key.startswith("RAID_CLASS_COLORS."):
+                    rows[key] = dict(sourceBuild=bundle["build"], v={"SAY": dict(say, colors=[value["colorStr"]])})
+            data[client] = dict(build=bundle["build"], gaps={"C7": rows})
+        with tempfile.TemporaryDirectory() as tmp:
+            def replay():
+                Path(tmp, "C7.json").write_text(json.dumps(data))
+                return ct.run_luajit(["tests/test_level9_chat_calibration.lua"], ct.ROOT,
+                                     env=dict(os.environ, CT_CALIBRATION_DIR=tmp))
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # An Era hunter color cannot stand in for a Forever sender.
+            data["forever"]["gaps"]["C7"]["RAID_CLASS_COLORS.HUNTER"]["v"]["SAY"]["colors"] = ["ffabd473"]
+            result = replay()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unknown sender color", result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_frame_parent_replay_keeps_complete_archives_separate(self):
         bundle = aligned_gaps()["forever"]
         current = next(r for r in bundle["gaps"]["W13"].values() if r["v"].get("complete"))
