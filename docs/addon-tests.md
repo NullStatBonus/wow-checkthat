@@ -1900,6 +1900,8 @@ Add `--handoff build/review` to either verification command. After the offline c
 
 The guide groups cards by client. Each card names the step, its role and its offline scenarios. Read the prerequisites, action and expected result under the card title. The automatic checks line lists labeled required assertions. It omits optional diagnostics and raw logs. These labels describe what the game will check. They do not indicate a pass. A resumed run shows only unfinished cards and skips the initial setup instructions.
 
+Format 16 adds `clients.<client>.probe.sessionBuild` when a newer timer session shares the retained widget check's interface. The guide uses that session for completed checks, conflicts and retries. The widget reading keeps its original `probe.build`. These different builds block live verification. Older reports and matching sessions use `probe.build` for guidance.
+
 Format 15 adds `clients.<client>.probeConflicts` when the probe and simulator builds differ. It lists each disputed step and its distinct statuses on the probe build, even when a simulator-build run passed. An empty map means no disputes were found on the probe build. Reports through format 14 omit the field. Only `evidence` evaluates the simulator build for release credit.
 
 If `evidence` or `probeConflicts` lists `selection-conflict` or `open-selection-conflict`, compare the latest export with the compiled plan. A recorded result must belong to the expected category and agree with the saved selection and step list when present. The guide asks for export review before requesting more player actions.

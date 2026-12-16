@@ -10,7 +10,7 @@ import tempfile
 import corpus_scan
 import ct
 
-REPORT_FORMAT = 15
+REPORT_FORMAT = 16
 
 
 def writer_version(value):
@@ -121,7 +121,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         unresolved = [sid for sid in steps if "matched" not in states[sid] or sid in step_conflicts]
         categories = list(dict.fromkeys(steps[sid] for sid in unresolved))
         # When the probe is newer than the simulator, use its build only for handoff advice.
-        observed = probe.get("build") or build
+        observed = probe.get("sessionBuild") or probe.get("build") or build
         pending = evidence if observed == build else ct.drift_evidence(
             {flavor: predicted}, runs, plan, version, {cl: observed}, pending_steps=unfinished)
         waiting = {r["step"] for source in (evidence, pending) for r in source["rows"] if r["status"] == "open-matched"}
@@ -140,7 +140,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         pending_end = [] if retry or resume else [sid for sid in unresolved if sid in waiting and sid not in disputed and sid not in finished]
         current = bool(build and all(v == build for v in provenance.values()))
         attributed = current_calls(got["measuredCalls"][cl]) and (block is None or current_calls(block["measuredCalls"]))
-        live = (current and attributed and not unreadable and not conflicts and probe["status"] == "matched" and probe.get("build") == build
+        live = (current and attributed and not unreadable and not conflicts and probe["status"] == "matched"
+                and "sessionBuild" not in probe and probe.get("build") == build
                 and evidence["complete"] and not unresolved)
         observations = step_observations(runs, plan, report["planDigest"], version, flavor, steps, unresolved)
         report["clients"][cl] = dict(observations=observations, scenarios=scenarios, required=len(scenarios), exercised=verified,
@@ -905,6 +906,11 @@ def probes(paths):
             status = "incompatible" if provenance else "different" if differences else "matched"
             result[cl] = dict(status=status, build=trace["build"], differences=differences,
                               provenanceDifferences=provenance)
+        # A completed widget trace survives reloads. Only the timer session is refreshed.
+        session = ct.timer_build(measure, trace["interface"])
+        widget = ct._value_build(trace.get("build"))
+        if widget and ct._value_build(session) > widget:
+            result[cl]["sessionBuild"] = session
     return result
 
 
@@ -954,6 +960,9 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 continue
             if not result["alignedBuilds"] or result["probe"]["status"] != "matched":
                 lines.append("Client calibration is incomplete. See builds and probe in the report.")
+            if "sessionBuild" in result["probe"]:
+                lines.append("The widget check is older than the saved session. Review runs on " +
+                             result["probe"]["sessionBuild"] + " before repeating player checks.")
             if not result["attributedCalls"]:
                 lines.append("Check measuredCalls for API answers from an older or unknown build. Refresh those measurements.")
             probe_conflicts = result.get("probeConflicts", {})
@@ -967,7 +976,7 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 continue
             if result["openConflicts"]:
                 lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
-                builds = (result["builds"]["census"], result["probe"].get("build"))
+                builds = (result["builds"]["census"], result["probe"].get("sessionBuild", result["probe"].get("build")))
                 for sid in result["openConflicts"]:
                     if any(r["retry"] and not r["finished"] and r["samePlan"] and r["sameVersion"]
                            and r["build"] and r["build"] in builds for r in result.get("observations", {}).get(sid, [])):

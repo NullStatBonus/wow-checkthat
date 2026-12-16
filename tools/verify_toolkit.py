@@ -120,7 +120,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
         probe = result.get("probe", {})
         if live:
             allowed = ("matched", "open-matched", "stale-plan", "stale-version", "stale-build")
-            if (probe.get("status") != "matched" or probe.get("build") != expected_build
+            if ("sessionBuild" in probe or probe.get("status") != "matched" or probe.get("build") != expected_build
                     or probe.get("differences") != [] or probe.get("provenanceDifferences") != []
                     or result.get("observations") != {} or not isinstance(evidence, dict) or set(evidence) != set(steps)
                     or any(not isinstance(states, list) or "matched" not in states

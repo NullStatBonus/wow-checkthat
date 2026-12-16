@@ -1124,7 +1124,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 15)
+        self.assertEqual(result["format"], 16)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])
@@ -1626,6 +1626,9 @@ end)
             self.assertIn("row.restore is awaiting a retry", text)
             self.assertNotIn("/ct end", text)
             self.assertNotIn("private", text)
+            self.probes["forever"].update(status="incompatible", sessionBuild="2")
+            run["build"] = "2"
+            self.assertIn("row.restore is awaiting a retry", guide())
 
     def test_open_run_prompts_for_collection_without_certifying_or_repeating_it(self):
         run = self.runs["forever-private"]
@@ -1678,6 +1681,35 @@ end)
         self.assertEqual(client["pendingCalibration"], ["row.select", "row.reload", "row.saved"])
         self.assertFalse(client["verified"])
 
+    def test_new_session_with_retained_behavior_guides_without_credit(self):
+        trace = {"interface": 16001, "build": "1.60.1.71346", "complete": True}
+        measure = dict(behavior=trace, build="1.60.1 71427 Dec 10 2026 16001")
+        def read():
+            with patch.object(ct, "sv_json", return_value={"CTProbeDB": {"measure": measure}}):
+                return v.probes(["sample"])["forever"]
+        probe = self.probes["forever"] = read()
+        self.assertEqual(probe["build"], trace["build"])
+        self.assertEqual(probe["sessionBuild"], "1.60.1.71427")
+        self.assertEqual(probe["status"], "incompatible")
+        run = self.runs["forever-private"]
+        run["build"] = probe["sessionBuild"]
+        report = self.report()
+        row = report["clients"]["forever"]
+        self.assertFalse(row["verified"])
+        self.assertEqual(row["pendingCalibration"], list(run["steps"]))
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertNotIn("/ct import", guide)
+            self.assertIn("1.60.1.71427", guide)
+        run["order"] = list(run["steps"])[:-1]
+        self.assertEqual(self.report()["clients"]["forever"]["probeConflicts"],
+                         {"row.restore": ["selection-conflict"]})
+        for build in ("1.60.1 71427 Dec 10 2026 11509", "1.60.1 71309 Dec 10 2026 16001",
+                      "1.60.1 71346 Dec 10 2026 16001", "private 71427 Dec 10 2026 16001", None):
+            with patch.dict(measure, build=build):
+                self.assertNotIn("sessionBuild", read())
+
     def test_probe_checks_timer_session_separately_from_saved_widget_trace(self):
         traces = json.loads((Path(ct.ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())
         for client, trace in traces.items():
@@ -1690,6 +1722,14 @@ end)
                 def read():
                     return v.probes(["sample"])[client]
                 self.assertEqual(read()["status"], "matched")
+                newer = build[0] + "." + str(int(build[1]) + 1)
+                with patch.dict(measure, build=" ".join(newer.rsplit(".", 1))
+                                + " Dec 10 2026 " + str(trace["interface"])):
+                    result = read()
+                    self.assertEqual(result["sessionBuild"], newer)
+                    self.assertEqual(result["build"], trace["build"])
+                    self.assertEqual(result["provenanceDifferences"], ["timers.build"])
+                    self.assertEqual(result["status"], "incompatible")
                 for key in timers:
                     with patch.dict(timers, {key: dict(frame1=0, frame2=0, sameFrame=True)}):
                         self.assertEqual(read()["differences"], ["timers." + key])

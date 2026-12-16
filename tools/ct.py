@@ -4696,6 +4696,13 @@ def _timer_distance(timers, key):
         return second - first
 
 
+def timer_build(measure, interface):
+    build = measure.get("build")
+    parts = build.split() if isinstance(build, str) else []
+    if len(parts) >= 6 and str(interface) == parts[5]:
+        return ".".join(parts[:2])
+
+
 def compare_behavior(trace, offline=None, *, measure=None):
     """Keep field regressions observable even when provenance blocks verification."""
     if not isinstance(trace, dict) or type(trace.get("interface")) is not int or not trace.get("build"):
@@ -4721,9 +4728,7 @@ def compare_behavior(trace, offline=None, *, measure=None):
     differences = [key for key in ("clickOrder", "dragAnchor", "editOrder", "insertedText") if trace[key] != offline[key]]
     if measure is not None:
         # CTProbe keeps behavior across reloads but starts timers again at load.
-        build = measure.get("build")
-        parts = build.split() if isinstance(build, str) else []
-        if len(parts) < 6 or ".".join(parts[:2]) != offline["build"] or str(offline["interface"]) != parts[5]:
+        if timer_build(measure, offline["interface"]) != offline["build"]:
             provenance.append("timers.build")
     if measure is not None or "timers" in trace:
         timers = (measure if measure is not None else trace).get("timers")
