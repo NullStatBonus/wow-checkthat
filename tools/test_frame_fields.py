@@ -44,5 +44,15 @@ class FrameParents(unittest.TestCase):
             result = generate()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(output.read_text())["parents"]["forever"], {"A": "", "B": "", "C": ""})
-            rows["full"]["sourceBuild"] = "1.60.1.71309"
+            bundle["era"]["gaps"]["W13"] = {"full": rows["full"]}
+            rows["full"] = dict(rows["full"], sourceBuild="1.60.1.71309")
+            self.assertIn("missing complete W13", generate().stderr)
+            rows["current"] = {"v": {"complete": True, "frames": {"A": parent}}}
+            result = generate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(output.read_text())["parents"]["forever"], {"A": "UIParent", "B": "", "C": ""})
+            rows["duplicate"] = rows["current"]
+            self.assertIn("ambiguous", generate().stderr)
+            del rows["duplicate"]
+            rows["full"]["sourceBuild"] = "1.60.1.71427"
             self.assertIn("source mismatch", generate().stderr)

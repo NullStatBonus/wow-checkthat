@@ -201,9 +201,10 @@ local function addParents(out)
             if not current then
                 local prefix, rev = data.build:match("^(%d+%.%d+%.%d+%.)(%d+)$")
                 local old, previous = tostring(char.sourceBuild):match("^(%d+%.%d+%.%d+%.)(%d+)$")
-                assert(not full and prefix and prefix == old and tonumber(previous) < tonumber(rev), client .. " W13 source mismatch")
+                assert((not full or client == "forever") and prefix and prefix == old
+                    and tonumber(previous) < tonumber(rev), client .. " W13 source mismatch")
             end
-            if full then
+            if current and full then
                 assert(not complete and next(char.v.frames), client .. " ambiguous or empty W13 capture")
                 complete = true
             end

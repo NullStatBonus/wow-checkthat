@@ -33,7 +33,10 @@ for _, client in ipairs(W.BOTH) do
                 SetCVar("showTimestamps", reference.timestampCvar)
                 probe.db().C7 = nil
                 ctx.advance(0)
-                if kind == "SYSTEM" then
+                if kind == "SYSTEM" and reference.shape == "a a 9 (9-9)" then
+                    ctx.character({ player = { randomRoll = 42 } })
+                    RandomRoll(1, 100)
+                elseif kind == "SYSTEM" then
                     SendSystemMessage(text)
                 else
                     ctx.state({ incomingChat = {

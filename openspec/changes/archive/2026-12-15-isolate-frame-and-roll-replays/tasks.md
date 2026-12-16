@@ -1,0 +1,3 @@
+- [x] Reproduce archived tree conflicts and wrong system line inputs.
+- [x] Isolate frame builds and replay system rolls with RandomRoll.
+- [x] Check malformed rolls, duplicate scans, absent current scans and candidate credit.

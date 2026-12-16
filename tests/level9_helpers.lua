@@ -48,7 +48,8 @@ local function calibration(path)
             if rank == newest then selected[key] = reading end
         end
         -- Replay the newest available cohort when a candidate or single reading needs an isolated build.
-        if log or (not path and not replay) then rows = selected end
+        -- W13 compares one frame tree. Separate complete archives from the current census.
+        if log or (not path and (not replay or id == "W13")) then rows = selected end
         local key = next(rows)
         assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
         local observed = false

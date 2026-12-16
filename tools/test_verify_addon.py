@@ -142,6 +142,33 @@ class Verification(unittest.TestCase):
             data["gaps"]["C7"].update(rows)
             result = replay()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            system = next(r["v"]["SYSTEM"] for r in rows.values() if "SYSTEM" in r["v"])
+            system["shape"] = "a a 9 (9-9)"
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            system["shape"] = "a a 9 (9:9)"
+            self.assertNotEqual(replay().returncode, 0)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_frame_parent_replay_keeps_complete_archives_separate(self):
+        bundle = aligned_gaps()["forever"]
+        current = next(r for r in bundle["gaps"]["W13"].values() if r["v"].get("complete"))
+        rows = {"current": current, "archive": dict(sourceBuild="1.60.1.71309",
+                v={"complete": True, "frames": {"ActionButton1": {"root": True}}})}
+        with tempfile.TemporaryDirectory() as tmp:
+            def replay():
+                data = {"forever": dict(build=bundle["build"], gaps={"W13": rows})}
+                Path(tmp, "W13.json").write_text(json.dumps(data))
+                env = dict(os.environ, CT_CALIBRATION_DIR=tmp)
+                env.pop("CT_CALIBRATION_LOG", None)
+                return ct.run_luajit(["tests/test_level9_frame_parent_calibration.lua", "forever W13"],
+                                     ct.ROOT, env=env)
+            result = replay()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            rows["duplicate"] = current
+            result = replay()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ambiguous W13", result.stdout + result.stderr)
 
     def test_current_sessions_must_independently_supply_all_scenes(self):
         for current, older in (("1.60.1.71346", "1.60.1.71309"), ("1.60.1.71427", "1.60.1.71346")):
