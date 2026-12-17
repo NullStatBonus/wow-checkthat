@@ -1809,6 +1809,8 @@ local function noteUnknownTemplate(frames, template)
     for name in template:gmatch("[^,%s]+") do
         if not (frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name]) or (surface.templates8 and surface.templates8[name])
                 or game.templateNames[name] or (surface.templates and surface.templates[name])) then
+            -- A test can use the same missing template before the addon does.
+            if frames.l9 and frames.st and frames.st.onChosen then frames.st.onChosen("templates." .. name) end
             frames.unknownTemplates = frames.unknownTemplates or {}
             frames.seenUnknown = frames.seenUnknown or {}
             if not frames.seenUnknown[name] then
@@ -4727,7 +4729,9 @@ function H.applyTemplates(frames, f, templates, onLoads)
     local function applyName(name, depth)
         if depth > 20 or seen[name] then return end
         seen[name] = true
-        local def = frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name])
+        local addon = frames.addonTemplates[name]
+        if frames.l9 and addon and addon.inherits then noteUnknownTemplate(frames, addon.inherits) end
+        local def = addon or (frames.templates8 and frames.templates8[name])
         if name:find("Secure", 1, true) or (def and def.protected) then f.protected = true end
         if def then applyDef(def, depth) end
         if frames.l9 and frames.bindPowerBar and (name == "UnitPowerBarAltTemplate" or name == "UnitPowerBarAltPillTemplate") then

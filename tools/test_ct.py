@@ -1423,6 +1423,61 @@ end)
             self.assertIn("table.freeze", evidence["chosenDefaults"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_unknown_frame_templates_lower_only_the_calling_addons_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.make(template)
+    return CreateFrame("Frame", nil, UIParent, template)
+end
+""",
+            "tests/test_templates.lua": """
+local ct = ...
+ct.test("fixture", {scenario="fixture"}, function(ctx)
+    CreateFrame("Frame", nil, UIParent, "CTFixtureOnly")
+    ctx.eq(ctx.ns.make("BackdropTemplate"):GetObjectType(), "Frame", "known")
+end)
+ct.test("missing", {scenario="missing"}, function(ctx)
+    CreateFrame("Frame", nil, UIParent, "CTMissing")
+    ctx.eq(ctx.ns.make("BackdropTemplate, CTMissing, CTOther"):GetObjectType(), "Frame", "built")
+    ctx.ns.make("CTMissing")
+end)
+""",
+        }, bare=True)
+        path = Path(folder) / "scenarios.json"
+        path.write_text(json.dumps({c: {"fixture": ["known"], "missing": ["built"]} for c in ("era", "forever")}))
+        code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--confidence-min", "HIGH", "--format", "json")
+        data = json.loads(out)
+        self.assertEqual(data["failed"], 0, err + out)
+        self.assertEqual(code, 1, err + out)
+        expected = ["templates.CTMissing", "templates.CTOther"]
+        for client in ("era", "forever"):
+            self.assertEqual(data["confidence"][client]["level"], "PARTIAL")
+            self.assertEqual(data["confidence"][client]["chosenDefaults"], expected)
+            cases = {r["scenario"]: r for r in data["scenarios"] if r["client"] == client}
+            self.assertEqual(cases["fixture"]["status"], "verified")
+            self.assertNotIn("chosenDefaults", cases["fixture"].get("fidelity", {}))
+            self.assertEqual(sorted(cases["missing"]["fidelity"]["chosenDefaults"]), expected)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_only_instantiated_virtual_templates_report_missing_parents(self):
+        folder = self.folder({
+            "TestedAddon_Vanilla.toc": "## Interface: 11509\nTemplates.xml\nCore.lua\n",
+            "Templates.xml": """<Ui>
+                <Frame virtual="true" name="Unused" inherits="CTUnusedParent"/>
+                <Frame virtual="true" name="Base" inherits="CTMissingParent"/>
+                <Frame virtual="true" name="Child" inherits="Base"/>
+            </Ui>""",
+            "Core.lua": 'local _, ns = ...\nfunction ns.make() CreateFrame("Frame", nil, UIParent, "child") end\n',
+            "tests/test_templates.lua": 'local ct = ...\nct.test("child", function(ctx) ctx.ns.make() end)\n',
+        }, bare=True)
+        code, out, err = self.run_test(folder, "--client", "era", "--confidence-min", "HIGH", "--format", "json")
+        data = json.loads(out)
+        self.assertEqual(data["failed"], 0, err + out)
+        self.assertEqual(code, 1, err + out)
+        self.assertEqual(data["confidence"]["era"]["chosenDefaults"], ["templates.CTMissingParent"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_injected_catalog_registration_does_not_prove_a_matching_simulator_trigger(self):
         events = {"era": ["SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE", "ACCOUNT_MONEY"],
                   "forever": ["PLAYERBANKBAGSLOTS_CHANGED"]}
