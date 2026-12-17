@@ -66,6 +66,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
                                 conflictingRevisions=0, unreadableRevisions=0)):
         sys.exit("Invalid RowCheck claim or pilot")
     required = ct.scenario_requirements(str(pilot / "tests" / "scenarios.json"))
+    categories = ct.step_categories(plan)
     builds, inventories = verify_addon.calibration_sources()
     for client, flavor in ct.CLIENT_ALIAS.items():
         result = data["clients"][client]
@@ -98,7 +99,9 @@ def check_pilot(data, plan, *, live=False, pins=None):
             sys.exit(f"Invalid RowCheck {client} measured calls")
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]]
+        expected_categories = [] if live else list(dict.fromkeys(categories[sid] for sid in steps))
         if ("probeConflicts" in result or result.get("verified") is not live
+                or result.get("categories") != expected_categories or result.get("offlineBlock") is not None
                 or result.get("unresolved") != ([] if live else steps)):
             sys.exit(f"Invalid RowCheck {client} live check status")
         if (result.get("offlinePassed") is not True or not counts_match(result, strictFailures=0)
@@ -165,20 +168,26 @@ def check_guide(guide, data, plan):
                  if not s.get("clients") or flavor in s["clients"]]
         categories = list(dict.fromkeys(category for category, _ in steps))
         command = " ".join(["/ct focus", plan["addon"], client, data["version"], *categories, data["planDigest"]])
-        if [line for line in section if "/ct focus" in line] != [command]:
-            sys.exit(f"Invalid RowCheck {client} guide focus command")
-        expected = ["Before starting  " + plan["preamble"]]
+        # Check all player directions independently of the packaged writer.
+        expected = ["Client calibration is incomplete. See builds and probe in the report.",
+                    "Before starting  " + plan["preamble"],
+                    "Reload after updating the addon. Use /ct import to paste plan.ct.",
+                    command, "Open /ct tracker to see progress."]
         for i, (_, step) in enumerate(steps):
             mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
             expected.append(" · ".join(["Needed", mode, step["id"], " ".join(step["title"].split()), "row.restore"]))
             if i == 0:
                 expected.extend("Requires  " + plan["requirements"][key]["text"] for key in step["requires"])
             expected.append("Action  " + step["action"]["text"])
+            if step["action"]["kind"] == "reload":
+                expected.append("Card command  /reload")
             expected.append("Check  " + step["expect"])
             expected.append("Automatic checks  " + ", ".join(a["label"] for a in step["assertions"]))
-        prefixes = ("Before starting  ", "Requires  ", "Setup  ", "Action  ", "Check  ", "Automatic checks  ")
-        cards = [line for line in section if " · " in line or line.startswith(prefixes)]
-        if cards != expected:
+        expected.extend(["Let automatic checks finish. For player decisions, use Pass only if the result matches.",
+                         "Use Partial for a small problem, Fail for a wrong result or Skip if you cannot check it.",
+                         "Use Undo to retry the last result.",
+                         "When every selected card has a result, use /reload and collect the saved results."])
+        if section != expected:
             sys.exit(f"Invalid RowCheck {client} guide steps or instructions")
 
 

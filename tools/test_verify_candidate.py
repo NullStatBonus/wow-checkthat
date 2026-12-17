@@ -41,7 +41,7 @@ class Candidate(unittest.TestCase):
                             unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
             seeds = dict(source="skipped", build=builds["census"], expected=len(cases), executed=len(cases), detected=len(cases),
                          missed=[], cases=cases, confidence=clean(cases))
-            self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[],
+            self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[], categories=[], offlineBlock=None,
                 completeRunWriters=["1.4.0"], pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
                 alignedBuilds=True, attributedCalls=True, measuredCalls={}, measurementInventory=dict(self.inventories[client]), builds=dict(builds), evidence=evidence, observations={},
                 required=1, exercised=1, scenarios=[scenario], confidence=clean(["row.restore"]), seeds=seeds,
@@ -75,7 +75,7 @@ class Candidate(unittest.TestCase):
         data["verified"] = False
         self.pins = {"era": "a" * 40, "forever": "b" * 40}
         for client, row in data["clients"].items():
-            row.update(verified=False, uiSourcePin=self.pins[client], unresolved=list(row["evidence"]))
+            row.update(verified=False, uiSourcePin=self.pins[client], unresolved=list(row["evidence"]), categories=["rows"])
             row.update(probe={"status": "missing"}, completeRunWriters=[],
                        evidence={sid: ["missing"] for sid in row["unresolved"]},
                        observations={sid: [] for sid in row["unresolved"]})
@@ -194,7 +194,8 @@ class Candidate(unittest.TestCase):
 
     def test_pilot_refuses_stale_formats_conflicts_and_missing_event_results(self):
         for pinned in (False, True):
-            for change in ("missing", "previous", "float", "conflict", "session", "missingEvents", "failedCheck"):
+            for change in ("missing", "previous", "float", "conflict", "session", "missingEvents", "failedCheck",
+                           "unexpectedBlock", "wrongCategory"):
                 with self.subTest(pinned=pinned, change=change), self.assertRaises(SystemExit):
                     data = self.pinned_report() if pinned else copy.deepcopy(self.data)
                     row = data["clients"]["forever"]
@@ -210,6 +211,10 @@ class Candidate(unittest.TestCase):
                         row["probe"]["sessionBuild"] = "1.60.1.71427"
                     elif change == "missingEvents":
                         del row["scenarios"][0]["missingEvents"]
+                    elif change == "unexpectedBlock":
+                        row["offlineBlock"] = {"passed": 0, "total": 1}
+                    elif change == "wrongCategory":
+                        row["categories"] = [] if pinned else ["rows"]
                     else:
                         row["scenarios"][0]["failedCheck"] = "background restore"
                     if pinned:

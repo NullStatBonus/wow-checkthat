@@ -6745,7 +6745,7 @@ class ReleaseWorkflow(unittest.TestCase):
                                            measurementInventory=inventories[client], builds=builds[client], alignedBuilds=True, attributedCalls=True, measuredCalls={},
                                            required=1, exercised=1, scenarios=[scenario],
                                            seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
-                                           unresolved=steps)
+                                           unresolved=steps, categories=["rows"], offlineBlock=None)
         verify_toolkit.check_pilot(data, plan)
         historical = copy.deepcopy(data)
         historical["clients"]["forever"]["builds"]["gaps"] = "mixed"
@@ -6778,6 +6778,7 @@ class ReleaseWorkflow(unittest.TestCase):
                 verify_toolkit.check_pilot(broken, plan, pins=pins)
         for path, value in (("verified", True), ("replayPassed", False), ("seededControlsPassed", False),
                             ("clients.era.verified", True), ("clients.forever.required", 0),
+                            ("clients.era.categories", []), ("clients.forever.offlineBlock", {}),
                             ("clients.era.strictFailures", 1), ("clients.forever.unlinked", ["row.saved"]),
                             ("clients.era.evidence", {sid: ["matched"] for sid in steps}), ("clients.forever.probe.status", "matched"),
                             ("clients.era.pendingSteps", ["row.restore"]), ("clients.era.completeRunWriters", ["1.4.0"]),
