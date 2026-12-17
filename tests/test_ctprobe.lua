@@ -15,6 +15,31 @@ local function probe(opts)
 end
 local function has(pattern) for _, l in ipairs(CTProbeDB.log) do if l:find(pattern, 1, true) then return l end end end
 
+for _, client in ipairs({"era", "forever"}) do
+    test("tablecheck records only scratch outcomes on " .. client, function()
+        probe({client=client, widgets=true})
+        local combat = true
+        _G.InCombatLockdown = function() return combat end
+        H.stub(table, "freeze", function(t)
+            return setmetatable(t, {__newindex=function() error("private") end})
+        end)
+        SlashCmdList.CTPROBE("tablecheck")
+        T.eq(CTProbeDB.measure and CTProbeDB.measure.freezeWrites, nil)
+        combat = false
+        SlashCmdList.CTPROBE("tablecheck")
+        local data = CTProbeDB.measure.freezeWrites
+        T.eq(data.status, "complete")
+        T.eq(data.add, false)
+        T.eq(data.addChanged, false)
+        T.eq(data.replaceChanged, true)
+        T.eq(data.replace, true)
+        T.eq(data.rawAdd, true)
+        T.eq(data.delete, true)
+        T.eq(type(CTProbeDB.measure.tableKeys.status), "string")
+        T.ok(has("tablecheck:"))
+    end)
+end
+
 test("tablekeys stays manual and records no secret values or error strings", function()
     probe({client="era", widgets=true})
     local calls, combat = 0, true

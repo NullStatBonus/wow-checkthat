@@ -143,6 +143,8 @@ After `/reload`, run `ct.py values --src <CTProbe.lua>` to update `tools/clients
 
 ### Compare table key access
 
+For a combined check of #864 and #869, run `/ctp tablecheck` once out of combat. Wait for the final `tablecheck:` message and use `/reload`. This includes `/ctp tablekeys`. The additional `CTProbeDB.measure.freezeWrites` record contains build, interface, revision, status and paired flags for six operations on separate frozen scratch tables. Each operation flag records whether the call completed without error. Its `Changed` flag records a difference in fields or metatable. Keep partial or rejected readings separate from completed results. The table key comparison below reads only the key portion.
+
 This optional check for #864 runs only when requested. It has no inventory or collection dependency. Do not rerun the withdrawn inventory. The probe has been tested offline. Native behavior and crash safety have not been verified.
 
 With the current CTProbe installed, stay out of combat. Run `/ctp tablekeys` once. If it reports a status, use `/reload` to save it. Keep the saved file private. Compare it locally with the matching client build.
