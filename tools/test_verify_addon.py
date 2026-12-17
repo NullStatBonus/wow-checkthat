@@ -1626,6 +1626,38 @@ end)
             self.assertNotIn("/ct focus", guide)
             self.assertNotIn("/ct import", guide)
 
+    def test_complementary_open_runs_resume_one_character_without_closing(self):
+        run = self.runs["era-private"]
+        run["endedAt"] = None
+        other = self.runs["second"] = dict(run, steps=dict(run["steps"]), character="Private Second")
+        run["steps"]["row.restore"] = dict(verdict="pending", attempts=[])
+        for sid in ("row.select", "row.reload"):
+            other["steps"][sid] = dict(verdict="pending", attempts=[])
+        report = self.report()
+        client = report["clients"]["era"]
+        self.assertEqual(client["pendingSteps"], ["row.restore"])
+        self.assertEqual(client["pendingEnd"], [])
+        self.assertEqual(len(client["unresolved"]), 4)
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("row.restore", guide)
+            for text in ("row.select", "row.reload", "Private Second", "/ct end", "/ct import"):
+                self.assertNotIn(text, guide)
+        run["steps"]["row.restore"] = other["steps"]["row.restore"]
+        self.assertEqual(self.report()["clients"]["era"]["unresolved"], [])
+
+    def test_incomplete_save_without_pending_cards_requests_recollection(self):
+        run = self.runs["era-private"]
+        run["endedAt"] = None
+        del run["steps"]["row.restore"]
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, self.report(), self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("collect the latest saved results", guide)
+            self.assertNotIn("/ct end", guide)
+            self.assertNotIn("/ct import", guide)
+
     def test_split_evidence_does_not_request_already_finished_cards(self):
         finished = self.runs["forever-private"]
         del finished["steps"]["row.restore"]
@@ -1644,6 +1676,8 @@ end)
         rec = dict(verdict="partial", attempts=[dict(n=1, verdict="partial", claimed="partial", note="private")])
         for build in ("1", "2"):
             run["build"] = self.probes["era"]["build"] = build
+            self.runs["unfinished"] = dict(run, endedAt=None, steps={
+                "row.restore": dict(verdict="pending", attempts=[])})
             self.runs["other"] = dict(run, steps={"row.restore": rec})
             with self.subTest(build=build), tempfile.TemporaryDirectory() as d:
                 report = self.report()

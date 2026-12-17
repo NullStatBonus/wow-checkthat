@@ -3175,7 +3175,7 @@ def outcome_matches_assertion(outcome, assertion):
             and ("scope" not in outcome or scope != "run" and outcome["scope"] == scope))
 
 
-def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
+def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None, pending_by_run=None):
     """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
     digest = encode(plan).split("!")[2]
     steps = {st["id"]: st for sec in plan["sections"] for st in sec["steps"]}
@@ -3208,6 +3208,8 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                     if not disputed:
                         if pending_steps is not None:
                             pending_steps.add(sid)
+                        if pending_by_run is not None:
+                            pending_by_run.setdefault((build, rid), set()).add(sid)
                         continue
                 else:
                     attempt = next((a for a in reversed(attempts) if a.get("verdict")), {})

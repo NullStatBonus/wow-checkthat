@@ -117,8 +117,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and ct._pos(checks.get("uiSourceProviders"))
                        and ct._pos(seed["confidence"].get("uiSourceProviders"))
                        and (block is None or ct._pos(block["confidence"].get("uiSourceProviders"))))
-        unfinished = set()
-        evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_steps=unfinished)
+        pending_by_run = {}
+        evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_by_run=pending_by_run)
         states = {sid: [] for sid in steps}
         matched = Counter()
         for row in evidence["rows"]:
@@ -133,9 +133,17 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         # When the probe is newer than the simulator, use its build only for handoff advice.
         observed, older = handoff_build(probe, build)
         probe_evidence = evidence if observed == build else ct.drift_evidence(
-            {flavor: predicted}, runs, plan, version, {cl: observed}, pending_steps=None if older else unfinished)
+            {flavor: predicted}, runs, plan, version, {cl: observed}, pending_by_run=None if older else pending_by_run)
         pending = evidence if older else probe_evidence
-        waiting = {r["step"] for source in (evidence, pending) for r in source["rows"] if r["status"] == "open-matched"}
+        open_passes = {}
+        sources = {build: evidence}
+        if not older:
+            sources[observed] = pending
+        for revision, source in sources.items():
+            for row in source["rows"]:
+                if row["status"] == "open-matched":
+                    open_passes.setdefault((revision, row["run"]), set()).add(row["step"])
+        waiting = set().union(*open_passes.values())
         finished = {r["step"] for r in pending["rows"] if r["status"] == "matched"}
         # Probe-build conflicts inform the handoff without changing census-build evidence.
         probe_conflicts = {}
@@ -147,7 +155,16 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         calibration = [sid for sid in unresolved if sid in finished and sid not in disputed]
         retry = {r["step"] for source in (evidence, pending) for r in source["rows"]
                  if r["status"].startswith("open-") and ct.evidence_conflict(r["status"])}
-        resume = [sid for sid in unresolved if sid in unfinished and sid not in calibration and sid not in waiting]
+        unfinished = set().union(*pending_by_run.values())
+        needed = set(unresolved) - finished - {sid for sid in step_conflicts if "matched" in states[sid]}
+        remaining = (needed & unfinished) - waiting
+        # Complementary open passes cannot finish a run on either character.
+        if waiting & unfinished & needed and not retry:
+            choices = [cards for key, cards in pending_by_run.items()
+                       if cards <= needed and needed <= open_passes.get(key, set()) | cards]
+            if choices:
+                remaining = min(choices, key=lambda cards: (len(cards), sorted(cards)))
+        resume = [sid for sid in unresolved if sid in remaining]
         pending_end = [] if retry or resume else [sid for sid in unresolved if sid in waiting and sid not in disputed and sid not in finished]
         current = bool(build and all(v == build for v in provenance.values()))
         attributed = current_calls(got["measuredCalls"][cl]) and (block is None or current_calls(block["measuredCalls"]))
@@ -1032,10 +1049,6 @@ def write_handoff(folder, plan, report, got, hooks=None):
                     if value:
                         lines.append(f"    {label}  {value}")
 
-            def close_run(action):
-                lines.append(f"When complete, {action} and choose Yes in the confirmation window.")
-                lines.append('Wait for "Run ended." in chat. Then use /reload and collect the saved results.')
-
             def finish_instructions():
                 lines.append("Let automatic checks finish. For player decisions, use Pass only if the result matches.")
                 lines.append("Use Partial for a small problem, Fail for a wrong result or Skip if you cannot check it.")
@@ -1066,6 +1079,7 @@ def write_handoff(folder, plan, report, got, hooks=None):
             if result.get("pendingSteps"):
                 find_run()
                 lines.append("Use /ct tracker to continue the open cards. Let background checks finish.")
+                lines.append("If several runs match, choose the one where the listed cards are still pending.")
                 for sec in plan["sections"]:
                     for step in sec["steps"]:
                         if step["id"] in result["pendingSteps"]:
@@ -1097,8 +1111,9 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 remaining = [sid for sid in remaining if categories[sid] not in blocked]
             if result["pendingEnd"]:
                 find_run()
-                close_run("use /ct end")
-                lines.append("If it already ended, collect the latest saved results.")
+                lines.append("Check /ct tracker for unfinished cards in the original run. Keep recorded results.")
+                lines.append("Use /reload, collect the latest saved results and verify again.")
+                continue
             if not remaining:
                 lines.append("No new player checks requested.")
                 continue
