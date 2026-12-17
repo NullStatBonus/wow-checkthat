@@ -306,7 +306,7 @@ Use `ct gaps --src /path/to/CTProbe.lua --preview` to check a merge in memory. P
 
 Run `python3 tools/preview_calibration.py /path/to/CTProbe.lua all` to check all required groups from one Era or Forever save. The command parses the save once and uses the recorded interface number to select the client. Use separate saves for each client. Era requires the exact bundled census build. It runs the calibration files in parallel, using `CT_JOBS` or up to eight workers by default. Include the client word (`era` or `forever`) or TOC suffix (`Vanilla` or `Camelot`) in each client test name. Each group needs a current sample and a completed comparison. A failure in any case for the group overrides a match in another case.
 
-The summary separates direct matches, static round trips and unresolved groups. Exit 0 requires all groups to match directly. Exit 1 indicates a static-only match or unresolved group. Exit 2 indicates invalid input or an incomplete runner. This diagnostic cannot issue release credit.
+The summary separates direct matches, static round trips and unresolved groups. Batch diagnostics on standard error group unresolved IDs by reason and list missing scene names for U6, C7 and I13 when available. Check existing saves for absent scenes or missing companions. Investigate ambiguous inputs and replay failures offline before asking for another session. A missing replay result means no test reported a comparison for that group. Exit 0 requires all groups to match directly. Exit 1 indicates a static-only match or unresolved group. Exit 2 indicates invalid input or an incomplete runner. This diagnostic cannot issue release credit.
 
 To compare one private group against the bundled simulator, run a named calibration test from the repository root.
 

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
+import sys
 import tempfile
 
 import ct
@@ -48,7 +49,7 @@ def replay(data, group, area, name, *, client="forever", static=False):
         return result.returncode == 0 and log.exists() and f"preview {client} {group}" in log.read_text().splitlines()
 
 
-def batch(data, areas=None, *, client="forever"):
+def batch(data, areas=None, *, client="forever", diagnose=False):
     """Replay each test file once. A failed case vetoes all successes for the same group."""
     required = set(verify_addon.calibration_groups(client))
     current = {gid: {k: row for k, row in data["gaps"].get(gid, {}).items()
@@ -98,7 +99,24 @@ def batch(data, areas=None, *, client="forever"):
             continue
         if replay(data, gid, area, name, static=True):
             static.add(gid)
-    return {"matched": matched, "static": static, "unresolved": required - matched - static}
+    unresolved = required - matched - static
+    if diagnose:
+        reasons = {}
+        for gid in sorted(unresolved):
+            reason = issues.get(gid)
+            if not current[gid]:
+                reason = "no current reading"
+            elif reason == "missing" and gid in ct.REQUIRED_SCENES:
+                scenes = ct.missing_scenes(client, gid, current[gid].values())
+                if scenes:
+                    print(f"{gid} missing scenes: " + ", ".join(scenes), file=sys.stderr)
+                    continue
+            if not reason:
+                reason = "replay failed" if gid in failed else "no replay result"
+            reasons.setdefault(reason, []).append(gid)
+        for reason, groups in sorted(reasons.items()):
+            print(f"{reason}: " + ", ".join(groups), file=sys.stderr)
+    return {"matched": matched, "static": static, "unresolved": unresolved}
 
 
 def friendly_results(samples, build):
@@ -147,7 +165,7 @@ def main():
             for key, matched in sorted(pairs.items()):
                 print(f"Diagnostic only. Reverse reaction {key[0]}, type {key[2]}", "matched" if matched else "failed")
         if args.group == "all":
-            groups = batch(data, client=client)
+            groups = batch(data, client=client, diagnose=True)
             if not all(pairs.values()):
                 groups["matched"].discard("U6")
                 groups["unresolved"].add("U6")

@@ -14,6 +14,23 @@ import preview_calibration as preview
 
 
 class Preview(unittest.TestCase):
+    def test_batch_explains_current_evidence_without_printing_profiles(self):
+        from test_verify_addon import aligned_gaps
+        data = aligned_gaps()["forever"]
+        build = data["build"] = "1.60.1.71427"
+        friendly = next(r["v"]["friendly"] for r in data["gaps"]["U6"].values() if "friendly" in r["v"])
+        data["gaps"]["U6"] = {"Private": dict(sourceBuild=build, v={"friendly": friendly})}
+        data["gaps"]["U7"] = {name: dict(sourceBuild=build, v={}) for name in ("Private", "Other")}
+        fields = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in ("U6", "U7", "H4")}
+        with patch.dict(preview.verify_addon.CALIBRATION_FIELDS, fields, clear=True), \
+                patch.object(sys, "stderr", io.StringIO()) as output:
+            result = preview.batch(data, ["selection"], diagnose=True)
+        self.assertEqual(result["unresolved"], set(fields))
+        self.assertIn("U6 missing scenes: dead, hostile, neutralAttackable, player, tapped", output.getvalue())
+        self.assertIn("ambiguous: U7", output.getvalue())
+        self.assertIn("no current reading: H4", output.getvalue())
+        self.assertNotIn("Private", output.getvalue())
+
     def test_private_replay(self):
         build = "1.60.1.71427"
         row = {"sourceBuild": build, "v": {"n": 2, "1": {"type": "string", "len": 6},
@@ -154,8 +171,11 @@ class Preview(unittest.TestCase):
         keys = ("U6", "U7", "W16", "I6", "H4", "H1", "H2", "H7", "T2")
         groups = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in keys}
         with patch.dict(preview.verify_addon.CALIBRATION_FIELDS, groups, clear=True), \
-                patch.dict(os.environ, CT_CALIBRATION_LOG="inherited", CT_RUN_TESTNAME="nothing"):
-            result = preview.batch(data, ["selection", "dialog", "item_fields", "toc", "cache"])
+                patch.dict(os.environ, CT_CALIBRATION_LOG="inherited", CT_RUN_TESTNAME="nothing"), \
+                patch.object(sys, "stderr", io.StringIO()) as output:
+            result = preview.batch(data, ["selection", "dialog", "item_fields", "toc", "cache"], diagnose=True)
+        self.assertIn("replay failed: T2, U6", output.getvalue())
+        self.assertNotIn("I6", output.getvalue())
         self.assertEqual(result, {"matched": {"U7", "W16", "H1", "H2", "H7"}, "static": {"I6"},
                                   "unresolved": {"U6", "H4", "T2"}})
 
