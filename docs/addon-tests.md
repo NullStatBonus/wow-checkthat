@@ -1942,7 +1942,7 @@ For a reopened card, use `/ct tracker` on the original character. If all checks 
 
 Format 12 adds `completeRunWriters` per client. Each listed CheckThat version wrote a finished run that matched every required step. Missing or invalid versions appear as `unknown`. Older reports omit this field. An empty list can accompany a verified addon when different runs cover different steps. The RowCheck release pilot requires the entire selection and reload sequence in one run per client.
 
-Report format 5 adds `pendingCalibration`. When the probe and simulator builds differ, the guide sets aside finished matches from the probe build. Update the simulator and rerun verification with the saved evidence. These steps stay unresolved for release until the builds agree. Conflicting results still need review.
+Report format 5 adds `pendingCalibration`. When the probe or its saved session is newer than the simulator, the guide sets aside finished matches from that newer build. Update the simulator and rerun verification with the saved evidence. These steps stay unresolved for release until the builds agree. Conflicting results still need review. If the saved probe predates the simulator, look for a newer save first. Older runs remain visible for review and cannot suppress current checks or direct you to resume or close a stale run.
 
 The guide omits pending cards already covered by matching finished evidence. A conflicting category or step order on a current pending card requires export review, even when a different run passed. A newer probe does not cancel a matching open result from the simulator build. Collect that result before deciding whether a new check is needed.
 

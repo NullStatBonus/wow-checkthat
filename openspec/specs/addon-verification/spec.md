@@ -1461,3 +1461,12 @@ Author verification SHALL include available scenario call details. Candidate ver
 
 - **WHEN** a RowCheck scenario reports a simulated default or its measured calls disagree with client totals
 - **THEN** the candidate checker withholds the claim
+
+### Requirement: Avoid stale probe instructions
+
+The guide SHALL exclude older probe runs from pending continuation, closure and calibration advice while retaining probe conflicts for review.
+
+#### Scenario: Older session and older completed run
+
+- **WHEN** the newest probe session predates the simulator and matches a completed run
+- **THEN** the guide identifies the older probe and retains current unresolved checks

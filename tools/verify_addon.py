@@ -70,6 +70,11 @@ def verified_results(got, cases):
     return [r for r in got["results"] if (r["client"], r.get("scenario")) in checked]
 
 
+def handoff_build(probe, census):
+    observed = probe.get("sessionBuild") or probe.get("build") or census
+    return observed, ct._value_build(observed) < ct._value_build(census)
+
+
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True, pins=None):
     cases = ct.scenario_report(got, required)
@@ -125,18 +130,19 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         unresolved = [sid for sid in steps if "matched" not in states[sid] or sid in step_conflicts]
         categories = list(dict.fromkeys(steps[sid] for sid in unresolved))
         # When the probe is newer than the simulator, use its build only for handoff advice.
-        observed = probe.get("sessionBuild") or probe.get("build") or build
-        pending = evidence if observed == build else ct.drift_evidence(
-            {flavor: predicted}, runs, plan, version, {cl: observed}, pending_steps=unfinished)
+        observed, older = handoff_build(probe, build)
+        probe_evidence = evidence if observed == build else ct.drift_evidence(
+            {flavor: predicted}, runs, plan, version, {cl: observed}, pending_steps=None if older else unfinished)
+        pending = evidence if older else probe_evidence
         waiting = {r["step"] for source in (evidence, pending) for r in source["rows"] if r["status"] == "open-matched"}
         finished = {r["step"] for r in pending["rows"] if r["status"] == "matched"}
         # Probe-build conflicts inform the handoff without changing census-build evidence.
         probe_conflicts = {}
         if observed != build:
-            for row in pending["rows"]:
+            for row in probe_evidence["rows"]:
                 if ct.evidence_conflict(row["status"]):
                     probe_conflicts.setdefault(row["step"], set()).add(row["status"])
-        disputed = step_conflicts | probe_conflicts.keys()
+        disputed = step_conflicts if older else step_conflicts | probe_conflicts.keys()
         calibration = [sid for sid in unresolved if sid in finished and sid not in disputed]
         retry = {r["step"] for source in (evidence, pending) for r in source["rows"]
                  if r["status"].startswith("open-") and ct.evidence_conflict(r["status"])}
@@ -968,7 +974,13 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 continue
             if not result["alignedBuilds"] or result["probe"]["status"] != "matched":
                 lines.append("Client calibration is incomplete. See builds and probe in the report.")
-            if "sessionBuild" in result["probe"]:
+            probe = result["probe"]
+            census = result["builds"]["census"]
+            observed, older = handoff_build(probe, census)
+            if older:
+                lines.append(f"The saved probe ({observed}) is older than the simulator ({census}). "
+                             "Check for a newer saved probe before testing.")
+            elif "sessionBuild" in probe:
                 lines.append("The widget check is older than the saved session. Review runs on " +
                              result["probe"]["sessionBuild"] + " before repeating player checks.")
             if not result["attributedCalls"]:
@@ -984,7 +996,7 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 continue
             if result["openConflicts"]:
                 lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
-                builds = (result["builds"]["census"], result["probe"].get("sessionBuild", result["probe"].get("build")))
+                builds = (census,) if older else (census, observed)
                 for sid in result["openConflicts"]:
                     if any(r["retry"] and not r["finished"] and r["samePlan"] and r["sameVersion"]
                            and r["build"] and r["build"] in builds for r in result.get("observations", {}).get(sid, [])):
@@ -1052,9 +1064,7 @@ def write_handoff(folder, plan, report, got, hooks=None):
             # Probe-build passes are advice only. They cannot supply release credit.
             review = {sid for sid, states in result["evidence"].items()
                       if "matched" in states and any(ct.evidence_conflict(s) for s in states)}
-            probe = result["probe"]
-            observed = probe.get("sessionBuild") or probe.get("build")
-            for sid in probe_conflicts:
+            for sid in (() if older else probe_conflicts):
                 if any(r["finished"] and r["samePlan"] and r["sameVersion"] and r["build"] == observed
                        and r["verdict"] == "pass" for r in result.get("observations", {}).get(sid, [])):
                     review.add(sid)

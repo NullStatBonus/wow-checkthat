@@ -1804,6 +1804,31 @@ end)
         run["targetVersion"] = "old"
         self.assertEqual(self.report()["clients"]["forever"]["pendingEnd"], [])
 
+    def test_older_probe_cannot_divert_current_handoff(self):
+        for client, prefix in (("era", "1.15.9."), ("forever", "1.60.1.")):
+            current, old = prefix + "10000", prefix + "9999"
+            run = self.runs[client + "-private"]
+            with patch.dict(self.builds[client], dict(census=current, values=current, gaps=current)), \
+                    patch.dict(self.got["builds"], {client: current}), patch.dict(self.seeds[client], build=current), \
+                    patch.dict(run, build=old), patch.dict(self.probes[client], status="incompatible", build=old):
+                for end, verdict in ((123, "pass"), (None, "pass"), (None, "pending"), (None, "fail")):
+                    steps = run["steps"] if verdict == "pass" else {"row.restore": dict(verdict=verdict, attempts=[])}
+                    with self.subTest(client=client, end=end, verdict=verdict), patch.dict(run, endedAt=end, steps=steps):
+                        row = self.report()["clients"][client]
+                        self.assertFalse(row["verified"])
+                        if verdict == "fail":
+                            self.assertIn("row.restore", row["probeConflicts"])
+                        for key in ("pendingSteps", "pendingCalibration", "pendingEnd", "openConflicts"):
+                            self.assertEqual(row[key], [], key)
+                with patch.dict(self.probes[client], build=prefix + "9998", sessionBuild=old), tempfile.TemporaryDirectory() as d:
+                    report = self.report()
+                    v.write_handoff(d, self.plan, report, self.got)
+                    guide = (Path(d) / "guide.txt").read_text()
+                    self.assertIn("/ct focus RowCheck " + client, guide)
+                    self.assertIn("older than the simulator", guide)
+                    self.assertNotIn("after updating the simulator", guide)
+                    self.assertNotIn("Review runs on " + old, guide)
+
     def test_finished_probe_build_needs_calibration_without_another_player_run(self):
         run = self.runs["forever-private"]
         run["build"] = "2"
