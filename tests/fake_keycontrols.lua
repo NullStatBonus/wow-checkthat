@@ -25,6 +25,7 @@ function api.GetBindingFullInput(input)
     return prefix..(mouse[input] or input)
 end
 function api.GetBindingFromInput(input) return C_KeyBindings.GetBindingByKey(GetBindingFullInput(input)) end
+api.GetBindingFromClick = api.GetBindingFromInput
 local function held(k) return (modifiers[k] or IsKeyDown)(k) end
 function command:SetCommand(fn)
     assert(type(fn)=="function")

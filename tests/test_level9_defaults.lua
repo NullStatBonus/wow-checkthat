@@ -2693,7 +2693,7 @@ do
             clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
         for _, name in ipairs({ "GetScreenHeight", "GetScreenWidth", "GetPhysicalScreenSize", "GetRealZoneText", "GetMouseFoci", "IsMouseButtonDown",
             "C_Map.GetBestMapForUnit", "UnitOnTaxi", "UnitPosition", "GetRaidTargetIndex", "IsModifiedClick", "UnitXP", "C_Seasons.GetActiveSeason",
-            "GetBindingKey", "GetBindingAction", "GetBindingFromClick", "SetOverrideBindingClick", "SetBinding", "SaveBindings", "GetCurrentBindingSet", "C_KeyBindings.GetBindingByKey" }) do
+            "GetBindingKey", "GetBindingAction", "SetOverrideBindingClick", "SetBinding", "SaveBindings", "GetCurrentBindingSet", "C_KeyBindings.GetBindingByKey" }) do
             T.eq(st.installedFrom[name], "character-state", name)
         end
         for _, name in ipairs({ "C_AddOns.LoadAddOn", "C_AddOns.GetAddOnInfo", "C_ChatInfo.RegisterAddonMessagePrefix", "CombatLogGetCurrentEventInfo", "GetBindingText", "C_ClassColor.GetClassColor", "C_UIFileAsset.IsKnownFile" }) do

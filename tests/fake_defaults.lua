@@ -425,7 +425,11 @@ return function(env)
         end
         return true
     end
-    local function bool(n) local v = get(n); return v ~= nil and v ~= "0" and v ~= "" end
+    local function bool(n)
+        local v = get(n)
+        if env.level9 and v == nil then return nil end
+        return v ~= nil and v ~= "0" and v ~= ""
+    end
     d.GetCVar = get
     d.GetCVarBool = bool
     d.GetCVarDefault = function(n)

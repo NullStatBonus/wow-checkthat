@@ -28,6 +28,7 @@ for _, client in ipairs(W.BOTH) do
                 for _, b in ipairs(row.rows) do
                     for i = 3, #b do
                         T.eq(GetBindingAction(b[i]), b[1], b[i])
+                        T.eq(GetBindingFromClick(b[i]), b[1], b[i])
                         T.eq(C_KeyBindings.GetBindingByKey(b[i], 0), b[1], b[i])
                     end
                 end

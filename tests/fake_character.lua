@@ -12854,7 +12854,7 @@ return function(env)
     -- ONE binding state, S.bindings: the commands the client defines (list, each with up to two keys) and the keys an addon binds or
     -- clears (bound: key -> command, false for a key cleared; order: the keys in the order they were bound; overrides: owner -> key ->
     -- command; saved; set). Every binding call below reads it, so a key bound by SetBinding shows in GetBinding, GetBindingKey,
-    -- GetBindingAction, GetBindingFromClick and C_KeyBindings.GetBindingByKey. Keys are upper case, modifiers in the order ALT, CTRL, SHIFT.
+    -- GetBindingAction, GetBindingFromClick and C_KeyBindings.GetBindingByKey. Keys are upper case, modifiers in the order ALT, CTRL, SHIFT, META.
     -- Blizzard_Keybindings and HousingEventHandler keep contextual edits
     -- separate from base bindings, even when they share the same key.
     local function bs(context)
@@ -12929,10 +12929,10 @@ return function(env)
         local mods, rest = {}, key:upper()
         while true do
             local m, r = rest:match("^(%u+)%-(.+)$")
-            if m == "ALT" or m == "CTRL" or m == "SHIFT" then mods[m] = true; rest = r else break end
+            if m == "ALT" or m == "CTRL" or m == "SHIFT" or m == "META" then mods[m] = true; rest = r else break end
         end
         local out = {}
-        for _, m in ipairs({ "ALT", "CTRL", "SHIFT" }) do if mods[m] then out[#out + 1] = m end end
+        for _, m in ipairs({ "ALT", "CTRL", "SHIFT", "META" }) do if mods[m] then out[#out + 1] = m end end
         out[#out + 1] = rest
         return table.concat(out, "-")
     end
@@ -13024,16 +13024,6 @@ return function(env)
             bs().mouselookOverrideRequest = { key = key, command = command }
         end
     end
-    -- GetBindingFromClick(input) (Blizzard_UIParent): the held modifiers and the mouse button name a key; the answer is the command on it.
-    local BUTTON_KEY = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3" }
-    def("GetBindingFromClick", function(_, input)
-        local m, full = st.mods or {}, ""
-        if m.alt then full = full .. "ALT-" end
-        if m.ctrl then full = full .. "CTRL-" end
-        if m.shift then full = full .. "SHIFT-" end
-        local button = BUTTON_KEY[input] or (type(input) == "string" and input:match("^Button%d+$") and input:upper())
-        return actionAt(button and full .. button or full, true)
-    end, true)
     do
         local function binding(command)
             for i, row in ipairs(binds()) do if row.command == command then return i, row end end
@@ -13051,7 +13041,7 @@ return function(env)
         d["C_KeyBindings.GetBindingByKey"] = function(key, context)
             if context ~= nil then return actionOf(normKey(key), context) or "" end
             -- Also accept the legacy simulator's command-to-key lookup.
-            return keysOf(key)[1] or actionAt(key)
+            return keysOf(key)[1] or actionAt(key, true)
         end
         local function active(context)
             for i, id in ipairs(bs().activeContexts or {}) do if context == id then return i end end
@@ -13877,7 +13867,9 @@ return function(env)
             local t = rawget(_G, "MAX_PLAYER_LEVEL_TABLE")
             return type(t) == "table" and t[n] or nil
         end
-        d.GetMaxLevelForExpansionLevel = function(n) return expansionLevelCap(n) or 60 end
+        d.GetMaxLevelForExpansionLevel = function(n)
+            return expansionLevelCap(n) or ((n == 1 or n == 2) and 0 or 60)
+        end
         d.GetMaxLevelForPlayerExpansion = function()
             local cap = expansionLevelCap(expansion())
             if cap then return cap end

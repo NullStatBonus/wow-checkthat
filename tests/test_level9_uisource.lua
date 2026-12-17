@@ -16,6 +16,36 @@ local function uisClient(client, source, clock, inspect, choices)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " missing boolean CVar passes through the public wrapper", function()
+        local source = H.uiSourceDir(client)
+        local st = uisClient(client, source)
+        if source then T.eq(st.installedFrom.GetCVarBool, "blizzard-ui") end
+        T.eq(GetCVarBool("player"), nil)
+        T.eq(C_CVar.GetCVarBool("player"), nil)
+        C_CVar.SetCVar("autoLootDefault", "0")
+        T.eq(GetCVarBool("autoLootDefault"), false)
+    end)
+
+    test(client .. " key command lookup preserves keyboards, modifiers and overrides", function()
+        local source = H.uiSourceDir(client)
+        local st = uisClient(client, source)
+        SetBinding("1", "ACTIONBUTTON1")
+        T.eq(GetBindingFromClick(1), "ACTIONBUTTON1")
+        T.eq(GetBindingFromClick("1"), GetBindingFromInput("1"))
+        T.eq(st.installedFrom.GetBindingFromClick, source and "blizzard-ui" or "fake_keycontrols.lua")
+        st.mods = { shift = true, meta = true }
+        SetBinding("SHIFT-META-K", "JUMP")
+        SetBinding("SHIFT-META-BUTTON2", "TOGGLEGAMEMENU")
+        T.eq(GetBindingFromClick("K"), "JUMP")
+        T.eq(GetBindingFromClick("RightButton"), "TOGGLEGAMEMENU")
+        SetOverrideBinding("owner", true, "SHIFT-META-K", "SCREENSHOT")
+        T.eq(GetBindingFromClick("K"), "SCREENSHOT")
+        ClearOverrideBindings("owner")
+        T.eq(GetBindingFromClick("K"), "JUMP")
+    end)
+end
+
 if H.uiSourceDir("forever") then
     test("stock aura maps reject secret keys before lookup or assignment", function()
         local ui

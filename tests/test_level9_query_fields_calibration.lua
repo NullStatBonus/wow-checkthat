@@ -63,6 +63,18 @@ for _, client in ipairs(W.BOTH) do
             for _, id in ipairs({ 25, 2589, 6948 }) do
                 T.eq(C_Item.IsEquippableItem("item:" .. id), id == 25)
             end
+            compare("GetMaxLevelForExpansionLevel", true)
+            for _, path in ipairs({ "GetCVarBool", "C_CVar.GetCVarBool" }) do
+                local row = measurements[path].player
+                local read = path == "GetCVarBool" and GetCVarBool or C_CVar.GetCVarBool
+                T.eq(row.build, st.surface.build)
+                T.eq(select("#", read("player")), row.n)
+                T.eq(read("player"), row.v["1"], path)
+                SetCVar("autoLootDefault", "0")
+                T.eq(read("autoLootDefault"), false)
+                SetCVar("autoLootDefault", "1")
+                T.eq(read("autoLootDefault"), true)
+            end
             ctx.character({ player = { weaponEnchants = { off = { id = 7, charges = 3, expires = 800 } } },
                 target = { name = "Scout", otherRealm = true }, pvp = { match = { kind = "arena", state = 2, rated = true } } })
             T.eq(W.J(GetWeaponEnchantInfo()), "false|nil|nil|nil|true|800|3|7|false|nil|nil|nil")
