@@ -366,7 +366,7 @@ At level 9, `ct verify-addon` checks for blocked actions, retained frozen table 
 
 Level 9 rejects `rawset` with a secret key on tables marked `DisallowSecretKeys`. It also checks for retained secret keys on tables marked `DisallowSecretKeys` at `ctx.assertClean()`, including with `allowTaint=true`. Keep Era’s `SetTableSecurityOption` and Forever’s `settablesecurity` defaulted. Native access restrictions need live evidence.
 
-Level 9 tracks frozen table identity and blocks explicit raw writes, metatable replacement, insert, remove and sort on frozen tables. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak snapshots allow collection. Collected entries and changes undone before the check escape detection. Keep `table.freeze` unresolved for ordinary assignments and ownership checks.
+Level 9 tracks frozen table identity and blocks explicit raw writes, metatable replacement, insert, remove and sort on frozen tables. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak snapshots allow collection. Level 9 rejects new keys immediately on frozen plain tables. Collected entries and restored changes to existing keys can escape detection. Keep `table.freeze` unresolved for existing keys, tables with their own metatables and ownership checks.
 
 At level 9, `ctx.assertClean()` reports insecure calls to `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` and `PortGraveyard` even outside combat. Allowing taint does not suppress blocked actions. Secure execution effects remain unresolved.
 

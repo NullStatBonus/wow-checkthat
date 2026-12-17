@@ -5,6 +5,28 @@ local collect, hostRawset, hostSetmetatable = collectgarbage, rawset, setmetatab
 local function clean(ctx) ctx.assertClean({ allowTaint = true }) end
 
 for _, client in ipairs({ W.ERA, W.FOREVER }) do
+    test(client.." frozen plain tables reject absent keys before a write can be undone", function()
+        local retained
+        W.withState(9, function(ctx)
+            local inspect = getmetatable
+            local t = { 3, 5, nested = {} }
+            retained = t
+            T.eq(table.freeze(t), t)
+            T.eq(inspect(t), nil)
+            T.eq(#t, 2)
+            T.eq(table.concat(t, ","), "3,5")
+            T.raises(function() t.new = 4; t.new = nil end, "frozen")
+            T.raises(function() t[3] = false end, "frozen")
+            T.eq(rawget(t, 3), nil)
+            t.nested.new = true
+            T.eq(t.nested.new, true)
+            clean(ctx)
+        end, client)
+        T.eq(getmetatable(retained), nil)
+        retained.after = 42
+        T.eq(retained.after, 42)
+    end)
+
     test(client.." frozen mixins reject direct post-hooks but their frame copies remain hookable", function()
         W.withState(9, function(ctx)
             local calls = 0
@@ -140,7 +162,8 @@ for _, client in ipairs({ W.ERA, W.FOREVER }) do
             dirty()
             t.key = nil
             dirty()
-            t.key = original
+            T.raises(function() t.key = original end, "frozen")
+            hostRawset(t, "key", original)
             hostRawset(t, 1, false)
             dirty()
             hostRawset(t, 1, nil)

@@ -5833,7 +5833,18 @@ local function requestProviders(client)
     return cache[client]
 end
 
+-- A test can retain addon tables across a reload. Remove only guards installed
+-- since its snapshot, without keeping any of those tables alive.
+local frozenPlain, freezeSerial = setmetatable({}, { __mode = "k" }), 0
+local freezeGuard = { __newindex = function() error("cannot modify a frozen table", 2) end }
+local function guardPlain(t)
+    freezeSerial = freezeSerial + 1
+    frozenPlain[t] = freezeSerial
+    debug.setmetatable(t, freezeGuard)
+end
+
 function H.level8(st, env)
+    env.guardPlain, env.freezeGuard = guardPlain, freezeGuard
     local requests = env.level9 and requestProviders(env.client)
     env.chatLine = chatLine
     env.isRegion = function(o)
@@ -6251,11 +6262,17 @@ function H.snapshot()
         for k in next, copy(t) do if c[k] == nil then rawset(t, k, nil) end end
         for k, v in next, c do rawset(t, k, v) end
     end
-    local born = wSerial
+    local born, frozenAt = wSerial, freezeSerial
     -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across
     -- ctx.reload keeps answering what it was set to, as it did before the states were dropped). Without it, the widget states
     -- made since the snapshot belong to the fake client it removes: they are dropped, so that client can be collected.
     return function(keepWidgets)
+        for t, serial in next, frozenPlain do
+            if serial > frozenAt then
+                if debug.getmetatable(t) == freezeGuard then debug.setmetatable(t, nil) end
+                frozenPlain[t] = nil
+            end
+        end
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end

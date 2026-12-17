@@ -35,8 +35,7 @@ return function(env)
         if type(t) == "table" and type(t.After) == "function" then t.After(0, fn) else fn() end
     end
 
-    -- LuaJIT cannot intercept ordinary assignments without changing table identity.
-    -- Keep freeze defaulted and audit shallow contents without proxying tables.
+    -- LuaJIT only intercepts additions. Audit shallow contents for other changes.
     do
         local frozen = setmetatable({}, { __mode = "k" })
         local meta, next, rawget, rawequal = debug.getmetatable, next, rawget, rawequal
@@ -47,6 +46,10 @@ return function(env)
         function env.markFrozen(t)
             if isFrozen(t) then return end
             local mt = meta(t)
+            if mt == nil then
+                env.guardPlain(t)
+                mt = env.freezeGuard
+            end
             -- Mirror weakness only. Never copy addon handlers onto the snapshot.
             local mode = mt and rawget(mt, "__mode")
             local fields = type(mode) == "string" and setmetatable({}, { __mode = mode }) or {}
@@ -54,6 +57,12 @@ return function(env)
             frozen[t] = { mt = mt, fields = fields }
         end
         def("table.isfrozen", isFrozen)
+        local inspect, guard = getmetatable, env.freezeGuard
+        _G.getmetatable = function(...)
+            local mt = inspect(...)
+            if not rawequal(mt, guard) then return mt end
+            return nil
+        end
         -- Install before addon files cache these functions. H.snapshot restores the host library.
         local function guarded(fn, checkKey)
             return function(t, ...)
