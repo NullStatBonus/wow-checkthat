@@ -1,0 +1,3 @@
+- [x] 1.1 Connect source panels and scene transitions.
+- [x] 1.2 Verify combat, inventory and click behavior with focused tests.
+- [x] 1.3 Check observed event triggers, source overlap and author guidance.

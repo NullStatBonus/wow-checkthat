@@ -33,6 +33,69 @@ test("feat/l9-v17-consumers: SetAtlas with useAtlasSize takes the recorded atlas
     T.eq(ok(9, function() return CreateAtlasMarkupWithAtlasSize("Fixture-Icon", 1, 2, nil, nil, nil, 2) end, FOREVER, REC), "returned [|A:Fixture-Icon:64:48:1:2|a]")
 end)
 
+for _, client in ipairs({ ERA, FOREVER }) do
+    for _, recorded in ipairs({ false, true }) do
+        test(client .. " configured spell flags override idle answers, recordings=" .. tostring(recorded), function()
+            if recorded then withRealData() end
+            final(function(ctx, st)
+                local function usable(id, expected, mana)
+                    local function check(...)
+                        T.eq(select("#", ...), 2)
+                        T.eq(select(1, ...), expected, "usable")
+                        T.eq(select(2, ...), mana, "insufficient power")
+                    end
+                    check(C_Spell.IsSpellUsable(id))
+                end
+                local idle, power = C_Spell.IsSpellUsable(133)
+                local previous, match = st.onMeasured
+                st.onMeasured = function(path, kind)
+                    if path == "C_Spell.IsSpellHarmful" then match = kind end
+                end
+                for _, id in ipairs({ 2, "player", "target" }) do
+                    usable(id, false, false)
+                    T.eq(C_Spell.IsSpellPassive(id), false)
+                    T.eq(C_Spell.IsSpellHelpful(id), false)
+                    T.eq(C_Spell.IsSpellHarmful(id), false)
+                end
+                st.onMeasured = previous
+                if recorded then T.eq(match, "exact", "single target argument") end
+                local spell = { id = 133, name = "Fixture", noMana = true, harmful = false, helpful = true }
+                local function update()
+                    ctx.character({ spellbook = { tabs = { { spells = { spell } } } } })
+                end
+                update()
+                usable(133, false, true)
+                usable("Fixture", false, true)
+                T.eq(C_Spell.IsSpellHarmful(133), false)
+                T.eq(C_Spell.IsSpellHelpful("Fixture"), true)
+                spell.noMana, spell.passive = false, true
+                update()
+                usable(133, false, false)
+                T.eq(C_Spell.IsSpellPassive(133), true)
+                spell.passive, spell.disabled = false, true
+                update()
+                T.eq(C_Spell.IsSpellPassive(133), false)
+                usable(133, false, false)
+                local frame, seen = CreateFrame("Frame"), {}
+                frame:RegisterEvent("SPELL_UPDATE_USABLE")
+                frame:SetScript("OnEvent", function() seen[#seen + 1] = J(C_Spell.IsSpellUsable(133)) end)
+                spell.disabled = false
+                update()
+                update()
+                spell.noMana = true
+                update()
+                T.eq(table.concat(seen, ","), "true|false,false|true")
+                usable(133, false, true)
+                ctx.character({ spellbook = { tabs = {} } })
+                if recorded then
+                    usable(133, idle, power)
+                    T.eq(C_Spell.IsSpellHarmful(133), true)
+                end
+            end, client)
+        end)
+    end
+end
+
 test("feat/l9-v17-consumers: spell flags and text come from the recording; an unrecorded spell keeps the old answer", function()
     local function f()
         return IsPassiveSpell(1001), IsHarmfulSpell(1002), IsHelpfulSpell(1001), SpellHasRange(1001), IsAutoRepeatSpell(1002), GetSpellSubtext(1001),
@@ -49,8 +112,8 @@ end)
 
 test("feat/l9-v17-consumers: Era talents come from the recorded trees with no points until the character has some", function()
     local function f()
-        local name, icon, spent, bg = GetTalentTabInfo(1)
-        local tn, ti, tier, col, rank, max, exc, avail = GetTalentInfo(1, 2)
+        local _, name, _, _, spent, bg = GetTalentTabInfo(1)
+        local tn, ti, tier, col, rank, max, avail, _, _, exc = GetTalentInfo(1, 2)
         local pt, pc = GetTalentPrereqs(1, 2)
         return GetNumTalentTabs(), name, spent, bg, GetNumTalents(1), tn, tier, col, rank, max, exc, avail, pt, pc
     end
@@ -77,6 +140,17 @@ test("feat/l9-v17-consumers: item class names come from the recording", function
     local r9 = ok(9, f, nil, REC)
     T.ok(r9:find("^returned %[Fixture Weapon, Fixture Sword, true, false, "), r9)
     T.ok(ok(8, f, nil, REC):find("Fixture", 1, true) == nil)
+end)
+
+test("recorded stack limits govern item info and quest payout", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { size = 2, slots = { { id = 905003, count = 4 } } } },
+            questgiver = { active = { { id = 52, title = "Cloth", rewards = { { id = 905003, count = 3 } } } } } })
+        SelectActiveQuest(1)
+        GetQuestReward()
+        local slots = ctx.character().bags[0].slots
+        return (select(8, GetItemInfo(905003))), slots[1].count, slots[2].count
+    end, ERA, REC), "returned [5, 5, 2]")
 end)
 
 test("feat/l9-v17-consumers: item fields feed GetItemInfo and the item functions; the arity and nil positions are the recorded ones", function()
@@ -127,6 +201,40 @@ test("feat/l9-v17-consumers: frame level and strata follow the measured rules", 
     end
     T.eq(ok(9, f, nil, REC), "returned [1, MEDIUM, 8, DIALOG, TOOLTIP, 3, 0]")
 end)
+
+for _, client in ipairs(W.BOTH) do
+    test(client[1] .. " recorded texture defaults preserve supplied regions and clearing", function()
+        W.withRealData()
+        W.final(function()
+            local button = CreateFrame("Button")
+            local texture = button:CreateTexture()
+            T.eq(button:GetNormalTexture(), nil)
+            button:SetNormalTexture(texture)
+            T.eq(button:GetNormalTexture(), texture)
+            button:SetNormalTexture(1234)
+            T.eq(texture:GetTexture(), 1234)
+            T.eq(button:GetNumRegions(), 1)
+            button:ClearNormalTexture()
+            T.eq(button:GetNormalTexture(), nil)
+            button:SetNormalTexture(1235)
+            T.eq(button:GetNormalTexture():GetTexture(), 1235)
+        end, client[2])
+    end)
+    test(client[1] .. " native picker and cooldown reads preserve region counts", function()
+        W.final(function()
+            local picker = CreateFrame("ColorSelect")
+            local cooldown = CreateFrame("Cooldown")
+            T.eq(cooldown:GetCountdownFontString(), (cooldown:GetRegions()))
+            T.eq(cooldown:GetNumRegions(), 1)
+            T.eq(picker:GetColorWheelThumbTexture(), nil)
+            T.eq(picker:GetColorWheelTexture(), nil)
+            T.eq(picker:GetNumRegions(), 0)
+            local wheel = picker:CreateTexture()
+            picker:SetColorWheelTexture(wheel)
+            T.eq(picker:GetColorWheelTexture(), wheel)
+        end, client[2])
+    end)
+end
 
 test("feat/l9-v17-consumers: a button has no normal texture until one is set; a slider has a thumb at once", function()
     local function f()
@@ -204,7 +312,10 @@ end)
 test("feat/l9-v17-consumers: new measured values answer by exact template, the formatter, the daily reset and the minimap zoom", function()
     withMeasured(MV17)
     T.eq(ok(9, function() return C_Map.GetAreaInfo(4321), C_Map.GetAreaInfo(4322) end), "returned [Fixture Area, nil]", "another area is not the nearest one: the area model answers it (nothing)")
-    T.eq(ok(9, function() return C_ChatInfo.GetChannelShortcutForChannelID(1), C_ChatInfo.GetChannelShortcutForChannelID(2) end), "returned [G, ]", "another channel is not the nearest one")
+    T.eq(ok(9, function()
+        local shortcut = C_ChatInfo.GetChannelShortcutForChannelID
+        return J(shortcut(1), select("#", shortcut(2)), shortcut(2))
+    end), "returned [G|1|nil]", "a missing channel keeps the modeled nil, never the nearest shortcut")
     T.eq(ok(9, function() local id, name, _, icon, role = GetSpecializationInfoForClassID(7, 1); return id, name, icon, role, GetSpecializationInfoForClassID(8, 1) end),
         "returned [9001, Fixture Spec, 135000, DAMAGER]")
     T.eq(ok(9, function() local f = CreateFromMixins(SecondsFormatterMixin); f:Init(0, 2); return f:Format(93), f:Format(93, 2), f:Format(5, 2) end),
@@ -220,6 +331,35 @@ test("feat/l9-v17-consumers: new measured values answer by exact template, the f
     T.eq(ok(9, function() return C_GameRules.IsGameRuleActive(10), C_GameRules.IsGameRuleActive(213) end, FOREVER), "returned [true, false]")
     T.eq(ok(9, function() return C_Minimap.GetViewRadius() end, FOREVER), "returned [300]", "zoom 0")
 end)
+test("recorded answers preserve return values but reject ambiguous measurement keys", function()
+    withMeasured(MV17)
+    local forever = false
+    local function check(_, st)
+        local kinds = {}
+        st.onMeasured = function(_, kind) kinds[#kinds + 1] = kind end
+        if forever then
+            C_Minimap.GetViewRadius()
+            C_Minimap.GetViewRadius(1)
+        else
+            local f = CreateFromMixins(SecondsFormatterMixin)
+            f:Init(0, 2)
+            f:Format(93)
+            f:Format("93")
+            f:Format(93, 2, 3)
+            C_DateAndTime.GetSecondsUntilDailyReset()
+            C_DateAndTime.GetSecondsUntilDailyReset(1)
+            C_Map.GetAreaInfo(4321)
+            C_Map.GetAreaInfo("4321")
+            C_ChatInfo.GetChannelShortcutForChannelID(1)
+            C_ChatInfo.GetChannelShortcutForChannelID("1")
+        end
+        return table.concat(kinds, ",")
+    end
+    T.eq(W.withState(9, check, ERA), "returned [exact,nearest,nearest,derived,nearest,exact,nearest,exact,nearest]")
+    forever = true
+    T.eq(W.withState(9, check, FOREVER), "returned [exact,nearest]")
+end)
+
 -- === end of feat/l9-v17-consumers ===
 
 -- === feat/bar-final: state models of the last calls addons make, and the Blizzard source the fake client reads for them ===
@@ -259,6 +399,99 @@ test("feat/bar-final: the sandbox gives the files of one addon one private table
     T.eq(rawget(E, "SeenAtlas"), "x")
 end)
 
+
+test("sound state: legacy, kit and file handles stop independently", function()
+    local function f()
+        local _, a = PlaySound(856, "SFX")
+        local _, b = PlaySoundFile(567482, "SFX")
+        local _, c = C_Sound.PlaySound(857)
+        local before = J(C_Sound.IsPlaying(a), C_Sound.IsPlaying(b), C_Sound.IsPlaying(c))
+        StopSound(a)
+        return J(before, C_Sound.IsPlaying(a), C_Sound.GetSoundScaledVolume(a), C_Sound.IsPlaying(b), C_Sound.IsPlaying(c))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [true|true|true|false|0|true|true]")
+    end
+end)
+
+test("sound state: options, duplicate suppression and restart use the same handles", function()
+    T.eq(final(function()
+        local _, h = C_Sound.PlaySoundWithOptions({ soundKitID = 856, volumeOverride = .25 })
+        local again = PlaySound(856, "SFX", true)
+        local v = C_Sound.GetSoundScaledVolume(h)
+        Sound_GameSystem_RestartSoundSystem()
+        return J(v, not again, C_Sound.IsPlaying(h), PlaySound(856, "SFX", true) == true)
+    end, FOREVER), "returned [0.25|true|false|true]")
+end)
+
+test("sound state: item and vocal playback record separate sources without returning handles", function()
+    local function f(ctx, st)
+        ctx.character({ bags = { [0] = { slots = { { id = 11836 } } } } })
+        local drop = Enum.ItemSoundType.Drop
+        local voice = Enum.Vocalerrorsounds.Abilitycooling
+        local empty = ItemLocation:CreateFromBagAndSlot(0, 2)
+        local filled = ItemLocation:CreateFromBagAndSlot(0, 1)
+        C_Sound.PlayItemSound(drop, empty)
+        C_Sound.PlayItemSound(-1, filled)
+        SetCVar("Sound_EnableErrorSpeech", "0")
+        C_Sound.PlayVocalErrorSound(voice)
+        local silent = next(st.activeSounds) == nil
+        SetCVar("Sound_EnableErrorSpeech", "1")
+        C_Sound.PlayVocalErrorSound(-1)
+        local itemReturns = select("#", C_Sound.PlayItemSound(drop, filled))
+        local voiceReturns = select("#", C_Sound.PlayVocalErrorSound(voice))
+        local _, kitHandle = PlaySound(voice, "SFX", true)
+        local itemSound, voiceSound = st.activeSounds[1] or {}, st.activeSounds[2] or {}
+        return J(silent, itemReturns, voiceReturns, itemSound.itemID, itemSound.itemSoundType,
+            voiceSound.vocalErrorSoundID, C_Sound.IsPlaying(kitHandle), #st.activeSounds)
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [true|0|0|11836|1|50|true|3]")
+    end
+end)
+
+test("sound state: entry counts come from sound kit data", function()
+    local function f(_, st)
+        st.character.set({ sounds = { entryCounts = { [856] = 3, [857] = 1 } } })
+        return J(GetSoundEntryCount(856), GetSoundEntryCount(857), GetSoundEntryCount(858))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [3|1|nil]")
+    end
+end)
+
+test("sound state: zero-based drivers and case-insensitive registered settings", function()
+    local function f(ctx, st)
+        st.character.state().sounds = { outputDrivers = { "Headphones", "Speakers" } }
+        C_CVar.RegisterCVar("TestAudio", "1")
+        local initial = GetCVar("testaudio")
+        C_CVar.SetCVar("testAudio", "0")
+        C_CVar.RegisterCVar("TestAudio", "2")
+        local driver = Sound_GameSystem_GetOutputDriverNameByIndex
+        return J(initial, GetCVarDefault("TestAudio"), GetCVar("TESTAUDIO"), Sound_GameSystem_GetNumOutputDrivers(), driver(0), driver(1), driver(2))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [1|1|0|2|Headphones|Speakers|nil]")
+    end
+end)
+
+test("sound state: chat drivers read zero-based input and output lists", function()
+    local function f(ctx, st)
+        local countInput = Sound_ChatSystem_GetNumInputDrivers
+        local countOutput = Sound_ChatSystem_GetNumOutputDrivers
+        local input = Sound_ChatSystem_GetInputDriverNameByIndex
+        local output = Sound_ChatSystem_GetOutputDriverNameByIndex
+        local empty = J(countInput(), countOutput(), input(0), output(0))
+        st.character.state().sounds = {
+            inputDrivers = { "Microphone" },
+            outputDrivers = { "Headphones", "Speakers" },
+        }
+        return J(empty, countInput(), countOutput(), input(-1), input(0), input(1), output(0), output(1), output(2))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [0|0|nil|nil|1|2|nil|Microphone|nil|Headphones|Speakers|nil]")
+    end
+end)
 
 test("feat/bar-final: StopSound keeps the handle, a portrait is the unit's texture and a texture file clears it", function()
     T.eq(final(function(ctx, st)
@@ -376,8 +609,8 @@ test("feat/bar-final: a flyout lists its spells and is known when one is", funct
         ctx.character({ known = { 8679 } })
         local _, _, n, known = GetFlyoutInfo(9)
         local spell, override, slotKnown = GetFlyoutSlotInfo(9, 1)
-        return J(before, n, known, spell, override, slotKnown, GetFlyoutSlotInfo(9, 3), GetFlyoutInfo(1))
-    end, ERA), "returned [Poisons|d|2|false|2|true|8679|8679|true|nil|nil|nil|0|false]")
+        return J(before, n, known, spell, override, slotKnown, FlyoutHasSpell(9, 2823), FlyoutHasSpell(9, 555), GetFlyoutSlotInfo(9, 3), GetFlyoutInfo(1))
+    end, ERA), "returned [Poisons|d|2|false|2|true|8679|8679|true|true|false|nil|nil|nil|0|false]")
 end)
 
 test("feat/bar-final: the item family, quest info and link come from the item data and the bags", function()
@@ -395,7 +628,7 @@ test("feat/bar-final: the item family, quest info and link come from the item da
         local bagGUID, worn = C_Item.GetItemGUID({ bagID = 0, slotIndex = 1 }), C_Item.GetItemGUID({ equipmentSlotIndex = 1 })
         return J(bagGUID ~= worn, C_Item.GetItemIDByGUID(bagGUID), C_Item.GetItemLinkByGUID(bagGUID) == C_Container.GetContainerItemLink(0, 1), C_Item.GetItemIDByGUID(worn),
             C_Item.GetItemGUID({ bagID = 0, slotIndex = 9 }), C_Item.GetItemIDByGUID("Item-9"))
-    end, FOREVER), "returned [true|12640|true|12640|nil]", "an item is found by the guid of its place; an empty slot has none")
+    end, FOREVER), "returned [true|12640|true|12640|nil]", "a GUID resolves the current item and an empty slot has none")
 end)
 
 test("feat/bar-final: a boolean picks a color value, the combat log call is the combat log's, CVar info is the CVar's", function()
@@ -425,6 +658,16 @@ test("AbbreviateNumbers reads 1e10 and more as the client does", function()
     local body = function() return J(AbbreviateNumbers(1234567), AbbreviateNumbers(12345678901), AbbreviateNumbers(1e12), AbbreviateNumbers(-1234567)) end
     T.eq(final(body, FOREVER), "returned [1.2M|12B|1T|-1234567]")
     T.eq(final(body, ERA), "returned [1.2M|12|1|-1234567]")
+end)
+
+test("feat/bar-final: spell overrides also reach existing flyout records", function()
+    T.eq(final(function(ctx, st)
+        local s = st.character.state()
+        s.spellOverrides = { [8679] = 999 }
+        s.flyouts = { [9] = { slots = { 8679 } } }
+        local _, override = GetFlyoutSlotInfo(9, 1)
+        return J(override, C_Flyout.GetFlyoutSlotInfo(9, 1).overrideSpellID)
+    end, FOREVER), "returned [999|999]")
 end)
 
 test("feat/bar-final: spell overrides, spellbook membership and the spellbook item type come from the character", function()
@@ -552,5 +795,78 @@ test("#419: harvested Forever item bindType answers as GetItemInfo return 14", f
         return (select(14, C_Item.GetItemInfo(6948))), (select(14, C_Item.GetItemInfo(2589))), (select(14, C_Item.GetItemInfo(19019)))
     end, FOREVER), "returned [1, 0, 1]")
 end)
+
+for _, client in ipairs({"era", "forever"}) do
+    local function scrollClient()
+        T.finally(H.snapshot())
+        return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+            level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+    end
+    test("list extent: " .. client .. " abstract views require layout and extent implementations", function()
+        local st = scrollClient()
+        local function check(name, keys, suffix)
+            local view = _G[name]
+            for _, key in ipairs(keys) do
+                local path = name .. "." .. key
+                -- Late UI source reports errors by path and suppresses their text.
+                local failed
+                st.onUIFailure = function(method) failed = method end
+                local success, message = pcall(view[key], view)
+                if failed then
+                    T.eq(st.installedFrom[path], "blizzard-ui")
+                    T.eq(failed, path)
+                else
+                    local expected = key .. " implementation required" .. (suffix or "")
+                    T.ok(not success and tostring(message):sub(-#expected) == expected, path .. " got " .. tostring(message))
+                end
+            end
+        end
+        check("ScrollBoxListStrideMixin", {"GetStride", "HasIdenticalStrideExtent", "GetIdenticalStrideExtent"}, ".")
+        check("ScrollBoxViewMixin", {"HasBiaxalLayout"}, ".")
+        check("ScrollBoxListViewMixin", {"HasBiaxalLayout"}, ".")
+        check("ScrollBoxListViewMixin", {"CalculateFrameExtent", "ClearCachedData", "GetElementExtent",
+            "GetExtentSpacing", "HasAnyExtentOrSizeCalculator", "RecalculateExtent"})
+        local indices = {"CalculateDataIndices", "GetExtentTo", "GetExtentUntil"}
+        check("ScrollBoxListViewMixin", indices)
+        check("ScrollBoxListBiaxalViewMixin", indices)
+        T.eq(ScrollBoxListLinearViewMixin:HasBiaxalLayout(), false)
+        T.eq(ScrollBoxListBiaxalViewMixin:HasBiaxalLayout(), true)
+    end)
+    test("list extent: " .. client .. " layout and resize update scrollbar anchors only on visibility changes", function()
+        local st = scrollClient()
+        st.onUIFailure = function(path) error(path) end
+        local box, bar = CreateFromMixins(CallbackRegistryMixin), CreateFrame("Frame")
+        box:GenerateCallbackEvents({"OnLayout", "OnSizeChanged"})
+        box:OnLoad()
+        local visible, cleared, anchors, events = true, 0, "", ""
+        function box:HasScrollableExtent() return visible end
+        function box:ClearAllPoints() cleared = cleared + 1 end
+        local function anchor(label)
+            return { SetPoint = function(_, target, clear)
+                T.eq(target, box)
+                T.eq(clear, false)
+                anchors = anchors .. label
+            end }
+        end
+        local behavior = CreateFromMixins(ManagedScrollBarVisibilityBehaviorMixin)
+        behavior:Init(box, bar, {anchor("a"), anchor("b")}, {anchor("c")})
+        T.eq(behavior:GetScrollBox(), box)
+        T.eq(behavior:GetScrollBar(), bar)
+        T.eq(anchors, "ab")
+        behavior:RegisterCallback(behavior.Event.OnVisibilityChanged, function(_, shown)
+            events = events .. (shown and "+" or "-")
+        end, box)
+        visible = false
+        box:TriggerEvent("OnLayout")
+        T.eq(bar:IsShown(), false)
+        behavior:EvaluateVisibility(true)
+        visible = true
+        box:TriggerEvent("OnSizeChanged", 20, 40, .5)
+        T.eq(bar:IsShown(), true)
+        T.eq(cleared, 3)
+        T.eq(anchors, "abcab")
+        T.eq(events, "-+")
+    end)
+end
 
 W.finish()

@@ -1,0 +1,3 @@
+- [x] 1.1 Verify both pinned command bodies and census entries.
+- [x] 1.2 Reproduce missing warnings and route commands to inert dependencies.
+- [x] 1.3 Test both clients, guarded and unsupported calls, reload and missing source.

@@ -1,0 +1,4 @@
+- [x] 1.1 Implement client service, locale and character snapshot queries.
+- [x] 1.2 Add weather, party pose, scenario and mission fixture transitions.
+- [x] 1.3 Exercise callbacks and validate client-specific payloads and source overlap.
+- [x] 1.4 Verify targeted regressions and update author guidance.

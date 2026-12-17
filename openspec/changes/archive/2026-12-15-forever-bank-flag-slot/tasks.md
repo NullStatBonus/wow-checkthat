@@ -1,0 +1,3 @@
+- [x] Reproduce the missing callback in a focused test and event probe.
+- [x] Validate tab and slot inputs and preserve unmapped behavior.
+- [x] Exercise synchronous state reads and repeated writes on the pinned client.

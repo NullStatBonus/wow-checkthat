@@ -39,7 +39,7 @@ end
 
 local written = {}
 local function dryRun(client)
-    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
+    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, gameData = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
     local G = pns.gaps
     -- plant the private names
     H.stub(_G, "UnitName", function(u) if u == "player" then return SECRET.name, nil end if u == "target" then return SECRET.other, nil end end)
@@ -109,7 +109,7 @@ test("every reader names a gap of the list, once", function()
     for _, g in ipairs(pns.gapList) do known[g.id] = g end
     for _, id in ipairs(pns.gaps.order) do
         T.ok(known[id], id .. " is in tools/ctprobe/gaps.json")
-        T.ok(known[id] and known[id].cat ~= "D" and known[id].cat ~= "X", id .. " is a gap the probe reads (not D or X)")
+        T.ok(known[id] and known[id].cat:find("^[ABC]$"), id .. " is a gap the probe reads")
     end
 end)
 
@@ -148,7 +148,7 @@ end)
 
 -- Review fixes (reader safety): each test breaks if the reader goes back to the old behaviour.
 local function session(client)
-    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
+    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, gameData = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
     fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false)
     return st, fire, pns.gaps, pns
 end
@@ -157,6 +157,143 @@ local function runIds(st, G, ids, seconds)
     G.idleStage(function() done = true end, ids)
     for _ = 1, 32 * (seconds or 30) do if done then break end st.advance(1 / 32) end
     T.ok(done, "the stage of " .. table.concat(ids, " ") .. " ends")
+end
+
+test("S4 node lists are opt-in and read each Forever tree once without a configuration", function()
+    local _, _, G = session("forever")
+    local called = {}
+    local function forbidden() called[#called + 1] = "configuration access" end
+    H.stub(_G, "Constants", setmetatable({}, { __index = forbidden }))
+    H.stub(_G, "UnitClass", function() return nil, "MAGE", 8 end)
+    H.stub(_G, "C_SpecializationInfo", {
+        GetNumSpecializationsForClassID = function() return 3 end,
+        GetSpecializationInfoForClassID = function(_, i) return 60 + i end,
+    })
+    H.stub(_G, "C_ClassTalents", {
+        GetTraitTreeForSpec = function(id) return id == 63 and 700 or 600 end,
+        InitializeViewLoadout = forbidden,
+    })
+    H.stub(_G, "C_Traits", {
+        GetTreeNodes = function(tree)
+            called[#called + 1] = tree
+            return tree == 600 and { 301, 302 } or { 303 }
+        end,
+        GetConfigInfo = forbidden,
+        GetNodeInfo = forbidden,
+        GetEntryInfo = forbidden,
+        GetDefinitionInfo = forbidden,
+    })
+    H.stub(G, "put", forbidden)
+    local value, why, finished
+    G.treeNodesOnly(function(result, err)
+        value, why, finished = result, err, (finished or 0) + 1
+    end)
+    T.eq(finished, 1)
+    T.eq(why, nil)
+    T.same(value, {
+        specs = { { specID = 61, treeID = 600 }, { specID = 62, treeID = 600 }, { specID = 63, treeID = 700 } },
+        treeIDs = { 600, 700 },
+        trees = {
+            { treeID = 600, nodeList = { n = 1, v = { { 301, 302 } } }, nodeCount = 2 },
+            { treeID = 700, nodeList = { n = 1, v = { { 303 } } }, nodeCount = 1 },
+        },
+    })
+    T.same(called, { 600, 700 })
+    H.stub(C_Traits, "GetTreeNodes", function(tree)
+        if tree == 600 then return { 301, 302 } end
+        return {}
+    end)
+    G.treeNodesOnly(function(result, err)
+        T.eq(result, nil)
+        T.ok(type(err) == "string" and err:find("700", 1, true))
+    end)
+    H.stub(_G, "InCombatLockdown", function() return true end)
+    H.stub(C_ClassTalents, "GetTraitTreeForSpec", forbidden)
+    G.treeNodesOnly(function(result, err)
+        T.eq(result, nil)
+        T.ok(type(err) == "string" and err:find("combat", 1, true))
+    end)
+    T.same(called, { 600, 700 })
+end)
+
+test("S4 node lists reject Era before reading a trait API", function()
+    local _, _, G = session("era")
+    local called = false
+    H.stub(_G, "C_ClassTalents", { GetTraitTreeForSpec = function() called = true end })
+    H.stub(_G, "C_Traits", { GetTreeNodes = function() called = true end })
+    local finished
+    G.treeNodesOnly(function(value, err)
+        finished = true
+        T.eq(value, nil)
+        T.ok(type(err) == "string" and err:find("Forever", 1, true))
+    end)
+    T.ok(finished)
+    T.eq(called, false)
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " quick widget diagnostic stays separate and hides the edit box", function()
+        local _, _, G = session(client)
+        local create, box, invalid = CreateFrame, nil, true
+        H.stub(_G, "CreateFrame", function(kind, ...)
+            local f = create(kind, ...)
+            if kind == "EditBox" then
+                box = f
+                if invalid then f.GetCursorPosition = function() return "private" end end
+            end
+            return f
+        end)
+        H.stub(_G, "InCombatLockdown", function() return true end)
+        SlashCmdList.CTPROBE("quick")
+        T.eq(box, nil)
+        H.stub(_G, "InCombatLockdown", function() return false end)
+        SlashCmdList.CTPROBE("quick")
+        T.eq(CTProbeDB.quickWidgets, nil)
+        T.eq(box:IsShown(), false)
+        invalid = false
+        SlashCmdList.CTPROBE("quick")
+        local row = assert(CTProbeDB.quickWidgets and CTProbeDB.quickWidgets[G.build()], "missing widget sample")
+        T.eq(row.cursor.SetText, 5)
+        T.eq(row.cursor.SetMaxLetters, 5)
+        T.eq(row.cursor.SetNumeric, 0)
+        T.eq(row.cursor.SetMultiLine, 0)
+        T.eq(row.cursor.SetEnabled, 0)
+        T.eq(row.cursor.SetCursorPosition, 0)
+        T.eq(row.lineHeight, 0)
+        T.eq(row.fontHeight, row.height)
+        T.eq(#row.Button, 2)
+        T.eq(#row.CheckButton, 2)
+        T.eq(type(row.htmlHeight), "number")
+        T.eq(box:IsShown(), false)
+        T.eq(G.db().W23, nil)
+        T.ok(CP.has("quick: complete"))
+        box = nil
+        SlashCmdList.CTPROBE("quick")
+        T.eq(box, nil)
+        T.eq(CTProbeDB.quickWidgets[G.build()], row)
+    end)
+    test(client .. " W23 isolates EditBox cursor changes between text and position setters", function()
+        local st, _, G = session(client)
+        local create = CreateFrame
+        local stages = { SetText = 5, SetMaxLetters = 4, SetNumeric = 3, SetMultiLine = 2, SetEnabled = 1 }
+        H.stub(_G, "CreateFrame", function(kind, ...)
+            local f = create(kind, ...)
+            if kind == "EditBox" then
+                local cursor = 0
+                for method, value in pairs(stages) do
+                    f[method] = function() cursor = value end
+                end
+                f.GetCursorPosition = function() return cursor end
+            end
+            return f
+        end)
+        runIds(st, G, { "W23" })
+        local setters = G.db().W23.v.types.EditBox.setters
+        for method, value in pairs(stages) do
+            T.eq(setters[method].cursorAfter, value, client .. " " .. method)
+        end
+        T.eq(setters.SetCursorPosition.cursorAfter, nil)
+    end)
 end
 
 test("W23 and the template readers make EditBoxes that never take the keyboard and end hidden", function()
@@ -260,6 +397,41 @@ test("W18 touches the chat box only when it is the active window and empty, and 
     T.eq(e.text, "", "the box is empty again")
 end)
 
+test("W18 skips unreadable, unfocused and uncleanable chat boxes", function()
+    local _, _, G = session("forever")
+    local b = { GetObjectType = function() return "EditBox" end, IsShown = function() return true end,
+        HasFocus = function() return true end, SetText = function() error("unexpected write") end }
+    H.stub(_G, "ChatEdit_GetActiveWindow", function() return b end)
+    local writes = 0
+    H.stub(_G, "ChatEdit_InsertLink", function() writes = writes + 1 end)
+    for _, read in ipairs({ false, function() return nil end, function() error("unreadable") end }) do
+        b.GetText = read
+        T.eq(G.chatReading(b), nil)
+    end
+    b.GetText = function() return "" end
+    b.HasFocus = function() return false end
+    T.eq(G.chatReading(b), nil)
+    b.HasFocus = function() return true end
+    b.SetText = nil
+    T.eq(G.chatReading(b), nil)
+    T.eq(writes, 0)
+end)
+
+test("W18 preserves a replacement draft and discards failed cleanup", function()
+    local _, _, G = session("forever")
+    local b = { text = "", GetObjectType = function() return "EditBox" end, IsShown = function() return true end,
+        HasFocus = function() return true end, GetText = function(self) return self.text end,
+        SetText = function(self, text) self.text = text end }
+    H.stub(_G, "ChatEdit_GetActiveWindow", function() return b end)
+    H.stub(_G, "ChatEdit_InsertLink", function() b.text = "replacement draft"; return true end)
+    T.eq(G.chatReading(b), nil)
+    T.eq(b.text, "replacement draft")
+    b.text = ""
+    b.SetText = function() error("blocked") end
+    H.stub(_G, "ChatEdit_InsertLink", function(link) b.text = link; return true end)
+    T.eq(G.chatReading(b), nil)
+end)
+
 test("M10 reads a forced budget run that stopped before \"budget: done\" (Classic Era)", function()
     local _, _, G = session("era")
     CTProbeDB.log = { "1.00 combat=false budget: start, cap 30000 ms per stage",
@@ -270,6 +442,38 @@ test("M10 reads a forced budget run that stopped before \"budget: done\" (Classi
     T.ok(type(out) == "table" and out ~= G.WAIT, "the stages are read")
     T.eq(#out.stages, 2)
     T.eq(out.stages[2].ms, 11229)
+end)
+
+test("M10 keeps the failed stage and both rates from a completed budget log", function()
+    local _, _, G = session("forever")
+    CTProbeDB.log = { "budget: start, cap 30000 ms per stage",
+        "budget: calls n=400 ok=false 40 ms script ran too long",
+        "budget: done. loop 110400 iterations per ms, calls 16134 per ms" }
+    local out = G.readers.M10.fn()
+    T.ok(out.done)
+    T.eq(out.callsPerMs, 16134)
+    T.eq(out.loopPerMs, 110400)
+    T.eq(out.stages[1].ok, false)
+    T.eq(out.stages[1].err, "script ran too long")
+end)
+
+test("M14 V1 V2 separate names, template outcomes and shape errors", function()
+    local _, _, G = session("forever")
+    local version, build = GetBuildInfo()
+    local key = version .. "." .. build
+    CTProbeDB.values, CTProbeDB.shapes = {}, {}
+    T.eq(G.readers.M14.fn().saved, false)
+    T.eq(G.readers.V2.fn().saved, false)
+    CTProbeDB.values[key] = { Read = { { n = 1 }, { n = 0 }, { err = "unknown" } } }
+    CTProbeDB.shapes[key] = { Other = { { n = 1 }, { err = "unknown" } } }
+    CTProbeDB.collect = { stage = 14, lists = { values = { queue = {} } } }
+    local values = G.readers.M14.fn()
+    T.same(values, { saved = true, names = 1, templates = 3, errors = 1, empty = 1, withValues = 1 })
+    local summary = G.readers.V1.fn()
+    for field, count in pairs(values) do T.eq(summary[field], count) end
+    T.eq(summary.collectStage, 14)
+    T.eq(summary.valuesQueueLeft, 0)
+    T.same(G.readers.V2.fn(), { saved = true, names = 1, templates = 2, errors = 1 })
 end)
 
 test("U4 keeps a secret number as a marker (Forever returns secret unit health)", function()
@@ -399,6 +603,20 @@ test("I6 paces item requests on Forever, packs rows, and skips when another char
     T.eq(G.db().I6.v.complete, true)
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " I6 readiness requires a finished stage with at least one item", function()
+        local _, _, G = session(client)
+        local r = { v = { items = {} } }
+        T.ok(not G.DONE.I6(r))
+        r.v.complete = true
+        T.ok(not G.DONE.I6(r))
+        r.v.items[2589] = '{"p":13}'
+        T.ok(G.DONE.I6(r))
+        r.v.complete = nil
+        T.ok(not G.DONE.I6(r))
+    end)
+end
+
 test("I6 stores a row as a packed string", function()
     local st2, _, G2 = session("forever")
     CTProbeDB.harvest = { items = { [6948] = "{}" } }
@@ -445,6 +663,45 @@ test("C7 records the chat line whether ChatFrame1 or CTProbe gets the event firs
     T.ok(not G.has("C7", "EMOTE"), "a line of a later frame is not the event's line")
 end)
 
+test("C8 separates channel choice from immediate kit repeats", function()
+    local st, _, G = session("forever")
+    local calls, out = {}, nil
+    H.stub(_G, "PlaySound", function(id, ...)
+        if type(id) ~= "number" or id == 0 or id == 99999999 then return end
+        calls[#calls + 1] = { id, select("#", ...), ... }
+        if #calls % 2 == 0 then return end
+        return false, 731
+    end)
+    G.readers.C8.fn(function(row) out = row end)
+    T.eq(#calls, 2)
+    st.advance(1.9)
+    T.eq(#calls, 2)
+    st.advance(0.2)
+    T.eq(#calls, 4)
+    T.eq(out, nil)
+    st.advance(2)
+    local kit = calls[1][1]
+    T.same(calls, { {kit, 1, "SFX"}, {kit, 0}, {kit, 0}, {kit, 0}, {kit, 1, "SFX"}, {kit, 1, "SFX"} })
+    for _, pair in ipairs({out.controls.default, out.controls.sfx}) do
+        T.ok(pair.elapsed >= 2)
+        T.same(pair.first, { n = 2, v = { false, "number" } })
+        T.eq(pair.repeatCall.n, 0)
+    end
+end)
+
+test("C8 skips delayed sounds if combat begins", function()
+    local st, _, G = session("era")
+    local calls, out = 0, nil
+    H.stub(_G, "PlaySound", function() calls = calls + 1 end)
+    G.readers.C8.fn(function(row) out = row end)
+    local initial = calls
+    H.stub(_G, "InCombatLockdown", function() return true end)
+    st.advance(5)
+    T.eq(calls, initial)
+    T.eq(out.controls.interrupted, true)
+    T.eq(out.controls.default, nil)
+end)
+
 test("P7 plays the tick once and I17 reads and cancels the timeline events in one call", function()
     local st, _, G = session("forever")
     local ticks = 0
@@ -452,6 +709,7 @@ test("P7 plays the tick once and I17 reads and cancels the timeline events in on
     H.stub(_G, "PlaySoundFile", function(path, ...) if tostring(path):find("tick.ogg", 1, true) then ticks = ticks + 1 end return play(path, ...) end)
     G.readers.P7.fn()
     T.eq(ticks, 1, "the tick plays once")
+    H.stub(_G, "EditModeManagerFrame", { IsShown = function() return false end })
     local calls = {}
     H.stub(_G, "C_EncounterTimeline", {
         AddEditModeEvents = function() calls[#calls + 1] = "add" end,
@@ -462,6 +720,43 @@ test("P7 plays the tick once and I17 reads and cancels the timeline events in on
     G.readers.I17.fn(function(v) out = v end)
     T.same(calls, { "add", "cancel" }, "add and cancel happen with no frame between")
     T.ok(out and out.closed.list.count == 2)
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " readiness requires bank open, breath and the right vendor variants", function()
+        local _, _, G = session(client)
+        local function done(id) return G.collected({ id = id, cat = "B" }) end
+        G.put("I7", { containers = {} }, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
+        G.put("I18", { args = {} }, "EXHAUSTION")
+        G.put("I3", { cost = 1 }, "repair")
+        T.eq(done("I7"), false)
+        T.eq(done("I18"), false)
+        T.eq(done("I3"), client == "era")
+        G.put("I7", { containers = {} }, "BANKFRAME_OPENED")
+        G.put("I18", { args = {} }, "BREATH")
+        G.put("I3", { cost = 0 }, "norepair")
+        for _, id in ipairs({ "I3", "I7", "I18" }) do T.ok(done(id)) end
+    end)
+end
+
+test("Forever readiness combines current scenes without suggesting bulk collection", function()
+    local _, _, G = session("forever")
+    local other = {}
+    G.db()
+    CTProbeDB.gaps[G.build()]["WARRIOR-Human-10"] = other
+    for id, names in pairs({
+        I13 = { "options", "quests", "empty" },
+        U6 = { "friendly", "dead", "hostile", "neutralAttackable", "player", "tapped" },
+        C7 = { "SAY", "CHANNEL", "SYSTEM", "YELL" },
+    }) do
+        local gap = { id = id, cat = "B" }
+        for i = 1, #names - 1 do G.put(id, { ok = true }, names[i]) end
+        T.eq(G.collected(gap), false)
+        other[id] = { v = { [names[#names]] = { ok = true } } }
+        T.ok(G.collected(gap))
+    end
+    G.report()
+    T.ok(not CP.has("type /ctp collect"))
 end)
 
 test("v20: I17 reads the timeline with Edit Mode open without adding events, and waits for Edit Mode once the closed reading is saved", function()
@@ -532,6 +827,23 @@ test("v20: opening Edit Mode reads I17 by itself when the scenes are on", functi
     local rec = G.db().I17
     T.ok(rec and rec.v and rec.v.open, "the Edit Mode reading is saved")
     T.eq(rec.v.open.list.count, 1)
+end)
+
+test("U6 records both friendly reaction directions independently", function()
+    local st, fire, G = session("forever")
+    SlashCmdList.CTPROBE("gaps watch")
+    for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false,
+        UnitIsTapDenied = false, UnitCanAttack = false, UnitIsFriend = true }) do
+        H.stub(_G, k, function() return v end)
+    end
+    H.stub(_G, "UnitReaction", function(a, b)
+        if a == "player" and b == "target" then return 5 end
+        if a == "target" and b == "player" then return 4 end
+    end)
+    fire("PLAYER_TARGET_CHANGED"); st.advance(0.1)
+    local rec = G.db().U6.v.friendly
+    T.same(rec.reaction, { n = 1, v = { 5 } })
+    T.same(rec.targetReaction, { n = 1, v = { 4 } })
 end)
 
 test("v20: U6 reads a red creature as hostile and moves a v19 yellow hostile reading to neutralAttackable", function()
@@ -610,6 +922,51 @@ test("v21: C2 saves full macro icon lists packed in chunks in picker order", fun
     T.eq(#out.GetMacroIcons.chunks, 3, "13 icons in chunks of 5 -> 3 chunks")
     T.eq(out.GetMacroIcons.chunks[1], "[130001,130002,130003,130004,130005]")
     T.eq(out.GetMacroIcons.chunks[3], "[130011,130012,130013]")
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " W13 resumes by name when the sorted frame list changes", function()
+        local st, _, G = session(client)
+        G.W13_PART = 5
+        CreateFrame("Frame", "000OldFrame")
+        SlashCmdList.CTPROBE("gaps read W13")
+        st.advance(0.5)
+        local first = G.db().W13.v.frames
+        T.ok(first["000OldFrame"])
+        _G["000OldFrame"] = nil
+        CreateFrame("Frame", "000NewFrame")
+        CreateFrame("Frame", "001NewFrame")
+        G.W13_PART = 50000
+        G.frameParentsStage[2]({}, function() end, function() error("expected final part") end)
+        for _ = 1, 200 do if G.db().W13.v.complete then break end; st.advance(0.05) end
+        local capture = G.db().W13.v
+        T.ok(capture.complete)
+        T.ok(capture.frames["000NewFrame"] and capture.frames["001NewFrame"], "new frames before the old cursor")
+        T.eq(capture.frames["000OldFrame"], nil)
+        local count = 0
+        for _ in pairs(capture.frames) do count = count + 1 end
+        T.eq(count, capture.total)
+    end)
+end
+
+test("W13 enumeration failure preserves previous readings without reporting success", function()
+    local st, _, G = session("era")
+    local old = { v = { total = 1, complete = true, frames = { UIParent = '{"root":true}' } } }
+    G.db().W13 = old
+    local text = G.text
+    G.text = function(s) if s == "UIParent" then error("enumeration interrupted") end return text(s) end
+    SlashCmdList.CTPROBE("gaps read W13")
+    st.advance(0.5)
+    T.ok(G.db().W13 == old)
+    old.v.complete = false
+    T.eq(G.frameParentsStage.parts(), 0)
+    local skipped
+    G.frameParentsStage[2]({}, function(noPart) skipped = noPart end, function() error("unexpected retry") end)
+    T.eq(skipped, true, "a failed zero-part scan cannot add a reload")
+    T.ok(G.db().W13 == old)
+    for _, line in ipairs(CTProbeDB.log or {}) do
+        T.ok(not line:find("gaps: W13 read", 1, true), "failed scan must not log success")
+    end
 end)
 
 test("v21: W13 reads every named frame in resumable parts over /reload", function()

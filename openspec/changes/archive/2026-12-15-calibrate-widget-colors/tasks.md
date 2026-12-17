@@ -1,0 +1,3 @@
+- [x] Confirm W23 differences against both pinned clients.
+- [x] Verify byte rounding, vertex alpha and absent fill texture behavior.
+- [x] Check dependent UI fixtures and tests.

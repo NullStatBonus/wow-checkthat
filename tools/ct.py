@@ -3,7 +3,7 @@
 
 Needs PyYAML and jsonschema (see requirements.txt). Run via .venv/bin/python tools/ct.py.
 """
-import argparse, base64, copy, glob, hashlib, importlib.util, json, math, os, re, shutil, subprocess, sys, tempfile, time, zlib
+import argparse, base64, collections, copy, glob, hashlib, importlib.util, json, math, operator, os, re, shutil, subprocess, sys, tempfile, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(ROOT, "schema", "test-plan.schema.json")
@@ -372,6 +372,12 @@ def _uses_one_item_list(plan):
 def _uses_background(plan):
     return any(st.get("background") for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
 
+def waits_for_background_end(assertion):
+    count = assertion.get("count") or {}
+    return not assertion.get("diagnostic") and (
+        assertion.get("absent") or (assertion["kind"] == "fact" and assertion.get("op") == "missing")
+        or "exactly" in count or "max" in count)
+
 
 REV5_PROBES = {"frame-rect", "frame-overlap", "frame-alpha", "frame-strata", "frame-texture", "frame-enabled", "cvar-value", "tooltip-line", "is-secure"}
 
@@ -558,8 +564,7 @@ def validate(plan, requirements=None):
                 if "setup" in st or "setup" in sec or "call" in st or st.get("reload") == "after_action":   # a section's setup is merged into the step
                     errs.append("%s: async cannot have setup, a call or a reload: it is judged before the player does anything" % sid)
                 for a in st.get("assertions", []):
-                    c = a.get("count") or {}
-                    if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing") or "exactly" in c or "max" in c):
+                    if waits_for_background_end(a):
                         errs.append("%s: async cannot check that something did not happen (absence, missing, exactly or max): that needs a time window" % sid)
                         break
             if st.get("background"):
@@ -713,9 +718,9 @@ def plan_toc(plan, addon_src=None, addons=None):
 def version_text(n):
     return "%d.%d.%d" % (n // 10000, n // 100 % 100, n % 100)
 
-def version_lag_warning(plan, toc):
+def version_lag_warning(plan, toc, *, target=False):
     """A message when the first step's version fact (key version or entry.version, numeric) accepts an older build than the TOC says
-    (#221), else None. ge and gt warn when the value is lower than the TOC's, eq when it differs."""
+    (#221), else None. For verification, only flag required comparisons that exclude the actual target."""
     have = toc and toc_version(toc)
     if not have:
         return None
@@ -725,6 +730,12 @@ def version_lag_warning(plan, toc):
         if a.get("kind") != "fact" or a.get("key") not in ("version", "entry.version") or isinstance(v, bool) or not isinstance(v, int):
             continue
         op = a.get("op")
+        if target:
+            if a.get("diagnostic") or a.get("addon") != plan["addon"]:
+                continue
+            if op in ("eq", "ne", "lt", "le", "gt", "ge") and not getattr(operator, op)(have[1], v):
+                return "%s: version check %s %d excludes %s (%d)" % (st["id"], op, v, have[0], have[1])
+            continue
         if (op in ("ge", "gt") and v < have[1]) or (op == "eq" and v != have[1]):
             return "%s: accepts %s; the addon is %s (%s): raise the version step's value to %d" % (st["id"], version_text(v), have[0], os.path.basename(toc), have[1])
     return None
@@ -822,6 +833,11 @@ def quality_warnings(plan):
                 req = [a for a in assertions if not a.get("diagnostic")]
                 if req and not notes:
                     out.append("%s: manual step has required assertions and no notes: make it auto: true, or note why player judgment is needed" % sid)
+                if isinstance(exp, list):
+                    choices = {m.group(0).split()[-1].lower() for item in exp
+                               if (m := PRESS_PROMPT.search(_strip_color(_item_text(item))))}
+                    if len(choices) > 1:
+                        out.append("%s: alternative verdicts appear as checkboxes: use one Expect string for the decision" % sid)
                 last_exp = _strip_color(_item_text(exp[-1])) if isinstance(exp, list) and exp else (_strip_color(exp) if isinstance(exp, str) else "")
                 if last_exp and not PRESS_PROMPT.search(last_exp):
                     out.append("%s: manual step expect does not end with a button press (for example \"Press Pass.\")" % sid)
@@ -906,6 +922,10 @@ def print_warnings(plan, toc=None):
 def merge_sections(plan):
     """Compile section requirements, setup and clients into each step."""
     out = expand_cases(plan)
+    # All digest consumers must see the same revision as the imported string.
+    rev, _ = plan_needs(plan)
+    if rev > 1 or "needs" in plan:
+        out["needs"] = max(rev, plan.get("needs", 1))
     out["kind"], out["ct"] = "plan", 1
     out.pop("offline", None)  # tools only: the game never receives it
     out.pop("purpose", None)  # tools only, like offline
@@ -971,10 +991,43 @@ def export_form(run):
 def note_problem(dest, text):
     """Keep what collect could not store, so a later status still shows it."""
     p = os.path.join(dest, "problems.log")
-    old = open(p, encoding="utf-8").read().splitlines() if os.path.exists(p) else []
-    if text not in old:
-        with open(p, "a", encoding="utf-8") as fh:
-            fh.write(text + "\n")
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as fh:
+            if text in fh.read().splitlines():
+                return
+    with open(p, "a", encoding="utf-8") as fh:
+        fh.write(text + "\n")
+
+def revision_aliases(folder, files):
+    """Inspect only duplicate revision numbers, including copies made outside collect."""
+    copies = collections.defaultdict(list)
+    for path in files:
+        number = int(os.path.basename(path)[1:-5])
+        copies[number].append(path)
+    for number, paths in copies.items():
+        if len(paths) < 2:
+            continue
+        try:
+            if len({canonical(export_form(read_revision(path))) for path in paths}) == 1:
+                continue
+        except (ValueError, OSError):
+            # A readable pass cannot resolve a damaged copy of the same revision.
+            pass
+        yield (os.path.basename(folder), str(number)), ", ".join(map(os.path.basename, paths))
+
+
+def revision_conflicts(dest):
+    """Count distinct run/revision collisions in stored copies, collection logs and rejected imports."""
+    conflicts = {key for folder in glob.glob(os.path.join(dest, "runs", "*"))
+                 for key, _ in revision_aliases(folder, rev_files(folder))}
+    try:
+        with open(os.path.join(dest, "problems.log"), encoding="utf-8") as fh:
+            pattern = re.compile(r"run (.+) revision (\S+) already stored with different content")
+            conflicts.update((safe_name(match[1]), match[2]) for line in fh if (match := pattern.match(line)))
+    except FileNotFoundError:
+        pass
+    return len(conflicts)
+
 
 def write_revision(dest, run):
     """Store one run revision. Refuse a path outside dest and a different run that reuses an id and revision.
@@ -1305,7 +1358,138 @@ def run_sv_files(dest, run_id):
             notes.append("%s was first collected %s after the CheckThat copy: it may hold lines written after the run" % (os.path.basename(p), age(mt - mt0)))
     return files, notes
 
-def replay_plan(plan, fixture, today=None):
+def replay_fact(plan, selector):
+    sid, key = selector
+    matches = [(step, i, check) for section in plan["sections"] for step in section["steps"] if step["id"] == sid
+               for i, check in enumerate(step.get("assertions", []))
+               if check["kind"] == "fact" and check["key"] == key and not check.get("diagnostic")]
+    if len(matches) != 1:
+        raise ValueError("select one required fact by step ID and key")
+    step, index, check = matches[0]
+    source = plan.get("logs", {}).get(check["source"], {})
+    if (source.get("global") != "CheckThatDB" or source.get("path") != "global.facts"
+            or source.get("format") != "strings" or check.get("which", "last") != "last"
+            or check.get("count") or check["op"] not in ("eq", "ne", "lt", "le", "gt", "ge", "between", "approx")
+            or any(PLACEHOLDER.search(text) for text in capture_texts(check))):
+        raise ValueError("select a last-value comparison on CheckThatDB.global.facts without captures")
+    return step, index, check
+
+
+def step_categories(plan):
+    return {st["id"]: st.get("category", sec.get("category", sec.get("id")))
+            for sec in plan["sections"] for st in sec["steps"]}
+
+
+def saved_order_conflicts(run, positions):
+    if "order" not in run:
+        return set()
+    order = run["order"]
+    known = [positions[sid] for sid in order if sid in positions]
+    if known != sorted(known):
+        return set(positions)
+    counts = collections.Counter(order)
+    return {sid for sid in positions if counts[sid] != 1}
+
+
+def selection_conflict(run, sid, category, order_conflicts):
+    return (sid in order_conflicts
+            or (category and run.get("cat", {}).get(sid, category) != category)
+            or (category and "selected" in run and run["selected"].get(category) is not True))
+
+
+def attempt_on_build(attempt, run, build):
+    return attempt.get("build", run.get("build")) == build and attempt.get("finishedBuild", build) == build
+
+
+def settled_attempts(run, attempts):
+    """Compare only recorded times within this card. Background cards can finish in any order."""
+    previous = run.get("started")
+    if "started" in run and not is_num(previous):
+        return False
+    for i, attempt in enumerate(attempts, 1):
+        if attempt.get("verdict") not in ("pass", "partial", "fail", "skip", "unverified"):
+            return False
+        if "n" in attempt and (not _pos(attempt["n"]) or attempt["n"] != i):
+            return False
+        for key in ("started", "finished"):
+            if key in attempt:
+                stamp = attempt[key]
+                if not is_num(stamp) or (previous is not None and stamp < previous):
+                    return False
+                previous = stamp
+    return not _pos(run.get("endedAt")) or previous is None or previous <= run["endedAt"]
+
+
+def failed_fact(plan, dest, rid, version, selector):
+    """Read the final attempt, never a later entry in the session log."""
+    step, index, check = replay_fact(plan, selector)
+    skipped = []
+    run = latest_runs(dest, skipped, verify_identity=True).get(safe_name(rid))
+    if skipped or revision_conflicts(dest):
+        raise ValueError("resolve unreadable or conflicting evidence first")
+    if not run or run.get("runId") != rid or not finished(run, plan):
+        raise ValueError("select a finished run by exact ID")
+    client = FLAVOR.get(run.get("client"))
+    if (not client or (step.get("clients") and run["client"] not in step["clients"])
+            or run.get("targetVersion") != version or run.get("planDigest") != encode(plan).split("!")[2]
+            or run.get("addon") != plan["addon"] or run.get("planTitle") != plan["title"]):
+        raise ValueError("run does not match client, plan or expected version")
+    with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
+        build = json.load(f)["build"]
+    categories = step_categories(plan)
+    positions = {sid: i for i, sid in enumerate(categories)}
+    if selection_conflict(run, step["id"], categories[step["id"]], saved_order_conflicts(run, positions)):
+        raise ValueError("step conflicts with the saved selection or order")
+    record = run["steps"].get(step["id"], {})
+    attempts = record.get("attempts") or []
+    if not attempts or not settled_attempts(run, attempts):
+        raise ValueError("need a complete ordered attempt history")
+    attempt = attempts[-1]
+    outcomes = attempt.get("outcomes", [])
+    if (not attempt_on_build(attempt, run, build) or record.get("verdict") != "fail"
+            or attempt.get("verdict") != "fail" or len(outcomes) != len(step["assertions"])):
+        raise ValueError("need a failed final attempt on the simulator build")
+    outcome = outcomes[index]
+    hits = outcome.get("hits", [])
+    if (outcome.get("result") != "fail" or outcome.get("diagnostic") or outcome.get("kind") != "fact"
+            or outcome.get("source") != check["source"] or not outcome_matches_assertion(outcome, check)
+            or len(hits) != 1):
+        raise ValueError("the selected fact has no single recorded failure")
+    return numeric_fact(check, hits[0].get("line"), hits[0].get("value") or "")
+
+
+def numeric_fact(check, line, expected=None):
+    prefix = f'[{check["addon"]}] {check["key"]}='
+    value = line[len(prefix):] if isinstance(line, str) and line.startswith(prefix) else ""
+    if (not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value)
+            or not math.isfinite(float(value)) or expected is not None and value != expected):
+        raise ValueError("need an intact numeric fact matching the selected addon and key")
+    return prefix + value
+
+
+def fact_fixture(line):
+    return 'CheckThatDB = { global = { facts = { ' + json.dumps(line, ensure_ascii=False) + ' } } }\n'
+
+
+def replay_failed_fact(plan, args):
+    errors = validate(plan)
+    if errors:
+        raise ValueError("; ".join(errors))
+    compiled = merge_sections(plan)
+    line = failed_fact(compiled, args.dest, args.run, args.expect_version, args.fact)
+    with tempfile.TemporaryDirectory() as folder:
+        # Only a validated numeric value crosses from the run into the fixture.
+        write_out(os.path.join(folder, "CheckThat.lua"), fact_fixture(line))
+        write_out(os.path.join(folder, "fixture.json"), json.dumps({"digest": encode(compiled).split("!")[2]}) + "\n")
+        items, notes = replay_plan(plan, folder, fact=args.fact)
+        if len(items) != 1 or items[0]["result"] != "fail":
+            raise ValueError("the recorded fact did not reproduce the failure")
+        if args.save_fixture:
+            shutil.copytree(folder, args.save_fixture)
+        return items, notes
+
+
+def replay_plan(plan, fixture, today=None, *, fact=None):
     """Judge each required log and fact check of a plan against the SavedVariables files in a fixture folder.
     Returns (items, notes): items are {step, label, result: pass|fail|skipped, why}; notes are warnings about the fixture.
     Needs luajit. The fixture folder holds the *.lua files and may hold fixture.json: {"recorded": "YYYY-MM-DD", "digest": "<plan digest>"}.
@@ -1316,6 +1500,9 @@ def replay_plan(plan, fixture, today=None):
         raise ValueError("the plan is not valid: " + "; ".join(errs))
     merged = merge_sections(plan)
     digest = encode(merged)[len(PREFIX):len(PREFIX) + 8]
+    if fact:
+        selected, _, check = replay_fact(merged, fact)
+        merged["sections"] = [{"steps": [dict(selected, assertions=[check])]}]
     notes, meta = [], {}
     if isinstance(fixture, list):   # the copies run_sv_files picked for a collected run
         files = fixture
@@ -1337,6 +1524,18 @@ def replay_plan(plan, fixture, today=None):
         path = os.path.join(d, "plan.json")
         with open(path, "w", encoding="utf-8") as f:
             f.write(canonical(merged))
+        if fact:
+            # Parse the isolated observation as data. Never execute the supplied file.
+            if len(files) != 1:
+                raise ValueError("--fact expects a single numeric fact fixture")
+            try:
+                facts = sv_json(files[0])["CheckThatDB"]["global"]["facts"]
+            except (KeyError, TypeError):
+                facts = None
+            if not isinstance(facts, list) or len(facts) != 1:
+                raise ValueError("--fact expects one CheckThat fact")
+            files = [os.path.join(d, "CheckThat.lua")]
+            write_out(files[0], fact_fixture(numeric_fact(check, facts[0])))
         r = run_luajit([os.path.join(ROOT, "tools", "replay_sv.lua"), path] + files)
     if r.returncode:
         raise RuntimeError(r.stderr.strip())
@@ -1377,9 +1576,9 @@ def write_out(path, text):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
-def run_luajit(cmd, cwd=None, timeout=None):
+def run_luajit(cmd, cwd=None, timeout=None, *, env=None):
     try:
-        return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
+        return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
     except FileNotFoundError:
         raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
 
@@ -1413,7 +1612,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 7}
+CONTRACT = {"doc": 9, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 8}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1551,7 +1750,7 @@ CLIENTS = (("forever-camelot", "16000"), ("classic-era", "11507"))
 CLIENT_ALIAS = {"era": "classic-era", "forever": "forever-camelot"}   # mirrors Plan.CLIENT_ALIAS (#252)
 
 
-def replay_flow(plan, hooks=None, requirements=None):
+def replay_flow(plan, hooks=None, requirements=None, verify_version=None):
     """Play a plan's steps in the fake client (tests/replay_plan.lua) the way a tester would, once for each client, and check that
     every step ran on at least one. Returns (exit code, text). Needs luajit and the bundle's tests/ files. Log lines the plan expects
     are written by the replay itself, so a pass proves the plan flow, not that the addon writes them (see lines_check)."""
@@ -1573,6 +1772,8 @@ def replay_flow(plan, hooks=None, requirements=None):
                 text.append("== %s\nno step is for this client" % name)
                 continue
             cmd = [os.path.join("tests", "replay_plan.lua"), path, os.path.abspath(hooks) if hooks else "-", iface]
+            if verify_version is not None:
+                cmd.extend(["-", verify_version, "verify"])
             r = run_luajit(cmd, ROOT)
             out = r.stdout + r.stderr
             text.append("== %s\n%s" % (name, out))
@@ -1586,7 +1787,7 @@ def replay_flow(plan, hooks=None, requirements=None):
                         code = 1
                         text.append("PROBLEM: %s: manual step waited for a press while all required checks were met (make it auto: true or note the visual check in notes)" % sid)
     missing = [i for i in ids if i not in ran]
-    if missing:
+    if missing and verify_version is None:
         code = 1
         text.append("PROBLEM: no client ran %s" % ", ".join(missing))
     return code, "\n".join(text)
@@ -2007,7 +2208,7 @@ OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at
                          "functions, and Blizzard's frame state and Lua helpers.")
 
 
-def offline_plan(plan, addons, requirements=None, info=None, client=None):
+def offline_plan(plan, addons, requirements=None, info=None, client=None, *, target=None, pin_ui_source=False, ui_helpers=()):
     """Run a plan's offline block in tools/entry_runner.lua. addons is the folder that holds the addon checkouts; the plan's
     toc resolves inside it and may not leave it, so a shared plan cannot pick Lua from elsewhere. It still runs that addon's
     Lua with your permissions: run only addons you trust. requirements is what plan_requirements gives, for covers.
@@ -2036,7 +2237,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
                          "this repository, or above the current folder for an installed copy. Run from the folder the path starts from with "
                          "--addons ., or make the path start from the addon repository (MyAddon/MyAddon_Vanilla.toc)"
                          % ("offline.tocs." + client if client else "offline.toc", toc_name, addons))
-    spec = dict(block, toc=toc)
+    spec = dict(block, toc=toc, uiHelpers=ui_helpers)
     if block.get("recordings"):   # the addon's own recordings folder (#214), held inside the addons folder like the toc
         rec = os.path.realpath(os.path.join(root, block["recordings"]))
         if os.path.commonpath([root, rec]) != root:
@@ -2051,12 +2252,43 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
         path = os.path.join(d, "spec.json")
         with open(path, "w", encoding="utf-8") as f:
             f.write(json.dumps(spec))
-        r = run_luajit([os.path.join(ROOT, "tools", "entry_runner.lua"), path], ROOT)
+        cmd = [os.path.join(ROOT, "tools", "entry_runner.lua"), path]
+        env = None
+        if target:
+            selected = target["interface"]
+            cmd.extend([str(selected), target["addon"]])
+        elif client or pin_ui_source:
+            # A shared TOC can list several interfaces. Unqualified runs use the first.
+            interfaces = toc_interfaces(toc)
+            selected = next((n for n in interfaces if not client or toc_client(n) == client), 0)
+            if selected and (pin_ui_source or len(interfaces) > 1):
+                cmd.append(str(selected))
+        if pin_ui_source:
+            import ui_source
+            if block.get("level") != 9:
+                raise ValueError("--ui-source requires an offline block at level 9")
+            track = toc_client(selected)
+            if not track or (client and track != client):
+                raise ValueError(f"{toc_name} has no interface for {client or 'Era or Forever'}")
+            pin = ui_source.verified_pins([track])[track]
+            key = "CT_UI_SOURCE_" + track.upper()
+            env = {**os.environ, key: os.path.realpath(os.environ[key])}
+        r = run_luajit(cmd, ROOT, env=env)
     try:
         res = json.loads(r.stdout)
     except ValueError:
         raise RuntimeError((r.stderr or r.stdout).strip() or "the runner printed nothing")
     if info is not None:
+        if pin_ui_source:
+            info["uiSourcePin"] = pin
+        if target:
+            info.update(build=res.get("build"), measuredCalls=res.get("measuredCalls") or {},
+                        mockAnswers=res.get("mockAnswers") or {}, interactions=res.get("interactions", 0),
+                        freshSavedReads=sorted(res.get("freshSavedReads") or {}),
+                        chosenDefaults=sorted(res.get("chosenDefaults") or {}),
+                        guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
+        if "uiSourceProviders" in res:
+            info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
         info["nilReads"] = list((res.get("nilReads") or {}).values()) if isinstance(res.get("nilReads"), dict) else list(res.get("nilReads") or [])
         info["emptyCalls"] = as_list(res.get("emptyCalls"))
@@ -2076,6 +2308,10 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
         items.append({"step": step_id, "label": label, "result": "pass" if s["ok"] else "fail", "why": s.get("detail") or ""})
     if not res["ok"] and not any(i["result"] == "fail" for i in items):
         items.append({"step": "offline.0", "label": "run", "result": "fail", "why": "a step produced no result"})
+    if pin_ui_source and (res.get("interface") != selected or not _pos(res.get("uiSourceProviders"))
+                          or any(e.get("uiSourceError") for e in as_list(res.get("emptyCalls")))):
+        items.append(dict(step="offline.source", label="Blizzard UI", result="fail",
+                          why=f"{track} requires Blizzard UI providers without source errors on every load"))
     return items
 
 
@@ -2142,6 +2378,12 @@ def merge_empty_calls(old, new):
                 by[e["name"]].pop("defaulted", None)
         else:
             by[e["name"]] = dict(e)
+        if e.get("uiSourceError"):
+            by[e["name"]]["uiSourceError"] = True
+    for row in by.values():
+        if row.get("uiSourceError"):
+            row.pop("args", None)
+            row.pop("defaulted", None)
     return [by[n] for n in sorted(by)]
 
 
@@ -2171,7 +2413,12 @@ def empty_call_report(calls):
     """The advisory "answered nothing" list (#372): game functions the addon called that the fake client has no answer for."""
     if not calls:
         return ""
-    lines = ["answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls)]
+    failed = [e for e in calls if e.get("uiSourceError")]
+    calls = [e for e in calls if not e.get("uiSourceError")]
+    lines = ["UI source failed for %s (%dx). Check the local UI files and fixture state." % (e["name"], e["count"])
+             for e in failed]
+    if calls:
+        lines.append("answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls))
     for e in sorted(calls, key=lambda e: (-e.get("count", 0), e["name"])):
         # Level 9 (#385): a typed default answered it (0, false or ""), so the test may pass on a chosen value.
         mark = "  (typed default)" if e.get("defaulted") else ""
@@ -2179,8 +2426,8 @@ def empty_call_report(calls):
     return "\n".join(lines) + "\n"
 
 
-# What CTProbe's /ctp record accepts (tools/ctprobe/CTProbe/CTProbe.lua QUERY and ACTS): the last part of the name reads as a query.
-PROBE_QUERY = re.compile(r"(?:^|\.)(?:Get|Is|Has|Can|Num|Unit)[A-Z]\w*$")
+# What CTProbe's /ctp record accepts (tools/ctprobe/CTProbe/Recorder.lua QUERY and ACTS): the last part of the name reads as a query.
+PROBE_QUERY = re.compile(r"(?:[A-Za-z_]\w*\.)*(?:Get|Is|Has|Can|Num|Unit)[A-Z]\w*", re.ASCII)
 PROBE_ACTS = {"GetQuestReward"}
 
 
@@ -2189,24 +2436,60 @@ def probe_lines(calls):
     lines, left = [], []
     for e in calls:
         name = e["name"]
+        if e.get("uiSourceError"):
+            left.append((name, "local UI source failed")); continue
         last = name.rsplit(".", 1)[-1]
-        if not PROBE_QUERY.search(name) or last in PROBE_ACTS:
+        if name.startswith("widgetMethods."):
+            left.append((name, "widget methods need an object and cannot be recorded as global functions")); continue
+        if not PROBE_QUERY.fullmatch(name) or last in PROBE_ACTS:
             left.append((name, "CTProbe records only read-only calls (Get, Is, Has, Can, Num or Unit names)")); continue
-        if plain_args(e) is None:
+        args = plain_args(e)
+        if args is None or any(not isinstance(v, (str, int, float)) for v in args):
             left.append((name, "its first call had arguments that are not plain numbers, text or booleans")); continue
-        if any(isinstance(v, str) and ('"' in v or "\\" in v or any(ord(c) < 32 for c in v)) for v in plain_args(e)):
+        if any(isinstance(v, float) and (not math.isfinite(v) or not v.is_integer() and "e" in repr(v)) for v in args):
+            left.append((name, "CTProbe needs plain decimal numbers")); continue
+        if any(isinstance(v, str) and ('"' in v or "\\" in v or any(ord(c) < 32 for c in v)) for v in args):
             left.append((name, "an argument holds a quote, a backslash or a control character, which /ctp record cannot take")); continue
-        if any(isinstance(v, str) and v.lower() in ("player", "pet") for v in plain_args(e)):
+        if any(isinstance(v, str) and v.lower() in ("player", "pet") for v in args):
             left.append((name, "it reads your own character, which recordings leave out: mock it")); continue
         lines.append("/ctp record " + call_text(e))
     return lines, left
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True):
+def test_workers(jobs, tasks):
+    if jobs is not None:
+        workers = jobs
+    else:
+        try:
+            avail = len(os.sched_getaffinity(0))
+        except (AttributeError, OSError):
+            avail = os.cpu_count() or 1
+        workers = min(avail, 8)
+    return max(1, min(workers, len(tasks)))
+
+
+def addon_snapshots(directory, clients):
+    # Only recordedGaps in tests/harness.lua consumes this bundle during addon tests.
+    with open(os.path.join(ROOT, "tools/clients/measured-gaps.json"), encoding="utf-8") as f:
+        bundle = json.load(f)["clients"]
+    paths = {}
+    for name in clients:
+        data = bundle[name]
+        groups = {key: data["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13") if key in data["gaps"]}
+        snapshot = {"clients": {name: {"build": data["build"], "gaps": groups}}}
+        path = os.path.join(directory, name + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
+        paths[name] = path
+    return paths
+
+
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
-    "handledErrors": {client: [{message, stack}]}}. Raises ValueError for a folder that cannot be tested."""
+    "handledErrors": {client: [{message, stack}]}}. Verification can require errors to fail even when a test opts out.
+    Raises ValueError for a folder that cannot be tested."""
     if not os.path.exists(os.path.join(ROOT, "tools", "addon_test.lua")):
         raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
     if jobs is not None and (not isinstance(jobs, int) or jobs < 1):
@@ -2221,6 +2504,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         if client not in tocs:
             raise ValueError("%s has no TOC for %s (its TOCs are for %s)" % (folder, client, ", ".join(sorted(tocs))))
         tocs = {client: tocs[client]}
+    pins = {}
+    if pin_ui_source:
+        import ui_source
+        pins = ui_source.verified_pins(tocs)
     if tests:   # a repo that keeps its tests outside the folder it ships
         tests_dir = os.path.realpath(tests)
         if not os.path.isdir(tests_dir):
@@ -2250,23 +2537,38 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         except ValueError:
             return p
     tasks = [(cl, path) for cl in ("era", "forever") if cl in tocs for path in files]
-    if jobs is not None:
-        workers = jobs
-    else:
-        try:
-            avail = len(os.sched_getaffinity(0))
-        except (AttributeError, OSError):
-            avail = os.cpu_count() or 1
-        workers = min(avail, 8)
-    workers = max(1, min(workers, len(tasks)))
+    workers = test_workers(jobs, tasks)
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
+        snapshots = {}
+        if not static_snapshot:
+            try:
+                snapshots = addon_snapshots(d, tocs)
+            except (OSError, KeyError, TypeError, ValueError):
+                # Let the harness read a missing, partial or malformed bundle as before.
+                pass
+
         def run_one(idx, cl, path):
             job = os.path.join(d, "job_%d.json" % idx)
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
-                                         "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error}.items() if v}
+                                         "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
+                                         "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
+            if gap_trace is not None:
+                payload["gapTrace"] = gap_trace[cl]
+            if cl in pins:
+                payload["uiHelpers"] = ui_helpers
+                payload["uiSource"] = os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()])
+            if static_snapshot:
+                payload["staticSnapshot"] = static_snapshot
+            elif cl in snapshots:
+                payload["bundledSnapshot"] = snapshots[cl]
+            if isinstance(check_scenarios, dict):
+                if cl in require_ui_source:
+                    payload["sourceScenarios"] = dict.fromkeys(check_scenarios.get(cl, {}), True)
+                payload["eventSequences"] = {key: case["eventSequence"] for key, case in check_scenarios.get(cl, {}).items()
+                                             if isinstance(case, dict)}
             if optional_deps is False:
                 payload["optionalDeps"] = False
             with open(job, "w", encoding="utf-8") as f:
@@ -2308,8 +2610,19 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
                     break
 
+        providers = {}
+        skipped_scenarios, filtered_scenarios = set(), set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
+        chosen = collections.defaultdict(set)
+        unexplained = collections.defaultdict(set)
+        measured = {cl: {} for cl in tocs}
+        mocks = {cl: {} for cl in tocs}
+        traces = {cl: [] for cl in tocs} if gap_trace is not None else {}
         for cl, path, res, printed in completed:
+            if gap_trace is not None:
+                if res.get("gapTrace") != {} and not isinstance(res.get("gapTrace"), list):
+                    raise ValueError("level 9 gap trace unavailable")
+                traces[cl].extend(as_list(res["gapTrace"]))
             rel = shown(path)
             if printed.strip():
                 outputs[(cl, rel)] = printed
@@ -2321,14 +2634,37 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     row["predicts"] = list(t["predicts"])
                 if t.get("scenario"):
                     row["scenario"] = t["scenario"]
+                    if check_scenarios:
+                        row["checks"] = list(t.get("checks") or [])
+                        if t.get("fidelity"):
+                            row["fidelity"] = {k: sorted(v) if isinstance(v, list) else v
+                                               for k, v in t["fidelity"].items()}
+                        if t.get("failedCheck"):
+                            row["failedCheck"] = t["failedCheck"]
+                        if "matchedEvents" in t:
+                            row["matchedEvents"] = list(t["matchedEvents"] or [])
                 if t.get("interactions"):
                     row["interactions"] = int(t["interactions"])
                 results.append(row)
+            if res.get("chosenDefaults"):
+                chosen[cl].update(res["chosenDefaults"])
             if res.get("guessedKeys"):
                 guessed_by_client.setdefault(cl, set()).update(res["guessedKeys"])
+            skipped_scenarios.update((cl, sid) for sid in res.get("skippedScenarios") or [])
+            filtered_scenarios.update((cl, sid) for sid in res.get("filteredScenarios") or [])
             left += res.get("leftOut") or 0
-            names_by_client.setdefault(cl, set()).update(res.get("nilReads") or [])
+            names = res.get("nilReads") or []
+            names_by_client.setdefault(cl, set()).update(names)
+            for api, counts in (res.get("mockAnswers") or {}).items():
+                mocks[cl].setdefault(api, collections.Counter()).update(counts)
+            for api, counts in (res.get("measuredCalls") or {}).items():
+                measured[cl].setdefault(api, collections.Counter()).update(counts)
+            fresh = res.get("freshSavedReads") or {}
+            unexplained[cl].update(n for n in names if fresh.get(n) is not True)
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
+            if "uiSourceProviders" in res:
+                count = res["uiSourceProviders"]
+                providers[cl] = min(providers.get(cl, count), count)
             warned.setdefault(cl, [])
             warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
             handled.setdefault(cl, [])
@@ -2348,22 +2684,116 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         for cl in ("era", "forever"):
             if cl in iface_by_client:
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
-    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs],
-            "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled,
+            if cl in warned:
+                warned[cl].extend(restriction_warnings(chosen.get(cl, ()), (e["name"] for e in empty[cl])))
+    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
+            **({"gapTrace": traces} if gap_trace is not None else {}),
+            "measuredCalls": measured, "mockAnswers": mocks,
+            "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
+            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,
+            "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
+
+
+def known_scenario_event(item, known):
+    if isinstance(item, dict):
+        if set(item) != {"event", "source"} or item["source"] not in ("simulator", "injected"):
+            return False
+        item = item["event"]
+    return isinstance(item, str) and item in known
+
+
+def scenario_requirements(path):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate client or scenario in " + path)
+        return obj
+
+    with open(path, encoding="utf-8") as f:
+        required = json.load(f, object_pairs_hook=unique)
+    if not isinstance(required, dict) or not required or set(required) - {"era", "forever"}:
+        raise ValueError("scenario file must map era or forever to scenarios")
+    for client, cases in required.items():
+        if not isinstance(cases, dict) or not cases:
+            raise ValueError(client + " needs at least one scenario")
+        known = None
+        for name, labels in cases.items():
+            if isinstance(labels, dict):
+                if known is None:
+                    with open(os.path.join(ROOT, "tools", "events", client + ".json"), encoding="utf-8") as events:
+                        known = json.load(events)["events"]
+                seq = labels.get("eventSequence")
+                if (set(labels) != {"checks", "eventSequence"} or not isinstance(seq, list) or not seq
+                        or not all(known_scenario_event(ev, known) for ev in seq)):
+                    raise ValueError("%s scenario %r needs checks and a nonempty eventSequence of known events (optional source simulator or injected)" % (client, name))
+                labels = labels["checks"]
+            if (not name.strip() or not isinstance(labels, list) or not labels
+                    or not all(isinstance(x, str) and x.strip() for x in labels) or len(set(labels)) != len(labels)):
+                raise ValueError("%s scenario %r needs a name and a nonempty list of unique check labels" % (client, name))
+    return required
+
+
+def scenario_report(got, required):
+    tests = collections.defaultdict(list)
+    for result in got["results"]:
+        if result.get("scenario"):
+            tests[result["client"], result["scenario"]].append(result)
+    rows = []
+    for client, cases in required.items():
+        for name, case in cases.items():
+            labels, sequence = (case["checks"], case["eventSequence"]) if isinstance(case, dict) else (case, [])
+            matches = tests[client, name]
+            matched = []
+            missing = labels
+            if not matches:
+                status = "skipped" if (client, name) in got["skippedScenarios"] else "missing"
+            elif len(matches) > 1 or (client, name) in got.get("filteredScenarios", ()):
+                status = "duplicate"
+            else:
+                test = matches[0]
+                missing = [label for label in labels if label not in test.get("checks", [])]
+                matched = test.get("matchedEvents", [])
+                status = "failed" if not test["ok"] else "unverified" if missing or matched != sequence else "verified"
+            rows.append({"client": client, "scenario": name, "status": status, "missingChecks": missing})
+            if status in ("verified", "unverified", "failed") and test.get("fidelity"):
+                rows[-1]["fidelity"] = test["fidelity"]
+            if status == "failed" and test.get("failedCheck") in labels:
+                rows[-1]["failedCheck"] = test["failedCheck"]
+            if sequence:
+                rows[-1].update(matchedEvents=matched, missingEvents=sequence[len(matched):])
+    return rows
 
 
 CONFIDENCE_RANK = {"UNTESTED": 0, "LOW": 1, "LOAD_ONLY": 2, "PARTIAL": 3, "HIGH": 4}
 
-def confidence_report(got):
-    """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/typed defaults/nil reads/guessed keys), or HIGH."""
+def restriction_warnings(*groups):
+    calls = set().union(*groups)
+    if "table.freeze" in calls:
+        yield ("table.freeze guards direct writes in Lua files of TOCs mentioning freeze. XML, dynamic scripts, "
+               "function declarations, other TOCs and cross-addon ownership can escape these checks.")
+    for api in ("SetTableSecurityOption", "settablesecurity"):
+        if api in calls:
+            yield (api + " checks raw writes and retained secret keys offline. The checks can miss raw reads, "
+                   "existing keys and transient access. Live enforcement is unverified.")
+    if "setsecurehookforbidden" in calls:
+        yield "setsecurehookforbidden is unsupported. Only documented static hook bans are enforced. No dynamic ban is applied."
+
+
+def confidence_report(got, *, defaults_only=None):
+    """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/defaults/nil reads/guessed keys), or HIGH."""
     out = {}
     for cl in got.get("clients") or []:
         res = [r for r in got.get("results") or [] if r.get("client") == cl]
         passed = sum(1 for r in res if r.get("ok"))
         failed = sum(1 for r in res if not r.get("ok"))
-        stubs = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if not e.get("defaulted")]
-        defaults = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if e.get("defaulted")]
+        calls = (got.get("emptyCalls") or {}).get(cl, [])
+        providers = got.get("uiSourceProviders", {}).get(cl)
+        ui_errors = [e["name"] for e in calls if e.get("uiSourceError")]
+        stubs = [e["name"] for e in calls if not e.get("defaulted") and not e.get("uiSourceError")]
+        defaults = [e["name"] for e in calls if e.get("defaulted")]
+        mocks = (got.get("mockAnswers") or {}).get(cl, {})
+        chosen = (got.get("chosenDefaults") or {}).get(cl, [])
         guessed = list((got.get("guessedKeys") or {}).get(cl, []))
         interactions = sum(int(r.get("interactions") or 0) for r in res)
         scenarios = sorted({r["scenario"] for r in res if r.get("scenario")})
@@ -2373,19 +2803,29 @@ def confidence_report(got):
         else:
             nils = sorted(str(x) for x in (nils_raw or []))
         errs = list((got.get("handledErrors") or {}).get(cl, []))
+        fresh = (got.get("freshSavedReads") or {}).get(cl, [])
         if passed + failed == 0:
             level = "UNTESTED"
-        elif failed > 0 or errs:
+        elif failed > 0 or errs or any(w.startswith("Level 9 state violation: ") for w in (got.get("warnings") or {}).get(cl, [])):
             level = "LOW"
-        elif stubs or nils or defaults or guessed:
+        elif providers == 0 or ui_errors or stubs or set(nils).difference(fresh) or guessed or any(c.get("unmatched") for c in mocks.values()):
             level = "PARTIAL"
+        elif defaults or chosen:
+            level = "PARTIAL"
+            if defaults_only is not None:
+                defaults_only.add(cl)
         else:
             level = "HIGH"
         out[cl] = {
             "level": level, "passed": passed, "failed": failed,
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
-            "guessedKeys": guessed, "nilReads": nils, "handledErrors": len(errs),
+            **({"uiSourceProviders": providers} if providers is not None else {}),
+            **({"uiSourcePin": got["uiSourcePins"][cl]} if cl in got.get("uiSourcePins", {}) else {}),
+            **({"uiSourceErrors": ui_errors} if ui_errors else {}),
+            **({"mockAnswers": mocks} if mocks else {}),
+            **({"chosenDefaults": chosen} if chosen else {}),
+            "guessedKeys": guessed, "nilReads": nils, "freshSavedReads": fresh, "handledErrors": len(errs),
         }
     return out
 
@@ -2393,16 +2833,31 @@ def confidence_text(conf):
     lines = ["Behavioral confidence:"]
     for cl, c in sorted(conf.items()):
         sc_txt = (", %d scenarios" % len(c["scenarios"])) if c.get("scenarios") else ""
-        lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults, %d guessed keys, %d nil reads, %d handled errors)" % (
-            cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        chosen_txt = ", %d chosen defaults" % len(c["chosenDefaults"]) if c.get("chosenDefaults") else ""
+        lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults%s, %d guessed keys, %d nil reads, %d handled errors)" % (
+            cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), chosen_txt, len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        if "uiSourcePin" in c:
+            lines.append("    Blizzard UI commit: " + c["uiSourcePin"])
+        if "uiSourceProviders" in c:
+            lines.append("    Minimum Blizzard UI providers installed per level 9 load: %d" % c["uiSourceProviders"])
+        if c.get("uiSourceErrors"):
+            lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
         if c["unmodeledStubs"]:
             lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
         if c["typedDefaults"]:
             lines.append("    typed defaults: " + ", ".join(c["typedDefaults"][:12]) + (" ..." if len(c["typedDefaults"]) > 12 else ""))
+        if c.get("mockAnswers"):
+            lines.append("    mocks: " + ", ".join(
+                f"{api} ({counts.get('matched', 0)} matched, {counts.get('unmatched', 0)} unmatched)"
+                for api, counts in sorted(c["mockAnswers"].items())))
+        if c.get("chosenDefaults"):
+            lines.append("    chosen defaults: " + ", ".join(c["chosenDefaults"]))
         if c.get("guessedKeys"):
             lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
         if c["nilReads"]:
             lines.append("    nil reads: " + ", ".join(c["nilReads"][:12]) + (" ..." if len(c["nilReads"]) > 12 else ""))
+        if c.get("freshSavedReads"):
+            lines.append("    initialized on first login: " + ", ".join(c["freshSavedReads"]))
     return "\n".join(lines)
 
 def strict_test_failures(got, manifests):
@@ -2417,7 +2872,9 @@ def strict_test_failures(got, manifests):
             stack = (" (%s)" % e["stack"]) if e.get("stack") else ""
             failures.append("%s: error reached the error handler: %s%s" % (cl, e.get("message", ""), stack))
         for e in got.get("emptyCalls", {}).get(cl, []):
-            if not e.get("defaulted"):
+            if e.get("uiSourceError"):
+                failures.append("%s: UI source failed for %s (%dx)" % (cl, e["name"], e.get("count", 1)))
+            elif not e.get("defaulted"):
                 failures.append("%s: unmodeled stub called: %s (%dx)" % (cl, e["name"], e.get("count", 1)))
         if cl in got.get("nilReads", {}):
             interface, names = got["nilReads"][cl]
@@ -2462,7 +2919,7 @@ def test_json(got, strict=False, strict_failures=None):
         "failed": bad,
         "clients": list(got.get("clients") or []),
         "builds": dict(got.get("builds") or {}),
-        "tests": [dict(r) for r in res],
+        "tests": [{k: v for k, v in r.items() if k != "fidelity"} for r in res],
         "outputs": outputs,
         "nilReads": {cl: {"interface": iface, "names": sorted(set(names))} for cl, (iface, names) in got.get("nilReads", {}).items()},
         "emptyCalls": dict(got.get("emptyCalls") or {}),
@@ -2473,7 +2930,15 @@ def test_json(got, strict=False, strict_failures=None):
     }
 
 
-def test_junit(got, strict_failures=None):
+def scenario_fidelity_lines(row):
+    for kind, values in sorted(row.get("fidelity", {}).items()):
+        for name in sorted(values):
+            counts = values[name] if isinstance(values, dict) else {}
+            detail = "".join(f" {k}={v}" for k, v in sorted(counts.items()))
+            yield f"{row['client']} {row['scenario']} {kind} {name}{detail}"
+
+
+def test_junit(got, strict_failures=None, *, scenarios=(), confidence=None):
     """JUnit XML report for ct test --format junit (#474)."""
     from xml.etree import ElementTree as ET
     res = got["results"]
@@ -2482,15 +2947,33 @@ def test_junit(got, strict_failures=None):
     failed = sum(not r["ok"] for r in res) + len(sf)
     suite = ET.Element("testsuite", name="ct test", tests=str(total), failures=str(failed), skipped="0")
     builds = got.get("builds") or {}
-    if builds:
+    measured = got.get("measuredCalls") or {}
+    if builds or any(measured.values()) or got.get("uiSourcePins") or scenarios or confidence:
         props = ET.SubElement(suite, "properties")
+        for client, result in sorted((confidence or {}).items()):
+            ET.SubElement(props, "property", name="confidence." + client, value=result["level"])
+        for row in scenarios:
+            key = _xml_safe(f"scenario.{row['client']}.{row['scenario']}")
+            ET.SubElement(props, "property", name=key, value=row["status"])
+        for cl, pin in sorted(got.get("uiSourcePins", {}).items()):
+            ET.SubElement(props, "property", name="uiSourcePin." + cl, value=pin)
         for cl, b in sorted(builds.items()):
             ET.SubElement(props, "property", name=_xml_safe("build." + cl), value=_xml_safe(b))
+        if builds:
+            for cl, count in sorted(got.get("uiSourceProviders", {}).items()):
+                ET.SubElement(props, "property", name="uiSourceProviders." + cl, value=str(count))
+        for cl, apis in sorted(measured.items()):
+            for api, counts in sorted(apis.items()):
+                for kind in ("exact", "derived", "nearest", "current", "stale", "unknown", "redacted"):
+                    name = _xml_safe(f"measuredCalls.{cl}.{api}.{kind}")
+                    ET.SubElement(props, "property", name=name, value=str(counts.get(kind, 0)))
     for r in res:
         cls = _xml_safe("%s.%s" % (r["client"], r["file"]))
         case = ET.SubElement(suite, "testcase", classname=cls, name=_xml_safe(r["name"] or r["file"]))
         if not r["ok"]:
             ET.SubElement(case, "failure", message=_xml_safe(r.get("detail") or "failed"))
+        if r.get("fidelity"):
+            ET.SubElement(case, "system-out").text = _xml_safe("\n".join(scenario_fidelity_lines(r)))
     for msg in sf:
         smsg = _xml_safe(msg)
         case = ET.SubElement(suite, "testcase", classname="strict", name=smsg)
@@ -2547,6 +3030,8 @@ def merge_predictions(plan_preds, test_preds):
     """Combine offline-block predictions and ct test predictions per flavor and step."""
     out = {fl: {sid: dict(v, offline=list(v["offline"])) for sid, v in steps.items()} for fl, steps in (plan_preds or {}).items()}
     for fl, steps in (test_preds or {}).items():
+        if FLAVOR.get(fl) in out:
+            fl = FLAVOR[fl]
         slot = out.setdefault(fl, {})
         for sid, v in steps.items():
             if sid not in slot:
@@ -2558,13 +3043,6 @@ def merge_predictions(plan_preds, test_preds):
                     if not slot[sid]["why"]:
                         slot[sid]["why"] = v["why"]
     return out
-
-def _lua_arg(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return str(v)
-    return json.dumps(str(v))
 
 def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
     """Build ready-to-run /ctp record Name(args) commands for drifting steps and observed empty calls (and list missing globals separately)."""
@@ -2578,15 +3056,12 @@ def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
         cl = flavor_to_client.get(fl, fl)
         seen = set()
         for e in (empty_calls or {}).get(cl, []) or (empty_calls or {}).get(fl, []):
-            if isinstance(e, dict):
-                name = e.get("name")
-                args = e.get("args") or []
-            else:
-                name, args = str(e), []
-            if name and name not in seen:
-                seen.add(name)
-                call = "%s(%s)" % (name, ", ".join(_lua_arg(a) for a in args))
-                entry["commands"].append("/ctp record %s" % call)
+            if not isinstance(e, dict) or not e.get("name") or e["name"] in seen:
+                continue
+            commands, _ = probe_lines([e])
+            if commands:
+                seen.add(e["name"])
+                entry["commands"].extend(commands)
         raw_nils = (nil_reads or {}).get(cl) if cl in (nil_reads or {}) else (nil_reads or {}).get(fl)
         if isinstance(raw_nils, (list, tuple)) and len(raw_nils) == 2 and isinstance(raw_nils[1], (list, tuple, set)):
             nil_names = sorted(str(x) for x in raw_nils[1])
@@ -2610,7 +3085,7 @@ def capture_drift_text(captured):
             for cmd in info["commands"]:
                 lines.append("    %s" % cmd)
         else:
-            lines.append("  No empty calls were recorded; inspect the step log and run /ctp record Name(args) for the API it depends on.")
+            lines.append("  No recordable calls found. Check the step log and mock any missing answers.")
         if info.get("missingGlobals"):
             lines.append("  Missing globals read as nil: " + ", ".join(info["missingGlobals"]))
     return "\n".join(lines)
@@ -2686,13 +3161,14 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
     tested another addon version (its result says nothing about this checkout). Returns {"flavors": {flavor: {matched, total, score}}, "drift": [entries], "leftOut": [run ids]}."""
     ms = [m for m in models(runs) if (addon is None or m["addon"] == addon) and (title is None or m["plan"] == title)]
     left = [m["runId"] for m in ms if version is not None and m["targetVersion"] != version]
+    stale = collections.Counter(FLAVOR.get(m["client"]) for m in ms if m["runId"] in left)
     ms = [m for m in ms if m["runId"] not in left]
     flavors, outcomes, drift = {}, {}, []
     for fl, steps in preds.items():
         tot = hit = partial_n = failed_n = 0
         seen_sids = set()
         for m in ms:
-            if FLAVOR.get(m["client"]) != fl:
+            if FLAVOR.get(m["client"]) != FLAVOR.get(fl, fl):
                 continue
             for s in m["steps"]:
                 p = steps.get(s["id"])
@@ -2712,11 +3188,133 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
                                   "offline": p["offline"], "why": p["why"] or s["reason"]})
         missing_n = len(set(steps.keys()) - seen_sids)
         flavors[fl] = {"matched": hit, "total": tot, "score": round(hit / tot, 3) if tot else None}
-        outcomes[fl] = {"partial": partial_n, "failed": failed_n, "missing": missing_n, "stale": len(left)}
+        outcomes[fl] = {"partial": partial_n, "failed": failed_n, "missing": missing_n, "stale": stale[FLAVOR.get(fl, fl)]}
     return {"flavors": flavors, "outcomes": outcomes, "drift": drift, "leftOut": left}
+
+def evidence_conflict(status):
+    return status not in ("matched", "open-matched", "missing") and not status.startswith("stale-")
+
+
+def outcome_matches_assertion(outcome, assertion):
+    """Check recorded identity fields from Evidence.baseDetail. Passing checks usually omit them."""
+    if any(key in outcome and outcome[key] != assertion.get(key) for key in ("kind", "source", "label")):
+        return False
+    scope = assertion.get("scope", "attempt")
+    # Run-scoped checks store since instead of scope for compatibility with older readers.
+    return (("since" not in outcome or outcome["since"] == scope == "run")
+            and ("scope" not in outcome or scope != "run" and outcome["scope"] == scope))
+
+
+def required_assertion_indices(step):
+    return [i for i, a in enumerate(step.get("assertions") or []) if not a.get("diagnostic")]
+
+
+def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None, pending_by_run=None):
+    """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
+    digest = encode(plan).split("!")[2]
+    steps = {st["id"]: st for sec in plan["sections"] for st in sec["steps"]}
+    categories = step_categories(plan)
+    positions = {sid: i for i, sid in enumerate(steps)}
+    order_conflicts = {rid: saved_order_conflicts(run, positions) for rid, run in runs.items()
+                       if run.get("planDigest") == digest}
+    complete_runs = {rid for rid, run in runs.items() if finished(run, plan)}
+    rows = []
+    for fl, predictions_for_client in preds.items():
+        client = CLIENT_ALIAS.get(fl, fl)
+        build = builds[FLAVOR[client]]
+        for sid, prediction in predictions_for_client.items():
+            compared = False
+            for rid, run in sorted(runs.items()):
+                if (run.get("client"), run.get("addon"), run.get("planTitle")) != (client, plan["addon"], plan["title"]):
+                    continue
+                rec = (run.get("steps") or {}).get(sid)
+                if not rec or (rec.get("verdict") == "deselected" and not rec.get("attempts")):
+                    continue
+                is_finished = rid in complete_runs
+                disputed = selection_conflict(run, sid, categories.get(sid), order_conflicts.get(rid, ()))
+                attempts = rec.get("attempts") or []
+                if not is_finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
+                    # Only a current, consistently selected card can be resumed.
+                    attempt = attempts[-1] if attempts else {}
+                    if (run.get("targetVersion") != version or run.get("planDigest") != digest
+                            or not attempt_on_build(attempt, run, build)):
+                        continue
+                    if not disputed:
+                        if pending_steps is not None:
+                            pending_steps.add(sid)
+                        if pending_by_run is not None:
+                            pending_by_run.setdefault((build, rid), set()).add(sid)
+                        continue
+                else:
+                    attempt = next((a for a in reversed(attempts) if a.get("verdict")), {})
+                row = {"client": fl, "step": sid, "run": rid, "attempt": attempt.get("n"), "predicted": prediction["predicted"]}
+                rows.append(row)
+                if run.get("targetVersion") != version:
+                    row["status"] = "stale-version"
+                elif run.get("planDigest") != digest:
+                    row["status"] = "stale-plan"
+                elif not attempt_on_build(attempt, run, build):
+                    row["status"] = "stale-build"
+                else:
+                    compared = compared or is_finished
+                    result, _ = classify(rec)
+                    step = steps.get(sid, {})
+                    player = "player" in (step.get("verify") or []) and not step.get("auto")
+                    assertions = step.get("assertions") or []
+                    outcomes = attempt.get("outcomes") or []
+                    required = required_assertion_indices(step)
+                    if disputed:
+                        row["status"] = "selection-conflict"
+                    elif attempt.get("evidence") == "contradicts" or attempt.get("claimed", result) != result and result == "fail":
+                        row["status"] = "contradicted"
+                    elif result not in ("pass", "fail"):
+                        row["status"] = result
+                    elif not settled_attempts(run, attempts):
+                        row["status"] = "unverified"
+                    elif result == "pass" and (attempt.get("claimed", "pass") != "pass"
+                            or attempt.get("evidence", "matched") != "matched"
+                            or rec.get("evidence", "matched") != "matched"):
+                        row["status"] = "unverified"
+                    elif step.get("auto") and attempt.get("by") != "auto":
+                        row["status"] = "unverified"
+                    elif player and (attempt.get("by") not in (None, "player") or attempt.get("claimed") != result):
+                        row["status"] = "unverified"
+                    elif rec.get("verdict") != attempt.get("verdict") or not required or len(outcomes) != len(assertions):
+                        row["status"] = "unverified"
+                    elif any(outcomes[i].get("diagnostic") or outcomes[i].get("result") not in ("pass", "fail")
+                             or not outcome_matches_assertion(outcomes[i], assertions[i]) for i in required):
+                        row["status"] = "unverified"
+                    elif (result == "fail") != any(outcomes[i]["result"] == "fail" for i in required) or result != rec["verdict"]:
+                        row["status"] = "contradicted"
+                    else:
+                        row["status"] = "matched" if result == prediction["predicted"] else "mismatch"
+                    if not is_finished:
+                        row["status"] = "open-" + row["status"]
+            if not compared:
+                rows.append({"client": fl, "step": sid, "status": "missing"})
+    complete = bool(preds) and all(preds.values()) and all(not evidence_conflict(r["status"]) and r["status"] != "missing" for r in rows)
+    return {"complete": complete, "planDigest": digest, "builds": builds, "version": version, "rows": rows}
+
 
 def drift_text(rep):
     out = []
+    if "evidence" in rep:
+        out.append("Evidence " + ("complete" if rep["evidence"]["complete"] else "incomplete"))
+        conflicts = rep["evidence"].get("conflictingRevisions")
+        if conflicts:
+            out.append("  %d conflicting revision(s). Inspect ct status before verification." % conflicts)
+        unreadable = rep["evidence"].get("unreadableRevisions")
+        if unreadable:
+            out.append("  %d unreadable revision(s). Check the evidence folder." % unreadable)
+        statuses = collections.defaultdict(lambda: collections.defaultdict(set))
+        for row in rep["evidence"]["rows"]:
+            statuses[row["client"]][row["step"]].add(row["status"])
+        for client, steps in sorted(statuses.items()):
+            matched = sum("matched" in results and not any(map(evidence_conflict, results)) for results in steps.values())
+            out.append(f"{client}: {matched} of {len(steps)} steps have matching current evidence")
+        for row in rep["evidence"]["rows"]:
+            out.append("  %s  %s  %s  %s" % (row["client"], row.get("run", "-"), row["step"], row["status"]))
+        out.append("Historical comparison (partial counts as pass)")
     for fl, s in sorted(rep["flavors"].items()):
         out.append("%s: %s" % (fl, "%d of %d predictions matched (%.0f%%)" % (s["matched"], s["total"], 100 * s["score"]) if s["total"] else "no run to compare"))
     if rep.get("leftOut"):
@@ -2737,6 +3335,7 @@ class SVError(ValueError):
 _SV_NUM = re.compile(rb"0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 _SV_NAME = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*")
 _SV_LONG = re.compile(rb"\[(=*)\[")
+_SV_STOP = {34: re.compile(rb'["\\\r\n]'), 39: re.compile(rb"['\\\r\n]")}
 _SV_ESC = {ord(k): v for k, v in (("n", 10), ("t", 9), ("r", 13), ("a", 7), ("b", 8), ("f", 12), ("v", 11), ("\\", 92), ('"', 34), ("'", 39), ("\n", 10))}
 
 class _SVParser:
@@ -2777,18 +3376,21 @@ class _SVParser:
     def string(self):
         s, q = self.s, self.s[self.i]
         self.i += 1
+        stop = _SV_STOP[q].search
         out = bytearray()
         while True:
-            if self.i >= len(s):
+            end = stop(s, self.i)
+            if not end:
+                self.i = len(s)
                 self.fail("unfinished string")
+            start, self.i = self.i, end.start()
             c = s[self.i]
             if c == q:
                 self.i += 1
-                return bytes(out)
-            if c == 10 or c == 13:
-                self.fail("unfinished string")
+                return bytes(out) + s[start:self.i - 1]
             if c != 92:
-                out.append(c); self.i += 1; continue
+                self.fail("unfinished string")
+            out.extend(s[start:self.i])
             self.i += 1
             e = s[self.i] if self.i < len(s) else None
             if e is None:
@@ -2944,47 +3546,13 @@ def _sv_norm(v, depth):
             best[s], out[s] = rank(k), x
     return out
 
-_SV_JESC = {34: '\\"', 92: "\\\\", 8: "\\b", 12: "\\f", 10: "\\n", 13: "\\r", 9: "\\t"}
-
-def _sv_utf8cp(s, i):
-    # Same rule as utf8cp in CheckThat/Model/Json.lua: any invalid sequence gives U+FFFD and
-    # advances one byte.
-    c = s[i]
-    if c < 0x80:
-        return c, 1
-    t = s[i + 1:i + 4]
-
-    def cont(k, lo=0x80, hi=0xBF):
-        return len(t) > k and lo <= t[k] <= hi
-
-    if 0xC2 <= c <= 0xDF:
-        if cont(0):
-            return ((c % 32) * 64) + (t[0] % 64), 2
-    elif 0xE0 <= c <= 0xEF:
-        if cont(0, 0xA0 if c == 0xE0 else 0x80, 0x9F if c == 0xED else 0xBF) and cont(1):
-            return ((c % 16) * 4096) + ((t[0] % 64) * 64) + (t[1] % 64), 3
-    elif 0xF0 <= c <= 0xF4:
-        if cont(0, 0x90 if c == 0xF0 else 0x80, 0x8F if c == 0xF4 else 0xBF) and cont(1) and cont(2):
-            return ((c % 8) * 262144) + ((t[0] % 64) * 4096) + ((t[1] % 64) * 64) + (t[2] % 64), 4
-    return 0xFFFD, 1
-
 def _sv_enc_string(s):
-    out, i = ['"'], 0
-    while i < len(s):
-        c = s[i]
-        if c < 0x80:
-            out.append(_SV_JESC.get(c) or ("\\u%04x" % c if c < 0x20 or c == 0x7F else chr(c)))
-            i += 1
-        else:
-            cp, ln = _sv_utf8cp(s, i)
-            if cp >= 0x10000:
-                cp -= 0x10000
-                out.append("\\u%04x\\u%04x" % (0xD800 + cp // 1024, 0xDC00 + cp % 1024))
-            else:
-                out.append("\\u%04x" % cp)
-            i += ln
-    out.append('"')
-    return "".join(out)
+    try:
+        text = s.decode("utf-8")
+    except UnicodeDecodeError:
+        # Json.lua advances one byte per invalid sequence. "replace" can swallow several bytes.
+        text = re.sub(r"[\udc80-\udcff]", "\ufffd", s.decode("utf-8", "surrogateescape"))
+    return json.dumps(text)
 
 def _sv_enc(v, out, depth):
     if depth > 40:
@@ -3286,7 +3854,8 @@ def cmd_suggest(a):
         if not calls:
             continue
         lines, left = probe_lines(calls)
-        print("%s: type these in game on %s, one at a time, then /reload and run ct recordings --src <CTProbe.lua> -o <folder> --merge:" % (cl, "Classic Era" if cl == "era" else "WoW Forever"))
+        if lines:
+            print("%s: type these in game on %s, one at a time, then /reload and run ct recordings --src <CTProbe.lua> -o <folder> --merge:" % (cl, "Classic Era" if cl == "era" else "WoW Forever"))
         for l in lines:
             print("  " + l)
         for n, why in left:
@@ -3311,10 +3880,12 @@ def _is_text(v, limit=1000):
     return isinstance(v, str) and len(v) <= limit and not re.search(r"[\x00-\x08\x0b-\x1f]", v)
 
 def _shape(v, spec):
-    """Copy of v kept to spec, or None. spec: 'n' number, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
+    """Copy of v kept to spec, or None. spec: 'n' number, 'positiveInt' positive integer, 'nonnegativeInt' also allows zero, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
     {field: spec} fixed fields, ('map', spec) id-keyed table, ('list', spec). Any key or value the spec does not name is dropped: a rank, a loadout or
     a config name that a probe left in a table never reaches a file."""
     if spec == "n": return v if _is_num(v) else None
+    if spec == "nonnegativeInt": return int(v) if _is_num(v) and v >= 0 and v % 1 == 0 else None
+    if spec == "positiveInt": return int(v) if _is_num(v) and v > 0 and v % 1 == 0 else None
     if spec == "s": return v if _is_text(v) else None
     if spec == "b": return v if isinstance(v, bool) else None
     if spec == "p": return v if _is_num(v) or (isinstance(v, str) and _GAME_PATH.match(v)) else None
@@ -3351,7 +3922,9 @@ def _shape(v, spec):
         return out
     return None
 
-ITEM_SPEC = {"name": "s", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "bindType": "n", "nReturns": "n", "nilReturns": "nl",
+ITEM_REV2 = {"maxStack": "positiveInt", "minLevel": "nonnegativeInt", "sellPrice": "nonnegativeInt",
+             "expansionID": "nonnegativeInt", "setID": "positiveInt", "isCraftingReagent": "b", "itemDescription": "s"}
+ITEM_SPEC = {**ITEM_REV2, "name": "s", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "bindType": "n", "nReturns": "n", "nilReturns": "nl",
              "family": "n", "spellName": "s", "spellID": "n", "usable": "b", "noMana": "b", "set": "sn", "isKeystone": "b"}
 ATLAS_SPEC = {"width": "n", "height": "n", "leftTexCoord": "n", "rightTexCoord": "n", "topTexCoord": "n", "bottomTexCoord": "n", "tilesHorizontally": "b",
               "tilesVertically": "b", "rawSize": {"x": "n", "y": "n"}, "file": "p", "filename": "p"}
@@ -3456,7 +4029,7 @@ def probe_harvest(sv_path):
     instant = {}
     for k, row in (_shape(h.get("itemsInstant"), ("map", {"n": "n", "v": ("map", "sn")})) or {}).items():
         instant[k] = row
-    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect", "areaID", "group", "groupIndex")),
+    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect", "areaID", "flags", "group", "groupIndex")),
             "spells": entries(h.get("spells"), ("name", "icon")),
             "items": _shape(h.get("items"), ("map", ITEM_SPEC)) or {},
             "atlases": atlases,
@@ -3464,6 +4037,9 @@ def probe_harvest(sv_path):
             "traits": _shape(h.get("traits"), TRAITS_SPEC) or {},
             "itemclasses": _shape(h.get("itemclasses"), ITEMCLASS_SPEC) or {},
             "widgets": {k: v for k, v in (_widget_clean(widgets) or {}).items() if k not in ("build",)} if isinstance(widgets, dict) else {}}
+    for row in data["maps"].values():
+        if type(row.get("flags")) is not int or row["flags"] < 0:
+            row.pop("flags", None)
     # the stats table of an item: upper-case names with numbers
     for k, e in (h.get("items") or {}).items() if isinstance(h.get("items"), dict) else ():
         stats = e.get("stats") if isinstance(e, dict) else None
@@ -3490,6 +4066,8 @@ def write_harvest(sv_path, out):
         if not data[kind] and not (kind == "items" and data.get("instant")):
             continue
         body = {kind: data[kind]}
+        if kind == "items" and any(not ITEM_REV2.keys().isdisjoint(item) for item in data[kind].values()):
+            body["rev"] = 2
         if kind == "items" and data.get("instant"):
             body["instant"] = data["instant"]
         if kind == "spellflags" and data.get("schoolStrings"):
@@ -3503,13 +4081,13 @@ def write_harvest(sv_path, out):
 
 SHAPE_ORDER = ("", "player", "target", "1", "0", "1,1")   # the first template that answered with a value is the one kept; slots and bags after these
 
-PROBE_LUA = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "CTProbe.lua")
+PROBE_LUA = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "ProbeLists.lua")
 SHAPE_TYPES = ("nil", "number", "string", "table", "function", "userdata", "thread", "true", "false")
 SHAPE_MAX_N = 100
 SHAPE_KEY = re.compile(r"^(player,)?slot:(\d+)$")
 
 def probe_shape_names():
-    """The fixed function list of CTProbe's /ctp shapes, read from CTProbe.lua."""
+    """The fixed function list of CTProbe's /ctp shapes, read from ProbeLists.lua."""
     with open(PROBE_LUA, encoding="utf-8") as f:
         m = re.search(r"local SHAPE_NAMES = \[\[\n(.*?)\]\]", f.read(), re.S)
     return set(m.group(1).split()) if m else set()
@@ -3613,7 +4191,7 @@ def cmd_shapes(a):
 
 
 # ---- ct values: what /ctp values saved (CTProbe v16) --------------------------------------------------------------------------------------
-VALUES_FORMAT = 1
+VALUES_FORMAT = 2
 VALUE_MAX_RETURNS, VALUE_MAX_ENTRIES, VALUE_MAX_DEPTH = 40, 300, 3
 VALUE_PLACEHOLDER = "Player-0-00000000"
 VALUE_KEY = re.compile(r"^(?:[a-z_][A-Za-z0-9_]*|[A-Z][A-Z0-9_]*)$")
@@ -3624,12 +4202,12 @@ def _probe_lua_text():
         return f.read()
 
 def probe_value_names():
-    """The fixed function list of CTProbe's /ctp values, read from CTProbe.lua."""
+    """The fixed function list of CTProbe's /ctp values, read from ProbeLists.lua."""
     m = re.search(r"local VALUE_NAMES = \[\[\n(.*?)\]\]", _probe_lua_text(), re.S)
     return set(m.group(1).split()) if m else set()
 
 def probe_value_tokens():
-    """The argument tokens a /ctp values template may hold: unit tokens, small numbers, the id lists and CVar names of CTProbe.lua, aura filters, GUID tokens."""
+    """Argument tokens for /ctp values: unit tokens, small numbers, IDs and CVars from ProbeLists.lua, aura filters and GUID tokens."""
     text = _probe_lua_text()
     toks = {"HELPFUL", "HARMFUL"} | {str(i) for i in range(0, 41)}
     m = re.search(r"local VALUE_SPELLS, VALUE_ITEMS, VALUE_MAPS = \{([^}]*)\}, \{([^}]*)\}, \{([^}]*)\}", text)
@@ -3790,8 +4368,14 @@ def _drop_people(name, entry):
         vals = {k: _strip_people(x) for k, x in vals.items()}
     return n, vals
 
+def _value_build(build):
+    if isinstance(build, str) and re.fullmatch(r"[0-9]+(?:[.][0-9]+){3}", build):
+        return tuple(map(int, build.split(".")))
+    return ()
+
+
 def probe_values(sv_path):
-    """({client: {"build": build, "functions": {name: {template: {"n": n, "v": {position: value}}}}}}, redacted) from the CTProbeDB.values that /ctp values saved.
+    """({client: {"build": build, "functions": {name: {template: {"build": build, "n": n, "v": {position: value}}}}}}, redacted) from the CTProbeDB.values that /ctp values saved.
     Everything is checked again here: the function must be on CTProbe's fixed list, the template one of its argument lists, and the value a number,
     boolean, redaction marker or table of those, or a string the game writes (the client's census, maps, spells and items): any other string is redacted."""
     db = sv_json(sv_path).get("CTProbeDB")
@@ -3801,9 +4385,9 @@ def probe_values(sv_path):
     info = db.get("valuesInfo") if isinstance(db.get("valuesInfo"), dict) else {}
     names, tokens = probe_value_names(), probe_value_tokens()
     out, stats = {}, {"redacted": 0}
-    def build_order(item):   # oldest first, so the newest build wins per template and names the client's build
-        return [int(x) if x.isdigit() else 0 for x in re.split(r"[.\s]+", str(item[0]))], str(item[0])
-    for build, fns in sorted(saved.items(), key=build_order):
+    for build, fns in sorted(saved.items(), key=lambda item: _value_build(item[0])):
+        if not _value_build(build):
+            raise ValueError("invalid values build")
         toc = (info.get(build) or {}).get("toc")
         if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(fns, dict):
             raise ValueError("%s: the values of build %s have no interface number, so the client is unknown" % (sv_path, build))
@@ -3827,18 +4411,19 @@ def probe_values(sv_path):
                     known = game | set(_value_strings(rec, VALUE_FORMATTER_TEXT))
                 e = _drop_people(name, _value_entry("%s: %s[%s]" % (sv_path, name, k), rec, known, stats))
                 if e:
-                    ok[k] = {"n": e[0], "v": e[1]}
+                    ok[k] = {"build": build, "n": e[0], "v": e[1]}
             if ok:
                 got.setdefault(name, {}).update(ok)   # per template: a function another build measured keeps its other templates
     return out, stats["redacted"]
 
 def merge_values(have, new):
-    """Add the templates of new to have; where both hold a template the one with more returns stays (the later one on a tie)."""
+    """Add the templates of new to have; where both hold a template the one with more returns stays (the newer build on a tie)."""
     for name, templates in new.items():
         mine = have.setdefault(name, {})
         for k, rec in templates.items():
             old = mine.get(k)
-            if isinstance(old, dict) and isinstance(old.get("n"), int) and old["n"] > rec["n"]:
+            if isinstance(old, dict) and isinstance(old.get("n"), int) and (
+                    old["n"], _value_build(old.get("build"))) > (rec["n"], _value_build(rec.get("build"))):
                 continue
             mine[k] = rec
 
@@ -3858,7 +4443,7 @@ def cmd_values(a):
             data["clients"] = old["clients"]   # additive: a function this run did not measure keeps its entry
     for client, rec in found.items():
         have = data["clients"].setdefault(client, {"functions": {}})
-        have["build"] = rec["build"]
+        have["build"] = max(rec["build"], have.get("build"), key=_value_build)
         merge_values(have.setdefault("functions", {}), rec["functions"])
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -3869,14 +4454,21 @@ def cmd_values(a):
 
 # ---- #424: the gap readings CTProbe v19 saves in CTProbeDB.gaps[build][character][id] ------------------------------------------------
 GAPS_MANIFEST = os.path.join(ROOT, "tools", "ctprobe", "gaps.json")
-GAPS_FORMAT = 1
+GAPS_FORMAT = 2
 GAP_PRIVATE_KEYS = {"name", "realm", "guild", "guid", "fullName", "playerName", "ownerName", "sourceUnit", "battleTag", "money", "loadout", "configName"}
 # CTProbe v20: gaps whose "name" fields are game text the probe already passed through G.text (spec, talent tab and talent names; skill line
 # names), so the importer keeps them. Every other "name" is dropped as before (a bank tab name is typed by the player).
 GAP_GAME_TEXT_NAMES = {"S3", "U12"}
-# A gap whose reading counts as collected only when it holds a case, as G.DONE in CTProbe's Gaps.lua (v20: I17 needs the Edit Mode reading;
-# v21: W13 needs complete = true after all named frames are read).
+
+
+def _item_fields_complete(rec):
+    data = rec.get("v") if isinstance(rec, dict) else None
+    return isinstance(data, dict) and data.get("complete") is True and isinstance(data.get("items"), (dict, list)) and bool(data["items"])
+
+
+# Match G.DONE in CTProbe's Gaps.lua.
 GAP_DONE = {
+    "I6": _item_fields_complete,
     "I17": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and "open" in r["v"],
     "W13": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and r["v"].get("complete") is True,
 }
@@ -3896,6 +4488,46 @@ def _unpack_gap_row(s, keep):
     except ValueError:
         return _gap_value(s, 0, keep)
     return _gap_value(obj, 0, keep)
+
+# Each reviewed refresh lists the builds it can retain for historical diagnostics.
+FOREVER_REFRESH_BUILDS = {
+    "1.60.1.71346": ("1.60.1.71309",),
+    "1.60.1.71427": ("1.60.1.71309", "1.60.1.71346"),
+}
+
+
+def item_scope_matches(client, build, items):
+    if not ((client == "era" and build == "1.15.9.71313")
+            or (client == "forever" and build in FOREVER_REFRESH_BUILDS)):
+        return True
+    try:
+        with open(os.path.join(ROOT, "tools", "recordings", client + "-items.json"), encoding="utf-8") as source:
+            recorded = json.load(source)["items"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return isinstance(recorded, dict) and items.keys() == recorded.keys()
+
+
+def item_field_rows(items):
+    """Validate packed I6 rows before they enter the bundle or the Lua decoder."""
+    if isinstance(items, list):
+        items = {str(i): row for i, row in enumerate(items, 1)}
+    if not isinstance(items, dict):
+        raise ValueError("invalid I6 item table")
+    required = {"b", "l", "p", "r", "s", "x"}
+    allowed = required | {"t"}
+    for key, raw in items.items():
+        try:
+            row = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError:
+            raise ValueError("invalid I6 item row") from None
+        if (not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]*", key)
+                or not isinstance(row, dict) or not required <= row.keys() <= allowed
+                or any(type(n) is not int or n < 0 for n in row.values())
+                or not row["s"] or row["r"] not in (0, 1) or row.get("t") == 0):
+            raise ValueError("invalid I6 item row")
+        yield key, row
+
 
 def _unpack_gap_reading(gid, rec, keep):
     """Sanitize one gap record, unpacking v21 ns.packRow strings in C1 (rows), C2 (chunks) and W13 (frames) before validation."""
@@ -3936,7 +4568,18 @@ def _unpack_gap_reading(gid, rec, keep):
         out = {k: _gap_value(x, 1, keep) for k, x in v.items() if k != "frames" and (k not in GAP_PRIVATE_KEYS or k in keep)}
         out["frames"] = {fn: _unpack_gap_row(fv, keep) for fn, fv in v["frames"].items()}
         return {"v": out}
-    return _gap_value(rec, 0, keep)
+    clean = _gap_value(rec, 0, keep)
+    if gid == "W6" and isinstance(v.get("ReputationFrame"), dict):
+        # W6 has one code per provider row. Restore only this bounded layout
+        # after normal text redaction, never a label or a faction name.
+        boxes = v["ReputationFrame"].get("boxes")
+        if isinstance(boxes, list) and len(boxes) == 1 and isinstance(boxes[0], dict):
+            kinds = boxes[0].get("rowKinds")
+            size = boxes[0].get("dataProviderSize")
+            if (type(size) is int and isinstance(kinds, str) and GAP_TEXT_MAX < size <= 500
+                    and len(kinds) == size and re.fullmatch("[HSE]+", kinds)):
+                clean["v"]["ReputationFrame"]["boxes"][0]["rowKinds"] = kinds
+    return clean
 
 def _gap_value(v, depth=0, keep=frozenset()):
     """A saved reading checked again: private field names dropped (except the keys in keep), GUID-like and cast-id strings masked, long text
@@ -3955,21 +4598,149 @@ def _gap_value(v, depth=0, keep=frozenset()):
             return g.group(1) + re.sub(r"[0-9A-Fa-f]", "0", g.group(2))
     return v
 
+def _gap_build(build):
+    if not isinstance(build, str) or not re.fullmatch(r"[0-9]+(?:[.][0-9]+){3}", build):
+        raise ValueError("invalid gap build")
+    return tuple(map(int, build.split(".")))
+
+
+# Unlike chat and target scenes, these variants must share a character profile.
+PROFILE_SCENES = {"I3": ("repair",), "I7": ("BANKFRAME_OPENED",), "I18": ("BREATH",)}
+PROFILE_EXTRAS = {("forever", "I3"): ("norepair",), ("era", "I7"): ("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",)}
+
+
+def _store_gap(rows, gid, key, reading):
+    old = rows.get(key)
+    if old is not None:
+        if _gap_build(reading["sourceBuild"]) < _gap_build(old["sourceBuild"]):
+            return
+        if (gid == "U6" and key in ("selection-4", "selection-5")
+                and old["sourceBuild"] == reading["sourceBuild"] and old["v"] != reading["v"]):
+            raise ValueError("conflicting selection pair across imports")
+        if gid == "W13" and GAP_DONE[gid](old) and not GAP_DONE[gid](reading):
+            return  # Partial scans can fill holes but cannot replace a complete frame map.
+        # Like the probe, keep independent scene observations for this profile and build.
+        if ((gid in REQUIRED_SCENES or gid in PROFILE_SCENES)
+                and reading["sourceBuild"] == old["sourceBuild"]
+                and "err" not in old and "err" not in reading
+                and isinstance(old.get("v"), dict) and isinstance(reading.get("v"), dict)
+                and old["v"] and reading["v"]):
+            reading = dict(reading, v={**old["v"], **reading["v"]})
+    rows[key] = reading
+
+
+def valid_frame_scan(scan, client, build, *, importing=False):
+    frames = scan.get("frames")
+    if not isinstance(frames, dict) or not frames:
+        return False
+    # Preserve older imports without totals. Calibration always requires a count.
+    if not importing or "total" in scan:
+        total = scan.get("total")
+        # The old index-based Forever scan missed 22 names across reloads.
+        legacy = client == "forever" and build == "1.60.1.71346" and total == 10732 and len(frames) == 10710
+        if type(total) is not int or (total != len(frames) and not legacy):
+            return False
+    fields = {"parent", "root", "parentAnonymous", "parentErr"}
+    for key, frame in frames.items():
+        if not isinstance(key, str) or not key or not isinstance(frame, dict):
+            return False
+        outcomes = frame.keys() & fields
+        if len(outcomes) != 1:
+            return False
+        outcome = outcomes.pop()
+        if outcome == "parent":
+            if not isinstance(frame["parent"], str) or not frame["parent"]:
+                return False
+        elif frame[outcome] is not True:
+            return False
+    return True
+
+
 def probe_gaps(sv_path):
     """{client: {"build": build, "gaps": {id: {character: reading}}}} from CTProbeDB.gaps. Every key must be a gap of tools/ctprobe/gaps.json that
     the probe reads (category A, B or C on that client): any other key is an error, so the probe never writes what this importer does not read."""
-    db = sv_json(sv_path).get("CTProbeDB")
+    return probe_db_gaps(sv_json(sv_path).get("CTProbeDB"), sv_path)
+
+
+def friendly_readings(samples, build):
+    import verify_addon
+    if not isinstance(samples, dict) or not isinstance(samples.get(build, {}), dict):
+        raise ValueError("invalid friendly selection history")
+    readings = {}
+    for key, row in samples.get(build, {}).items():
+        reading = {"sourceBuild": build, "v": {"friendly": _gap_value(row)}}
+        if (not isinstance(key, str) or not re.fullmatch(r"[1-8]-[23]", key)
+                or verify_addon.selection_gap({"pair": reading}, "forever", build)
+                or row["isPlayer"] or row["reaction"]["v"] != [5]
+                or "targetReaction" not in row or row["targetReaction"]["v"] != [int(key[0])]
+                or row["selectionType"]["v"] != [int(key[2])]):
+            raise ValueError("invalid friendly selection observation")
+        readings[key] = reading
+    return readings
+
+
+def _selection_pair(db, bundle):
+    """Build a separate U6 set from the explicit two-direction capture. Never infer a missing input."""
+    import verify_addon
+    build = bundle.get("build")
+    history = db.get("selectionCalibration")
+    pair = history.get(build) if isinstance(history, dict) else None
+    if build != "1.60.1.71427" or not isinstance(pair, dict) or set(pair) != {"4", "5"}:
+        raise ValueError("need a complete conflict-free Forever selection pair on 71427")
+    rows = bundle["gaps"].setdefault("U6", {})
+    fresh = {}
+    for key, sample in pair.items():
+        scene = _gap_value(sample)
+        row = dict(sourceBuild=build, v={"friendly": scene})
+        if (verify_addon.selection_gap({key: row}, "forever", build) or scene["isPlayer"]
+                or scene["reaction"]["v"] != [5] or scene.get("targetReaction", {}).get("v") != [int(key)]):
+            raise ValueError("invalid selection pair inputs")
+        fresh["selection-" + key] = row
+    diagnostics = friendly_readings(db.get("friendlySelection", {}), build)
+    if verify_addon.selection_gap({**diagnostics, **fresh}, "forever", build):
+        raise ValueError("conflicting selection diagnostics")
+    _check_selection_rows(rows, fresh, build)
+    rows.update(fresh)
+
+
+def _check_selection_rows(rows, fresh, build):
+    import verify_addon
+    # A legacy row can retire only when all its recorded fields are reproduced.
+    # Never assign it to either direction. Keep other scenes and fully observed rows.
+    projections = [{k: v for k, v in r["v"]["friendly"].items() if k != "targetReaction"} for r in fresh.values()]
+    for profile, row in list(rows.items()):
+        if row["sourceBuild"] != build:
+            continue
+        scenes = row.get("v")
+        if not isinstance(scenes, dict) or "friendly" not in scenes:
+            continue
+        scene = scenes["friendly"]
+        if isinstance(scene, dict) and "targetReaction" not in scene:
+            if scene not in projections or verify_addon.selection_gap({profile: row}, "forever", build):
+                raise ValueError("unresolved legacy selection observation")
+            del scenes["friendly"]
+            if not scenes:
+                del rows[profile]
+    current = {k: r for k, r in rows.items() if r["sourceBuild"] == build}
+    if verify_addon.selection_gap({**current, **fresh}, "forever", build):
+        raise ValueError("conflicting selection observations")
+
+
+def probe_db_gaps(db, sv_path, *, selection_pair=False):
     saved = db.get("gaps") if isinstance(db, dict) else None
     if not isinstance(saved, dict):
         return {}
     info = db.get("gapsInfo") if isinstance(db.get("gapsInfo"), dict) else {}
     by_id = {g["id"]: g for g in gap_manifest()["gaps"]}
     out = {}
-    for build, chars in sorted(saved.items()):
+    for build in sorted(saved, key=_gap_build):
+        chars = saved[build]
         toc = (info.get(build) or {}).get("toc")
         if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(chars, dict):
             raise ValueError("%s: the gaps of build %s have no interface number, so the client is unknown" % (sv_path, build))
-        client = "forever" if toc >= 16000 else "era"
+        client = toc_client(toc)
+        if not client or int(toc) != toc:
+            raise ValueError("%s: unsupported gap interface" % sv_path)
         got = out.setdefault(client, {"gaps": {}})
         got["build"] = str(build)
         for char, recs in chars.items():
@@ -3981,13 +4752,68 @@ def probe_gaps(sv_path):
                 g = by_id.get(gid)
                 if not g or g["category"] not in ("A", "B", "C") or client not in g["clients"]:
                     raise ValueError("%s: the probe wrote %r, which tools/ctprobe/gaps.json does not list as a %s gap the probe reads" % (sv_path, gid, client))
-                got["gaps"].setdefault(gid, {})[char] = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
+                reading = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
+                if not isinstance(reading, dict):
+                    raise ValueError("invalid gap reading for " + gid)
+                if gid == "W13" and GAP_DONE[gid](reading):
+                    if not valid_frame_scan(reading["v"], client, build, importing=True):
+                        raise ValueError("invalid completed W13 frame map")
+                if gid == "I6":
+                    if not _item_fields_complete(reading):
+                        continue  # The probe resumes partial scans. Keep the last complete recording.
+                    v = reading["v"]
+                    v["items"] = {k: json.dumps(row, separators=(",", ":"), sort_keys=True)
+                                  for k, row in item_field_rows(v["items"])}
+                    if not item_scope_matches(client, build, v["items"]):
+                        raise ValueError("I6 item IDs do not match the bundled recording for " + build)
+                reading["sourceBuild"] = build
+                _store_gap(got["gaps"].setdefault(gid, {}), gid, char, reading)
+    if selection_pair:
+        _selection_pair(db, out.get("forever", {}))
     return out
+
+
+REQUIRED_SCENES = {"I13": ("options",), "C7": ("SAY",), "U6": ("dead", "friendly", "hostile", "neutralAttackable")}
+FOREVER_SCENES = {"I13": ("quests", "empty"), "C7": ("CHANNEL", "SYSTEM", "YELL"), "U6": ("player", "tapped")}
+
+
+def item_moves_complete(data, *, require_return):
+    if not isinstance(data, dict):
+        return False
+    first, second = data.get("pickup1"), data.get("pickup2")
+    if second is None and isinstance(first, list) and first == data.get("putdownSame") == data.get("putdownEmpty"):
+        # Older probes could keep both movements in one burst after a same-slot unlock.
+        locks = [(r.get("event"), r.get("args")) for r in first
+                 if isinstance(r, dict) and r.get("event") in ("ITEM_LOCKED", "ITEM_UNLOCKED")]
+        return ([event for event, _ in locks] == ["ITEM_LOCKED", "ITEM_UNLOCKED"] * 2
+                and all(isinstance(args, list) and len(args) == 2 for _, args in locks)
+                and locks[0][1] == locks[1][1] and locks[2][1] != locks[3][1])
+    return bool(isinstance(first, list) and first and isinstance(second, list) and second
+                and second == data.get("putdownEmpty")
+                and (first == data.get("putdownSame") or not require_return and "putdownSame" not in data))
+
+
+def missing_scenes(client, gid, rows):
+    required = set(REQUIRED_SCENES[gid])
+    if client == "forever":
+        required.update(FOREVER_SCENES[gid])
+    for row in rows:
+        data = row.get("v")
+        if isinstance(data, dict):
+            required.difference_update(name for name, value in data.items() if isinstance(value, (dict, list)) and value)
+    return sorted(required)
+
+
+REFRESH_MAIN_FIELDS = {"U1": "stats", "S3": "specs", "S4": "treeIDs"}
+
 
 def gap_readiness(found, client):
     """Lines saying what the client still needs: collected, by session step, the self-test plan's gaps, and those not on this client."""
     m = gap_manifest()
-    have = (found.get(client) or {}).get("gaps", {})
+    bundle = found.get(client) or {}
+    have, build = bundle.get("gaps", {}), bundle.get("build")
+    refresh = client == "forever" and build in FOREVER_REFRESH_BUILDS
+    scenes = []
     done, total, by_step, idle, plan = 0, 0, {}, [], []
     for g in m["gaps"]:
         if client not in g["clients"] or g["category"] not in ("A", "B", "C"):
@@ -3996,51 +4822,288 @@ def gap_readiness(found, client):
             plan.append(g["id"]); continue
         total += 1
         chars = have.get(g["id"], {})
-        if any((g["category"] != "C" or c.endswith("-1")) and GAP_DONE.get(g["id"], lambda r: True)(r) for c, r in chars.items()):
+        field = REFRESH_MAIN_FIELDS.get(g["id"]) if refresh else None
+        eligible = [r for c, r in chars.items() if r.get("sourceBuild", build) == build
+                    and (g["category"] != "C" or field or c.endswith("-1"))]
+        if field:
+            eligible = [r for r in eligible if isinstance(r.get("v"), dict)
+                        and isinstance(r["v"].get(field), (dict, list)) and r["v"][field]]
+        if g["id"] == "I10":
+            eligible = [r for r in eligible if item_moves_complete(r.get("v"), require_return=client == "forever")]
+        if g["id"] in PROFILE_SCENES:
+            fields = PROFILE_SCENES[g["id"]] + PROFILE_EXTRAS.get((client, g["id"]), ())
+            eligible = [r for r in eligible if isinstance(r.get("v"), dict)
+                        and all(isinstance(r["v"].get(f), dict) and r["v"][f] for f in fields)]
+        if g["id"] in REQUIRED_SCENES:
+            missing = missing_scenes(client, g["id"], eligible)
+            if missing:
+                scenes.append("%s: %s missing current scenes: %s" % (client, g["id"], " ".join(missing)))
+                eligible = []
+        if any(GAP_DONE.get(g["id"], lambda r: True)(r) for r in eligible):
             done += 1
         elif g.get("step"):
             by_step.setdefault(g["step"], []).append(g["id"])
         else:
             idle.append(g["id"])
     lines = ["%s: %d of %d gaps collected" % (client, done, total)]
+    lines.extend(scenes)
     if idle:
-        lines.append("%s: not read yet (type /ctp collect): %s" % (client, " ".join(idle)))
+        lines.append("%s: not read yet: %s" % (client, " ".join(idle)))
     for s in m["steps"]:
-        if s["step"] in by_step:
+        if refresh and s["step"] == 12:
+            actions = {}
+            for gid in by_step.get(12, []):
+                if gid == "C5":
+                    action = "level 1 with default keys only, /ctp gaps bindings"
+                elif gid in REFRESH_MAIN_FIELDS:
+                    action = "main character, /ctp gaps " + ("nodes" if gid == "S4" else "character")
+                else:
+                    action = "level 1, /ctp gaps starter"
+                actions.setdefault(action, []).append(gid)
+            for action, ids in actions.items():
+                lines.append(f"{client}: step 12, waiting for {' '.join(ids)}: {action}")
+        elif s["step"] in by_step:
             lines.append("%s: step %d%s, waiting for %s: %s" % (client, s["step"], " (optional)" if s.get("optional") else "", " ".join(by_step[s["step"]]), s["text"]))
     if plan:
         lines.append("%s: the CheckThat self-test plan covers %s (ct verify reads its run)" % (client, " ".join(plan)))
     return lines
 
+def offline_behavior(client, suite="behavior"):
+    root = os.path.join(ROOT, "tools", "ctprobe")
+    got = addon_tests(os.path.join(root, "CTProbe"), client, tests=os.path.join(root, suite))
+    if len(got["results"]) != 1 or not got["results"][0]["ok"] or len(got["outputs"]) != 1:
+        raise ValueError("offline behavior probe failed for " + client)
+    return json.loads(next(iter(got["outputs"].values())))
+
+
+def _timer_distance(timers, key):
+    row = timers.get(key) if isinstance(timers, dict) else None
+    if not isinstance(row, dict):
+        return None
+    first, second = row.get("frame1"), row.get("frame2")
+    if (type(first) is int and type(second) is int and 0 <= first <= second
+            and row.get("sameFrame") is (first == second)):
+        return second - first
+
+
+def timer_build(measure, interface):
+    build = measure.get("build")
+    parts = build.split() if isinstance(build, str) else []
+    if len(parts) >= 6 and str(interface) == parts[5]:
+        return ".".join(parts[:2])
+
+
+def compare_behavior(trace, offline=None, *, measure=None):
+    """Keep field regressions observable even when provenance blocks verification."""
+    if not isinstance(trace, dict) or type(trace.get("interface")) is not int or not trace.get("build"):
+        raise ValueError("missing behavior build or interface: run /ctp behavior with the current probe and /reload")
+    client = toc_client(trace["interface"])
+    if not client:
+        raise ValueError("unsupported behavior interface")
+
+    def complete(sample):
+        return (isinstance(sample, dict) and sample.get("complete") is True
+                and type(sample.get("interface")) is int and isinstance(sample.get("build"), str) and sample["build"]
+                and type(sample.get("insertedText")) is bool
+                and isinstance(sample.get("clickOrder"), list) and sample["clickOrder"]
+                and isinstance(sample.get("editOrder"), list) and sample.get("dragAnchor"))
+
+    if not complete(trace):
+        raise ValueError("incomplete behavior reading")
+    if offline is None:
+        offline = offline_behavior(client)
+    if not complete(offline):
+        raise ValueError("incomplete offline behavior reading")
+    provenance = [key for key in ("build", "interface") if trace[key] != offline[key]]
+    differences = [key for key in ("clickOrder", "dragAnchor", "editOrder", "insertedText") if trace[key] != offline[key]]
+    if measure is not None:
+        # CTProbe keeps behavior across reloads but starts timers again at load.
+        if timer_build(measure, offline["interface"]) != offline["build"]:
+            provenance.append("timers.build")
+    if measure is not None or "timers" in trace:
+        timers = (measure if measure is not None else trace).get("timers")
+        for key in ("afterInAfter", "afterInOnUpdate"):
+            observed = _timer_distance(timers, key)
+            simulated = _timer_distance(offline.get("timers"), key)
+            if observed is None or simulated is None:
+                (provenance if measure is not None else differences).append("timers." + key)
+            elif observed != simulated:
+                differences.append("timers." + key)
+    return provenance, differences
+
+
+def behavior_diff(trace, measure=None):
+    provenance, differences = compare_behavior(trace, measure=measure)
+    if provenance:
+        raise ValueError("behavior build, interface or timer evidence incompatible: " + ", ".join(provenance))
+    return differences
+
+
+def table_key_diff(trace):
+    if not isinstance(trace, dict) or type(trace.get("interface")) is not int:
+        raise ValueError("missing table key interface")
+    client = toc_client(trace["interface"])
+    if not client:
+        raise ValueError("unsupported table key interface")
+    groups = ("plain", "control", "marked")
+    operations = {state + op for state in ("absent", "present") for op in ("Read", "Write", "RawRead", "RawWrite")}
+
+    def validate(row):
+        if (not isinstance(row, dict) or type(row.get("revision")) is not int or row["revision"] != 1
+                or row.get("complete") is not True or row.get("status") != "complete"
+                or row.get("api") != ("settablesecurity" if client == "forever" else "SetTableSecurityOption")
+                or not isinstance(row.get("build"), str) or not row["build"]
+                or type(row.get("interface")) is not int
+                or any(not isinstance(row.get(g), dict) or row[g].keys() != operations
+                       or any(type(v) is not bool for v in row[g].values()) for g in groups)):
+            raise ValueError("incomplete or incompatible table key reading")
+
+    validate(trace)
+    offline = offline_behavior(client, "table_keys")
+    validate(offline)
+    if any(trace[k] != offline[k] for k in ("build", "interface")):
+        raise ValueError("table key build or interface differs from the offline client")
+    return [g + "." + op for g in groups for op in sorted(operations) if trace[g][op] != offline[g][op]]
+
+
+def freeze_write_diff(trace):
+    operations = ("add", "replace", "delete", "rawAdd", "rawReplace", "metatable")
+    flags = {op + suffix for op in operations for suffix in ("", "Changed")}
+
+    def validate(row):
+        if (not isinstance(row, dict) or type(row.get("revision")) is not int or row["revision"] != 1
+                or row.get("status") != "complete" or type(row.get("interface")) is not int
+                or not toc_client(row["interface"]) or not isinstance(row.get("build"), str) or not row["build"]
+                or any(type(row.get(k)) is not bool for k in flags)):
+            raise ValueError("incomplete or incompatible frozen write reading")
+
+    validate(trace)
+    offline = offline_behavior(toc_client(trace["interface"]), "freeze_writes")
+    validate(offline)
+    if any(trace[k] != offline[k] for k in ("build", "interface")):
+        raise ValueError("frozen write build or interface differs from the offline client")
+    return sorted(k for k in flags if trace[k] != offline[k])
+
+
+def cmd_behavior(a):
+    command = "tablekeys" if a.table_keys else "tablecheck" if a.freeze_writes else "behavior"
+    try:
+        db = sv_json(a.src)["CTProbeDB"]
+        measure = db["measure"]
+        if a.table_keys:
+            trace = measure["tableKeys"]
+            if any("event ADDON_ACTION_FORBIDDEN CTProbe " in line for line in db.get("log", [])):
+                raise ValueError("forbidden CTProbe action in saved log, cannot trust table marking")
+            differences = table_key_diff(trace)
+            matched = "all 24 table key checks matched"
+        elif a.freeze_writes:
+            trace = measure["freezeWrites"]
+            differences = freeze_write_diff(trace)
+            matched = "all 12 frozen write checks matched"
+        else:
+            trace = measure["behavior"]
+            differences = behavior_diff(trace, measure if "timers" in measure else None)
+            matched = "all four behavior checks matched"
+            if "timers" in measure:
+                matched += " and both timer checks matched"
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"error: cannot compare /ctp {command}:", e, file=sys.stderr)
+        return 2
+    print("%s %s: %s" % (toc_client(trace["interface"]), trace["build"],
+                          "different " + ", ".join(differences) if differences else matched))
+    return int(bool(differences))
+
+
 def cmd_gaps(a):
     try:
-        found = probe_gaps(a.src)
+        if getattr(a, "selection_pair", False):
+            found = probe_db_gaps(sv_json(a.src).get("CTProbeDB"), a.src, selection_pair=True)
+        else:
+            found = probe_gaps(a.src)
     except (OSError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr); return 2
     if not found:
-        print("error: %s holds no CTProbeDB.gaps: run /ctp collect with CTProbe v19 in the game, then /reload" % a.src, file=sys.stderr); return 2
+        print("error: %s holds no CTProbeDB.gaps: check the saved file and client" % a.src, file=sys.stderr); return 2
+    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-gaps.json")
+    if getattr(a, "preview", False):
+        import verify_addon
+        try:
+            merged = _merged_gaps(path, found)
+            builds, _ = verify_addon.calibration_sources(diagnose=True, gap_data=merged, clients=sorted(found))
+            incomplete = False
+            for client, sources in builds.items():
+                for line in gap_readiness(merged["clients"], client):
+                    print(line)
+                incoming = found[client]["build"]
+                current = incoming == sources["census"] == sources["gaps"]
+                incomplete |= not current
+                print(f"{client}: source {incoming}, census {sources['census']}, merged gaps {sources['gaps']}, replay pending")
+            return int(incomplete)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+            print("error: cannot preview gap readings: %s" % e, file=sys.stderr)
+            return 2
     for client in sorted(found):
         for line in gap_readiness(found, client):
             print(line)
     if a.check:
         return 0
-    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-gaps.json")
+    try:
+        _merge_gaps(path, found)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        print("error: cannot merge gap readings: %s" % e, file=sys.stderr)
+        return 2
+    print("gaps: %s -> %s" % (", ".join("%s %d gaps" % (k, len(v["gaps"])) for k, v in sorted(found.items())), path))
+    return 0
+
+
+def check_gap_origins(data):
+    if data.get("format") == GAPS_FORMAT:
+        for bundle in data["clients"].values():
+            for rows in bundle["gaps"].values():
+                for reading in rows.values():
+                    _gap_build(reading.get("sourceBuild"))
+
+
+def _merged_gaps(path, found):
     data = {"format": GAPS_FORMAT, "clients": {}}
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             old = json.load(f)
-        if isinstance(old, dict) and isinstance(old.get("clients"), dict):
-            data["clients"] = old["clients"]   # additive: a gap this run did not read keeps its entry
+        if not isinstance(old, dict) or old.get("format") not in (1, GAPS_FORMAT) or not isinstance(old.get("clients"), dict):
+            raise ValueError("unsupported gap bundle")
+        check_gap_origins(old)
+        data.update(old, format=GAPS_FORMAT)
+    # The format applies to both clients even when this import updates only one.
+    for bundle in data["clients"].values():
+        for chars in bundle["gaps"].values():
+            for reading in chars.values():
+                reading.setdefault("sourceBuild", bundle["build"])
     for client, rec in found.items():
-        have = data["clients"].setdefault(client, {"gaps": {}})
-        have["build"] = rec["build"]
+        have = data["clients"].setdefault(client, {"gaps": {}, "build": rec["build"]})
+        have["build"] = max(have["build"], rec["build"], key=_gap_build)
         for gid, chars in rec["gaps"].items():
-            have.setdefault("gaps", {}).setdefault(gid, {}).update(chars)
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
-    print("gaps: %s -> %s" % (", ".join("%s %d gaps" % (k, len(v["gaps"])) for k, v in sorted(found.items())), path))
-    return 0
+            rows = have["gaps"].setdefault(gid, {})
+            if gid == "U6" and {"selection-4", "selection-5"} <= chars.keys():
+                pair = {key: chars[key] for key in ("selection-4", "selection-5")}
+                _check_selection_rows(rows, pair, rec["build"])
+            for key, reading in chars.items():
+                _store_gap(rows, gid, key, reading)
+    return data
+
+
+def _merge_gaps(path, found):
+    data = _merged_gaps(path, found)
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=folder, encoding="utf-8", newline="\n", delete=False) as tmp:
+        try:
+            json.dump(data, tmp, indent=0, sort_keys=True)
+            tmp.write("\n")
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            if os.path.exists(tmp.name):
+                os.unlink(tmp.name)
 
 
 def cmd_recordings(a):
@@ -4177,6 +5240,11 @@ def find_wow():
 
 def cmd_collect(a):
     dest = a.dest
+    try:
+        load_refused(dest)
+    except ValueError as exc:
+        print("error:", exc, file=sys.stderr)
+        return 1
     wow = getattr(a, "wow", None)
     if not a.src and not wow and not os.path.isdir(default_src()):
         wow = find_wow()
@@ -4316,10 +5384,58 @@ def tools_ready(which=shutil.which, find_spec=importlib.util.find_spec):
     """True when Python has PyYAML and jsonschema and LuaJIT is on the PATH."""
     return all(find_spec(m) is not None for m in ("yaml", "jsonschema")) and bool(which("luajit"))
 
+def compare_skills(directory):
+    """Compare guidance only. A plugin renames both skills in Markdown during packaging."""
+    from pathlib import Path
+    reference = Path(ROOT) / "skills"
+    if not reference.is_dir():
+        reference = Path(ROOT).parent.parent  # installed <skills>/<plan>/ct
+    target = Path(directory)
+    def names(root):
+        if not (root / "ct-test-plan").exists() and (root / "plan").is_dir():
+            return ("plan", "verify")
+        return ("ct-test-plan", "ct-verify")
+    source_names, target_names = names(reference), names(target)
+    def files(root, folders):
+        result = {}
+        for i, folder in enumerate(folders):
+            for p in (root / folder).iterdir():
+                if p.suffix not in (".md", ".yaml") or not p.is_file():
+                    continue
+                text = p.read_text(encoding="utf-8")
+                if source_names != target_names and p.suffix == ".md":
+                    text = text.replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                result[(i, p.name)] = hashlib.sha256(text.encode()).digest()
+        return result
+    expected, found = files(reference, source_names), files(target, target_names)
+    for i, folder in enumerate(source_names):
+        if (i, "SKILL.md") not in expected:
+            raise ValueError("missing reference guide in %s" % (reference / folder))
+    changed = []
+    for key in sorted(expected.keys() | found.keys()):
+        if expected.get(key) != found.get(key):
+            status = "missing" if key not in found else "extra" if key not in expected else "different"
+            changed.append("%s/%s (%s)" % (target_names[key[0]], key[1], status))
+    return changed
+
+
 def cmd_doctor(a):
+    changed = []
+    if getattr(a, "compare_skills", None) is not None:
+        if not a.tools or not a.compare_skills.strip():
+            print("doctor --compare-skills needs --tools and a skills directory", file=sys.stderr)
+            return 2
+        try:
+            changed = compare_skills(a.compare_skills)
+        except (OSError, ValueError) as e:
+            print("Cannot compare skill guidance: %s" % e, file=sys.stderr)
+            return 2
+        print("Skill guidance differs:" if changed else "Skill guidance matches.")
+        for entry in changed:
+            print("  " + entry)
     if getattr(a, "tools", False):   # the tools section alone: saved variables play no part in the answer
         print("\n".join(tools_lines()))
-        return 0 if tools_ready() else 1
+        return 0 if tools_ready() and not changed else 1
     plan = getattr(a, "plan", None)
     lines, found = doctor_report(getattr(a, "src", None), getattr(a, "wow", None), want=sv_wanted(load_yaml(plan)) if plan else (WATCH, ()))
     print("\n".join(lines + [""] + tools_lines()))
@@ -4584,7 +5700,8 @@ def collect_src(src, base, dest, want=(WATCH, ()), defined=None):
                 except (ValueError, OSError, TypeError) as e:
                     print("skip run %r: %s" % (rid, e), file=sys.stderr)
                     note_problem(dest, "run %s was not stored: %s" % (rid, " ".join(str(e).split()))); continue
-                clear_refused(dest, rid, run.get("revision"))   # stored now, and as new as the refused one: that refusal is over
+                if res != "conflict":
+                    clear_refused(dest, rid, run.get("revision"))
                 if res == "new":
                     new_runs += 1
                 elif res == "conflict":
@@ -4657,21 +5774,38 @@ def run_shots(dest, rid):
     return out
 
 
-def latest_runs(dest, skipped=None):
+def latest_runs(dest, skipped=None, *, verify_identity=False):
     """The newest readable revision of each run. skipped, when given, gets (run id, file, reason) for each newer revision that was unreadable."""
     runs = {}
     for rp in glob.glob(os.path.join(dest, "runs", "*")):
         for p in reversed(rev_files(rp)):   # newest readable revision; status names a damaged one
             try:
-                runs[os.path.basename(rp)] = read_run(p)
+                runs[os.path.basename(rp)] = read_revision(p) if verify_identity else read_run(p)
                 break
             except (ValueError, OSError) as e:
                 if skipped is not None:
                     skipped.append((os.path.basename(rp), os.path.basename(p), " ".join(str(e).split())))
     if skipped is not None:
-        for rid, info in sorted(load_refused(dest).items()):
+        try:
+            refused = load_refused(dest)
+        except ValueError as exc:
+            skipped.append(("index", "refused.json", str(exc)))
+            refused = {}
+        for rid, info in sorted(refused.items()):
             skipped.append((rid, "the collected copy", info.get("reason", "")))
     return runs
+
+def read_revision(path):
+    """Check the collector's file identity when the run supplies it. Legacy exports may omit either field."""
+    run = read_run(path)
+    rid = os.path.basename(os.path.dirname(path))
+    if "runId" in run and (not isinstance(run["runId"], str) or safe_name(run["runId"]) != rid):
+        raise ValueError("run ID does not match its folder")
+    revision = int(os.path.splitext(os.path.basename(path))[0][1:])
+    if "revision" in run and (type(run["revision"]) is not int or run["revision"] != revision):
+        raise ValueError("revision does not match its file")
+    return run
+
 
 def rev_files(rp):
     """Revision files of one run, oldest first. A file that is not r<number>.json is not a revision."""
@@ -4722,26 +5856,47 @@ def refused_path(dest):
 def load_refused(dest):
     try:
         with open(refused_path(dest), encoding="utf-8") as fh:
-            d = json.load(fh)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+            data = json.load(fh)
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as exc:
+        raise ValueError("cannot read refused.json: " + str(exc)) from exc
+    if not isinstance(data, dict) or any(not isinstance(info, dict) or not isinstance(info.get("reason"), str)
+                                         for info in data.values()):
+        raise ValueError("invalid refused.json records")
+    return data
+
+
+def save_refused(dest, data):
+    # A stopped collector must leave the previous refusal index intact.
+    tmp = tempfile.NamedTemporaryFile("w", dir=dest, delete=False, encoding="utf-8")
+    try:
+        with tmp:
+            json.dump(data, tmp, indent=1, sort_keys=True)
+        os.replace(tmp.name, refused_path(dest))
+    except BaseException:
+        os.unlink(tmp.name)
+        raise
+
 
 def set_refused(dest, rid, revision, reason):
-    """A run collect could not store because of its format. report and status keep saying so until a later collect stores it."""
+    """Keep the newest refusal when several sources contain the same run."""
     d = load_refused(dest)
+    old = d.get(rid, {}).get("revision")
+    if isinstance(old, int) and (not isinstance(revision, int) or revision < old):
+        return
     d[rid] = {"revision": revision, "reason": reason}
-    with open(refused_path(dest), "w", encoding="utf-8") as fh:
-        json.dump(d, fh, indent=1, sort_keys=True)
+    save_refused(dest, d)
+
 
 def clear_refused(dest, rid, stored_revision=None):
     """Drop the refusal of a run once a revision at least as new as the refused one is stored."""
     d = load_refused(dest)
-    refused = (d.get(rid) or {}).get("revision")
-    if rid in d and not (isinstance(refused, int) and isinstance(stored_revision, int) and stored_revision < refused):
+    refused = d.get(rid, {}).get("revision")
+    if rid in d and not (isinstance(refused, int) and (not isinstance(stored_revision, int) or stored_revision < refused)):
         d.pop(rid)
-        with open(refused_path(dest), "w", encoding="utf-8") as fh:
-            json.dump(d, fh, indent=1, sort_keys=True)
+        save_refused(dest, d)
+
 
 def read_run(path):
     """One stored revision. Raises ValueError (or OSError) when it is not a run record."""
@@ -4837,7 +5992,10 @@ def step_table(r, only=None):
     for sid in step_ids(r):
         if only is not None and sid not in only:
             continue
-        rec = (r.get("steps") or {}).get(sid, {})
+        rec = (r.get("steps") or {}).get(sid)
+        if rec is None:
+            rows.append((sid, "unverified", "none", "0", classify(None)[1]))
+            continue
         done = [a for a in rec.get("attempts") or [] if a.get("verdict")]
         reopened = awaiting_retry(rec)   # Undo or a rerun: the older attempt no longer speaks for the step
         note = "awaiting retry" if reopened else " ".join(((done[-1].get("note") or "") if done else "").splitlines())   # splitlines also splits Unicode line breaks
@@ -4976,38 +6134,55 @@ def run_warnings(runs, expect_version=None, digest=None, addon=None, title=None)
     return out
 
 
+def verdict_counts(r):
+    """Saved verdicts, separate from the evidence-adjusted result counts."""
+    return collections.Counter(rec.get("verdict", "?") for rec in (r.get("steps") or {}).values())
+
+
 def report_text(runs, dest=None, stacks=True, failed_only=False, step=None):
     """The Markdown report. failed_only keeps the runs and steps that failed or are unverified. step (one id) shows every attempt of that step."""
     out = ["# CT report", ""]
     for rid, r in sorted(runs.items()):
-        only = {step} if step else {sid for sid in step_ids(r) if classify((r.get("steps") or {}).get(sid, {}))[0] in ("fail", "unverified")} if failed_only else None
+        records = r.get("steps") or {}
+        results = {sid: classify(records.get(sid))[0] for sid in step_ids(r)}
+        failed = {sid for sid, result in results.items() if result in ("fail", "unverified")}
+        only = {step} if step else failed if failed_only else None
         if failed_only and not only:
             continue
         errs, stks = load_errors(dest, stored_id(rid, r)) if stacks and dest else ({}, {})
-        counts = {}
-        for sid, rec in (r.get("steps") or {}).items():
-            counts[rec.get("verdict", "?")] = counts.get(rec.get("verdict", "?"), 0) + 1
+        counts = verdict_counts(r)
         out.append("## %s (%s, rev %s)" % (rid, r.get("planTitle", r.get("addon")), r.get("revision")))
         out.append("client %s build %s character %s" % (r.get("client"), r.get("build"), r.get("character")))
-        auto = sum(1 for rec in (r.get("steps") or {}).values() if by_checkthat(rec))
+        auto = sum(1 for rec in records.values() if by_checkthat(rec))
         out.append("counts: " + ", ".join("%s=%d" % kv for kv in sorted(counts.items())) + (", auto=%d" % auto if auto else ""))
         cats = category_states(r)
         if cats:
             out.append("categories: " + ", ".join("%s %s %d/%d" % (cid, state, res, tot) if state != "off" else "%s not picked" % cid
                                                    for cid, _, state, res, tot in cats))
         hits, ambiguous = stack_hits(r, stks)
-        bad = [m for m in (classify(rec)[0] for rec in (r.get("steps") or {}).values()) if m in ("fail", "unverified")]
+        bad = [results[sid] for sid in failed]
         out.append("result: " + ("FAIL" if "fail" in bad else "UNVERIFIED" if bad else "ok") + (" (%d fail, %d unverified)" % (bad.count("fail"), bad.count("unverified")) if bad else ""))
+        if counts["pending"] or counts["skip"]:
+            out.append("Outstanding checks include %d pending and %d skipped." % (counts["pending"], counts["skip"]))
         out.append("")
         out.extend(step_table(r, only))
         out.append("")
-        for sid in step_ids(r):
+        for sid in results:
             if only is not None and sid not in only:
                 continue
-            rec = (r.get("steps") or {}).get(sid, {})
+            rec = records.get(sid)
+            if rec is None:
+                out.append("- %s: unverified, %s" % (sid, classify(None)[1]))
+                continue
+            for at in rec.get("attempts") or []:
+                if "finishedBuild" in at:
+                    out.append("- %s attempt %s opened on build %s and finished on build %s." %
+                               (sid, at.get("n"), at.get("build", r.get("build")), at["finishedBuild"]))
+                elif at.get("build") and at["build"] != r.get("build"):
+                    out.append("- %s attempt %s ran on build %s." % (sid, at.get("n"), at["build"]))
             shots = (run_shots(dest, rid) if dest else {}).get(sid, [])
             mark = ", recorded by CheckThat" if by_checkthat(rec) else ""
-            settled = rec.get("verdict") in ("pass", "skip", "inapplicable") and classify(rec)[0] not in ("fail", "unverified") and not step   # a pass its evidence contradicts keeps its detail
+            settled = rec.get("verdict") in ("pass", "skip", "inapplicable") and sid not in failed and not step   # a pass its evidence contradicts keeps its detail
             def bad_check(at):
                 return any(o.get("result") != "pass" for o in at.get("outcomes") or [])
             earlier = [at for at in rec.get("attempts", []) if at.get("verdict") in ("fail", "unverified") or bad_check(at)] if settled else []   # a pass with a failed diagnostic shows it
@@ -5037,6 +6212,8 @@ SKIP_WHY = {"pending": "not run", "skip": "skipped by the tester", "deselected":
 def classify(rec):
     """(result, why): pass, partial, fail, unverified or skipped. One rule for every report format and --strict.
     A pass or partial claim is held to its required evidence: a contradicted check is a fail, a check with no result is unverified."""
+    if rec is None:
+        return "unverified", "the run has no record of this step"
     v = rec.get("verdict")
     done = [a for a in rec.get("attempts") or [] if a.get("verdict")]
     last = done[-1] if done else {}
@@ -5065,13 +6242,21 @@ def run_model(rid, r, stacks=None, lines=False):
     steps, counts = [], {}
     for sid in step_ids(r):
         rec = (r.get("steps") or {}).get(sid)
-        result, why = classify(rec) if rec is not None else ("unverified", "the run has no record of this step")
+        result, why = classify(rec)
         rec = rec or {}
         counts[result] = counts.get(result, 0) + 1
         done = [a for a in rec.get("attempts") or [] if a.get("verdict")]
         s = {"id": sid, "category": (r.get("cat") or {}).get(sid), "attempt": done[-1].get("n") if done else None, "result": result, "verdict": rec.get("verdict"), "reason": why,
              "attempts": len(rec.get("attempts") or []), "awaitingRetry": awaiting_retry(rec), "recordedByCheckThat": by_checkthat(rec),
              "macroStale": rec.get("macroStale") if isinstance(rec.get("macroStale"), int) else 0}
+        builds = []
+        for a in rec.get("attempts") or []:
+            if a.get("build") or "finishedBuild" in a:
+                builds.append(dict(attempt=a.get("n"), build=a.get("build", r.get("build"))))
+                if "finishedBuild" in a:
+                    builds[-1]["finishedBuild"] = a["finishedBuild"]
+        if builds:
+            s["attemptBuilds"] = builds
         if done and unticked(done[-1]) is not None:
             s["unticked"] = unticked(done[-1])   # actions of the last finished attempt the player did not tick
         if done and done[-1].get("at") == "start":
@@ -5097,7 +6282,8 @@ def run_model(rid, r, stacks=None, lines=False):
         steps.append(s)
     return {"runId": rid, "addon": r.get("addon"), "plan": r.get("planTitle"), "revision": r.get("revision"), "formatRev": r.get("formatRev"),
             "writerVersion": r.get("writerVersion"), "targetVersion": r.get("targetVersion"), "client": r.get("client"),
-            "build": r.get("build"), "character": r.get("character"), "counts": counts,
+            "build": r.get("build"), "character": r.get("character"), "counts": counts, "verdictCounts": verdict_counts(r),
+            **{k: r[k] for k in ("endedAt", "planDigest") if r.get(k) is not None},
             "categories": [{"id": c, "title": t, "state": st, "resolved": a, "total": b} for c, t, st, a, b in category_states(r)],
             "steps": steps}
 
@@ -5121,7 +6307,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
-MAINTAINER_COMMANDS = ("census", "census-diff", "shapes", "values", "gaps")
+MAINTAINER_COMMANDS = ("verify-addon", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -5195,9 +6381,11 @@ def status_data(dest, now=None):
     for rp in sorted(glob.glob(os.path.join(runs_dir, "*"))):
         rid, good, bad = os.path.basename(rp), None, []
         files = rev_files(rp)
+        for (_, revision), names in revision_aliases(rp, files):
+            problems.append(f"run {rid} revision {revision} has conflicting copies ({names})")
         for p in files:
             try:
-                good = (p, read_run(p))
+                good = (p, read_revision(p))
             except (ValueError, OSError) as e:
                 bad.append((os.path.basename(p), " ".join(str(e).split())))
         for b, why in bad:
@@ -5214,11 +6402,16 @@ def status_data(dest, now=None):
                      "resolved": resolved, "eligible": len(eligible), "pass": c.get("pass", 0) + c.get("partial", 0), "fail": c.get("fail", 0),
                      "unverified": c.get("unverified", 0), "open": sum(1 for s in eligible if s["verdict"] in ("pending", "unverified")),
                      "ageSeconds": (now - (r.get("updated") or r.get("started"))) if isinstance(r.get("updated") or r.get("started"), (int, float)) else None,
-                     "sizeEstimate": size, "sizeLimit": MAX_INFLATED, "finished": bool(r.get("endedAt")), "unreadableRevisions": [b for b, _ in bad],
+                     "sizeEstimate": size, "sizeLimit": MAX_INFLATED, "finished": finished(r), "unreadableRevisions": [b for b, _ in bad],
                      "formatRev": r.get("formatRev"), "writerVersion": r.get("writerVersion")})
         if size > MAX_INFLATED * 0.8:
             problems.append("run %s: about %d of %d bytes: close to the export limit" % (rid, size, MAX_INFLATED))
-    for rid, info in sorted(load_refused(dest).items()):
+    try:
+        refused = load_refused(dest)
+    except ValueError as exc:
+        problems.append(str(exc))
+        refused = {}
+    for rid, info in sorted(refused.items()):
         problems.append("run %s: not stored, %s" % (rid, info.get("reason", "format not readable")))
     log = os.path.join(dest, "problems.log")
     if os.path.exists(log):
@@ -5365,8 +6558,36 @@ def diff_text(d):
         lines += ["", "## stale macro presses"] + ["- %s: %d -> %d" % (r["id"], *r["macroStale"]) for r in stale]
     return "\n".join(lines)
 
-def finished(r):
-    return bool(r.get("endedAt"))
+def finished(r, plan=None):
+    """Explicit closure or a result on every selected card. Outcomes still need verification."""
+    if r.get("endedAt") is not None:
+        return _pos(r["endedAt"])
+    steps = r.get("steps") or {}
+    character_skips = {sid for sid, rec in steps.items()
+                       if rec.get("verdict") == "inapplicable" and isinstance(rec.get("unmet"), str) and rec["unmet"]}
+    active = {sid for sid, rec in steps.items() if rec.get("verdict") not in ("deselected", "inapplicable")}
+    if any(steps[sid].get("verdict") not in ("pass", "partial", "fail", "skip") for sid in active):
+        return False
+    active |= character_skips
+    if not active:
+        return False
+    if "order" in r and (len(active) != len(r["order"]) or active != set(r["order"])):
+        return False
+    if plan:
+        categories = step_categories(plan)
+        conflicts = saved_order_conflicts(r, {sid: i for i, sid in enumerate(categories)})
+        if any(selection_conflict(r, sid, categories.get(sid), conflicts) for sid in active):
+            return False
+        for sec in plan["sections"]:
+            for step in sec["steps"]:
+                if step.get("clients") and r.get("client") not in step["clients"]:
+                    continue
+                sid = step["id"]
+                if "selected" in r and not r["selected"].get(categories[sid]):
+                    continue
+                if sid not in active:
+                    return False
+    return True
 
 CELL = {"pass": "P", "partial": "p", "fail": "F", "unverified": "U", "skipped": "-"}
 
@@ -5499,13 +6720,40 @@ def toc_lua_files(src):
                             add(os.path.join(root, line))
     return out
 
+def registered_commands(text):
+    """Literal first words compared with the first argument of inline slash handlers."""
+    if "SlashCmdList" not in text:
+        return
+    from corpus_scan import lex_lua
+    code, strings = lex_lua(text)
+    handler = re.compile(r'\bSlashCmdList\s*(?:\.\s*\w+|\[\s*"\x00\d+"\s*\])\s*=\s*function\s*\(\s*(\w+)\s*[,)]')
+    for match in handler.finditer(code):
+        tokens = re.compile(r'\b' + re.escape(match[1]) + r'\s*==\s*"\x00(\d+)"|\w+|\S')
+        blocks = []
+        previous = None
+        for token in tokens.finditer(code, match.end()):
+            word = token[0]
+            if word in ("function", "if", "do", "repeat"):
+                blocks.append(word)
+            elif word in ("end", "until"):
+                if not blocks:
+                    break
+                blocks.pop()
+            elif token[1] and previous not in (".", ":") and "function" not in blocks:
+                first = re.fullmatch(r"(\w+)(?:\s+.*)?", strings[int(token[1])])
+                if first:
+                    yield first[1]
+            previous = word
+
 def slash_commands(src):
-    """Subcommand names an addon handles: cmd == "name" in its Slash*.lua files and in every Lua file its TOC lists."""
+    """Scan legacy cmd dispatch and registered inline handlers in slash and TOC files."""
     out = set()
     paths = [p for p in lua_files(src) if os.path.basename(p).startswith("Slash")] + toc_lua_files(src)
     for p in dict.fromkeys(paths):
         with open(p, encoding="utf-8", errors="replace") as f:
-            out.update(SLASH_CMD.findall(f.read()))
+            text = f.read()
+            out.update(SLASH_CMD.findall(text))
+            out.update(registered_commands(text))
     return sorted(out)
 
 def setting_keys(src):
@@ -5601,7 +6849,7 @@ def coverage_data(plans, src, specs=None, runs=None, tests=None, harness=False):
         raise ValueError("unknown addon %s: no slash aliases known; list its command prefixes in the plan's commands" % plans[0]["addon"])
     cmds = slash_commands(src)
     if not cmds:
-        raise ValueError("no subcommand found in %s: looked for cmd == \"name\" in Slash*.lua files and in the Lua files its TOC lists" % src)
+        raise ValueError("no subcommand found in %s: looked for cmd comparisons and inline SlashCmdList handlers in Slash*.lua files and in the Lua files its TOC lists" % src)
     keys, settings_source = setting_keys(src), None
     if harness:
         reg_keys, tables, toc_name, err = registry_setting_keys(src)
@@ -5709,7 +6957,9 @@ def load_env(paths=None):
 
 def installed_dest_warning(a):
     """A warning when a command uses the default evidence folder of an installed bundle, which an update replaces; else None."""
-    uses = {"collect", "status", "report", "import-results", "show", "browse", "diff", "trend", "drift"}
+    if a.cmd == "verify-addon" and a.offline_only:
+        return None
+    uses = {"verify-addon", "collect", "status", "report", "import-results", "show", "browse", "diff", "trend", "drift"}
     if not (a.cmd in uses or (a.cmd == "replay" and a.run) or (a.cmd == "coverage" and a.evidence)):
         return None
     if getattr(a, "dest", None) != os.path.join(ROOT, "evidence") or os.path.exists(os.path.join(ROOT, ".git")):
@@ -5735,7 +6985,12 @@ def main(argv=None):
     p.add_argument("--evidence", action="store_true", help="join the newest finished run of each plan: passed, failed or never-run"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--format", choices=("md", "json"), default="md")
     p = sub.add_parser("replay", help="judge a plan's log and fact checks against a saved-variables fixture folder or a collected run (needs luajit)"); p.add_argument("plan"); p.add_argument("--sv", help="folder with the SavedVariables *.lua files and an optional fixture.json"); p.add_argument("--run", help="a collected run id: use the saved-variable copies collected with its newest revision"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="evidence folder for --run"); p.add_argument("-o")
+    p.add_argument("--fact", nargs=2, metavar=("STEP", "KEY"), help="replay one required last-value fact")
+    p.add_argument("--expect-version", help="required target version for --run with --fact")
+    p.add_argument("--save-fixture", help="save a reproduced numeric --run --fact failure in a new folder")
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
+    p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
+    p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every level 9 plan load")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
     p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing"); p.add_argument("--all-runs", dest="all_runs", action="store_true", help="count a pattern as not found unless one source line holds every literal part of it in order")
     p = sub.add_parser("decode", help="print the JSON inside a !CT1! plan or run string, or a file that holds one"); p.add_argument("string_or_file")
@@ -5749,13 +7004,43 @@ def main(argv=None):
     p.add_argument("--all-shots", dest="all_shots", action="store_true", help="copy screenshots that matched no attempt to runs/<id>/unassigned-shots/ of the nearest run")
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
-    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
+    p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
+    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/offline-and-recordings.md, Record what your addon needs)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
+    p = sub.add_parser("verify-addon", help=MAINTAINER_NOTE + "verify required scenarios, seeded faults and live checks on both clients")
+    p.add_argument("addon")
+    p.add_argument("plan")
+    p.add_argument("--expect-version", required=True)
+    p.add_argument("--scenarios", help="default: ADDON/tests/scenarios.json")
+    p.add_argument("--faults", metavar="FILE", help="require named checks to catch the selected addon mutations")
+    p.add_argument("--hooks", help="trusted Lua replay hooks for full and focused replay")
+    p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
+    p.add_argument("--probe", action="append", default=[], help="saved CTProbe.lua after /ctp behavior, once per client")
+    p.add_argument("--jobs", type=int, help="parallel test processes (default: available CPUs up to 8)")
+    p.add_argument("--ui-source", action="store_true", help="require both pinned local Blizzard UI trees for level 9 scenarios and seeded controls")
+    p.add_argument("--offline-only", action="store_true", help="check only the offline criteria in CI")
+    guides = p.add_mutually_exclusive_group()
+    guides.add_argument("--handoff", metavar="DIR", help="write plan.ct and a replayed guide.txt for remaining client checks")
+    guides.add_argument("--diagnostic-handoff", metavar="DIR", help="replay cards linked to scenario defaults without granting verification")
+    p.add_argument("--out", help="write the report to this file instead of stdout")
+    p = sub.add_parser("behavior", help=MAINTAINER_NOTE + "compare /ctp behavior with the same client build offline")
+    p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior or /ctp tablecheck")
+    comparisons = p.add_mutually_exclusive_group()
+    comparisons.add_argument("--table-keys", action="store_true", help="compare a historical table key reading")
+    comparisons.add_argument("--freeze-writes", action="store_true", help="compare the manual /ctp tablecheck reading")
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
+    p.add_argument("--selection-pair", action="store_true", help="use the explicit Forever 71427 two-direction selection capture")
+    p.add_argument("--preview", action="store_true", help="check calibration after merging with existing readings in memory; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
+    p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every selected test load")
+    p.add_argument("--require-current-measurements", action="store_true",
+                   help="fail when an attributed measured answer uses a nearest template, contains a redaction or lacks a matching client build")
+    p.add_argument("--require-scenarios", metavar="FILE", help="require a JSON map of client to scenario to named assertion labels and optional event sequences")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
+    p.add_argument("--require-evidence", action="store_true", help="require current, checked evidence for every prediction (needs --expect-version)")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
     p = sub.add_parser("census-diff", help="maintainer tool, output may change: compare two client census JSON snapshots and report API, widget, enum, CVar, frame, and template changes"); p.add_argument("old", help="older census JSON"); p.add_argument("new", help="newer census JSON"); p.add_argument("--format", choices=("text", "json"), default="text")
@@ -5777,6 +7062,11 @@ def main(argv=None):
     p.add_argument("--by", choices=("client", "character", "build", "version", "target"), help="name each column by this value of its run (version is the CheckThat version that wrote it, target is the version of the addon under test)"); p.add_argument("--last", type=int, help="only the newest N runs of each plan")
     p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--include-open", dest="include_open", action="store_true", help="add runs that have not ended")
     a = ap.parse_args(argv)
+    if getattr(a, "ui_helper", None):
+        for name in a.ui_helper:
+            if not all(re.fullmatch(r"[A-Za-z_]\w*", part, re.ASCII) for part in name.split(".")):
+                ap.error("--ui-helper expects a Lua name or dotted path")
+        a.ui_source = True
     w = installed_dest_warning(a)
     if w:
         print(w, file=sys.stderr)
@@ -5834,9 +7124,6 @@ def main(argv=None):
         w = version_lag_warning(plan, plan_toc(plan, a.addon_src))
         if w:
             print("warning: " + w, file=sys.stderr)  # stdout may be the compiled string
-        rev, _ = plan_needs(plan)
-        if rev > 1 or "needs" in plan:   # a revision 1 plan compiles as before, so its string and digest do not change
-            plan["needs"] = max(rev, plan.get("needs", 1))
         s = encode(merge_sections(plan))
         if len(s) > MAX_ENCODED:
             print("error: the compiled plan is %d characters; the game imports at most %d. Split it into a plan set, or shorten its text" % (len(s), MAX_ENCODED), file=sys.stderr)
@@ -5851,13 +7138,25 @@ def main(argv=None):
         if bool(a.sv) == bool(a.run):
             print("error: give either --sv <fixture folder> or --run <run id>", file=sys.stderr); return 2
         try:
-            fixture, pick = (a.sv, []) if a.sv else run_sv_files(a.dest, a.run)
-            if a.run:
-                for f in fixture:
-                    print("replay: using %s" % os.path.relpath(f, a.dest), file=sys.stderr)
-            items, notes = replay_plan(plan, fixture)
-            notes = pick + notes
-        except (ValueError, RuntimeError) as e:
+            if a.fact and a.o and (a.save_fixture or a.sv):
+                folder = a.save_fixture or a.sv
+                if any(os.path.realpath(a.o) == os.path.realpath(os.path.join(folder, name))
+                       for name in ("CheckThat.lua", "fixture.json")):
+                    raise ValueError("write JUnit output separately from the fact fixture")
+            if a.run and a.fact:
+                if not a.expect_version:
+                    raise ValueError("--run with --fact requires --expect-version")
+                items, notes = replay_failed_fact(plan, a)
+            else:
+                if a.save_fixture or a.expect_version:
+                    raise ValueError("--save-fixture and --expect-version require --run with --fact")
+                fixture, pick = (a.sv, []) if a.sv else run_sv_files(a.dest, a.run)
+                if a.run:
+                    for f in fixture:
+                        print("replay: using %s" % os.path.relpath(f, a.dest), file=sys.stderr)
+                items, notes = replay_plan(plan, fixture, fact=a.fact)
+                notes = pick + notes
+        except (OSError, ValueError, RuntimeError) as e:
             print("error:", e, file=sys.stderr); return 2
         for n in notes:
             print("replay:", n, file=sys.stderr)
@@ -5901,7 +7200,7 @@ def main(argv=None):
             reqs = plan_requirements(plan, a.plan, a.specs)
             for cl in clients:
                 info = {}
-                got = offline_plan(plan, a.addons, reqs, info, cl)
+                got = offline_plan(plan, a.addons, reqs, info, cl, pin_ui_source=a.ui_source, ui_helpers=a.ui_helper)
                 rep, build = nil_read_report(info.get("interface"), info.get("nilReads") or [], census_manifests(), a.build)
                 if len(clients) > 1:  # both clients: every case names its client, so the two runs read apart
                     for i in got:
@@ -5912,6 +7211,9 @@ def main(argv=None):
                 else:
                     if info.get("interface"): props["interface"] = info["interface"]
                     if build: props["build"] = build
+                for key in ("uiSourcePin", "uiSourceProviders"):
+                    if key in info:
+                        props[key + ("." + cl if cl else "")] = info[key]
                 items += got; report += rep
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
@@ -5936,6 +7238,8 @@ def main(argv=None):
         def _watch_mtimes():
             roots = [a.folder] + ([a.tests] if a.tests else [])
             snap = {}
+            if a.require_scenarios and os.path.isfile(a.require_scenarios):
+                snap[a.require_scenarios] = os.path.getmtime(a.require_scenarios)
             for root in roots:
                 if not root or not os.path.isdir(root):
                     continue
@@ -5951,12 +7255,14 @@ def main(argv=None):
 
         def _run_once():
             try:
+                required = scenario_requirements(a.require_scenarios) if a.require_scenarios else {}
+                audit = bool(a.confidence or a.confidence_min or required or a.require_current_measurements or a.ui_source)
                 got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
-                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps)
-            except ValueError as e:
+                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit, pin_ui_source=a.ui_source, ui_helpers=a.ui_helper)
+            except (ValueError, OSError) as e:
                 print("error:", e, file=sys.stderr); return 2
             res = got["results"]
-            if not any(r["name"] for r in res) and all(r["ok"] for r in res):
+            if not required and not any(r["name"] for r in res) and all(r["ok"] for r in res):
                 ran = " or ".join(got["clients"])
                 if got["leftOut"]:
                     print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
@@ -5965,25 +7271,77 @@ def main(argv=None):
             manifests = census_manifests()
             strict_failures = strict_test_failures(got, manifests) if a.strict else []
             bad = sum(not r["ok"] for r in res)
-            conf = confidence_report(got) if (a.confidence or a.confidence_min) else None
-            conf_fail = bool(a.confidence_min and conf and any(CONFIDENCE_RANK.get(c["level"], 0) < CONFIDENCE_RANK[a.confidence_min] for c in conf.values()))
+            conf = confidence_report(got) if audit else None
+            measured = got.get("measuredCalls", {}) if audit else {}
+            readings = []
+            scenarios = scenario_report(got, required)
+            gates = []
+            if a.require_current_measurements:
+                from verify_addon import approximate_calls, current_calls
+            for client, calls in sorted(measured.items()):
+                for api, counts in sorted(calls.items()):
+                    details = " ".join(f"{key}={n}" for key, n in sorted(counts.items()) if n)
+                    label = f"{client} measurement {api} {details}"
+                    readings.append(label)
+                    if a.require_current_measurements and (approximate_calls({api: counts}) or not current_calls({api: counts})):
+                        gates.append(label + " requires current exact or derived answers")
+            if a.ui_source:
+                for client, row in conf.items():
+                    if not _pos(row.get("uiSourceProviders")) or row.get("uiSourceErrors"):
+                        gates.append(f"{client} requires Blizzard UI providers without source errors on every test load")
+            if a.confidence_min:
+                for client, c in conf.items():
+                    if CONFIDENCE_RANK.get(c["level"], 0) < CONFIDENCE_RANK[a.confidence_min]:
+                        gates.append("%s confidence %s below %s" % (client, c["level"], a.confidence_min))
+            for row in scenarios:
+                if row["status"] != "verified":
+                    gates.append("%s scenario %s: %s (missing checks: %s)" % (
+                        row["client"], row["scenario"], row["status"], ", ".join(row["missingChecks"]) or "none"))
+                    if row.get("failedCheck"):
+                        gates[-1] += " failed check: " + row["failedCheck"]
+                    if row.get("missingEvents"):
+                        gates[-1] += " missing event sequence: " + " -> ".join(
+                            f'{ev["event"]} ({ev["source"]})' if isinstance(ev, dict) else ev for ev in row["missingEvents"])
+            failed = bool(bad or strict_failures or gates)
             if a.format == "json":
                 payload = test_json(got, strict=a.strict, strict_failures=strict_failures)
                 if conf is not None:
                     payload["confidence"] = conf
+                if scenarios:
+                    payload["scenarios"] = scenarios
+                    if any("matchedEvents" in row for row in scenarios):
+                        qualified = any(isinstance(e, dict) for row in scenarios
+                                        for key in ("matchedEvents", "missingEvents") for e in row.get(key, []))
+                        payload["format"] = 3 if qualified else 2
+                if conf and any(c.get("chosenDefaults") for c in conf.values()):
+                    payload["format"] = 4
+                if conf and any(c.get("mockAnswers") for c in conf.values()):
+                    payload["format"] = 5
+                if conf and any("uiSourceProviders" in c for c in conf.values()):
+                    payload["format"] = 6
+                if readings or a.require_current_measurements:
+                    payload.update(format=7, measuredCalls=measured)
+                if any("failedCheck" in row for row in scenarios):
+                    payload["format"] = 7
+                if a.ui_source:
+                    payload["format"] = 8
+                if any("fidelity" in row for row in scenarios):
+                    payload["format"] = 9
+                if gates:
+                    payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"
                 if a.out:
                     write_out(a.out, out_text)
                 else:
                     print(out_text, end="")
-                return 1 if (bad or strict_failures or conf_fail) else 0
+                return 1 if failed else 0
             if a.format == "junit":
-                out_text = test_junit(got, strict_failures=strict_failures)
+                out_text = test_junit(got, strict_failures=strict_failures + gates, scenarios=scenarios, confidence=conf)
                 if a.out:
                     write_out(a.out, out_text)
                 else:
                     print(out_text, end="")
-                return 1 if (bad or strict_failures) else 0
+                return 1 if failed else 0
             lines = []
             for i, r in enumerate(res):
                 what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
@@ -6008,18 +7366,26 @@ def main(argv=None):
                 lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
             for msg in strict_failures:
                 lines.append("strict: " + msg)
+            if scenarios:
+                for scenario in scenarios:
+                    lines.extend(scenario_fidelity_lines(scenario))
+                lines.append("Scenarios: %d of %d verified" % (sum(r["status"] == "verified" for r in scenarios), len(scenarios)))
+            lines.extend("gate: " + msg for msg in gates)
             summary = "test: %d passed, %d failed" % (len(res) - bad, bad)
             if strict_failures:
                 summary += ", %d strict" % len(strict_failures)
             lines.append(summary)
             if conf is not None:
                 lines.append(confidence_text(conf))
+                lines.extend(readings)
+                if a.require_current_measurements and not readings:
+                    lines.append("No measured answers attributed to addon code.")
             out_text = "\n".join(lines) + "\n"
             if a.out:
                 write_out(a.out, out_text)
             else:
                 print(out_text, end="")
-            return 1 if (bad or strict_failures or conf_fail) else 0
+            return 1 if failed else 0
 
         if not a.watch:
             return _run_once()
@@ -6066,6 +7432,11 @@ def main(argv=None):
         return cmd_shapes(a)
     if a.cmd == "values":
         return cmd_values(a)
+    if a.cmd == "verify-addon":
+        import verify_addon
+        return verify_addon.command(a)
+    if a.cmd == "behavior":
+        return cmd_behavior(a)
     if a.cmd == "gaps":
         return cmd_gaps(a)
     if a.cmd == "doctor":
@@ -6093,10 +7464,15 @@ def main(argv=None):
         except (ValueError, OSError, TypeError, KeyError) as e:
             print("not imported:", e, file=sys.stderr); return 1
         if res == "conflict":
+            msg = "run %s revision %s already stored with different content" % (safe_name(run["runId"]), run.get("revision"))
+            note_problem(a.dest, msg)
             print("not imported: run %s revision %s is already stored with different content" % (run["runId"], run.get("revision")), file=sys.stderr)
             return 1
         print("imported" if res == "new" else "already imported", run["runId"], "rev", run.get("revision")); return 0
     if a.cmd == "drift":
+        if a.require_evidence and not a.expect_version:
+            print("error: --require-evidence needs --expect-version", file=sys.stderr)
+            return 2
         plan = load_yaml(a.plan)
         try:
             plan_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)) if (plan.get("offline") or {}).get("predicts") else {}
@@ -6104,10 +7480,31 @@ def main(argv=None):
             all_preds = merge_predictions(plan_preds, test_preds)
             if not all_preds:
                 all_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs))
-            rep = drift_report(all_preds, latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
-        except (ValueError, RuntimeError) as e:
+            skipped = []
+            runs = latest_runs(a.dest, skipped if a.require_evidence else None, verify_identity=a.require_evidence)
+            rep = drift_report(all_preds, runs, plan.get("addon"), plan.get("title"), a.expect_version)
+            if a.require_evidence:
+                builds = {}
+                for fl in all_preds:
+                    key = FLAVOR.get(fl, fl)
+                    if key not in CLIENT_ALIAS:
+                        raise ValueError("unknown prediction client: " + str(fl))
+                    with open(os.path.join(ROOT, "tools", "clients", key + ".json"), encoding="utf-8") as f:
+                        builds[key] = json.load(f).get("build")
+                    if not builds[key]:
+                        raise ValueError("missing census build for " + key)
+                rep["evidence"] = drift_evidence(all_preds, runs, merge_sections(plan), a.expect_version, builds)
+                conflicts = revision_conflicts(a.dest)
+                if conflicts:
+                    rep["evidence"].update(complete=False, conflictingRevisions=conflicts)
+                if skipped:
+                    rep["evidence"].update(complete=False, unreadableRevisions=len(skipped))
+        except (ValueError, RuntimeError, OSError, KeyError) as e:
             print("error:", e, file=sys.stderr); return 2
-        print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else drift_text(rep))
+        fmt = 2 if rep.get("evidence", {}).get("conflictingRevisions") else JSON_FORMAT
+        print(json.dumps(dict(rep, format=fmt), indent=1) if a.format == "json" else drift_text(rep))
+        if a.require_evidence and not rep["evidence"]["complete"]:
+            return 1
         return 1 if a.strict and (rep["drift"] or not any(s["total"] for s in rep["flavors"].values())) else 0
     if a.cmd == "capture-drift":
         plan = load_yaml(a.plan)
@@ -6143,7 +7540,7 @@ def main(argv=None):
         return 0
     if a.cmd == "report":
         skipped = []
-        runs = latest_runs(a.dest, skipped)
+        runs = latest_runs(a.dest, skipped, verify_identity=a.strict)
         for rid, f, why in skipped:
             print("warning: run %s: %s is unreadable (%s); %s" % (rid, f, why, "the report shows an older revision" if rid in runs else "the run is not in this report"), file=sys.stderr)
         digest = scope = None

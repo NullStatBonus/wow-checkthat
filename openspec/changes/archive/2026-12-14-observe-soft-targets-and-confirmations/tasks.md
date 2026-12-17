@@ -1,0 +1,3 @@
+- [x] 1.1 Connect source and character providers.
+- [x] 1.2 Check focused behavior and event observations on both clients.
+- [x] 1.3 Document fixture semantics and check source overlap.

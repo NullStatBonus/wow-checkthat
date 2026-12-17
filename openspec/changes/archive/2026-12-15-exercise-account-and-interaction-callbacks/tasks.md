@@ -1,0 +1,3 @@
+- [x] Review source and census evidence for both pins.
+- [x] Run existing account, garrison and interaction providers through the listener.
+- [x] Verify trigger attribution and document limits.

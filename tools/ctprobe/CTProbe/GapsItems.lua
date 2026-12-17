@@ -92,15 +92,24 @@ local function lineText(s)
     if s:find("<", 1, true) or nameLine(s) then return { redacted = true, len = #s } end
     return G.text(s)
 end
-local function colour(fs, getter)
+local function colour(fs, getter, shapeOnly)
     local ok, r, g, b = pcall(fs[getter], fs)
+    if shapeOnly then
+        local function channel(v) return type(v) == "number" and v >= 0 and v <= 1 end
+        if not ok or not channel(r) or not channel(g) or not channel(b) then error("invalid tooltip colour") end
+    end
     if ok and type(r) == "number" then return { round(r), round(g), round(b) } end
 end
 -- The lines of a tooltip: per line the left and right text and their colours.
-local function tipLines(tip, cap)
+local function tipLines(tip, cap, shapeOnly)
     local out = { lines = {} }
     local ok, n = pcall(tip.NumLines, tip)
-    out.numLines = ok and G.keep(n) or nil
+    if shapeOnly then
+        if not ok or type(n) ~= "number" or n < 1 or n > 12 or n % 1 ~= 0 then return end
+        out.numLines = n
+    else
+        out.numLines = ok and G.keep(n) or nil
+    end
     local name = tip:GetName()
     for i = 1, math.min(ok and tonumber(n) or 0, cap or 12) do
         local e = {}
@@ -108,9 +117,10 @@ local function tipLines(tip, cap)
             local fs = name and _G[name .. "Text" .. side .. i]
             if type(fs) == "table" and fs.GetText then
                 local okT, text = pcall(fs.GetText, fs)
+                if shapeOnly and not okT then return end
                 if okT and type(text) == "string" and text ~= "" then
-                    e[side:lower()] = lineText(text)
-                    e[side:lower() .. "Colour"] = fs.GetTextColor and colour(fs, "GetTextColor")
+                    e[side:lower()] = shapeOnly or lineText(text)
+                    e[side:lower() .. "Colour"] = colour(fs, "GetTextColor", shapeOnly)
                 end
             end
         end
@@ -301,6 +311,98 @@ local function itemFieldsStage(st, done, again)
     end
     slice()
 end
+-- Manual I6 only. Keep an incomplete scan outside gaps so it cannot replace
+-- a complete reading. No inventory, harvest, collect or automatic login path.
+function G.refreshItems()
+    local scope = ns.itemScope
+    local build = G.refreshBuild()
+    if not build or not scope or scope.build ~= "1.60.1.71346" then
+        ns.say("I6: different build from the bundled item list")
+        return
+    end
+    local ids = {}
+    for first, last in scope.ranges:gmatch("(%d+)%-(%d+)") do
+        first, last = tonumber(first), tonumber(last)
+        if first <= (ids[#ids] or 0) or last < first or last - first >= scope.count then
+            ns.say("I6: invalid item list")
+            return
+        end
+        for id = first, last do ids[#ids+1] = id end
+    end
+    if #ids == 0 or #ids ~= scope.count then ns.say("I6: incomplete item list") return end
+    G.db()
+    for _, rows in pairs(CTProbeDB.gaps[build]) do
+        if rows.I6 and G.DONE.I6(rows.I6) then
+            ns.say("I6: this build already has a completed reading")
+            return
+        end
+    end
+    local scan = CTProbeDB.itemRefresh
+    if type(scan) ~= "table" or scan.build ~= build or type(scan.items) ~= "table" then
+        scan = { build = build, items = {} }
+        CTProbeDB.itemRefresh = scan
+    end
+    local items = {}
+    local pos, pending, attempt = 1, {}, 0
+    local nextReport, paused = GetTime() + 15, false
+    local function progress(stopped)
+        local state = stopped and "Paused" or InCombatLockdown() and "Paused for combat"
+            or pending[1] and ("Waiting for item " .. pending[1]) or "Scanning"
+        local hint = stopped and "/reload to save, then /ctp gaps items to resume" or "/ctp gaps stop to pause"
+        ns.say(("I6: %d of %d items checked. %s. %s"):format(pos - 1 - #pending, #ids, state, hint))
+        nextReport = GetTime() + 15
+    end
+    local function slice()
+        if G.itemScan ~= progress then return end
+        if G.refreshBuild() ~= build then G.itemScan = nil; ns.say("I6: build changed. Scan stopped"); return end
+        local combat = InCombatLockdown() and true or false
+        if combat ~= paused or (not combat and GetTime() >= nextReport) then progress() end
+        paused = combat
+        if combat then C_Timer.After(1, slice) return end
+        -- No more than eight IDs in flight. Never release another batch
+        -- while the client still owes a reply to this one.
+        if #pending == 0 then
+            attempt = 0
+            local stop = math.min(#ids, pos + 255)
+            while pos <= stop and #pending < 8 do
+                local id = ids[pos]
+                local saved = scan.items[id]
+                local fields = type(saved) == "string" and ns.unpackRow(saved)
+                if type(fields) == "table" and next(fields) then items[id] = saved
+                else pending[#pending+1] = id end
+                pos = pos + 1
+            end
+        end
+        for i = #pending, 1, -1 do
+            local id = pending[i]
+            local row = readFields(id)
+            if row and next(row) then
+                items[id] = packField(row)
+                scan.items[id] = items[id]
+                table.remove(pending, i)
+            elseif attempt == 0 and C_Item and C_Item.RequestLoadItemDataByID then
+                pcall(C_Item.RequestLoadItemDataByID, id)
+            end
+        end
+        if #pending > 0 then
+            attempt = attempt + 1
+            if attempt <= 4 then C_Timer.After(attempt * 0.4, slice) return end
+            G.itemScan = nil
+            ns.say("I6: waiting for item " .. pending[1] .. ". /reload to save, then /ctp gaps items to resume")
+        elseif pos <= #ids then
+            C_Timer.After(0.05, slice)
+        else
+            G.itemScan = nil
+            G.put("I6", { fields = FIELD_KEYS, items = items, complete = true })
+            CTProbeDB.itemRefresh = nil
+            ns.say("I6: " .. #ids .. " items complete. /reload to save")
+        end
+    end
+    G.itemScan = progress
+    ns.say("I6: checking " .. #ids .. " items. Combat pauses the scan. /ctp gaps stop to pause")
+    slice()
+end
+
 G.itemFieldsStage = { "itemfields", itemFieldsStage, part = true, parts = function() return fieldsComplete(true) and 0 or math.max(1, math.ceil(#itemIds() / FIELD_PART)) end }
 if ns.addCollectStage then ns.addCollectStage(G.itemFieldsStage) end
 
@@ -351,21 +453,57 @@ local function lootSlots()
     out.method = G.ret("GetLootMethod")
     return out, n
 end
+-- Keep this shape in step with complete_loot_window in verify_addon.py.
+local function completeLootWindow(window)
+    local order = type(window) == "table" and window.order
+    if type(order) ~= "table" or #order < 3 then return false end
+    local function matches(index, event, snapshot)
+        local row = order[index]
+        return type(row) == "table" and row.event == event
+            and type(snapshot) == "table" and snapshot.args ~= nil and snapshot.num ~= nil
+            and G.sameValue(row.args, snapshot.args) and G.sameValue(row.numLoot, snapshot.num)
+    end
+    if not matches(1, "LOOT_READY", window.ready) or not matches(2, "LOOT_OPENED", window.opened) then return false end
+    local last = order[#order]
+    if type(last) ~= "table" or last.event ~= "LOOT_CLOSED" then return false end
+    for i = 3, #order - 1 do
+        local row = order[i]
+        if type(row) ~= "table" or (row.event ~= "LOOT_SLOT_CLEARED" and row.event ~= "LOOT_SLOT_CHANGED") then return false end
+    end
+    return true
+end
 G.scene("I9", { events = { "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_SLOT_CHANGED", "LOOT_CLOSED" }, read = function(e, ...)
+    -- A watch keeps ready, opened and close from the same nonempty window.
+    local watch = G.watching
+    if watch then
+        local saved = G.db().I9
+        local v = saved and saved.v
+        if completeLootWindow(v) then return end
+        if e == "LOOT_READY" then watch.loot = { order = {} } end
+        if not watch.loot then return end
+    end
     local a = pack(...)
     local row = { event = e, args = {} }
     for i = 1, a.n do row.args[i] = G.keep(a[i]) end
     row.numLoot = cnt("GetNumLootItems")
-    if #lootSeq < 40 then lootSeq[#lootSeq + 1] = row end
+    local seq = watch and watch.loot.order or lootSeq
+    if #seq < 40 then seq[#seq + 1] = row end
     if e == "LOOT_CLOSED" then
-        local seq = lootSeq
-        lootSeq = {}
+        if watch then
+            local captured = watch.loot
+            watch.loot = nil
+            if not completeLootWindow(captured) then return end
+            G.put("I9", captured.ready, "ready")
+            G.put("I9", captured.opened, "opened")
+        else lootSeq = {} end
         return "order", seq
     elseif e == "LOOT_READY" or e == "LOOT_OPENED" then
         local variant = e == "LOOT_READY" and "ready" or "opened"
         local out, n = lootSlots()
         out.args = row.args
-        if G.has("I9", variant) or not (type(n) == "number" and n > 0) then return nil end
+        if not (type(n) == "number" and n > 0) then return nil end
+        if watch then watch.loot[variant] = out; return end
+        if G.has("I9", variant) then return nil end
         return variant, out
     end
 end })
@@ -378,12 +516,21 @@ end })
 -- also save putdownSame (dropped back on the source slot) and putdownEmpty (dropped on another slot) pointing to the same burst table
 -- so trailing events on both source and target slots are kept.
 local burst, burstStart, burstLast, burstSeq = 0, 0, nil, nil
-local holdBag, holdSlot = nil, nil
+local holdBag, holdSlot, itemWatch
 local LOCK = { ITEM_LOCK_CHANGED = true, ITEM_LOCKED = true, ITEM_UNLOCKED = true }
 G.scene("I10", { events = { "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED", "CURSOR_CHANGED", "CURSOR_UPDATE" }, read = function(e, ...)
     local now = GetTime and GetTime() or 0
+    local watch = G.watching
+    if itemWatch ~= watch then
+        itemWatch = watch
+        burst, burstSeq, holdBag, holdSlot = 0, nil, nil, nil
+    end
     local holding = holdBag ~= nil
     if not burstSeq or (not holding and now - burstLast > 5) then
+        -- The focused replay needs the same-slot move followed by the empty-slot move.
+        -- Finish trailing unlocks before ignoring later activity during this watch.
+        if watch and (burst >= 2 or (burst == 0 and G.has("I10", "putdownSame")
+            and G.has("I10", "putdownEmpty") and G.has("I10", "pickup2"))) then return nil end
         if not (LOCK[e] or (e == "CURSOR_CHANGED" and (...) == false)) then return nil end
         burst = burst + 1; burstStart = now; burstSeq = {}
         holdBag, holdSlot = nil, nil
@@ -401,7 +548,8 @@ G.scene("I10", { events = { "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED",
     elseif e == "ITEM_UNLOCKED" and type(a[1]) == "number" and type(a[2]) == "number" and holdBag ~= nil then
         local variant = (a[1] == holdBag and a[2] == holdSlot) and "putdownSame" or "putdownEmpty"
         G.put("I10", burstSeq, variant)
-        if not (ok and kind == "item") then holdBag, holdSlot = nil, nil end
+        -- The same-slot unlock can precede the cursor clearing on Forever.
+        if variant == "putdownSame" or not (ok and kind == "item") then holdBag, holdSlot = nil, nil end
     elseif e == "CURSOR_CHANGED" and a[1] == true and not (ok and kind == "item") then
         -- Cursor returned to default; keep holdBag/holdSlot briefly if ITEM_UNLOCKED follows in the same frame/tick.
         -- If no unlock arrived within 5s the next burst resets it anyway.
@@ -426,7 +574,15 @@ end)
 
 -- I13 (scene, GOSSIP_SHOW): C_GossipInfo.GetOptions (the option records, text as game text), GetAvailableQuests and GetActiveQuests
 -- (counts and field names), the old gossip counts. Variant "options", "quests" or "empty".
-G.scene("I13", { events = { "GOSSIP_SHOW" }, read = function()
+G.scene("I13", { events = { "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL" }, read = function(event)
+    local watch = G.watching
+    if event == "QUEST_GREETING" or event == "QUEST_DETAIL" then
+        if watch and not watch.questWindow and not G.has("I13", "quests") then
+            watch.questWindow = true
+            ns.say("I13: quest window opened. Still waiting for a conversation menu with quests only.")
+        end
+        return nil
+    end
     local out = {}
     local okO, options = raw("C_GossipInfo.GetOptions")
     out.options = okO and dump(options, 6) or { missing = true }
@@ -438,8 +594,17 @@ G.scene("I13", { events = { "GOSSIP_SHOW" }, read = function()
     out.legacy = { options = cnt("GetNumGossipOptions"), available = cnt("GetNumGossipAvailableQuests"), active = cnt("GetNumGossipActiveQuests") }
     local text = select(2, raw("C_GossipInfo.GetText"))
     out.textLength = type(text) == "string" and #text or nil
-    if okO and type(options) == "table" and #options > 0 then return "options", out end
-    if (okA and type(avail) == "table" and #avail > 0) or (okV and type(active) == "table" and #active > 0) then return "quests", out end
+    if watch and (not okO or type(options) ~= "table" or not okA or type(avail) ~= "table"
+        or not okV or type(active) ~= "table") then return nil end
+    local quests = (okA and type(avail) == "table" and #avail > 0) or (okV and type(active) == "table" and #active > 0)
+    if okO and type(options) == "table" and #options > 0 then
+        if quests and watch and not watch.mixedMenu and not G.has("I13", "quests") then
+            watch.mixedMenu = true
+            ns.say("I13: quests with dialogue choices count as an options menu.")
+        end
+        return "options", out
+    end
+    if quests then return "quests", out end
     return "empty", out
 end })
 
@@ -572,7 +737,16 @@ end)
 G.onScenes(function()
     if type(EventRegistry) ~= "table" or type(EventRegistry.RegisterCallback) ~= "function" or G.client() ~= "forever" then return end
     EventRegistry:RegisterCallback("EditMode.Enter", function()
-        if CTProbeDB and CTProbeDB.gapsScenes then C_Timer.After(0.5, function() G.idleStage(function() end, { "I17" }) end) end
+        local function enabled()
+            if not CTProbeDB or not CTProbeDB.gapsScenes or G.batch then return false end
+            local saved = G.db().I17
+            return not (saved and saved.v and saved.v.readOnly)
+        end
+        if enabled() then
+            C_Timer.After(0.5, function()
+                if enabled() then G.idleStage(function() end, { "I17" }) end
+            end)
+        end
     end, G)
 end)
 
@@ -632,6 +806,7 @@ G.idle("T2", function()
     local out = {}
     out.uncachedLink = probeSet(t, "SetHyperlink", "item:9999999")
     out.uncachedItemId = probeSet(t, "SetItemByID", 9999999)
+    if G.batch then pcall(t.Hide, t); return out end
     local empty
     for slot = 1, 19 do
         local ok, id = raw("GetInventoryItemID", "player", slot)
@@ -663,7 +838,78 @@ local function tipOf(t, name, ...)
     if not r[1] then out.err = G.text(tostring(r[2])) end
     return out
 end
-G.idle("T3", function()
+local function publicTip(t, name, ...)
+    t:SetOwner(UIParent, "ANCHOR_NONE")
+    t:ClearLines()
+    local first = t[name](t, ...)
+    local row = tipLines(t, 12, true)
+    if not row or not row.lines[1].left then return end
+    if issecretvalue and issecretvalue(first) then return end
+    if first ~= nil and type(first) ~= "boolean" then return end
+    row.ret = first
+    return row
+end
+
+-- Keep only line presence, count, colour and a boolean result. Quality and
+-- dispel presence are independent inputs for the offline title checks.
+local function readPublicTooltip(t)
+    local gear, bags = {}, {}
+    for slot = 1, 19 do
+        local ok, quality = raw("GetInventoryItemQuality", "player", slot)
+        if ok and type(quality) == "number" and quality >= 0 and quality <= 8 and quality % 1 == 0 then
+            gear[#gear + 1] = { slot = slot, quality = quality }
+            if #gear == 4 then break end
+        end
+    end
+    local okN, slots = raw("C_Container.GetContainerNumSlots", 0)
+    if okN and type(slots) == "number" then
+        for slot = 1, math.min(slots, 16) do
+            local ok, info = raw("C_Container.GetContainerItemInfo", 0, slot)
+            local quality = ok and type(info) == "table" and info.quality
+            if type(quality) == "number" and quality >= 0 and quality <= 8 and quality % 1 == 0 then
+                bags[#bags + 1] = { slot = slot, quality = quality }
+                if #bags == 2 then break end
+            end
+        end
+    end
+    local ok, aura = raw("C_UnitAuras.GetAuraDataByIndex", "player", 1, "HELPFUL")
+    if #gear < 4 or #bags < 2 or not ok or type(aura) ~= "table" then return end
+    local hasDispel = type(aura.dispelName) == "string" and aura.dispelName ~= ""
+    local out = { gear = {}, bags = {}, spells = {}, aura = {} }
+    for _, item in ipairs(gear) do
+        local row = publicTip(t, "SetInventoryItem", "player", item.slot)
+        if not row then return end
+        row.quality = item.quality
+        out.gear[tostring(item.slot)] = row
+    end
+    for _, item in ipairs(bags) do
+        local row = publicTip(t, "SetBagItem", 0, item.slot)
+        if not row then return end
+        row.quality = item.quality
+        out.bags["0:" .. item.slot] = row
+    end
+    for _, id in ipairs({ 1459, 2061 }) do
+        local row = publicTip(t, "SetSpellByID", id)
+        if not row then return end
+        out.spells[tostring(id)] = row
+    end
+    out.aura.unitAura = publicTip(t, "SetUnitAura", "player", 1, "HELPFUL")
+    out.aura.unitBuff = publicTip(t, "SetUnitBuff", "player", 1)
+    if not out.aura.unitAura or not out.aura.unitBuff then return end
+    out.aura.unitAura.hasDispel, out.aura.unitBuff.hasDispel = hasDispel, hasDispel
+    return out
+end
+
+function G.publicTooltip()
+    local t = ownTip()
+    if not t then return G.WAIT end
+    local ok, out = pcall(readPublicTooltip, t)
+    pcall(t.Hide, t)
+    return ok and out or G.WAIT
+end
+
+G.idle("T3", function(public)
+    if public then return G.publicTooltip() end
     local t = ownTip()
     if not t then return { noTooltip = true } end
     local out = { gear = {}, bags = {}, spells = {}, aura = {} }
@@ -711,6 +957,7 @@ G.async("T4", function(finish)
         C_Timer.After(1.5, later(finish, function()
             out.afterRefresh = postCalls
             out.linesAfterRefresh = tipLines(t, 3).numLines
+            method(t, "Hide", false)
             finish(out)
         end))
     end))
@@ -733,8 +980,12 @@ end)
 G.async("I20", function(finish)
     local ids = { 6948, 2589, 2592, 118, 25, 2504, 4540, 1210, 1206, 12404, 14047, 6265, 12940, 12939, 13262, 19019, 17182, 7005 }
     local request = C_Item and C_Item.RequestLoadItemDataByID
-    if type(request) == "function" then for _, id in ipairs(ids) do pcall(request, id) end end
-    C_Timer.After(1.5, later(finish, function()
+    local batch = G.batch
+    local function interrupted()
+        return batch and (G.batch ~= batch or G.pendingBatch ~= finish or InCombatLockdown())
+    end
+    local function readLinks()
+        if interrupted() then finish(nil) return end
         local out = { samples = {}, missing = 0 }
         local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
         for _, id in ipairs(ids) do
@@ -746,5 +997,19 @@ G.async("I20", function(finish)
             else out.missing = out.missing + 1 end
         end
         finish(out)
-    end))
+    end
+    local function readLater() C_Timer.After(1.5, later(finish, readLinks)) end
+    if G.pendingBatch == finish and type(request) == "function" then
+        local index = 1
+        local function step()
+            if interrupted() then finish(nil) return end
+            pcall(request, ids[index])
+            index = index + 1
+            if ids[index] then C_Timer.After(0, step) else readLater() end
+        end
+        step()
+    else
+        if type(request) == "function" then for _, id in ipairs(ids) do pcall(request, id) end end
+        readLater()
+    end
 end)

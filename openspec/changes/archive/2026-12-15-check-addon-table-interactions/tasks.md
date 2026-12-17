@@ -1,0 +1,6 @@
+- [x] Check guarded calls, shadowing and literal hook lists.
+- [x] Compare the regenerated scan against existing family counts and categories.
+- [x] Verify frozen owners, mutable copies, secret keys and auction hooks.
+- [x] Check widget receiver types and return arity on both clients.
+- [x] Validate the integration contract and pinned provider overlap.
+- [x] Restore standalone timer isolation and rerun timer checks after reproducing #880 on the base.

@@ -47,6 +47,7 @@ fact_types := {
 	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
 	["changelog", "other"]: "array", ["changelog", "empty_sections"]: "array",
 	["changelog", "top_version"]: "string", ["contract_version"]: "string", ["deferrals"]: "array",
+	["contract_doc", "base"]: "number", ["contract_doc", "head"]: "number",
 	["toc", "CheckThat/CheckThat_Vanilla.toc"]: "string", ["toc", "CheckThat/CheckThat_Camelot.toc"]: "string",
 }
 
@@ -158,6 +159,18 @@ deny contains msg if {
 	count(addon_beyond_toc) == 0
 	count(input.addon_since_tag) == 0
 	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed in this change or since the last release tag (%v). The version stays for a tools-only change.", [input.version.base, input.version.head, input.last_tag])
+}
+
+valid_rise if {
+	semver.is_valid(input.version.base)
+	semver.is_valid(input.version.head)
+	semver.compare(input.version.head, input.version.base) > 0
+}
+
+deny contains msg if {
+	input.version.raised
+	not valid_rise
+	msg := sprintf("G2: expected a higher semantic version than %v, got %v.", [input.version.base, input.version.head])
 }
 
 # A released version never goes back: CurseForge and Wago need rising versions. A version that does not rise passes only when
@@ -279,6 +292,15 @@ deny contains msg if {
 	msg := sprintf("G5: the version rose to %s but docs/agent-integration.md says checkthat: %v. Set it to %s.", [input.version.head, input.contract_version, input.version.head])
 }
 
+deny contains msg if {
+	base := input.contract_doc.base
+	head := input.contract_doc.head
+	is_number(base)
+	is_number(head)
+	not head in {base, base + 1}
+	msg := sprintf("G5: docs/agent-integration.md went from doc %v to %v. Keep doc %v or combine the PR's rule changes in doc %v.", [base, head, base, base + 1])
+}
+
 # G6: addon logic changes come with a test change
 deny contains msg if {
 	count(logic_changed) > 0
@@ -287,9 +309,16 @@ deny contains msg if {
 }
 
 # G7: versioned schemas change only by addition
+major_rise if {
+	input.version.major_raised
+	input.version.raised
+	valid_rise
+	to_number(split(input.version.head, ".")[0]) > to_number(split(input.version.base, ".")[0])
+}
+
 deny contains msg if {
 	some c in input.schemas
-	not input.version.major_raised
+	not major_rise
 	msg := sprintf("G7: %s: %s %s. Schemas change only by addition unless the major version rises.", [c.file, c.kind, c.pointer])
 }
 

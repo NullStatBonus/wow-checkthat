@@ -1,0 +1,4 @@
+- [x] Test batch limits, build and level selection, stop and resume.
+- [x] Verify watch isolation and one-window loot capture.
+- [x] Exercise the live-profile verifier and historical replay separately.
+- [x] Confirm every current gap appears once in the refresh guide.

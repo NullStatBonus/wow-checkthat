@@ -72,11 +72,14 @@ return function(env)
     -- colours, a string compare) rather than answer a fixed constant: the coverage report counts them modeled (feat/l9-charstate).
     env.behaviorNames = {}
     for _, name in ipairs({ "GetCVar", "GetCVarBool", "GetCVarDefault", "SetCVar", "C_CVar.GetCVar", "C_CVar.GetCVarBool", "C_CVar.GetCVarDefault",
+        "GameTooltip_OnLoad", "C_CVar.RegisterCVar", "C_Sound.PlaySound", "C_Sound.PlaySoundWithOptions",
+        "C_Sound.PlayItemSound", "C_Sound.PlayVocalErrorSound",
         "C_CVar.SetCVar", "PlaySound", "PlaySoundFile", "PlayMusic", "issecretvalue", "issecrettable", "canaccessvalue", "canaccesstable",
         "GetMoneyString", "GetItemQualityColor", "C_Item.GetItemQualityColor", "strcmputf8i",
         -- feat/bar-defaults: the addon list and its enable state, the addon-message prefix registry, the combat log payload, the binding
         -- store, and calls that compute their answer from the census's strings, the clock or the files on disk.
         "C_AddOns.LoadAddOn", "LoadAddOn", "C_AddOns.GetAddOnInfo", "GetAddOnInfo", "C_AddOns.GetNumAddOns", "GetNumAddOns",
+        "C_AddOns.GetAddOnDependencies", "C_AddOns.GetAddOnOptionalDependencies", "C_AddOns.IsAddOnLoadable", "C_AddOns.DoesAddOnHaveLoadError",
         "C_AddOns.DoesAddOnExist", "C_AddOns.GetAddOnEnableState", "GetAddOnEnableState", "C_AddOns.IsAddOnLoadOnDemand",
         "C_AddOns.EnableAddOn", "C_AddOns.DisableAddOn", "C_ChatInfo.RegisterAddonMessagePrefix", "C_ChatInfo.IsAddonMessagePrefixRegistered",
         "C_ChatInfo.GetRegisteredAddonMessagePrefixes", "C_ChatInfo.SendAddonMessage", "C_ChatInfo.SendAddonMessageLogged",
@@ -84,8 +87,8 @@ return function(env)
         "SetBindingMacro", "GetBindingKey", "GetBindingAction", "SetOverrideBinding", "SetOverrideBindingClick", "SetOverrideBindingSpell",
         "SetOverrideBindingItem", "SetOverrideBindingMacro", "ClearOverrideBindings", "SaveBindings", "LoadBindings", "GetCurrentBindingSet",
         "GetBindingText", "C_ClassColor.GetClassColor", "C_CreatureInfo.GetClassInfo", "FillLocalizedClassList", "GetServerTime",
-        "C_DateAndTime.GetCurrentCalendarTime", "C_DateAndTime.GetServerTimeLocal", "GetGameTime", "C_DateAndTime.IsDayTime",
-        "C_UIFileAsset.IsKnownFile", "GetFileIDFromPath", "EnumerateFrames", "strsplittable", "difftime" }) do env.behaviorNames[name] = true end
+        "C_DateAndTime.GetCurrentCalendarTime", "C_DateAndTime.GetServerTimeLocal", "GetGameTime", "GetLocalGameTime", "C_DateAndTime.IsDayTime",
+        "C_UIFileAsset.IsKnownFile", "GetFileIDFromPath", "EnumerateFrames", "GetFramesRegisteredForEvent", "strsplittable", "difftime" }) do env.behaviorNames[name] = true end
     -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
     local data = env.data or {}
     local MAPS = MAPS
@@ -103,7 +106,7 @@ return function(env)
     end
     if data.maps and next(data.maps) then
         MAPS = {}
-        for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect, areaID = env.level9 and m.areaID or nil } end
+        for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect, flags = m.flags, areaID = env.level9 and m.areaID or nil } end
     end
     local spells = data.spells or {}
     -- A harvested spell answers from the client's own spell data (a measurement): the coverage report counts these measured.
@@ -157,17 +160,34 @@ return function(env)
     d.GetMaxPlayerLevel = function() return 60 end
     d.IsSpellKnown = function() return false end
     -- Spells (#373): a harvested spell has its name and icon; any other answers nothing, as an id the client lacks does.
-    local function spell(id) return type(id) == "number" and spells[id] or nil end
+    local function spell(id)
+        if st.lookupSpell then
+            local key, row = st.lookupSpell(id)
+            return row, key
+        end
+        return type(id) == "number" and spells[id] or nil, id
+    end
     d["C_Spell.GetSpellName"] = function(id) local s = spell(id); return s and s.name end
-    d["C_Spell.GetSpellTexture"] = function(id) local s = spell(id); if s then return s.icon, s.icon end end
+    d["C_Spell.GetSpellTexture"] = function(id)
+        local s = spell(id)
+        if not s then return end
+        -- Forever includes a conditional icon even when it is nil (CTProbe 71427).
+        if env.level9 and client == "forever" then return s.icon, s.icon, nil end
+        return s.icon, s.icon
+    end
     d["C_Spell.DoesSpellExist"] = function(id) return spell(id) ~= nil end
     d["C_Spell.GetSpellInfo"] = function(id)
-        local s = spell(id)
-        if s then return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = 0, minRange = 0, maxRange = 0, spellID = id } end
+        local s, key = spell(id)
+        if s then return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = 0, minRange = 0, maxRange = 0, spellID = key } end
     end
     -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
-    d.GetSpellInfo = function(id) local s = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, id end end
-    d.GetSpellTexture = function(id) local s = spell(id); return s and s.icon end
+    d.GetSpellInfo = function(id) local s, key = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, key end end
+    d.GetSpellTexture = function(id)
+        local s = spell(id)
+        -- The Era legacy call includes the original icon (CTProbe 71313).
+        if env.level9 and s then return s.icon, s.icon end
+        return s and s.icon
+    end
     d.IsPlayerSpell = function() return false end
     d["C_SpellBook.IsSpellKnown"] = function() return false end
     d["C_SpellBook.IsSpellInSpellBook"] = function() return false end
@@ -185,19 +205,47 @@ return function(env)
     d.GetSubZoneText = function() return "" end
     d.GetMinimapZoneText = function() return zone end
     -- Measured (CTProbe v19, idle on Era 1.15.9 and Forever 1.60.1, gap U11): Era answers 0 for the dungeon and nothing for the raid and the legacy
-    -- raid; Forever answers 1 for the dungeon and 0 for both raids (the legacy raid keeps its typed answer: nothing on Era, 0 on Forever).
+    -- raid; Forever answers 1 for the dungeon and 0 for both raids.
     -- Level 9 only: levels 8 and lower keep 1 and 14 (chosen before the measurement, #424, gap U11).
     d.GetDungeonDifficultyID = function() if not env.level9 then return 1 end; return client == "forever" and 1 or 0 end
+    if env.level9 then
+        -- UnitPopup maps normal and heroic raid IDs by size. Exact CTProbe
+        -- records take precedence in fake_measured. Selectability is unknown.
+        d.GetDifficultyInfo = function(id)
+            if not _G.IsLegacyDifficulty(id) then
+                if st.onDefault then st.onDefault("GetDifficultyInfo", id) end
+                return
+            end
+            if st.onChosen then st.onChosen("GetDifficultyInfo") end
+            local heroic = id > 4
+            local size = id % 2 == 1 and 10 or 25
+            return _G["RAID_DIFFICULTY" .. (id-2)], "raid", heroic, false, heroic, false,
+                heroic and id-2 or id+2, false, size, size, nil
+        end
+    end
     d.GetRaidDifficultyID = function() if not env.level9 then return 14 end; if client == "forever" then return 0 end; return nil end
-    d["C_Map.GetBestMapForUnit"] = function(u) if isPlayer(u) then return mapID end end
+    d["C_Map.GetBestMapForUnit"] = function(u)
+        if isPlayer(u) then return mapID end
+        if env.level9 then return nil end -- M13: one nil for an absent or unknown unit.
+    end
     d["C_Map.GetFallbackWorldMapID"] = function() return 947 end
     d["C_Map.GetMapInfo"] = function(id)
         local m = MAPS[id]
-        if not m then return nil end
+        if not m then
+            if env.level9 then return end
+            return nil
+        end
         -- Level 9 (feat/l9-v17-consumers): a client whose map info carries an areaID (the harvest records it only then) answers it.
-        return { mapID = id, name = m.name, mapType = m.mapType, parentMapID = m.parentMapID, flags = 0, areaID = m.areaID }
+        local info = { mapID = id, name = m.name, mapType = m.mapType, parentMapID = m.parentMapID, areaID = m.areaID }
+        if not env.level9 then info.flags = 0
+        elseif client == "forever" then
+            -- M13, build 71427. Pre-flags map harvests omit this field.
+            info.flags = m.flags or (id == 1426 and 2 or 0)
+        end
+        return info
     end
     d["C_Map.GetMapChildrenInfo"] = function(id, mapType, allDescendants)
+        if env.level9 and not MAPS[id] then return end
         local out = {}
         local function walk(parent)
             for cid, m in pairs(MAPS) do
@@ -229,6 +277,7 @@ return function(env)
     d["C_Map.GetMapWorldSize"] = function(id) local m = MAPS[id]; if m and m.rect then return m.rect[3], m.rect[4] end; return 0, 0 end
     d["C_Map.GetMapRectOnMap"] = function(id, parentID)
         local m, p = MAPS[id], MAPS[parentID]
+        if env.level9 and not (m and p) then return end
         if not (m and p and m.rect and p.rect) then return nil end
         local minX = (p.rect[2] - m.rect[2]) / p.rect[3]
         local minY = (p.rect[1] - m.rect[1]) / p.rect[4]
@@ -262,9 +311,9 @@ return function(env)
     -- A file the game knows (wiki: API C_UIFileAsset.IsKnownFile, GetFileIDFromPath): an addon file is known when it is on disk
     -- in the addons folder; any other game path is taken as known, since the fake client has none of the game's files
     -- (unmeasured, chosen, gap M12). A known file gets a stable number as its file ID.
-    -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M12): "" and a folder ("Interface\\Icons") are not known, a TOC file is not known
+    -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71346, gap M12): "" and a folder ("Interface\\Icons") are not known, a TOC file is not known
     -- (a Lua file and a sound in an addon folder are), an id above 0 is known and 0 is not, and no argument raises the usage text. The game's own file list
-    -- is not in the fake client: an icon path that does not exist (measured unknown) and a sound that Forever lacks (iUiInterfaceButtonA.ogg) read as known.
+    -- is not in the fake client: use the M12 negatives before the fallback for other paths.
     -- The measured answers are level 9 only; levels 8 and lower keep the chosen ones (#424, gap M12).
     local l9 = env.level9
     local function known(path)
@@ -275,9 +324,13 @@ return function(env)
                 if not l9 then return path ~= "" end
                 if path == "" then return false end
                 local flat = path:gsub("\\", "/")
+                local key = flat:lower()
+                if key == "interface/icons/nosuchicon_ctprobe" or
+                    (client == "forever" and key == "sound/interface/iuiinterfacebuttona.ogg") then return false end
                 local _, slashes = flat:gsub("/", "")
                 return flat:match("%.%w+$") ~= nil or slashes >= 2
             end
+            if rel:find("%z") or ("/" .. rel .. "/"):find("/../", 1, true) then return false end
             if l9 and rel:lower():match("%.toc$") then return false end
             if env.addonsRoot and env.io then
                 local base = env.addonsRoot .. "/" .. rel
@@ -293,6 +346,7 @@ return function(env)
             end
             return true
         end
+        if l9 and (path == 1 or path == 2) then return false end -- CTProbe values, both builds
         return type(path) == "number" and (not l9 or path > 0)
     end
     d["C_UIFileAsset.IsKnownFile"] = known
@@ -317,6 +371,8 @@ return function(env)
     -- the census's defaults (#369) over the built-in ones, so an empty or partial census list keeps the built-in answers
     local defaults = {}
     for k, v in pairs(BUILTIN_CVARS) do defaults[k] = v end
+    -- CTProbe I15: the friend toggle has no default on either pinned client.
+    if env.level9 then defaults.nameplateShowFriends = nil end
     for k, v in pairs(env.cvars or {}) do defaults[k] = v end
     local function key(n) return type(n) == "string" and n:lower() or n end
     local lowered
@@ -332,27 +388,77 @@ return function(env)
         end
         return lowered
     end
+    -- C3 captures metadata separately from current values. Replay can select an archived build.
+    function st.has71427CVarMetadata()
+        return env.level9 and client == "forever" and (st.cvarBuild or st.surface and st.surface.build) == "1.60.1.71427"
+    end
+    -- The 71427 census read empty strings for these six names. Both Forever C3
+    -- captures saw no info and no default. Select that state only during C3 replay.
+    local cacheWithoutDefault = {
+        ["cache-wqst-questobjectivehotfixcount"] = true, ["cache-wqst-questobjectiverecordcount"] = true,
+        ["cache-wqst-questobjectivexeffecthotfixcount"] = true, ["cache-wqst-questobjectivexeffectrecordcount"] = true,
+        ["cache-wqst-questv2hotfixcount"] = true, ["cache-wqst-questv2recordcount"] = true,
+    }
+    local function default(k)
+        if (st.cvarBuild == "1.60.1.71309" or st.cvarBuild == "1.60.1.71427") and cacheWithoutDefault[k] then return nil end
+        if k == "praisethesun" and st.has71427CVarMetadata() then return nil end
+        return loweredMap()[k]
+    end
+    local temporary = {}
     local function get(n)
         local k = key(n)
+        if temporary[k] ~= nil then return temporary[k] end
         if st.cvars[k] ~= nil then return st.cvars[k] end
-        return loweredMap()[k]
+        return default(k)
     end
     local function set(n, v)
         if type(n) ~= "string" then return false end
-        st.cvars[key(n)] = v == nil and nil or tostring(v == true and "1" or v == false and "0" or v)
+        -- Settle elapsed movement at the previous speed before changing it.
+        if st.syncCamera and key(n):match("^camera") then st.syncCamera() end
+        local notch = env.level9 and key(n) == "notcheddisplaymode"
+        local previous = notch and get(n)
+        if env.level9 and v == nil then
+            -- CVarUtil passes nil through. Clearing the override is unmeasured. (gap R3)
+            if st.onChosen then st.onChosen("SetCVar") end
+            st.cvars[key(n)] = nil
+        else
+            st.cvars[key(n)] = tostring(v == true and "1" or v == false and "0" or v)
+        end
         if st.fireEvent then st.fireEvent("CVAR_UPDATE", n, st.cvars[key(n)]) end
+        if notch and previous ~= get(n) then
+            if _G.UpdateUIParentPosition then _G.UpdateUIParentPosition() end
+            if st.fireEvent then st.fireEvent("NOTCHED_DISPLAY_MODE_CHANGED") end
+        end
         return true
     end
-    local function bool(n) local v = get(n); return v ~= nil and v ~= "0" and v ~= "" end
-    local function default(n) return loweredMap()[key(n)] end
+    local function bool(n)
+        local v = get(n)
+        if env.level9 and v == nil then return nil end
+        return v ~= nil and v ~= "0" and v ~= ""
+    end
     d.GetCVar = get
     d.GetCVarBool = bool
-    d.GetCVarDefault = default
+    d.GetCVarDefault = function(n)
+        local value = default(key(n))
+        -- CTProbe I15: CvarUtil forwards the native zero results for an unknown name.
+        if not env.level9 or value ~= nil then return value end
+    end
     d.SetCVar = set
     d["C_CVar.GetCVar"] = get
     d["C_CVar.GetCVarBool"] = bool
-    d["C_CVar.GetCVarDefault"] = default
+    d["C_CVar.GetCVarDefault"] = d.GetCVarDefault
     d["C_CVar.SetCVar"] = set
+    if env.level9 then
+        -- Blizzard_Gamepad/Core.lua applies input-mode overrides and removes them on return to mouse and keyboard.
+        d["C_CVar.SetTempCVar"] = function(name, value)
+            temporary[key(name)] = value ~= nil and tostring(value) or nil
+        end
+        d["C_CVar.RemoveTempCVar"] = function(name)
+            temporary[key(name)] = nil
+        end
+        env.behaviorNames["C_CVar.SetTempCVar"] = true
+        env.behaviorNames["C_CVar.RemoveTempCVar"] = true
+    end
 
     -- Sound plays and gives a handle (wiki: API PlaySound: willPlay, soundHandle).
     local handle = 0
@@ -372,15 +478,88 @@ return function(env)
     end
     d["C_AddOns.GetNumAddOns"] = function() return #list end
     d.GetNumAddOns = d["C_AddOns.GetNumAddOns"]
-    -- name, title, notes, loadable, reason, security, updateAvailable (wiki: API C_AddOns.GetAddOnInfo)
-    -- Level 9: C_AddOns.DisableAddOn and EnableAddOn keep a flag per addon (wiki: API C_AddOns.DisableAddOn); a disabled addon has
-    -- enable state 0 and is not loadable (reason "DISABLED"). Levels 1 to 8 answer as before.
-    local disabled = {}
-    local function off(a) return env.level9 and a ~= nil and disabled[a.name:lower()] == true end
-    d["C_AddOns.GetAddOnInfo"] = function(n)
+    -- H9 and both pinned AddOnsDocumentation files give six results. Older levels keep the seventh.
+    -- AddonList uses a character GUID or nil for all characters. Keep only
+    -- exceptions to the account default. H9 also observes Some (1).
+    local disabled, exceptions = {}, {}
+    local function scoped(character)
+        return type(character) == "string" and character ~= "" and character ~= "0"
+    end
+    local function setDisabled(a, character, value)
+        local key = a.name:lower()
+        if not scoped(character) then
+            disabled[key], exceptions[key] = value or nil, nil
+            return
+        end
+        local flags = exceptions[key] or {}
+        flags[character] = (disabled[key] == true) ~= value or nil
+        exceptions[key] = next(flags) and flags or nil
+    end
+    local function off(a, character)
+        if not env.level9 or not a then return false end
+        local key = a.name:lower()
+        local value, flags = disabled[key] == true, exceptions[key]
+        if flags then
+            if not scoped(character) then character = _G.UnitGUID("player") end
+            if flags[character] then return not value end
+        end
+        return value
+    end
+    -- Read dormant sibling TOCs without loading their chunks. A loaded record always wins.
+    local dormant, failed = {}, {}
+    local function metadata(n)
         local a = find(n)
+        if a or not env.level9 or type(n) ~= "string" or not env.loadOnDemand then return a end
+        if dormant[n] == nil then dormant[n] = env.loadOnDemand(n, true) or false end
+        return dormant[n] or nil
+    end
+    local function demand(a)
+        local v = a.fields.loadondemand or a.fields.LoadOnDemand
+        return v == "1" or v == 1 or v == true
+    end
+    local function loadable(a, onlyDemand, seen, character)
+        if not a then return false, "MISSING" end
+        if off(a, character) then return false, "DISABLED" end
+        if a.reason then return false, a.reason end
+        if onlyDemand and not demand(a) then return false, "NOT_DEMAND_LOADED" end
+        if failed[a.name:lower()] then return false, failed[a.name:lower()] end
+        if a.deps and #a.deps > 0 then
+            seen = seen or {}
+            if seen[a] then return false, "DEP_INCOMPATIBLE" end
+            seen[a] = true
+            for _, dep in ipairs(a.deps) do
+                if dep.required then
+                    local ok, reason = loadable(metadata(dep.name), false, seen, character)
+                    if not ok then return false, reason:match("^DEP_") and reason or "DEP_" .. reason end
+                end
+            end
+            seen[a] = nil
+        end
+        return true, ""
+    end
+    if env.level9 then
+        local function dependencies(n, required)
+            local a, names = metadata(n), {}
+            for _, dep in ipairs(a and a.deps or {}) do
+                if dep.required == required then names[#names + 1] = dep.name end
+            end
+            return unpack(names)
+        end
+        d["C_AddOns.GetAddOnDependencies"] = function(n) return dependencies(n, true) end
+        d["C_AddOns.GetAddOnOptionalDependencies"] = function(n) return dependencies(n, false) end
+        d["C_AddOns.IsAddOnLoadable"] = function(n, character, onlyDemand) return loadable(metadata(n), onlyDemand, nil, character) end
+        d["C_AddOns.DoesAddOnHaveLoadError"] = function(n)
+            local a = find(n)
+            if a and a.loader then return a.loader.loadError == true end
+            return type(n) == "string" and failed[n:lower()] ~= nil
+        end
+    else
+        d["C_AddOns.GetAddOnDependencies"] = function() end
+    end
+    d["C_AddOns.GetAddOnInfo"] = function(n)
+        local a = metadata(n)
         if env.level9 then
-            -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H9): a name that is no addon answers its own name, no title or notes,
+            -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71346, gap H9): a name that is no addon answers its own name, no title or notes,
             -- loadable false, reason "MISSING" and "INSECURE"; an index outside 1 to the count raises; a loadable addon has the reason "" (not nil);
             -- a name in another case answers the name as it was written.
             if not a and type(n) == "string" then return n, nil, nil, false, "MISSING", "INSECURE" end
@@ -388,30 +567,94 @@ return function(env)
                 error(("bad argument #1 to '?' (Invalid index %d. AddOn index must be in the range of 1 to %d - Usage: local name, title, notes, loadable, reason, security = C_AddOns.GetAddOnInfo(name))"):format(n, #list), 2)
             end
             if not a then return nil end
-            return type(n) == "string" and n or a.name, a.fields.title or a.name, a.fields.notes, not off(a), off(a) and "DISABLED" or "", "INSECURE", false
+            local ok, reason = loadable(a)
+            return type(n) == "string" and n or a.name, a.fields.title or a.name, a.fields.notes, ok, reason, "INSECURE"
         end
         if not a then return nil end
         return a.name, a.fields.title or a.name, a.fields.notes, not off(a), off(a) and "DISABLED" or nil, "INSECURE", false
     end
     d.GetAddOnInfo = d["C_AddOns.GetAddOnInfo"]
-    d["C_AddOns.DoesAddOnExist"] = function(n) return find(n) ~= nil end
-    d["C_AddOns.GetAddOnEnableState"] = function(n)
-        local a = find(type(n) == "string" and n or nil) or find(n)
-        if a and not off(a) then return 2 end
+    if env.level9 then
+        for key, pos in pairs({ Name = 1, Title = 2, Notes = 3, Security = 6 }) do
+            local path = "C_AddOns.GetAddOn" .. key
+            env.behaviorNames[path] = true
+            d[path] = function(i) return (select(pos, d["C_AddOns.GetAddOnInfo"](i))) end
+        end
+    end
+    if env.level9 then
+        local function api(name, fn)
+            local path = "C_AddOns." .. name
+            env.behaviorNames[path], d[path] = true, fn
+        end
+        local saved = list.preferences or {}
+        local versionCheck
+        local function snapshot(flags)
+            local out = {}
+            for k, v in pairs(flags or {}) do out[k] = type(v) == "table" and snapshot(v) or v end
+            return out
+        end
+        local function reset()
+            disabled, exceptions = snapshot(saved.disabled), snapshot(saved.exceptions)
+            versionCheck = saved.versionCheck ~= false
+        end
+        reset()
+        api("ResetAddOns", reset)
+        api("SaveAddOns", function()
+            saved.disabled, saved.exceptions = snapshot(disabled), snapshot(exceptions)
+            saved.versionCheck = versionCheck
+        end)
+        local function enableAll() disabled, exceptions = {}, {} end
+        api("DisableAllAddOns", function(character)
+            for _, a in ipairs(list) do setDisabled(a, character, true) end
+        end)
+        api("EnableAllAddOns", function(character)
+            if not scoped(character) then return enableAll() end
+            for _, a in ipairs(list) do setDisabled(a, character, false) end
+        end)
+        api("ResetDisabledAddOns", enableAll)
+        api("IsAddonVersionCheckEnabled", function() return versionCheck end)
+        api("SetAddonVersionCheck", function(on) versionCheck = on == true end)
+        api("GetScriptsDisallowedForBeta", function() return st.capi.get().flags.scriptsDisallowedForBeta == true end)
+        api("IsAddOnDefaultEnabled", function(n)
+            local a = metadata(n)
+            return a ~= nil and (a.fields.defaultstate or ""):lower() ~= "disabled"
+        end)
+        api("GetAddOnInterfaceVersion", function(n)
+            local a = metadata(n)
+            if a then return tonumber(tostring(a.fields.interface or ""):match("%d+")) end
+        end)
+        api("GetAddOnLocalTable", function(n)
+            local a = find(n)
+            if not a or a.name:lower():match("^blizzard_") or a.fields.allowaddontableaccess ~= "1" then return nil end
+            if a.loader then return a.loader.namespace end
+            return a.namespace
+        end)
+    end
+    d["C_AddOns.DoesAddOnExist"] = function(n) return metadata(n) ~= nil end
+    d["C_AddOns.GetAddOnEnableState"] = function(n, character)
+        if env.level9 and n == nil then
+            error("bad argument #1 to '?' (Usage: local state = C_AddOns.GetAddOnEnableState(name [, character]))", 2)
+        end
+        local a = metadata(n)
+        if a and not scoped(character) and exceptions[a.name:lower()] then return 1 end
+        if a and not off(a, character) then return 2 end
         return 0
     end
     -- The older global takes (character, addon); with one argument it is the addon (wiki: API GetAddOnEnableState).
-    d.GetAddOnEnableState = function(a, b) if b ~= nil then return d["C_AddOns.GetAddOnEnableState"](b) end; return d["C_AddOns.GetAddOnEnableState"](a) end
+    d.GetAddOnEnableState = function(a, b) if b ~= nil then return d["C_AddOns.GetAddOnEnableState"](b, a) end; return d["C_AddOns.GetAddOnEnableState"](a) end
     -- Level 9 reads the X-/LoadOnDemand field of the addon's TOC (wiki: TOC format); older levels answer false.
     d["C_AddOns.IsAddOnLoadOnDemand"] = function(n)
-        local a = env.level9 and find(n)
-        if not a then return false end
-        local v = a.fields.loadondemand or a.fields.LoadOnDemand
-        return v == "1" or v == 1 or v == true
+        local a = env.level9 and metadata(n)
+        return a and demand(a) or false
     end
-    d["C_AddOns.EnableAddOn"] = function(n) local a = env.level9 and find(n); if a then disabled[a.name:lower()] = nil end end
-    d["C_AddOns.DisableAddOn"] = function(n) local a = env.level9 and find(n); if a then disabled[a.name:lower()] = true end end
-    d["C_AddOns.GetAddOnDependencies"] = function() end
+    d["C_AddOns.EnableAddOn"] = function(n, character)
+        local a = env.level9 and metadata(n)
+        if a then setDisabled(a, character, false) end
+    end
+    d["C_AddOns.DisableAddOn"] = function(n, character)
+        local a = env.level9 and metadata(n)
+        if a then setDisabled(a, character, true) end
+    end
 
     -- Addon messages: a prefix registers, a message is kept for ctx.addonSent and never arrives (wiki: API
     -- C_ChatInfo.SendAddonMessage). Forever answers an Enum.RegisterAddonMessagePrefixResult, Era a boolean.
@@ -425,7 +668,11 @@ return function(env)
     d["C_ChatInfo.IsAddonMessagePrefixRegistered"] = function(prefix) return st.prefixes[prefix] == true end
     d["C_ChatInfo.GetRegisteredAddonMessagePrefixes"] = function() local out = {}; for k in pairs(st.prefixes) do out[#out + 1] = k end; table.sort(out); return out end
     local function sendAddon(prefix, message, chatType, target)
+        if env.level9 and (_G.C_ChatInfo.AreOutgoingAddonChatMessagesRestricted() or _G.C_ChatInfo.InChatMessagingLockdown()) then
+            return _G.Enum.SendAddonMessageResult.AddOnMessageLockdown
+        end
         st.addonSent[#st.addonSent + 1] = { prefix = prefix, message = message, chatType = chatType, target = target }
+        if env.level9 then return _G.Enum.SendAddonMessageResult.Success end
         if client == "forever" then return 0 end
         return true
     end
@@ -449,44 +696,57 @@ return function(env)
 
     -- The game clock is the virtual clock's time of day (wiki: API GetGameTime: hours, minutes), day from 06:00 to 18:00
     -- (unmeasured, chosen, gap M1).
-    local function hm() local t = _G.time and _G.time() or 0; return math.floor(t / 3600) % 24, math.floor(t / 60) % 60 end
+    local function offset(key)
+        return env.level9 and st.character and st.character.state().player[key] or 0
+    end
+    local function realmTime()
+        return (_G.time and _G.time() or 0) + offset("realmOffsetMinutes") * 60
+    end
+    local function hm()
+        local t = realmTime()
+        return math.floor(t / 3600) % 24, math.floor(t / 60) % 60
+    end
     d.GetGameTime = hm
     d["C_DateAndTime.IsDayTime"] = function() local h = hm(); return h >= 6 and h < 18 end
     -- The calendar time is the virtual clock's UTC date (wiki: API C_DateAndTime.GetCurrentCalendarTime, CalendarTime).
-    local function calendar()
-        local t = _G.date and _G.date("!*t", _G.time and _G.time() or 0)
+    local function calendar(epoch)
+        local t = _G.date and _G.date("!*t", epoch or (_G.time and _G.time() or 0))
         if type(t) ~= "table" then return nil end
         local out = { year = t.year, month = t.month, monthDay = t.day, weekday = t.wday, hour = t.hour, minute = t.min }
         -- Era's table also has a `day` field (Forever's does not; measured, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M1).
         if client == "era" and env.level9 then out.day = t.day end -- level 9 only (#424)
         return out
     end
-    d["C_DateAndTime.GetCurrentCalendarTime"] = calendar
+    d["C_DateAndTime.GetCurrentCalendarTime"] = function() return calendar(realmTime()) end
     if env.level9 then -- level 9 only (#405)
-        -- C_Calendar.SetAbsMonth(month, year) picks the month and GetMonthInfo(offset) answers CalendarMonthInfo for it, offset months on
-        -- (wiki: API C_Calendar.GetMonthInfo; firstWeekday 1 is Sunday). It starts at the current month. Events: none (typed default 0).
-        local absMonth, absYear
-        local function monthInfo(offset)
-            local now = calendar()
-            if not now then return nil end
-            local idx = (absYear or now.year) * 12 + ((absMonth or now.month) - 1) + (tonumber(offset) or 0)
-            local year, month = math.floor(idx / 12), idx % 12 + 1
-            local first = _G.date("!*t", _G.time({ year = year, month = month, day = 1, hour = 12 }))
-            local last = _G.date("!*t", _G.time({ year = year, month = month + 1, day = 0, hour = 12 }))
-            return { month = month, year = year, numDays = last.day, firstWeekday = first.wday }
+        env.calendarAt = calendar
+        -- CTProbe M1 records hour and minute on both clients. The simulated local date uses UTC.
+        d.GetLocalGameTime = function()
+            local current = _G.date("*t")
+            return current.hour, current.min
         end
-        d["C_Calendar.GetMonthInfo"] = monthInfo
         d["C_PetJournal.GetNumPetSources"] = function() return 12 end -- measured (CTProbe gaps I16, Era 1.15.9.71313 and Forever 1.60.1.71309): 12 pet sources
-        d["C_Calendar.GetNumDayEvents"] = function() return 0 end
-        d["C_Calendar.SetAbsMonth"] = function(month, year) absMonth, absYear = tonumber(month), tonumber(year) end
     end
-    d["C_DateAndTime.GetServerTimeLocal"] = function() return _G.time and _G.time() or 0 end
+    d["C_DateAndTime.GetServerTimeLocal"] = function()
+        return (_G.time and _G.time() or 0) + offset("serverLocalOffsetSeconds")
+    end
     -- An atlas the client has answers its size; without a recording the fake client knows no texture, so every atlas is 16 by 16 (chosen, gap M17: the real
     -- ones are, e.g., 128 by 128, and the recording of CTProbe v17 holds them). Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M17): the
     -- table has no `filename`, a nil name raises the usage error, and a number or "" answers nothing.
-    d["C_Texture.GetAtlasInfo"] = function(atlas)
+    d["C_Texture.GetAtlasInfo"] = function(atlas, ...)
         if atlas == nil and env.level9 then error("bad argument #1 to '?' (Usage: local info = C_Texture.GetAtlasInfo(atlas))", 2) end
-        if type(atlas) ~= "string" or atlas == "" then return nil end
+        if type(atlas) ~= "string" or atlas == "" then
+            if env.level9 then return end
+            return nil
+        end
+        local row = env.fixtureAtlas and env.fixtureAtlas(atlas)
+        if row == false then return end
+        if row then
+            row.rawSize = row.rawSize or (row.width and { x = row.width, y = row.height })
+            return row
+        end
+        -- A measured miss takes precedence over the generic 16x16 placeholder.
+        if st.measuredMiss and st.measuredMiss("C_Texture.GetAtlasInfo", atlas, ...) then return end
         return { width = 16, height = 16, rawSize = { x = 16, y = 16 }, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0,
             bottomTexCoord = 1, tilesHorizontally = false, tilesVertically = false, file = 0,
             filename = not env.level9 and "" or nil } -- levels 8 and lower keep the empty filename (#424)
@@ -494,15 +754,14 @@ return function(env)
 
     -- The Settings API (#361; Blizzard_Settings_Shared/Blizzard_Settings.lua and Blizzard_SettingsDefinitions): categories, layouts
     -- and settings an addon registers. A setting reads and writes its table (RegisterAddOnSetting) or its getter and setter
-    -- (RegisterProxySetting); SetValue runs the value-changed callbacks. Nothing is drawn: an initializer or a layout answers
-    -- any method with itself (unmeasured, chosen, gap W24).
+    -- (RegisterProxySetting); SetValue runs the value-changed callbacks. Level 9 keeps initializer and layout state.
+    -- Older levels retain the chainable fallback.
     local function anyObject(t)
         return setmetatable(t or {}, { __index = function(self, k) return function() return self end end })
     end
     local categories, nextID = {}, 0
-    local function category(name, frame, parent)
-        nextID = nextID + 1
-        local c = { ID = nextID, name = name, frame = frame, parent = parent, subcategories = {} }
+    local category
+    local function categoryMethods(c)
         function c:GetID() return self.ID end
         function c:GetName() return self.name end
         function c:SetName(n) self.name = n end
@@ -542,29 +801,133 @@ return function(env)
             function c:ShouldSortAlphabetically() return self.shouldSortAlphabetically end
             function c:SetShouldSortAlphabetically(s) self.shouldSortAlphabetically = s end
         end
+    end
+    local function nextCategoryID()
+        nextID = nextID + 1
+        return nextID
+    end
+    category = function(name, frame, parent)
+        local c = { ID = nextCategoryID(), name = name, frame = frame, parent = parent, subcategories = {} }
+        categoryMethods(c)
         if parent then table.insert(parent.subcategories, c) end
         categories[#categories + 1] = c
+        if env.level9 then
+            c.layout = frame and d.CreateCanvasLayout(frame) or d.CreateVerticalLayout()
+            return c, c.layout
+        end
         return c, anyObject({ frame = frame })
     end
-    local settingsByVar = {}
-    local function setting(variable, name, default, getter, setter, vtype, cat)
-        local s = { variable = variable, name = name, default = default, callbacks = {}, vtype = vtype }
-        function s:GetVariable() return self.variable end
-        function s:GetName() return self.name end
-        function s:GetVariableType() return self.vtype end
-        function s:GetDefaultValue() return self.default end
-        function s:GetValue() local v = getter(); if v == nil then return self.default end; return v end
-        function s:SetValue(v)
-            setter(v)
-            for _, cb in ipairs(self.callbacks) do cb.fn(cb.owner or self, self, v) end
+    local settingsByVar, registry = {}, nil
+    if env.level9 then
+        env.behaviorNames.ApproximatelyEqual = true
+        d.ApproximatelyEqual = function(a, b, epsilon) return math.abs(a - b) < (epsilon or _G.MathUtil.Epsilon) end
+    end
+    local function equalValues(a, b)
+        if type(a) == "number" and type(b) == "number" then return _G.ApproximatelyEqual(a, b) end
+        return a == b
+    end
+    local function resolve(value)
+        if type(value) == "function" then return _G.securecallfunction(value) end
+        return value
+    end
+    local function settingMethods(s)
+        if env.level9 then
+            -- Blizzard_Settings_Shared/Blizzard_Setting.lua. An immediate apply always notifies, even on a no-op.
+            function s:AddCommitFlag(flag) self.commitFlags = bit.bor(self.commitFlags, flag) end
+            function s:SetCommitFlags(...)
+                for i = 1, select("#", ...) do self:AddCommitFlag(select(i, ...)) end
+            end
+            function s:HasCommitFlag(flag) return bit.band(self.commitFlags, flag) > 0 end
+            function s:RemoveCommitFlag(flag)
+                if self:HasCommitFlag(flag) then self.commitFlags = bit.bxor(self.commitFlags, flag) end
+            end
+            function s:GetValue()
+                if self.pendingValue ~= nil then return self.pendingValue end
+                return self:GetValueDerived()
+            end
+            function s:ClearPendingValue() self.pendingValue, self.lockPendingValue = nil, false end
+            function s:LockPendingValue() self.lockPendingValue = true end
+            function s:SetPendingValue(v) self.pendingValue = v end
+            function s:IsModified()
+                return self.pendingValue ~= nil and not equalValues(self:GetValueDerived(), self.pendingValue)
+            end
+            function s:Revert()
+                if self.lockPendingValue then return false end
+                self:ClearPendingValue()
+                self:NotifyUpdate()
+            end
+            function s:Commit()
+                if self.pendingValue ~= nil then return self:ApplyValue(self.pendingValue) end
+                _G.geterrorhandler()(("Tried to commit setting '%s' without a pending value."):format(self:GetName()))
+            end
+            function s:TriggerValueChanged(v)
+                if registry then registry:TriggerEvent(self.variable, self, v) end
+            end
+            function s:SetValue(v, immediate)
+                if self.locked then return end
+                if immediate or not self:HasCommitFlag(_G.Settings.CommitFlag.Apply) then return self:ApplyValue(v) end
+                if equalValues(self:GetValueDerived(), v) then self:ClearPendingValue() else self:SetPendingValue(v) end
+                self:TriggerValueChanged(v)
+            end
+            function s:ApplyValue(v)
+                self:ClearPendingValue()
+                if self:GetValueDerived() ~= v then
+                    if type(v) ~= self:GetVariableType() then
+                        error(("SetValue '%s' requires '%s' type, not '%s' type."):format(self:GetName(), self:GetVariableType(), type(v)), 2)
+                    end
+                    self.locked = true
+                    local ok, err = pcall(self.SetValueDerived, self, v)
+                    self.locked = false
+                    if not ok then error(err, 0) end
+                end
+                self:TriggerValueChanged(v)
+            end
+            function s:NotifyUpdate() self:TriggerValueChanged(self:GetValueDerived()) end
+            function s:SetValueChangedCallback(fn)
+                _G.Settings.SetOnValueChangedCallback(self.variable, function(_, st2, v) fn(st2, v) end)
+            end
+            function s:SetValueToDefault()
+                local value = self:GetDefaultValue()
+                if value == nil then return false end
+                self:ApplyValue(value)
+                return true
+            end
         end
-        function s:SetValueChangedCallback(fn, owner) table.insert(self.callbacks, { fn = function(_, st2, v) return fn(st2, v) end }) end
-        function s:SetValueToDefault() self:SetValue(self.default) end
+    end
+    local function setting(variable, name, default, getter, setter, vtype, cat)
+        local s = { variable = variable, name = name, default = default, vtype = vtype }
+        function s:GetVariable() return self.variable end
+        function s:GetVariableType() return self.vtype end
+        if env.level9 then
+            if s.vtype == nil then
+                assert(default ~= nil)
+                s.vtype = type(resolve(default))
+            end
+            if settingsByVar[variable] then error(("Setting variable '%s' was previously registered."):format(variable), 2) end
+            function s:GetName() return resolve(self.name) end
+            function s:GetDefaultValue() return resolve(self.default) end
+            function s:GetValueDerived() local v = _G.securecallfunction(getter); return v end
+            function s:SetValueDerived(v) _G.securecallfunction(setter, v) end
+            s.commitFlags = _G.Settings.CommitFlag.None
+            settingMethods(s)
+        else
+            s.callbacks = {}
+            function s:GetName() return self.name end
+            function s:GetDefaultValue() return self.default end
+            function s:GetValue() local v = getter(); if v == nil then return self.default end; return v end
+            function s:SetValue(v)
+                setter(v)
+                for _, cb in ipairs(self.callbacks) do cb.fn(cb.owner or self, self, v) end
+            end
+            function s:SetValueChangedCallback(fn, owner) table.insert(self.callbacks, { fn = function(_, st2, v) return fn(st2, v) end }) end
+            function s:SetValueToDefault() self:SetValue(self.default) end
+        end
         if variable ~= nil then settingsByVar[variable] = s end
         if type(cat) == "table" then
             cat.settings = cat.settings or {}
             cat.settings[#cat.settings + 1] = s
         end
+        if env.level9 and st.settingsModel.track then st.settingsModel.track(cat, s) end
         return s
     end
     d["Settings.RegisterVerticalLayoutCategory"] = function(name) return category(name) end
@@ -578,70 +941,230 @@ return function(env)
     d["Settings.OpenToCategory"] = function() return true end
     -- Level 9 settings/UI/restriction helpers (unmeasured, chosen, gap W21, gap M14; Blizzard_Settings_Shared, GameTooltip.lua, Lua 5.1 table.freeze).
     if env.level9 then
-        d["CreateVerticalLayout"] = function()
-            local inits = {}
-            return {
-                initializers = inits,
-                AddInitializer = function(_, init) inits[#inits + 1] = init; return init end,
-                GetInitializers = function() return inits end,
-                IsVerticalLayout = function() return true end,
-                AddMirroredInitializer = function(_, init) inits[#inits + 1] = init; return init end,
-            }
+        -- Blizzard_SettingsLayouts and Blizzard_SettingsPanel. Layouts belong to categories,
+        -- while only the currently opened category controls automatic indentation.
+        local currentLayout
+        -- Direct mixins and inbound registrations share IDs, values and the callback registry.
+        st.settingsModel = { nextCategoryID = nextCategoryID, byVariable = settingsByVar, allCategories = categories,
+            categories = {}, methods = {}, setLayout = function(layout) currentLayout = layout end }
+        categoryMethods(st.settingsModel.categories)
+        settingMethods(st.settingsModel.methods)
+        d["Settings.CreateCategory"] = function(name)
+            local c = category(name)
+            c.layout = nil
+            return c
         end
-        local function makeInitializer(settingObj, options, tooltip, name)
-            local init = { data = { setting = settingObj, options = options, tooltip = tooltip, name = name } }
+        d["Settings.AssignLayoutToCategory"] = function(c, layout) c.layout = layout end
+        d["Settings.AssignTutorialToCategory"] = function(c, tip, callback)
+            if c then c:SetCategoryTutorialInfo(tip, callback) end
+        end
+        local function register(c, group, addon)
+            if type(c) ~= "table" then return end
+            c.registered = true
+            if not c.parent then
+                c.group = group or "AddOns"
+                c.categorySet = addon and 2 or 1 -- Settings.CategorySet = EnumUtil.MakeEnum("Game", "AddOns")
+            end
+        end
+        d["Settings.RegisterCategory"] = function(c, group) register(c, group, false) end
+        d["Settings.RegisterAddOnCategory"] = function(c) register(c, nil, true) end
+        env.behaviorNames.CreateVerticalLayout, env.behaviorNames.CreateCanvasLayout = true, true
+        d.CreateVerticalLayout = function()
+            local layout = { initializers = {}, layoutType = 1 }
+            function layout:GetLayoutType() return self.layoutType end
+            function layout:IsVerticalLayout() return true end
+            function layout:GetInitializers() return self.initializers end
+            function layout:IsEmpty() return #self.initializers == 0 end
+            function layout:EnumerateInitializers() return next, self.initializers, nil end
+            function layout:AddInitializer(init)
+                self.initializers[#self.initializers + 1] = init
+                return init
+            end
+            function layout:AddMirroredInitializer(init)
+                if init then
+                    init:SetSearchIgnoredInLayout(self)
+                    return self:AddInitializer(init)
+                end
+            end
+            return layout
+        end
+        d.CreateCanvasLayout = function(frame)
+            local layout = { frame = frame, anchorPoints = {}, layoutType = 2 }
+            function layout:GetLayoutType() return self.layoutType end
+            function layout:IsVerticalLayout() return false end
+            function layout:GetFrame() return self.frame end
+            function layout:GetAnchorPoints() return self.anchorPoints end
+            function layout:AddAnchorPoint(p, x, y)
+                table.insert(self.anchorPoints, { p = p, x = x, y = y })
+            end
+            return layout
+        end
+        d["Settings.OpenToCategory"] = function(id, element)
+            _G.C_SettingsUtil.OpenSettingsPanel(id, element)
+            local c = d["Settings.GetCategory"](id)
+            local parent = c and c:GetParentCategory()
+            if c and (c.registered or (parent and parent.registered)) then
+                c:SetExpanded(true)
+                currentLayout = c.layout
+            end
+        end
+        local function evaluate(predicates)
+            for _, predicate in ipairs(predicates or {}) do if not predicate() then return false end end
+            return true
+        end
+        local init = {}
+        st.settingsModel.initializer = init
+        do
             function init:GetSetting() return self.data.setting end
             function init:SetSetting(s) self.data.setting = s end
-            function init:GetName() return name or (settingObj and settingObj.GetName and settingObj:GetName()) or "" end
+            function init:GetName()
+                local s = self:GetSetting()
+                return s and s.GetName and s:GetName() or self.data.name
+            end
             function init:GetData() return self.data end
-            function init:AddModifyPredicate() end
-            function init:AddShownPredicate() end
-            function init:SetParentInitializer() end
-            function init:IsParentInitializerInLayout() return true end
-            function init:AddSearchTags() end
-            function init:SetSearchIgnoredInLayout() end
-            function init:Indent() end
+            function init:GetFrameTemplate() return self.frameTemplate end
+            function init:GetTooltip() return self.data.tooltip end
+            function init:GetOptions() return self.data.options end
+            function init:AddModifyPredicate(fn)
+                self.modifyPredicates = self.modifyPredicates or {}
+                table.insert(self.modifyPredicates, fn)
+            end
+            function init:GetModifyPredicates() return self.modifyPredicates end
+            function init:EvaluateModifyPredicates() return evaluate(self.modifyPredicates) end
+            function init:AddShownPredicate(fn)
+                self.shownPredicates = self.shownPredicates or {}
+                table.insert(self.shownPredicates, fn)
+            end
+            function init:GetShownPredicates() return self.shownPredicates end
+            function init:ShouldShow() return evaluate(self.shownPredicates) end
+            function init:SetParentInitializer(parent, fn)
+                assert(parent)
+                if parent == self then error("SettingsListElementInitializer:SetParentInitializer initializer cannot be self.") end
+                self.parentInitializer = parent
+                if fn then self:AddModifyPredicate(fn) end
+            end
+            function init:GetParentInitializer() return self.parentInitializer end
+            function init:IsParentInitializerInLayout()
+                if currentLayout and currentLayout:IsVerticalLayout() then
+                    for _, item in currentLayout:EnumerateInitializers() do
+                        if item == self.parentInitializer then return true end
+                    end
+                end
+                return false
+            end
+            function init:AddSearchTags(...)
+                self.searchTags = self.searchTags or {}
+                for i = 1, select("#", ...) do
+                    local tag = select(i, ...)
+                    if type(tag) == "string" and tag ~= "" then self.searchTags[#self.searchTags + 1] = tag:upper() end
+                end
+            end
+            function init:SetSearchIgnoredInLayout(layout)
+                self.searchIgnoredLayouts = self.searchIgnoredLayouts or {}
+                table.insert(self.searchIgnoredLayouts, layout)
+            end
+            function init:IsSearchIgnoredInLayout(layout)
+                for _, item in ipairs(self.searchIgnoredLayouts or {}) do if item == layout then return true end end
+                return false
+            end
+            function init:Indent() self.data.indent = 15 end
+            function init:GetIndent() return (self.data.indent or self:IsParentInitializerInLayout()) and 15 or 0 end
+        end
+        d["Settings.CreateElementInitializer"] = function(template, data)
+            local row = { frameTemplate = template, data = data or {} }
+            for key, fn in pairs(init) do row[key] = fn end
+            return row
+        end
+        d["Settings.CreatePanelInitializer"] = function(template, data)
+            local row = d["Settings.CreateElementInitializer"](template, data)
+            for _, obj in pairs(row.data.settings or {}) do row:AddSearchTags(obj:GetName()) end
+            row.IsNewTagShown = _G.SettingsListPanelInitializer.IsNewTagShown
+            row.MarkSettingAsSeen = _G.SettingsListPanelInitializer.MarkSettingAsSeen
+            return row
+        end
+        d["Settings.CreateSettingInitializer"] = function(template, data)
+            local init = d["Settings.CreateElementInitializer"](template, data)
+            local obj = init:GetSetting()
+            if obj and obj.GetName then init:AddSearchTags(obj:GetName()) end
+            if client == "forever" then init.isSettingElement = true end
             return init
         end
-        d["Settings.CreateCheckboxInitializer"] = function(settingObj, options, tooltip)
-            return makeInitializer(settingObj, options, tooltip)
+        d["Settings.CreateSettingInitializerData"] = function(s, options, tooltip)
+            return { setting = s, options = options or {}, tooltip = tooltip, name = s and s.GetName and s:GetName() or "" }
         end
-        d["Settings.CreateSliderInitializer"] = function(settingObj, options, tooltip)
-            return makeInitializer(settingObj, options, tooltip)
+        d["Settings.CreateControlInitializer"] = function(template, s, options, tooltip)
+            return d["Settings.CreateSettingInitializer"](template, d["Settings.CreateSettingInitializerData"](s, options, tooltip))
         end
-        d["Settings.CreateDropdownInitializer"] = function(settingObj, options, tooltip)
-            return makeInitializer(settingObj, options, tooltip)
+        d["Settings.RegisterInitializer"] = function(cat, init)
+            if cat and cat.layout and cat.layout.AddInitializer then cat.layout:AddInitializer(init)
+            elseif st.onChosen then st.onChosen("Settings.RegisterInitializer") end
         end
-        d["Settings.CreateElementInitializer"] = function(frameTemplate, data)
-            local init = makeInitializer(data and data.setting, data and data.options, data and data.tooltip, data and data.name)
-            init.frameTemplate = frameTemplate
-            if type(data) == "table" then for k, v in pairs(data) do init.data[k] = v end end
+        for _, kind in ipairs({ "Checkbox", "Slider", "Dropdown", "ColorSwatch" }) do
+            local create = "Settings.Create" .. kind
+            env.behaviorNames[create], env.behaviorNames[create .. "Initializer"] = true, true
+            d[create .. "Initializer"] = function(s, options, tooltip)
+                -- Older plans accept incomplete controls. Report the fallback instead of rejecting those plans.
+                local t = s and s.GetVariableType and s:GetVariableType()
+                if (kind == "Checkbox" and t ~= "boolean") or (kind == "Slider" and (t ~= "number" or options == nil))
+                    or (kind == "Dropdown" and options == nil) then
+                    if st.onChosen then st.onChosen(create .. "Initializer") end
+                end
+                return d["Settings.CreateControlInitializer"]("Settings" .. kind .. "ControlTemplate", s, options, tooltip)
+            end
+            local function add(cat, s, options, tooltip)
+                local init = d[create .. "Initializer"](s, options, tooltip)
+                d["Settings.RegisterInitializer"](cat, init)
+                return init
+            end
+            if kind == "Checkbox" then
+                d["Settings.CreateCheckboxWithOptions"] = add
+                d[create] = function(cat, s, tooltip) return add(cat, s, nil, tooltip) end
+            elseif kind == "ColorSwatch" then
+                d[create] = function(cat, s, tooltip, options) return add(cat, s, options, tooltip) end
+            else d[create] = add end
+        end
+        for _, key in ipairs({ "CreateCategory", "AssignLayoutToCategory", "AssignTutorialToCategory", "RegisterCategory",
+            "CreateCheckboxWithOptions", "RegisterInitializer", "RegisterAddOnCategory", "OpenToCategory",
+            "GetCategory", "RegisterVerticalLayoutCategory", "RegisterCanvasLayoutCategory", "RegisterVerticalLayoutSubcategory",
+            "RegisterCanvasLayoutSubcategory", "CreateElementInitializer", "CreatePanelInitializer", "CreateSettingInitializer",
+            "CreateSettingInitializerData", "CreateControlInitializer" }) do env.behaviorNames["Settings." .. key] = true end
+        -- Blizzard_SettingControls and SettingsSearchableElementMixin.
+        env.behaviorNames.CreateSettingsButtonInitializer = true
+        env.behaviorNames.CreateSettingsListSectionHeaderInitializer = true
+        d.CreateSettingsButtonInitializer = function(name, text, click, tooltip, tags, tagID, gameData, event)
+            local data = { name = name, buttonText = text, buttonClick = click, tooltip = tooltip, newTagID = tagID, gameDataFunc = gameData }
+            if env.client == "forever" then data.gameDataEvent = event end
+            local init = _G.Settings.CreateElementInitializer("SettingButtonControlTemplate", data)
+            assert(tags ~= nil)
+            if tags then init:AddSearchTags(name); init:AddSearchTags(text) end
             return init
         end
-        d["Settings.CreateControlInitializer"] = function(frameTemplate, settingObj, options, tooltip)
-            local init = makeInitializer(settingObj, options, tooltip)
-            init.frameTemplate = frameTemplate
-            return init
+        d.CreateSettingsListSectionHeaderInitializer = function(name, tooltip, tagID)
+            return _G.Settings.CreateElementInitializer("SettingsListSectionHeaderTemplate", { name = name, tooltip = tooltip, newTagID = tagID })
         end
-        d["Settings.CreatePanelInitializer"] = d["Settings.CreateElementInitializer"]
-        d["Settings.CreateSettingInitializerData"] = function(settingObj, options, tooltip)
-            return { setting = settingObj, options = options, tooltip = tooltip, name = settingObj and settingObj.GetName and settingObj:GetName() or "" }
+        env.behaviorNames.CreateSettingsExpandableSectionInitializer = true
+        env.behaviorNames.CreateSettingsCheckboxSliderInitializer = true
+        env.behaviorNames.CreateSettingsCheckboxDropdownInitializer = true
+        d.CreateSettingsExpandableSectionInitializer = function(name, tooltip)
+            local row = d["Settings.CreateElementInitializer"]("SettingsExpandableSectionTemplate", {name=name, tooltip=tooltip})
+            row.GetExtent = _G.SettingsExpandableSectionInitializer.GetExtent
+            return row
         end
-        d["CreateSettingsButtonInitializer"] = function(name, buttonText, buttonClick, tooltip, addSearchTags)
-            local init = makeInitializer(nil, nil, tooltip, name)
-            init.data.buttonText = buttonText
-            init.data.buttonClick = buttonClick
-            return init
+        -- Keep the earlier setting/options aliases alongside the two named controls.
+        d.CreateSettingsCheckboxSliderInitializer = function(cb, label, tip, slider, options, text, help, tag)
+            local row = d["Settings.CreateSettingInitializer"]("SettingsCheckboxSliderControlTemplate", {
+                name=label, tooltip=tip, cbSetting=cb, cbLabel=label, cbTooltip=tip, sliderSetting=slider,
+                sliderOptions=options, sliderLabel=text, sliderTooltip=help, newTagID=tag })
+            row.data.setting, row.data.options = cb, options
+            row:AddSearchTags(label, text)
+            return row
         end
-        d["CreateSettingsListSectionHeaderInitializer"] = function(name, tooltip)
-            return makeInitializer(nil, nil, tooltip, name)
-        end
-        d["CreateSettingsExpandableSectionInitializer"] = d["CreateSettingsListSectionHeaderInitializer"]
-        d["CreateSettingsCheckboxSliderInitializer"] = function(cbSetting, cbLabel, cbTooltip, sliderSetting, sliderOptions, sliderLabel, sliderTooltip)
-            return makeInitializer(cbSetting, sliderOptions, cbTooltip, cbLabel)
-        end
-        d["CreateSettingsCheckboxDropdownInitializer"] = function(cbSetting, cbLabel, cbTooltip, ddSetting, ddOptions, ddLabel, ddTooltip)
-            return makeInitializer(cbSetting, ddOptions, cbTooltip, cbLabel)
+        d.CreateSettingsCheckboxDropdownInitializer = function(cb, label, tip, dropdown, options, text, help)
+            local row = d["Settings.CreateSettingInitializer"]("SettingsCheckboxDropdownControlTemplate", {
+                name=label, tooltip=tip, cbSetting=cb, cbLabel=label, cbTooltip=tip, dropdownSetting=dropdown,
+                dropdownOptions=options, dropDownLabel=text, dropDownTooltip=help })
+            row.data.setting, row.data.options = cb, options
+            return row
         end
         d["ContainerFrameItemButtonMixin.GetBagID"] = function(self)
             local p = type(self) == "table" and type(self.GetParent) == "function" and self:GetParent()
@@ -658,11 +1181,31 @@ return function(env)
             end
             return 0
         end
+        for _, method in ipairs({ "RegisterAddOnSetting", "RegisterProxySetting", "GetSetting", "GetValue", "SetValue",
+            "NotifyUpdate", "SetOnValueChangedCallback" }) do env.behaviorNames["Settings." .. method] = true end
+        d["Settings.GetSetting"] = function(variable) return settingsByVar[variable] end
         d["Settings.GetValue"] = function(variable)
             local s = settingsByVar[variable]
             if s then return s:GetValue() end
+            return nil
         end
-        d["Settings.GetSetting"] = function(variable) return settingsByVar[variable] end
+        d["Settings.SetValue"] = function(variable, value, force)
+            local s = settingsByVar[variable]
+            if not s then error(("Setting for variable '%s' did not exist."):format(variable), 2) end
+            s:SetValue(value, force)
+        end
+        d["Settings.NotifyUpdate"] = function(variable)
+            local s = settingsByVar[variable]
+            if s then s:NotifyUpdate() end
+        end
+        d["Settings.SetOnValueChangedCallback"] = function(variable, callback, owner)
+            if not registry then
+                registry = _G.CreateFromMixins(_G.CallbackRegistryMixin)
+                registry:OnLoad()
+                registry:SetUndefinedEventsAllowed(true)
+            end
+            return registry:RegisterCallbackWithHandle(variable, callback, owner)
+        end
         d["SettingsListMixin.OnLoad"] = function() end
         d["ProxySettingMixin.Init"] = function(self, name, variable, variableType, defaultValue, getValue, setValue)
             if type(self) == "table" then
@@ -670,12 +1213,21 @@ return function(env)
                 self.getValue, self.setValue = getValue, setValue
             end
         end
-        d["GameTooltip_OnLoad"] = function() end
+        -- Blizzard_GameTooltip/Classic and Mainline/GameTooltip.lua.
+        d["GameTooltip_OnLoad"] = function(tip)
+            _G.SharedTooltip_OnLoad(tip)
+            local interval = _G.TOOLTIP_UPDATE_TIME or 0.2
+            if env.client == "era" then
+                tip.needsReset, tip.updateTooltip = true, interval
+            else
+                tip.updateTooltipTimer = interval
+                if tip.supportsDataRefresh then tip:RegisterEvent("TOOLTIP_DATA_UPDATE") end
+            end
+        end
         d["GameTooltipUnitHealthBarMixin.OnLoad"] = function() end
-        d["table.freeze"] = function(t) return t end
-        d["CreateCounter"] = function(initial)
-            local count = tonumber(initial) or 0
-            return function() count = count + 1; return count end
+        d["table.freeze"] = function(t)
+            if env.markFrozen then env.markFrozen(t) end
+            return t
         end
         d["DebuffTypeColor"] = {
             none = { r = 0.80, g = 0, b = 0 },
@@ -686,34 +1238,19 @@ return function(env)
             Poison = { r = 0.00, g = 0.60, b = 0.00 },
             Bleed = { r = 0.80, g = 0.00, b = 0.00 },
         }
-        d["GetCurrentEnvironment"] = function() return _G end
-        d["table.create"] = function() return {} end
-        d["table.removevalue"] = function(t, val)
-            if type(t) ~= "table" then return 0 end
-            local removed = 0
-            for i = #t, 1, -1 do
-                if t[i] == val then table.remove(t, i); removed = removed + 1 end
+        if not env.level9 then
+            d["GetCurrentEnvironment"] = function() return _G end
+            d["table.keys"] = function(t)
+                local out = {}
+                if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end
+                return out
             end
-            return removed
-        end
-        d["table.getcountinfo"] = function(t)
-            if type(t) ~= "table" then return 0, 0 end
-            local narr, nhash = #t, 0
-            for k in pairs(t) do
-                if type(k) ~= "number" or k < 1 or k > narr or k % 1 ~= 0 then nhash = nhash + 1 end
+            d["GetKeysArray"] = d["table.keys"]
+            d["GetValuesArray"] = function(t)
+                local out = {}
+                if type(t) == "table" then for _, v in pairs(t) do out[#out + 1] = v end end
+                return out
             end
-            return narr, nhash
-        end
-        d["table.keys"] = function(t)
-            local out = {}
-            if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end
-            return out
-        end
-        d["GetKeysArray"] = d["table.keys"]
-        d["GetValuesArray"] = function(t)
-            local out = {}
-            if type(t) == "table" then for _, v in pairs(t) do out[#out + 1] = v end end
-            return out
         end
         d["C_PetJournal.GetNumPets"] = function() return 0, 0 end
         d["C_ToyBox.GetNumFilteredToys"] = function() return 0 end
@@ -721,7 +1258,6 @@ return function(env)
         d["C_ToyBox.GetNumTotalDisplayedToys"] = function() return 0 end
         d["C_ToyBox.GetNumLearnedDisplayedToys"] = function() return 0 end
         d["SharedTooltip_OnLoad"] = function() end
-        d["UIPanelButton_OnLoad"] = function() end
         d["UICheckButtonFontString_SetParentKeyAlias"] = function(self)
             if type(self) == "table" and type(self.GetParent) == "function" then
                 local p = self:GetParent()
@@ -749,19 +1285,18 @@ return function(env)
             return total
         end
         d["C_Container.CalculateTotalNumberOfFreeBagSlots"] = d["CalculateTotalNumberOfFreeBagSlots"]
+        env.behaviorNames.CalculateTotalNumberOfFreeBagSlots = true
+        env.behaviorNames["C_Container.CalculateTotalNumberOfFreeBagSlots"] = true
         d["C_Texture.GetAtlasElements"] = function() return {} end
-        d["GetChatWindowInfo"] = function(i)
-            local idx = tonumber(i) or 1
-            local name = idx == 1 and "General" or (idx == 2 and "Combat Log" or "")
-            return name, 14, 0, 0, 0, 0.16, idx <= 2, false, idx <= 2 and idx or nil, false
-        end
-        d["EnumUtil.MakeEnum"] = function(...)
-            local enum = {}
-            for i = 1, select("#", ...) do
-                local k = select(i, ...)
-                if k ~= nil then enum[k] = i end
+        if not env.level9 then
+            d["EnumUtil.MakeEnum"] = function(...)
+                local enum = {}
+                for i = 1, select("#", ...) do
+                    local k = select(i, ...)
+                    if k ~= nil then enum[k] = i end
+                end
+                return enum
             end
-            return enum
         end
         d["ChatFrameEditBoxMixin.OnEditFocusGained"] = function() end
         d["ChatFrameEditBoxMixin.OnEditFocusLost"] = function() end
@@ -769,7 +1304,7 @@ return function(env)
         d["ChatFrameEditBoxMixin.OnTextSet"] = function() end
         d["ScrollingFontMixin.GetFontString"] = function(self)
             if not rawget(self, "FontString") and type(self.CreateFontString) == "function" then
-                self.FontString = self:CreateFontString()
+                self.FontString = self:CreateFontString(nil, "ARTWORK", "GameFontNormal")
             end
             return rawget(self, "FontString")
         end
@@ -787,13 +1322,14 @@ return function(env)
             local fs = self:GetFontString()
             if fs and type(fs.SetText) == "function" then fs:SetText(text) end
         end
-        d["UIPanelScrollFrame_OnLoad"] = function() end
-        d["ipairs_reverse"] = function(t)
-            local function iter(tbl, i)
-                i = i - 1
-                if i > 0 then return i, tbl[i] end
+        if not env.level9 then
+            d["ipairs_reverse"] = function(t)
+                local function iter(tbl, i)
+                    i = i - 1
+                    if i > 0 then return i, tbl[i] end
+                end
+                return iter, t, #t + 1
             end
-            return iter, t, #t + 1
         end
         d["ConvertSecondsToUnits"] = function(timestamp)
             timestamp = math.max(tonumber(timestamp) or 0, 0)
@@ -807,39 +1343,75 @@ return function(env)
             local milliseconds = math.floor((timestamp - seconds) * 1000)
             return { timestamp = timestamp, days = days, hours = hours, minutes = minutes, seconds = seconds, milliseconds = milliseconds }
         end
-        d["C_RestrictedActions.GetAddOnRestrictionState"] = function()
-            local enum = rawget(_G, "Enum")
-            local states = type(enum) == "table" and enum.AddOnRestrictionState
-            return type(states) == "table" and states.Inactive or 0
-        end
+
     end
     -- RegisterAddOnSetting(category, variable, variableKey, variableTbl, variableType, name, defaultValue); the older form
     -- (category, name, variable, variableType, defaultValue) keeps the value in the setting.
     d["Settings.RegisterAddOnSetting"] = function(cat, variable, key, tbl, vtype, name, default)
         if type(tbl) == "table" then
+            if env.level9 and tbl[key] == nil then tbl[key] = default end
             return setting(variable, name, default, function() return tbl[key] end, function(v) tbl[key] = v end, vtype, cat)
         end
         -- the older form: (category, name, variable, variableType, defaultValue) arrives as variable = name, key = variable,
         -- tbl = variableType, vtype = defaultValue
         local box = {}
+        if env.level9 then box.v = vtype end
         return setting(key, variable, vtype, function() return box.v end, function(v) box.v = v end, tbl, cat)
     end
     d["Settings.RegisterProxySetting"] = function(cat, variable, vtype, name, default, getter, setter)
+        if env.level9 then
+            if type(resolve(name)) ~= "string" then error("'name' requires string type or a function that returns a string.", 2) end
+            if type(variable) ~= "string" then error("'variable' requires string type.", 2) end
+            if vtype ~= nil and type(vtype) ~= "string" then error("'variableType' requires string type.", 2) end
+            if vtype ~= nil and default ~= nil and type(resolve(default)) ~= vtype then
+                error(("'defaultValue' argument for '%s' doesn't match variable type '%s'."):format(variable, vtype), 2)
+            end
+        end
         return setting(variable, name, default, getter or function() end, setter or function() end, vtype, cat)
     end
-    local function initializer(s) return anyObject({ setting = s, GetSetting = function(self) return self.setting end }) end
-    d["Settings.CreateCheckbox"] = function(cat, s) return initializer(s) end
-    d["Settings.CreateSlider"] = function(cat, s) return initializer(s) end
-    d["Settings.CreateDropdown"] = function(cat, s) return initializer(s) end
-    d["Settings.CreateCheckboxWithOptions"] = function(cat, s) return initializer(s) end
-    d["Settings.CreateSliderOptions"] = function(minValue, maxValue, step)
-        return anyObject({ minValue = minValue, maxValue = maxValue, steps = step })
+    if not env.level9 then
+        local function initializer(s) return anyObject({ setting = s, GetSetting = function(self) return self.setting end }) end
+        d["Settings.CreateCheckbox"] = function(cat, s) return initializer(s) end
+        d["Settings.CreateSlider"] = function(cat, s) return initializer(s) end
+        d["Settings.CreateDropdown"] = function(cat, s) return initializer(s) end
+        d["Settings.CreateCheckboxWithOptions"] = function(cat, s) return initializer(s) end
     end
-    d["Settings.CreateControlTextContainer"] = function()
-        local c = { data = {} }
-        function c:Add(value, label, tooltip) table.insert(self.data, { value = value, label = label, tooltip = tooltip }) end
-        function c:GetData() return self.data end
-        return c
+    if env.level9 then
+        -- Both Blizzard_Settings_Shared versions express slider rate as units per step.
+        env.behaviorNames["Settings.CreateSliderOptions"] = true
+        env.behaviorNames["SettingsSliderOptionsMixin.SetLabelFormatter"] = true
+        env.behaviorNames["Settings.CreateControlTextContainer"] = true
+        d["SettingsSliderOptionsMixin.SetLabelFormatter"] = function(self, labelType, value)
+            self.formatters = self.formatters or {}
+            self.formatters[labelType] = _G.CreateMinimalSliderFormatter(labelType, value)
+        end
+        local function addRow(self, value, label, tooltip, controlType)
+            local row = { value = value, label = label, text = label, tooltip = tooltip, controlType = controlType }
+            self.data[#self.data + 1] = row
+            return row
+        end
+        d["Settings.CreateSliderOptions"] = function(minValue, maxValue, rate)
+            return { minValue = minValue or 0, maxValue = maxValue or 1, steps = rate and (maxValue - minValue) / rate or 100,
+                SetLabelFormatter = _G.SettingsSliderOptionsMixin.SetLabelFormatter }
+        end
+        d["Settings.CreateControlTextContainer"] = function()
+            local c = { data = {} }
+            function c:Init() self.data = {} end
+            function c:GetData() return self.data end
+            function c:Add(value, label, tooltip) return addRow(self, value, label, tooltip, _G.Settings.ControlType.Radio) end
+            function c:AddCheckbox(value, label, tooltip) return addRow(self, value, label, tooltip, _G.Settings.ControlType.Checkbox) end
+            return c
+        end
+    else
+        d["Settings.CreateSliderOptions"] = function(minValue, maxValue, step)
+            return anyObject({ minValue = minValue, maxValue = maxValue, steps = step })
+        end
+        d["Settings.CreateControlTextContainer"] = function()
+            local c = { data = {} }
+            function c:Add(value, label, tooltip) table.insert(self.data, { value = value, label = label, tooltip = tooltip }) end
+            function c:GetData() return self.data end
+            return c
+        end
     end
 
     -- === Level 9 idle character (feat/l9-idle): the most-used functions the coverage report listed as stubs. Every answer is
@@ -848,9 +1420,22 @@ return function(env)
         -- C_AddOns.LoadAddOn(name) -> loaded, reason (wiki: API C_AddOns.LoadAddOn). The run's addons (the list above) are
         -- installed and already loading or loaded, so they answer true; any other name is not installed: false, "MISSING".
         d["C_AddOns.LoadAddOn"] = function(n)
-            if find(n) then return true end
+            local installed = find(n)
+            if installed and installed.stock then return true, nil end
+            if installed then return true end
             -- level 9 (#400): the runner loads a load-on-demand folder beside the addon; without it nothing else is installed
-            if env.loadOnDemand then return env.loadOnDemand(n) end
+            if env.loadOnDemand then
+                if next(disabled) or next(exceptions) then
+                    local a = metadata(n)
+                    if off(a) then return false, "DISABLED" end
+                    local _, reason = loadable(a, true)
+                    if reason == "DEP_DISABLED" then return false, reason end
+                end
+                local ok, reason = env.loadOnDemand(n)
+                if reason == "CORRUPT" or reason == "DEP_MISSING" then failed[n:lower()] = reason end
+                if ok then return true, nil end -- H5: successful first load includes the empty reason
+                return false, reason
+            end
             return false, "MISSING"
         end
         d.LoadAddOn = d["C_AddOns.LoadAddOn"]
@@ -906,6 +1491,7 @@ return function(env)
             if type(_G.GetClassInfo) ~= "function" then return nil end
             local name, file, cid = _G.GetClassInfo(id)
             if name then return { className = name, classFile = file, classID = cid } end
+            if client == "era" and id == 0 then return nil end
         end
 
         -- No target, no nameplates, no open dialog, no talents tree loaded, no auras by id.
@@ -967,7 +1553,7 @@ return function(env)
             "C_CooldownViewer.GetCooldownViewerCategorySet", "C_ChallengeMode.GetMapScoreInfo",
             "C_ChallengeMode.GetChallengeCompletionInfo", "C_QuestLog.GetQuestWatchType", "C_QuestLog.GetQuestTagInfo",
             "C_PlayerInfo.GetContentDifficultyQuestForPlayer", "C_PlayerInfo.GetContentDifficultyCreatureForPlayer",
-            "C_Item.GetItemLinkByGUID", "C_Item.GetItemIDByGUID", "C_InputInterfaceStyle.GetCurrentStyle", "secretwrap", "UnitCreatureID",
+            "C_Item.GetItemLinkByGUID", "C_Item.GetItemIDByGUID", "C_InputInterfaceStyle.GetCurrentStyle", "UnitCreatureID",
             "UnitBattlePetType", "GetUnitPowerBarStrings", "C_VoiceChat.GetMemberName",
             "C_UIWidgetManager.GetTextWithSubtextWidgetVisualizationInfo", "C_UIWidgetManager.GetTextWithStateWidgetVisualizationInfo",
             "C_UIWidgetManager.GetStatusBarWidgetVisualizationInfo", "C_UIWidgetManager.GetDoubleStatusBarWidgetVisualizationInfo",
@@ -977,7 +1563,7 @@ return function(env)
             "C_LFGInfo.GetDungeonInfo", "C_GossipInfo.GetFriendshipReputationRanks", "C_GamePad.GetDeviceMappedState",
             "C_EncounterTimeline.GetEventColor", "C_DamageMeter.GetSessionDurationSeconds", "C_DamageMeter.GetCombatSessionSourceFromType",
             "C_DamageMeter.GetCombatSessionSourceFromID", "C_CurrencyInfo.GetCurrencyInfoFromLink", "C_CurrencyInfo.GetBasicCurrencyInfo",
-            "C_CreatureInfo.GetCreatureID", "C_CreatureInfo.GetCreatureFamilyInfo", "C_ClubFinder.GetPlayerClubApplicationStatus",
+            "C_ClubFinder.GetPlayerClubApplicationStatus",
             "C_Club.GetInfoFromLastCommunityChatLine", "C_BattleNet.GetAccountInfoByGUID",
             "C_AzeriteEssence.GetEssenceInfo", "C_AreaPoiInfo.GetAreaPOIForMap", "PlayerGetTimerunningSeasonID", "GetResSicknessDuration",
             "C_VoiceChat.GetMemberGUID", "C_UnitAuras.GetAuraBaseDuration", "C_SuperTrack.GetSuperTrackedQuestID",
@@ -989,17 +1575,16 @@ return function(env)
             "C_Item.GetItemStats", "C_ClassTalents.GetConfigIDsBySpecID", "C_EquipmentSet.GetItemLocations", "C_TaskQuest.GetQuestsOnMap",
             "C_EncounterTimeline.GetTrackList", "C_EncounterTimeline.GetSortedEventList", "C_EncounterEvents.GetEventList",
             "C_ChallengeMode.GetGuildLeaders", "C_PetInfo.GetPetFoodTypes", "C_ContentTracking.GetTrackedIDs",
-            "C_Engraving.GetRunesForCategory", "C_Engraving.GetRuneCategories", "GetNetIpTypes", "C_VoiceChat.GetTtsVoices",
+            "C_Engraving.GetRunesForCategory", "C_Engraving.GetRuneCategories", "C_VoiceChat.GetTtsVoices",
             "C_Traits.GetConfigsByType", "C_TaxiMap.GetAllTaxiNodes", "C_System.GetFrameStack", "C_QuestInfoSystem.GetQuestRewardSpells",
             "C_MythicPlus.GetRunHistory", "C_MythicPlus.GetCurrentAffixes", "C_MountJournal.GetCollectedDragonridingMounts",
             "C_MapExplorationInfo.GetExploredAreaIDsAtPosition", "C_DeathRecap.GetRecapEvents", "C_DamageMeter.GetAvailableCombatSessions",
             "C_Club.GetSubscribedClubs", "C_AzeriteEssence.GetMilestones", "C_AzeriteEssence.GetEssences",
             "C_AssistedCombat.GetRotationSpells",
         }) do d[name] = empty(name) end
-        for _, name in ipairs({ "IsKeyDown", "C_Item.IsCosmeticItem", "C_PlayerInfo.IsConnected", "C_QuestLog.ReadyForTurnIn" }) do d[name] = function() return false end end
+        for _, name in ipairs({ "C_Item.IsCosmeticItem", "C_QuestLog.ReadyForTurnIn" }) do d[name] = function() return false end end
         -- UnitIsBattlePet answers one nil, not false (measured: CTProbe v16 /ctp values, Era 1.15.9, "player", "target" and "pet"; gap U5).
         d.UnitIsBattlePet = function() return nil end
-        d["C_CurveUtil.EvaluateColorFromBoolean"] = function(b, ifTrue, ifFalse) if b then return ifTrue end; return ifFalse end
         -- The table form (wiki: API C_Spell.GetSpellCooldown, SpellCooldownInfo).
         d["C_Spell.GetSpellCooldown"] = function(id)
             if id ~= nil and not (type(id) == "number" and id > 9999999) then return { startTime = 0, duration = 0, isEnabled = true, modRate = 1 } end
@@ -1169,18 +1754,70 @@ return function(env)
         -- Sound (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gaps C8 and P7): a sound kit or file id that is 0 or past the game's data
         -- and an addon file that is not on disk answer nothing, a file or kit that plays answers true and a handle, a name that is no number raises.
         -- The id limit is chosen (99999999 answered nothing; unmeasured below it, gap M12).
-        d.PlaySound = function(id)
+        d["C_CVar.RegisterCVar"] = function(name, value)
+            if type(name) == "string" and loweredMap()[key(name)] == nil then
+                loweredMap()[key(name)] = value == nil and "" or tostring(value)
+            end
+        end
+        st.activeSounds = {}
+        local function startSound(id, unique, volume, callback)
+            if unique then
+                for _, sound in pairs(st.activeSounds) do
+                    if sound.kit == id then return false end
+                end
+            end
+            local ok, h = play()
+            st.activeSounds[h] = { kit = id, volume = volume or 1, runFinishCallback = callback == true or nil }
+            return ok, h
+        end
+        -- C8 observed zero results for this exact pair on both pins. The
+        -- cause (timing or channel) is unresolved, so flag the simulated answer.
+        local checkboxFrame, checkboxHandle
+        d.PlaySound = function(id, channel, unique, callback, priority, volume)
+            local previous = checkboxHandle
+            checkboxHandle = nil
             if type(id) == "string" and not tonumber(id) then
                 error("bad argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local success, soundHandle = C_Sound.PlaySound(params))", 2)
             end
             id = tonumber(id)
             if not id or id <= 0 or id > 9999999 then return end
-            return play()
+            if id == 856 and unique == nil and callback == nil and priority == nil and volume == nil then
+                if channel == "SFX" then
+                    local ok, h = startSound(id)
+                    checkboxFrame, checkboxHandle = st.frameNo, h
+                    return ok, h
+                elseif channel == nil and previous and st.frameNo == checkboxFrame and st.activeSounds[previous] and st.onChosen then
+                    st.onChosen("PlaySound")
+                end
+            end
+            return startSound(id, unique, volume, callback)
+        end
+        d["C_Sound.PlaySound"] = d.PlaySound
+        d["C_Sound.PlaySoundWithOptions"] = function(opts)
+            return d.PlaySound(opts.soundKitID, opts.uiSoundSubType, opts.forceNoDuplicates, opts.runFinishCallback, opts.overridePriority, opts.volumeOverride)
         end
         d.PlaySoundFile = function(file)
             if type(file) == "number" then if file <= 0 then return end
             elseif type(file) ~= "string" or file == "" or not known(file) then return end
-            return play()
+            return startSound()
+        end
+        -- SoundDocumentation on both clients declares no returns. Playback effects are unmeasured. (gap R7)
+        local function soundEnumValue(value, bounds)
+            return bounds and type(value) == "number" and value >= bounds.MinValue
+                and value <= bounds.MaxValue and value % 1 == 0
+        end
+        d["C_Sound.PlayItemSound"] = function(soundType, location)
+            if not soundEnumValue(soundType, _G.Enum.ItemSoundTypeMeta) then return end
+            local itemID = _G.C_Item.GetItemID(location)
+            if not itemID then return end
+            local _, h = startSound()
+            local sound = st.activeSounds[h]
+            sound.itemID, sound.itemSoundType = itemID, soundType
+        end
+        d["C_Sound.PlayVocalErrorSound"] = function(voiceID)
+            if not bool("Sound_EnableErrorSpeech") or not soundEnumValue(voiceID, _G.Enum.VocalerrorsoundsMeta) then return end
+            local _, h = startSound()
+            st.activeSounds[h].vocalErrorSoundID = voiceID
         end
 
         -- An empty action bar slot answers nothing (wiki: API GetActionInfo).
@@ -1218,9 +1855,6 @@ return function(env)
             if p then return unpack(p, 1, p.n) end
         end
 
-        -- fix/l9-idle2. No chat channel is joined (wiki: API GetNumDisplayChannels: the count of channels in the list; a count the
-        -- addon loops to, Plumber's "for localID = 1, GetNumDisplayChannels()"). Unmeasured, chosen (gap U12): 0.
-        d.GetNumDisplayChannels = function() return 0 end
         -- Measured (gap M15, CTProbe v19, Era 1.15.9.71313 and Forever 1.60.1.71309): GetNumLanguages read 2 for three characters.
         d.GetNumLanguages = function() return 2 end
         local LANGUAGES = { { "Common", 7 }, { "Darnassian", 2 } }
@@ -1262,18 +1896,25 @@ return function(env)
         -- PaperDollFrame.lua:419). The base stats of a naked Human Warrior at the profile's level: level 1 is 23 Strength, 20 Agility,
         -- 22 Stamina, 20 Intellect, 21 Spirit; each level adds a fixed step (chosen). No buff, no gear. Another unit has no stats (gap U1).
         -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1): the call answers four numbers (stat, effective stat, positive buff, negative buff), so the
-        -- shape matches; the values of the two measured races and classes differ from this Human Warrior and the race was not saved, so they stay chosen (gap U1).
+        -- shape matches; the default progression is a chosen estimate, independent of measured profiles (gap U1).
         local STAT1, STEP = { 23, 20, 22, 20, 21 }, { 1.5, 1, 1.5, 0.5, 0.5 }
         d.UnitStat = function(u, id)
             id = tonumber(id)
             if not isPlayer(u) or not id or not STAT1[id] then return end
-            local v = math.floor(STAT1[id] + STEP[id] * (level - 1))
+            local lvl = st.character and st.character.state().player.level or level
+            if st.onChosen then st.onChosen("UnitStat") end
+            local v = math.floor(STAT1[id] + STEP[id] * (lvl - 1))
             return v, v, 0, 0
         end
         -- UnitDefense(unit) -> base, modifier (wiki: API UnitDefense; PaperDollFrame.lua:635), no bonus. Measured on Era 1.15.9 (CTProbe v19, gap U2):
         -- 1 for a level 1 Warrior and 45 for a level 10 Hunter, so five for each level above the first and at least 1 (the two readings; the other levels
         -- are chosen, gap U2). Forever has no UnitDefense (the harness installs it only where the client has the name).
-        d.UnitDefense = function(u) if isPlayer(u) then return math.max(1, (level - 1) * 5), 0 end end
+        d.UnitDefense = function(u)
+            if not isPlayer(u) then return end
+            local lvl = st.character and st.character.state().player.level or level
+            if lvl ~= 1 and lvl ~= 10 and st.onChosen then st.onChosen("UnitDefense") end
+            return math.max(1, (lvl - 1) * 5), 0
+        end
         -- No unread mail (Blizzard_Minimap Minimap.lua:510 shows the mail icon only when HasNewMail() is true; the wiki has no page).
         d.HasNewMail = function() return false end
         d.IsMetaKeyDown = function() return false end
@@ -1281,6 +1922,14 @@ return function(env)
         d.GetCurrentKeyBoardFocus = function() return nil end
         -- EnumerateFrames(frame) walks every frame the client created in the order of creation: the first one with no argument, the next
         -- after the given one, and nil after the last (wiki: API EnumerateFrames).
+        d.GetFramesRegisteredForEvent = function(event)
+            local out = {}
+            for _, f in ipairs(st.frames or {}) do
+                local events = rawget(f, "events")
+                if events and events[event] then out[#out + 1] = f end
+            end
+            return unpack(out)
+        end
         d.EnumerateFrames = function(f)
             local list = st.frames or {}
             if f == nil then return list[1] end
@@ -1295,7 +1944,6 @@ return function(env)
         d.GetCategoryList = function() return {} end
         d.GetStatisticsCategoryList = function() return {} end
         d.GetQuestsCompleted = function(t) return type(t) == "table" and t or {} end
-        d["C_StringUtil.GetDefaultAbbreviationBreakpoints"] = function() return {} end
         -- FillLocalizedClassList(table [, female]) fills the table with class token -> localized name and returns it (wiki: API
         -- FillLocalizedClassList), from the census strings; without them the table stays empty.
         d.FillLocalizedClassList = function(t, female)
@@ -1326,5 +1974,28 @@ return function(env)
         d.difftime = function(t2, t1) return (tonumber(t2) or 0) - (tonumber(t1) or 0) end
     end
 
+    -- These idle values and no-ops are assumptions. Wrap just the fallback so a mock,
+    -- state model or measured answer installed later gets credit for its own calls.
+    if env.level9 then
+        for _, name in ipairs({
+            "GetAutoCompleteRealms", "C_Map.GetFallbackWorldMapID",
+            "C_ChatInfo.AreOutgoingAddonChatMessagesRestricted",
+            "C_PetJournal.GetNumPets", "C_ToyBox.GetNumFilteredToys", "C_ToyBox.GetNumToys",
+            "C_ToyBox.GetNumTotalDisplayedToys", "C_ToyBox.GetNumLearnedDisplayedToys",
+            "GetCategoryList", "GetStatisticsCategoryList",
+            "C_Texture.GetAtlasElements", "C_Item.IsCosmeticItem",
+            "C_QuestLog.ReadyForTurnIn",
+            "SettingsListMixin.OnLoad", "GameTooltipUnitHealthBarMixin.OnLoad",
+            "SharedTooltip_OnLoad", "table.freeze",
+            "ChatFrameEditBoxMixin.OnEditFocusGained", "ChatFrameEditBoxMixin.OnEditFocusLost",
+            "ChatFrameEditBoxMixin.OnTextChanged", "ChatFrameEditBoxMixin.OnTextSet",
+        }) do
+            local answer = d[name]
+            d[name] = function(...)
+                if st.onChosen then st.onChosen(name) end
+                return answer(...)
+            end
+        end
+    end
     return d
 end

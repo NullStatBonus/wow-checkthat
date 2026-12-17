@@ -1,0 +1,3 @@
+- [x] 1.1 Test stock entry points and command parsing against local sources.
+- [x] 1.2 Implement and test supported client requests and virtual windows.
+- [x] 1.3 Validate callback counts, source overlap and fixture limits.

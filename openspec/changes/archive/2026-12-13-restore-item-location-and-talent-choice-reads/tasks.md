@@ -1,0 +1,4 @@
+- [x] Reproduce the failures on the previous checkpoint.
+- [x] Restore location checks and add a slot reuse regression.
+- [x] Check the large choice border and font against both source trees.
+- [x] Run focused tests in packaged and source modes.

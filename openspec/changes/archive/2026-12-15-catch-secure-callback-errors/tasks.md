@@ -1,0 +1,1 @@
+- [x] Reproduce a false pass across a timer and reload. Test both clients, ordinary opt-outs, and successful callbacks.

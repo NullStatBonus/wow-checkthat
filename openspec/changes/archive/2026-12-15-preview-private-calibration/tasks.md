@@ -1,0 +1,3 @@
+- [x] Isolate current rows and require a successful named replay.
+- [x] Test stale rows, missing tests, drift and candidate isolation.
+- [x] Compare private chat and selection recordings and document commands.

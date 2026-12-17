@@ -1,0 +1,3 @@
+- [x] Verify auction sorting and independent requests.
+- [x] Exercise social controls and quest acknowledgement.
+- [x] Check source identity and hook classification on both clients.

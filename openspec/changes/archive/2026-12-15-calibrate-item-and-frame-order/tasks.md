@@ -1,0 +1,4 @@
+- [x] Compare the recorded item failure and both callback policies.
+- [x] Replay nested timers and check idle frame protection.
+- [x] Check reputation viewport geometry against both clients.
+- [x] Document simulation choices and run targeted regressions.

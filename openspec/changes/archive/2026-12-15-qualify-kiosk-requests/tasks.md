@@ -1,0 +1,3 @@
+- [x] Compare pinned callers with the two censuses and existing fixture.
+- [x] Reproduce missing confidence attribution and stale request replay.
+- [x] Cover both client boundaries and document the opt-in.

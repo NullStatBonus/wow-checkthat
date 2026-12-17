@@ -1,0 +1,4 @@
+- [x] Compare both inventories and review the matching stock callers.
+- [x] Test template enumeration, click identity, hardware profiles, console events and companion queries.
+- [x] Implement providers and verify the focused tests in both modes.
+- [x] Record the fixture contract and evidence limits.

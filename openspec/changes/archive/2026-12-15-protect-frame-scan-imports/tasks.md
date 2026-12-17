@@ -1,0 +1,3 @@
+- [x] Reproduce invalid imports and incorrect parent generation.
+- [x] Share validation and preserve prior files on rejection.
+- [x] Validate legacy input and compare regenerated maps with both shipped maps.

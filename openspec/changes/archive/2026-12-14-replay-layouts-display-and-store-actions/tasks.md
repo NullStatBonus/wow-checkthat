@@ -1,0 +1,4 @@
+- [x] 1.1 Check client pins, CTProbe inventory and provider ownership.
+- [x] 1.2 Reproduce gaps and connect state and source providers.
+- [x] 1.3 Check both focused configurations and provider overlap.
+- [x] 1.4 Document replay, input and account limitations.

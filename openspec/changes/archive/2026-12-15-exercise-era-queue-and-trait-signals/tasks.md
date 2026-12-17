@@ -1,0 +1,3 @@
+- [x] 1.1 Verify Era listener paths, payloads and feature guards.
+- [x] 1.2 Exercise queue, specialization and trait state changes.
+- [x] 1.3 Verify observed callbacks on both clients and document boundaries.

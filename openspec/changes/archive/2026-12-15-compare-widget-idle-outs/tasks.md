@@ -1,0 +1,3 @@
+- [x] Compare full and focused captures.
+- [x] Reject wrong window, boolean and error outcomes.
+- [x] Verify valid HTML calls, existing windows, line cleanup and UI overlap.

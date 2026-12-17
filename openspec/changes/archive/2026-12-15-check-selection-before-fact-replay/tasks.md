@@ -1,0 +1,3 @@
+- [x] Demonstrate six inconsistent selections accepted by extraction.
+- [x] Share selection checks with drift verification.
+- [x] Test legacy exports, valid selections and the full RowCheck evidence round trip on both clients.

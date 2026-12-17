@@ -1,0 +1,3 @@
+- [x] 1.1 Connect the stock token dialog and verify expiry, close and incomplete source.
+- [x] 1.2 Test quest level lookup, completion and shared offer lifetime.
+- [x] 1.3 Verify client event triggers, source overlap and author guidance.

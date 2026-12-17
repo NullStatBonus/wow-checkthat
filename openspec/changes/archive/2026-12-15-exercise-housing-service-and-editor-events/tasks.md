@@ -1,0 +1,3 @@
+- [x] Compare the pinned contracts, client inventories and existing providers.
+- [x] Add focused snapshot and variant identity tests.
+- [x] Verify listener attribution, client boundaries and payload contracts.

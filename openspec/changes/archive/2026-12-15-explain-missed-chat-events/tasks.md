@@ -1,0 +1,3 @@
+- [x] Check session timing and first-window subscriptions.
+- [x] Reproduce missing mode and ambiguous-match diagnostics.
+- [x] Test rejection reasons, privacy and subsequent success.

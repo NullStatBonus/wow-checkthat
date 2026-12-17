@@ -1,0 +1,3 @@
+- [x] Test channel arity, repeat order, false values and combat interruption.
+- [x] Add controls to grouped collection and keep historical replay.
+- [x] Validate probe manifest and both-client reader tests.

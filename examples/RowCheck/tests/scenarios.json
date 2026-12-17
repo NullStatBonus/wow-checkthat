@@ -1,0 +1,52 @@
+{
+  "era": {
+    "row.restore": {
+      "checks": [
+        "last row selected",
+        "selection before reload",
+        "stored selection",
+        "background restore",
+        "restored offset",
+        "selection label",
+        "selected row inside viewport",
+        "selection facts",
+        "view closed"
+      ],
+      "eventSequence": [
+        {
+          "event": "ADDON_LOADED",
+          "source": "simulator"
+        },
+        {
+          "event": "ADDON_LOADED",
+          "source": "simulator"
+        }
+      ]
+    }
+  },
+  "forever": {
+    "row.restore": {
+      "checks": [
+        "last row selected",
+        "selection before reload",
+        "stored selection",
+        "background restore",
+        "restored offset",
+        "selection label",
+        "selected row inside viewport",
+        "selection facts",
+        "view closed"
+      ],
+      "eventSequence": [
+        {
+          "event": "ADDON_LOADED",
+          "source": "simulator"
+        },
+        {
+          "event": "ADDON_LOADED",
+          "source": "simulator"
+        }
+      ]
+    }
+  }
+}

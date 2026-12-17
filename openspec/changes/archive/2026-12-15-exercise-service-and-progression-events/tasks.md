@@ -1,0 +1,3 @@
+- [x] Check both inventories, stock consumers and feature evidence.
+- [x] Add listener scenarios and regression checks for response attribution.
+- [x] Check recruitment support gating and document the evidence limits.

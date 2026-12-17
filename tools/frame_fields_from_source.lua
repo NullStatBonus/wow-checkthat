@@ -7,7 +7,7 @@
 -- one level only). "f" holds what the frame's mixins assign on self at the top of OnLoad or Init with a simple constructor, and
 -- its KeyValues. A value is a number, a boolean, a string, or an array [ "CreateFramePoolCollection" ] naming a constructor
 -- called with no arguments ("{}" is an empty table). A node written once is never changed by a later level: the file is additive.
--- Also writes "parents": { client: { FrameName: parent name, or "" for none } }, the parents CTProbe measured (gap W13, first 3,000 frames per client,
+-- Also writes "parents": { client: { FrameName: parent name, or "" for none } }, the parents CTProbe measured (gap W13,
 -- tools/clients/measured-gaps.json). `--parents` rebuilds only that key of the existing file, with no source checkout.
 --   luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o tools/clients/frame-fields.json]
 --   luajit tools/frame_fields_from_source.lua --parents
@@ -183,25 +183,50 @@ local function read(checkout, client)
     return out
 end
 
--- Level 9 (#399, gap W13): the parent CTProbe measured for the first 3,000 census frames of each client, as out.parents[client][name]:
+-- Level 9 (#399, gap W13): the parent CTProbe measured for census frames of each client, as out.parents[client][name]:
 -- the parent's name, or "" for a frame with no parent (a root). Only a frame the census lists, and a parent the census lists
 -- (or UIParent), count; a "$name" template, an anonymous parent or a parent the census lacks is left to the name-prefix rule.
 local function addParents(out)
+    local validateScan = dofile(here .. "/tests/frame_parent_scan.lua")
     local gaps = jns.Json.Decode(readAll(here .. "/tools/clients/measured-gaps.json") or "{}")
     out.parents = out.parents or {}
-    for client, data in pairs(gaps.clients or {}) do
-        local w13 = data.gaps and data.gaps.W13
-        local census = jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json") or "{}").frames or {}
-        local map = {}
-        for _, char in pairs(w13 or {}) do
-            for name, f in pairs(char.v and char.v.frames or {}) do
+    for _, client in ipairs({ "era", "forever" }) do
+        local data = assert(gaps.clients[client])
+        local manifest = assert(jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json")))
+        assert(data.build and data.build == manifest.build, client .. " W13 build mismatch")
+        local census, map, partial = manifest.frames, {}, {}
+        local complete
+        for _, char in pairs(data.gaps.W13) do
+            local full = char.v.complete == true
+            local current = (char.sourceBuild or data.build) == data.build
+            if not current then
+                local prefix, rev = data.build:match("^(%d+%.%d+%.%d+%.)(%d+)$")
+                local old, previous = tostring(char.sourceBuild):match("^(%d+%.%d+%.%d+%.)(%d+)$")
+                assert((not full or client == "forever") and prefix and prefix == old
+                    and tonumber(previous) < tonumber(rev), client .. " W13 source mismatch")
+            end
+            if current and full then
+                assert(not complete and next(char.v.frames), client .. " ambiguous or empty W13 capture")
+                complete = true
+            end
+            if current and char.v.frames then
+                validateScan(char.v, client, data.build, (gaps.format or 1) == 1)
+            end
+            for name, f in pairs(current and char.v.frames or {}) do
                 if census[name] and census[name].kind and not name:find("$", 1, true) then
-                    if f.root then map[name] = ""
-                    elseif type(f.parent) == "string" and f.parent ~= name and (f.parent == "UIParent" or (census[f.parent] and census[f.parent].kind)) then
-                        map[name] = f.parent
+                    local p = f.root and "" or f.parent
+                    if f.root or (type(p) == "string" and p ~= name and (p == "UIParent" or (census[p] and census[p].kind))) then
+                        if full then map[name] = p
+                        elseif partial[name] == nil then partial[name] = p
+                        elseif partial[name] ~= p then partial[name] = false end
                     end
                 end
             end
+        end
+        assert(complete, client .. " missing complete W13 capture")
+        -- A partial scan can fill holes only when its usable observations agree.
+        for name, parent in pairs(partial) do
+            if parent and not map[name] then map[name] = parent end
         end
         out.parents[client] = map
         local n = 0; for _ in pairs(map) do n = n + 1 end

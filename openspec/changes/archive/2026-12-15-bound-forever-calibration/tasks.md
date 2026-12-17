@@ -1,0 +1,5 @@
+- [x] Verify the item list against the bundled full recording.
+- [x] Test suspension, recovery, bounded requests and exact ID validation.
+- [x] Exercise the manual S4 reader with native detail queries forbidden.
+- [x] Verify frame enumeration failures preserve prior readings and skip empty reloads.
+- [x] Document evidence limits and focused checks.

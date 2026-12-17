@@ -1,0 +1,3 @@
+- [x] Check both client inventories, pins and signatures.
+- [x] Exercise request order, opt-in, invalid calls and cleanup on both clients.
+- [x] Document the limits of the trace.

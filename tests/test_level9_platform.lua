@@ -1,0 +1,21 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+local ok, J = W.ok, W.J
+
+test("Forever handheld detection is independent of the client's operating system", function()
+    T.eq(ok(9, function(ctx)
+        local idle = PlatformIsHandheld()
+        ctx.character({ player = { platform = "windows", handheld = true } })
+        local windows = J(IsWindowsClient(), IsLinuxClient(), PlatformIsHandheld())
+        local valid = pcall(ctx.character, { player = { handheld = "false" } })
+        local preserved = PlatformIsHandheld()
+        ctx.character({ player = { platform = "linux", handheld = false } })
+        return J(idle, windows, valid, preserved, IsLinuxClient(), IsMacClient(), PlatformIsHandheld())
+    end, W.FOREVER), "returned [false|true|false|true|false|true|true|false|false]")
+    T.eq(ok(9, function(ctx)
+        ctx.character({ player = { platform = "mac" } })
+        return J(type(PlatformIsHandheld), IsMacClient(), IsWindowsClient())
+    end, W.ERA), "returned [nil|true|false]")
+end)
+
+finish()

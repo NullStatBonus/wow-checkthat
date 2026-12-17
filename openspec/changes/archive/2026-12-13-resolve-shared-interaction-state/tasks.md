@@ -1,0 +1,4 @@
+- [x] Exercise binding, cancellation and stale equipment.
+- [x] Validate threat and account fixtures and exercise filtered results.
+- [x] Check taxi textures, benchmark mode and race faction.
+- [x] Record the evidence limits and verify focused behavior on both clients.

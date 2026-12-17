@@ -1,0 +1,3 @@
+- [x] Reproduce missed writes to weak tables on Era and Forever.
+- [x] Verify collection, overwrite, insertion and deletion across weak modes.
+- [x] Document snapshot limits.

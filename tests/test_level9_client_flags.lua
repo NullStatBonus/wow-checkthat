@@ -1,0 +1,43 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+W.both("client flags are independent of platform and each other", function(ctx)
+    local function flags()
+        return W.J(Is64BitClient(), SupportsClipCursor(), IsUsingFixedTimeStep(), IsOnTournamentRealm())
+    end
+    ctx.character({ player = { platform = "mac", is64Bit = true, supportsClipCursor = false,
+        fixedTimeStep = true, tournamentRealm = false } })
+    T.eq(flags(), "true|false|true|false")
+    T.raises(function() ctx.character({ player = { is64Bit = 64 } }) end, "player.is64Bit")
+    T.eq(flags(), "true|false|true|false")
+    ctx.character({ player = { platform = "windows", is64Bit = false, supportsClipCursor = true,
+        fixedTimeStep = false, tournamentRealm = true } })
+    return flags()
+end, "returned [false|true|false|true]")
+
+W.both("parental controls report a nullable remaining duration on the fixture clock", function(ctx)
+    T.eq(GetSecondsUntilParentalControlsKick(), nil)
+    ctx.character({ player = { parentalKickAt = GetTime() + 12 } })
+    ctx.advance(4)
+    T.eq(GetSecondsUntilParentalControlsKick(), 8)
+    T.raises(function() ctx.character({ player = { parentalKickAt = math.huge } }) end, "parentalKickAt")
+    ctx.advance(10)
+    T.eq(GetSecondsUntilParentalControlsKick(), 0)
+    ctx.character({ player = {} })
+    return tostring(GetSecondsUntilParentalControlsKick())
+end, "returned [nil]")
+
+W.both("script warning preference stays local and resets on omitted argument", function(ctx)
+    T.eq(AreDangerousScriptsAllowed(), false)
+    SetAllowDangerousScripts(true)
+    T.eq(AreDangerousScriptsAllowed(), true)
+    ctx.character({ player = { level = 12 } })
+    T.eq(AreDangerousScriptsAllowed(), true)
+    SetAllowDangerousScripts(false)
+    T.eq(AreDangerousScriptsAllowed(), false)
+    SetAllowDangerousScripts(true)
+    SetAllowDangerousScripts()
+    return tostring(AreDangerousScriptsAllowed())
+end, "returned [false]")
+
+W.finish()

@@ -1,0 +1,3 @@
+- [x] 1.1 Review both inventories and historical callers.
+- [x] 1.2 Reproduce lost requests and missing Era cooldown.
+- [x] 1.3 Verify order, malformed calls, range and cooldown expiry on both clients.

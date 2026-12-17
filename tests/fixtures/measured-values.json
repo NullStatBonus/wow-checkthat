@@ -4,7 +4,7 @@
   "era": {
    "build": "1.15.9.70576",
    "functions": {
-    "UnitNumPowerBarTimers": {
+    "UnitPowerDisplayMod": {
      "player": {
       "n": 2,
       "v": {
@@ -142,7 +142,7 @@
   "forever": {
    "build": "1.60.1.1",
    "functions": {
-    "UnitNumPowerBarTimers": {
+    "UnitPowerDisplayMod": {
      "player": {
       "n": 1,
       "v": {

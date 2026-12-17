@@ -1,0 +1,3 @@
+- [x] Check historical signatures and current census membership.
+- [x] Reproduce the zero-result stub and verify both teams on both clients.
+- [x] Document default attribution and live evidence limits.

@@ -1,0 +1,3 @@
+- [x] 1.1 Review both inventories, argument evidence and existing lookups.
+- [x] 1.2 Demonstrate missing request records on both clients.
+- [x] 1.3 Check ordered traces, unresolved targets, roster stability and reload.

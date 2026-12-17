@@ -180,6 +180,7 @@ Reserve in-game plans for what a fake client cannot prove: real game data and ev
 - **Plan version.** Top-level `version` is an author label (such as `"1.2"`) ignored by CheckThat. To verify the loaded addon version in WoW, use a version step checking a `version` fact.
 - **Clients.** Set `clients` on a step or section to limit it to one client: `era` or `forever` (or the long forms `classic-era` and `forever-camelot`). `ct compile` writes the long forms automatically.
 - **Cleanup.** Set `cleanup` on a step to a short sentence that undoes what the step changed (such as `"Turn the feature back on."`). After the step finishes, the card shows it in amber under the result (`Then: ...`) and at the top of the next step (`First, after the last step: ...`), surviving `/reload`. Use WoW color codes, never Markdown.
+- **Watch while the player plays.** Set `auto: true` and `background: true` on an independent step. It watches from run start or category selection, even with a manual card hidden, during a result pause or while the player views an ended run. A new plan on the Start screen leaves these checks running until the player starts another run. Use one fact tied to the event you want. Two separate log lines can come from unrelated actions. Keep calls, setup, reloads and visual decisions on foreground steps. Positive checks pass when evidence appears. Absence checks require `scope: run` and can pass only at run end. A missing positive result ends unverified. If a dependency loads later, an attempt starts on the first poll that sees it. Attempt-scoped logs exclude earlier lines. Use `scope: run` when the event can arrive during loading and the entire run is the correct window. Undo starts a fresh attempt but preserves the run boundary.
 - **Checked when the run starts.** Set `async: true` on an `auto` step to evaluate its required checks once when the run starts (or reopens via rerun), against the whole retained log. If it passes, CheckThat records `at: "start"` and skips showing the card. Otherwise the step waits for its normal turn. Use `async: true` only for checks that only the current build can satisfy (such as a `version` fact with `eq` or a state probe), because the retained log can contain lines from earlier sessions. Validation rejects `async: true` with `setup`, `call`, `reload`, or any required check that requires a time window: `absent: true`, a `fact` with `op: missing`, `count.exactly`, or `count.max`.
 - **Class or profession steps.** A requirement can specify `class` (tokens such as `MAGE`) or `profession` (localized names) with `unmet: inapplicable`. When another character opens the step, CheckThat marks it inapplicable with the requirement's text and never starts its timer. Without `unmet: inapplicable`, an unmet requirement blocks the step as usual. If WoW cannot report class or professions, the requirement passes.
 
@@ -224,6 +225,7 @@ When a plan sets `purpose`, `ct validate` warns (without failing) about:
 - a non-`copy-slash` `action.text` string or `expect` string with more than one sentence (excluding trailing `Press Pass.` or `The card records the result by itself.` boilerplate, and suppressed by `on purpose` in `notes`)—split into consecutive steps or a 2–6 item list;
 - any sentence or list item in `action.text` or `expect` over 25 words;
 - a manual step that has required assertions and no `notes` explaining why player judgment is still needed (suggesting `auto: true`);
+- a manual step with different verdict prompts in separate `expect` items. The card makes each item a checkbox. Put the decision in one sentence, such as “Press Pass if the entire label is visible.”
 - a manual step whose `expect` does not end with a button press (for example `Press Pass.`);
 - an `auto: true` absence step (`absent: true` or `missing: true`) with `timeout` above 60 seconds and no `notes` explaining the wait.
 
@@ -320,6 +322,21 @@ Notes on `ct replay`:
 - Window-dependent checks (`absent`, `exactly`, `max`, `missing` fact) that are not contradicted by the whole log, plus game `state` probes, are reported as `not judged offline`. Diagnostic assertions are skipped.
 - A saved-variables file first collected after the run produces a warning because it may include later lines.
 
+### Reproduce a failed numeric fact
+
+Choose a non-sensitive measurement such as a scroll offset. With the original plan and the exact ID of a finished run, replay just that assertion and save a small fixture in a new folder.
+
+```sh
+ct replay examples/RowCheck/plans/row.yaml --run <run-id> --dest evidence --expect-version 0.1.0 --fact row.restore offset --save-fixture build/row-offset
+ct replay examples/RowCheck/plans/row.yaml --sv build/row-offset --fact row.restore offset
+```
+
+Both commands exit 1 when they reproduce the failure. Use `-o` for a separate JUnit report. Exit 2 means the tool could not establish the case. Omit `--save-fixture` for a one-time comparison. The tool reads the last attempt of the latest collected revision. It checks the addon, target version, plan digest and client build. If the export records a step order, the step must appear exactly once. Its saved category and selection must agree with the plan when present. Earlier exports can omit these fields. An attempt that opened and finished on different builds cannot supply a fixture. A matching failure must include one intact numeric hit for the selected key. A player judgment alone cannot supply one.
+
+Use a single required last-value comparison on `CheckThatDB.global.facts` with a strings log. Supported operators are `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between` and `approx`. Counts and references to captured values need more context. The fixture holds the plan digest and one reconstructed fact with its addon, key and numeric value. Review the value for sensitive information before sharing it. Keep raw saved variables private.
+
+The fixture tests the rule against the recorded value. To check an addon fix, exercise the corresponding callback in an addon test and check its new output. Keep visual checks for clipping and other rendering results.
+
 ## Check addon code offline
 
 A plan can include a top-level `offline:` block that loads your addon's TOC files in the fake WoW client (`ct offline`), runs scripted steps or Lua hooks, and replays recorded Blizzard API answers from CTProbe (`ct recordings`). `ct compile` strips `offline:` before sending the plan to WoW.
@@ -328,7 +345,7 @@ See [Offline plan checks and recordings](offline-and-recordings.md) for the full
 
 - [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 9`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
 - [Lua hooks](offline-and-recordings.md#lua-hooks) — `hooks:` files and `ctx` helpers
-- [Record your own calls](offline-and-recordings.md#record-your-own-calls) — capturing real WoW API answers with CTProbe
+- [Record your own calls](offline-and-recordings.md#record-what-your-addon-needs) — capturing real WoW API answers with CTProbe
 - [Offline block reference](offline-and-recordings.md#offline-block-reference) and [Older offline levels](offline-and-recordings.md#older-offline-levels)
 
 For standalone Lua unit tests outside a plan YAML, use `ct test` ([Test your addon's Lua](addon-tests.md)).
@@ -403,7 +420,7 @@ ct coverage plans/myaddon.yaml --addon-src MyAddon [--specs <dir>] [--tests <dir
 
 Pass one or more plan files for the same addon (the addon's slash prefixes must be listed in `commands:` unless CheckThat already knows them). `ct coverage` scans your addon's Lua source—so refactoring how commands or settings are declared can change what it finds—and reports which slash subcommands, setting keys, and spec requirements are covered by plan steps or left unused:
 
-- **Subcommands** are extracted from `cmd == "name"` checks in `Slash*.lua` files and every Lua file your TOC lists (following `.xml` includes, skipping `Libs/`). A step covers a subcommand when its action text, `commands`, macro, `setup`, or `cleanup` mentions `/<prefix> <name>`. Addons that dispatch `SlashCmdList` another way are not extracted automatically, and finding no subcommands fails `ct coverage` with an error.
+- **Subcommands** are extracted from `cmd == "name"` checks in `Slash*.lua` files and every Lua file your TOC lists (following `.xml` includes, skipping `Libs/`). The scanner also reads literal comparisons with the first argument of inline `SlashCmdList` handlers. For example, `msg == "gaps watch"` adds `gaps`. A pattern match alone does not establish a command. A step covers a subcommand when its action text, `commands`, macro, `setup`, or `cleanup` mentions `/<prefix> <name>`. Addons that dispatch `SlashCmdList` another way are not extracted automatically, and finding no subcommands fails `ct coverage` with an error.
 - **Settings (source scan)** are extracted from AceConfig option tables (`key = { type = "toggle", ... }` or helper calls like `add(group, "key", { type = "toggle", ... })`) and dotted keys in `Settings*.lua` tables (`["a.b"] = {`), skipping `Libs/` and `Locales/`. A step covers a setting when a slash command, fact key (or its trailing dotted parts), or state probe (`name` or `path`) names it.
 - **Settings (`--harness`, needs LuaJIT)** loads your addon's TOC in the fake client (running your addon's Lua, so use only addons you trust) and reads every value-holding AceConfigRegistry-3.0 option (`toggle`, `range`, `select`, `multiselect`, `input`, `color`, `keybinding`) keyed by setting name alone, so two settings with the same key in different groups count once. Results are merged with the source scan; the report prints `settings read from: registry (N tables, X.toc) and the source`, or `source (<reason>)` if the registry is empty or loading fails. It prefers `*_Vanilla.toc` (else the first TOC) and stops after 60 seconds.
 - **Requirements** come from `### Requirement:` headings in `openspec/specs/*/spec.md` next to your addon folder (or `--specs`). Declare coverage on sections or steps with `covers:`:

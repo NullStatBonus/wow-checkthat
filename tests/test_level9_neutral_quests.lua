@@ -1,0 +1,40 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Forever neutral faction selection requires eligibility and emits a successful result once", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ player = { race = "Pandaren", faction = "Neutral" } })
+        local events = W.watch("SHOW_FACTION_SELECT_UI", "NEUTRAL_FACTION_SELECT_RESULT")
+        NeutralPlayerSelectFaction(2)
+        local before = W.J(UnitFactionGroup("player"))
+        ctx.character({ player = { race = "Human", faction = "Neutral", canSelectFaction = true } })
+        NeutralPlayerSelectFaction(1)
+        local otherRace = W.J(UnitFactionGroup("player"))
+        ctx.character({ player = { race = "Pandaren", faction = "Neutral", canSelectFaction = true } })
+        NeutralPlayerSelectFaction(3)
+        local eligible = W.J(UnitFactionGroup("player"))
+        NeutralPlayerSelectFaction(2)
+        NeutralPlayerSelectFaction(1)
+        local alliance = W.J(UnitFactionGroup("player"))
+        ctx.character({ player = { race = "Pandaren", faction = "Neutral", canSelectFaction = true } })
+        NeutralPlayerSelectFaction(1)
+        return W.J(before, otherRace, eligible, alliance, W.J(UnitFactionGroup("player")), table.concat(events, "/"))
+    end, W.FOREVER),
+        "returned [Neutral|Neutral|Neutral|Neutral|Neutral|Neutral|Alliance|Alliance|Horde|Horde|SHOW_FACTION_SELECT_UI/NEUTRAL_FACTION_SELECT_RESULT|true/SHOW_FACTION_SELECT_UI/NEUTRAL_FACTION_SELECT_RESULT|true]")
+end)
+
+test("Forever quest auto-launch follows the selected offer separately from auto-accept", function()
+    T.eq(W.ok(9, function(ctx)
+        local function offer(id, autoLaunched, autoAccept)
+            ctx.character({ questgiver = { current = {
+                id = id, title = "Quest", autoLaunched = autoLaunched, autoAccept = autoAccept,
+            } } })
+            return W.J(QuestGetAutoLaunched(), QuestGetAutoAccept())
+        end
+        local first, second = offer(8, true, false), offer(9, false, true)
+        CloseQuest()
+        return W.J(first, second, (QuestGetAutoLaunched()))
+    end, W.FOREVER), "returned [true|false|false|true|nil]")
+end)
+
+W.finish()

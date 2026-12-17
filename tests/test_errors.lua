@@ -57,6 +57,7 @@ test("a flood is limited each second and the debug log says so once", function()
     ns.Log.Bind({ entries = entries, enabled = true }, function() return true end, function() return t.now end)
     for i = 1, 300 do ns.Errors.Record("e" .. i) end
     T.eq(#list, ns.Errors.RATE)
+    T.eq(ns.Errors.Record(setmetatable({}, { __tostring = function() error("formatted a dropped error") end })), false)
     local dropped = 0
     for _, e in ipairs(entries) do if tostring(e.msg):find("dropped errors", 1, true) then dropped = dropped + 1 end end
     T.eq(dropped, 1)
@@ -98,6 +99,36 @@ test("an error handler chained over ours does not record twice", function()
     local theirs = ns.Errors.Handler(ours) -- ours placed over ours, as after a second hook
     theirs("boom")
     T.eq(#list, 1)
+end)
+
+test("a handler that calls the installed handler cannot recurse through the same wrapper", function()
+    local list = bind()
+    local wrapper, calls = nil, 0
+    wrapper = ns.Errors.Handler(function()
+        calls = calls + 1
+        if calls < 5 then wrapper("nested") end
+        return "forwarded"
+    end)
+    T.eq(wrapper("first"), "forwarded")
+    T.eq(calls, 1)
+    T.eq(#list, 1)
+    T.eq(wrapper("second"), "forwarded")
+    T.eq(calls, 2)
+    T.eq(#list, 2)
+end)
+
+test("release restores only a handler CheckThat still owns", function()
+    bind()
+    local old, other = function() end, function() end
+    _G.seterrorhandler(old)
+    T.eq(ns.Errors.Hook(), true)
+    ns.Adapter.ReleaseErrors()
+    T.eq(_G.geterrorhandler(), old)
+    T.eq(ns.Errors.HookState(), "off")
+    T.eq(ns.Errors.Hook(), true)
+    _G.seterrorhandler(other)
+    ns.Adapter.ReleaseErrors()
+    T.eq(_G.geterrorhandler(), other)
 end)
 
 test("the hook sets the handler once and sets it again when another addon replaced it", function()
@@ -360,6 +391,100 @@ test("the kept stack starts at the code that raised the error, not at our own ha
     ns.Errors.Record("bang", "[C]: in function 'pcall' / [x]:1")
     T.ok(stacks[2]:find("%d+%.%d+ %[C%]: in function 'pcall'"), stacks[2])
     _G.debugstack = real
+end)
+
+test("client error frame observes once without owning the global handler", function()
+    ns.Adapter.ReleaseErrors()
+    local list, t = bind()
+    local prior, observer, hooks = geterrorhandler(), nil, 0
+    local frame = { DisplayMessageInternal = function() end }
+    H.stub(_G, "ScriptErrorsFrame", frame)
+    H.stub(_G, "hooksecurefunc", function(f, method, fn)
+        T.eq(f, frame); T.eq(method, "DisplayMessageInternal")
+        hooks, observer = hooks + 1, fn
+    end)
+    T.eq(ns.Errors.Hook(), true)
+    T.eq(geterrorhandler(), prior)
+    T.eq(ns.Errors.Covered(), true)
+    observer(frame, "warning", 1)
+    observer(frame, "Interface/AddOns/Test/file.lua:2: boom", 0, "stack", "private locals")
+    T.eq(#list, 1); T.eq(tagOf(list[1]), "Test")
+    ns.Adapter.ReleaseErrors()
+    observer(frame, "idle", 0)
+    T.eq(#list, 1)
+    T.eq(ns.Errors.Hook(), true); T.eq(hooks, 1)
+    H.stub(_G, "geterrorhandler", function() return frame.DisplayMessageInternal end)
+    T.eq(ns.Errors.Covered(), false)
+    T.eq(ns.Errors.Check(), true)
+    ns.Adapter.ReleaseErrors()
+end)
+
+test("a filtered error check cannot pass during a blind interval or across recovery", function()
+    local list = bind()
+    local state = "current"
+    H.stub(ns.Adapter, "ErrorHookState", function() return state end)
+    local env = { CheckThatDB = { global = { errors = list } } }
+    local plan = { logs = { errors = { global = "CheckThatDB", path = "global.errors", format = "strings", quiet = true } } }
+    local a = { kind = "log", source = "errors", pattern = "%[Target%]", absent = true }
+    local function snapshot() return ns.Evidence.Snapshot(plan, env, { assertions = {a} }) end
+    local function result(snaps) return (ns.Evidence.CheckLog(a, snaps, plan, env)) end
+    local before = snapshot()
+    state = "blocked"
+    ns.Errors.Check()
+    local during = snapshot()
+    T.eq(result(during), "unverified")
+    state = "current"
+    ns.Errors.Check()
+    T.eq(result(before), "unverified")
+    T.eq(result(during), "unverified")
+    T.eq(result(snapshot()), "pass")
+    ns.Errors.Record("boom", nil, "Target")
+    T.eq(result(before), "fail", "a real error remains decisive")
+end)
+
+test("blind ticks keep one line per step and a new line after recovery", function()
+    local list, t = bind()
+    local state = "blocked"
+    H.stub(ns.Adapter, "ErrorHookState", function() return state end)
+    T.eq(ns.Errors.Check(), true)
+    for _ = 1, 120 do
+        t.now = t.now + 1
+        T.eq(ns.Errors.Check(), false)
+    end
+    T.eq(#list, 1)
+    ns.Errors.StepStarted()
+    T.eq(ns.Errors.Check(), true)
+    T.eq(ns.Errors.Check(), false)
+    state = "current"
+    T.eq(ns.Errors.Check(), false)
+    state = "blocked"
+    T.eq(ns.Errors.Check(), true)
+    T.eq(#list, 3)
+    T.ok(list[1] ~= list[2] and list[2] ~= list[3])
+end)
+
+test("an idle execution warning leaves the in-run warning armed", function()
+    local list, t = bind(false)
+    local msg = "insecure scripts exceeded execution limit for addon CheckThat"
+    H.stub(ns, "Log", { Record = function() ns.Errors.Warning("LUA_WARNING", msg) end })
+    ns.Errors.Warning("LUA_WARNING", msg)
+    T.eq(#list, 0)
+    t.open = true
+    ns.Errors.Warning("LUA_WARNING", msg)
+    ns.Errors.Warning("LUA_WARNING", msg)
+    T.eq(#list, 1)
+    T.eq(body(list[1]), "CheckThat exceeded the script execution limit")
+end)
+
+test("a failed client observer cannot prove clean execution", function()
+    bind()
+    H.stub(_G, "ScriptErrorsFrame", { DisplayMessageInternal = function() end })
+    H.stub(_G, "hooksecurefunc", function() error("unavailable") end)
+    local prior = geterrorhandler()
+    ns.Errors.Hook()
+    T.eq(geterrorhandler(), prior)
+    T.eq(ns.Errors.Blind(), true)
+    ns.Adapter.ReleaseErrors()
 end)
 
 finish()

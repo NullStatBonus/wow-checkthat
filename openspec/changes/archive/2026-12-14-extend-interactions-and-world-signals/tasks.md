@@ -1,0 +1,4 @@
+- [x] 1.1 Connect interactions, world state and client-specific stock aliases.
+- [x] 1.2 Separate incoming item notices in event coverage.
+- [x] 1.3 Test both clients and check source overlap against the previous tree.
+- [x] 1.4 Document fixtures and limitations.

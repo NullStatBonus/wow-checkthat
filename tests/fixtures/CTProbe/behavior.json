@@ -1,0 +1,36 @@
+{
+  "era": {
+    "build": "1.15.9.71313",
+    "interface": 11509,
+    "complete": true,
+    "clickOrder": [
+      "PreClick:LeftButton",
+      "OnClick:LeftButton",
+      "PostClick:LeftButton"
+    ],
+    "dragAnchor": "CENTER",
+    "editOrder": [],
+    "insertedText": true,
+    "timers": {
+      "afterInAfter": {"frame1": 1, "frame2": 2, "sameFrame": false},
+      "afterInOnUpdate": {"frame1": 0, "frame2": 1, "sameFrame": false}
+    }
+  },
+  "forever": {
+    "build": "1.60.1.71427",
+    "interface": 16001,
+    "complete": true,
+    "clickOrder": [
+      "PreClick:LeftButton",
+      "OnClick:LeftButton",
+      "PostClick:LeftButton"
+    ],
+    "dragAnchor": "CENTER",
+    "editOrder": [],
+    "insertedText": true,
+    "timers": {
+      "afterInAfter": {"frame1": 1, "frame2": 2, "sameFrame": false},
+      "afterInOnUpdate": {"frame1": 0, "frame2": 1, "sameFrame": false}
+    }
+  }
+}

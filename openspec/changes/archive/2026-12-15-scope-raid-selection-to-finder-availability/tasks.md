@@ -1,0 +1,3 @@
+- [x] 1.1 Check both client inventories and the stock raid selection caller.
+- [x] 1.2 Reproduce the inconsistent scope and test ambiguous captures.
+- [x] 1.3 Verify the raw stub and active shared finder calls.

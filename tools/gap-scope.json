@@ -1,0 +1,81 @@
+{
+  "era": {
+    "build": "1.15.9.71313",
+    "required": [
+      "GetBattlegroundPoints"
+    ],
+    "deferred": [
+      "ACCOUNT_MONEY",
+      "C_ArrowCalloutManager.HideCallout",
+      "C_Debug.DashboardIsEnabled",
+      "C_LootHistory.GetExpiration",
+      "C_LootHistory.SetExpiration",
+      "GetAchievementReward",
+      "GetArenaTeamGdfInfo",
+      "GetInspectTalent",
+      "GetLFGRoleUpdateMember",
+      "GetNumScenarios",
+      "GetWarGameQueueStatus",
+      "GuildMasterAbsent",
+      "HONOR_LEVEL_UPDATE",
+      "SUPER_TRACKING_CHANGED",
+      "SetLootPortrait",
+      "StartAuction",
+      "widgetMethods.AdvanceTime",
+      "widgetMethods.ResetInputMode",
+      "widgetMethods.TakeActor",
+      "widgetMethods.ZeroCachedCenterXY"
+    ],
+    "excluded": [
+      "C_Debug.ToggleDebugCharInfo",
+      "C_Debug.ToggleWindDebugMenu",
+      "Kiosk.ShutdownSession"
+    ],
+    "limited": [
+      "SetTableSecurityOption",
+      "setsecurehookforbidden",
+      "table.freeze"
+    ]
+  },
+  "forever": {
+    "build": "1.60.1.71427",
+    "required": [
+      "PLAYERBANKBAGSLOTS_CHANGED"
+    ],
+    "deferred": [
+      "ArchaeologyGetIconInfo",
+      "C_ArrowCalloutManager.HideCallout",
+      "C_Debug.DashboardIsEnabled",
+      "C_Trophy.MonumentCloseMonumentUI",
+      "C_WoWLabsMatchmaking.IsWowLabsMatchmakingMember",
+      "GetAchievementReward",
+      "GetBattlegroundPoints",
+      "GetInspectTalent",
+      "GetLFGRoleUpdateMember",
+      "GetNumScenarios",
+      "GetNumTreasurePickerItems",
+      "GetPlayerTradeCurrency",
+      "GetPvpTalentInfoBySpecialization",
+      "GetTargetTradeCurrency",
+      "GetTaskPOIs",
+      "GetTreasurePickerItemInfo",
+      "GetWarGameQueueStatus",
+      "GuildMasterAbsent",
+      "Kiosk.ShouldDeleteAllCharacters",
+      "SetLootPortrait",
+      "widgetMethods.AdvanceTime",
+      "widgetMethods.ResetInputMode",
+      "widgetMethods.TakeActor",
+      "widgetMethods.ZeroCachedCenterXY"
+    ],
+    "excluded": [
+      "C_Debug.ToggleDebugCharInfo",
+      "Kiosk.ShutdownSession"
+    ],
+    "limited": [
+      "setsecurehookforbidden",
+      "settablesecurity",
+      "table.freeze"
+    ]
+  }
+}

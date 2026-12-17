@@ -1,0 +1,3 @@
+- [x] Reproduce missed fallback and error attribution defects.
+- [x] Report installed names in confidence and JUnit and retain source errors.
+- [x] Check temporary skill installation, both pins, fallback and packaged controls.

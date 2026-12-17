@@ -1,0 +1,3 @@
+- [x] Reproduce the roll mismatch and silent reader failure.
+- [x] Replay the two shapes and reject punctuation changes.
+- [x] Check private error handling, retries and the new Forever capture.

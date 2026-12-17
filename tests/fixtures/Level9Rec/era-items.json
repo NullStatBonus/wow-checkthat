@@ -1,5 +1,6 @@
 {
  "format": 1,
+ "rev": 2,
  "client": "era",
  "build": [
   "1.15.9",
@@ -8,6 +9,7 @@
   "11509"
  ],
  "items": {
+  "905003": { "name": "Fixture Cloth", "maxStack": 5, "nReturns": 17 },
   "5001": {
    "name": "Fixture Blade",
    "quality": 3,

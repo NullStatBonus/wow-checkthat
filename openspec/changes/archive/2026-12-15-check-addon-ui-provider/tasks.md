@@ -1,0 +1,3 @@
+- [x] Check provider attribution inside level 9 hooks.
+- [x] Test both pins, reload, disabled and missing sources.
+- [x] Document separate author tests.

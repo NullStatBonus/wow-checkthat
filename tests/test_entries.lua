@@ -41,6 +41,21 @@ test("a mock set before load reaches a file-scope capture and a call-time lookup
     same(names(r), { true, true, true }); T.eq(r.steps[1].mocked, true)
 end)
 
+test("relative TOCs retain mock attribution and original call counts", function()
+    for _, level in ipairs({ 7, 8, 9 }) do
+        local answers = {}
+        local r = Runner.run({ toc = "./" .. TOC, level = level,
+            mocks = { GetItemInfo = { args = { 7 }, returns = { "seven" } } },
+            steps = {
+                { call = { addon = "MockAddon", entry = "captured_name", args = { 7 } }, returns = { "seven" } },
+                { call = { addon = "MockAddon", entry = "live_name", args = { 9 } } },
+            } }, { mockAnswers = answers })
+        T.ok(r.ok, r.steps[1].detail)
+        T.same(r.mockCalls, { GetItemInfo = 2 })
+        T.same(answers, { GetItemInfo = { matched = 1, unmatched = 1 } }, "level " .. level)
+    end
+end)
+
 test("a mock set after load misses the capture and reaches the call-time lookup", function()
     local r = run({ toc = TOC, mockAfterLoad = true, mocks = { GetItemInfo = { returns = { "Mocked" } } }, steps = {
         { call = { addon = "MockAddon", entry = "captured_name", args = { 1 } }, returns = { "Real Item" } },
@@ -462,6 +477,22 @@ test("level 3 fires the lifecycle events in the order measured in game, at login
     T.ok(r.steps[3].ok and r.steps[3].detail:find(LOGIN .. " " .. RELOAD, 1, true), r.steps[3].detail)
 end)
 
+-- CTProbe, 2026-12-12. Both clients gave the same complete reload interval.
+-- Keep only modeled events, replace the addon name and retain IsLoggedIn at dispatch.
+test("reload matches captured login state and payloads on both clients", function()
+    local expected = "ADDON_LOADED(MockAddon,false)=false VARIABLES_LOADED()=false PLAYER_LOGIN()=true " ..
+        "PLAYER_ENTERING_WORLD(false,true)=true SPELLS_CHANGED()=true PLAYER_LEAVING_WORLD()=true " ..
+        "ADDONS_UNLOADING(false)=true PLAYER_LOGOUT()=true"
+    for _, interface in ipairs({ 11509, 16001 }) do
+        local r = Runner.run({ toc = "tests/fixtures/MockAddon/Order.toc", level = Runner.LEVEL, steps = {
+            { reload = true }, { reload = true },
+            { call = { addon = "MockAddon", entry = "previous" }, returns = { expected } },
+        } }, { interface = interface })
+        T.eq(r.interface, interface)
+        T.ok(r.ok, r.steps[#r.steps].detail)
+    end
+end)
+
 local REC_ERA, REC_FOREVER = "tests/fixtures/MockAddon/Rec_Vanilla.toc", "tests/fixtures/MockAddon/Rec_Camelot.toc"
 local function recCall(entry, id, returns) return { call = { addon = "MockAddon", entry = entry, args = { id } }, returns = returns } end
 
@@ -587,6 +618,23 @@ end)
 
 -- #273's first slice: offline hook steps run the developer's Lua with a small ctx API.
 local HOOK_TOC, HOOKS = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/hooks/offline_hooks.lua"
+
+test("level 9 reports a missing simulator argument even when the addon ignores it", function()
+    local state, chosen = nil, {}
+    local result = Runner.run({ toc = HOOK_TOC, level = 9, steps = { { hook = "bag" } } }, {
+        loaded = function(_, st) state = st end,
+        chosenDefaults = chosen,
+        hooks = { bag = function(ctx)
+            state.fireEvent("BAG_UPDATE", 0)
+            T.eq(ctx.ns.count, 1)
+            T.eq(chosen["eventPayloads.BAG_UPDATE"], nil)
+            state.fireEvent("BAG_UPDATE")
+            T.eq(ctx.ns.count, 2)
+        end },
+    })
+    T.ok(result.steps[1].ok, result.steps[1].detail)
+    T.eq(chosen["eventPayloads.BAG_UPDATE"], true)
+end)
 local function hk(name, extra) local s = { hook = name }; for k, v in pairs(extra or {}) do s[k] = v end; return s end
 test("hook steps reach the addon's namespace, fire events and are judged like calls", function()
     local r = run({ toc = HOOK_TOC, level = 5, hooks = HOOKS, mocks = { GetItemInfo = { returns = { "x" } } }, steps = {
@@ -675,6 +723,26 @@ end)
 test("ctx.same compares a table that refers back to itself", function()
     local r = run({ toc = HOOK_TOC, level = 5, hooks = HOOKS, steps = { hk("cyclic") } })
     T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+end)
+
+test("ctx.same tracks cyclic pairs by identity before crediting scenario checks", function()
+    local checks = {}
+    local function compare(ctx)
+        local mt = { __eq = function() return true end }
+        local actual = { value = 1 }
+        actual.next = actual
+        local first = setmetatable({ value = 1 }, mt)
+        local second = setmetatable({ value = 2 }, mt)
+        first.next, second.next = second, first
+        ctx.raises(function() ctx.same(actual, first, "mismatch") end, "mismatch.next.value: expected 2, got 1")
+        setmetatable(second, nil)
+        second.value = 1
+        ctx.same(actual, first, "equivalent")
+    end
+    local r = Runner.run({ toc = HOOK_TOC, level = Runner.LEVEL, steps = { hk("compare") } },
+        { hooks = { compare = compare }, checks = checks })
+    T.ok(r.ok, r.steps[1].detail)
+    T.same(checks, { "equivalent" })
 end)
 
 test("the hooks file does not run when the load is refused for another reason", function()
@@ -971,6 +1039,68 @@ test("ctx.mock changes a mock's answers from the next call, for a capture too, a
     same(seen, { before = 5, after = 990000, captured = 990000, calls = 3, list = { 1, 2 }, reloaded = 2, calls2 = 6 })
 end)
 
+test("named table mocks support startup and runtime Kiosk reads and preserve attribution", function()
+    local api = "Kiosk.ShouldDeleteAllCharacters"
+    local trace, answers, measurements = { wanted = { [api] = true }, rows = {}, seen = {} }, {}, {}
+    local readInTest = assert(loadstring([[
+        local answer = Kiosk.ShouldDeleteAllCharacters()
+        return answer
+    ]], "@tests/fixtures/MockAddon/tests/kiosk-fixture.lua"))
+    local r = Runner.run({ toc = REC_FOREVER, level = 9, mocks = { [api] = { returns = { false } } },
+        steps = { { hook = "t" } } }, {
+        testDir = "tests/fixtures/MockAddon/tests", gapTrace = trace, mockAnswers = answers, measuredCalls = measurements,
+        loaded = function(ns)
+            ns.readKiosk = assert(loadstring([[
+                local read = Kiosk.ShouldDeleteAllCharacters
+                return function()
+                    local answer = read()
+                    return answer
+                end
+            ]], "@tests/fixtures/MockAddon/kiosk-fixture.lua"))()
+        end,
+        hooks = { t = function(ctx)
+            ctx.eq(ctx.ns.readKiosk(), false)
+            ctx.mock(api, { returns = { true } })
+            ctx.eq(ctx.ns.readKiosk(), true)
+            ctx.eq(readInTest(), true) -- test-only call must not count as addon use
+            ctx.eq(ctx.mockCalls(api), 3)
+        end },
+    })
+    T.ok(r.ok, tostring(r.steps[1].detail))
+    T.same(answers, { [api] = { matched = 2 } })
+    T.same(measurements, {})
+    local byOwner = {}
+    for _, row in ipairs(trace.rows) do byOwner[row.owner] = row.mock end
+    T.same(byOwner, { addon = "matched", test = "matched" })
+
+    r = tested(function(ctx)
+        ctx.mock(api, { returns = { true } })
+        ctx.eq(Kiosk.ShouldDeleteAllCharacters(), true)
+    end, { toc = REC_FOREVER })
+    T.ok(r.ok, tostring(r.steps[1].detail))
+end)
+
+test("named table mocks reject missing members, other clients and protected roots", function()
+    local api = "Kiosk.ShouldDeleteAllCharacters"
+    for _, case in ipairs({
+        { REC_ERA, 9, api, "the era client has no such function" },
+        { REC_FOREVER, 9, "Kiosk.MissingMethod", "the forever client has no such function" },
+        { REC_FOREVER, 9, "Kiosk.ShutdownSession", "the forever client has no such function" },
+        { REC_FOREVER, 9, "Kiosk..ShouldDeleteAllCharacters", "the forever client has no such function" },
+        { REC_FOREVER, 9, "table.freeze", "not on the allow list" },
+        { REC_FOREVER, 9, "C_Timer.After", "not on the allow list" },
+    }) do
+        local toc, level, name, reason = unpack(case)
+        local r = run({ toc = toc, level = level, mocks = { [name] = { returns = {} } }, steps = {} })
+        T.eq(r.ok, false)
+        T.ok(r.steps[1].detail:find(reason, 1, true), r.steps[1].detail)
+        r = tested(function(ctx)
+            ctx.raises(function() ctx.mock(name, { returns = {} }) end, reason)
+        end, { toc = toc, level = level })
+        T.ok(r.ok, tostring(r.steps[1].detail))
+    end
+end)
+
 test("ctx.mock mocks a name not mocked before and reads a recording", function()
     local seen = {}
     local r = tested(function(ctx)
@@ -1260,7 +1390,7 @@ local function hookAt(level, fn, toc, opts)
     for k, v in pairs(opts or {}) do o[k] = v end
     local r = Runner.run({ toc = toc or HOOK_TOC, level = level, steps = { { hook = "t" } } }, o)
     T.ok(r.steps[1] and r.steps[1].kind == "hook", "the hook ran: " .. tostring(r.steps[1] and r.steps[1].detail))
-    return r.steps[1].ok, r.steps[1].detail
+    return r.steps[1].ok, r.steps[1].detail, r.interactions
 end
 local function returned(level, fn, toc, opts)
     local ok, detail = hookAt(level, fn, toc, opts)
@@ -2075,6 +2205,90 @@ test("level 7: colours: GenerateHexColor ignores alpha, and RAID_CLASS_COLORS an
     T.eq(returned(7, colours, CAMELOT_TOC), "returned [ffff00cc, |cffff00cc, FF00CC, ffc69b6d, ffc69b6d, function, function, function, true]")
 end)
 
+test("programmatic clicks run all three callbacks only at level 9 on both clients", function()
+    local function click()
+        local button, order = CreateFrame("Button"), {}
+        for _, event in ipairs({ "PreClick", "OnClick", "PostClick" }) do
+            button:SetScript(event, function() order[#order + 1] = event end)
+        end
+        button:Click()
+        return table.concat(order, "/")
+    end
+    for _, toc in ipairs({ TOC, CAMELOT_TOC }) do
+        T.eq(returned(8, click, toc), "returned [OnClick]")
+        T.eq(returned(9, click, toc), "returned [PreClick/OnClick/PostClick]")
+    end
+end)
+
+for _, toc in ipairs({ TOC, CAMELOT_TOC }) do
+    local label = "drag capture: " .. toc .. " "
+    test(label .. "transfer survives hiding the source and sends stop scripts and hooks to the delegate", function()
+        T.eq(returned(9, function(ctx)
+            local source, delegate, log = CreateFrame("Frame"), CreateFrame("Frame"), {}
+            source:EnableMouse(true)
+            source:RegisterForDrag("RightButton")
+            local idle = source:InterceptStartDrag(delegate)
+            source:SetScript("OnDragStart", function(self, button)
+                log[#log + 1] = button
+                log[#log + 1] = tostring(self:InterceptStartDrag(delegate))
+                self:Hide()
+                self:AbortDrag()
+            end)
+            source:SetScript("OnDragStop", function() error("source still owns drag") end)
+            delegate:SetScript("OnDragStart", function() error("delegate dispatched start again") end)
+            delegate:SetScript("OnDragStop", function(self)
+                log[#log + 1] = self == delegate and "stop" or "wrong owner"
+                self:AbortDrag()
+            end)
+            delegate:HookScript("OnDragStop", function() log[#log + 1] = "hook" end)
+            ctx.drag(source, 0, 0, "LeftButton")
+            ctx.drag(source, 0, 0, "RightButton")
+            return idle, table.concat(log, "/"), delegate:InterceptStartDrag(source)
+        end, toc), "returned [false, RightButton/true/stop/hook, false]")
+    end)
+    test(label .. "abort releases capture once and skips the movement delta", function()
+        T.eq(returned(9, function(ctx)
+            local frame, stops = CreateFrame("Frame"), 0
+            frame:EnableMouse(true)
+            frame:RegisterForDrag("LeftButton")
+            frame:SetMovable(true)
+            frame:SetPoint("CENTER", UIParent, "CENTER", 2, 3)
+            frame:SetScript("OnDragStart", function(self)
+                self:StartMoving()
+                self:AbortDrag()
+                self:AbortDrag()
+            end)
+            frame:SetScript("OnDragStop", function(self)
+                stops = stops + 1
+                self:StopMovingOrSizing()
+            end)
+            ctx.drag(frame, 10, 20)
+            frame:AbortDrag()
+            local _, _, _, x, y = frame:GetPoint(1)
+            return stops, x, y, frame:IsDragging()
+        end, toc), "returned [1, 2, 3, false]")
+    end)
+    test(label .. "lost capture cannot transfer and a throwing start leaves no active owner", function()
+        T.eq(returned(9, function(ctx)
+            local source, delegate, lost, transferred = CreateFrame("Frame"), CreateFrame("Frame")
+            source:EnableMouse(true)
+            source:RegisterForDrag("LeftButton")
+            source:SetScript("OnDragStart", function(self)
+                self:Hide()
+                lost = self:InterceptStartDrag(delegate)
+            end)
+            ctx.drag(source)
+            source:Show()
+            source:SetScript("OnDragStart", function(self)
+                transferred = self:InterceptStartDrag(delegate)
+                error("broken drag")
+            end)
+            local ok, err = pcall(ctx.drag, source)
+            return lost, transferred, ok, err:find("broken drag", 1, true) ~= nil, delegate:InterceptStartDrag(source)
+        end, toc), "returned [false, true, false, true, false]")
+    end)
+end
+
 test("ct.API 6: ctx behavioral primitives enforce widget contracts and assertClean catches real failures", function()
     local function flow(ctx)
         local log = {}
@@ -2113,6 +2327,7 @@ test("ct.API 6: ctx behavioral primitives enforce widget contracts and assertCle
         local btn2 = CreateFrame("Button", "CTBehBtn2", UIParent)
         btn2:SetScript("OnEnter", function() log[#log + 1] = "enter2" end)
         btn2:SetScript("OnLeave", function() log[#log + 1] = "leave2" end)
+        ctx.moveCursor(btn)
         ctx.hover(btn)
         local lines = ctx.tooltipLines()
         ctx.hover(btn2)
@@ -2140,7 +2355,10 @@ test("ct.API 6: ctx behavioral primitives enforce widget contracts and assertCle
         local errCaught = not pcall(ctx.assertClean)
         return table.concat(log, ","), #lines, #hiddenLines, x, y, sx, sy, table.concat(snaps, "|"), entered, errCaught
     end
-    T.eq(returned(9, flow), "returned [down:RightButton,up:RightButton,down:RightButton,up:RightButton,pre:RightButton,click:RightButton,post:RightButton,enter1,leave1,enter2,leave2,dragstart,dragstop,wheel:-1,keydown:ESCAPE,keyup:ESCAPE, 2, 0, 15, 10, 0, 0, a=a|é=aé, aé, true]")
+    local passed, detail, interactions = hookAt(9, flow)
+    T.ok(passed, detail)
+    T.eq(interactions, 11, "explicit input calls, without the automatic leave between hovers")
+    T.eq(detail, "returned [down:RightButton,up:RightButton,down:RightButton,up:RightButton,pre:RightButton,click:RightButton,post:RightButton,enter1,leave1,enter2,leave2,dragstart,dragstop,wheel:-1,keydown:ESCAPE,keyup:ESCAPE, 2, 0, 15, 10, 0, 0, a=a|é=aé, aé, true]")
 end)
 
 finish()

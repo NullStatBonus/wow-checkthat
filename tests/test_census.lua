@@ -134,6 +134,30 @@ local function world()
     }
 end
 
+test("census checks loaded addons at start and completion on both clients", function()
+    for _, toc in ipairs({ 11509, 16001 }) do
+        local t = fake(world())
+        t.env.GetBuildInfo = function() return "1.0.0", "12345", "", toc end
+        local names = { "CheckThat", "CTProbe", "!CTEarly" }
+        t.env.LoadedAddons = function() return names end
+        local done
+        local status, warning = ns.Census.Start(function(w) done = w end)
+        T.eq(status, "started")
+        T.eq(warning, nil)
+        names[4] = "PrivateAddon"
+        t.pump()
+        T.eq(done, "extra")
+        T.eq(t.db.census.addons[4], names[4])
+        T.eq(select(2, ns.Census.Start()), "extra")
+        t.pump()
+        names = nil
+        T.eq(select(2, ns.Census.Start(function(w) done = w end)), "unknown")
+        t.pump()
+        T.eq(done, "unknown")
+        for _, line in ipairs(t.logged) do T.ok(not line:find("PrivateAddon")) end
+    end
+end)
+
 test("the walk records globals, tables and widgets, and stores them by build", function()
     local t = fake(world())
     T.eq(ns.Census.Start(), "started")

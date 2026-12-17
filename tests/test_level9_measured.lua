@@ -6,7 +6,7 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local handled, withMeasured = W.handled, W.withMeasured
 
 -- ==== feat/ctprobe-values: measured return values (tests/fake_measured.lua, tools/clients/measured-values.json) ====
--- The fixture names typed defaults (IsIndoors, UnitNumPowerBarTimers, ...): a state model (character-state: IsMounted, UnitArmor) keeps its answer.
+-- The fixture names typed defaults (IsIndoors, UnitPowerDisplayMod, ...): a state model (character-state: IsMounted, UnitArmor) keeps its answer.
 local MV = "tests/fixtures/measured-values.json"
 
 test("feat/ctprobe-values level 9: a typed default or a chosen answer becomes the measured one; level 8 keeps its answer", function()
@@ -16,11 +16,35 @@ test("feat/ctprobe-values level 9: a typed default or a chosen answer becomes th
     T.eq(ok(8, f), "returned [nil, nil, nil, nil]", "level 8 answers nothing for all but the first")
 end)
 
+test("location measurements yield to explicit indoor and outdoor state and return after clearing", function()
+    withMeasured(MV)
+    T.eq(ok(9, function(ctx)
+        ctx.character({ location = { indoors = false } })
+        local outside = W.J(IsIndoors(), IsOutdoors())
+        ctx.character({ location = { indoors = true } })
+        local inside = W.J(IsIndoors("player"), IsOutdoors())
+        ctx.character({ location = false })
+        return W.J(outside, inside, IsIndoors(), IsOutdoors())
+    end, ERA), "returned [false|true|true|false|true|true]")
+end)
+
+test("idle measurements yield to explicit zeroes, then return when state clears", function()
+    withMeasured(MV)
+    T.eq(ok(9, function(ctx)
+        ctx.character({ player = { languages = {} }, talents = { unspent = 0 }, titles = {} })
+        local zero = W.J(GetNumLanguages(), GetNumTitles(), UnitCharacterPoints("player"))
+        ctx.character({ player = false, talents = false, titles = false })
+        local idle = W.J(GetNumLanguages(), GetNumTitles(), UnitCharacterPoints("player"))
+        ctx.character({ talents = { unspent = 7 } })
+        return W.J(zero, idle, UnitCharacterPoints("player"))
+    end, ERA), "returned [0|0|0|3|2|10|20|30|7]")
+end)
+
 test("feat/ctprobe-values level 9: the exact template answers, and a call after the template reads the nearest one", function()
     withMeasured(MV)
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("party1") end), "returned [0]", "party1 is no template: the redacted string of another argument is never the answer, so the prior answer stays")
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("target") end), "returned []", "a template that answered nothing answers nothing")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("party1") end), "returned [0]", "party1 is no template: the redacted string of another argument is never the answer, so the prior answer stays")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("target") end), "returned []", "a template that answered nothing answers nothing")
     T.eq(ok(9, function() return IsIndoors("player") end), "returned [true]", "one argument more than the template: still the nearest")
     T.eq(ok(9, function() return UnitHasPowerType("player", 1) end), "returned [1]")
     T.eq(ok(9, function() return UnitHasPowerType("target", 1) end), "returned [1]", "the arguments of the nearest template are like")
@@ -44,7 +68,7 @@ test("feat/ctprobe-values level 9: a table answer is a new table for each call, 
         local _, _, c2 = C_Item.GetItemInfoInstant(424242)
         return a, b, #c, c2[2].a[1], g.itemLevel, g.ENUM, d
     end), "returned [424242, xxxx, 2, 1, 5, true, nil]")
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("player") end, FOREVER), "returned [4321]", "Forever has its own measurement")
+    T.eq(ok(9, function() return UnitPowerDisplayMod("player") end, FOREVER), "returned [4321]", "Forever has its own measurement")
 end)
 
 test("feat/ctprobe-values level 9: a measured function is marked measured-values, a file without the client is ignored", function()
@@ -58,6 +82,86 @@ test("feat/ctprobe-values level 9: a measured function is marked measured-values
     T.eq(H.measuredValues("era"), nil, "no file: nothing measured")
     T.same(FAKE_MEASURED({ installedFrom = {}, generated = {} }, nil), {}, "no data installs nothing")
 end)
+test("redacted measured returns flag each affected call once without changing its answer", function()
+    H.stub(_G, "UnitHasPowerType", function() end)
+    local st = { installedFrom = { UnitHasPowerType = "fake_typed.lua" }, surface = { build = "1.15.9.71313" } }
+    local counts = {}
+    local stop = H.recordEmptyCalls(st, { "@tests/" }, nil, counts)
+    FAKE_MEASURED(st, { UnitHasPowerType = {
+        ["player"] = { n = 2, build = st.surface.build, v = {
+            { text = { redacted = true, len = 3 } }, { redacted = true, len = 1 } } },
+        ["target"] = { n = 1, build = st.surface.build, v = { "Player-0-00000000" } },
+        ["pet"] = { n = 1, build = st.surface.build, v = { "xxx" } },
+    } })
+    local row, text = UnitHasPowerType("player")
+    T.eq(row.text, "xxx")
+    T.eq(text, "x")
+    local guid = UnitHasPowerType("target")
+    local plain = UnitHasPowerType("pet")
+    stop()
+    T.eq(guid, "Player-0-00000000")
+    T.eq(plain, "xxx")
+    T.same(counts, { UnitHasPowerType = { exact = 3, current = 3, redacted = 2 } })
+end)
+
+test("measured calls attribute each selected answer to its own build", function()
+    H.stub(_G, "UnitHasPowerType", function() end)
+    local st = { installedFrom = { UnitHasPowerType = "fake_typed.lua" }, surface = { build = "1.15.9.71313" } }
+    local counts = {}
+    local stop = H.recordEmptyCalls(st, { "@tests/" }, nil, counts)
+    FAKE_MEASURED(st, { UnitHasPowerType = {
+        ["player,1"] = { n = 0, build = "1.15.9.71313" },
+        ["target,1"] = { n = 0, build = "1.15.9.70576" },
+        ["pet,1"] = { n = 0 },
+        [""] = { n = 0 },
+        ["guid:player"] = { n = 0 },
+    } })
+    UnitHasPowerType("player", 1)
+    UnitHasPowerType("target", 1)
+    UnitHasPowerType("pet", 1)
+    UnitHasPowerType()
+    UnitHasPowerType("")
+    UnitHasPowerType("guid:player")
+    UnitHasPowerType("Player-1-ABCD")
+    stop()
+    T.same(counts, { UnitHasPowerType = { exact = 4, nearest = 3, current = 1, stale = 1, unknown = 5 } })
+end)
+
+test("pet food records retain provenance only while the character has no pet", function()
+    T.finally(H.snapshot())
+    local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true,
+        level8 = true, level9 = true, clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    local path, measured = "C_PetInfo.GetPetFoodTypes", {}
+    local stop = H.recordEmptyCalls(st, { "@tests/" }, nil, measured, {})
+    FAKE_MEASURED(st, { [path] = { [""] = { n = 1, v = { ["1"] = {} }, build = st.surface.build } } })
+    T.same(C_PetInfo.GetPetFoodTypes(), {})
+    st.character.set({ pet = { name = "Pet", foodTypes = { "Fish" } } })
+    T.same(C_PetInfo.GetPetFoodTypes(), { "Fish" })
+    PetDismiss()
+    T.same(C_PetInfo.GetPetFoodTypes(), {})
+    T.same(measured, { [path] = { exact = 2, current = 2 } })
+    T.same(stop(), {})
+end)
+
+test("chosen idle fallback counts only when a measured template did not answer", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true,
+        level8 = true, level9 = true, clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    local measured, chosen = {}, {}
+    local stop = H.recordEmptyCalls(st, { "@tests/" }, nil, measured, chosen)
+    FAKE_MEASURED(st, { GetNumDisplayChannels = { [""] = { n = 1, v = { ["1"] = 3 }, build = st.surface.build } } })
+    T.eq(GetNumDisplayChannels(), 3)
+    T.same(chosen, {})
+    st.character.set({ channels = { {name="General"}, display = { {name="World", header=true} } } })
+    T.eq(GetNumDisplayChannels(), 2)
+    st.character.set({ channels = false })
+    T.eq(GetNumDisplayChannels(99), 0)
+    T.same(chosen, { GetNumDisplayChannels = true })
+    T.same(measured, { GetNumDisplayChannels = { exact = 1, current = 1 } })
+    T.same(stop(), {})
+end)
+
 -- === end of feat/ctprobe-values ===
 
 -- fix/review-guess: a key, call or number default the model guessed is a run warning, once per name; level 8 has none
@@ -160,30 +264,31 @@ test("level 8: a SecureHandler frame has no Execute (review, as on main)", funct
 end)
 -- === end of fix/review-secure ===
 -- fix/review-defs: a function answered with nothing (or an empty list) on purpose reaches the answered-nothing report, marked defaulted
-test("level 9: fake_defaults answers of nothing and of an empty list are in the answered-nothing report, marked defaulted", function()
-    -- a tail call, as the existing typed-default test makes it: the report counts the runner frame as the caller
-    local function reported(name, f, expect)
-        local d, r = ok(9, f, FOREVER)
-        T.ok(d:match(expect), d)
-        local found
-        for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
-        T.ok(found and found.defaulted, name)
-    end
-    reported("C_DeathInfo.GetCorpseMapPosition", function() return C_DeathInfo.GetCorpseMapPosition() end, "^returned %[%]$") -- C_AzeriteItem is modeled since feat/bar-capi
-    reported("C_TaxiMap.GetAllTaxiNodes", function() return C_TaxiMap.GetAllTaxiNodes() end, "^returned %[table")
-end)
-
-test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' and a real answer plainly", function()
-    local restore = H.snapshot() -- a client built here strips dofile and the like from _G: put them back
-    local restore = H.snapshot() -- a client build hides the runner's globals; the tests after this one need them
-    T.finally(restore)
-    local restore = H.snapshot() -- a client made by hand hides globals the next test needs (feat/l9-charstate: a test follows it now)
+test("widget queries: fake_defaults answers of nothing and of an empty list are in the answered-nothing report, marked defaulted", function()
+    -- Both public functions now have models. Exercise their fallback providers directly.
+    T.finally(H.snapshot())
+    local install, empty, nothing = H.level8
+    H.stub(H, "level8", function(st, env)
+        local names = install(st, env)
+        empty = env.nothingNames["C_System.GetFrameStack"]
+        nothing = env.nothingNames.GetResSicknessDuration
+        return names
+    end)
     local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
-    T.eq(st.installedFrom["C_DeathInfo.GetCorpseMapPosition"], "fake_defaults.lua (nothing)")
-    T.eq(st.installedFrom["C_TaxiMap.GetAllTaxiNodes"], "fake_defaults.lua (nothing)")
-    T.eq(st.installedFrom["GetNumDisplayChannels"], "fake_defaults.lua")
-    restore()
+    local stop = H.recordEmptyCalls(st, { "@tests/" })
+    T.eq(select("#", nothing()), 0)
+    T.eq(select("#", GetResSicknessDuration()), 0)
+    T.same(stop(), { { name = "GetResSicknessDuration", count = 1, defaulted = true, args = {} } })
+    stop = H.recordEmptyCalls(st, { "@tests/" })
+    T.same(empty(), {})
+    C_System.GetFrameStack()
+    T.same(stop(), { { name = "C_System.GetFrameStack", count = 1, defaulted = true, args = {} } })
+    T.eq(st.installedFrom["GetResSicknessDuration"], "character-state")
+    T.eq(st.installedFrom["C_System.GetFrameStack"], "fake_final.lua")
+    T.eq(st.installedFrom["C_DeathInfo.GetCorpseMapPosition"], "character-state")
+    T.eq(st.installedFrom["C_TaxiMap.GetAllTaxiNodes"], "character-state")
+    T.eq(st.installedFrom["GetNumDisplayChannels"], "character-state")
 end)
 
 -- === review-core fixes ===
@@ -290,11 +395,14 @@ test("review-core: a run starts after a fake client removed dofile and loadfile,
     H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
     T.eq(rawget(_G, "dofile"), nil, "the setup removed dofile")
-    local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require") }
+    local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require"),
+        EventUtil = EventUtil, dofile = rawget(_G, "dofile"), loadfile = rawget(_G, "loadfile") }
     local _, s = at(9, function() return type(io), type(dofile) end)
     T.eq(s.detail, "returned [table, nil]") -- a hook is test code: it has the host's io; the client has no dofile
+    local success = pcall(Runner.run, {level=9}, {root="tests/fixtures/nonexistent-runner-root"})
+    T.eq(success, false)
     -- the hidden names are the host's again after the run
-    for _, n in ipairs({ "io", "os", "require" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
+    for _, n in ipairs({ "io", "os", "require", "EventUtil", "dofile", "loadfile" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
 end)
 -- === end of review-core fixes ===
 
@@ -351,7 +459,8 @@ test("gap U11/U14: idle difficulty and loot method answers differ by client; sol
 end)
 
 test("gap S1: an empty action slot is not enabled, an id past the game's data has no spell cooldown and an item answers 0, 0, 0", function()
-    local f = function()
+    local f = function(ctx)
+        ctx.character({ bags = { [0] = { size = 1, slots = { 6948 } } } })
         local a = C_ActionBar.GetActionCooldown(120)
         return J(J(GetActionCooldown(120)), a.isEnabled, a.isActive, a.startTime, a.duration, a.modRate, select("#", C_Spell.GetSpellCooldown(999999999)),
             J(C_Container.GetItemCooldown(999999999)), J(C_Container.GetItemCooldown(6948)))
@@ -406,4 +515,151 @@ test("gap T1/T2/T4: tooltip padding, FadeOut, empty setters and RefreshData foll
     T.eq(ok(9, function() return type(CreateFrame("GameTooltip", "GapTip3", UIParent, "GameTooltipTemplate").RefreshData) end, ERA), "returned [nil]")
 end)
 -- === end of CTProbe v19 gap readings ===
+for _, client in ipairs({ "era", "forever" }) do
+    local function widgets()
+        T.finally(H.snapshot())
+        return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+            level8 = true, level9 = true, recordingsDirs = { "tests/fixtures/Level9Rec" } })
+    end
+    local function has(list, value)
+        for _, v in ipairs(list) do if v == value then return true end end
+        return false
+    end
+    test("widget queries: " .. client .. " source locations skip registered factories", function()
+        local make = assert(loadstring([[
+            local loc = GetSourceLocation()
+            local f = CreateFrame("Frame")
+            local texture = f:CreateTexture()
+            local label = f:CreateFontString()
+            local line = f:CreateLine()
+            return loc, f:GetSourceLocation(), texture:GetSourceLocation(), label:GetSourceLocation(), line:GetSourceLocation()
+        ]], "@Interface/AddOns/Test/Factory.lua"))
+        widgets()
+        local loc, frame, texture, label, line = make()
+        T.eq(loc, "Interface/AddOns/Test/Factory.lua:1")
+        T.eq(frame, "Interface/AddOns/Test/Factory.lua:2")
+        T.eq(texture, "Interface/AddOns/Test/Factory.lua:3")
+        T.eq(label, "Interface/AddOns/Test/Factory.lua:4")
+        T.eq(line, "Interface/AddOns/Test/Factory.lua:5")
+        AddSourceLocationExclude("Factory.lua")
+        loc, frame, texture, label, line = make()
+        T.ok(loc:match("test_level9_measured.lua:%d+$"))
+        T.eq(frame, loc)
+        T.eq(texture, loc)
+        T.eq(label, loc)
+        T.eq(line, loc)
+    end)
+    test("widget queries: " .. client .. " button metatable and named click cache", function()
+        local st = widgets()
+        local count = #st.frames
+        local mt = GetButtonMetatable()
+        T.eq(#st.frames, count)
+        T.eq(GetClickFrame("TestLookupButton"), nil)
+        local b = CreateFrame("Button", "TestLookupButton", UIParent)
+        T.eq(mt, getmetatable(b))
+        T.ok(mt ~= GetFrameMetatable())
+        T.eq(mt.__index.GetName(b), "TestLookupButton")
+        b.name = "TestClickAlias"
+        _G.TestClickAlias = b
+        T.eq(GetClickFrame("TestClickAlias"), nil)
+        T.eq(GetClickFrame("TestLookupButton"), b)
+        local other = CreateFrame("Button", "TestClickAlias", UIParent)
+        _G.TestLookupButton = other
+        T.eq(GetClickFrame("TestLookupButton"), b)
+        T.eq(GetClickFrame("TestClickAlias"), other)
+        _G.TestNotAFrame = {name="TestNotAFrame"}
+        T.eq(GetClickFrame("TestNotAFrame"), nil)
+    end)
+    test("widget queries: " .. client .. " template enumeration follows the census and addon registry", function()
+        local st = widgets()
+        local census = st.frames.surface.game.templateNames
+        local list = C_XMLUtil.GetTemplates()
+        local seen = {}
+        for _,row in ipairs(list) do
+            T.eq(seen[row.name],nil)
+            seen[row.name] = row.type
+        end
+        for name,kind in pairs(census) do T.eq(seen[name],kind,name) end
+        T.eq(seen.SecureActionButtonTemplate,"Button")
+        list[1].type = "changed"
+        st.frames.addonTemplates.TestLookupTemplate = {type="CheckButton"}
+        local fresh = {}
+        for _,row in ipairs(C_XMLUtil.GetTemplates()) do fresh[row.name] = row.type end
+        T.eq(fresh.TestLookupTemplate,C_XMLUtil.GetTemplateInfo("TestLookupTemplate").type)
+        T.eq(fresh[list[1].name],seen[list[1].name])
+        T.eq(census.TestLookupTemplate,nil)
+    end)
+    test("widget queries: " .. client .. " frame identity and visible stack", function()
+        widgets()
+        local f = CreateFrame("Frame", nil, UIParent)
+        T.eq(GetFrameMetatable(), getmetatable(f))
+        T.ok(C_Widget.IsWidget(f) and C_Widget.IsWidget(f:CreateTexture()))
+        T.eq(C_Widget.IsWidget({ GetObjectType = f.GetObjectType }), false)
+        f:SetSize(60, 60); f:SetPoint("CENTER", UIParent, "CENTER")
+        H.moveCursor(f)
+        T.ok(has(C_System.GetFrameStack(), f))
+        f:Hide()
+        T.eq(has(C_System.GetFrameStack(), f), false)
+        T.ok(f:GetSourceLocation():match("test_level9_measured.lua:%d+"))
+    end)
+    test("widget queries: " .. client .. " font and atlas enumeration", function()
+        widgets()
+        local before = GetFonts()
+        CreateFont("CTQueryFont")
+        T.eq(has(before, "CTQueryFont"), false)
+        T.ok(has(GetFonts(), "CTQueryFont"))
+        local list = C_Texture.GetAtlasElements()
+        T.ok(has(list, "Fixture-Icon"))
+        list[1] = nil
+        T.ok(has(C_Texture.GetAtlasElements(), "Fixture-Icon"))
+    end)
+    test("widget queries: " .. client .. " actors and frame buffers stay local", function()
+        widgets()
+        local a, b = CreateFrame("ModelScene"), CreateFrame("ModelScene")
+        local first, second = a:CreateActor(), a:CreateActor()
+        T.eq(a:GetNumActors(), 2)
+        T.ok(first ~= second and a:GetActorAtIndex(1) == first and a:GetActorAtIndex(2) == second)
+        T.eq(b:GetNumActors(), 0)
+        a:SetIsFrameBuffer(true)
+        T.ok(a:IsFrameBuffer())
+        T.eq(b:IsFrameBuffer(), false)
+        a:SetIsFrameBuffer(false)
+        T.eq(a:IsFrameBuffer(), false)
+    end)
+    test("widget queries: " .. client .. " input follows active slider and edit focus", function()
+        local s = widgets().character.state()
+        local box, slider = CreateFrame("EditBox"), CreateFrame("Slider")
+        box:SetFocus()
+        s.input = { composing = true, draggingThumb = slider }
+        T.ok(box:IsInIMECompositionMode() and slider:IsDraggingThumb())
+        T.eq(CreateFrame("Slider"):IsDraggingThumb(), false)
+        box:ClearFocus()
+        s.input.draggingThumb = nil
+        T.eq(box:IsInIMECompositionMode(), false)
+        T.eq(slider:IsDraggingThumb(), false)
+    end)
+    test("widget queries: " .. client .. " model readiness and portrait reuse", function()
+        local s = widgets().character.state()
+        s.target = { modelReady = false }
+        T.eq(IsUnitModelReadyForUI("target"), false)
+        s.target.modelReady = true
+        T.eq(IsUnitModelReadyForUI("target"), true)
+        s.target = nil
+        T.eq(IsUnitModelReadyForUI("target"), false)
+        local tex = UIParent:CreateTexture()
+        SetPortraitTextureFromCreatureDisplayID(tex, 456)
+        T.eq(s.portraits[tex].creatureDisplayID, 456)
+        SetPortraitTexture(tex, "player")
+        T.eq(s.portraits[tex].creatureDisplayID, nil)
+    end)
+end
+test("widget queries: Era spell tooltip appends after existing text", function()
+    T.eq(ok(9, function()
+        local tip = CreateFrame("GameTooltip")
+        tip:AddLine("Header")
+        C_Spell.GetSpellName = function(id) if id == 88 then return "Fixture" end end
+        tip:AddSpellByID(88)
+        return tip:NumLines(), tip.lines[1].left, tip.lines[2].left
+    end, ERA), "returned [2, Header, Fixture]")
+end)
 W.finish()

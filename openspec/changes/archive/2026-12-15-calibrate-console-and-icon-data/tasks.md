@@ -1,0 +1,3 @@
+- [x] Test full console metadata, picker and sound file replays for both clients.
+- [x] Use measured CVar flags and preserve loose picker and bitfield results.
+- [x] Reject summary-only inputs and document the remaining C8 discrepancy.

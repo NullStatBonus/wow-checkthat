@@ -96,6 +96,8 @@ test("an unreadable log at attempt start is not an empty baseline", function()
     local step = { assertions = { { kind = "log", source = "s", contains = "x" } } }
     local snap = E.Snapshot(plan, {}, step)                 -- addon data missing when the step opened
     T.ok(snap.s.unavailable, "marked unavailable")
+    T.eq(E.NewLines(snap.s, { "old" }), nil, "unreadable baseline")
+    T.eq(E.NewLines({ norun = true }, { "old" }), nil, "missing run baseline")
     local en = env({ "old startup line" })                  -- later the log exists and holds an old line
     local r, why = E.CheckLog({ kind = "log", source = "s", contains = "old startup" }, snap, plan, en)
     T.eq(r, "unverified"); T.ok(why:find("not readable"), why)
@@ -1000,6 +1002,8 @@ test("Plan.REV 5 read-only UI, CVar, tooltip, and is-secure probes (#478)", func
     T.eq(E.Probe({ probe = "is-secure", name = "DirtyGlobal" }, env), false)
     T.eq(E.Probe({ probe = "is-secure", name = "SomeTbl", key = "clean" }, env), true)
     T.eq(E.Probe({ probe = "is-secure", name = "SomeTbl", key = "dirty" }, env), false)
+    H.stub(_G, "issecretvalue", function(value) return value == _G.FrameA end)
+    T.eq(E.Probe({ probe = "frame-alpha", name = "FrameA" }, env), nil, "the frame itself is secret")
 end)
 
 finish()

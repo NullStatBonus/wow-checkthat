@@ -1,0 +1,3 @@
+- [x] 1.1 Test request traces, position, roster, season, garden, forge and scrap behavior.
+- [x] 1.2 Verify popup and load-on-demand sources, empty hooks and overlap.
+- [x] 1.3 Exercise ignore and bank replies through the addon probe. Document assumptions.

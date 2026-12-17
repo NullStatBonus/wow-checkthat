@@ -1,0 +1,3 @@
+- [x] Compare reader outputs with captured results and reproduce discrepancies.
+- [x] Correct level 9 helper behavior and check source overlap.
+- [x] Test missing observations and document comparison limits.

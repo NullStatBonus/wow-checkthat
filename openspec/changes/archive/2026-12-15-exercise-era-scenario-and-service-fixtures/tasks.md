@@ -1,0 +1,3 @@
+- [x] 1.1 Exercise scenario snapshots on both clients.
+- [x] 1.2 Validate eligibility, throttling and report privacy.
+- [x] 1.3 Check callback observations and document evidence limits.

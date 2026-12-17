@@ -1,0 +1,3 @@
+- [x] Reproduce missing direct return values on both clients.
+- [x] Mark startup reads explicitly and test direct reads after startup.
+- [x] Replay both clients and verify the conflicting Forever sample still fails the color comparison.

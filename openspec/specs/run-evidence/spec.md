@@ -858,3 +858,61 @@ At run start CheckThat SHALL log, for each plan command it checks with the game,
 #### Scenario: A command the addon registered
 - **WHEN** CTProbe registered `/ctp` and a run of its plan starts
 - **THEN** the log has `plan command /ctp: SLASH_CTPROBE1 by CTProbe`
+
+### Requirement: Passive client error observation
+When the client provides the error frame display method and secure hooks, CheckThat SHALL observe errors without replacing the global handler.
+#### Scenario: Resume and reopen
+- **WHEN** a run resumes and another starts
+- **THEN** the same observer records one line per error during runs and ignores warnings, locals and idle calls
+#### Scenario: Observer unavailable
+- **WHEN** registration fails or the observed handler changes
+- **THEN** silence cannot establish a clean result without another error source
+#### Scenario: Interrupted capture during a filtered check
+- **WHEN** repeated background checks sample the same loss of coverage
+- **THEN** the step keeps one notice and a filter excluding that notice cannot establish absence during the interruption
+
+### Requirement: Background checks during play
+CheckThat SHALL continue watching armed checks while a manual card is hidden and the game UI is visible.
+#### Scenario: Hidden card
+- **WHEN** evidence arrives after the player hides a manual card
+- **THEN** the armed background check passes without moving focus or reopening the card
+#### Scenario: Later selection
+- **WHEN** the player adds a category with background checks
+- **THEN** its checks start watching from selection
+#### Scenario: Restored row
+- **WHEN** the RowCheck run reloads
+- **THEN** a background check observes saved selection and a fresh position is measured when the visual step opens
+
+### Requirement: Observe background prerequisites during play
+The runner SHALL retry pending background prerequisites while the card is hidden and the game UI is visible. Undo of a background result SHALL preserve foreground focus.
+
+#### Scenario: Late dependency
+- **WHEN** a selected background step first becomes eligible after the run starts
+- **THEN** the attempt begins at that poll and run-scoped evidence retains its original boundary
+
+#### Scenario: Blocked absence
+- **WHEN** a background absence check stays blocked until the run ends
+- **THEN** it ends unverified without an attempt
+
+#### Scenario: Character restriction
+- **WHEN** a background check has an unmet character exclusion
+- **THEN** it becomes inapplicable without moving the foreground step
+
+#### Scenario: Background undo
+- **WHEN** the player undoes an automatic background result
+- **THEN** the watcher starts a new eligible attempt and keeps the manual card current
+
+### Requirement: Attribute verdicts across client updates
+A completed attempt SHALL keep its opening build and record an optional finishedBuild when the client build at the verdict differs. Drift and numeric fact extraction SHALL require both recorded endpoints to match the reference build.
+
+#### Scenario: Open step crosses a patch
+- **WHEN** a verdict is recorded on a different client build from the attempt start
+- **THEN** reports show both builds and neither build alone receives verification credit
+
+#### Scenario: Completed steps before a patch
+- **WHEN** the player ends the run after a client update
+- **THEN** all previously completed attempts keep their original build evidence
+
+#### Scenario: Legacy attempt
+- **WHEN** the finish build is absent
+- **THEN** readers keep the existing attempt build comparison with the run build as fallback

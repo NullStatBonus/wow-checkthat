@@ -116,6 +116,33 @@ test("under a client surface GameTooltip records the lines an addon adds, and a 
     T.eq(H.tooltipLines(CreateFrame("Frame")), nil); T.eq(CreateFrame("Frame").AddLine, nil, "a plain frame has no AddLine")
 end)
 
+test("Forever item tooltip pre-calls isolate errors and stop dispatch on cancellation", function()
+    restore()
+    H.stubClient({ client = "forever", widgets = true })
+    local proc, item = TooltipDataProcessor, Enum.TooltipDataType.Item
+    local order, stop = {}, true
+    local function log(value) order[#order + 1] = value end
+    rawset(_G, "geterrorhandler", function() return log end)
+    T.eq(proc.AllTypes, "ALL")
+    T.raises(function() proc.AddTooltipPreCall(item, "bad") end, "Usage")
+    proc.AddTooltipPreCall(item, function() error("broken pre", 0) end)
+    proc.AddTooltipPreCall(item, function() log("item"); return stop end)
+    proc.AddTooltipPreCall(item, function() log("next") end)
+    proc.AddTooltipPreCall(12345, function() log("wrong type") end)
+    proc.AddTooltipPreCall(proc.AllTypes, function(_, d) d.marker = "shared"; log("all") end)
+    proc.AddTooltipPostCall(item, function(_, d) log(d.marker) end)
+    proc.AddTooltipPostCall(proc.AllTypes, function() log("post"); return true end)
+    GameTooltip:Hide()
+    GameTooltip:SetHyperlink("item:6948")
+    T.eq(GameTooltip:IsShown(), false)
+    T.eq(table.concat(order, ","), "all,broken pre,item")
+    order, stop = {}, false
+    GameTooltip:SetHyperlink("item:6948")
+    T.eq(GameTooltip:IsShown(), true)
+    T.eq(table.concat(order, ","), "all,broken pre,item,next,post,shared")
+    restore()
+end)
+
 test("the tooltip hook path follows the client: Era runs the OnTooltipSetItem script, Forever the TooltipDataProcessor post call", function()
     local function itemLink() return "|cffffffff|Hitem:6948::::::::10::::::::::|h[Hearthstone]|h|r" end
     restore()

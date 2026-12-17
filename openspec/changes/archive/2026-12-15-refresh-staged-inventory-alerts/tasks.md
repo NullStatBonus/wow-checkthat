@@ -1,0 +1,3 @@
+- [x] Check both inventories and pinned UI consumers.
+- [x] Reproduce missing alert delivery and cover validation, batching and repair.
+- [x] Document the chosen response and its limitations.

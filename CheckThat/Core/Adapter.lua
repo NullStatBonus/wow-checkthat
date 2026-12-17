@@ -644,19 +644,56 @@ end
 -- seterrorhandler into a no-op (BugGrabber does: docs/contracts.md), so the call is checked by reading the
 -- handler back. Returns true when ours is set. Returns nil when the client has no handler functions, and nil and
 -- "blocked" when the set had no effect.
-local oursHandler, blocked
-function Adapter.HookErrors(make)
+local oursHandler, previousHandler, blocked
+-- Both client error frames receive type 0 (error) and type 1 (warning).
+-- Leave Blizzard in charge of stack collection and dispatch. Never read locals.
+local observedFrame, observedHandler, observing
+function Adapter.HookErrors(make, record)
     local get, set = _G.geterrorhandler, _G.seterrorhandler
     if type(get) ~= "function" or type(set) ~= "function" then return nil end
     local ok, current = pcall(get)
     if not ok then return nil end
+    local frame, hook = _G.ScriptErrorsFrame, _G.hooksecurefunc
+    if record and type(frame) == "table" and type(frame.DisplayMessageInternal) == "function" and type(hook) == "function" then
+        if _G.BugGrabber or type(current) ~= "function" then
+            observing, blocked = false, true
+            return nil, "blocked"
+        end
+        if frame ~= observedFrame then
+            local installed = pcall(hook, frame, "DisplayMessageInternal", function(self, msg, kind, stack)
+                if not observing or self ~= observedFrame or secret(kind) or kind ~= 0 or secret(msg) then return end
+                if secret(stack) then stack = nil end
+                pcall(record, msg, stack)
+            end)
+            if not installed then observing, blocked = false, true; return nil, "blocked" end
+            observedFrame, observedHandler = frame, current
+        end
+        observing, blocked = true, false
+        if current ~= observedHandler then return nil, "replaced" end
+        return true, "observer"
+    end
     if oursHandler ~= nil and current == oursHandler then return true end
     local built = make(current)
     if not (pcall(set, built)) then return nil end
     local ok2, now = pcall(get)
-    if not ok2 or now ~= built then oursHandler, blocked = nil, true; return nil, "blocked" end
-    oursHandler, blocked = built, false
+    if not ok2 or now ~= built then oursHandler, previousHandler, blocked = nil, nil, true; return nil, "blocked" end
+    oursHandler, previousHandler, blocked = built, current, false
     return true
+end
+-- Restore only the slot we own. Another addon may have replaced our wrapper.
+function Adapter.ReleaseErrors()
+    observing = false
+    if not oursHandler then return end
+    local get, set = _G.geterrorhandler, _G.seterrorhandler
+    if type(get) ~= "function" then return end
+    local ok, current = pcall(get)
+    if not ok then return end
+    if current == oursHandler then
+        if type(set) ~= "function" or type(previousHandler) ~= "function" or not pcall(set, previousHandler) then return end
+        ok, current = pcall(get)
+        if not ok or current == oursHandler then return end
+    end
+    oursHandler, previousHandler = nil, nil
 end
 -- Passes a message to the current error handler, as the game does for a Lua error. For the self-test only. Returns
 -- false when the client has no handler.
@@ -675,6 +712,10 @@ function Adapter.ErrorHookState()
     if type(get) ~= "function" then return "off" end
     local ok, current = pcall(get)
     if not ok then return "off" end
+    if observing then
+        if current == observedHandler and _G.ScriptErrorsFrame == observedFrame then return "current" end
+        return "blocked"
+    end
     if oursHandler ~= nil then return current == oursHandler and "current" or "replaced" end
     return blocked and "blocked" or "off"
 end

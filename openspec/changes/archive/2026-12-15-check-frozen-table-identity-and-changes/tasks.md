@@ -1,0 +1,3 @@
+- [x] 1.1 Check both censuses and documented semantics.
+- [x] 1.2 Reproduce missing identity and mutation detection on both clients.
+- [x] 1.3 Verify shallow contents, raw changes, delegated writes and metatable identity.

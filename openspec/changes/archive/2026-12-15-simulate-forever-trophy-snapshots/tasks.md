@@ -1,0 +1,3 @@
+- [x] 1.1 Check both client inventories, the panel exclusion and result documentation.
+- [x] 1.2 Reproduce missing catalog and selection results.
+- [x] 1.3 Verify preview, failure, replacement, reset and client isolation.

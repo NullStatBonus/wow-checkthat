@@ -1,0 +1,3 @@
+- [x] Review both pin inventories, source consumers and CTProbe evidence.
+- [x] Test social errors, token prompts, pet battles and collection transitions.
+- [x] Check callback attribution and document fixture limits.

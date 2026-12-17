@@ -1,0 +1,3 @@
+- [x] 1.1 Check the Era census, dialog source and probe exclusions.
+- [x] 1.2 Reproduce missing bid intent and test both views.
+- [x] 1.3 Verify no transaction effects and clear the request on close.

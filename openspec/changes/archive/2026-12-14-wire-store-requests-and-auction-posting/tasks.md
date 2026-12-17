@@ -1,0 +1,3 @@
+- [x] 1.1 Load inbound requests and verify XML action behavior for both pins.
+- [x] 1.2 Model Era posting, cancellation and camera centering with focused regressions.
+- [x] 1.3 Check source overlap, event triggers and author documentation.

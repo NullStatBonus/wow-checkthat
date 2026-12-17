@@ -1,0 +1,3 @@
+- [x] Reproduce hidden duplicates in text, JSON and JUnit.
+- [x] Track registrations per client across files and preserve legacy results.
+- [x] Run focused scenario and measurement checks.

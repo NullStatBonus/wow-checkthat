@@ -1,0 +1,3 @@
+- [x] Reproduce the extra hide and false children.
+- [x] Check dropdown templates and cooldowns against both pinned builds.
+- [x] Include S1 and W15 in candidate verification.

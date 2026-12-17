@@ -216,15 +216,15 @@ Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categor
 7. **Rerun failed steps.** Press Fail on a step in one category and on a step in another. Click a row in the Categories window and choose Rerun failed and unverified steps in all categories. Accept.
    Check: the question says "Rerun the 2 failed or unverified steps?". Both failed steps are open again, and every step that passed keeps its result.
    Log: `[ct] rerun failed: 2 steps reopened`.
-8. **Another addon takes the error handler.** Disable BugGrabber and reload. Start the self-test with the Lua errors category and type `/ct run self.error` to open "Record a Lua error". Type `/run seterrorhandler(function() end)`. Wait two seconds, then type `/ct selftest error`.
-   Check: the game shows its error window for the test error, and the card records "Record a Lua error" by itself. The card shows no amber warning.
-   Log: `[errors] another addon took the error handler: set ours again`, `[errors] handler current`, and `CheckThatDB.global.errors` ends with `[?] CheckThat self-test error`.
+8. **Client error observation.** With BugGrabber disabled and the Lua errors category open, type `/ct selftest error`.
+   Check: The game shows one test error when error display is enabled.
+   Log: `[errors] observing client error frame` on supported clients and one `CheckThat self-test error` in `CheckThatDB.global.errors`.
 9. **A stack for the first error of a step.** With BugGrabber disabled, open "Record a Lua error" and click Run. Play on for a minute.
    Check: the game does not slow down and shows no second error window.
    Log: `CheckThatDB.global.errorStacks` holds one line for the step, cut to 600 characters, and `/ct log` shows `Last error stack:`. The first line of the stack names the code that raised the error, not `Errors.lua`. Forever: no slowdown; the trim of our own frames is not yet confirmed in the game.
 10. **Amber warning.** Disable BugGrabber and reload. Open "No Lua error" (`/ct run self.noerror`), then type `/run seterrorhandler(function() end); seterrorhandler = function() end` and wait two seconds. Reload afterwards.
     Check: the card shows the amber line "CheckThat cannot detect new Lua errors." above the countdown.
-    Log: `[errors] another addon took the error handler: set ours again` and no `recorded an error` line.
+    Log: The report shows `handler: blocked` and no new `recorded an error` line.
 11. **A failed step keeps its log lines and the check that failed.** Type `/ct run self.exact`. Click Run twice in a row.
     Check: the step records Fail (red) and the game stays responsive.
     Log: the failed attempt of `self.exact` in `CheckThatDB.global.runs` holds `excerpt` with the new fact lines (at most 20, each at most 200 characters), and `tools/ct.py report` prints them under the attempt. The outcome that failed also holds `rule`, `source`, `window`, `matched` and `hits` (each hit has `n` and `line`), and the report prints a `check` line and the lines that decided it, marked `>` in the excerpt. The run also holds `formatRev = 1` and `writerVersion` equal to the TOC version, and the finished attempt holds `formatRev`.
@@ -285,7 +285,7 @@ These checks run in a coding agent, not in the game. Run `make install-skill` fi
 
 ## 7. Client census
 
-Turn debug on with `/ct debug on` before step 1.
+Enable only CheckThat and CTProbe, reload and turn debug on with `/ct debug on` before step 1.
 
 1. **Start a census.** Stand out of combat and type `/ct census`.
    Check: chat says the census started and tells you to wait.
@@ -296,10 +296,13 @@ Turn debug on with `/ct debug on` before step 1.
 3. **Save it.** Type `/reload`.
    Check: the game reloads with no Lua error window.
    Log: `CheckThatDB.global.census` holds this build, `rev = 4`, `objTypes` names the type of `ChatFrame1` when it is not `Frame`, `returns` holds `IsPublicBuild`, `cvars` holds `minimapZoom`, `fonts` holds `GameFontNormal`, `tables` holds `rtable`, and it has no CheckThat global (for example `CheckThatDB`) in `globals`. `ct.py census` writes a manifest for it. A search of the manifest for the tester's character, realm and guild names finds none.
+4. **Check the warning.** With RowCheck also loaded, type `/ct census`.
+   Check: chat warns about other addons at the start and again at completion.
+   Log: `[census] addons extra`.
 
 ## 8. Recording a call (CTProbe)
 
-Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
+For checks 1–4, install only the toolkit’s `tools/ctprobe/CTProbe` folder. Log in and target an NPC. The remaining research checks use the full probe from a source checkout.
 
 1. **Record a read-only call.** Type `/ctp record UnitLevel(target)`.
    Check: chat says CTProbe recorded the target's level.
@@ -346,6 +349,12 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 15. **Measured return values (CTProbe v16).** On the same login, with only CheckThat and CTProbe enabled, type `/ctp values`, wait for the completion line, and type `/reload`.
    Check: within a minute chat says how many functions were recorded and asks you to reload, with no freeze or script error.
    Log: chat line `values: N functions recorded; /reload to save`; `CTProbeDB.values["<version>.<build>"]` holds templates with `n` and `v`, with personal strings redacted as `{ redacted = true, len = n }`; `ct values --src <CTProbe.lua> -o <scratch file>` reports the client, function count, and redaction count and keeps only census, harvest, or enum strings.
+   On Forever with a prior build saved, use `/ctp values refresh` after the four numbered parts.
+   Check: The scan shows its progress and asks for a reload when done.
+   Log: `values refresh: done` and existing current-build readings remain in `CTProbeDB.values`.
+   On each client, follow the [final collection checklist](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/finish.md) and type `/ctp finish`.
+   Check: Chat asks for a reload when the readings are ready.
+   Log: `finish: done; /reload to save` and `CTProbeDB.inventoryContext[build].calls`.
 16. **Collect everything in parts (CTProbe v18).** Stand still in a city, out of combat, with only CTProbe loaded. Type `/ctp collect`. After each reload prompt (at most 10 parts on Forever, 5 on Era), type `/reload` and then `/ctp collect`. Run `/ctp collect status` once mid-run.
    Check: each part stops and prompts you to reload; `/ctp collect status` shows saved parts; a reload never restarts the run automatically; if Forever prompts you to open the talent window, press N once and close it; the final part announces completion; entering combat pauses collection and resumes after combat; no freeze, crash, or script error occurs.
    Log: `CTProbeDB.collect.running` is `false` and `part` equals `M`; `CTProbeDB.harvest.items`, `spells`, `spellflags` and `atlases` hold string-packed rows; `traits` and `itemclasses` are present; `CTProbeDB.measure.widgets.sections` lists nine sections; `shapes` and `values` hold their functions; no personal names, loadouts, ranks, or cursor coordinates appear; `ct recordings --src <CTProbe.lua> -o <scratch folder>` writes `<client>-items.json`, `-spells.json`, `-atlases.json`, `-spellflags.json`, `-traits.json`, `-itemclasses.json`, and `-widgets.json`.
@@ -372,3 +381,287 @@ Run each plan once on Classic Era and once on WoW Forever. Import it with `/ct i
 2. **Background step.** Start a run with one `background: true` step and one foreground step, trigger the background step's log line while on the foreground step, then end the run.
    Check: the card opens on the foreground step and does not jump when the background step passes.
    Log: `[ct] step <bg id> pass auto evidence matched`.
+
+## 11. Widget observations (CTProbe)
+
+Use the current development probe on each client while out of combat.
+
+1. Type `/ctp behavior`.
+   Check: the probe reports that it measured the controls.
+   Log: `behavior measured:` and the click and edit counts.
+2. Type `/reload`.
+   Check: the game returns to your character.
+   Log: `CTProbeDB.measure.behavior` retains the build and results. Compare the copied file with `ct behavior --src <file>`.
+
+## 12. Live background results
+
+Use a plan with a manual step and an independent background check. Open `/ct tracker`, expand that category and close the card. Keep the game UI visible.
+
+Perform the action the background check watches.
+Check: The tracker updates the step and its category count. The card stays closed.
+Log: The background attempt has `by = "auto"`. The manual step remains current.
+
+For a check that requires an addon loaded on demand, start with that addon unloaded. Keep the card closed.
+
+1. Open the panel that loads the dependency.
+   Check: The tracker still shows the manual step as current.
+   Log: The background attempt has `at = "background"` after the next poll.
+2. Perform the watched action.
+   Check: The tracker marks the background check passed.
+   Log: `step <id> pass auto evidence matched` appears in the debug report.
+
+With an ended run on the card and an active run on the same character, keep the game UI visible.
+
+Perform the action the active run watches.
+Check: The card stays on the past result.
+Log: The active run records the background pass. The ended run keeps its revision.
+
+## 13. Selected row after reload
+
+Before starting with no run open, type `/reload`.
+Check: The game loads without an execution limit warning.
+Log: The debug report shows `handler: off`. Check General.log for execution limit warnings at login and during the reload in step 2.
+
+Use the [RowCheck example](../examples/RowCheck/README.md) on each client. Start the plan with the list unobstructed. The only RowCheck button should be **Select row 12**.
+
+1. Click Select row 12.
+   Check: The last row is selected and the card advances.
+   Log: `[RowCheck] version=100` and `[RowCheck] selected=12`.
+2. Press Run.
+   Check: The list returns after reload.
+   Log: `[ct] resumed run`, `[RowCheck] restored=12` and `row.saved` passes in the background. Check for `[errors] observing client error frame` and any execution warnings.
+3. Look at the bottom row without scrolling.
+   Check: The bottom line shows all of “Row 12 (selected)”.
+   Log: `[RowCheck] selected=12` and either `[RowCheck] offset=191` or `[RowCheck] offset=192` in the final attempt. Compare the player's verdict separately.
+
+For an open export taken before the visual decision, check that the handoff lists only `row.restore` under `pendingSteps`. It must leave the original run open. The finished export must contain the player claim and both position readings.
+
+## 14. Focused review
+
+For a diagnostic guide, run `ct verify-addon` with `--diagnostic-handoff DIR` on a plan with a scenario-linked default as its only offline blocker. Check that the guide lists the assumption, the command exits 1 and the report keeps `verified` false. Use the same focus checks below if player evidence is missing.
+
+Use a handoff from `ct verify-addon --handoff` with one unresolved category and one unrelated category. Import its plan and leave no run open.
+
+1. Paste the command for the other client.
+   Check: The game asks for the correct client and no run starts.
+   Log: No new run in `CheckThatDB.global.runs`.
+2. Paste the command for this client.
+   Check: The card opens the selected category. The tracker leaves the unrelated category unpicked.
+   Log: The new run has the original `planDigest` and only the requested categories under `selected`.
+
+## 15. Color conversion samples (CTProbe)
+
+Use a development probe with the color fixtures on either client.
+
+1. Type `/ctp record`.
+   Check: chat shows how many calls the probe recorded.
+   Log: `CTProbeDB.fixtures` includes green and black RGB samples and an HSV sample.
+2. Type `/reload`.
+   Check: the game returns to your character.
+   Log: compare the saved `C_ColorUtil.ConvertRGBToHSV(0,1,0)` hue with the simulator's 120, black hue with −1 and HSV sample lightness with 0.375.
+
+## 16. Item stack data (CTProbe)
+
+Use the development probe with a cached Hearthstone on either client.
+
+1. Type `/ctp harvest items 6948 6948`.
+   Check: the probe reports that it finished reading items.
+   Log: after the next save, the decoded item row for 6948 contains a positive integer `maxStack`, numeric `sellPrice` and string `itemDescription` from `GetItemInfo`.
+
+## 17. Focused Forever readings (CTProbe)
+
+Use only the development probe on Forever 1.60.1 build 71346 or 71427. Start out of combat with no other scan running. Run each missing check separately. Save with `/reload` before changing readers.
+
+1. Type `/ctp gaps items` on a build with no complete item capture.
+   Check: the probe reports 20,294 items complete or names the item still waiting for a reply.
+   Log: `CTProbeDB.gaps` contains a complete I6 row only after all IDs answer. A stopped run retains `CTProbeDB.itemRefresh`.
+2. Type `/ctp gaps nodes` on a class with talent trees.
+   Check: the probe reports that it read the node lists or identifies the failed read.
+   Log: the new S4 row contains specialization IDs, tree IDs and ordered lists. A failed read preserves the prior row.
+
+## 18. Focused Forever groups (CTProbe)
+
+Use the [Forever guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) on 1.60.1 build 71346 or 71427. Enable the development probe before login. Start each command out of combat with other scans stopped.
+
+1. On a solo character outdoors with no target, type `/ctp gaps baseline`.
+   Check: the probe reports saved readings or names missing groups.
+   Log: the current build and character hold up to 24 baseline records in `CTProbeDB.gaps`.
+2. Type `/ctp gaps watch`.
+   Check: chat identifies watch mode and says C7 is off.
+   Log: `CTProbeDB.gapsScenes` is off. Only the selected scene readers run.
+3. With the watch active, open a nonempty loot window without auto-looting.
+   Check: the items stay in the loot window.
+   Log: the watch holds the opening observations until the window closes.
+4. Close the window without taking an item.
+   Check: the loot window disappears.
+   Log: I9 has ready, opened and order from the same window. Further closes leave it intact.
+5. On the main character with the watch active, open Reputation at the top of the list.
+   Check: the list keeps its current layout.
+   Log: W6 records the template sequence in rowKinds without faction names.
+6. With a living friendly NPC already selected, type `/ctp gaps watch`.
+   Check: the NPC stays selected. U6 confirms a saved reading or explains why it needs a different target.
+   Log: `CTProbeDB.friendlySelection` keeps the observed pair of reactions and selection results for reaction 5. The first U6 reading stays intact.
+7. On a level 1 character, type `/ctp gaps starter`.
+   Check: the probe reports saved readings or names missing groups.
+   Log: the level 1 character holds up to five starter records.
+8. After the main and starter checks, type `/ctp gaps`.
+   Check: each missing step 12 command appears once. Completed main checks do not request a new character.
+   Log: compare the pending IDs with `ct gaps --check` after saving.
+
+## 19. Separate Forever readers (CTProbe)
+
+Use Forever 1.60.1 build 71346 or 71427 outside combat. Follow the [collection guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) for companion setup and save points. Run only missing groups.
+
+1. With CTProbeLoD checked for this character, type `/ctp gaps companions`.
+   Check: chat reports saved results or asks for a reload and repeat. If disabled, chat tells you to enable CTProbeLoD.
+   Log: H1, H2, H3, H5 and H7 appear after the required reloads.
+2. Type `/ctp gaps catalogs`.
+   Check: chat reports saved results or identifies a missing group.
+   Log: M4, C3, M3 and M17 use the current build.
+3. Type `/ctp gaps widgets`.
+   Check: the scan finishes after the animation.
+   Log: W7, W11, W10 and W9 use the current character.
+4. Type `/ctp gaps timing`.
+   Check: the scan finishes in about 22 seconds.
+   Log: M16, T1, T4 and P9 have separate results.
+5. On a level 1 character with default keys, type `/ctp gaps bindings`.
+   Check: the scan finishes without changing any keys.
+   Log: C5 contains the binding rows.
+
+## 20. Focused Forever slots and links (CTProbe)
+
+Use Forever 1.60.1 build 71346 or 71427 outside combat with a level 10 character. Leave one action slot empty. Put a ready Hearthstone in the first backpack slot for the item check.
+
+1. Type `/ctp gaps slots`.
+   Check: the probe reports saved readings or names the missing group.
+   Log: S1 and S11 record cooldown and spellbook results. U9 records the lookup result without the GUID.
+2. Type `/ctp gaps links`.
+   Check: chat confirms completion only after all links are available.
+   Log: I20 has 18 ordered samples and zero misses.
+
+## 21. Focused Forever widget and tooltip readings (CTProbe)
+
+Use Forever 1.60.1 build 71346 or 71427 outside combat. Close all panels and menus. Use the [collection guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) for save points and prerequisites.
+
+1. Type `/ctp gaps contracts`.
+   Check: the scan finishes without taking keyboard focus.
+   Log: W19 contains the protection tuple. W23 contains 215 calls on 14 types.
+2. Type `/ctp gaps templates`.
+   Check: the scan finishes without opening any window.
+   Log: W12 contains 53 separate errors.
+3. Type `/ctp gaps controls`.
+   Check: the test menu closes by itself.
+   Log: W15 contains the dropdown events and three slider results.
+4. Type `/ctp gaps panel`.
+   Check: the test panel closes by itself.
+   Log: W24 contains the panel state before, during and after display.
+5. With no active encounter, type `/ctp gaps editmode`.
+   Check: the probe asks you to open Edit Mode.
+   Log: the probe has no new I17 result yet.
+6. Open Edit Mode within one minute.
+   Check: the probe reports the result without changing your layout.
+   Log: I17 contains both snapshots and the readOnly flag.
+7. With Edit Mode closed, type `/ctp gaps cache`.
+   Check: the scan finishes with no tooltip left on screen.
+   Log: I4 records failed item events. T2 records the uncached link and ID.
+8. With four equipped items, two items in the first 16 backpack slots and a helpful effect, type `/ctp gaps tooltip`.
+   Check: the probe reports the result and hides its tooltip.
+   Log: T3 records line shapes without tooltip text.
+9. Type `/ctp gaps helpers`.
+   Check: the scan finishes without an error window.
+   Log: M7 records secureCallFunctionError and skips invalid function targets.
+
+
+## 22. Forever build change (CTProbe)
+
+Use a private copy of the previous save. Start outside combat on Forever build 71427.
+
+1. Type `/ctp gaps items` if the item reading is missing.
+   Check: the scan starts from the first item after a build change.
+   Log: CTProbeDB.itemRefresh.build is 1.60.1.71427 during the scan. Completed I6 readings stay under their original build.
+2. With the scan stopped and an item in your bag, type `/ctp gaps character`.
+   Check: three readings finish in about three seconds.
+   Log: U1, S3 and I14 use the running build.
+3. After saving, type `/ctp gaps play` on a level 10 character.
+   Check: chat confirms play mode. C7 lists missing chat types or confirms completion. A black hover box appears unless you already used it on this build.
+   Log: follow the [additional scenes](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.
+4. Wait for a missing public chat type to appear in the first chat window.
+   Check: CTProbe confirms a unique match or explains the first missed event of that type. A missed event stays pending.
+   Log: CTProbeDB.log shows the C7 type. A reader failure omits the error text. CTProbeDB.gaps holds its line structure. The preview lists any chat types still missing on that build.
+
+## 23. Focused scene readiness (CTProbe)
+
+Use the [Forever guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) during an existing watch. Check only missing scenes.
+
+1. Open the character bank.
+   Check: the bank window opens.
+   Log: I7 contains BANKFRAME_OPENED.
+2. Swim below the surface until the breath bar appears, then surface immediately.
+   Check: the breath bar starts to refill.
+   Log: I18 contains BREATH. A fatigue timer alone leaves this check open.
+3. During a watch, open a vendor conversation that also lists a quest.
+   Check: if the quest-only menu is still missing, chat explains that the vendor choice counts as an option.
+   Log: I13.options contains a nonzero option count and a quest count. I13.quests remains unchanged.
+
+## 24. Forever selection and Macros
+
+On Forever 71427 use CheckThat and the updated CTProbe. Start the Forever selection and Macros plan out of combat with Macros closed and no target. Either action can come first.
+
+1. Open Macros from the game menu.
+   Check: The window opens and the Macros card advances automatically.
+   Log: CTProbeDB.foreverPlan.macros records shown, parent, loadedBefore, sawLoad, loadedAfter and finished.
+2. Target a friendly NPC with a yellow circle that you cannot attack.
+   Check: The card passes automatically when the selection qualifies. Skip it if no such NPC is available.
+   Log: CTProbeDB.foreverPlan.yellow contains both reactions, selection types and colors.
+
+The final error check runs automatically. After it finishes, reload to save.
+
+## 25. Forever friendly target recapture
+
+On Forever 71427 use CTProbe with the earlier target save. Clear your target and type `/ctp gaps selection`.
+
+1. Target a friendly NPC with a yellow circle that you cannot attack.
+   Check: CTProbe reports one reading saved.
+   Log: CTProbeDB.selectionCalibration holds the first pair for this build.
+2. Target a friendly NPC with a green circle.
+   Check: CTProbe reports both readings complete.
+   Log: After reload, the build has keys 4 and 5 with both reaction directions and no conflict flag.
+
+## 26. Passive event window
+
+Use CTProbe on Era or Forever during normal play. No purchase or other game action is required.
+
+1. Type `/ctp eventtypes on`.
+   Check: CTProbe says listening is on. An unavailable event can appear separately.
+   Log: CTProbeDB.eventTypeSessions records registration results for this build.
+2. Type `/ctp eventtypes off`.
+   Check: CTProbe says listening is off and shows recorded, dropped and related counts.
+   Log: After reload, the window contains only this interval. Earlier signatures remain in CTProbeDB.eventTypes.
+
+## 27. Workflow observation window
+
+Use CTProbe on either client in the open world, outside combat. No match, purchase or trade is required.
+
+1. Type `/ctp evidence on`.
+   Check: CTProbe says evidence and event listening are on.
+   Log: CTProbeDB.observations has the current build and an idle reading when available.
+2. Type `/ctp evidence` after normal play.
+   Check: CTProbe shows sample, skip and error counts.
+   Log: The current window keeps only bounded workflow samples. CTProbeDB.eventTypeSessions holds separate passive counts.
+3. Type `/reload`.
+   Check: The interface reloads and collection stops.
+   Log: The saved window remains available to the offline reader. The next session needs a new opt-in.
+
+## 28. Author recorder and completed runs
+
+For these checks use the toolkit’s CTProbe folder, CheckThat and RowCheck. Use a fresh test profile. Import the RowCheck plan from the [verification guide](verification.md). Keep the generated focus command.
+
+1. **Check the recorder.** Type `/ctp`.
+   Check: Help offers recording and behavior checks. No collection starts.
+   Log: `CTProbeDB.collect` and `CTProbeDB.gaps` remain absent on a fresh profile.
+2. **Check the timing sample.** Out of combat, type `/ctp behavior`.
+   Check: A message confirms that the timer readings finished.
+   Log: After saving, `CTProbeDB.measure.timers` holds both timer readings.
+3. **Start after completion.** With all selected RowCheck cards answered, paste the same focus command.
+   Check: A new run starts. The earlier results remain in history.
+   Log: The saved runs have different IDs and the same plan digest.

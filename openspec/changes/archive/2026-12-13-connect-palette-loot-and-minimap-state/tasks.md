@@ -1,0 +1,4 @@
+- [x] Verify palette records and stock startup on Era and Forever.
+- [x] Exercise explicit minimap event results without external access.
+- [x] Test loot restrictions, item overlays and spell conditions.
+- [x] Check legacy nil arity and document evidence limits.

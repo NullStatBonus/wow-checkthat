@@ -6,6 +6,8 @@ A tiny starter addon for CheckThat. It counts bag updates, saves the count and h
 |---|---|
 | `HelloCT_Vanilla.toc`, `HelloCT_Camelot.toc` | The addon's TOC files, for Classic Era and WoW Forever. |
 | `Core.lua` | The addon. `/hello` writes the count to chat and tells CheckThat when a run is open. `/hello reset` sets the count to 0 first. |
+| `tests/scenarios.json` | Required checks on each client. Run `ct test HelloCT --require-scenarios HelloCT/tests/scenarios.json`. |
+| `tests/faults.json` | Two deliberate defects to catch in temporary copies. One freezes the count at 1. The other reverses the reset condition. |
 | `tests/test_bags.lua` | A `ct test` file. It fires `BAG_UPDATE` and checks the count. |
 | `plans/hello.yaml` | A test plan: a version step, one step in the game and an offline check of the same count. |
 
@@ -15,6 +17,7 @@ You need the CheckThat toolkit and LuaJIT (`ct doctor --tools` checks whether Py
 
 ```
 ct test HelloCT
+ct verify-addon HelloCT HelloCT/plans/hello.yaml --expect-version 0.1.0 --offline-only --faults HelloCT/tests/faults.json
 ct validate HelloCT/plans/hello.yaml --addon-src HelloCT
 ct offline HelloCT/plans/hello.yaml --addons . --client both
 ct replay-flow HelloCT/plans/hello.yaml
@@ -24,6 +27,7 @@ ct compile HelloCT/plans/hello.yaml -o build/hello.ct
 What a pass looks like:
 
 - `ct test HelloCT` lists four `ok` lines (two tests on each client) and ends with `test: 4 passed, 0 failed`.
+- `ct verify-addon` reports both `stuck-count` and `wrong-reset` as `detected` on each client. Offline verification leaves live evidence open.
 - `ct validate` prints `ok` and no warning.
 - `ct offline` prints `offline: 6 passed, 0 failed`.
 - `ct replay-flow` ends each client with `replay ok`.

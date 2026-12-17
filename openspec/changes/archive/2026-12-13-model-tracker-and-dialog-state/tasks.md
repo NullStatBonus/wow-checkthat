@@ -1,0 +1,4 @@
+- [x] Test quest sources, active task lists, map changes and stock watch sorting.
+- [x] Validate scenario display records and test per-map snapshots.
+- [x] Exercise pending choices, virtual time and talking-head dismissal.
+- [x] Document evidence and run focused tests on both clients.

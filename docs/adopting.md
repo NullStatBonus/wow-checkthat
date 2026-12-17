@@ -1,6 +1,12 @@
-# Add CheckThat to an existing addon
+# CheckThat — Add tests to an existing addon
 
-New to CheckThat? Try the 10-minute walkthrough in [Test your addon with CheckThat](getting-started.md) first, and install `ct` with [Set up the tools](setup.md).
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
+
+Start with [Set up the tools](setup.md) and [Run your first addon test](getting-started.md).
 
 This guide shows how to organize an addon repository, wire up CI, and optionally configure coding-agent instructions.
 
@@ -23,7 +29,7 @@ my-addon-repo/
   evidence/                 # git-ignored: collected in-game runs and reports
 ```
 
-- **Tests inside the addon folder (`MyAddon/tests/`):** run `ct test MyAddon`.
+- **Tests inside the addon folder (`MyAddon/tests/`):** run `ct test MyAddon`. Use this layout for `ct verify-addon`, which reads only the addon's own `tests/` directory. Exclude that directory from your addon package if you distribute the addon.
 - **Tests outside the addon folder (`tests/`):** pass `--tests` so players do not download test files when you package `MyAddon/`:
   ```sh
   ct test MyAddon --tests tests
@@ -76,9 +82,15 @@ ct report --dest evidence --plan plans/myaddon.yaml --addon-src MyAddon --format
 
 `--strict` exits `1` if any step failed or is unverified, if there are no runs in `evidence/`, or if a run revision is unreadable. Publish `live.xml` as a JUnit report.
 
+Before a first live run, run the local gate below. For a two-client verification report, use the [verification guide](verification.md) with the required scenarios under `MyAddon/tests/`. Its offline gate checks assertion coverage, confidence and optional faults before you request player evidence. Use the version from both addon TOCs:
+
+```sh
+ct verify-addon MyAddon plans/myaddon.yaml --expect-version <addon-version> --offline-only --out build/verification.json
+```
+
 ## 4. Before sending a plan to a tester
 
-Run these checks locally and fix every finding before asking someone to play the plan in WoW:
+Run these checks locally before asking someone to play the plan in WoW. Resolve failures first. Use `ct test MyAddon` if your tests live inside the addon. Use `--client both` only if the offline block defines both client TOCs.
 
 ```sh
 ct test MyAddon --tests tests
@@ -91,7 +103,7 @@ ct compile plans/myaddon.yaml -o build/myaddon.ct
 
 ## 5. Optional: `AGENTS.md` snippet for coding agents
 
-To have a coding agent build or update the whole integration, point it at [CheckThat integration contract for coding agents](agent-integration.md) (`https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md`). It writes a stamped version of the section below and brings the bridge file, tests and plans up to the current contract. To write the section by hand instead:
+To have a coding agent build or update the whole integration, point it at [CheckThat integration contract for coding agents](agent-integration.md). For an installed release, use the contract from the matching release tag. When reviewing a change, use the contract and toolkit from the same commit. Follow its Procedure to update the bridge file, tests and plans. Write the integration stamp only after every applicable Verify command passed. Keep an existing stamp if any required check remains open.
 
 If you use coding-agent skills ([Plan skills](skills.md)), paste this section into your addon repository's `AGENTS.md` and replace the placeholder names. (With the Claude Code plugin, the skill names are `/checkthat:plan` and `/checkthat:verify`; with the toolkit zip, they are `/ct-test-plan` and `/ct-verify`.)
 

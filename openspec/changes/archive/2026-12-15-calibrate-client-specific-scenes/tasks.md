@@ -1,0 +1,4 @@
+- [x] Test per-client requirements and missing scenes.
+- [x] Replay C7, I15 and U10 with synthetic inputs and check legacy defaults.
+- [x] Compare Forever waypoint eligibility and game rules. Preserve false values in the probe.
+- [x] Check pinned source integration and document evidence boundaries.

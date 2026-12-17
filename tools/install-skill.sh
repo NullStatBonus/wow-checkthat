@@ -5,10 +5,7 @@
 #   SKILL_DIR=<dir> (optional; overrides AGENT)
 #   BIN_DIR=<dir> (optional; links the ct launcher)
 #   SKILL_NO_VENV=1 (optional; skips python3 -m venv and pip install)
-#   sh tools/install-skill.sh "BUNDLE_FILES" "BUNDLE_DIRS"
-
-bundle_files=$1
-bundle_dirs=$2
+#   BUNDLE and BUNDLE_DIR are exported by make.
 
 root=$(pwd -P) || exit 1
 
@@ -47,13 +44,17 @@ install_one() {
         echo "install-skill: copying the skills failed" >&2
         exit 1
     }
-    sh tools/bundle.sh "$tmp/ct" "$bundle_files" "$bundle_dirs" || exit 1
+    "${PYTHON3:-python3}" tools/bundle.py "$tmp/ct" || exit 1
     if [ -z "$SKILL_NO_VENV" ]; then
-        python3 -m venv "$tmp/.venv" || {
+        "${PYTHON3:-python3}" -m venv "$tmp/.venv" || {
             echo "install-skill: creating the Python environment failed (need python3 with venv)" >&2
             exit 1
         }
-        "$tmp/.venv/bin/python" -m pip install -q --disable-pip-version-check -r "$tmp/ct/requirements.txt" || {
+        venv_python="$tmp/.venv/bin/python"
+        if [ ! -x "$venv_python" ]; then
+            venv_python="$tmp/.venv/Scripts/python.exe"
+        fi
+        "$venv_python" -m pip install -q --disable-pip-version-check -r "$tmp/ct/requirements.txt" || {
             echo "install-skill: installing PyYAML and jsonschema failed (need network access)" >&2
             exit 1
         }

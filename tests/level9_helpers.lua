@@ -9,7 +9,114 @@ local FAKE_MEASURED = dofile("tests/fake_measured.lua") -- the entry runner hide
 local NO_MEASURED = "tests/fixtures/measured-values-none.json"
 package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
-local function withRealData()
+-- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
+local candidateLog = os.getenv("CT_CALIBRATION_LOG")
+local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3 }
+local json = {}
+assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", json)
+local function decode(file, open)
+    local f = assert((open or io.open)(file, "rb"), "missing measurement: " .. file)
+    local text = f:read("*a")
+    f:close()
+    return assert(json.Json.Decode(text))
+end
+local function inventory(client)
+    return decode("tests/fixtures/CTProbe/" .. client .. "-inventory.json")
+end
+local function calibration(path)
+    local source = "tools/clients/measured-gaps.json"
+    local preview = (not path or path == source) and not candidateLog and package.loaded["checkthat.preview"]
+    local log = not path and (candidateLog or preview)
+    local batch = preview and package.loaded["checkthat.previewBatch"]
+    local open = io.open
+    local dir = (not path or path == source) and os.getenv("CT_CALIBRATION_DIR")
+    local clients = not dir and decode(path or source).clients
+    return function(st, id, replay)
+        local surface = st.surface
+        assert(id:match("^[A-Z]+%d+$"), "missing measurement: " .. id)
+        if batch then
+            if path then batch.companion = false else batch[id] = false end
+        end
+        local data = clients or decode(dir .. "/" .. id .. ".json", open)
+        local client = assert(data[surface.client], "missing calibration client")
+        local label = surface.client .. " " .. id
+        if preview then
+            local era = surface.client == "era" and client.build and client.build == surface.build
+            local forever = surface.client == "forever" and foreverBuildOrder[surface.build]
+                and (foreverBuildOrder[client.build] or 0) >= foreverBuildOrder[surface.build]
+            assert(dir and (era or forever), label .. " unsupported preview")
+        else
+            assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
+        end
+        local rows = assert(client.gaps[id], label .. " missing measurement")
+        local selected, newest = {}, 0
+        for key, reading in pairs(rows) do
+            local build = reading.sourceBuild or client.build
+            if preview then assert(reading.sourceBuild == client.build, label .. " stale preview") end
+            local rank = build == client.build and math.huge or foreverBuildOrder[build]
+            if build ~= client.build then
+                assert((not path or path == source) and surface.client == "forever" and rank
+                    and rank < (foreverBuildOrder[surface.build] or 0), label .. " observation build mismatch")
+            end
+            if rank > newest then
+                selected, newest = {}, rank
+            end
+            if rank == newest then selected[key] = reading end
+        end
+        -- Replay the newest available cohort when a candidate or single reading needs an isolated build.
+        -- W13 compares one frame tree. Separate complete archives from the current census.
+        if log or (not path and (not replay or id == "W13")) then rows = selected end
+        local key = next(rows)
+        assert(key and (replay or not next(rows, key)), label .. " needs one unambiguous measurement")
+        local observed = false
+        for profile, reading in pairs(rows) do
+            if reading.v ~= nil then
+                observed = true
+                if replay then replay(reading.v, reading.sourceBuild or client.build, profile) end
+            else
+                local secret = id == "U4" and surface.client == "forever" and type(reading.err) == "string"
+                    and reading.err:find("secret number value", 1, true)
+                local overflow = id == "M5" and surface.client == "era"
+                    and reading.err == "integer overflow attempting to store 2147483648"
+                assert(secret or overflow, label .. " missing observation")
+            end
+        end
+        assert(observed, label .. " missing observation")
+        if batch then
+            if not path then batch[id] = true end
+        elseif log and newest == math.huge then
+            local file = assert(open(log, "a"))
+            assert(file:write(preview and "preview " or "", label, "\n"))
+            assert(file:close())
+        end
+        if not replay then return rows[key].v, rows[key].sourceBuild or client.build, key end
+    end
+end
+
+-- Load trusted probe code before the runner hides loadfile. Only synthetic inputs
+-- enter these readers, so compare the unredacted values in memory.
+local function probeReaders(...)
+    local files = { assert(loadfile("tools/ctprobe/CTProbe/Gaps.lua")) }
+    for _, suffix in ipairs({ ... }) do
+        local module = suffix == "AtlasNames" and suffix or "Gaps" .. suffix
+        files[#files + 1] = assert(loadfile("tools/ctprobe/CTProbe/" .. module .. ".lua"))
+    end
+    return function()
+        local ns = { say = function() end, pack = function(...) return { n = select("#", ...), ... } end,
+            valueEncode = function(v) return v end }
+        for _, file in ipairs(files) do file("CTProbe", ns) end
+        return function(id, ...)
+            local reader = ns.gaps.readers[id]
+            return (reader.fn or reader.spec.read)(...)
+        end
+    end
+end
+
+local function withRealData(historical)
+    if historical and not candidateLog then
+        package.loaded["checkthat.historicalFixture"] = historical
+        T.finally(function() package.loaded["checkthat.historicalFixture"] = nil end)
+    end
     package.loaded["checkthat.measuredValuesFile"] = nil
     package.loaded["checkthat.recordedBundled"] = nil
     T.finally(function()
@@ -127,10 +234,10 @@ local function charError(spec, text)
     T.eq(s.ok, false)
     T.ok(tostring(s.detail):find(text, 1, true), tostring(s.detail))
 end
-local function withState(level, fn, toc, spec)
+local function withState(level, fn, toc, spec, uiSource)
     local st
     local r = Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
-        or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
+        or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { uiSource = uiSource, loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
     local s = r.steps[#r.steps]
     T.ok(s and s.ok, tostring(s and s.detail))
     return s.detail, r
@@ -148,7 +255,12 @@ local function tmpTree(files)
     return dir
 end
 local function final(fn, toc, spec) return withState(9, fn, toc, spec) end
-return { Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+-- W23 stores color channels as bytes, including colors taken from the UI palette.
+local function widgetColor(r,g,b,a)
+    local function channel(x) return math.floor(x * 255 + .5) / 255 end
+    return {channel(r),channel(g),channel(b),a and channel(a)}
+end
+return { inventory = inventory, widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
     both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
 end

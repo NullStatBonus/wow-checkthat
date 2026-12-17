@@ -1,0 +1,3 @@
+- [x] Reproduce the auto-loot and price differences.
+- [x] Compare loot and merchant snapshots using the scene readers.
+- [x] Test quote lifetime, invalid inputs and missing observations.

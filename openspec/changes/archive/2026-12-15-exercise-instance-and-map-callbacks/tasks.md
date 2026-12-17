@@ -1,0 +1,3 @@
+- [x] Test entry, preference, map, journal and service transitions on both builds.
+- [x] Exercise listeners through the event probe and check payloads.
+- [x] Document fixture inputs and evidence limits.

@@ -1,0 +1,3 @@
+- [x] 1.1 Regenerate the pinned event lists and test earlier manifests.
+- [x] 1.2 Cover progress, movement, service and character fixtures.
+- [x] 1.3 Check addon observations, source overlap and client attribution.

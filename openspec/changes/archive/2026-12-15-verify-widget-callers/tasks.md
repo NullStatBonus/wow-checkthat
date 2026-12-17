@@ -1,0 +1,3 @@
+- [x] Verify the frame and region creation sites with and without an excluded factory.
+- [x] Check inherited scale independently on thirteen other types.
+- [x] Require a default report for the synthetic action and reject one for modeled actions.

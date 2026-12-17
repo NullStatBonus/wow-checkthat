@@ -1,13 +1,23 @@
-# Set up the tools
+# CheckThat — Set up the tools
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 The CheckThat command-line tools (`ct`) run on macOS, Linux, and Windows. You only need them to write tests, validate and compile plans, and collect reports. Players who only run plans in WoW do not need any of these tools.
+
+Run `ct doctor --tools` to identify the toolkit on your path. Use the examples and [integration contract](agent-integration.md#current-contract) that came with that version. A development checkout can include commands that the latest published download lacks.
+
+For a first test use the [Quick Start](getting-started.md). To require Blizzard UI providers, prepare the [pinned sources](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) with Git after setup.
 
 ## What you need
 
 | What you want to run | Required tools |
 | --- | --- |
 | `validate`, `compile`, `lines`, `decode`, `from-md`, `sv2json`, `collect`, `doctor`, `status`, `report`, `show`, `diff`, `trend`, `import-results`, `recordings`, `coverage` (source only) | Python 3.9 or newer, with PyYAML and jsonschema |
-| `test`, `offline`, `replay`, `replay-flow`, `drift`, `coverage --harness` | The above, plus **LuaJIT** |
+| `test`, `verify-addon`, `offline`, `replay`, `replay-flow`, `drift`, `coverage --harness` | The above, plus **LuaJIT** |
 | `browse` | The above, plus **Textual** (`requirements-tui.txt`) |
 | `make test`, `make check` (CheckThat contributors) | Python, LuaJIT, and `make` (macOS, Linux, or WSL on Windows) |
 

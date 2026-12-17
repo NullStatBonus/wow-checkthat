@@ -38,8 +38,13 @@ local function first(name, ...)
 end
 -- Runs each(item) over list, size items a frame, then done().
 local function chunks(list, size, each, done)
-    local i = 0
+    local i, batch, pending = 0, G.batch, type(G.pendingBatch) == "function" and G.pendingBatch
+    if pending then size = math.min(size, 20) end
     local function step()
+        if pending and (G.batch ~= batch or G.pendingBatch ~= pending or InCombatLockdown()) then
+            pending(nil)
+            return
+        end
         local stop = math.min(i + size, #list)
         while i < stop do i = i + 1; each(list[i], i) end
         if i >= #list then done() else C_Timer.After(0, step) end
@@ -163,30 +168,42 @@ end)
 -- with C_AddOns.LoadAddOn (LoadAddOn on a client without it) and reads CTProbeLoD a second later: the saved variable at file scope, at
 -- ADDON_LOADED and at VARIABLES_LOADED, with the event order. Written only after a /reload: the counter (loads) must be 2 or more.
 local h5Pending
-G.idle("H5", function()
-    if h5Pending or G.has("H5") then return G.WAIT end
-    local exists = G.resolve("C_AddOns.DoesAddOnExist") and select(2, pcall(C_AddOns.DoesAddOnExist, "CTProbeLoD"))
-    if not exists and type(rawget(_G, "CTProbeLoD")) ~= "table" then return G.WAIT end -- the companion is not installed: the gap stays open
+local function readLoD(finish)
+    if h5Pending or (not finish and G.has("H5")) then return G.WAIT end
+    local exists = first("C_AddOns.DoesAddOnExist", "CTProbeLoD") == true
+    if not exists and type(rawget(_G, "CTProbeLoD")) ~= "table" then return G.WAIT end
     local out = { loadedBefore = G.ret("C_AddOns.IsAddOnLoaded", "CTProbeLoD"), lod = G.ret("C_AddOns.IsAddOnLoadOnDemand", "CTProbeLoD"),
         globalBefore = own(type(rawget(_G, "CTProbeLoD"))) }
     if type(rawget(_G, "CTProbeLoD")) ~= "table" then out.load = loadAddon("CTProbeLoD") end
+    if finish and not (out.load and out.load.v and out.load.v[1] == true) then
+        return G.WAIT, out.load and out.load.v and out.load.v[2]
+    end
     h5Pending = true
     -- Written a second later, and only when the counter says a /reload came between two loads (loads of 2 or more): until then the gap stays open.
     C_Timer.After(1, function()
         h5Pending = nil
         local db = rawget(_G, "CTProbeLoDDB")
         local loads = type(db) == "table" and db.loads or nil
-        if type(loads) ~= "number" or loads < 2 then return end
-        out.loaded = type(rawget(_G, "CTProbeLoD")) == "table"
+        local record = rawget(_G, "CTProbeLoD")
+        if type(record) ~= "table" or type(loads) ~= "number" then
+            if finish then finish(nil, false) end
+            return
+        end
+        if loads < 2 then
+            if finish then finish(nil, true) end
+            return
+        end
+        out.loaded = true
         out.loadedAfter = G.ret("C_AddOns.IsAddOnLoaded", "CTProbeLoD")
-        out.record = copy(rawget(_G, "CTProbeLoD"), 1)
+        out.record = copy(record, 1)
         out.dbNow = own(type(db))
         out.counterNow = G.keep(loads)
         G.refresh()
-        G.put("H5", out)
+        if finish then finish(out) else G.put("H5", out) end
     end)
     return G.WAIT
-end)
+end
+G.idle("H5", readLoD)
 
 -- H6: the RegisterEvent error text for an unknown event. Calls RegisterEvent and IsEventRegistered on a frame of our own, for an
 -- unknown name, a known one, a lower-case one, an empty string and nil.
@@ -213,6 +230,83 @@ G.idle("H7", function()
     return out
 end)
 
+function G.companions()
+    local say = ns.say
+    if InCombatLockdown() then say("companions: leave combat and repeat the command") return end
+    if h5Pending then say("companions: LoD reading in progress") return end
+
+    local db = G.db()
+    local function saved(id)
+        local v = db[id] and db[id].v
+        return type(v) == "table" and next(v) ~= nil and not v.err and not v.missing
+    end
+    local missing = {}
+    local function need(name, present)
+        if not present then missing[#missing + 1] = name end
+    end
+    need("CTProbeGameType", (saved("H1") or type(rawget(_G, "CTProbeGameTypes")) == "table")
+        and (saved("H2") or type(rawget(_G, "CTProbeDirectives")) == "table"))
+    if not saved("H3") then
+        need("CTProbeDepA", type(rawget(_G, "CTProbeDepA")) == "table")
+        need("CTProbeDepB", type(rawget(_G, "CTProbeDepB")) == "table")
+    end
+    need("CTProbeQuirks", saved("H7") or type(rawget(_G, "CTProbeQuirks")) == "table")
+    need("CTProbeLoD", saved("H5") or (first("C_AddOns.DoesAddOnExist", "CTProbeLoD") == true
+        and first("C_AddOns.IsAddOnLoadOnDemand", "CTProbeLoD") == true))
+    if #missing > 0 then
+        say("companions: enable or install " .. table.concat(missing, " ") .. ", then reload and repeat the command")
+        return
+    end
+
+    local waiting = {}
+    G.refresh()
+    for _, id in ipairs({ "H1", "H2", "H3", "H7" }) do
+        if not saved(id) then
+            local ok, value = pcall(G.readers[id].fn)
+            if ok and value == G.WAIT and id == "H3" then
+                waiting[#waiting + 1] = id
+            elseif ok and type(value) == "table" and value ~= G.WAIT and next(value) ~= nil then
+                G.put(id, value)
+            else
+                missing[#missing + 1] = id
+            end
+        end
+    end
+
+    local function report()
+        if #missing > 0 then say("companions: missing " .. table.concat(missing, " ")) end
+        if #waiting > 0 then say("companions: waiting for reload: " .. table.concat(waiting, " ") .. ". Repeat the command after reload")
+        elseif #missing == 0 then say("companions: readings saved in memory. /reload to save")
+        else say("companions: /reload to save available readings") end
+    end
+    if saved("H5") then report() return end
+    if type(rawget(_G, "CTProbeLoD")) == "table" or first("C_AddOns.IsAddOnLoaded", "CTProbeLoD") == true then
+        waiting[#waiting + 1] = "H5"
+        report()
+        return
+    end
+
+    local batch, key, build = {}, G.charKey(), G.build()
+    G.batch = batch
+    local ok, _, reason = pcall(G.readers.H5.fn, function(value, reload)
+        if G.batch ~= batch then return end
+        G.batch = nil
+        if key ~= G.charKey() or build ~= G.build() then say("companions: build or character changed. Scan stopped") return end
+        if value then G.put("H5", value)
+        elseif reload then waiting[#waiting + 1] = "H5"
+        else missing[#missing + 1] = "H5" end
+        report()
+    end)
+    if not ok or not h5Pending then
+        G.batch = nil
+        if ok and reason == "DISABLED" then
+            say("companions: enable CTProbeLoD for this character, then /reload and repeat /ctp gaps companions")
+        else
+            say("companions: CTProbeLoD did not load. Check that it is enabled for this character. /reload to save other readings")
+        end
+    end
+end
+
 -- H9: GetAddOnInfo and GetAddOnEnableState answers. Calls them for CTProbe, a name in other case, a Blizzard load-on-demand addon and a
 -- name that does not exist; never EnableAddOn or DisableAddOn. GetAddOnEnableState is tried in both argument orders (name first,
 -- and the older character first).
@@ -236,13 +330,16 @@ G.idle("H10", function()
     local early = rawget(_G, "CTEarlyDB")
     local runs = type(early) == "table" and type(early.runs) == "table" and early.runs or {}
     local run = runs[#runs]
-    if run == nil then return G.WAIT end -- the !CTEarly companion is not enabled
-    local out = { earlyLoaded = true }
-    out.early = run and run.fileScope and copy(run.fileScope.errorHandler, 1) or nil
+    -- !CTEarly retains ten runs across client updates. Never label an old startup with this build.
+    if type(run) ~= "table" or type(run.build) ~= "string" or run.build ~= table.concat({ GetBuildInfo() }, " ")
+        or type(run.fileScope) ~= "table" or type(run.fileScope.errorHandler) ~= "table"
+        or not next(run.fileScope.errorHandler) then return G.WAIT end
+    local out = { earlyLoaded = true, early = copy(run.fileScope.errorHandler, 1) }
     local get, set = rawget(_G, "geterrorhandler"), rawget(_G, "seterrorhandler")
     out.get, out.set = own(type(get)), own(type(set))
     if type(get) ~= "function" or type(set) ~= "function" then return out end
     local okOld, old = pcall(get)
+    if not okOld or type(old) ~= "function" then return G.WAIT end
     out.now = { ok = okOld, handler = own(type(old)) }
     local called = 0
     local mine = function(m) called = called + 1; return m end
@@ -400,14 +497,9 @@ end)
 -- C7: the text ChatFrame1 adds for a chat line. Hooks ChatFrame1.AddMessage once (setup) and, after each CHAT_MSG_ event, reads the first
 -- line added since. Only the STRUCTURE is saved: every run of letters becomes "a", every run of digits "9", every non-ASCII run "u",
 -- hyperlink labels keep their brackets, and the link types and colour codes are listed. No name, channel name or message text is kept.
--- ChatFrame1 may get a CHAT_MSG_ event before or after CTProbe does. The AddMessage hook keeps the lines added this frame; the event sets a flag
--- for this frame (the hook takes the next line while it is on) or takes the first line already added this frame. Both clear on the next frame.
-local chat = { flag = nil, lines = {}, clearing = false }
-local function chatNewFrame()
-    if chat.clearing then return end
-    chat.clearing = true
-    C_Timer.After(0, function() chat.clearing = false; chat.flag = nil; chat.lines = {} end)
-end
+-- Either listener can run first. Consume each event and line once, including
+-- repeated kinds already saved. Never pair across frames or report raw text.
+local chat
 local function chatShape(text)
     local colors, links = {}, {}
     local s = text:gsub("|c(%x%x%x%x%x%x%x%x)", function(c) colors[#colors + 1] = c; return "\1" end)
@@ -432,27 +524,103 @@ local function chatRecord(variant, text)
     rec.timestampCvar = first("C_CVar.GetCVar", "showTimestamps")
     rec.timestampFormat = type(rawget(_G, "CHAT_TIMESTAMP_FORMAT")) == "string" and G.text(CHAT_TIMESTAMP_FORMAT) or own(type(rawget(_G, "CHAT_TIMESTAMP_FORMAT")))
     G.sceneRead("C7", variant, rec)
+    if G.watching and G.sceneEnabled("C7") then
+        ns.say("C7: saved " .. variant .. " in memory.")
+        G.chatProgress()
+    end
+end
+-- A filtered event and unrelated output can share a frame. For focused
+-- public chat, match the body in memory and discard non-unique matches.
+function G.chatMiss(watch, kind, reason)
+    if watch[kind] or G.has("C7", kind) then return end
+    watch[kind] = true
+    ns.say("C7: " .. kind .. " event " .. reason .. ".")
+end
+local function chatNewFrame()
+    local watch = G.watching
+    if chat and chat.watch == watch then return end
+    local frame = { watch = watch, events = {}, lines = {} }
+    chat = frame
+    C_Timer.After(0, function()
+        if chat ~= frame then return end
+        chat = nil
+        if not watch or watch ~= G.watching or not G.sceneEnabled("C7") then return end
+        local events, lines = frame.events, frame.lines
+        for _, event in ipairs(events) do
+            for _, line in ipairs(lines) do
+                if (not event.id or not line.id or event.id == line.id) and line.text:find(event.body, 1, true) then
+                    event.matches = event.matches + 1
+                    line.matches = line.matches + 1
+                    event.line = line
+                end
+            end
+        end
+        for _, event in ipairs(events) do
+            local kind = event.kind
+            if not frame.overflow and event.matches == 1 and event.line.matches == 1 then
+                chatRecord(kind, event.line.text)
+            elseif frame.overflow then
+                G.chatMiss(watch, kind, "exceeded the per-frame limit")
+            elseif event.matches > 0 then
+                G.chatMiss(watch, kind, "had multiple possible matches")
+            elseif frame.unreadable then
+                G.chatMiss(watch, kind, "had no match and a line was unreadable")
+            elseif #lines == 0 then
+                G.chatMiss(watch, kind, "had no line in the first chat window")
+            else
+                G.chatMiss(watch, kind, "did not match the first chat window")
+            end
+        end
+    end)
+end
+local function private(value)
+    return type(issecretvalue) == "function" and issecretvalue(value)
 end
 G.scene("C7", {
     events = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY", "CHAT_MSG_RAID", "CHAT_MSG_CHANNEL", "CHAT_MSG_WHISPER",
         "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_EMOTE", "CHAT_MSG_SYSTEM", "CHAT_MSG_LOOT" },
     setup = function()
         local cf = rawget(_G, "ChatFrame1")
-        if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return end
-        hooksecurefunc(cf, "AddMessage", function(_, text)
+        if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return false end
+        hooksecurefunc(cf, "AddMessage", function(_, text, _, _, _, id)
+            if not G.sceneEnabled("C7") then return end
+            if private(text) or (G.watching and private(id)) then
+                if G.watching then chatNewFrame(); chat.unreadable = true end
+                return
+            end
             if type(text) ~= "string" then return end
+            if text:find("|cff66ccffCTProbe|r ", 1, true) then return end
             chatNewFrame()
-            local variant = chat.flag
-            if variant then chat.flag = nil; chatRecord(variant, text)
+            if G.watching then
+                if #chat.lines >= 5 then chat.overflow = true
+                else
+                    chat.lines[#chat.lines + 1] = { text = text, id = id, matches = 0 }
+                end
+                return
+            end
+            local variant = table.remove(chat.events, 1)
+            if variant then chatRecord(variant, text)
             elseif #chat.lines < 5 then chat.lines[#chat.lines + 1] = text end
         end)
     end,
-    read = function(event)
+    read = function(event, body)
         local variant = event:gsub("^CHAT_MSG_", "")
-        if G.has("C7", variant) then return nil end
         chatNewFrame()
-        local added = chat.lines[1]
-        if added then chatRecord(variant, added) else chat.flag = variant end
+        if G.watching then
+            if private(body) or type(body) ~= "string" or body == "" then
+                G.chatMiss(G.watching, variant, "text unavailable")
+            elseif #chat.events >= 5 then
+                chat.overflow = true
+                G.chatMiss(G.watching, variant, "exceeded the per-frame limit")
+            else
+                local info = variant ~= "CHANNEL" and ChatTypeInfo and ChatTypeInfo[variant]
+                chat.events[#chat.events + 1] = { kind = variant, body = body, id = info and info.id, matches = 0 }
+            end
+            return
+        end
+        local added = table.remove(chat.lines, 1)
+        if added then chatRecord(variant, added)
+        elseif #chat.events < 5 then chat.events[#chat.events + 1] = variant end
         return nil
     end,
 })
@@ -461,16 +629,40 @@ G.scene("C7", {
 -- SOUNDKIT id and an invalid id, and records willPlay and the handle (numbers masked to their type: the handle changes). Audibility is X.
 local function played(name, ...)
     local r = G.ret(name, ...)
-    if r.v then r.v = { own(type(r.v[1]) == "boolean" and r.v[1] or type(r.v[1])), own(type(r.v[2]) == "number" and "number" or type(r.v[2])) } end
+    if r.v then
+        local first = r.v[1]
+        if type(first) ~= "boolean" then first = type(first) end
+        r.v = { own(first), own(type(r.v[2])) }
+    end
     return r
 end
-G.idle("C8", function()
+G.async("C8", function(finish)
     local soundkit = rawget(_G, "SOUNDKIT")
     local checkbox = type(soundkit) == "table" and soundkit.IG_MAINMENU_OPTION_CHECKBOX_ON or 856
-    return { file = played("PlaySoundFile", "Interface\\AddOns\\CheckThat\\Media\\Sounds\\tick.ogg", "SFX"),
+    local out = { file = played("PlaySoundFile", "Interface\\AddOns\\CheckThat\\Media\\Sounds\\tick.ogg", "SFX"),
         missingFile = played("PlaySoundFile", "Interface\\AddOns\\CheckThat\\Media\\Sounds\\nosuch.ogg", "SFX"),
         fileId = played("PlaySoundFile", 567482, "SFX"), kit = played("PlaySound", checkbox, "SFX"), kitNoChannel = played("PlaySound", checkbox),
         invalid = played("PlaySound", 99999999, "SFX"), zero = played("PlaySound", 0, "SFX"), stringId = played("PlaySound", "x", "SFX") }
+    -- The original pair changed channel and repeated the same kit in one frame.
+    -- Space the two same-channel pairs apart and record actual elapsed game time.
+    local started = GetTime()
+    out.controls = {}
+    local function pair(key, previous, ...)
+        local now = GetTime()
+        if InCombatLockdown() or now - started >= G.ASYNC_TIMEOUT then
+            out.controls.interrupted = true
+            finish(out)
+            return
+        end
+        local first = played("PlaySound", checkbox, ...)
+        out.controls[key] = { elapsed = now - previous, first = first, repeatCall = played("PlaySound", checkbox, ...) }
+        if key == "default" then
+            C_Timer.After(2, function() pair("sfx", now, "SFX") end)
+        else
+            finish(out)
+        end
+    end
+    C_Timer.After(2, function() pair("default", started) end)
 end)
 -- P7: the same PlaySoundFile for CheckThat's tick tone on each channel; audibility is X.
 -- The tick plays once (Master); every other channel is read with a path that does not exist, which makes no sound.
@@ -543,17 +735,27 @@ G.async("M4", function(finish)
     local list = {}
     for name, value in pairs(rules) do if type(name) == "string" and type(value) == "number" then list[#list + 1] = { name, value } end end
     table.sort(list, function(a, b) return a[2] < b[2] end)
-    local out = { n = #list, rules = {}, invalid = { active = G.ret("C_GameRules.IsGameRuleActive", 0), float = G.ret("C_GameRules.GetGameRuleAsFloat", 0) } }
+    local out = { preservesFalse = true, n = #list, rules = {}, invalid = { active = G.ret("C_GameRules.IsGameRuleActive", 0), float = G.ret("C_GameRules.GetGameRuleAsFloat", 0) } }
+    local flags, numbers = {}, {}
+    local function read(fn, id, values)
+        local r = pack(pcall(fn, id))
+        local value
+        if not r[1] then value = { err = true }
+        elseif type(r[2]) == "nil" then value = { isNil = true }
+        else value = own(r[2]) end
+        -- Keep the first result for M4, but exclude ambiguous arity or conflicting enum aliases from values.
+        if r.n ~= 2 or (values[id] ~= nil and values[id] ~= value) then values[id] = {}
+        else values[id] = value end
+        return value
+    end
     chunks(list, 60, function(item)
-        local rec = {}
-        local ok, v = pcall(active, item[2])
-        rec.active = ok and own(v) or { err = true }
-        if type(asFloat) == "function" then
-            local okF, f = pcall(asFloat, item[2])
-            rec.float = okF and own(f) or { err = true }
-        end
+        local rec = { active = read(active, item[2], flags) }
+        if type(asFloat) == "function" then rec.float = read(asFloat, item[2], numbers) end
         out.rules[item[1]] = rec
-    end, function() finish(out) end)
+    end, function()
+        if ns.saveRuleValues then ns.saveRuleValues(flags, numbers) end
+        finish(out)
+    end)
 end)
 
 -- M5: Lua 5.1 against LuaJIT. Compiles and runs fixed snippets with loadstring inside pcall (goto, 64-bit literals, hex and \z escapes,
@@ -620,7 +822,7 @@ G.idle("M6", function()
 end)
 
 -- M7: C-side helpers. Calls Clamp, Round, Lerp, tDeleteItem, wipe, strsplit, strtrim, strjoin and securecall with fixed arguments in pcall.
-G.idle("M7", function()
+G.idle("M7", function(mode)
     local out = {}
     local function add(label, fn, ...) out[label] = try(rawget(_G, fn) or G.resolve(fn), ...) end
     add("clampIn", "Clamp", 5, 0, 3); add("clampLow", "Clamp", -1, 0, 3); add("clampSwapped", "Clamp", 1, 3, 0); add("clampStrings", "Clamp", "a", 0, 3)
@@ -630,7 +832,12 @@ G.idle("M7", function()
     add("strsplitNumber", "strsplit", ",", 12); add("strsplitMulti", "strsplit", ",;", "a;b,c")
     add("strtrim", "strtrim", "  a  "); add("strtrimNil", "strtrim", nil); add("strtrimNumber", "strtrim", 5); add("strtrimChars", "strtrim", "xxaxx", "x")
     add("strjoin", "strjoin", ",", "a", "b"); add("strjoinNumbers", "strjoin", ",", 1, 2)
-    add("securecallNil", "securecall", nil); add("securecallNumber", "securecall", 5); add("securecallName", "securecall", "type", 1); add("securecallMissingName", "securecall", "CTProbeNoSuchFunction")
+    -- The focused refresh skips invalid targets: their native errors have no probe-owned marker.
+    if mode ~= "refresh" then
+        add("securecallNil", "securecall", nil); add("securecallNumber", "securecall", 5)
+    end
+    add("securecallName", "securecall", "type", 1)
+    if mode ~= "refresh" then add("securecallMissingName", "securecall", "CTProbeNoSuchFunction") end
     add("securecallFunction", "securecall", function(a) return a, a end, 7)
     local t = { 1, 2, 3, 2 }
     local r = try(rawget(_G, "tDeleteItem"), t, 2)
@@ -645,7 +852,27 @@ G.idle("M7", function()
     out.wipeNumber = try(rawget(_G, "wipe"), 5)
     add("tContains", "tContains", { 1, 2 }, 2); add("tIndexOf", "tIndexOf", { 1, 2 }, 2); add("tIndexOfMissing", "tIndexOf", { 1, 2 }, 9)
     add("copyTable", "CopyTable", { a = { 1 } }); add("mixin", "Mixin", {}, { a = 1 }); add("tInvert", "tInvert", { a = 1 })
-    add("secureCallFunctionError", "securecall", function() error("ctprobe test") end)
+    if mode ~= "refresh" then
+        add("secureCallFunctionError", "securecall", function() error("ctprobe test") end)
+        return out
+    end
+    local getHandler, setHandler = _G.geterrorhandler, _G.seterrorhandler
+    local secure = _G.securecall
+    if type(secure) == "function" and type(getHandler) == "function" and type(setHandler) == "function" then
+        local previous = getHandler()
+        if type(previous) == "function" then
+            local marker = "CTProbe M7 intentional securecall error"
+            local function scoped(err, ...)
+                if err ~= marker then return previous(err, ...) end
+            end
+            setHandler(scoped)
+            if getHandler() ~= scoped then return out end
+            local ok, result = pcall(try, secure, function() error(marker, 0) end)
+            if getHandler() == scoped then setHandler(previous) end
+            if not ok then error(result, 0) end
+            out.secureCallFunctionError = result
+        end
+    end
     return out
 end)
 
@@ -890,10 +1117,15 @@ G.async("M16", function(finish)
     local start = GetTime()
     local out = { calls = {}, events = {} }
     local registered = {}
+    local spellID, questID = 133, 1
+    local focused = G.pendingBatch == finish
+    local expected = { SPELL_DATA_LOAD_RESULT = spellID, QUEST_DATA_LOAD_RESULT = questID }
     for _, e in ipairs({ "SPELL_DATA_LOAD_RESULT", "QUEST_DATA_LOAD_RESULT" }) do registered[e] = pcall(f.RegisterEvent, f, e) end
     out.registered = registered
     f:SetScript("OnUpdate", function() frames = frames + 1 end)
     f:SetScript("OnEvent", function(_, e, ...)
+        local id = ...
+        if focused and (type(issecretvalue) == "function" and issecretvalue(id) or id ~= expected[e]) then return end
         local list = out.events[e] or {}
         out.events[e] = list
         local args = {}
@@ -905,8 +1137,8 @@ G.async("M16", function(finish)
         at.result = try(fn, ...)
         out.calls[label] = at
     end
-    call("requestSpell", G.resolve("C_Spell.RequestLoadSpellData") or rawget(_G, "RequestLoadSpellData"), 133)
-    call("requestQuest", G.resolve("C_QuestLog.RequestLoadQuestByID"), 1)
+    call("requestSpell", G.resolve("C_Spell.RequestLoadSpellData") or rawget(_G, "RequestLoadSpellData"), spellID)
+    call("requestQuest", G.resolve("C_QuestLog.RequestLoadQuestByID"), questID)
     C_Timer.After(3, function()
         pcall(f.UnregisterAllEvents, f)
         f:SetScript("OnUpdate", nil)

@@ -4,6 +4,7 @@ local loadfile = loadfile
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local L51 = dofile("tools/lua51_check.lua")
 local PATH = "tools/ctprobe/CTProbe/CTProbe.lua"
+local LIST_PATH = "tools/ctprobe/CTProbe/ProbeLists.lua"
 
 local PNS -- the private table the probe was loaded with: it holds packRow and unpackRow
 local function row(r) return PNS.unpackRow(r) end -- a harvested row, whether packed (v18) or a table (v17)
@@ -15,20 +16,203 @@ local function probe(opts)
 end
 local function has(pattern) for _, l in ipairs(CTProbeDB.log) do if l:find(pattern, 1, true) then return l end end end
 
+for _, client in ipairs({"era", "forever"}) do
+    test("tablecheck records only scratch outcomes on " .. client, function()
+        probe({client=client, widgets=true})
+        local combat = true
+        _G.InCombatLockdown = function() return combat end
+        H.stub(table, "freeze", function(t)
+            return setmetatable(t, {__newindex=function() error("private") end})
+        end)
+        SlashCmdList.CTPROBE("tablecheck")
+        T.eq(CTProbeDB.measure and CTProbeDB.measure.freezeWrites, nil)
+        combat = false
+        SlashCmdList.CTPROBE("tablecheck")
+        local data = CTProbeDB.measure.freezeWrites
+        T.eq(data.status, "complete")
+        T.eq(data.add, false)
+        T.eq(data.addChanged, false)
+        T.eq(data.replaceChanged, true)
+        T.eq(data.replace, true)
+        T.eq(data.rawAdd, true)
+        T.eq(data.delete, true)
+        T.eq(CTProbeDB.measure.tableKeys, nil)
+        T.ok(has("tablecheck:"))
+    end)
+end
+
+test("manual table readings survive reload and neither command calls restricted APIs", function()
+    local keys, frozen = {status="no-secret"}, {status="complete"}
+    probe({client="forever", widgets=true, db={measure={tableKeys=keys,freezeWrites=frozen}}})
+    T.eq(CTProbeDB.measure.freezeWrites, frozen)
+    T.eq(CTProbeDB.measure.tableKeys, keys)
+    local calls = 0
+    local function rejected() calls = calls + 1; error("restricted") end
+    _G.secretwrap, _G.settablesecurity, _G.SetTableSecurityOption = rejected, rejected, rejected
+    _G.InCombatLockdown = function() return false end
+    SlashCmdList.CTPROBE("tablekeys")
+    T.ok(has("tablekeys: disabled"))
+    SlashCmdList.CTPROBE("tablecheck")
+    T.eq(calls, 0)
+    T.eq(CTProbeDB.measure.tableKeys, keys)
+end)
+
+-- Observe dispatch itself. An extra query must fail even if the probe discards
+-- its result or the offline census lacks that API on both tracks.
+test("inventory dispatch matches both completed captures and names the active query", function()
+    local j = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", j)
+    local calls, tick, stepCount = {}, nil, 0
+    local function owner(prefix)
+        return setmetatable({}, {__index = function(_, member)
+            return function(...)
+                stepCount = stepCount + 1
+                calls[#calls+1] = {path=prefix.."."..member, argc=select("#", ...)}
+            end
+        end})
+    end
+    local frame = owner("Frame")
+    function frame:SetScript(_, fn) tick = fn end
+    local env = setmetatable({
+        CTProbeDB={}, CreateFrame=function() return frame end,
+        GetBuildInfo=function() return "1.15.9", "71313", nil, 11509 end,
+        InCombatLockdown=function() return false end,
+        _G=setmetatable({}, {__index=function(_, key) return owner(key) end}),
+    }, {__index=_G})
+    local active = {}
+    env.pcall = function(fn, ...)
+        local row = {}
+        for i=1,30 do
+            local name,value = debug.getlocal(2,i)
+            if not name then break end
+            if name=="queryName" or name=="queryIndex" then row[name]=value end
+        end
+        active[#active+1] = row
+        return pcall(fn,...)
+    end
+    local probe = {say=function() end}
+    setfenv(assert(loadfile("tools/ctprobe/CTProbe/Inventory.lua")),env)("CTProbe",probe)
+    probe.inventory("refresh")
+    for i=1,400 do
+        if not tick then break end
+        stepCount=0
+        tick()
+        T.ok(stepCount<=3)
+    end
+    T.eq(tick,nil)
+    T.eq(#calls,352)
+    for _,client in ipairs({"era","forever"}) do
+        local f=assert(io.open("tests/fixtures/CTProbe/"..client.."-inventory.json"))
+        local data=assert(j.Json.Decode(f:read("*a")))
+        f:close()
+        local pending={}
+        for key,group in pairs(data) do
+            if key~="build" then for path in pairs(group) do pending[path]=true end end
+        end
+        for i,call in ipairs(calls) do
+            T.ok(pending[call.path],call.path)
+            pending[call.path]=nil
+            T.eq(call.argc,call.path:match("^Frame%.") and 1 or 0)
+            T.eq(active[i].queryName,call.path)
+            T.eq(active[i].queryIndex,i)
+        end
+        T.eq(next(pending),nil)
+    end
+end)
+
 test("the probe file is Lua 5.1", function()
     T.same(L51.check(PATH), {}, "Lua 5.1 findings")
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("record captures color scale and gray hue as numeric fixtures on " .. client, function()
+        probe({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+        SlashCmdList.CTPROBE("record")
+        local fx = CTProbeDB.fixtures
+        local green = fx["C_ColorUtil.ConvertRGBToHSV(0,1,0)"]
+        T.eq(green.n, 3)
+        T.eq(green.values[1].value, 120)
+        T.eq(fx["C_ColorUtil.ConvertRGBToHSV(0,0,0)"].values[1].value, -1)
+        T.eq(fx["C_ColorUtil.ConvertHSVToHSL(0,0.5,0.5)"].values[3].value, 0.375)
+    end)
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("inventory pass: fixed reads, combat pause, safe results and reload on " .. client, function()
+        local st = probe({ clock = { frameStep = 0.1 }, client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+        local v, b = GetBuildInfo()
+        local key = v .. "." .. b
+        local calls = 0
+        H.stub(C_GameRules, "IsStandard", function() calls = calls + 1; return true, nil, false, "private", { name = "private" } end)
+        H.stub(C_GameRules, "GetActiveGameMode", function() error("private") end)
+        H.stub(C_GameRules, "GetNumDisplayedGameModes", function() return end)
+        H.stub(C_GameRules, "IsCharacterlessLoginActive", function() return nil end)
+        st.setCombat(true)
+        SlashCmdList.CTPROBE("inventory")
+        SlashCmdList.CTPROBE("inventory")
+        st.advance(0.1)
+        T.eq(calls, 0)
+        st.setCombat(false)
+        for _ = 1, 400 do local _, err = st.advance(0.1); T.eq(err, nil); if has("inventory: done") then break end end
+        local result = CTProbeDB.inventory[key]
+        T.ok(result.complete)
+        T.eq(result.checked, result.total)
+        T.eq(calls, 1)
+        T.same(result.calls["C_GameRules.IsStandard"], { n = 5, true, "nil", false, "string", "table" })
+        T.same(result.calls["C_GameRules.GetActiveGameMode"], { error = true })
+        T.same(result.calls["C_GameRules.GetNumDisplayedGameModes"], { n = 0 })
+        T.same(result.calls["C_GameRules.IsCharacterlessLoginActive"], { n = 1, "nil" })
+        T.ok(result.calls["Frame.GetRaisedFrameLevel"])
+        T.ok(result.calls["Frame.IsPreventingSecretValues"])
+        T.eq(result.calls["C_GameRules.AutoConnectToGameModeRealm"], nil)
+        SlashCmdList.CTPROBE("inventory")
+        st.advance(0.1)
+        T.eq(calls, 1)
+        probe({ db = CTProbeDB })
+        T.same(CTProbeDB.inventory[key], result)
+    end)
+end
+
+test("inventory pass: stopping a new scan preserves previous completed evidence and ignores input names", function()
+    local st = probe({ clock = { frameStep = 0.1 }, widgets = true, gameData = true, level8 = true, level9 = true })
+    local v, b = GetBuildInfo()
+    local key = v .. "." .. b
+    local prior = { complete = true, calls = {} }
+    CTProbeDB.inventory = { [key] = prior }
+    local called = false
+    H.stub(_G, "GetUnlistedProbe", function() called = true end)
+    SlashCmdList.CTPROBE("inventory GetUnlistedProbe")
+    SlashCmdList.CTPROBE("inventory refresh")
+    st.advance(0.1)
+    SlashCmdList.CTPROBE("inventory stop")
+    st.advance(0.1)
+    T.ok(has("inventory: stopped"))
+    T.eq(CTProbeDB.inventory[key], prior)
+    T.eq(called, false)
+end)
+
+test("behavior keeps its own build and survives a reload", function()
+    probe({ widgets = true, gameData = true, level8 = true, level9 = true })
+    SlashCmdList.CTPROBE("behavior")
+    local db, trace = CTProbeDB, CTProbeDB.measure.behavior
+    local version, build, _, interface = GetBuildInfo()
+    T.eq(trace.build, version .. "." .. build)
+    T.eq(trace.interface, interface)
+    T.ok(trace.complete)
+    probe({ db = db })
+    T.same(CTProbeDB.measure.behavior, trace)
 end)
 
 test("the lifecycle events are logged in order with their arguments and IsLoggedIn, and the file-scope line is kept", function()
     local st, fire = probe({})
     fire("VARIABLES_LOADED"); fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false)
-    fire("PLAYER_LEAVING_WORLD"); fire("PLAYER_LOGOUT"); fire("ADDONS_UNLOADING", false)
+    fire("SPELLS_CHANGED"); fire("PLAYER_LEAVING_WORLD"); fire("ADDONS_UNLOADING", false); fire("PLAYER_LOGOUT")
     fire("ADDON_LOADED", "SomeOtherAddon")
     T.ok(has("life file scope: CTProbeDB is nil"), "the line made before ADDON_LOADED reaches the log")
     T.ok(not has("SomeOtherAddon"), "another addon's load is not logged")
     local order = {}
     for _, l in ipairs(CTProbeDB.log) do local n, e, a = l:match("life #(%d+) (%u[%u_]*)%(([^)]*)%)"); if n then order[#order + 1] = e .. "(" .. a .. ")" end end
-    T.same(order, { "ADDON_LOADED(CTProbe)", "VARIABLES_LOADED()", "PLAYER_LOGIN()", "PLAYER_ENTERING_WORLD(true,false)", "PLAYER_LEAVING_WORLD()", "PLAYER_LOGOUT()", "ADDONS_UNLOADING(false)" })
+    T.same(order, { "ADDON_LOADED(CTProbe)", "VARIABLES_LOADED()", "PLAYER_LOGIN()", "PLAYER_ENTERING_WORLD(true,false)", "SPELLS_CHANGED()", "PLAYER_LEAVING_WORLD()", "ADDONS_UNLOADING(false)", "PLAYER_LOGOUT()" })
     T.ok(has("IsLoggedIn="), "IsLoggedIn is logged with each event")
     SlashCmdList.CTPROBE("life")
     T.ok(#st.said > 0, "/ctp life prints")
@@ -1050,7 +1234,7 @@ test("/ctp harvest items keeps game data only, asks for uncached items and reads
     local h = CTProbeDB.harvest
     T.same(h.items[6948], nil, "the first batch has not reached 6948")
     st.advance(0.1); st.advance(0.1)
-    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, nReturns = 13 })
+    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, maxStack = 1, minLevel = 1, sellPrice = 0, nReturns = 13 })
     T.ok(#requested >= 1, "an uncached id the client knows locally is requested")
     for _, id in ipairs(requested) do T.ok(id == 2092, "only an id GetItemInfoInstant knows is asked for, not " .. id) end
     T.eq(h.items[2092], nil, "an item that has not loaded is not stored yet")
@@ -1073,8 +1257,15 @@ test("/ctp shapes records the count and the types of read-only returns, spread o
     _G.GetInventoryItemLink = function(unit, slot) calls = calls + 1; if slot == 16 then return "|cff|Hitem:1|h[Secret Sword]|h|r" end end
     _G.UnitClassification = function() calls = calls + 1; return "elite", true, nil, 42 end
     _G.GetMoney = function() error("a failing call") end
+    local version, build = GetBuildInfo()
+    local key = version .. "." .. build
+    local previous = { prior = {} }
+    CTProbeDB = CTProbeDB or {}
+    CTProbeDB.shapes = { [key] = previous }
     SlashCmdList.CTPROBE("shapes")
     st.advance(1 / 32)
+    T.eq(CTProbeDB.shapes[key], previous, "keep the previous capture until completion")
+    T.eq(CTProbeDB.shapesInfo[key], nil, "do not publish new metadata early")
     T.ok(calls >= 1 and calls <= 10, "one frame makes only a few calls: " .. calls)
     T.eq(has("shapes: "), nil, "the summary waits for the last frame")
     SlashCmdList.CTPROBE("shapes")
@@ -1154,7 +1345,7 @@ test("/ctp harvest items keeps an old row when an item gives no answer, and drop
 end)
 
 test("/ctp shapes: the built-in list holds only reads", function()
-    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local f = assert(io.open(LIST_PATH)); local text = f:read("*a"); f:close()
     local list = assert(text:match("local SHAPE_NAMES = %[%[\n(.-)%]%]"))
     local n = 0
     for name in list:gmatch("%S+") do
@@ -1182,11 +1373,17 @@ test("/ctp values records numbers, booleans and tables of them, spread over fram
     _G.UnitLevel = function(u) calls = calls + 1; if u == "player" then return 60 end end
     _G.GetNumGroupMembers = function() calls = calls + 1; return 0, false, nil end
     _G.C_Item = { GetItemInfoInstant = function(id) calls = calls + 1; return id, { 1, 2.5, { true } }, nil, 7 end }
+    local version, build = GetBuildInfo()
+    local key = version .. "." .. build
+    local previous = { prior = {} }
+    CTProbeDB = CTProbeDB or {}
+    CTProbeDB.values = { [key] = previous }
+    _G.C_ActionBar = { GetActionChargeDuration = function() calls = calls + 1 end }
     SlashCmdList.CTPROBE("values")
     st.advance(1 / 32)
-    local recorded = 0
-    for _, fns in pairs(CTProbeDB.values[next(CTProbeDB.values)]) do for _ in pairs(fns) do recorded = recorded + 1 end end
-    T.ok(calls <= 20 and recorded >= 1 and recorded <= 20, "one frame makes only a few calls: " .. recorded)
+    T.eq(CTProbeDB.values[key], previous, "keep the previous capture until completion")
+    T.eq(CTProbeDB.valuesInfo[key], nil, "do not publish new metadata early")
+    T.ok(calls >= 1 and calls <= 20, "one frame makes only a few calls: " .. calls)
     T.eq(has("values: "), nil, "the summary waits for the last frame")
     SlashCmdList.CTPROBE("values")
     T.ok(has("a run is still going"), "a second run does not start over the first")
@@ -1299,7 +1496,7 @@ test("/ctp values: a template is the argument list, units after unit functions, 
 end)
 
 test("/ctp values: the built-in list holds only reads, is unique and names nothing private", function()
-    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local f = assert(io.open(LIST_PATH)); local text = f:read("*a"); f:close()
     local list = assert(text:match("local VALUE_NAMES = %[%[\n(.-)%]%]"))
     local n, seen = 0, {}
     for name in list:gmatch("%S+") do
@@ -1387,6 +1584,21 @@ test("v17: /ctp harvest traits (Era) keeps tab and talent fields, never the poin
     walk(t, function(v, path) T.ok(path:find("rank", 1, true) == nil or path:find("maxRank", 1, true), "a rank leaked: " .. path); T.ok(v ~= 31 and v ~= 2 or path:find("column") or path:find("tier") or path:find("maxRank") or path:find("prereqs"), "points leaked: " .. path) end)
 end)
 
+test("#934: Era trait harvest reads exceptional independently of eligibility and ranks", function()
+    probe({ client = "era", widgets = true })
+    _G.GetNumTalentTabs = function() return 1 end
+    _G.GetTalentTabInfo = function() return 361, "Beast Mastery", "", 132164, 12, "Tree", 0, true end
+    _G.GetNumTalents = function() return 2 end
+    _G.GetTalentInfo = function(_, i)
+        return "Talent", 135002, 1, i, 3, 5, i == 1, 4, true, i == 2, false, 100 + i
+    end
+    SlashCmdList.CTPROBE("harvest traits")
+    local rows = CTProbeDB.harvest.traits.tabs[1].talents
+    for i = 1, 2 do
+        T.same(rows[i], { name = "Talent", icon = 135002, tier = 1, column = i, maxRank = 5, exceptional = i == 2 })
+    end
+end)
+
 test("#416/#419: /ctp harvest traits handles Era specId-first GetTalentTabInfo + class, and harvest items records bindType", function()
     local st = probe({ client = "era", widgets = true })
     _G.UnitClass = function() return "Mage", "MAGE", 8 end
@@ -1454,9 +1666,9 @@ end)
 
 test("v17: /ctp harvest items records the return count and nils, the static item fields and the instant row of an uncached id, and nothing about an owner", function()
     local st, fire = probe({ client = "forever", widgets = true })
-    local full = { "Sword", "|Hitem:25|h", 2, 10, 1, "Weapon", "Sword", 1, "INVTYPE_WEAPON", 135000, nil, 2, 7 }
+    local full = { "Sword", "|Hitem:25|h", 2, 10, 1, "Weapon", "Sword", 1, "INVTYPE_WEAPON", 135000, nil, 2, 7, 0, 1, 451, false, "" }
     _G.C_Item = {
-        GetItemInfo = function(id) if id == 25 then return unpack(full, 1, 13) end end,
+        GetItemInfo = function(id) if id == 25 then return unpack(full, 1, 18) end end,
         GetItemInfoInstant = function(id) if id == 26 then return 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 end if id == 25 then return 25, "Weapon", "Sword", "INVTYPE_WEAPON", 135000, 2, 7 end end,
         RequestLoadItemDataByID = function() end,
         GetItemFamily = function() return 0 end,
@@ -1470,14 +1682,16 @@ test("v17: /ctp harvest items records the return count and nils, the static item
     SlashCmdList.CTPROBE("harvest items 25 26")
     st.advance(0.1)
     local e = row(CTProbeDB.harvest.items[25])
-    T.eq(e.nReturns, 13); T.same(e.nilReturns, { 11 }, "the 11th return is nil")
+    T.eq(e.nReturns, 18)
+    T.same({ e.minLevel, e.bindType, e.expansionID, e.setID, e.isCraftingReagent, e.itemDescription }, { 1, 0, 1, 451, false, "" })
+    T.same(e.nilReturns, { 11 }, "the 11th return is nil")
     T.eq(e.family, 0); T.same(e.stats, { ITEM_MOD_STRENGTH_SHORT = 5 }, "uppercase keys with numbers only")
     T.eq(e.spellName, "Spell Name"); T.eq(e.spellID, 4242); T.eq(e.usable, true); T.eq(e.noMana, false); T.eq(e.set, "Set Name"); T.eq(e.isKeystone, false)
     T.same(row(CTProbeDB.harvest.itemsInstant[26]), { n = 7, v = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } }, "an id with no info keeps its instant row")
     T.eq(CTProbeDB.harvest.itemsInstant[25], nil, "an id with info needs no instant row")
     walk(CTProbeDB.harvest.items, function(v) T.ok(v ~= "Item-1-2-3", "a GUID leaked") end)
     for k in pairs(e) do
-        T.ok(({ name = 1, quality = 1, level = 1, equipLoc = 1, icon = 1, classID = 1, subClassID = 1, nReturns = 1, nilReturns = 1, family = 1, stats = 1, spellName = 1, spellID = 1,
+        T.ok(({ name = 1, quality = 1, level = 1, equipLoc = 1, icon = 1, classID = 1, subClassID = 1, maxStack = 1, minLevel = 1, sellPrice = 1, bindType = 1, expansionID = 1, setID = 1, isCraftingReagent = 1, itemDescription = 1, nReturns = 1, nilReturns = 1, family = 1, stats = 1, spellName = 1, spellID = 1,
             usable = 1, noMana = 1, set = 1, isKeystone = 1 })[k], "an unexpected item field: " .. k)
     end
 end)
@@ -1510,9 +1724,10 @@ end)
 
 test("v17: /ctp harvest maps records the map group and the group index when the client has them", function()
     local st = probe({ client = "forever", widgets = true })
-    _G.C_Map = { GetMapInfo = function(id) if id == 946 then return { name = "Cosmic", mapType = 0, mapID = 946, areaID = 55 } end end, GetMapChildrenInfo = function() return {} end,
+    _G.C_Map = { GetMapInfo = function(id) if id == 946 then return { name = "Cosmic", mapType = 0, mapID = 946, areaID = 55, flags = 2 } end end, GetMapChildrenInfo = function() return {} end,
         GetMapGroupID = function(id) return 7 end, GetMapGroupMembersInfo = function() return { { mapID = 946, relativeHeightIndex = 2 }, { mapID = 1, relativeHeightIndex = 9 } } end }
     SlashCmdList.CTPROBE("harvest maps")
+    T.eq(CTProbeDB.harvest.maps[946].flags, 2)
     T.same({ CTProbeDB.harvest.maps[946].group, CTProbeDB.harvest.maps[946].groupIndex, CTProbeDB.harvest.maps[946].areaID }, { 7, 2, 55 })
 end)
 
@@ -1714,6 +1929,61 @@ test("v19: a crash in the first part of a list stage, before any list was saved,
     T.eq(solo, 1, "S4 reads the Forever trait trees in a part of its own")
     T.ok(L2.queue[1] and #L2.queue[1] == 20, "its first part is split in halves of 20")
     T.eq(st and true, true)
+end)
+
+test("manual gap reads reject Forever-only M4 on Era before any query", function()
+    local st = probe({ client = "era", widgets = true })
+    local calls = 0
+    _G.Enum.GameRule = { One = 1 }
+    _G.C_GameRules = { IsGameRuleActive = function() calls = calls + 1; return true end }
+    SlashCmdList.CTPROBE("gaps read M4")
+    run(st, 10)
+    T.eq(calls, 0)
+    T.ok(has("M4 is not a reader of this client"))
+    T.eq(PNS.gaps.db().M4, nil)
+end)
+
+test("M4 shares completed single-return game rules with values without repeating calls", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local G, calls = PNS.gaps, 0
+    _G.Enum.GameRule = {}
+    for i = 1, 61 do Enum.GameRule["Rule" .. i] = i end
+    _G.C_GameRules = {
+        IsGameRuleActive = function(id) calls = calls + 1; return id == 2 end,
+        GetGameRuleAsFloat = function(id) calls = calls + 1; return id / 2 end,
+    }
+    local key = G.build()
+    SlashCmdList.CTPROBE("gaps read M4")
+    T.ok(not CTProbeDB.values or not CTProbeDB.values[key], "no partial templates before the final frame")
+    run(st, 10)
+    T.eq(calls, 124, "two calls per rule plus both invalid controls")
+    T.eq(G.db().M4.v.rules.Rule1.active, false)
+    local rows = assert(CTProbeDB.values and CTProbeDB.values[key], "missing shared game rules")
+    T.eq(CTProbeDB.valuesInfo[key].toc, select(4, GetBuildInfo()))
+    T.same(rows["C_GameRules.IsGameRuleActive"]["1"], { n = 1, v = { false } })
+    T.same(rows["C_GameRules.IsGameRuleActive"]["2"], { n = 1, v = { true } })
+    T.same(rows["C_GameRules.GetGameRuleAsFloat"]["61"], { n = 1, v = { 30.5 } })
+    T.eq(rows["C_GameRules.GetGameRuleAsFloat"]["0"], nil)
+end)
+
+test("M4 keeps existing measurements and refuses incomplete game rule functions", function()
+    local st = probe({ client = "forever", widgets = true })
+    local G = PNS.gaps
+    _G.Enum.GameRule = { One = 1, Two = 2 }
+    local key = G.build()
+    local saved = { ["C_GameRules.GetGameRuleAsFloat"] = { ["1"] = { n = 1, v = { 7 } } } }
+    CTProbeDB.values = { [key] = saved }
+    for _, bad in ipairs({ function() return true, nil end, function() error("failed") end,
+                           function() return "private" end, function() return nil end }) do
+        _G.C_GameRules = {
+            IsGameRuleActive = function(id) if id == 2 then return bad() end return false end,
+            GetGameRuleAsFloat = function() return 1 end,
+        }
+        SlashCmdList.CTPROBE("gaps read M4")
+        run(st, 10)
+        T.eq(CTProbeDB.values[key]["C_GameRules.IsGameRuleActive"], nil)
+        T.eq(CTProbeDB.values[key]["C_GameRules.GetGameRuleAsFloat"]["1"].v[1], 7)
+    end
 end)
 
 test("v19: /ctp gaps fresh reads the fresh-character gaps but not S4, and /ctp gaps read S4 reads it alone", function()
@@ -2134,6 +2404,102 @@ test("/ctp values drops the name of a player-named record, even in capitals", fu
     T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].name, nil); T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].type, 1)
 end)
 
+test("Era finish captures context once outside combat without starting values", function()
+    probe({ client = "era", widgets = true })
+    local combat = true
+    H.stub(_G, "InCombatLockdown", function() return combat end)
+    SlashCmdList.CTPROBE("finish")
+    T.eq(CTProbeDB.inventoryContext, nil)
+    combat = false
+    SlashCmdList.CTPROBE("finish")
+    T.ok(CTProbeDB.inventoryContext[PNS.gaps.build()].calls.UnitLevel)
+    T.eq(CTProbeDB.values, nil)
+    T.ok(has("finish: done"))
+end)
+
+test("Forever finish refreshes only bounded inputs and keeps unrelated or longer answers", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
+    local key = PNS.gaps.build()
+    local old = { n = 2, v = { 1, 2 } }
+    CTProbeDB.values = { [key] = { ["C_Map.GetMapGroupID"] = { ["42"] = old }, GetInventoryItemDurability = { ["9"] = old } } }
+    local maps, count = {}, 0
+    _G.C_Map = { GetMapGroupID = function(id) maps[id] = true; count = count + 1; return nil end }
+    _G.C_GameRules = { GetGameRuleAsFrameStrata = function(id) if id == 100 then return nil end; error("wrong argument") end }
+    _G.GetInventoryItemDurability = function() return nil end
+    _G.C_Spell = { GetSpellDescription = function(id) return id end }
+    SlashCmdList.CTPROBE("finish")
+    for _ = 1, 100 do st.advance(1 / 32) end
+    T.eq(count, 54)
+    T.ok(maps[947] and maps[2652] and maps[1411] and not maps[0])
+    local v = CTProbeDB.values[key]
+    T.eq(v["C_Map.GetMapGroupID"]["42"], old)
+    T.eq(v["C_Map.GetMapGroupID"]["947"].n, 1)
+    T.same(CTProbeDB.inventoryContext[key].calls.frameStrata100, { n = 1, "nil" })
+    T.eq(v.GetInventoryItemDurability["9"], old)
+    T.eq(v["C_Spell.GetSpellDescription"]["133,player"].v[1], 133)
+    T.eq(v["C_Spell.GetSpellDescription"]["0"], nil)
+    T.ok(has("finish: done"))
+end)
+
+test("Forever values refresh merges only previously answered names and resumes after combat", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local key = PNS.gaps.build()
+    local old = { player = { n = 1, v = { 1 } } }
+    CTProbeDB.values = { ["1.60.1.70000"] = { UnitLevel = old, UnitXP = { player = { err = true } },
+        GetAchievementInfo = old, NotAllowed = old }, [key] = { GetAchievementInfo = old } }
+    local calls, combat = 0, true
+    _G.InCombatLockdown = function() return combat end
+    _G.UnitLevel = function() calls = calls + 1; return 60 end
+    _G.GetAchievementInfo = function() error("already read") end
+    _G.UnitXP = function() return 7 end
+    _G.NotAllowed = function() return 1 end
+    SlashCmdList.CTPROBE("values refresh")
+    st.advance(1)
+    T.eq(calls, 0)
+    combat = false
+    for _ = 1, 100 do st.advance(1 / 32) end
+    T.eq(calls, 1, "only the previously answered argument list")
+    local db = CTProbeDB.values[key]
+    T.eq(db.UnitLevel.player.v[1], 60)
+    T.eq(db.GetAchievementInfo, old)
+    T.eq(db.UnitXP, nil)
+    T.eq(db.NotAllowed, nil)
+    T.ok(has("values refresh: done"))
+    SlashCmdList.CTPROBE("values refresh")
+    T.ok(has("values refresh: no more"))
+end)
+
+for _, mode in ipairs({ "next", "refresh" }) do
+    test("Forever values " .. mode .. " preserves batches across a restart", function()
+        local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+        local f = assert(io.open(LIST_PATH))
+        local names = assert(f:read("*a"):match("local VALUE_NAMES = %[%[\n(.-)%]%]"))
+        f:close()
+        local old, n = {}, 0
+        for name in names:gmatch("%S+") do
+            if name:match("^Get%a+$") and not old[name] then
+                old[name] = { [""] = { n = 1, v = { 1 } } }
+                H.stub(_G, name, function() return 1 end)
+                n = n + 1
+                if n == 61 then break end
+            end
+        end
+        T.eq(n, 61)
+        CTProbeDB.values = { ["1.60.1.70000"] = old }
+        local function scan()
+            SlashCmdList.CTPROBE("values " .. mode)
+            for _ = 1, 100 do st.advance(1 / 32) end
+            local count = 0
+            for _ in pairs(CTProbeDB.values[PNS.gaps.build()]) do count = count + 1 end
+            return count
+        end
+        if mode == "next" then T.eq(scan(), 60) end
+        T.eq(scan(), 61)
+        T.ok(has("values refresh: done"))
+    end)
+end
+
 test("/ctp values on Forever reads the fixed list ten functions a part, like /ctp collect", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
     _G.UnitLevel = function() return 60 end
@@ -2145,6 +2511,12 @@ test("/ctp values on Forever reads the fixed list ten functions a part, like /ct
     T.eq(v.UnitLevel, nil, "a function outside the Forever list is not read")
     T.ok(v.GetAchievementInfo, "a function of the first part is read")
     T.eq(v["C_QuestLog.GetQuestTagInfo"], nil, "the last part waits for its own command")
+    _G.GetAchievementLink = function() return 1 end
+    SlashCmdList.CTPROBE("values 2")
+    T.eq(v.GetAchievementLink, nil, "a queued part does not mark functions complete")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    local merged = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(merged.GetAchievementLink and merged.GetAchievementInfo, "both completed parts survive")
     SlashCmdList.CTPROBE("values 99")
     T.ok(has("this client has"), "a part number out of range is refused")
 end)

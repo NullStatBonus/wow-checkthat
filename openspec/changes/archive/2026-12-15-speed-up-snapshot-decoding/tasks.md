@@ -1,0 +1,3 @@
+- [x] Demonstrate redundant joins on ordinary keys and values.
+- [x] Defer allocation and cover mixed escapes and truncated inputs.
+- [x] Compare both censuses, measured gaps, frame fields and templates against the previous reader. Run focused consumer tests.

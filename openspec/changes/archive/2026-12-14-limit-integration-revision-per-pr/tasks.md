@@ -1,0 +1,3 @@
+- [x] 1.1 Reconcile toolkit and integration guide at doc 9.
+- [x] 1.2 Test base and index handling and invalid facts.
+- [x] 1.3 Check the gate rejects the original jump and accepts a single increase.

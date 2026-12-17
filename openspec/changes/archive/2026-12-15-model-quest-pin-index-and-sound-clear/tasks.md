@@ -1,0 +1,3 @@
+- [x] Check both pins, census entries and adjacent stock calls.
+- [x] Test map changes, collapsed quests, clearing and restoring playback, missing values and client boundaries.
+- [x] Document chosen behavior.

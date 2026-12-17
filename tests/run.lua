@@ -43,7 +43,9 @@ local function readCmd(cmd)
 end
 
 if not jobs then
-    jobs = tonumber(readCmd("nproc 2>/dev/null"):match("%d+")) or tonumber(readCmd("sysctl -n hw.ncpu 2>/dev/null"):match("%d+")) or 2
+    jobs = jobCount(readCmd("nproc 2>/dev/null"))
+        or jobCount(readCmd("sysctl -n hw.ncpu 2>/dev/null"))
+        or jobCount(readCmd("getconf _NPROCESSORS_ONLN 2>/dev/null")) or 2
     if jobs > MAX_JOBS then jobs = MAX_JOBS end
 end
 
@@ -62,7 +64,16 @@ local function isNonAddon(path)
 end
 local ls = io.popen("ls " .. dir .. "/test_*.lua 2>/dev/null")
 for line in ls:lines() do
-    if (not pattern or line:find(pattern, 1, true)) and (not addonOnly or not isNonAddon(line)) then files[#files + 1] = line end
+    local matches = not pattern or line:find(pattern, 1, true)
+    -- Mutation comparisons also use this runner on revisions before the suite was split.
+    local parts = line == "tests/test_level9_character.lua" and not addonOnly and loadfile("tests/character/parts.lua")
+    if parts then
+        for _, path in ipairs(parts()) do
+            if matches or path:find(pattern, 1, true) then files[#files + 1] = path end
+        end
+    elseif matches and (not addonOnly or not isNonAddon(line)) then
+        files[#files + 1] = line
+    end
 end
 ls:close()
 
@@ -90,15 +101,52 @@ end)
 -- One shell script runs a file and writes its output to a temp file; xargs keeps N of them going and each prints one
 -- short "file exit-code" line when it ends. Output is read from the temp files, so blocks never interleave.
 local tmp = readCmd("mktemp -d"):gsub("%s+$", "")
+local function shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
+assert(tmp ~= "", "missing temporary directory")
+local calibrationFiles, level9Files = 0, 0
+for _, file in ipairs(files) do
+    if file:match("/test_level9_") then level9Files = level9Files + 1 end
+    if file:match("_calibration%.lua$") then calibrationFiles = calibrationFiles + 1 end
+end
+-- A single wave can read the source concurrently without waiting for preparation.
+local prepare = calibrationFiles > jobs
+if prepare then
+    local ok = os.execute("luajit tests/calibration_data.lua " .. shq(tmp))
+    if ok ~= 0 and ok ~= true then
+        os.execute("rm -rf " .. shq(tmp))
+        error("calibration data preparation failed")
+    end
+end
+local surfaces = level9Files > 2 * jobs and pcall(require, "string.buffer")
+if surfaces then
+    local ok, err = pcall(function() dofile("tests/surface_data.lua").prepare(tmp) end)
+    if not ok then
+        os.execute("rm -rf " .. shq(tmp))
+        error(err)
+    end
+end
 local script = tmp .. "/job.sh"
 local sf = assert(io.open(script, "w"))
 sf:write([[
 f=$1
+unset CT_CALIBRATION_DIR
+case "$f" in
+    *_calibration.lua) if [ "$3" = true ]; then export CT_CALIBRATION_DIR="$2"; fi ;;
+esac
 out="$2/$(basename "$f").out"
+if [ "$CT_UI_SOURCE_ALLOW_TESTS" != 1 ]; then
+    unset CT_UI_SOURCE_ERA CT_UI_SOURCE_FOREVER
+fi
+case "$f:$4" in
+    */test_level9_*.lua:true)
+        export CT_TEST_SURFACES="$2"
+        set -- -e 'dofile("tests/surface_data.lua").install(os.getenv("CT_TEST_SURFACES"))' ;;
+    *) set -- ;;
+esac
 if [ -n "${CT_RUN_TESTNAME+x}" ]; then
-    env -u CT_UI_SOURCE_ERA -u CT_UI_SOURCE_FOREVER luajit "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
+    luajit "$@" "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
 else
-    env -u CT_UI_SOURCE_ERA -u CT_UI_SOURCE_FOREVER luajit "$f" >"$out" 2>&1
+    luajit "$@" "$f" >"$out" 2>&1
 fi
 echo "$f $?"
 ]])
@@ -107,11 +155,10 @@ local list = assert(io.open(tmp .. "/files.txt", "w"))
 for _, file in ipairs(order) do list:write(file, "\n") end
 list:close()
 
-local function shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
-local env = testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or ""
+local env = testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or "unset CT_RUN_TESTNAME; "
 -- -I{} runs one file for each line (it implies one argument at a time). The last line is xargs' own exit code: it stops early
 -- (125 and up) when a job is killed by a signal, and io.popen's close does not give the code in LuaJIT.
-local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
+local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " " .. tostring(surfaces) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
 
 local failed, skipped, ran = {}, 0, 0
 local reported, xargsExit = {}, nil

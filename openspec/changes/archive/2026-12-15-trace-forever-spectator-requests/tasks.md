@@ -1,0 +1,3 @@
+- [x] 1.1 Check both censuses and client-specific caller evidence.
+- [x] 1.2 Reproduce missing request and malformed snapshot acceptance.
+- [x] 1.3 Verify request directions, slot quality, detached reads and unchanged mode.

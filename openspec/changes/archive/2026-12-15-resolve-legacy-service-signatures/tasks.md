@@ -1,0 +1,3 @@
+- [x] 1.1 Check censuses and historical callers across releases.
+- [x] 1.2 Reproduce missing reads and request traces.
+- [x] 1.3 Verify client boundaries, independent lists and reset behavior.

@@ -1,0 +1,23 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+W.both("group finder expiry reports the supplied cause after clearing the listing", function(ctx)
+    local events = {}
+    local frame = CreateFrame("Frame")
+    frame:RegisterEvent("LFG_LIST_ENTRY_EXPIRED_TIMEOUT")
+    frame:RegisterEvent("LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS")
+    frame:SetScript("OnEvent", function(_, event, ...)
+        events[#events + 1] = W.J(event, select("#", ...), C_LFGList.HasActiveEntryInfo())
+    end)
+    ctx.character({ lfg = { entryExpiration = "timeout" } })
+    ctx.character({ lfg = { activeEntry = { activityID = 7 } } })
+    ctx.character({ lfg = { entryExpiration = "timeout" } })
+    ctx.character({ lfg = { entryExpiration = "timeout" } })
+    ctx.character({ lfg = { activeEntry = { activityID = 8 } } })
+    ctx.character({ lfg = {} })
+    ctx.character({ lfg = { activeEntry = { activityID = 9 } } })
+    ctx.character({ lfg = { entryExpiration = "tooManyPlayers" } })
+    return table.concat(events, "/")
+end, "returned [LFG_LIST_ENTRY_EXPIRED_TIMEOUT|0|false/LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS|0|false]")
+
+W.finish()

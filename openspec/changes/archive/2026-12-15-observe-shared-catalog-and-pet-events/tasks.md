@@ -1,0 +1,2 @@
+- [x] 1.1 Test and share catalog and pet callbacks.
+- [x] 1.2 Verify observer triggers and queue removal on Era.

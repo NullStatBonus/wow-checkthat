@@ -1,0 +1,3 @@
+- [x] Reproduce the unnecessary checkout for each configured client.
+- [x] Test reuse, missing folders, fallback and provider checks.
+- [x] Extract the toolkit and run an external addon with local configuration and helper assertions across reload.

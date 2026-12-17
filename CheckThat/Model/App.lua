@@ -64,7 +64,9 @@ end
 
 -- Tell the addons that a change of the open run happened. Always after the state is saved.
 local function changed(before, reason)
-    if ns.RunEvents then ns.RunEvents.Changed(before, openRun(), reason) end
+    local after = openRun()
+    if before and not after then ns.Adapter.ReleaseErrors() end
+    if ns.RunEvents then ns.RunEvents.Changed(before, after, reason) end
 end
 
 -- True while the character has an open run. The login self-check stays out of the way of a run.
@@ -296,11 +298,16 @@ local function shownId()
 end
 App.ShownId = shownId
 
+local function withCompletion(run, counts, line)
+    if not run.endedAt and counts.open == 0 and counts.pass + counts.partial + counts.fail + counts.skip > 0 then return L["%s (run complete)"]:format(line) end
+    return line
+end
+
 local function runText(run)
     local c = ns.Run.Counts(run)
     local when = run.started and App.env.date and App.env.date("%Y-%m-%d %H:%M", run.started) or tostring(run.started or "?")
     local fmt = run.endedAt and L["%s  %s (%s): %d pass, %d fail, %d open, ended"] or L["%s  %s (%s): %d pass, %d fail, %d open"]
-    return fmt:format(when, tostring(run.planTitle or run.addon), tostring(run.character), c.pass, c.fail, c.open)
+    return withCompletion(run, c, fmt:format(when, tostring(run.planTitle or run.addon), tostring(run.character), c.pass, c.fail, c.open))
 end
 
 -- A short row for the Runs dropdown: the pull-out grows with its longest row, so the text stays narrow.
@@ -310,7 +317,7 @@ local function rowText(run)
     local title = tostring(run.planTitle or run.addon)
     if #title > 24 then title = title:sub(1, 24):gsub("[\192-\255][\128-\191]*$", "") .. "..." end
     local fmt = run.endedAt and L["%s  %s (%s): %d/%d/%d, ended"] or L["%s  %s (%s): %d/%d/%d"]
-    return fmt:format(when, title, tostring(run.character):match("^[^-]+") or "?", c.pass, c.fail, c.open)
+    return withCompletion(run, c, fmt:format(when, title, tostring(run.character):match("^[^-]+") or "?", c.pass, c.fail, c.open))
 end
 
 function App.RunText(id)
@@ -345,7 +352,10 @@ function App.OpenRun(id)
         ui.view[char] = nil
         if App.db.currentByChar[char] ~= id then
             App.db.currentByChar[char] = id
+            if ns.Errors then ns.Errors.Hook(); ns.Errors.Rebase() end
             ns.Run.Resume(run, now(App))
+            local ctx = App.Ctx(run)
+            if ctx then ns.Run.ArmBackground(run, ctx) end
         end
     end
     ui.pendingStart = nil
@@ -862,22 +872,35 @@ function App.TimeLeft()
     return ns.Run.TimeLeft(run, ctx, step.id)
 end
 
--- The card's refresh calls this for the current step and any armed background steps (#444).
-function App.AutoSettle(note)
-    local run, ctx, step = App.Current()
-    if not run then return nil end
+-- Background watches belong to the character's open run, even while viewing an ended run.
+function App.PendingBackground()
+    local run = openRun()
+    if not (run and run.bg and App.db.planStore[run.planDigest]) then return end
+    for id in pairs(run.bg) do
+        local rec = run.steps[id]
+        if rec and rec.verdict == "pending" then return run end
+    end
+end
+
+function App.AutoSettle(note, backgroundOnly)
+    local run, ctx, step
+    if not backgroundOnly then run, ctx, step = App.Current() end
+    if not run or run.endedAt then
+        run = App.PendingBackground()
+        if not run then return nil end
+        ctx, step = App.Ctx(run), nil
+    end
     ctx.now = now(App)
     if ns.Errors then ns.Errors.Watch(); ns.Errors.Sample(); ns.Errors.Check() end
-    for _, bg in ipairs(ns.Run.SettleBackground(run, ctx)) do
-        logResult(bg.step, bg.attempt)
-    end
-    if not (step and step.auto) then return nil end
+    local settled = ns.Run.SettleBackground(run, ctx)
+    for _, bg in ipairs(settled) do logResult(bg.step, bg.attempt) end
+    if not (step and step.auto) then return nil, nil, #settled > 0 end
     retryCall(run, ctx, step)
     local openA = run.steps[step.id] and run.steps[step.id].attempts[#run.steps[step.id].attempts]
     if step.suite and openA and not openA.verdict then tickSuite(run, step, openA, false) end
     local a = ns.Run.AutoSettle(run, ctx, step.id, note)
     if a then logResult(step, a); rememberCleanup(run, step, a) end
-    return a, step
+    return a, step, #settled > 0
 end
 
 -- Calls every entry that an imported plan's auto step names and evaluates its checks through Evidence.Check (#479).
@@ -1237,5 +1260,5 @@ function App.Status(run)
     local line = L["%s: %d pass, %d partial, %d fail, %d unverified, %d skipped, %d left, %d not for this client or character (revision %d, saved on reload)"]:format(
         run.runId, c.pass, c.partial, c.fail, c.unverified, c.skip, c.pending, c.inapplicable, run.revision)
     if c.deselected > 0 then line = L["%s, %d not picked"]:format(line, c.deselected) end
-    return run.endedAt and L["%s (run ended)"]:format(line) or line
+    return run.endedAt and L["%s (run ended)"]:format(line) or withCompletion(run, c, line)
 end

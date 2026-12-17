@@ -1,0 +1,4 @@
+- [x] Reproduce HIGH confidence for an addon that only records requests.
+- [x] Attribute channel, map, specialization, survey, support and Discord requests without arguments.
+- [x] Verify both client reports, test-only isolation and the HIGH gate.
+- [x] Document the limits of the evidence.

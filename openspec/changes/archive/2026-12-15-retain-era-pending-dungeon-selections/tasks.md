@@ -1,0 +1,3 @@
+- [x] 1.1 Review census, disabled features and shared finder callers.
+- [x] 1.2 Reproduce lost selection and reuse the existing pending list model.
+- [x] 1.3 Check invalid fixtures, isolated categories and unavailable queues.

@@ -85,6 +85,9 @@ OPERATORS = [
     ("return-nil", re.compile(r"\breturn\s+(?!nil\b|end\b)([^\n]*?)(?=\s*(?:end\b|else\b|elseif\b|$))", re.M), lambda m: "return nil"),
     ("if-true", re.compile(r"\bif\s+(.+?)\s+then\b"), lambda m: "if true then"),
     ("if-false", re.compile(r"\bif\s+(.+?)\s+then\b"), lambda m: "if false then"),
+    ("reset-count", re.compile(
+        r"^([ \t]*)([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)[ \t]*=[ \t]*\2[ \t]*\+[ \t]*1(?=[ \t]*\r?$)",
+        re.M | re.ASCII), lambda m: f"{m[1]}{m[2]} = 1"),
 ]
 
 
@@ -95,33 +98,75 @@ def lua_files_in(base, globs=None):
     """Find .lua files under any addon folder, skipping libraries, tests and metadata dirs."""
     out = []
     for dirpath, dirs, files in os.walk(base):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                         and not os.path.islink(os.path.join(dirpath, d)))
         for fn in sorted(files):
-            if fn.endswith(".lua"):
-                rel = os.path.relpath(os.path.join(dirpath, fn), base).replace(os.sep, "/")
+            path = os.path.join(dirpath, fn)
+            if fn.endswith(".lua") and not os.path.islink(path) and os.path.isfile(path):
+                rel = os.path.relpath(path, base).replace(os.sep, "/")
                 if not globs or any(fnmatch.fnmatch(rel, g) for g in globs):
                     out.append(rel)
     return out
+
+
+def read_source(base, rel):
+    with open(os.path.join(base, rel), encoding="utf-8", errors="surrogateescape", newline="") as f:
+        return f.read()
+
+
+def mutation_sites(src, operators):
+    code = mask(src)
+    for name, rx, rep in operators:
+        for match in rx.finditer(code):
+            new = rep(match)
+            if new != match.group(0):
+                yield name, match.start(), match.end(), new
+
+
+def mutant(rel, src, name, start, end, new):
+    return {"file": rel, "line": src.count("\n", 0, start) + 1, "op": name,
+            "before": src[start:end].strip(), "after": new.strip(), "start": start, "end": end,
+            "text": src[:start] + new + src[end:]}
 
 
 def mutants_in(base, globs=None):
     """Generate mutants for every .lua file under base."""
     out = []
     for rel in lua_files_in(base, globs):
-        with open(os.path.join(base, rel), encoding="utf-8", errors="surrogateescape", newline="") as f:
-            src = f.read()
-        code = mask(src)
-        for name, rx, rep in OPERATORS:
-            for m in rx.finditer(code):
-                new = rep(m)
-                if new == m.group(0):
-                    continue
-                line = src.count("\n", 0, m.start()) + 1
-                out.append({"file": rel, "line": line, "op": name, "before": src[m.start():m.end()].strip(), "after": new.strip(),
-                            "start": m.start(), "end": m.end(), "text": src[:m.start()] + new + src[m.end():]})
+        src = read_source(base, rel)
+        out.extend(mutant(rel, src, *site) for site in mutation_sites(src, OPERATORS))
     for i, mu in enumerate(out):
         mu["id"] = i
     return out
+
+
+def selected_mutant(base, file, operator, source):
+    """Apply one named operator to a unique, complete source line in one addon file."""
+    if (not isinstance(file, str) or any(c in file for c in ("\\", ":", "\0"))
+            or any(part in ("", ".", "..") for part in file.split("/"))
+            or os.path.islink(os.path.abspath(base)) or file not in lua_files_in(base)):
+        raise ValueError("mutation file must be a relative addon Lua file")
+    operators = [op for op in OPERATORS if op[0] == operator]
+    if not operators:
+        raise ValueError("unknown mutation operator")
+    if not isinstance(source, str) or not source.strip() or "\n" in source or "\r" in source:
+        raise ValueError("mutation source must be one nonempty Lua line")
+
+    src = read_source(base, file)
+    line = source.strip()
+    spans = []
+    start = 0
+    for text in src.split("\n"):
+        if text.strip() == line:
+            spans.append((start, start + len(text.removesuffix("\r"))))
+        start += len(text) + 1
+    if len(spans) != 1:
+        raise ValueError("mutation source must match exactly one full Lua line")
+    start, end = spans[0]
+    sites = [site for site in mutation_sites(src, operators) if start <= site[1] < site[2] <= end]
+    if len(sites) != 1:
+        raise ValueError("mutation operator must match exactly once on the selected line")
+    return dict(mutant(file, src, *sites[0]), id=0)
 
 
 def mutate_addon(addon_dir, globs=None, limit=0, seed=1, jobs=1, timeout=60, fmt="md", list_only=False, client=None):

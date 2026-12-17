@@ -1,0 +1,3 @@
+- [x] 1.1 Check evidence and add fixtures and stock definitions.
+- [x] 1.2 Verify focused cases, event delivery and provider overlap.
+- [x] 1.3 Update author contract and supporting documentation.

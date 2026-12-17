@@ -1,0 +1,3 @@
+- [x] Match T2, W9, W16 and M16 observations to pinned builds.
+- [x] Correct Level 9 behavior and check deliberate divergence.
+- [x] Document limits and check stock provider overlap.

@@ -1,0 +1,3 @@
+- [x] 1.1 Check both binding files, censuses and existing providers.
+- [x] 1.2 Reproduce unchanged target and implement mixed selection.
+- [x] 1.3 Test forward and reverse wrap and document simulation limits.

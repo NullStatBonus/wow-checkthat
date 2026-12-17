@@ -1,0 +1,3 @@
+- [x] Reproduce the repeated character request in Lua and Python.
+- [x] Group outstanding checks by command and reject stale or empty main observations.
+- [x] Preview the current capture and verify outstanding calibration issues remain visible.

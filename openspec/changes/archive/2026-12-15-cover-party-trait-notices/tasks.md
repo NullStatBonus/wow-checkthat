@@ -1,0 +1,3 @@
+- [x] Check pinned consumers and census evidence for both clients.
+- [x] Exercise party, trait, token and diagnostic notices with focused regressions.
+- [x] Document fixture boundaries and verify callback attribution.

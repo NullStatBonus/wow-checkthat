@@ -1,0 +1,3 @@
+- [x] Reproduce missing restoration evidence and invalid setter drift.
+- [x] Compare each session and require both client builds.
+- [x] Document replay scope.

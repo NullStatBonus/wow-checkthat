@@ -1,0 +1,3 @@
+- [x] 1.1 Test pin validation, scope and reference attribution.
+- [x] 1.2 Reuse bonus roll handling and compare explicit Era roles.
+- [x] 1.3 Verify event delivery and document evidence limits.

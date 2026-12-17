@@ -1,0 +1,3 @@
+- [x] Check both UI pins and CTProbe settings.
+- [x] Test chat payloads, rejected input, guild membership and channel retention.
+- [x] Cover callback attribution and exact-build feature gates.

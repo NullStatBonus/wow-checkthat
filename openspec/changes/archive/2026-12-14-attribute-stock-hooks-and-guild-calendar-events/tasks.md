@@ -1,0 +1,3 @@
+- [x] 1.1 Test menu state, macro context, client-specific services and guild news callbacks.
+- [x] 1.2 Verify stock declarations and the Hardcore gate against both pins.
+- [x] 1.3 Check actual listener payloads and provider overlap. Document evidence.

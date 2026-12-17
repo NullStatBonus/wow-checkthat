@@ -1,6 +1,6 @@
 {
  "format": 1,
- "note": "Every gap issue #424 tracks. Category: A idle read; B needs a setup step; C fresh character; D already collected, import only; X an addon cannot measure it (reason). source: probe:<stage> writes CTProbeDB.gaps[build][id]; companion:<addon>; plan:selftest; import (D). tools/test_ctprobe_gaps.py enforces it.",
+ "note": "Every gap issue #424 tracks. Category: A idle read; B needs a setup step; C fresh character; D already collected, import only; R needs targeted evidence and has no automated reader; X an addon cannot measure it (reason). source: probe:<stage> writes CTProbeDB.gaps[build][id]; companion:<addon>; plan:selftest; import (D). tools/test_ctprobe_gaps.py enforces it.",
  "steps": [
   {
    "step": 1,
@@ -50,7 +50,7 @@
   {
    "step": 10,
    "minutes": 2,
-   "text": "Wait for any chat line. Then /reload and log out."
+   "text": "If C7 is pending, wait for SAY in the first chat window. Forever also needs CHANNEL, SYSTEM and YELL. Then /reload and log out."
   },
   {
    "step": 11,
@@ -1547,12 +1547,13 @@
     "forever"
    ],
    "issues": [
-    229
+    229,
+    882
    ],
    "title": "`PlaySoundFile` for CheckThat's `.ogg` and `PlaySound` return values.",
    "source": "probe:idle",
    "notes": [
-    "How: record `willPlay` and the handle. Whether it is audible is X."
+    "Record return counts and handle types. Compare immediate checkbox kit repeats with the channel omitted and with SFX, waiting two seconds before each pair. Audibility is X."
    ]
   },
   {
@@ -2041,6 +2042,214 @@
     "Where: `docs/contracts.md:333`; `tests/fake_blizzard.lua:817, 957`; `tests/fake_defaults.lua:428`.",
     "How: Call `ShowUIPanel` on a Blizzard panel, read the points and strata, and compare. Call `SetItemRef` with an item link and read what opens."
    ]
+  },
+  {
+   "id": "R1",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    545
+   ],
+   "title": "Relative order, frequency and payloads of world, player and service events",
+   "reason": "Event catalogs give signatures. Compare ordered traces during the corresponding state transitions."
+  },
+  {
+   "id": "R2",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Group finder, social invites and PvP queues, ratings and arena seasons",
+   "reason": "Record eligibility and accepted or declined requests in an enabled season with a suitable group."
+  },
+  {
+   "id": "R3",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Edit mode persistence, input bindings, CVars and tutorial state",
+   "reason": "Compare the saved state before and after player actions, including a reload."
+  },
+  {
+   "id": "R4",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Account service transactions, kiosk, login and game mode requests",
+   "reason": "A census entry cannot establish account entitlement, service availability or transaction completion."
+  },
+  {
+   "id": "R5",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Native scene transforms, widget types, input capture and rendering",
+   "reason": "Exercise a visible control with real input and compare native coordinates, focus, callbacks and output."
+  },
+  {
+   "id": "R6",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Unit, pet and combat predicates, scaling and resurrection state",
+   "reason": "Compare the same queries before and after a change of target, form, equipment or death state."
+  },
+  {
+   "id": "R7",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Playback, audio devices, channel controls and sound completion",
+   "reason": "A successful API call does not establish device routing, audible output or completion."
+  },
+  {
+   "id": "R8",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Inventory, trade, mail and auction server state",
+   "reason": "Compare item identity, ordering, settlement and updated balances around player transactions."
+  },
+  {
+   "id": "R9",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Native Lua allocation, formatting, duration objects and error delivery",
+   "reason": "Compare runtime-specific values and failure paths outside the LuaJIT host."
+  },
+  {
+   "id": "R10",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Chat message metadata, permissions and reconnect behavior",
+   "reason": "A local message cannot establish server delivery, channel policy or ordering after reconnect."
+  },
+  {
+   "id": "R11",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Macro execution, secure unit resolution and movement controls",
+   "reason": "Physical input and secure execution context determine these results."
+  },
+  {
+   "id": "R12",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Spellbook, action slots and talent changes",
+   "reason": "Record selection, cast and failure paths with the relevant class, pet and ruleset."
+  },
+  {
+   "id": "R13",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Map, quest, weather and navigation state",
+   "reason": "Compare POI order and active route updates in the same zone and quest state."
+  },
+  {
+   "id": "R14",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Collection and progression service results",
+   "reason": "Capture ordering and completion with the content unlocked and an eligible character."
+  },
+  {
+   "id": "R15",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Legacy client queries and support requests",
+   "reason": "Verify argument and return shapes in the matching client before inferring results from older consumers."
+  },
+  {
+   "id": "R16",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    494
+   ],
+   "title": "Instance eligibility, reset and challenge outcomes",
+   "reason": "Record successful and denied actions with the corresponding group, key and lockout state."
   }
  ]
 }

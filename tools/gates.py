@@ -287,6 +287,11 @@ def addon_since_tag(root, tag):
     return sorted(set(names) - set(TOCS))
 
 
+def contract_doc(text):
+    rows = re.findall(r"^doc: *(.*)$", text or "", re.M)
+    return int(rows[0]) if len(rows) == 1 and re.fullmatch(r"[1-9][0-9]*", rows[0]) else None
+
+
 def facts(root):
     base = base_of(root)
     changed = sorted(set(paths(root, "diff", "--cached", "--no-renames", "--name-only", base)))
@@ -295,7 +300,9 @@ def facts(root):
     tocs = {t: toc_version(show(root, "", t)) for t in TOCS}
     before, after = toc_version(show(root, base, TOCS[0])), tocs[TOCS[0]]
     vb, va = vtuple(before), vtuple(after)
-    m = re.search(r"^checkthat:\s*(\S+)", show(root, "", "docs/agent-integration.md") or "", re.M)
+    contract_path = "docs/agent-integration.md"
+    contract = show(root, "", contract_path) or ""
+    m = re.search(r"^checkthat:\s*(\S+)", contract, re.M)
     tag = last_tag(root, base)
     return {
         "last_tag": tag,
@@ -309,6 +316,7 @@ def facts(root):
         "version": {"base": before, "head": after, "changed": any(v != before for v in tocs.values()),
                     "raised": bool(vb and va and va > vb), "major_raised": bool(vb and va and va[0] > vb[0])},
         "contract_version": m.group(1) if m else None,
+        "contract_doc": {"base": contract_doc(show(root, base, contract_path)), "head": contract_doc(contract)},
         "changelog": changelog_facts(root, base, changed),
         "schemas": schema_facts(root, base),
         "deferrals": deferrals(root, added_or_modified),

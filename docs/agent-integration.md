@@ -1,24 +1,30 @@
-# CheckThat integration contract for coding agents
+# CheckThat — Integration contract for coding agents
 
-This file is for coding agents, not for people. An addon author points an agent at it with one instruction, such as "Bring this addon's CheckThat integration up to date with https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md". The agent then reads the addon's repository, compares it with this contract, and adds or updates everything below that the addon lacks. People should read [Make your addon testable](debug-logging.md) and [Add CheckThat to an existing addon](adopting.md) instead. `examples/HelloCT` is a 30-line starter for people; it is not a model of this contract.
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
 
-Fetch this file fresh each time from the URL above. Its numbers change when CheckThat adds to its contract, and a test in the CheckThat repository fails until this file matches the code.
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
+
+For an existing addon, ask your coding agent to apply the CheckThat integration contract. Give it this file and the matching toolkit version. For human setup, see [Make your addon testable](debug-logging.md) and [Add CheckThat to an existing addon](adopting.md).
+
+To find the current contract, start at [agent-integration.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md). For a released integration, open the contract from the matching release tag, such as `https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/<tag>/docs/agent-integration.md`. For a pull request review, use this file and the toolkit built from that PR's commit. Read the contract fresh for each update. Relative documentation links refer to files at the same tag or commit, including when you fetch the raw Markdown.
 
 ## Current contract
 
 ```ct-integration
-doc: 8
-checkthat: 1.4.0
+doc: 9
+checkthat: 1.5.0
 api: 5
 plan_revision: 5
 offline_level: 9
-ctx_api: 7
+ctx_api: 8
 ```
 
 | Key | Meaning | Where the addon meets it |
 | --- | --- | --- |
-| `doc` | Revision of this file's rules. It rises when a rule here changes, even if no number below does. | The stamp (below). |
-| `checkthat` | Newest released CheckThat addon and toolkit. | Tools the author installs. |
+| `doc` | Revision of the integration rules. All rule changes in one PR or release share one revision. | The stamp (below). |
+| `checkthat` | CheckThat addon and toolkit version for this contract. | Tools the author installs. |
 | `api` | `CheckThat.API_VERSION` in game and in `ct test`. | The bridge file. |
 | `plan_revision` | Newest plan format revision. `ct compile` writes `needs:` for it. | `plans/*.yaml`. |
 | `offline_level` | Newest `offline.level` of a plan's offline block. | `offline:` blocks. |
@@ -43,12 +49,13 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 5 (`ct.test` option `predicts`, `ct drift --tests`, `ct capture-drift`, `ct mutate`, `ct census-diff`) | 1.4.0 (toolkit) |
 | ctx 6 (behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`, `ct test --confidence`) | 1.4.0 (toolkit) |
 | ctx 7 (`ct.test` options `delayedServer` and `scenario`, `ctx.settle()`, `ct test --confidence-min`, `guessedKeys` reporting) | 1.4.0 (toolkit) |
+| ctx 8 (explicit spellcast results in `ctx.character`, `ctx.namedTextColors` and Forever `ctx.itemTextColors`) | 1.5.0 (toolkit) |
 
 ## Procedure
 
 Do these steps in order. Stop and ask the author where a step says so.
 
-0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.1.1`. If that version is older than `checkthat:` above, stop and ask the author to update the toolkit ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
+0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.5.0`. If that version is older than `checkthat:` above, stop and ask the author to update to the matching toolkit ([setup.md](setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
 1. **Read the stamp.** Look in the addon repository's `AGENTS.md` (or `CLAUDE.md` when there is no `AGENTS.md`) for the line `CheckThat integration: doc <n>, api <n>, plan <n>, offline <n>, ctx <n>`. No stamp means every number is 0. The stamp records the contract the integration was last checked against, not the level each offline block declares. `ct validate` and `ct doctor --tools` also read the stamp (`AGENTS.md`, then `CLAUDE.md`) from the current folder and its parents up to the one with `.git`, or from the current folder alone outside a repository, and warn when a number is below the toolkit's. They never fail on it.
 2. **Inventory the addon.** Find the TOC files, the debug log (its saved variable, path, format `strings` or `entries`, buffer cap, and whether it is per character), every existing `CheckThat` reference and integration file, the slash commands (`SLASH_<NAME><n>` globals), `plans/` and each plan's hooks file (`plans/<name>.hooks.lua`), every folder that holds `ct test` files (files that name `ct.test`), any other test harness, `Makefile` targets that run `ct`, CI files, and `.gitignore`. **Ask the author** before you add a slash command, a saved variable, a setting or a debug log the addon does not have, and before a change that raises a plan's `needs` (see the table above).
 3. **Apply each upgrade** in [Upgrades](#upgrades) whose number is above the stamp, oldest first.
@@ -191,6 +198,8 @@ A plan is `plans/<name>.yaml`, compiled with `ct compile` to `build/<name>.ct`, 
 
 `ct test <AddonFolder> --tests <folder>` runs the `test_*.lua` files that name `ct.test` in a fake Era and Forever client. Each test file starts with `local ct = ...`. Reference: [addon-tests.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/addon-tests.md).
 
+At level 9, `ctx.drag` runs one synchronous drag. A visible frame can transfer capture during `OnDragStart` with `InterceptStartDrag(delegate)`. The delegate receives `OnDragStop`. Calling `AbortDrag()` on the owner during start ends the drag before movement. With a delta and a positioned source, the pointer starts at the frame center. After capture transfers, the delegate receives one update at the destination with zero elapsed time. The simulator does not measure native input timing.
+
 Cover the integration itself with these tests, and keep them passing. Use the `Report` test only when the addon calls `Report`, and the test-mode test only when it has test settings:
 
 ```lua
@@ -250,9 +259,21 @@ ct.test("test settings turned on by hand stay on", { checkThat = "missing", save
 end)
 ```
 
-Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare the `offline_level` above. `offline.toc` and `offline.tocs.era` and `.forever` are paths from the repository root, such as `<AddonFolder>/<Addon>_Vanilla.toc`, so the block runs on any clone and in CI. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
+Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare the `offline_level` above. `offline.toc` and `offline.tocs.era` and `.forever` are paths from the repository root, such as `<AddonFolder>/<Addon>_Vanilla.toc`, so the block runs on any clone and in CI. For `ct verify-addon`, each client path must point to the same TOC that `ct test` selects for the target. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
 
 ## Verify
+
+Use [Verify an addon](verification.md) for the per-client workflow and the live evidence handoff.
+
+To check a known regression, use [author-selected faults](addon-tests.md#check-that-a-test-catches-a-known-defect) with `ct verify-addon --faults FILE`. Inspect `workflow.authorFaults` and `workflow.scenariosWithoutAuthorFaults` separately for each client. The shared toolkit seed count alone says nothing about which defects the addon's assertions catch.
+
+For `ct verify-addon`, give each card at least one required assertion. Check `workflow.conditional` and `workflow.blocked` on each client. A mock can prove how the addon handles a supplied answer. Keep it out of required verification scenarios and offline blocks. Remove a critical listener or supply a wrong value in a temporary copy and confirm that the intended check fails. Keep player judgment for visual checks. For example, check the saved row and scroll offset before asking whether the label is clipped. Use a separate exploratory plan for observations with no independent evidence.
+
+When verified scenarios depend on typed or chosen defaults and all other offline criteria pass, use `ct verify-addon --diagnostic-handoff DIR` for a focused investigation. Collect current runs first. The guide identifies the defaults and replays the selected categories. Exit 1 keeps verification open. Never use the diagnostic guide as release evidence.
+
+Keep verdict alternatives out of Expect checkboxes. Verify the target version and collect matching open runs before handing off a focused review. Generate `ct verify-addon --handoff DIR` with the full plan. Check the original export for selection conflicts in `evidence` and, when present, `probeConflicts` before requesting another run. Treat a run as complete once every selected, applicable card has a Pass, Partial, Fail or Skip result. Collect it without requiring `/ct end`. Only matching passes earn credit. Resolve open conflicts first. Continue `pendingSteps` in the original run. Use the matching `/ct focus` command only when the guide supplies it. Pass the same trusted replay hooks to full and focused runs. Keep intentional negative results in separate exploratory replays. `ct verify-addon` rejects handled errors even when a named test sets `failOnError = false`. Check `builds` for missing, mixed or ambiguous calibration inputs before claiming live verification. Both clients must detect every seeded fault with HIGH confidence on clean controls. Verify fresh evidence across reload. Strict comparisons require automatic results for automatic steps. Use [numeric fact replay](authoring-plans.md#reproduce-a-failed-numeric-fact) for a failed measurement. Keep the visual verdict separate.
+
+Before level 9 tests, follow the [UI source check](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) for each client. In source-dependent hooks, check `ctx.uiSourceInstalled(name)` for the exact helper on each load. Report provider availability separately from behavior the tests exercised.
 
 Run each command that applies, from the addon repository root, and fix every finding except those the notes below say to report:
 
@@ -266,7 +287,34 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 ```
 
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
-- Leave out `--hooks` when `plans/<name>.hooks.lua` does not exist.
+- Review `mockAnswers` for unmatched calls. Fix unexpected arguments or supply an explicit rule for intended empty returns. Treat matched answers as fixture data.
+- Use `equipment[slot].pendingAlertStatus` for a chosen refresh on `UpdateInventoryAlertStatus()`. Supply the result explicitly. The simulator does not estimate thresholds or schedule a refresh.
+- Stage `trainer.open = false` for `OpenTrainer()`. Treat the transition as chosen. Verify live NPC access separately.
+- Treat `C_Widget.IsRenderableWidget(object)` as a chosen region type check. Hidden regions qualify. Verify visibility and drawing separately.
+- Level 9 lists widget actions that only record calls under `typedDefaults` as `widgetMethods.<name>`. A recorded `RefreshCamera` cannot verify the displayed view.
+- Treat recorded requests for support, surveys, channel silence, quest pin overlap, specialization removal and Discord authorization or lobby updates as partial evidence. These addon calls limit confidence to PARTIAL even with explicit fixtures.
+- For `templates.<name>` in `chosenDefaults`, check the addon XML load order and the local Blizzard UI source for that client. Missing frame templates cap level 9 confidence at PARTIAL.
+- For reviewed inventory entries, `modelScope=request-only` verifies at most an outbound request. Level 9 caps confidence at PARTIAL when addon code calls that provider. Use `ctx.state({restrictedRequests={}})` to check for target toggle or outage attempts during combat and wind debug menu attempts on Forever. Check acceptance separately. A simulated outcome or an empty scope cannot establish live behavior.
+- Let every assertion with a required label finish successfully. Catching an error during comparison or message formatting leaves the label unverified even if another attempt passes.
+- Pass a callable to `ctx.raises`. Match the message in a required `ctx.raises` assertion. Text found only in a Lua source location or stack traceback cannot verify a scenario.
+- Use `ctx.same` for stored fields. A key supplied only by `__index` cannot verify a required structural check. Test effective values with `ctx.eq`.
+- Review `measurementInventory` for the bundled templates on each client. Check `measuredCalls` by client and API for actual usage. Use `--require-current-measurements` to reject approximate, redacted or unattributed measured answers. A `redacted` count means that even an exact input can return a privacy placeholder. Use explicit fixture state for that dependency. Check argument count and types when `nearest` appears even with a matching template key. It permits an empty measurement set. Keep scenario and confidence checks separate.
+- Review `chosenDefaults` in the confidence report. Test each relevant assumption with explicit inputs or a measured answer before relying on it.
+- For Forever [relative imports](addon-tests.md#request-traces-and-client-services), list the exporting Lua file first in the TOC. Test the returned value and its use in the consumer.
+- When testing a mount unlock, add a newly collected mount ID. Replacing a list with the same collected IDs produces no unlock callback. For quest abandonment check the quest ID on both clients and the replay flag on Forever.
+- For [instance, map and service callbacks](addon-tests.md#instance-map-and-service-callbacks), supply reset times and service responses explicitly. Keep live availability and timing separate from offline callback coverage.
+- For [calendar and auction responses](addon-tests.md#calendar-and-auction-responses), distinguish a dropped query from a failed response. Forever browse callbacks supply a nil item key. Item searches supply a key.
+- Use [collection and service notices](addon-tests.md#collection-and-service-notices) to test social errors and token prompts on both builds. Forever also supports pet battle changes, scene unlocks and Runeforge updates. Seed the prior snapshot before testing a change.
+- For [equipment warnings and server notices](addon-tests.md#equipment-warnings-and-server-notices), keep an item in its source slot through the confirmation. Supply inbound auction, chat and overflow notices explicitly.
+- Use [party and service callbacks](addon-tests.md#party-and-service-callbacks) for pending invitations, lockouts, talent updates, token status and incoming diagnostics. An explicit failure notice tests how the addon responds. It cannot establish a native limit or service outcome.
+- To test [speech playback](addon-tests.md#speech-playback), first queue a configured voice. Use `ctx.state({voicePlayback={utteranceID=1,playing=true}})` for playback and a separate snapshot to finish or fail it. This exercises the callbacks without playing audio.
+- For [service refreshes](addon-tests.md#service-refreshes), supply consecutive snapshots. Keep `ctx.state` chat connectivity and regional restrictions separate from `ctx.character` Battle.net, guild and club state. A full Battle.net block list needs an explicit `social.blockLimitReached` result.
+- Use the [incoming message fixtures](addon-tests.md#incoming-messages) for received notices. On Forever, set `channels[i].leavePrevented = true` through `ctx.character` and call `LeaveChannelByName` to test a refused leave. Assert the channel remains joined.
+- Exercise [incoming chat and addon messages](addon-tests.md#incoming-messages) separately from outbound capture. Check prefix registration, raw line queries and filtered display independently.
+- Check callback arguments after delivery. Capture values in the handler and assert them in the test hook. A handled callback error can leave a hook running.
+- For critical event paths, pair [required checks](addon-tests.md#require-specific-outcomes) with `eventSequence`. Require source `simulator` for a modeled transition or `injected` for direct `ctx.fire` delivery. Assert the effect of each payload separately.
+- Review `eventPayloads.EVENT_NAME` in `chosenDefaults` per client. Check simulator and injected arguments against the matching event catalog. A registration-only entry cannot establish a native payload even when the listener test passes.
+- Leave out `--hooks` when `plans/<name>.hooks.lua` does not exist. When running `ct verify-addon`, pass the same trusted hook file as for `ct replay-flow`. For a separate comparison with both local pinned Blizzard UI trees use `--ui-source`. Check `uiSourcePin` and positive provider counts per client. Flow replay remains independent of those trees. Each selected step must pass on each applicable simulator. A hook must let automatic checks settle themselves.
 - Run `ct offline` only for a plan with an `offline:` block. `--client both` needs `offline.tocs`; without it, leave the option out.
 - A `ct lines` miss on a line the addon builds at run time is not a defect: do not change the addon or weaken the check. Report it. `ct lines` proves a format string's value only when it is a string of 3 or more characters quoted in the same file as the format string. It still misses a concatenation (`"popup: " .. kind`), a value passed in from another file (a shared logger, an enum table), a shorter value (`"on"`), a number and `tostring(...)`.
 - Assert a log line from its start (`pattern: '^items: vendor .* %-> flagged$'`), not with a `contains` on a fragment of its end (`'-> flagged'`), which other lines can also end with.
@@ -275,6 +323,28 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 `ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor --tools` shows the toolkit version, Python and LuaJIT. Never point the addon's scripts or CI at a local CheckThat checkout. CI may clone CheckThat at a pinned commit or tag; raise the pin when the contract changes. See [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the CI job layout.
 
 Done means: every command above that applies ran and passed (or its finding is reported as a note allows), every TOC lists the integration file, the stamp matches [Current contract](#current-contract), and the report names each in-game check still owed.
+
+### Optional level 9 fixtures
+
+See [Level 9 fixture notes](fixture-notes.md) for detailed examples. Find fixture fields and callback examples in the [ctx reference](addon-tests.md#the-ctx-reference), [conditional compatibility fixtures](addon-tests.md#conditional-compatibility-fixtures), and [gameplay callbacks](addon-tests.md#gameplay-callbacks). Check the [fake client behavior notes](addon-tests.md#behavior-notes) before relying on fixture output. For client coverage and confidence, use [Verify an addon](verification.md) and the [support rubric](support-rubric.md).
+
+Use the [UI source check](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) to prepare each client and require named providers with `--ui-helper NAME`. Check `uiSourcePin`, `uiSourceProviders` and `uiSourceErrors` for each configured load. Zero providers limit confidence to PARTIAL. An absent count leaves source coverage unknown. A throwing panel function can leave an assertion passing at PARTIAL confidence. The strict gate rejects these failures.
+
+For a Forever test of Blizzard event routes at level 9, call `GameEvent.InitEvents()` inside the fixture before firing the event. The harness leaves these subscriptions off at startup. Check a handler effect separately from event delivery. A stub or typed default called directly inside the handler appears in the offline report without its event arguments. For a scrolling list, advance the clock through interpolation before checking its final offset.
+
+At level 9, `ct verify-addon` checks for blocked actions, retained frozen table changes and disallowed secret keys before each reload and at test completion. These violations and secure callback errors fail verification for both named tests and plan offline blocks, even with `failOnError=false`. Ordinary tests keep their assertion result and report a named warning with LOW confidence on that client. Call `ctx.assertClean()` while the affected tables are still reachable.
+
+Level 9 rejects `rawset` with a secret key on tables marked `DisallowSecretKeys`. It also checks for retained secret keys on tables marked `DisallowSecretKeys` at `ctx.assertClean()`, including with `allowTaint=true`. Keep Era’s `SetTableSecurityOption` and Forever’s `settablesecurity` defaulted. Native access restrictions need live evidence.
+
+Level 9 tracks frozen table identity and blocks explicit raw writes, metatable replacement, insert, remove and sort on frozen tables. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak snapshots allow collection. Level 9 rejects new keys immediately on frozen plain tables. Collected entries and restored changes to existing keys can escape detection. Level 9 rejects freezing known shared client tables. Keep `table.freeze` unresolved for existing keys, tables with their own metatables and general cross-addon ownership.
+
+At level 9, `ctx.assertClean()` reports insecure calls to `SetMoveEnabled`, `SetTurnEnabled`, `Stuck` and `PortGraveyard` even outside combat. Allowing taint does not suppress blocked actions. Secure execution effects remain unresolved.
+
+Level 9 consumes each true `ctx.state` limitedInput allowance once per supplied map. Explicit false or spent allowances block addon attempts for `ctx.assertClean()`. A click consumes MouseDown and MouseUp together. Missing allowances, unsupported arguments and simulated secure calls stay unresolved. No mouse input is sent.
+
+A true return from `SecureActionButton_OnClick` means the handler accepted the input phase. Native actions and secure snippet strings require in-game evidence. Keep protected actions on real player input.
+
+At level 9, `ctx.click` checks `RegisterForMouse` separately for down and up. `RegisterForClicks` controls click handlers. A button listed in `SetPassThroughButtons` skips the target entirely. Explicitly test any underlying frame separately.
 
 ## Upgrades
 
@@ -290,6 +360,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 6 | When the addon has test settings: meet the rule "Test settings never outlive a run" and add the test-settings tests from [Tests](#tests). Test settings that a run turned on but a hand toggle also controls follow the run marker. An addon without test settings has nothing to add. |
 | doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-9`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
 | doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
+| doc 9 | Review [verification](#verify) for both clients. Check the target version, replay hooks, focused handoff and fresh evidence across reload. Check local UI source, default answers, mock dependence, blocked actions, table integrity, assertion labels and event delivery before relying on offline results. See [addon tests](addon-tests.md) for optional fixtures. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
@@ -301,6 +372,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
 | plan 5 | Use 1-item `Do`/`Expect` checklists, `background: true` steps, `suite`, `snapshot` assertions, and the read-only `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` probes. |
 | offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 8 | Check level 9 provider installation with `ctx.uiSourceInstalled(name)`. Inspect `ctx.namedTextColors(fontString)[name]` for named RGB triples on either client. On Forever, inspect `ctx.itemTextColors(fontString)[quality]` before and after a color refresh for the RGB triple of a named item quality tag. After setting a non-channel cast in `casting`, use `ctx.character({ castResult = { unit = "player", outcome = "succeeded" } })`. See [spellcast outcomes](addon-tests.md#spellcast-outcomes). |
 | ctx 7 | `ct.test` options `delayedServer = true` (with `ctx.settle()`) and `scenario = "id"`, plus `ct test --confidence-min` gating and `guessedKeys` reporting. Nothing to change unless opting into async server simulation or scenario tracking. |
 | ctx 6 | Behavioral UI interaction primitives (`ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`) and `ct test --confidence`. Use them to test interactive addon behavior, not just load. |
 | ctx 5 | `ct.test` option `predicts = { "step.id" }` links unit tests to `ct drift --tests` and `ct capture-drift`; `ct mutate <addon>` runs mutation testing on an addon's `ct test` suite. Nothing to change unless a test predicts plan steps. |
@@ -318,7 +390,7 @@ Put this section in the addon repository's `AGENTS.md` (or `CLAUDE.md` when the 
 
 CheckThat integration: doc <doc>, api <api>, plan <plan_revision>, offline <offline_level>, ctx <ctx_api>
 
-- To update the integration, follow https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md.
+- To update the integration, start at https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md. Follow the contract from the same release tag or review commit as the toolkit.
 - Before any change to the CheckThat integration file, a plan or a ct test, fetch that file and compare its ct-integration block with the stamp above. If any number there is higher, follow its Procedure first.
 - All CheckThat calls live in <integration file> and are guarded; the addon works without CheckThat.
 - plans/<name>.yaml is the plan of record. Update it in the same change as any log line, fact or entry it checks. Never rename a step id.

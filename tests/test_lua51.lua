@@ -3,6 +3,67 @@ local _, test, T, finish = dofile("tests/harness.lua")()
 local L = dofile("tools/lua51_check.lua")
 
 local function find(text) return L.checkText(text, "t.lua") end
+test("test dispatch keeps keys, receivers, definitions, lines and multireturn", function()
+    local text = [==[
+local t, key = ...
+function t:read(...) return self, ... end
+function t.direct(...) return ... end
+-- t.ignore()
+local example = "t.ignore()"
+local __ctCall = [=[t:ignore()]=]
+local a, b, c = t[key()]: -- receiver
+    read(false, nil)
+return a, b, c, t.direct(1, nil, 3)
+]==]
+    local t, calls, lines = {}, 0, {}
+    t[1] = t
+    local run = assert(L.guardTestCalls(text:gsub("\n", "\r\n"), "@calls.lua"))(function(fn, field, kind)
+        lines[#lines+1] = debug.getinfo(2, "l").currentline
+        if kind == "method" then
+            local f = fn[field]
+            return function(...) return f(fn, ...) end
+        end
+        return fn
+    end)
+    local a, b, c, d, e, f = run(t, function() calls = calls + 1; return 1 end)
+    T.eq(a, t); T.eq(b, false); T.eq(c, nil)
+    T.eq(d, 1); T.eq(e, nil); T.eq(f, 3)
+    T.eq(calls, 1)
+    T.same(lines, {7, 7, 9})
+end)
+
+test("write guards avoid comparisons, constructors, comments and strings", function()
+    T.eq(L.guardWrites([==[
+        local x = {t.a, t.b, k = 2, [t.k] = 4}
+        -- t.a = 3
+        local text = [=[ a.b = 1 ]=]
+        return t.a == "a.x = 5" or t[b] ~= nil or c.d <= 3 or x.y >= 2
+    ]==], "@read.lua"), nil)
+end)
+
+test("write guards evaluate receiver chains once and keep line numbers", function()
+    local factory = assert(L.guardWrites([[
+local t, value = ...
+t:child().field = value
+t.children[t:index()].value = 2
+t.field, value = 3, 4
+return value
+]], "@write.lua"))
+    local child, calls, targets = {}, 0, {}
+    local t = {children={child}, child=function() calls = calls + 1; return child end,
+               index=function() calls = calls + 1; return 1 end}
+    local fn = factory(function(target)
+        targets[#targets+1] = target
+        return target
+    end)
+    T.eq(fn(t, 1), 4)
+    T.eq(calls, 2)
+    T.same(targets, {child, child, t})
+    T.same(child, {field=1, value=2})
+    local fail = factory(function() return setmetatable({}, { __newindex=function() error("denied", 2) end }) end)
+    T.raises(function() fail(t, 1) end, "write.lua:2:")
+end)
+
 local function one(text, want)
     local r = find(text)
     T.eq(#r, 1, table.concat(r, " | "))
@@ -35,11 +96,17 @@ test("number suffixes LL, ULL and i fail", function()
 end)
 test("numerals LuaJIT reads and Lua 5.1 rejects fail, whole numeral at a time", function()
     one("local n = 0x1p2i", "hex number")
-    one("local n = 0x1p4", "hex number")
+    T.eq(#find("local n = 0x1p4"), 0, "M5: both clients read this as 16")
     one("local n = 0x1.8", "hex number")
     one("local n = 0b1010", "binary number")
     one("local n = 1_000", "_ inside a number")
     T.eq(#find("local n = 0xFF + 0x1e5 + 1e+5 + 3.5e2 + 0xA"), 0)
+end)
+test("Lua 5.1 rejects bit operators but keeps comparisons and literal text", function()
+    for _, op in ipairs({ "&", "|", "<<", ">>", "~" }) do
+        one("return 1 " .. op .. " 2", "bit operator")
+    end
+    T.eq(#find([[return a ~= b and a <= b and b >= a and "a & b | << >> ~" -- &]]), 0)
 end)
 test("a CR-only line ending ends a comment and counts as a line", function()
     T.eq(one("-- comment\rlocal a = 1\rgoto done", "rejects goto"):match("^t.lua:(%d+):"), "3")

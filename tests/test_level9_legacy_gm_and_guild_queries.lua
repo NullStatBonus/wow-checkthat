@@ -1,0 +1,16 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Era guild bank bonus deposits use the enabled guild bank fixture", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ guild = { name = "Guild", bank = { money = 1200, bonusDepositMoney = 250 } } })
+        T.eq(C_GuildBank.IsGuildBankEnabled(), true)
+        T.eq(GetGuildBankMoney(), 1200)
+        T.eq(GetGuildBankBonusDepositMoney(), 250)
+        ctx.character({ guild = false })
+        T.eq(C_GuildBank.IsGuildBankEnabled(), false)
+        return GetGuildBankBonusDepositMoney()
+    end, W.ERA), "returned [0]")
+end)
+
+W.finish()

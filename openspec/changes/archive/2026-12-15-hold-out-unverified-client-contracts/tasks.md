@@ -1,0 +1,3 @@
+- [x] Check both client lists against the current active inventory.
+- [x] Verify the reports with and without intentional loss of evidence.
+- [x] Run targeted addon confidence and event tests.

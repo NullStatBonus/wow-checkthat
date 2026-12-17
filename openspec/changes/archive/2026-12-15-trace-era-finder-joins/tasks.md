@@ -1,0 +1,4 @@
+- [x] Check pinned signatures, feature gates and existing selection handling.
+- [x] Reproduce missing traces and invalid dungeon handling.
+- [x] Test snapshots, diagnostics, disabled flags and reset behavior.
+- [x] Document request limits.

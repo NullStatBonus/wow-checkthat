@@ -1,0 +1,3 @@
+- [x] 1.1 Check both censuses and indexed stock callers.
+- [x] 1.2 Demonstrate stale ordering and missing unresolved call reporting.
+- [x] 1.3 Verify tied and missing ranks, bad inputs, selection and quest sorting.

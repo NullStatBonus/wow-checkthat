@@ -1,0 +1,3 @@
+- [x] Reproduce missed preselected targets and silent reader errors.
+- [x] Isolate diagnostic readings from calibration and deduplicate notices.
+- [x] Test repeat watch, rejected readings, errors, play mode and retained evidence.

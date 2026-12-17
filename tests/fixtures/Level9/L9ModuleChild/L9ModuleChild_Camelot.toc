@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: L9ModuleChild
+## LoadOnDemand: 1
+Local.lua
+Child.lua

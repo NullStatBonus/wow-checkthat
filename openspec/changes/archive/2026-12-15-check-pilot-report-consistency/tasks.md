@@ -1,0 +1,3 @@
+- [x] Demonstrate stale and contradictory reports passing both candidate paths.
+- [x] Reject them in the shared pilot comparison.
+- [x] Verify clean controls and document the release checks.

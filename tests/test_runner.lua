@@ -9,6 +9,16 @@ local function run(args, env)
     return (out:gsub("EXIT:%d+%s*$", "")), code
 end
 
+test("the mutation runner can run an older checkout with a single character test file", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local out, code = run("-j 1 test_level9_character",
+        "mkdir '" .. dir .. "/tests' && cp tests/run.lua '" .. dir .. "/tests/' && cd '" .. dir ..
+        "' && echo 'print(1)' > tests/test_level9_character.lua && ")
+    T.eq(code, 0, out)
+    T.ok(out:find("1 test file(s), 0 failed", 1, true), out)
+end)
+
 test("run.lua runs every matching file in parallel with the same lines and summary as one at a time", function()
     local serial, c1 = run("-j 1 test_pattern")
     local parallel, c2 = run("-j 4 test_pattern")
@@ -36,6 +46,25 @@ test("run.lua keeps running one test of one file by name, and fails on a name no
     T.ok(out:find("no test matches", 1, true), out)
 end)
 
+test("run.lua ignores an inherited test name without a name argument", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local f = assert(io.open(dir .. "/test_filter.lua", "w"))
+    f:write('assert(arg[1] == nil)\nprint("1 passed")\n')
+    f:close()
+    local out, code = run("-j 1 test_filter", "CT_TEST_DIR='" .. dir .. "' CT_RUN_TESTNAME='zzz no such test' ")
+    T.eq(code, 0, out)
+    T.ok(out:find("ok    test_filter.lua", 1, true), out)
+end)
+
+test("the character suite keeps the old file and name filters across parallel parts", function()
+    local out, code = run("-j 2 tests/test_level9_character.lua 'item locations resolve recorded stack limits'")
+    T.eq(code, 0, out)
+    T.ok(out:find("test_level9_character_units.lua", 1, true), out)
+    T.ok(out:find("1 passed, 0 failed", 1, true), out)
+    T.ok(out:find("3 skipped", 1, true), out)
+end)
+
 test("run.lua refuses -j without a number of 1 or more", function()
     local out, code = run("-j 0 test_pattern")
     T.eq(code, 2, out)
@@ -53,6 +82,99 @@ test("run.lua refuses CT_JOBS that is not a number of 1 or more, as it refuses -
     local out, code = run("test_pattern", "CT_JOBS=2 ")
     T.eq(code, 0, out)
     T.ok(not out:find("xargs:", 1, true), "xargs gave no warning (-I{} without -n): " .. out)
+end)
+
+test("run.lua forwards source paths only to opted-in workers", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local f = assert(io.open(dir .. "/test_source.lua", "w"))
+    f:write([[
+local enabled = os.getenv("CT_UI_SOURCE_ALLOW_TESTS") == "1"
+assert(os.getenv("CT_UI_SOURCE_ERA") == (enabled and "era path" or nil))
+assert(os.getenv("CT_UI_SOURCE_FOREVER") == (enabled and "forever path" or nil))
+print("1 passed")
+]])
+    f:close()
+    for _, opt in ipairs({ "0", "1" }) do
+        local out, code = run("-j 1", "CT_TEST_DIR='" .. dir .. "' CT_UI_SOURCE_ERA='era path' CT_UI_SOURCE_FOREVER='forever path' CT_UI_SOURCE_ALLOW_TESTS=" .. opt .. " ")
+        T.eq(code, 0, out)
+    end
+end)
+
+test("run.lua falls back to getconf when nproc and sysctl are unavailable", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local function command(name, body)
+        local file = assert(io.open(dir .. "/" .. name, "w"))
+        file:write("#!/bin/sh\n", body, "\n")
+        file:close()
+        local ok = os.execute("chmod +x '" .. dir .. "/" .. name .. "'")
+        assert(ok == 0 or ok == true)
+    end
+    command("nproc", "exit 1")
+    command("sysctl", "exit 1")
+    command("getconf", '[ "$1" = _NPROCESSORS_ONLN ] && echo 12')
+    command("xargs", 'echo "$2" > "' .. dir .. '/jobs"; PATH=${PATH#*:} exec xargs "$@"')
+    local env = "CT_JOBS= PATH='" .. dir .. "':$PATH "
+    for args, expected in pairs({ test_pattern = "8", ["-j 1 test_pattern"] = "1" }) do
+        local out, code = run(args, env)
+        T.eq(code, 0, out)
+        local file = assert(io.open(dir .. "/jobs"))
+        T.eq(file:read("*l"), expected)
+        file:close()
+    end
+end)
+
+test("level 9 batches prepare fresh client data and preserve isolated surfaces", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for i = 1, 5 do
+        local file = assert(io.open(dir .. "/test_level9_surface_" .. i .. ".lua", "w"))
+        file:write([[
+local _, _, _, _, H = dofile("tests/harness.lua")()
+local prepared = pcall(require, "string.buffer")
+for _, client in ipairs({"era", "forever"}) do
+    local key = ".\0" .. client
+    assert((H.surfaceCache().entries[key] ~= nil) == prepared, "unexpected surface preparation")
+    local s = H.clientSurface(client)
+    assert(s.widgets.Frame and s.widgetsByLower.frame == s.widgets.Frame)
+    s.game.frames.LeakedFrame = {}
+    assert(not H.clientSurface(client).game.frames.LeakedFrame)
+    assert(not pcall(H.clientSurface, client, os.getenv("CT_TEST_DIR")))
+end
+print("1 passed")
+]])
+        file:close()
+    end
+    local out, code = run("-j 2", "CT_TEST_DIR='" .. dir .. "' CT_TEST_SURFACES=stale ")
+    T.eq(code, 0, out)
+    T.ok(out:find("5 test file(s), 0 failed", 1, true), out)
+end)
+
+test("calibration jobs use fresh inputs and keep worker changes isolated", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for i = 1, 3 do
+        local file = assert(io.open(dir .. "/test_" .. i .. "_calibration.lua", "w"))
+        file:write([[
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+local root = assert(os.getenv("CT_CALIBRATION_DIR"))
+assert(root ~= "stale" and root ~= "")
+local sample = W.calibration()
+local st = { surface = { client = "era", build = H.clientSurface("era", ".").build } }
+local row = sample(st, "U7")
+assert(row.n == 2)
+row.n = 0
+assert(W.calibration()(st, "U7").n == 2)
+T.raises(function() sample(st, "../U7") end, "missing measurement")
+print("1 passed")
+]])
+        file:close()
+    end
+    local out, code = run("-j 2", "CT_TEST_DIR='" .. dir .. "' CT_CALIBRATION_DIR=stale ")
+    T.eq(code, 0, out)
+    T.ok(out:find("3 test file(s), 0 failed", 1, true), out)
 end)
 
 test("run.lua fails and names a test file that never reports a result", function()

@@ -1,0 +1,3 @@
+- [x] 1.1 Check both source pins, the census and existing restricted table providers.
+- [x] 1.2 Isolate the module and test rejection paths, host state and partial source.
+- [x] 1.3 Verify snippet regressions and source overlap on both clients.

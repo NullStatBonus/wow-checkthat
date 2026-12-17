@@ -1,0 +1,25 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Forever expansion upgrade state comes from the character services fixture", function()
+    T.eq(W.ok(9, function(ctx)
+        local function state()
+            return W.J(GetUpgradeExpansionLevel(), ShouldShowExpansionUpgradeBanner(), IsDemonHunterAvailable())
+        end
+        local idle = state()
+        ctx.state({ characterServices = { upgradeExpansionLevel = 10, showUpgradeBanner = true, demonHunterAvailable = true } })
+        local enabled = state()
+        ctx.state({ characterServices = { upgradeExpansionLevel = 4, showUpgradeBanner = false, demonHunterAvailable = false } })
+        local disabled = state()
+        ctx.state({ characterServices = false })
+        return W.J(idle, enabled, disabled, state())
+    end, W.FOREVER), "returned [0|false|false|10|true|true|4|false|false|0|false|false]")
+end)
+
+test("Era omits the expansion upgrade banner and Demon Hunter queries", function()
+    T.eq(W.ok(9, function()
+        return W.J(type(GetUpgradeExpansionLevel), type(ShouldShowExpansionUpgradeBanner), type(IsDemonHunterAvailable))
+    end, W.ERA), "returned [nil|nil|nil]")
+end)
+
+W.finish()

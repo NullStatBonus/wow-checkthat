@@ -1,0 +1,3 @@
+- [x] Review both UI pins and existing services.
+- [x] Test service transitions, unchanged snapshots and failed blocks.
+- [x] Check listener attribution and prior callbacks.

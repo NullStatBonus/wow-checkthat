@@ -1,0 +1,3 @@
+- [x] Compare fresh reference arity and values on both archived clients.
+- [x] Test font assignment and XML labels on both clients.
+- [x] Replay focused current getters separately from historical setter evidence.

@@ -4,6 +4,7 @@ import rego.v1
 
 # A clean tools-only change: no rule fires.
 clean := {
+	"contract_doc": {"base": 8, "head": 8},
 	"last_tag": "v1.3.0",
 	"tag_version": "1.3.0",
 	"addon_since_tag": [],
@@ -500,6 +501,22 @@ test_g4_order_still_blocks_inside_a_section if {
 }
 
 # G5
+test_g5_one_contract_revision_per_pr if {
+	count(deny) == 0 with input as clean
+	count(deny) == 0 with input as object.union(clean, {"contract_doc": {"head": 9}})
+	every n in [7, 10, 104, 8.5] {
+		has(deny, "G5:") with input as object.union(clean, {"contract_doc": {"head": n}})
+	}
+}
+
+test_g5_invalid_contract_facts_block if {
+	rest := object.remove(clean, {"contract_doc"})
+	every value in [null, "8", {}, {"base": 8}, {"head": 9}, {"base": null, "head": 9}, {"base": 8, "head": null}, {"base": "8", "head": 9}, {"base": 8, "head": "9"}] {
+		has(deny, "G0:") with input as object.union(rest, {"contract_doc": value})
+	}
+	has(deny, "G0:") with input as rest
+}
+
 test_g5_contract_left_behind if {
 	msgs := deny with input as object.union(release, {"contract_version": "1.3.0"})
 	some m in msgs
@@ -615,4 +632,28 @@ test_g10_a_deferral_without_an_issue_warns if {
 test_g10_a_deferral_with_no_line_number_blocks if {
 	msgs := deny with input as object.union(clean, {"deferrals": [{"file": "d.md", "kind": "no issue", "text": "- x"}]})
 	has(msgs, "G0: deferrals[0] has no number line")
+}
+
+test_g2_invalid_rising_version_blocks if {
+	v := "2.bad"
+	facts := object.union(release, {
+		"version": object.union(release.version, {"head": v, "major_raised": true}),
+		"toc": both_tocs(v),
+		"contract_version": v,
+		"changelog": object.union(release.changelog, {"top_version": v, "new_headings": [v]}),
+	})
+	has(deny, "G2:") with input as facts
+}
+
+test_g2_claimed_rise_to_same_version_blocks if {
+	facts := object.union(release, {"version": object.union(release.version, {"base": release.version.head})})
+	has(deny, "G2:") with input as facts
+}
+
+test_g7_minor_bump_with_false_major_flag_blocks if {
+	facts := object.union(release, {
+		"version": object.union(release.version, {"major_raised": true}),
+		"schemas": [{"file": "schema/run-results.schema.json", "kind": "removed", "pointer": "/properties/runId"}],
+	})
+	has(deny, "G7:") with input as facts
 }

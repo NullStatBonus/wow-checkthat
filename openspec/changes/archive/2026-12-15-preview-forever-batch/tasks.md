@@ -1,0 +1,4 @@
+- [x] Replay groups in parallel with a single saved data import.
+- [x] Separate missing readings, direct comparisons and static data ingestion.
+- [x] Exercise multiple groups per file, repeated uses and candidate isolation.
+- [x] Run the batch against the mounted Forever save.

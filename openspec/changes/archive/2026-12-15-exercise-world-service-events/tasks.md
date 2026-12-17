@@ -1,0 +1,3 @@
+- [x] Check pinned consumers, manifests and client evidence.
+- [x] Exercise state transitions and reject stale responses.
+- [x] Verify callback attribution and payloads on both clients.

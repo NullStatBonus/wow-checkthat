@@ -1,0 +1,4 @@
+- [x] Replay spells, talents, skills, language, map and events.
+- [x] Check Forever bags, timelines and trait catalogs.
+- [x] Gate per-client captures and cover malformed and incomplete inputs.
+- [x] Document projections and check collection summaries independently.

@@ -1,0 +1,3 @@
+- [x] Reproduce a conflicting pass and failure with two filenames for one revision.
+- [x] Verify equality, damaged copies, log deduplication and status reporting.
+- [x] Test mixed clients and distinguish current step agreement from historical scoring.

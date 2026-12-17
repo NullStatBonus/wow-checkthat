@@ -1,0 +1,3 @@
+- [x] Isolate repeat readings and validate their origin and pair.
+- [x] Test both directions of disagreement and malformed input.
+- [x] Document reviewer output and check the current save.

@@ -1,0 +1,3 @@
+- [x] Replay U1 through U4, U11, U13 and U14 on both clients.
+- [x] Correct level changes, modifiers and missing return slots.
+- [x] Reject incomplete bundles and document fixture limits.

@@ -1,0 +1,3 @@
+- [x] 1.1 Check both censuses and legacy argument evidence.
+- [x] 1.2 Reproduce missing requests and inconsistent cleanup.
+- [x] 1.3 Verify target identity, unchanged state and lifecycle isolation.

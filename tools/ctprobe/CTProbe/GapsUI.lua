@@ -178,10 +178,13 @@ G.async("W9", function(finish)
         done = true
         drv:SetScript("OnUpdate", nil)
         out.looping = first(grp, "GetLooping")
+        if first(grp, "IsPlaying") == true then pcall(grp.Stop, grp) end
+        pcall(f.Hide, f)
         finish(out)
     end
     for _, ev in ipairs({ "OnPlay", "OnLoop", "OnFinished", "OnStop", "OnPause" }) do
         pcall(grp.SetScript, grp, ev, function()
+            if done then return end
             note(ev)
             if ev == "OnFinished" and phase == 1 then
                 phase, loops = 2, 0
@@ -292,71 +295,94 @@ local W12 = {
         { "StoreVASRaceFactionIconFrameTemplate", "Frame" },
         { "WowTokenButtonTemplate", "Button" },
     },
+    -- Third field marks a recorded forbidden-frame error on Forever 71309.
     forever = {
-        { "AuthChallengeButtonTemplate", "Button" },
-        { "AuthChallengeEditBoxTemplate", "EditBox" },
+        { "AuthChallengeButtonTemplate", "Button", true },
+        { "AuthChallengeEditBoxTemplate", "EditBox", true },
         { "CompactDispelDebuffTemplate", "Texture" },
-        { "CompactUnitFrameAnimatedDispelBorderTemplate", "Frame" },
-        { "CompactUnitFrameDispelOverlayTemplate", "Frame" },
+        { "CompactUnitFrameAnimatedDispelBorderTemplate", "Frame", true },
+        { "CompactUnitFrameDispelOverlayTemplate", "Frame", true },
         { "CustomAuraButtonTemplate", "AuraButton" },
         { "CustomAuraContainerTemplate", "AuraContainer" },
-        { "CustomBuyButtonTemplate", "Button" },
-        { "DefaultStoreCardTemplate", "Button" },
-        { "ForbiddenTargetFrameAuraButtonTemplate", "AuraButton" },
-        { "ForbiddenTargetFrameBuffButtonTemplate", "AuraButton" },
-        { "ForbiddenTargetFrameDebuffButtonTemplate", "AuraButton" },
-        { "GoldBorderFrameTemplate", "Frame" },
-        { "HorizontalFullStoreCardWithBuyButtonTemplate", "Button" },
-        { "HorizontalFullStoreCardWithNydusLinkButtonTemplate", "Button" },
-        { "HorizontalLargeStoreCardTemplate", "Button" },
-        { "HorizontalLargeStoreCardWithBuyButtonTemplate", "Button" },
-        { "LargeStoreCardBuyButtonTemplate", "Button" },
-        { "LargeStoreCardNydusLinkButtonTemplate", "Button" },
-        { "LargeStoreCardTemplate", "Button" },
-        { "MediumStoreCardTemplate", "Button" },
-        { "MediumStoreCardWithBuyButtonTemplate", "Button" },
-        { "NydusLinkButtonTemplate", "Button" },
-        { "PingPinFrameTemplate", "Frame" },
-        { "PingSpotFrameTemplate", "Frame" },
-        { "PrivateAuraTemplate", "Frame" },
-        { "PrivateAuraUnitWatcherTemplate", "Frame" },
-        { "SecureTransferButtonTemplate", "Button" },
-        { "SmallStoreCardTemplate", "Button" },
-        { "StoreAutoCompleteButtonTemplate", "Button" },
-        { "StoreBulletPointTemplate", "Frame" },
-        { "StoreButtonSmallTemplate", "Button" },
-        { "StoreButtonTemplate", "Button" },
-        { "StoreCategoryTemplate", "Button" },
-        { "StoreCheckButtonTemplate", "CheckButton" },
-        { "StoreCheckButtonWithLabelTemplate", "CheckButton" },
-        { "StoreDropdownListTemplate", "Button" },
-        { "StoreDropdownMenuButtonTemplate", "Button" },
-        { "StoreDropdownMenuTemplate", "Frame" },
-        { "StoreEditBoxBaseTemplate", "EditBox" },
-        { "StoreEditBoxHorizontalLabelTemplate", "EditBox" },
-        { "StoreEditBoxTemplate", "EditBox" },
-        { "StoreEditBoxWithAutoCompleteTemplate", "EditBox" },
-        { "StoreGoldButtonTemplate", "Button" },
-        { "StoreInsetFrameTemplate", "Frame" },
-        { "StoreProductCardSpecialMagnifierTemplate", "Button" },
-        { "StoreQuantitySelectionTemplate", "CheckButton" },
-        { "StoreSubCategoryTemplate", "Button" },
-        { "StoreTooltipBackdrop", "Frame" },
-        { "StoreVASRaceFactionIconFrameTemplate", "Frame" },
+        { "CustomBuyButtonTemplate", "Button", true },
+        { "DefaultStoreCardTemplate", "Button", true },
+        { "ForbiddenTargetFrameAuraButtonTemplate", "AuraButton", true },
+        { "ForbiddenTargetFrameBuffButtonTemplate", "AuraButton", true },
+        { "ForbiddenTargetFrameDebuffButtonTemplate", "AuraButton", true },
+        { "GoldBorderFrameTemplate", "Frame", true },
+        { "HorizontalFullStoreCardWithBuyButtonTemplate", "Button", true },
+        { "HorizontalFullStoreCardWithNydusLinkButtonTemplate", "Button", true },
+        { "HorizontalLargeStoreCardTemplate", "Button", true },
+        { "HorizontalLargeStoreCardWithBuyButtonTemplate", "Button", true },
+        { "LargeStoreCardBuyButtonTemplate", "Button", true },
+        { "LargeStoreCardNydusLinkButtonTemplate", "Button", true },
+        { "LargeStoreCardTemplate", "Button", true },
+        { "MediumStoreCardTemplate", "Button", true },
+        { "MediumStoreCardWithBuyButtonTemplate", "Button", true },
+        { "NydusLinkButtonTemplate", "Button", true },
+        { "PingPinFrameTemplate", "Frame", true },
+        { "PingSpotFrameTemplate", "Frame", true },
+        { "PrivateAuraTemplate", "Frame", true },
+        { "PrivateAuraUnitWatcherTemplate", "Frame", true },
+        { "SecureTransferButtonTemplate", "Button", true },
+        { "SmallStoreCardTemplate", "Button", true },
+        { "StoreAutoCompleteButtonTemplate", "Button", true },
+        { "StoreBulletPointTemplate", "Frame", true },
+        { "StoreButtonSmallTemplate", "Button", true },
+        { "StoreButtonTemplate", "Button", true },
+        { "StoreCategoryTemplate", "Button", true },
+        { "StoreCheckButtonTemplate", "CheckButton", true },
+        { "StoreCheckButtonWithLabelTemplate", "CheckButton", true },
+        { "StoreDropdownListTemplate", "Button", true },
+        { "StoreDropdownMenuButtonTemplate", "Button", true },
+        { "StoreDropdownMenuTemplate", "Frame", true },
+        { "StoreEditBoxBaseTemplate", "EditBox", true },
+        { "StoreEditBoxHorizontalLabelTemplate", "EditBox", true },
+        { "StoreEditBoxTemplate", "EditBox", true },
+        { "StoreEditBoxWithAutoCompleteTemplate", "EditBox", true },
+        { "StoreGoldButtonTemplate", "Button", true },
+        { "StoreInsetFrameTemplate", "Frame", true },
+        { "StoreProductCardSpecialMagnifierTemplate", "Button", true },
+        { "StoreQuantitySelectionTemplate", "CheckButton", true },
+        { "StoreSubCategoryTemplate", "Button", true },
+        { "StoreTooltipBackdrop", "Frame", true },
+        { "StoreVASRaceFactionIconFrameTemplate", "Frame", true },
         { "TargetFrameAuraButtonTemplate", "AuraButton" },
         { "TargetFrameAuraContainerTemplate", "AuraContainer" },
         { "TargetFrameBuffButtonTemplate", "AuraButton" },
         { "TargetFrameDebuffButtonTemplate", "AuraButton" },
-        { "UnitPingIconFrameTemplate", "Frame" },
-        { "VerticalFullStoreCardWithBuyButtonTemplate", "Button" },
-        { "VerticalLargePageableStoreCardWithBuyButtonTemplate", "Button" },
-        { "VerticalLargeStoreCardTemplate", "Button" },
-        { "VerticalLargeStoreCardWithBuyButtonTemplate", "Button" },
-        { "WowTokenButtonTemplate", "Button" },
+        { "UnitPingIconFrameTemplate", "Frame", true },
+        { "VerticalFullStoreCardWithBuyButtonTemplate", "Button", true },
+        { "VerticalLargePageableStoreCardWithBuyButtonTemplate", "Button", true },
+        { "VerticalLargeStoreCardTemplate", "Button", true },
+        { "VerticalLargeStoreCardWithBuyButtonTemplate", "Button", true },
+        { "WowTokenButtonTemplate", "Button", true },
     },
 }
 G.async("W12", function(finish)
     local list = W12[G.client()] or {}
+    if G.pendingBatch == finish then
+        local batch, index = G.batch, 0
+        local out = { count = 0, templates = {} }
+        local function step()
+            if batch ~= G.batch or finish ~= G.pendingBatch or InCombatLockdown() then finish(nil) return end
+            repeat index = index + 1 until not list[index] or list[index][3]
+            local item = list[index]
+            if not item then finish(out); return end
+            local frame, err = mk(item[2], item[1])
+            if frame then
+                pcall(frame.Hide, frame)
+                ns.say("templates: unexpected creation of " .. item[1])
+                finish(nil)
+                return
+            end
+            out.templates[item[1]] = { err = err }
+            out.count = out.count + 1
+            C_Timer.After(0.05, step)
+        end
+        step()
+        return
+    end
     local out = { count = #list, templates = {} }
     local base = {}
     local i = 0
@@ -404,20 +430,26 @@ end)
 
 -- Gap W13: parent name and own table keys one level down for every named frame of _G (v21, #399/#468). Calls GetParent, GetName
 -- and GetObjectType in parts of G.W13_PART frames (G.W13_FRAME per frame-slice), packing each frame entry as a string and resuming
--- over /reload via CTProbeDB.w13Pos. A frame whose name holds a forbidden name is skipped.
+-- over /reload by name. CTProbeDB.w13Pos records progress. A frame whose name holds a forbidden name is skipped.
 G.W13_PART = 3000
 G.W13_FRAME = 150
-local function w13Names()
-    local names = {}
-    pcall(function()
+-- The list can change across reloads. Keep prior observations by name and sort only unread frames.
+local function w13Pending()
+    local rec = G.db().W13
+    local previous = CTProbeDB.w13Pos and type(rec) == "table" and type(rec.v) == "table"
+        and not rec.v.complete and rec.v.frames
+    local names, frames, total = {}, {}, 0
+    local ok = pcall(function()
         for name, v in pairs(_G) do
             if type(name) == "string" and type(v) == "table" and not name:find("^CTProbe") and isObject(v) and G.text(name) == name then
-                names[#names + 1] = name
+                total = total + 1
+                if type(previous) == "table" and previous[name] then frames[name] = previous[name]
+                else names[#names + 1] = name end
             end
         end
     end)
-    table.sort(names)
-    return names
+    if not ok or total == 0 then return nil end
+    return names, frames, total
 end
 local function w13Read(name)
     local f = _G[name]
@@ -444,17 +476,16 @@ local function w13Complete()
 end
 local function w13RunPart(onDone, onMore)
     G.refresh()
-    local names = w13Names()
-    local db = G.db()
-    local pos = CTProbeDB and CTProbeDB.w13Pos or 1
-    local rec = db.W13
-    if pos == 1 or type(rec) ~= "table" or type(rec.v) ~= "table" or type(rec.v.frames) ~= "table" then
-        rec = { v = { total = #names, frames = {}, complete = false } }
-        db.W13 = rec
-        pos = 1
+    local names, frames, total = w13Pending()
+    if not names then
+        if ns.say then ns.say("gaps: W13 frame list unavailable; previous readings kept") end
+        onDone(G.WAIT)
+        return
     end
-    local frames = rec.v.frames
-    rec.v.total = #names
+    table.sort(names)
+    local pos = 1
+    local rec = { v = { total = total, frames = frames, complete = false } }
+    G.db().W13 = rec
     local partSize = G.W13_PART or 3000
     local sliceSize = G.W13_FRAME or 150
     local stop = math.min(pos + partSize - 1, #names)
@@ -473,11 +504,12 @@ local function w13RunPart(onDone, onMore)
             rec.v.complete = true
             if CTProbeDB then CTProbeDB.w13Pos = nil end
             G.rebuildStatus()
-            if ns.say then ns.say(("gaps: W13 complete (%d of %d); /reload to save"):format(#names, #names)) end
+            if ns.say then ns.say(("gaps: W13 complete (%d of %d); /reload to save"):format(total, total)) end
             onDone(rec.v)
         else
-            if CTProbeDB then CTProbeDB.w13Pos = pos end
-            if ns.say then ns.say(("gaps: W13 part saved (%d of %d); /reload then /ctp gaps read W13"):format(pos - 1, #names)) end
+            local read = total - #names + pos - 1
+            CTProbeDB.w13Pos = read + 1
+            if ns.say then ns.say(("gaps: W13 part saved (%d of %d); /reload then /ctp gaps read W13"):format(read, total)) end
             if onMore then onMore() else onDone(G.WAIT) end
         end
     end
@@ -488,14 +520,15 @@ G.frameParentsStage = {
     "frameparents",
     function(_, done, again)
         if w13Complete() then done(true); return end
-        w13RunPart(function() done() end, again)
+        w13RunPart(function(result) done(result == G.WAIT) end, again)
     end,
     part = true,
     parts = function()
         if w13Complete() then return 0 end
         local partSize = G.W13_PART or 3000
-        local pos = CTProbeDB and CTProbeDB.w13Pos
-        local left = pos and math.max(0, #w13Names() - pos + 1) or math.max(0, #w13Names() - partSize)
+        local names = w13Pending()
+        if not names then return 0 end
+        local left = CTProbeDB.w13Pos and #names or math.max(0, #names - partSize)
         return math.ceil(left / partSize)
     end,
 }
@@ -506,34 +539,40 @@ if ns.addCollectStage then ns.addCollectStage(G.frameParentsStage) end
 -- children of three slider templates. The menus close again after 0.3 s.
 G.async("W15", function(finish)
     local out = {}
-    local owner = CreateFrame("Frame", nil, UIParent)
-    owner:SetSize(40, 20)
-    owner:SetPoint("CENTER")
-    local framesBefore = countFrames()
-    local menu = { calls = 0 }
-    local opened
-    menu.err = G.errText(function()
-        opened = MenuUtil.CreateContextMenu(owner, function(_, root)
-            menu.calls = menu.calls + 1
-            menu.rootType = type(root)
-            if type(root) == "table" then menu.rootMethods = sortedKeys(root, function(_, v) return type(v) == "function" end) end
-            pcall(function() root:CreateTitle("CTProbe") end)
-            pcall(function() root:CreateButton("CTProbe A", function() end) end)
-            pcall(function() root:CreateCheckbox("CTProbe B", function() return false end, function() end) end)
+    local focused = G.pendingBatch == finish
+    local owner, framesBefore, opened, dd
+    if focused then
+        if not DropDownList1 or DropDownList1:IsShown() or UIDROPDOWNMENU_OPEN_MENU then finish(nil) return end
+    else
+        owner = CreateFrame("Frame", nil, UIParent)
+        owner:SetSize(40, 20)
+        owner:SetPoint("CENTER")
+        framesBefore = countFrames()
+        local menu = { calls = 0 }
+        menu.err = G.errText(function()
+            opened = MenuUtil.CreateContextMenu(owner, function(_, root)
+                menu.calls = menu.calls + 1
+                menu.rootType = type(root)
+                if type(root) == "table" then menu.rootMethods = sortedKeys(root, function(_, v) return type(v) == "function" end) end
+                pcall(function() root:CreateTitle("CTProbe") end)
+                pcall(function() root:CreateButton("CTProbe A", function() end) end)
+                pcall(function() root:CreateCheckbox("CTProbe B", function() return false end, function() end) end)
+            end)
         end)
-    end)
-    menu.returnType = type(opened)
-    menu.returnObject = isObject(opened) and objType(opened) or nil
-    if type(opened) == "table" then menu.returnKeys = sortedKeys(opened, function(_, v) return type(v) == "function" end) end
-    out.menu = menu
+        menu.returnType = type(opened)
+        menu.returnObject = isObject(opened) and objType(opened) or nil
+        if type(opened) == "table" then menu.returnKeys = sortedKeys(opened, function(_, v) return type(v) == "function" end) end
+        out.menu = menu
+    end
     local drop = { events = {}, inits = 0 }
+    local events = drop.events
     local okd = pcall(function()
-        local dd = CreateFrame("Frame", nil, UIParent, "UIDropDownMenuTemplate")
+        dd = CreateFrame("Frame", nil, UIParent, "UIDropDownMenuTemplate")
         drop.template = shape(dd)
         local list = _G.DropDownList1
         if list and list.HookScript then
-            pcall(list.HookScript, list, "OnShow", function() drop.events[#drop.events + 1] = "OnShow" end)
-            pcall(list.HookScript, list, "OnHide", function() drop.events[#drop.events + 1] = "OnHide" end)
+            pcall(list.HookScript, list, "OnShow", function() if events then events[#events + 1] = "OnShow" end end)
+            pcall(list.HookScript, list, "OnHide", function() if events then events[#events + 1] = "OnHide" end end)
         end
         drop.initialize = G.errText(function()
             UIDropDownMenu_Initialize(dd, function(self, level)
@@ -570,6 +609,12 @@ G.async("W15", function(finish)
             end
         end
     end)
+    if focused then
+        if dd and UIDROPDOWNMENU_OPEN_MENU == dd then pcall(CloseDropDownMenus) end
+        events = nil
+        if dd then pcall(dd.Hide, dd) end
+        if not okd or not drop.owner or DropDownList1:IsShown() then finish(nil) return end
+    end
     drop.ran = okd
     out.dropdown = drop
     out.framesMade = framesBefore and countFrames() and (countFrames() - framesBefore) or nil
@@ -581,6 +626,7 @@ G.async("W15", function(finish)
         if f then pcall(f.Hide, f) end
     end
     out.sliders = sliders
+    if focused then finish(out) return end
     C_Timer.After(0.3, function()
         pcall(function() if type(opened) == "table" and opened.Close then opened:Close() end end)
         pcall(CloseDropDownMenus)
@@ -672,7 +718,7 @@ end
 -- The frame shows only while the session needs it: scenes on, no hover read yet, and a character above level 1 (a fresh character
 -- reads the C gaps only). It hides once read, and it takes the mouse for hover only, never for a click.
 local function hoverWanted()
-    if not (CTProbeDB and CTProbeDB.gapsScenes) or G.has("W17", "hover") then return false end
+    if not G.sceneEnabled("W17") or G.has("W17", "hover") then return false end
     local ok, level = pcall(UnitLevel, "player")
     return ok and type(level) == "number" and level > 1
 end
@@ -705,7 +751,7 @@ G.scene("W17", {
         if type(f.SetMouseClickEnabled) == "function" then pcall(f.SetMouseClickEnabled, f, false) end -- hover only
         local seen = false
         f:SetScript("OnEnter", function()
-            if seen then return end
+            if seen or not hoverWanted() then return end
             seen = true
             local ok, v = pcall(hoverReading, f, child, bg)
             if ok then G.sceneRead("W17", "hover", v) else G.fail("W17", v) end
@@ -724,29 +770,34 @@ local function chatReading(box)
     G.refresh()
     local out = {}
     local active = pk(pcall(function() return ChatEdit_GetActiveWindow() end))
-    -- The player's own chat box is touched only when it is the active window and empty: a typed text or a "/w Name " is never read or changed.
     if not (active[1] and isObject(box) and active[2] == box) then return nil end
-    local typed = type(box.GetText) == "function" and select(2, pcall(box.GetText, box)) or ""
-    if type(typed) ~= "string" or typed ~= "" then return nil end
+    if type(box.GetText) ~= "function" or type(box.SetText) ~= "function" then return nil end
     out.getActive = active[1] and (isObject(active[2]) and { object = objType(active[2]), name = G.text(tostring(first(active[2], "GetName"))), isThisBox = active[2] == box } or scalar(active[2])) or { missing = true }
     local ut = G.resolve("ChatFrameUtil.GetActiveWindow")
     out.frameUtilActive = type(ut) == "function" and (select(2, pcall(ut)) == active[2]) or { missing = true }
-    if not isObject(box) then out.noBox = true; return out end
     for _, m in ipairs({ "Insert", "SetText", "GetText", "SetFocus", "HasFocus", "GetCursorPosition", "SetCursorPosition", "AddHistoryLine", "GetNumLetters", "HighlightText" }) do
         out[m] = type(box[m]) == "function"
     end
     out.shown = first(box, "IsShown")
     out.hasFocus = first(box, "HasFocus")
     out.chatType = first(box, "GetAttribute", "chatType")
-    local before_s = type(box.GetText) == "function" and select(2, pcall(box.GetText, box)) or ""
-    if type(before_s) ~= "string" then before_s = "" end
+    if out.shown ~= true or out.hasFocus ~= true then return nil end
+    local readable, before = pcall(box.GetText, box)
+    if not readable or before ~= "" then return nil end
     local fn = G.resolve("ChatEdit_InsertLink") or G.resolve("ChatFrameUtil.InsertLink")
     if type(fn) == "function" then
         local r = pk(pcall(fn, CHAT_LINK))
-        out.insert = r[1] and { n = r.n - 1, v = { scalar(r[2]) } } or { err = G.text(tostring(r[2]):sub(1, 100)) }
-        local after_s = select(2, pcall(box.GetText, box))
-        if type(after_s) ~= "string" then after_s = "" end
-        out.textBefore = #before_s
+        -- A hook can replace the draft during insertion. Only remove our exact link.
+        local ok, after_s = pcall(box.GetText, box)
+        if not ok or (after_s ~= CHAT_LINK and after_s ~= "") then return nil end
+        if after_s == CHAT_LINK then
+            if not pcall(box.SetText, box, "") then return nil end
+            local checked, remaining = pcall(box.GetText, box)
+            if not checked or remaining ~= "" then return nil end
+        end
+        if not r[1] then return nil end
+        out.insert = { n = r.n - 1, v = { scalar(r[2]) } }
+        out.textBefore = 0
         out.textAfter = #after_s
         out.hasLink = after_s:find("item:6948", 1, true) ~= nil
         out.hasHyperlinkMarkup = after_s:find("|H", 1, true) ~= nil
@@ -755,7 +806,6 @@ local function chatReading(box)
     else
         out.insert = { missing = true }
     end
-    pcall(box.SetText, box, "") -- the probe text goes: the box was empty before
     return out
 end
 G.chatReading = chatReading
@@ -764,7 +814,7 @@ local function chatHook(box)
     return function(arg)
         local b = isObject(arg) and arg or box
         C_Timer.After(0.1, function()
-            if G.has("W18", "open") then return end
+            if not G.sceneEnabled("W18") or G.has("W18", "open") then return end
             local ok, v = pcall(chatReading, b)
             if not ok then G.fail("W18", v) elseif v ~= nil then G.sceneRead("W18", "open", v) end
         end)
@@ -797,6 +847,11 @@ G.idle("W19", function()
     local out = {}
     local f, err = mk("Frame", "SecureHandlerBaseTemplate")
     if not f then out.err = err; return out end
+    if G.batch then
+        out.protected = callm(f, "IsProtected")
+        pcall(f.Hide, f)
+        return out
+    end
     local lines = {}
     for i, name in ipairs(W19_NAMES) do
         lines[#lines + 1] = ("if %s ~= nil then self:SetAttribute('ct%d', type(%s)) end"):format(name, i, name)
@@ -904,7 +959,7 @@ local function mapHook()
     if mapHooked or not m or type(m.HookScript) ~= "function" then return end
     mapHooked = pcall(m.HookScript, m, "OnShow", function()
         C_Timer.After(0.3, function()
-            if G.has("W22", "open") then return end
+            if not G.sceneEnabled("W22") or G.has("W22", "open") then return end
             local ok, v = pcall(mapReading, m)
             if ok then G.sceneRead("W22", "open", v) else G.fail("W22", v) end
         end)
@@ -917,6 +972,19 @@ G.scene("W22", { events = { "PLAYER_ENTERING_WORLD", "ADDON_LOADED" }, read = fu
 -- shown), each ScrollFrame (scroll range, height), and the number of shown buttons. Counts only: no row text is read.
 local SCROLLBOX = { "GetExtent", "GetVisibleExtent", "GetPanExtent", "GetDerivedExtent", "GetDerivedScrollRange", "GetScrollPercentage",
     "GetVisibleExtentPercentage", "HasScrollableExtent", "GetUpperPadding", "GetLowerPadding", "GetFrameCount", "GetHeight", "GetWidth" }
+-- Camelot ReputationFrame uses these flags to choose the row template.
+-- Do not copy provider rows, which include faction names and standing.
+local function reputationKinds(provider, size)
+    if type(size) ~= "number" or size < 1 or size > 500 then return end
+    local rows = provider:GetCollection()
+    if #rows ~= size then return end
+    local kinds = {}
+    for i, row in ipairs(rows) do
+        if type(row.isHeader) ~= "boolean" or type(row.isChild) ~= "boolean" then return end
+        kinds[i] = row.isHeader and (row.isChild and "S" or "H") or "E"
+    end
+    return table.concat(kinds)
+end
 local function scrollReading(root)
     G.refresh()
     local out = { boxes = {}, scrollFrames = {}, buttons = { total = 0, shown = 0 } }
@@ -932,6 +1000,10 @@ local function scrollReading(root)
             for _, m in ipairs(SCROLLBOX) do b[m] = compact(callm(fr, m)) end
             local okd, dp = pcall(fr.GetDataProvider, fr)
             if okd and type(dp) == "table" then b.dataProviderSize = compact(callm(dp, "GetSize")) else b.dataProvider = okd and type(dp) or "err" end
+            if root == _G.ReputationFrame and fr == root.ScrollBox and G.client() == "forever" then
+                local ok, kinds = pcall(reputationKinds, dp, b.dataProviderSize)
+                if ok then b.rowKinds = kinds end
+            end
             local okf, frames = pcall(fr.GetFrames, fr)
             if okf and type(frames) == "table" then
                 local shown, total = 0, 0
@@ -969,7 +1041,7 @@ local function w6hook()
         if f and not w6hooked[name] and type(f.HookScript) == "function" then
             w6hooked[name] = pcall(f.HookScript, f, "OnShow", function()
                 C_Timer.After(0.3, function()
-                    if G.has("W6", name) then return end
+                    if not G.sceneEnabled("W6", name) or G.has("W6", name) then return end
                     local ok, v = pcall(scrollReading, f)
                     if ok then G.sceneRead("W6", name, v) else G.fail("W6", v) end
                 end)
@@ -1019,14 +1091,81 @@ local function quietWidget(w, host)
     if type(host) == "table" and type(host.Hide) == "function" then pcall(host.Hide, host) end
 end
 G.quietWidget = quietWidget
+local function plain(value, kind)
+    return type(value) == kind and (type(issecretvalue) ~= "function" or not issecretvalue(value))
+end
+
+-- #899: isolate the remaining W23 readings without scanning methods or touching a player's edit box.
+function G.quickWidgets()
+    local build = G.build()
+    local saved = CTProbeDB.quickWidgets or {}
+    if saved[build] then ns.say("quick: already complete on " .. build .. ". /reload to save.") return end
+    if InCombatLockdown() then ns.say("quick: try again outside combat.") return end
+    local row, frames = { cursor = {} }, {}
+    local function number(v)
+        assert(plain(v, "number") and v > -math.huge and v < math.huge)
+        return v
+    end
+    local function widget(kind)
+        local f = CreateFrame(kind, nil, UIParent)
+        frames[#frames+1] = f
+        if kind == "EditBox" then f:SetAutoFocus(false) end
+        return f
+    end
+    local ok = pcall(function()
+        local box = widget("EditBox")
+        -- Keep the W23 text setter order, including disabling the widget before the cursor write.
+        for _, spec in ipairs(W23_SETTERS) do
+            local name = spec[1]
+            if name == "SetText" or name == "SetMaxLetters" or name == "SetNumeric"
+                    or name == "SetMultiLine" or name == "SetEnabled" or name == "SetCursorPosition" then
+                box[name](box, unpack(spec[3]))
+                row.cursor[name] = number(box:GetCursorPosition())
+            end
+        end
+        local label = widget("Frame"):CreateFontString()
+        local _, height = label:GetFont()
+        row.height, row.fontHeight, row.lineHeight = number(height), number(label:GetFontHeight()), number(label:GetLineHeight())
+        for _, kind in ipairs({ "Button", "CheckButton" }) do
+            local x, y = widget(kind):GetPushedTextOffset()
+            row[kind] = { number(x), number(y) }
+        end
+        row.htmlHeight = number(widget("SimpleHTML"):GetContentHeight())
+    end)
+    for _, f in ipairs(frames) do quietWidget(f) end
+    if not ok then ns.say("quick: widget check failed. No sample saved.") return end
+    saved[build] = row
+    CTProbeDB.quickWidgets = saved
+    ns.say("quick: complete on " .. build .. ". /reload to save.")
+end
+-- Only methods with a per-kind calibration assertion. No metatable discovery,
+-- setter trials or calls to unknown getters during the focused refresh.
+local sharedReads = { "GetLeft", "GetRight", "GetTop", "GetBottom", "GetName", "GetParentKey",
+    "GetPointByName", "GetScript", "HasScript", "IsObjectType", "GetInheritableForbiddenAspects",
+    "CanChangeProtectedState", "IsProtected" }
+local frameReads = { "GetBoundsRect", "GetAttribute", "IsEventRegistered" }
 G.async("W23", function(finish)
     local out = { types = {} }
+    local batch = G.pendingBatch == finish and G.batch
     local i = 0
     local function step()
+        if batch and (G.batch ~= batch or G.pendingBatch ~= finish or InCombatLockdown()) then finish(nil) return end
         i = i + 1
         local kind = W23_TYPES[i]
         if not kind then finish(out); return end
         local ok, w, host = pcall(makeWidget, kind)
+        if batch then
+            if not ok or not w then finish(nil) return end
+            local getters = {}
+            for _, m in ipairs(sharedReads) do getters[m] = compact(callm(w, m)) end
+            if kind ~= "Texture" and kind ~= "FontString" and kind ~= "Line" then
+                for _, m in ipairs(frameReads) do getters[m] = compact(callm(w, m)) end
+            end
+            quietWidget(w, host)
+            out.types[kind] = { getters = getters }
+            C_Timer.After(0, step)
+            return
+        end
         if not ok or not w then quietWidget(nil, type(host) == "table" and host or nil); out.types[kind] = { err = G.text(tostring(w):sub(1, 100)) }; C_Timer.After(0, step); return end
         local e = { getters = {}, setters = {} }
         local okm, mt = pcall(getmetatable, w)
@@ -1039,11 +1178,15 @@ G.async("W23", function(finish)
         for _, m in ipairs(names) do
             if m:find("^Get") or m:find("^Is") or m:find("^Has") or m:find("^Can") then e.getters[m] = compact(callm(w, m)) end
         end
+        local trackCursor = false
         for _, s in ipairs(W23_SETTERS) do
             if type(w[s[1]]) == "function" then
                 local rec = { before = compact(callm(w, s[2])) }
                 rec.err = G.errText(w[s[1]], w, unpack(s[3]))
                 rec.after = compact(callm(w, s[2]))
+                if kind == "EditBox" and s[1] == "SetText" then trackCursor = true end
+                if s[1] == "SetCursorPosition" then trackCursor = false end
+                if trackCursor then rec.cursorAfter = compact(callm(w, "GetCursorPosition")) end
                 e.setters[s[1]] = rec
             end
         end
@@ -1074,6 +1217,13 @@ local function w24Rest(out, finish)
     C_Timer.After(0.1, function() finish(out) end)
 end
 G.async("W24", function(finish)
+    local focused = G.pendingBatch == finish
+    if focused then
+        if _G.CTProbePanel or not UIPanelWindows or UIPanelWindows.CTProbePanel then finish(nil) return end
+        for _, slot in ipairs({ "left", "center", "right", "doublewide", "fullscreen" }) do
+            if GetUIPanel(slot) then finish(nil) return end
+        end
+    end
     local out = {}
     local panel = CreateFrame("Frame", "CTProbePanel", UIParent)
     panel:SetSize(200, 100)
@@ -1093,6 +1243,10 @@ G.async("W24", function(finish)
     out.afterHide = state(panel)
     if out.hasWindows then windows.CTProbePanel = nil end
     pcall(panel.Hide, panel)
+    if focused then
+        if out.show or out.hide or out.afterShow.shown ~= true then finish(nil) else finish(out) end
+        return
+    end
     local tip = _G.ItemRefTooltip
     local link = "|cffffffff|Hitem:6948::::::::1:::::::|h[Hearthstone]|h|r"
     -- SetItemRef with Shift or Ctrl down would open the dressing room or link to chat: it waits (up to 12 s) until no modifier key is down.
@@ -1117,3 +1271,106 @@ G.async("W24", function(finish)
     end
     itemRef()
 end)
+
+-- I17 focused capture. The stock Encounter Timeline owns its Edit Mode preview events.
+local EDIT_ENTER = "EditMode.Enter"
+local EDIT_FIELDS = { "id", "source", "spellID", "iconFileID", "duration", "maxQueueDuration", "icons", "severity", "isApproximate" }
+local EDIT_CVARS = { "combatWarningsEnabled", "encounterTimelineEnabled" }
+local editCapture
+
+local function editModeSnapshot(open)
+    local frame = EditModeManagerFrame
+    if not frame or InCombatLockdown() or frame:IsShown() ~= open then return end
+    local timeline = C_EncounterTimeline
+    local list = timeline.GetEventList()
+    if not plain(list, "table") then return end
+    local count = #list
+    if count > 6 or not open and count > 0 then return end
+    local out = { list = { count = count }, events = {} }
+    if open then
+        for i = 1, count do
+            local id = list[i]
+            if not plain(id, "number") then return end
+            local info = timeline.GetEventInfo(id)
+            -- EncounterTimelineEventSource.EditMode (2). Skip captures with unrelated active events.
+            if not plain(info, "table") or not plain(info.source, "number") or info.source ~= 2 then return end
+            local row = {}
+            for _, key in ipairs(EDIT_FIELDS) do
+                local value = info[key]
+                if plain(value, key == "isApproximate" and "boolean" or "number") then row[key] = value end
+            end
+            if row.id ~= id or not row.duration or row.duration < 0 or row.duration >= math.huge
+                or row.duration ~= row.duration then return end
+            out.events[i] = row
+        end
+        out.cvars = {}
+        for _, name in ipairs(EDIT_CVARS) do
+            local ok, value = pcall(C_CVar.GetCVar, name)
+            if ok and plain(value, "string") and (value == "0" or value == "1") then
+                out.cvars[name] = { n = 1, v = { value } }
+            end
+        end
+    end
+    return out
+end
+
+function G.editModeSnapshot(open)
+    local ok, value = pcall(editModeSnapshot, open)
+    if ok then return value end
+end
+
+function G.stopEditMode()
+    local capture = editCapture
+    if not capture then return end
+    editCapture = nil
+    if G.batch == capture then G.batch = nil end
+    pcall(capture.registry.UnregisterCallback, capture.registry, EDIT_ENTER, capture)
+    return true
+end
+
+function G.readEditMode()
+    local build = G.refreshBuild()
+    if G.batch or not build then return end
+    local registry = EventRegistry
+    local saved = G.db().I17
+    if saved and saved.v and saved.v.readOnly and saved.v.closed and saved.v.open then
+        ns.say("I17: already saved")
+        return
+    end
+    local closed = G.editModeSnapshot(false)
+    if not closed or not registry or type(registry.RegisterCallback) ~= "function"
+        or type(registry.UnregisterCallback) ~= "function" then
+        ns.say("I17: start outside combat with Edit Mode closed and an empty Encounter Timeline")
+        return
+    end
+    local capture = { registry = registry }
+    local key = G.charKey()
+    local function onEnter()
+        if G.batch ~= capture or capture.entered then return end
+        capture.entered = true
+        C_Timer.After(0.5, function()
+            if G.batch ~= capture then return end
+            G.stopEditMode()
+            if G.refreshBuild() ~= build or G.charKey() ~= key then return end
+            local open = G.editModeSnapshot(true)
+            if not open then
+                ns.say("I17: open timeline could not be read. Repeat the command with Edit Mode closed")
+                return
+            end
+            G.put("I17", { readOnly = true, closed = closed, open = open })
+            ns.say("I17: closed and open timeline saved. Close Edit Mode, then /reload to save")
+        end)
+    end
+    editCapture, G.batch = capture, capture
+    if not pcall(registry.RegisterCallback, registry, EDIT_ENTER, onEnter, capture) then
+        G.stopEditMode()
+        ns.say("I17: could not watch Edit Mode")
+        return
+    end
+    C_Timer.After(60, function()
+        if G.batch ~= capture then return end
+        G.stopEditMode()
+        ns.say("I17: timed out waiting for Edit Mode")
+    end)
+    ns.say("I17: open Edit Mode within 60 seconds and leave it open for one second")
+end

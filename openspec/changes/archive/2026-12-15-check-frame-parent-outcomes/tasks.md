@@ -1,0 +1,3 @@
+- [x] Demonstrate that both gates accepted an omitted result.
+- [x] Check every frame in preflight and replay.
+- [x] Replay both archived clients and document the rule.

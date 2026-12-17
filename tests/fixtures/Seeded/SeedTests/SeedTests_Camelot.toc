@@ -1,0 +1,4 @@
+## Interface: 16001
+## Dependencies: SeedLib
+## SavedVariables: SeedDB
+Core.lua

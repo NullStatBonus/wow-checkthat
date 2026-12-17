@@ -1,0 +1,83 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Era craft skill name requires an open window and a positive index", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ craft = { open = false, name = "Beast Training" } })
+        T.eq(GetCraftSkillLine(1), nil)
+        ctx.character({ craft = { open = true, name = "Beast Training" } })
+        local training = W.J(GetCraftSkillLine(0), GetCraftSkillLine(1), GetCraftSkillLine(2), CraftIsEnchanting())
+        ctx.character({ craft = { open = true, name = "Enchanting", enchanting = true, rank = 60, max = 150 } })
+        local enchanting = W.J(GetCraftSkillLine(1), CraftIsEnchanting(), W.J(GetCraftDisplaySkillLine()))
+        CloseCraft()
+        return W.J(training, enchanting, GetCraftSkillLine(1), CraftIsEnchanting())
+    end, W.ERA), "returned [nil|Beast Training|Beast Training|false|Enchanting|true|Enchanting|60|150|nil|false]")
+end)
+
+test("Era craft filters intersect and preserve recipe identity when rows move", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ craft = { name = "Enchanting", open = true, enchanting = true, slots = { "Feet", "Hands" }, selected = 4, recipes = {
+            { name = "Enchantments", header = true },
+            { name = "Boot Stamina", invSlot = 1, available = 2 },
+            { name = "Boot Agility", invSlot = 1, available = 0 },
+            { name = "Glove Strength", invSlot = 2, available = 1 },
+        } } })
+        local updates = W.watch("CRAFT_UPDATE")
+        T.eq(GetCraftFilter(0), true)
+        SetCraftFilter(2)
+        T.eq(GetCraftFilter(2), true)
+        T.eq(GetCraftFilter(0), false)
+        T.eq(GetNumCrafts(), 2)
+        T.eq(GetCraftSelectionIndex(), 2)
+        SetCraftFilter(1)
+        CraftOnlyShowMakeable(true)
+        T.eq(GetNumCrafts(), 2)
+        T.eq(GetCraftSelectionIndex(), 0)
+        T.eq((GetCraftInfo(2)), "Boot Stamina")
+        CraftOnlyShowMakeable(true)
+        SetCraftFilter(44)
+        T.eq(GetCraftFilter(1), true)
+        SetCraftFilter(0)
+        T.eq(GetCraftSelectionIndex(), 3)
+        CollapseCraftSkillLine(1)
+        T.eq(GetNumCrafts(), 1)
+        ExpandCraftSkillLine(1)
+        CraftOnlyShowMakeable(false)
+        return W.J(GetNumCrafts(), GetCraftSelectionIndex(), (GetCraftInfo(3)), #updates)
+    end, W.ERA), "returned [4|4|Boot Agility|7]")
+end)
+
+test("Era trade skill item stats use the current visible recipe row and return separate lines", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ tradeskill = { recipes = {
+            { name = "Materials", header = true }, { name = "Wire", itemStats = { "Common" } },
+            { name = "Jewelry", header = true }, { name = "Ring", itemStats = { "Uncommon", "+4 Strength" } },
+        } } })
+        T.eq(GetTradeSkillItemStats(1), nil)
+        T.eq((GetTradeSkillItemStats(2)), "Common")
+        CollapseTradeSkillSubClass(1)
+        return W.J(W.J(GetTradeSkillItemStats(3)), (GetTradeSkillItemStats(4)))
+    end, W.ERA), "returned [Uncommon|+4 Strength|nil]")
+end)
+
+test("Era rejects invalid craft filters and sparse item stats before replacing valid rows", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ craft = { open = true, enchanting = true, recipes = { { name = "Boots" } } } })
+        T.raises(function() ctx.character({ craft = { enchanting = "yes" } }) end, "craft.enchanting")
+        T.raises(function() ctx.character({ craft = { makeable = 1 } }) end, "craft.makeable")
+        T.raises(function() ctx.character({ craft = { slotFilter = 2, slots = { "Feet" } } }) end, "craft.slotFilter")
+        T.raises(function()
+            ctx.character({ tradeskill = { recipes = { { itemStats = { [2] = "Uncommon" } } } } })
+        end, "tradeskill.itemStats")
+        return W.J(CraftIsEnchanting(), (GetCraftInfo(1)))
+    end, W.ERA), "returned [true|Boots]")
+end)
+
+test("Forever keeps the Era legacy craft query family absent", function()
+    T.eq(W.ok(9, function()
+        return W.J(type(GetCraftSkillLine), type(CraftIsEnchanting), type(GetCraftFilter),
+            type(SetCraftFilter), type(CraftOnlyShowMakeable), type(GetTradeSkillItemStats))
+    end, W.FOREVER), "returned [nil|nil|nil|nil|nil|nil]")
+end)
+
+W.finish()

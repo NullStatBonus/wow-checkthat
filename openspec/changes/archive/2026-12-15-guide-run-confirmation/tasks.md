@@ -1,0 +1,2 @@
+- [x] Verify the deployed confirmation and saved revision behavior.
+- [x] Cover both guide paths and test the existing card confirmation.

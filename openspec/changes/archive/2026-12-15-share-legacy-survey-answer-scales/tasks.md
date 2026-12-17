@@ -1,0 +1,3 @@
+- [x] Check census, pinned callers and signature.
+- [x] Cover both clients, missing data, conflicting lists and reply bounds.
+- [x] Document the chosen value and legacy fallback.

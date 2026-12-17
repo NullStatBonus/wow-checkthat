@@ -14,6 +14,21 @@ local function run(body, arg1)
 end
 local PRE = 'local ns, test, T, finish, H = dofile("tests/harness.lua")()\n'
 
+test("required simulator modules surface missing files and compiler errors", function()
+    for _, reason in ipairs({ "missing file", "more than 200 local variables" }) do
+        local out, code = run([[
+local original = loadfile
+loadfile = function(path, ...)
+    if path:match("/fake_character%.lua$") then return nil, path .. ": " .. arg[1] end
+    return original(path, ...)
+end
+]] .. PRE .. [[
+H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
+]], reason)
+        T.ok(code ~= 0 and out:find("fake_character.lua: " .. reason, 1, true), out)
+    end
+end)
+
 test("H.budgeted stops a runaway script, passes a normal one and puts the JIT and the hook back", function()
     local hookBefore = debug.gethook()
     local ok, v = H.budgeted(SMALL, function(a) return a + 1 end, 41)
@@ -46,6 +61,20 @@ test("the default budget stops a runaway loop and lets a long honest script run"
     local ok, err = H.budgeted(H.DEFAULT_BUDGET, function() while true do end end)
     T.ok(not ok and tostring(err):find("script ran too long", 1, true), tostring(err))
     T.ok((H.budgeted(H.DEFAULT_BUDGET, function() for i = 1, 2000000 do math.floor(i) end return true end)), "2 million calls, a few ms in the game, are not a runaway")
+end)
+
+test("#916: cached providers exclude decoding from another harness budget and restore the limit", function()
+    local _, _, _, _, provider = dofile("tests/harness.lua")()
+    local function work() local sum = 0 for i = 1, 100000 do sum = sum + i end return sum end
+    local ok, value = H.budgeted(10000, provider.offBudget, work)
+    T.ok(ok, tostring(value))
+    T.eq(value, 5000050000)
+    local ran, err = H.budgeted(10000, function()
+        provider.offBudget(work)
+        work()
+    end)
+    T.eq(ran, false)
+    T.ok(tostring(err):find("script ran too long", 1, true), tostring(err))
 end)
 
 test("#423: a loop compiled before the budgeted call is still charged", function()
@@ -289,6 +318,20 @@ test("a SAY, YELL or CHANNEL line colours the name by the sender's class when it
     T.ok(H.chatLine("CHAT_MSG_CHANNEL", "hi", "Bob", "", "2. Trade", "", "", 0, 2, "", "", 7, "Player-1-A"):find("[|cffabd473Bob|r]", 1, true), "channel")
     T.ok(H.chatLine("CHAT_MSG_SAY", "hi", "Bob", args("Player-1-B")):find("[Bob]", 1, true), "an unknown class stays plain")
     T.ok(H.chatLine("CHAT_MSG_GUILD", "hi", "Bob", args("Player-1-A")):find("[Bob]", 1, true), "other kinds are unmeasured and stay plain")
+end)
+
+test("level 9 cached widget getters release the discarded client", function()
+    local alive = setmetatable({}, { __mode = "k" })
+    local function make()
+        local frames = { state9 = { GetScale = { "g", "Scale" } } }
+        alive[frames] = true
+        local get = H.state9.member(frames, "GetScale")
+        T.eq(type(get), "function")
+        T.eq(H.state9.member(frames, "GetScale"), get)
+    end
+    make()
+    collectgarbage(); collectgarbage()
+    T.eq(next(alive), nil)
 end)
 
 -- perf/surface-cache: a widget state names other frames (its parent, its anchors) and LuaJIT's weak keys are no ephemerons, so the states

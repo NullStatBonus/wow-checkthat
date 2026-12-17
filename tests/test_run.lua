@@ -101,7 +101,7 @@ test("a saved run from before captures (formatRev 7) reads as having none, and a
     R.Verdict(run, ctx, "learn", "pass")
     local saved = ns.Json.Decode(assert(ns.Json.Encode(R.Export(run)))) -- what the saved variables give back after /reload
     T.same(R.Captures(saved), { npc = "77" })
-    T.eq(R.FORMAT_REV, 8)
+    T.ok(R.FORMAT_REV >= 8)
 end)
 test("a new run is stamped with Run.MAJOR, not a literal (#252)", function()
     T.eq((mk()).ct, R.MAJOR)
@@ -317,6 +317,23 @@ test("reload keeps an open attempt", function()
     local run, ctx = mk()
     local a1 = R.Begin(run, ctx, "a")
     T.eq(R.Begin(run, ctx, "a"), a1)
+end)
+test("a verdict across a patch preserves both builds but ending a run never rewrites attempts", function()
+    local run, ctx = mk()
+    R.Begin(run, ctx, "b")
+    ctx.build = "1.16"
+    R.Verdict(run, ctx, "b", "pass")
+    R.Begin(run, ctx, "a")
+    R.Verdict(run, ctx, "a", "skip")
+    ctx.build = "1.17"
+    R.End(run, ctx.now)
+    local saved = assert(ns.Json.Decode(assert(ns.Json.Encode(R.Export(run)))))
+    local crossed = saved.steps.b.attempts[1]
+    T.eq(crossed.build, "1.15")
+    T.eq(crossed.finishedBuild, "1.16")
+    T.eq(crossed.formatRev, 9)
+    T.eq(saved.steps.a.attempts[1].build, "1.16")
+    T.eq(saved.steps.a.attempts[1].finishedBuild, nil)
 end)
 test("revision bumps on every change and counts", function()
     local run, ctx = mk()
@@ -845,6 +862,9 @@ test("TickExpect records expect checkbox ticks without changing verdict", functi
     T.eq(run.steps.e.attempts[1].expectTicks[2], false)
     T.ok(R.TickExpect(run, ctx, "e", 1, false))
     T.eq(run.steps.e.attempts[1].expectTicks[1], false)
+    R.End(run, ctx.now)
+    T.eq(R.TickExpect(run, ctx, "e", 1, true), false, "an ended run refuses edits")
+    T.eq(run.steps.e.attempts[1].expectTicks[1], false)
 end)
 
 local function bgStep(id, line, absent)
@@ -853,6 +873,124 @@ local function bgStep(id, line, absent)
     return { id = id, title = id, action = { kind = "manual", text = "Wait." }, expect = "e", verify = { "assertions" },
         auto = true, background = true, assertions = { a } }
 end
+test("background polling shares captures until a step supplies a new value", function()
+    local provide = bgStep("provide", "unused")
+    provide.assertions[1] = { kind = "log", source = "debug", pattern = "^learn (%d+)$", capture = "npc" }
+    local run, ctx, env = mkSteps({ walk("w"), provide, bgStep("use", "use {npc}"), bgStep("quiet", "forbidden", true) })
+    local captures, reads = R.Captures, 0
+    H.stub(R, "Captures", function(r) reads = reads + 1; return captures(r) end)
+    local rev = run.revision
+    T.eq(R.ArmBackground(run, ctx), 3)
+    T.ok(run.revision > rev)
+    rev = run.revision
+    T.eq(R.ArmBackground(run, ctx), 0)
+    T.eq(#R.SettleBackground(run, ctx), 0)
+    T.eq(run.revision, rev, "an idle poll must not create another saved revision")
+    T.eq(reads, 1, "one scan for all waiting watchers")
+    env.DB.log[2], env.DB.log[3], env.DB.log[4] = "learn 42", "use 42", "forbidden"
+    T.eq(#R.SettleBackground(run, ctx), 3)
+    T.eq(run.steps.use.verdict, "pass", "same tick sees the new capture")
+    T.eq(run.steps.quiet.verdict, "fail", "do not wait for run end after a contradiction")
+    T.eq(R.CurrentId(run), "w")
+    R.End(run, 102)
+    T.eq(R.ArmBackground(run, ctx), 0)
+end)
+
+test("a background pass without a capture keeps the cached values for waiting steps", function()
+    local run, ctx, env = mkSteps({ bgStep("ready", "hit"), bgStep("waiting", "later") })
+    R.ArmBackground(run, ctx)
+    env.DB.log[2] = "hit"
+    local captures, reads = R.Captures, 0
+    H.stub(R, "Captures", function(r) reads = reads + 1; return captures(r) end)
+    T.eq(#R.SettleBackground(run, ctx), 1)
+    T.ok(reads <= 2, "at most one preview scan and one verdict scan")
+end)
+
+test("background retries ignore stale membership and save a newly opened attempt once", function()
+    local dep = bgStep("dep", "wait")
+    dep.requires = { "loaded" }
+    local run, ctx, env = mkSteps({ walk("w"), dep }, { loaded = { probe = "addon-loaded", name = "Optional" } })
+    run.bg.w = true
+    ctx.plan.sections[1].steps[1].auto = true
+    T.eq(R.ArmBackground(run, ctx), 0)
+    T.eq(#run.steps.w.attempts, 0)
+    run.bg.w = nil
+    local rev = run.revision
+    env.IsAddOnLoaded = function() return true end
+    T.eq(#R.SettleBackground(run, ctx), 0)
+    T.ok(run.revision > rev)
+    rev = run.revision
+    R.SettleBackground(run, ctx)
+    T.eq(run.revision, rev)
+    T.eq(#run.steps.dep.attempts, 1)
+end)
+
+test("background checks wait for a late dependency and distinguish run and attempt windows", function()
+    local late, whole = bgStep("late", "found"), bgStep("whole", "found")
+    late.requires, whole.requires = { "loaded" }, { "loaded" }
+    whole.assertions[1].scope = "run"
+    local run, ctx, env = mkSteps({ walk("w"), late, whole }, { loaded = { probe = "addon-loaded", name = "Optional" } })
+    local loaded = false
+    env.IsAddOnLoaded = function() return loaded end
+    R.JudgeAtStart(run, ctx)
+    env.DB.log[2] = "found"
+    local rev = run.revision
+    T.eq(#R.SettleBackground(run, ctx), 0)
+    T.eq(run.revision, rev, "a blocked poll saves nothing")
+    loaded, ctx.now = true, 105
+    T.eq(#R.SettleBackground(run, ctx), 1)
+    T.eq(run.steps.whole.verdict, "pass")
+    T.eq(run.steps.late.attempts[1].started, 105)
+    T.eq(run.steps.late.verdict, "pending")
+    env.DB.log[3] = "found again"
+    T.eq(#R.SettleBackground(run, ctx), 1)
+    T.eq(R.CurrentId(run), "w")
+    local saved = R.Export(run)
+    T.eq(saved.steps.late.attempts[1].by, "auto")
+    T.eq(saved.steps.late.attempts[1].snapshots, nil)
+end)
+
+test("an inapplicable background check and a blocked one cannot pass at run end", function()
+    local mage, late = bgStep("mage", "hit"), bgStep("late", "never", true)
+    mage.requires, late.requires = { "caster" }, { "loaded" }
+    local run, ctx = mkSteps({ walk("first"), mage, walk("next"), late },
+        { caster = caster, loaded = { probe = "addon-loaded", name = "Optional" } }, hunter())
+    R.JudgeAtStart(run, ctx)
+    T.eq(run.steps.mage.verdict, "inapplicable")
+    T.eq(run.steps.mage.unmet, caster.text)
+    T.eq(R.CurrentId(run), "first")
+    R.FinalizeBackground(run, ctx)
+    T.eq(run.steps.late.verdict, "unverified")
+    T.eq(#run.steps.late.attempts, 0, "no attempt before the prerequisite")
+end)
+
+test("Undo rearms a background check without replacing the manual card", function()
+    local run, ctx, env = mkSteps({ walk("w"), bgStep("bg", "hit") })
+    R.JudgeAtStart(run, ctx)
+    env.DB.log[2] = "hit"
+    R.SettleBackground(run, ctx)
+    T.ok(R.UndoLast(run, ctx))
+    T.eq(R.CurrentId(run), "w")
+    T.eq(#R.SettleBackground(run, ctx), 0)
+    env.DB.log[3] = "another hit"
+    T.eq(#R.SettleBackground(run, ctx), 1)
+    T.eq(run.steps.bg.attempts[1].at, "background")
+    T.eq(R.CurrentId(run), "w")
+end)
+
+test("a category added later also arms background checks", function()
+    local _, ctx, env = mkSteps({ walk("w") })
+    ctx.plan.sections[2] = { id = "extra", title = "Extra", steps = { bgStep("late", "later") } }
+    ctx.selected = { "s" }
+    local run = R.New(ctx)
+    T.ok(R.Select(run, ctx, "extra"))
+    R.JudgeAtStart(run, ctx, { "late" })
+    env.DB.log[#env.DB.log + 1] = "later"
+    R.SettleBackground(run, ctx)
+    T.eq(run.steps.late.verdict, "pass")
+    T.eq(R.CurrentId(run), "w")
+end)
+
 test("background step arms at start, settles mid-run without moving current step, and finalizes at run end", function()
     local run, ctx, env = mkSteps({ bgStep("b1", "hit-1"), walk("w"), bgStep("b2", "never-seen"), bgStep("b3", "forbidden", true) })
     T.eq(R.CurrentId(run), "w", "skips background step at run start")

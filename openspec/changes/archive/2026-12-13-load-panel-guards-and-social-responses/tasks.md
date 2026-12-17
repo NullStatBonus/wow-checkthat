@@ -1,0 +1,3 @@
+- [x] Review stock bindings and measured evidence for both clients.
+- [x] Exercise loader guards and local social responses with regression tests.
+- [x] Record assumptions and run focused checks in both modes.

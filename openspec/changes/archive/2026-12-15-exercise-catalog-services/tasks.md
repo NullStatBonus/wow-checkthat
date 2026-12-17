@@ -1,0 +1,3 @@
+- [x] Drive existing services through the listener.
+- [x] Assert action and incoming triggers on each client.
+- [x] Compare prior delivery and check payloads.

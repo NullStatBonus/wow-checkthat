@@ -1,0 +1,3 @@
+- [x] 1.1 Verify both censuses and stock registration.
+- [x] 1.2 Reproduce the missing provider and test outfit selection.
+- [x] 1.3 Confirm the alias stays absent and the voice dependency remains unresolved.

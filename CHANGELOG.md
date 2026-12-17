@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- New: **Focused runs.** Use the focus command from your guide to run the selected categories.
+- Changed: **Run results.** A run is complete when each selected check has a result. You can still review it.
+- Changed: **Census warnings.** CheckThat tells you when other addons can affect the results.
+- Fixed: **Background checks.** The tracker did not always show completed checks while you played.
+- Fixed: **Background checks.** Checks could stop when you viewed past results or the Start screen.
+- Fixed: **Error reporting.** Repeated errors could cause CheckThat to exceed the script time limit.
+- Fixed: **Error history.** Repeated warnings could replace earlier errors while a check waited.
+
 ## 1.4.0
 
 - New: **Checkboxes for single actions and Expect lists.** The card draws clickable checkboxes for single-item action lists and Expect lists. Ticking a box never records a result.

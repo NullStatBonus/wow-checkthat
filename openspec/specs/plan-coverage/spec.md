@@ -1,12 +1,20 @@
 # plan-coverage Specification
 
 ## Purpose
-TBD - created by archiving change plan-coverage. Update Purpose after archive.
+Show addon authors which commands, settings and requirements their plans exercise.
 
 ## Requirements
 
 ### Requirement: Coverage report
-`ct.py coverage <plan...> --addon-src <path>` SHALL list every slash subcommand and setting key of the addon source as used or unused, with the ids of the steps that cover each. It SHALL list the `### Requirement:` names of the addon's specs that no step or section covers. A subcommand is covered by a step that names `/alias subcommand` in its action, setup or cleanup. A setting key is covered by a step that names it in that text, in a fact key, or in a state probe. An addon source with no subcommand SHALL be an error. The plans SHALL belong to one addon.
+For plans of one addon, `ct.py coverage <plan...> --addon-src <path>` SHALL list all source subcommands and setting keys with usage and matching step IDs. It SHALL report spec requirement names uncovered by steps or sections and reject mixed addons or an empty command inventory.
+
+#### Scenario: Match step text
+- **WHEN** an action, setup or cleanup names `/alias subcommand` or a setting key
+- **THEN** that step covers the named subcommand or key
+
+#### Scenario: Match state probes
+- **WHEN** a state probe names a setting key
+- **THEN** that step covers the key
 
 #### Scenario: One unused subcommand
 - **WHEN** the addon has three subcommands and the plan uses two
@@ -26,3 +34,17 @@ With `--evidence`, the report SHALL join each plan to its newest finished run of
 #### Scenario: Three outcomes
 - **WHEN** one covered item has a passing step, one has a failing step and one has a step the run skipped
 - **THEN** they are `passed`, `failed` and `never-run`
+
+### Requirement: Inline slash command inventory
+
+Coverage SHALL include the first word of a literal compared directly with the first parameter of an inline SlashCmdList handler.
+
+#### Scenario: Multiword command
+
+- **WHEN** the handler compares msg with "gaps watch" and "gaps stop"
+- **THEN** the inventory includes gaps once
+
+#### Scenario: Unrelated branches
+
+- **WHEN** comparisons with msg appear only outside the handler or in a nested function
+- **THEN** the inline handler scan excludes those comparisons

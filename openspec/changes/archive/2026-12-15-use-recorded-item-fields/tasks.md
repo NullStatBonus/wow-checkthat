@@ -1,0 +1,3 @@
+- [x] Compare the complete pinned item catalogs and identify disagreements.
+- [x] Feed measured fields to the existing item model and test fixture precedence.
+- [x] Require I6 calibration on both builds and test packaged merchant behavior.

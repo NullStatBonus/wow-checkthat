@@ -1,0 +1,42 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Era reads only an explicitly enabled kiosk template index", function()
+    W.ok(9, function(ctx)
+        local kiosk = Kiosk
+        ctx.state({ account = { kioskSession = { templateSetIndex = 4 } } })
+        T.eq(kiosk.GetCharacterTemplateSetIndex(), nil)
+        ctx.state({ account = { kioskEnabled = true, kioskSession = { templateSetIndex = 4 } } })
+        T.eq(kiosk.GetCharacterTemplateSetIndex(), 4)
+        T.raises(function()
+            ctx.state({ account = { kioskEnabled = true, kioskSession = { templateSetIndex = -1 } } })
+        end, "templateSetIndex")
+        T.eq(kiosk.GetCharacterTemplateSetIndex(), 4)
+        T.eq(kiosk.GetCharacterTemplateSetID, nil)
+    end, W.ERA)
+end)
+
+test("Forever reads kiosk template IDs by experience and explicit lobby and reset status", function()
+    W.ok(9, function(ctx)
+        local kiosk = Kiosk
+        local one, two = Enum.KioskExperience.One, Enum.KioskExperience.Two
+        local session = { templateSetIDs = { [one] = 31, [two] = 32 }, isInLobby = true, isHousingResetPending = false }
+        ctx.state({ account = { kioskSession = session } })
+        T.eq(kiosk.GetCharacterTemplateSetID(one), nil)
+        T.eq(kiosk.IsInLobby(), nil)
+        T.eq(kiosk.IsHousingResetPending(), nil)
+        ctx.state({ account = { kioskEnabled = true, kioskSession = session } })
+        T.eq(kiosk.GetCharacterTemplateSetID(one), 31)
+        T.eq(kiosk.GetCharacterTemplateSetID(two), 32)
+        T.eq(kiosk.GetCharacterTemplateSetID(-1), nil)
+        T.eq(kiosk.IsInLobby(), true)
+        T.eq(kiosk.IsHousingResetPending(), false)
+        T.raises(function()
+            ctx.state({ account = { kioskEnabled = true, kioskSession = { templateSetIDs = { [one] = 0 } } } })
+        end, "templateSetIDs")
+        T.eq(kiosk.GetCharacterTemplateSetID(one), 31)
+        T.eq(kiosk.GetCharacterTemplateSetIndex, nil)
+    end, W.FOREVER)
+end)
+
+finish()

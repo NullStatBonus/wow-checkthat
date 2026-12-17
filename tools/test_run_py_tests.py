@@ -36,12 +36,38 @@ RUNS_LUAJIT = ("import subprocess, unittest\nclass C(unittest.TestCase):\n"
 
 
 class ShardRunner(unittest.TestCase):
+    def test_gate_module_restores_the_worker_after_selecting_git(self):
+        import test_gates
+        from unittest import mock
+        with mock.patch.object(test_gates, "selected_git_path", return_value="/selected/git"), \
+                mock.patch.object(subprocess, "run") as run:
+            test_gates.setUpModule()
+            try:
+                subprocess.run(["git", "status"])
+                run.assert_called_once_with(["/selected/git", "status"])
+                subprocess.run(["other", "git"])
+                run.assert_called_with(["other", "git"])
+            finally:
+                test_gates.tearDownModule()
+            self.assertIs(subprocess.run, run)
+
     def test_classes_are_dealt_to_the_lightest_shard_longest_first(self):
         weights = {"a": 5, "b": 4, "c": 3, "d": 3, "e": 1}
         shards = runner.deal(list(weights), weights.get, 2)
         self.assertEqual(sorted(sorted(s) for s in shards), [["a", "d"], ["b", "c", "e"]])
         self.assertEqual(sorted(c for s in shards for c in s), sorted(weights), "every class runs once")
         self.assertEqual(runner.deal(["a"], weights.get, 4), [["a"]], "no empty shard")
+
+    def test_only_independent_classes_split_and_selected_ids_still_run_once(self):
+        independent = PASSING.replace("class A(unittest.TestCase):", "class A(unittest.TestCase):\n    parallel_methods = True")
+        for source, count in ((PASSING, 1), (independent, 2)):
+            code, out = run_in({"test_one.py": source}, "--list")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(out.count("shard "), count, out)
+        for args, count in (([], 2), (["test_one.A"], 2), (["test_one.A.test_b"], 1)):
+            code, out = run_in({"test_one.py": independent}, *args)
+            self.assertEqual(code, 0, out)
+            self.assertIn("Ran %d tests" % count, out)
 
     def test_a_failing_test_makes_the_run_fail_and_its_output_is_printed(self):
         code, out = run_in({"test_one.py": PASSING, "test_two.py": FAILING})

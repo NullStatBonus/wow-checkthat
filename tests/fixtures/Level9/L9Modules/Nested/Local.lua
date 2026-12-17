@@ -1,0 +1,3 @@
+local _, ns = ...
+ns.record = { count = 0 }
+return ns.record

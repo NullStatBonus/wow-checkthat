@@ -14,6 +14,7 @@ local function say(msg)
     if log then log[#log + 1] = line else early[#early + 1] = line end
     print("|cff66ccffCTProbe|r " .. line)
 end
+ctNS.say = say
 local function loaded()
     CTProbeDB = CTProbeDB or {}
     CTProbeDB.version = VERSION
@@ -78,9 +79,6 @@ local function probe()
     say("probe end")
 end
 
-local opened = {} -- window kind -> the scene this opening fills; its _SHOW and _CLOSED events clear it, so one window fills one scene
-local windowEvents = {} -- window event -> true when this client has it
-local WINDOW_EVENT, ITEM_FIXTURES, capture, store, captureModern, MODERN_EVENT -- set further down, where the calls they use are defined
 local ev = CreateFrame("Frame")
 local watched = {}
 for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
@@ -88,10 +86,7 @@ for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "P
     local ok = pcall(ev.RegisterEvent, ev, e)
     watched[e] = ok
 end
-for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED", "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "AUCTION_ITEM_LIST_UPDATE", "GET_ITEM_INFO_RECEIVED",
-    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_CLOSED" }) do
-    windowEvents[e] = pcall(ev.RegisterEvent, ev, e) -- a client without the event raises here; arm() stores why that window is missing
-end
+ctNS.registerRecorderEvents(ev)
 local isLife = {}
 for _, e in ipairs(LIFE) do isLife[e] = true end
 ev:SetScript("OnEvent", function(_, e, ...)
@@ -112,21 +107,7 @@ ev:SetScript("OnEvent", function(_, e, ...)
         shows = 0
         say("event PLAYER_REGEN_ENABLED; button shown=" .. tostring(b and b:IsShown()))
         C_Timer.After(2, function() say("2 s after combat; button shown=" .. tostring(b and b:IsShown())) end)
-    elseif e == "AUCTION_HOUSE_CLOSED" then
-        for _, scene in pairs(MODERN_EVENT) do opened[scene] = nil end
-    elseif MODERN_EVENT[e] then
-        captureModern(MODERN_EVENT[e], ...)
-    elseif WINDOW_EVENT[e] then
-        local win = WINDOW_EVENT[e]
-        if e == "MERCHANT_SHOW" or e == "TRAINER_SHOW" or e == "MERCHANT_CLOSED" or e == "TRAINER_CLOSED" then opened[win] = nil end
-        if CTProbeDB and CTProbeDB.armed and not e:find("_CLOSED$") then capture(win, e) end -- capture checks the window's scenes: a filled plain scene leaves the other armed
-    elseif e == "GET_ITEM_INFO_RECEIVED" then
-        local id = ...
-        if CTProbeDB and CTProbeDB.fixtures and ITEM_FIXTURES[id] then
-            for _, f in ipairs(ITEM_FIXTURES[id]) do store(f[1], f[2], f[3], f[4]) end
-            say(("item %d delivered; its GetItemInfo records are replaced"):format(id))
-            if opened.merchant and CTProbeDB.armed then capture("merchant", e) end -- the open vendor's rows now have the name and link
-        end
+    elseif ctNS.handleRecorderEvent(e, ...) then return
     else
         say("event " .. e .. " " .. table.concat({ tostring((...)), tostring(select(2, ...)) }, " "))
     end
@@ -257,377 +238,7 @@ local function budget(arg)
     stage(1, 100000)
 end
 
--- Issue 153: what do read-only calls return in this client? /ctp record writes CTProbeDB.fixtures[label] = { n, values }. A value
--- that is personal (money, names, counts) is recorded by its type only.
-local FIXTURES = {
-    { "GetBuildInfo()", function() return GetBuildInfo() end },
-    { "GetLocale()", function() return GetLocale() end },
-    { "GetCurrentRegion()", function() return GetCurrentRegion() end },
-    { "GetItemInfo(6948)", function() return GetItemInfo(6948) end },
-    { "C_Item.GetItemInfo(6948)", function() return C_Item.GetItemInfo(6948) end },
-    { "GetContainerNumSlots(0)", function() return GetContainerNumSlots(0) end },
-    { "C_Container.GetContainerNumSlots(0)", function() return C_Container.GetContainerNumSlots(0) end },
-    { "UnitClass(player)", function() return UnitClass("player") end },
-    { "UnitRace(player)", function() return UnitRace("player") end },
-    { "UnitFactionGroup(player)", function() return UnitFactionGroup("player") end },
-    { "IsLoggedIn()", function() return IsLoggedIn() end },
-    { "InCombatLockdown()", function() return InCombatLockdown() end },
-    { "GetMoney()", function() return GetMoney() end, true },
-    { "GetItemCount(6948)", function() return GetItemCount(6948) end, true },
-    { "GetTime()", function() return GetTime() end, true },
-    { "GetServerTime()", function() return GetServerTime() end, true },
-    { "UnitName(player)", function() return UnitName("player") end, true },
-    { "GetRealmName()", function() return GetRealmName() end, true },
-}
-local ITEMS = { 12640, 12784 } -- candidate armor (Lionheart Helm) and weapon (Arcanite Reaper); the reviewer keeps those that sell for more than 1 silver
-ITEM_FIXTURES = {}
-for _, id in ipairs(ITEMS) do
-    ITEM_FIXTURES[id] = {
-        { ("GetItemInfo(%d)"):format(id), function() return GetItemInfo(id) end },
-        { ("C_Item.GetItemInfo(%d)"):format(id), function() return C_Item.GetItemInfo(id) end },
-    }
-    for _, f in ipairs(ITEM_FIXTURES[id]) do FIXTURES[#FIXTURES + 1] = f end
-end
--- A table is copied three levels deep with up to 32 keys each (an auction result's itemKey is the third level). cut marks a table that
--- was copied in part, so ct.py does not mistake a sample for the whole answer.
-local function shape(v, typeOnly, depth)
-    local t = type(v)
-    if typeOnly or t == "function" or t == "userdata" or t == "thread" then return { type = t } end
-    if t == "table" then
-        depth = depth or 1
-        if depth > 3 then return { type = t, cut = true } end
-        local copy, n, cut = {}, 0, nil
-        for k, x in pairs(v) do
-            n = n + 1
-            if n > 32 then cut = true; break end
-            local s = shape(x, nil, depth + 1)
-            if s.cut then cut = true end
-            copy[tostring(k)] = s
-        end
-        return { type = t, value = copy, cut = cut }
-    end
-    return { type = t, value = v }
-end
-local function pack(...) return { n = select("#", ...), ... } end
--- Runs fn once and stores what it returned under label. n counts the nils too, so a nil before a value is kept. window tags a call that
--- was recorded with a window open; ct.py recordings carries the tag into the recording.
-store = function(label, fn, typeOnly, window, scene, args)
-    local r = pack(pcall(fn))
-    local values = {}
-    for i = 2, r.n do values[#values + 1] = shape(r[i], typeOnly) end
-    local entry = r[1] and { n = math.max(r.n - 1, 0), values = values, typeOnly = typeOnly or nil, window = window, scene = scene } or { error = tostring(r[2]), window = window, scene = scene }
-    if args then -- a table argument (an auction itemKey) cannot be read back from the label, so the arguments are stored with the call
-        entry.args = {}
-        for i = 1, args.n or #args do entry.args[i] = shape(args[i]) end
-    end
-    CTProbeDB.fixtures[label] = entry
-    return entry
-end
-local function record()
-    if not CTProbeDB then say("record: saved variables are not loaded yet") return end
-    local kept = {}
-    for label, entry in pairs(CTProbeDB.fixtures or {}) do if entry.window or entry.picked then kept[label] = entry end end -- what the windows and /ctp record <call> recorded stays
-    CTProbeDB.fixtures = kept
-    local good, bad = 0, 0
-    for _, id in ipairs(ITEMS) do
-        local request = C_Item and C_Item.RequestLoadItemDataByID
-        if request then pcall(request, id) end -- an uncached item returns nothing until the client has loaded it
-    end
-    for _, f in ipairs(FIXTURES) do
-        if store(f[1], f[2], f[3]).error then bad = bad + 1 else good = good + 1 end
-    end
-    CTProbeDB.fixturesBuild = table.concat({ GetBuildInfo() }, " ")
-    say(("record: %d calls recorded, %d raised an error (see CTProbeDB.fixtures); build %s"):format(good, bad, CTProbeDB.fixturesBuild))
-end
-
--- Armed window capture. Vendor, trainer and auction calls return nothing unless their window is open, so /ctp record arm waits for the
--- window's events and records the count and the first rows then. Only read-only calls are made: the probe never calls anything that
--- changes state. A call the client lacks is stored as an error entry, which ct.py recordings reports as left out.
--- Scenes: each window kind has slots, one per kind of NPC. A vendor that sells armor or weapons fills gear, any other vendor the plain
--- vendor scene; a class trainer (IsTradeskillTrainer() answers nil or false) fills class, a profession trainer the plain trainer scene;
--- the auction list has one scene. The plain scene keeps the v4 labels; another scene's labels start with its name
--- ("gear:GetMerchantItemInfo(1)"). One opening of a window fills one scene, and every later update of that opening records it again
--- (the last one wins), so names and links that arrive late are kept. Each scene stores the balance ("<scene>:GetMoney()"), and each
--- vendor row's item gets GetItemInfo and C_Item.GetItemInfo.
-local ROWS = 3
-local WINDOWS = {
-    merchant = { count = "GetMerchantNumItems", rows = { "GetMerchantItemInfo", "GetMerchantItemLink", "GetMerchantItemID", "C_MerchantFrame.GetItemInfo" },
-        money = true, scenes = { "gear", "merchant" } },
-    trainer = { count = "GetNumTrainerServices", rows = { "GetTrainerServiceInfo", "GetTrainerServiceCost", "GetTrainerServiceSkillReq", "GetTrainerServiceLevelReq" },
-        money = true, scenes = { "class", "trainer" } },
-    auction = { count = "GetNumAuctionItems", arg = "list", rows = { "GetAuctionItemInfo", "GetAuctionItemLink" }, scenes = { "auction" } }, -- the plain word list, so the label reads back
-}
--- Forever's auction house (C_AuctionHouse): three windows, each one scene with plain labels, tagged auction. Their events carry the search.
-local MODERN = {
-    browse = { event = "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", calls = function() return { { "C_AuctionHouse.HasFullBrowseResults" }, { "C_AuctionHouse.GetBrowseResults" } } end },
-    itemsearch = { event = "ITEM_SEARCH_RESULTS_UPDATED", calls = function(key)
-        local list = { { "C_AuctionHouse.GetNumItemSearchResults", key }, { "C_AuctionHouse.HasFullItemSearchResults", key }, { "C_AuctionHouse.GetItemKeyInfo", key } }
-        for i = 1, ROWS do list[#list + 1] = { "C_AuctionHouse.GetItemSearchResultInfo", key, i } end
-        return list
-    end },
-    commodity = { event = "COMMODITY_SEARCH_RESULTS_UPDATED", calls = function(id)
-        local list = { { "C_AuctionHouse.GetNumCommoditySearchResults", id }, { "C_AuctionHouse.HasFullCommoditySearchResults", id } }
-        for i = 1, ROWS do list[#list + 1] = { "C_AuctionHouse.GetCommoditySearchResultInfo", id, i } end
-        return list
-    end },
-}
-MODERN_EVENT = {} -- declared at the top, where the event handler reads it
-for scene, m in pairs(MODERN) do MODERN_EVENT[m.event] = scene end
-local SCENE_ROWS = { class = 10 } -- a class trainer lists several ranks of one spell, so more rows are kept
-local FILTERS = { "available", "unavailable", "used" } -- the trainer window's filter boxes; a hidden row is not in the count
-WINDOW_EVENT = { MERCHANT_SHOW = "merchant", MERCHANT_UPDATE = "merchant", MERCHANT_CLOSED = "merchant", TRAINER_SHOW = "trainer",
-    TRAINER_UPDATE = "trainer", TRAINER_CLOSED = "trainer", AUCTION_ITEM_LIST_UPDATE = "auction" } -- an auction list exists only after a search
-local function call(name, ...) -- a dotted name such as C_Item.GetItemInfo is looked up table by table
-    local f = _G
-    for part in name:gmatch("[^.]+") do f = type(f) == "table" and f[part] or nil end
-    return f(...)
-end
-local function label(prefix, name, ...)
-    local parts = {}
-    for i = 1, select("#", ...) do local v = select(i, ...); if v ~= nil then parts[#parts + 1] = tostring(v) end end -- a missing argument is not written
-    return prefix .. name .. "(" .. table.concat(parts, ",") .. ")"
-end
-local function recordCall(win, scene, prefix, name, ...)
-    local args = { ... }
-    return store(label(prefix, name, ...), function() return call(name, unpack(args)) end, nil, win, scene)
-end
-local function try(name, ...) local r = pack(pcall(call, name, ...)); if r[1] then return unpack(r, 2, r.n) end end -- r.n keeps the values after a nil
-local function itemId(i)
-    local id = try("GetMerchantItemID", i) -- both clients' own vendor frames read the id this way; a currency row has none
-    if type(id) == "number" then return id end
-    local link = try("GetMerchantItemLink", i)
-    return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
-end
-local function isGear(n) -- any row a weapon (class 2) or armor (class 4); the class comes from the item id and needs no cache
-    local instant = C_Item and C_Item.GetItemInfoInstant and "C_Item.GetItemInfoInstant" or "GetItemInfoInstant"
-    for i = 1, n do
-        local id = itemId(i)
-        local classID = id and select(6, try(instant, id))
-        if classID == 2 or classID == 4 then return true end
-    end
-    return false
-end
-local function recordItem(id)
-    if ITEM_FIXTURES[id] then for _, f in ipairs(ITEM_FIXTURES[id]) do store(f[1], f[2], f[3], f[4]) end return end
-    local request = C_Item and C_Item.RequestLoadItemDataByID
-    if request then pcall(request, id) end
-    local list = {}
-    for _, name in ipairs({ "GetItemInfo", "C_Item.GetItemInfo" }) do
-        local f = { ("%s(%d)"):format(name, id), function() return call(name, id) end, nil, "merchant" }
-        list[#list + 1] = f
-        store(f[1], f[2], f[3], f[4]) -- an uncached item records nothing now and is replaced when GET_ITEM_INFO_RECEIVED arrives
-    end
-    ITEM_FIXTURES[id] = list
-end
--- The scene this window's opening fills, or nil and the reason. The plain scene takes only its own kind of NPC.
-local function sceneFor(win, n)
-    local armed = CTProbeDB.armed
-    if win == "merchant" then
-        local gear = isGear(n)
-        if gear then return armed.gear and "gear" or nil, "a gear vendor, and the gear scene is recorded already" end
-        return armed.merchant and "merchant" or nil, "a vendor, and the vendor scene is recorded already"
-    elseif win == "trainer" then
-        local ok, tradeskill = pcall(IsTradeskillTrainer)
-        if ok and not tradeskill then return armed.class and "class" or nil, "a class trainer, and the class scene is recorded already" end -- Era answers 1 or nil
-        return armed.trainer and "trainer" or nil, "a profession trainer, and the trainer scene is recorded already"
-    end
-    return armed.auction and "auction" or nil, "the auction scene is recorded already"
-end
--- The row indices to record: a trainer's header rows are skipped (type is return 3 on Era, return 2 on Forever) and the real index is kept.
-local function rowsFor(win, scene, n)
-    local limit, rows = SCENE_ROWS[scene] or ROWS, {}
-    for i = 1, n do
-        if #rows >= limit then break end
-        if win ~= "trainer" then rows[#rows + 1] = i
-        else
-            local _, a, b = try("GetTrainerServiceInfo", i)
-            if a ~= "header" and b ~= "header" then rows[#rows + 1] = i end
-        end
-    end
-    return rows
-end
-local function complete(rows) -- an auction row is complete when hasAllInfo (return 18) is not false; Blizzard's list hides the others
-    for _, i in ipairs(rows) do if select(18, try("GetAuctionItemInfo", "list", i)) == false then return false end end
-    return true
-end
-capture = function(win, e)
-    local w = WINDOWS[win]
-    local scene = opened[win]
-    local free = scene
-    for _, s in ipairs(w.scenes) do if CTProbeDB.armed[s] then free = true end end
-    if not free then return end
-    local countLabel = label("", w.count, w.arg)
-    local ok, n = pcall(call, w.count, w.arg) -- read first: the scene decides the label it is stored under
-    say(("window %s: %s, count %s"):format(win, e or "update", ok and tostring(n) or "error")) -- every armed event, so the order shows
-    if not ok then
-        store(countLabel, function() return call(w.count, w.arg) end, nil, win) -- the error entry tells ct.py why the window is missing
-        for _, s in ipairs(w.scenes) do CTProbeDB.armed[s] = nil end
-        say(("window %s: %s raised an error, so nothing more is recorded"):format(win, w.count))
-        return
-    end
-    if type(n) ~= "number" or n < 1 then
-        if win == "trainer" then
-            local f = {}
-            for _, t in ipairs(FILTERS) do f[#f + 1] = t .. "=" .. tostring((try("GetTrainerServiceTypeFilter", t))) end
-            local shown = try("GetTrainerServiceTypeFilter", "available") or try("GetTrainerServiceTypeFilter", "unavailable")
-            if shown then say(("window trainer: no rows yet (filter %s); waiting for the next update"):format(table.concat(f, " "))) -- the first event comes before the rows
-            else say(("window trainer: no rows (filter %s); tick Available and Unavailable in the trainer's filter"):format(table.concat(f, " "))) end
-        else say(("window %s: no rows yet; waiting for the next update"):format(win)) end
-        return
-    end
-    local why
-    if not scene then scene, why = sceneFor(win, n) end
-    if not scene then say(("window %s: %s"):format(win, why)) return end
-    local rows = rowsFor(win, scene, n)
-    if win == "trainer" and #rows == 0 then say("window trainer: only header rows; open the categories or tick Unavailable and Used in the filter") return end
-    if win == "auction" and not complete(rows) then say("window auction: rows not complete yet; waiting for the next update") return end
-    local prefix = scene == w.scenes[#w.scenes] and "" or scene .. ":"
-    for l, entry in pairs(CTProbeDB.fixtures) do if entry.scene == scene then CTProbeDB.fixtures[l] = nil end end -- the last update wins
-    store(prefix .. countLabel, function() return call(w.count, w.arg) end, nil, win, scene)
-    for _, i in ipairs(rows) do
-        for _, name in ipairs(w.rows) do
-            if w.arg then recordCall(win, scene, prefix, name, w.arg, i) else recordCall(win, scene, prefix, name, i) end -- a nil first argument would end the list
-        end
-    end
-    if w.money then recordCall(win, scene, scene .. ":", "GetMoney") end
-    if win == "trainer" then
-        recordCall(win, scene, scene .. ":", "IsTradeskillTrainer") -- what told the scene, and the client's 1 or nil
-        for _, t in ipairs(FILTERS) do recordCall(win, scene, scene .. ":", "GetTrainerServiceTypeFilter", t) end
-    end
-    if win == "merchant" then for _, i in ipairs(rows) do local id = itemId(i); if id then recordItem(id) end end end
-    CTProbeDB.armed[scene] = nil
-    if win ~= "auction" then opened[win] = scene end
-    say(("window %s: recorded the count and %d rows as %s"):format(win, #rows, scene))
-end
--- An itemKey argument is written as itemKey:<itemID> in the label and stored whole with the call. The results stay until the search changes:
--- the last event of an armed scene wins, and the scene counts as recorded after its first event with rows.
-local function argText(v) return type(v) == "table" and ("itemKey:" .. tostring(v.itemID)) or tostring(v) end
-captureModern = function(scene, ...)
-    if not (CTProbeDB and CTProbeDB.armed and (CTProbeDB.armed[scene] or opened[scene])) then return end
-    local first = ...
-    if scene ~= "browse" and first == nil then return end
-    for l, entry in pairs(CTProbeDB.fixtures) do if entry.scene == scene then CTProbeDB.fixtures[l] = nil end end
-    local n = 0
-    for _, c in ipairs(MODERN[scene].calls(first)) do
-        local name, args, parts, hasTable = c[1], { n = #c - 1 }, {}, false
-        for i = 2, #c do args[i - 1] = c[i]; parts[i - 1] = argText(c[i]); if type(c[i]) == "table" then hasTable = true end end
-        local e = store(name .. "(" .. table.concat(parts, ",") .. ")", function() return call(name, unpack(args, 1, args.n)) end, nil, "auction", scene, hasTable and args or nil)
-        if e.values and e.values[1] and e.values[1].type == "table" then n = n + 1 end
-    end
-    if n > 0 then CTProbeDB.armed[scene] = nil; opened[scene] = true end
-    say(("window auction: %s, %d table results recorded as %s"):format(MODERN[scene].event, n, scene))
-end
-local function arm(only)
-    if not CTProbeDB then say("record arm: saved variables are not loaded yet") return end
-    CTProbeDB.fixtures = CTProbeDB.fixtures or {}
-    for l, entry in pairs(CTProbeDB.fixtures) do if entry.window then CTProbeDB.fixtures[l] = nil end end -- a new run starts with no old window rows
-    CTProbeDB.armed = { merchant = true, gear = true, trainer = true, class = true, auction = true }
-    for k in pairs(opened) do opened[k] = nil end -- a window left open from before arming counts as a new opening
-    if rawget(_G, "C_AuctionHouse") and C_AuctionHouse.GetBrowseResults then -- Forever's auction house; Era has the list calls instead
-        for scene, m in pairs(MODERN) do if windowEvents[m.event] then CTProbeDB.armed[scene] = true end end
-    end
-    if not windowEvents.AUCTION_ITEM_LIST_UPDATE then
-        CTProbeDB.armed.auction = nil
-        CTProbeDB.fixtures["GetNumAuctionItems(list)"] = { error = "AUCTION_ITEM_LIST_UPDATE is not an event on this client", window = "auction" }
-    end
-    if only and only ~= "" then -- /ctp record arm class browse: only the named scenes, so a focused run ends with nothing left
-        local want, unknown = {}, {}
-        for w in only:gmatch("%S+") do if CTProbeDB.armed[w] then want[w] = true else unknown[#unknown + 1] = w end end
-        for s in pairs(CTProbeDB.armed) do if not want[s] then CTProbeDB.armed[s] = nil end end
-        if #unknown > 0 then say("record arm: not a scene on this client: " .. table.concat(unknown, ", ")) end
-    end
-    CTProbeDB.armedList = {}
-    for _, s in ipairs({ "gear", "merchant", "class", "trainer", "auction", "browse", "itemsearch", "commodity" }) do
-        if CTProbeDB.armed[s] then CTProbeDB.armedList[#CTProbeDB.armedList + 1] = s end
-    end
-    say("armed: open an armor or weapon vendor and another vendor, a class trainer and a profession trainer, and search the auction house; /ctp record status shows what is left; then /reload. Run /ctp record first")
-end
-local function status()
-    if not (CTProbeDB and CTProbeDB.armed) then say("record status: not armed") return end
-    local left, done = {}, {}
-    for _, s in ipairs(CTProbeDB.armedList or {}) do -- only what this arm asked for
-        if CTProbeDB.armed[s] then left[#left + 1] = s else done[#done + 1] = s end
-    end
-    say(("record status: recorded %s; still waiting for %s"):format(#done > 0 and table.concat(done, ", ") or "nothing", #left > 0 and table.concat(left, ", ") or "nothing"))
-end
-
--- /ctp record <call> (#214): one call a developer names, such as /ctp record GetItemInfo(6948). The last part of the name must read as a
--- query (Get, Is, Has, Can or Num, or a Unit read, then a capital letter) and not be on ACTS, the query-named calls that act. Each
--- argument is a literal (a number, true, false, nil, quoted text or a bare word read as text): nothing in the command runs as code.
-local QUERY = { "Get", "Is", "Has", "Can", "Num", "Unit" }
-local ACTS = { GetQuestReward = true } -- takes the quest reward the argument names
-local function literal(s)
-    s = s:match("^%s*(.-)%s*$")
-    local n = s:match("^%-?%d+%.?%d*$") and tonumber(s)
-    if n then return true, n end
-    if s == "true" then return true, true elseif s == "false" then return true, false elseif s == "nil" then return true, nil end
-    local q = s:sub(1, 1)
-    if (q == '"' or q == "'") and #s >= 2 and s:sub(-1) == q and not s:sub(2, -2):find(q, 1, true) and not s:find("\\", 1, true) then return true, s:sub(2, -2) end
-    if s:match("^[%a_][%w_]*$") then return true, s end
-    return false
-end
-local function splitArgs(text) -- commas inside quotes stay in the argument; nil when a quote is not closed
-    local parts, cur, quote = {}, "", nil
-    for i = 1, #text do
-        local c = text:sub(i, i)
-        if quote then cur = cur .. c; if c == quote then quote = nil end
-        elseif c == '"' or c == "'" then quote = c; cur = cur .. c
-        elseif c == "," then parts[#parts + 1] = cur; cur = ""
-        else cur = cur .. c end
-    end
-    if quote then return nil end
-    if #parts > 0 or cur:match("%S") then parts[#parts + 1] = cur end
-    return parts
-end
-local function argText(v)
-    if type(v) == "string" then return v:match("^[%a_][%w_]*$") and v or ("%q"):format(v) end
-    return tostring(v)
-end
--- A personal call: an argument that names a player unit, or a return that is or holds the character's name, realm, GUID or money.
-local function personal(args, r)
-    for i = 1, args.n do
-        local a = args[i]
-        if type(a) == "string" and UnitIsPlayer then local ok, p = pcall(UnitIsPlayer, a); if ok and p then return true end end
-    end
-    local function get(f, ...) if type(f) == "function" then local ok, v = pcall(f, ...); if ok then return v end end end
-    local words, money = {}, get(GetMoney)
-    for _, w in ipairs({ get(UnitName, "player"), get(GetRealmName), get(GetNormalizedRealmName), get(UnitGUID, "player") }) do
-        if type(w) == "string" and w ~= "" then words[#words + 1] = w end
-    end
-    local function holds(v, depth)
-        if type(v) == "string" then for _, w in ipairs(words) do if v:find(w, 1, true) then return true end end
-        elseif type(v) == "number" then return money ~= nil and v == money
-        elseif type(v) == "table" and depth < 4 then for k, x in pairs(v) do if holds(k, depth + 1) or holds(x, depth + 1) then return true end end end
-        return false
-    end
-    for i = 2, r.n do if holds(r[i], 1) then return true end end
-    return false
-end
-local function recordOne(text)
-    if not CTProbeDB then say("record: saved variables are not loaded yet") return end
-    local name, inner = text:match("^%s*([%a_][%w_%.]*)%s*%((.*)%)%s*$")
-    if not name then say("record: write one call, such as /ctp record GetItemInfo(6948)") return end
-    local last, query = name:match("([^.]+)$"), false
-    for _, p in ipairs(QUERY) do if last:match("^" .. p .. "%u") then query = true end end
-    if not query or ACTS[last] then say(("record: %s is not a read-only call; the name must start with Get, Is, Has, Can, Num or Unit"):format(name)) return end
-    local parts = splitArgs(inner)
-    if not parts then say("record: a quote is not closed") return end
-    local args, shown = { n = #parts }, {}
-    for i, p in ipairs(parts) do
-        local ok, v = literal(p)
-        if not ok then say(("record: argument %d (%s) is not a number, true, false, nil or text"):format(i, p)) return end
-        args[i], shown[i] = v, argText(v)
-    end
-    CTProbeDB.fixtures = CTProbeDB.fixtures or {}
-    if not CTProbeDB.fixtures["GetBuildInfo()"] then store("GetBuildInfo()", function() return GetBuildInfo() end) end -- ct.py reads the client from it
-    local label = name .. "(" .. table.concat(shown, ", ") .. ")"
-    local r = pack(pcall(call, name, unpack(args, 1, args.n)))
-    local typeOnly = r[1] and personal(args, r) or nil
-    local entry = store(label, function() if not r[1] then error(r[2], 0) end; return unpack(r, 2, r.n) end, typeOnly, nil, nil, args)
-    entry.picked = true
-    if entry.error then say(("record: %s raised an error: %s"):format(label, entry.error))
-    else say(("record: %s recorded, %d values%s; /reload to save it"):format(label, entry.n, typeOnly and ", by type only (it holds a personal value)" or "")) end
-end
+local pack, try = ctNS.pack, ctNS.tryRead
 
 -- v10 (#298, #286): measures the fake client's level 7 guesses. CTProbeDB.measure holds plain data, never a name, realm, money or
 -- another player's text: chat is recorded by event name only. What runs at load and login fills itself; combat, Shift, /ctp item
@@ -682,24 +293,7 @@ do
     local cf = rawget(_G, "ChatFrame1")
     M.chatFrame = { objectType = method(cf, "GetObjectType"), setFont = type(cf and cf.SetFont), setFontObject = type(cf and cf.SetFontObject),
         addMessage = type(cf and cf.AddMessage) }
-    -- #388: does a C_Timer.After(0) made inside a timer callback (or an OnUpdate handler) run in the same drawn frame? frameNo counts OnUpdates.
-    M.timers = {}
-    do
-        local function record(key, first, second)
-            M.timers[key] = { frame1 = first.frame, frame2 = second.frame, time1 = first.time, time2 = second.time, sameFrame = first.frame == second.frame,
-                sameTime = first.time == second.time }
-        end
-        C_Timer.After(0, function()
-            local first = { frame = frameNo, time = now() }
-            C_Timer.After(0, function() record("afterInAfter", first, { frame = frameNo, time = now() }) end)
-        end)
-        local once = CreateFrame("Frame")
-        once:SetScript("OnUpdate", function(self)
-            self:SetScript("OnUpdate", nil)
-            local first = { frame = frameNo, time = now() }
-            C_Timer.After(0, function() record("afterInOnUpdate", first, { frame = frameNo, time = now() }) end)
-        end)
-    end
+    ctNS.measureTimers(M, function() return frameNo end, now)
     -- #389: the text debugstack returns from a nested call in this file (a -> b -> debugstack), as the game wrote it.
     M.debugstack = {}
     do
@@ -1051,6 +645,8 @@ do
         if old.modifier and #(old.modifier.presses or {}) >= MOD_MAX then M.modifier = old.modifier end
         if old.chat and #(old.chat.order or {}) >= ORDER_MAX then M.chat.order = old.chat.order end
         if old.tooltip then M.tooltip = old.tooltip end
+        M.behavior = old.behavior
+        M.freezeWrites, M.tableKeys = old.freezeWrites, old.tableKeys
         if old.widgets then M.widgets = old.widgets end -- v17: the widget readings are slow to repeat, and a collect run spans reloads
         CTProbeDB.measure = M
         M.build = table.concat({ GetBuildInfo() }, " ")
@@ -1206,6 +802,7 @@ local function harvestMaps()
         local info = C_Map.GetMapInfo(id)
         if not info then return end
         local m = { name = info.name, mapType = info.mapType, parent = info.parentMapID }
+        if type(info.flags) == "number" then m.flags = info.flags end
         if type(info.areaID) == "number" then m.areaID = info.areaID end -- only when this client's map info carries one
         local okg, group = pcall(C_Map.GetMapGroupID, id)
         if okg and type(group) == "number" then
@@ -1294,6 +891,11 @@ local function itemInfo(id, instantOnly)
     local e = { name = name, quality = r[4], level = r[5], equipLoc = r[10], icon = r[11], bindType = type(r[15]) == "number" and r[15] or nil }
     local nils = {}
     for p = 2, r.n do if r[p] == nil then nils[#nils + 1] = p - 1 end end
+    if type(r[9]) == "number" and r[9] > 0 and r[9] % 1 == 0 then e.maxStack = r[9] end -- GetItemInfo return 8 after pcall
+    -- The pcall status precedes the static item returns. Keep zero, false and empty text.
+    e.minLevel, e.sellPrice, e.expansionID, e.setID = r[6], r[12], r[16], r[17]
+    if type(r[18]) == "boolean" then e.isCraftingReagent = r[18] end
+    if type(r[19]) == "string" then e.itemDescription = r[19] end
     e.nReturns = r.n - 1 -- v17: how many values the client returns, and which of them are nil
     if #nils > 0 then e.nilReturns = nils end
     if inst then
@@ -1329,6 +931,7 @@ local function harvestItems(first, last, onDone)
     if not first then say("harvest: write the item id range, such as /ctp harvest items 1 60000") return end
     local h = harvestDB()
     h.items = h.items or {}
+    ctNS.harvestingItems = true
     itemRun = itemRun + 1
     local run = itemRun
     itemPending = {}
@@ -1354,6 +957,7 @@ local function harvestItems(first, last, onDone)
     end)
     local request = C_Item and C_Item.RequestLoadItemDataByID
     local function finish()
+        ctNS.harvestingItems = nil
         itemEvents:SetScript("OnEvent", nil)
         local silent = pendingN + lateN -- no answer in time: an old row stays, it is not proof the item is gone
         itemPending = {}
@@ -1437,35 +1041,7 @@ end
 -- position } } keeps only the count and the Lua type of each return (a boolean as "true" or "false", a missing one as "nil"): never a
 -- string, number, link or name, so nothing personal is saved. A call that raised stores { err = true } with no message. The calls are
 -- spread over frames so the game does not stop the script. ct.py shapes turns the saved table into tools/clients/measured-shapes.json.
-local SHAPE_NAMES = [[
-GetInventoryItemLink GetInventoryItemID GetInventoryItemTexture GetShapeshiftFormInfo
-GetSpecializationInfoByID GetPartyAssignment GetLootSlotLink GetPetActionInfo GetQuestLogItemLink
-GetNumQuestLeaderBoards GetNumShapeshiftForms GetShapeshiftForm GetRaidRosterInfo GetSpecializationRole
-GetQuestItemLink GetAchievementInfo GetClassInfo GetText GetQuestLogLeaderBoard GetNumClasses
-GetNumGuildMembers GetActiveTitle GetNumQuestChoices GetNumAvailableQuests GetNumActiveQuests
-GetInventoryItemQuality GetCurrentKeyBoardFocus GetChannelName GetShapeshiftFormID GetNumSpecializations
-GetPetActionCooldown GetLootSlotInfo GetGuildRosterInfo GetBattlefieldStatus GetAchievementNumCriteria
-GetAchievementCriteriaInfo GetQuestID GetLootRollItemInfo GetChannelList GetFlyoutSlotInfo GetFlyoutInfo
-UnitAura GetQuestLogTitle GetMoney GetCombatRatingBonus GetNumMacros GetNumBindings GetInventoryItemDurability
-GetInboxHeaderInfo GetBinding GetAvailableTitle GetAvailableQuestInfo GetArenaOpponentSpec HasPetUI
-GetReadyCheckStatus UnitClassification GetWeaponEnchantInfo GetSpellCritChance GetSpellBonusHealing
-GetSpellBonusDamage GetCritChance GetMacroSpell IsSpellKnownOrOverridesKnown GetShapeshiftFormCooldown
-HasNewMail GetNumArenaOpponentSpecs UnitRangedDamage UnitAttackPower IsSpellInRange GetUnitSpeed
-GetRangedCritChance GetPlayerFacing GetInventorySlotInfo IsActiveBattlefieldArena GetRepairAllCost
-GetQuestLink GetNumBattlefieldScores GetLootRollTimeLeft GetLootRollItemLink GetInboxNumItems
-GetBattlefieldPortExpiration GetAverageItemLevel GetAchievementLink CanMerchantRepair UnitStat
-UnitRangedAttackPower UnitAttackSpeed GetTalentInfo GetRuneCooldown GetParryChance GetNumQuestLogEntries
-GetManaRegen GetItemCount GetDodgeChance GetComboPoints GetBlockChance IsQuestCompletable GetProfessions
-GetProfessionInfo GetNumGuildBankTabs GetLootSlotType GetInventoryItemCooldown GetInventoryItemCount
-UnitIsTapDenied UnitIsFeignDeath UnitInVehicle UnitHasVehicleUI UnitDefense UnitBuff UnitArmor IsItemInRange
-IsFlying GetSpellHitModifier GetHitModifier GetCombatRating GetArmorPenetration GetActiveTalentGroup
-GetGuildBankItemInfo GetTalentInfoByID GetSpellBaseCooldown GetPetActionSlotUsable GetNumLanguages
-GetLanguageByIndex GetLFGQueueStats GetInboxItem GetFramesRegisteredForEvent CanGuildBankRepair
-UnitHasIncomingResurrection GetPetExperience IsMounted IsMetaKeyDown GetSpellSubtext GetSpellPowerCost
-GetSpellLink GetSpellCharges GetQuestLogSelection GetNumTalents GetNumQuestWatches GetItemInfoInstant GetHaste
-GetCoinTextureString IsGuildMember GetTalentLink GetQuestLogSpecialItemInfo GetQuestItemInfo
-GetMerchantItemCostItem GetGuildBankTabInfo GetGuildBankItemLink GetCurrentGuildBankTab GetCategoryList
-]]
+local SHAPE_NAMES = ctNS.probeLists.SHAPE_NAMES
 local SHAPE_PER_FRAME = 10
 local shapeRun -- the frame of the running scan, nil when none runs
 local function shapeJobs(name)
@@ -1501,9 +1077,11 @@ local function shapes(onDone, names, merge) -- names: only these (v19, Forever p
     local key = tostring(v) .. "." .. tostring(b)
     CTProbeDB.shapes = CTProbeDB.shapes or {}
     CTProbeDB.shapesInfo = CTProbeDB.shapesInfo or {}
-    local db = merge and CTProbeDB.shapes[key] or {}
-    CTProbeDB.shapes[key] = db -- a fresh run of this build replaces the one before it
-    CTProbeDB.shapesInfo[key] = { toc = toc }
+    -- Keep queued names out of the saved completion list until the part finishes.
+    local db, info = {}, { toc = toc }
+    if merge then
+        for name, rows in pairs(CTProbeDB.shapes[key] or {}) do db[name] = rows end
+    end
     local queue, funcs = {}, 0
     local only
     if names then only = {}; for _, n in ipairs(names) do only[n] = true end end
@@ -1523,6 +1101,7 @@ local function shapes(onDone, names, merge) -- names: only these (v19, Forever p
             local job = queue[i]
             if not job then
                 self:SetScript("OnUpdate", nil)
+                CTProbeDB.shapes[key], CTProbeDB.shapesInfo[key] = db, info
                 shapeRun = nil
                 say(("shapes: %d functions recorded; /reload to save"):format(funcs))
                 if onDone then onDone() end
@@ -1548,154 +1127,9 @@ end
 -- CTProbeDB.harvest) and not the name of a unit in use, the realm, the guild or the BattleTag. Every other string is stored as
 -- { redacted = true, len = n }. A table key must look like a field name (lower case first, or an enum token), else the entry is
 -- dropped. A function, a userdata or a table that does not fit makes the template { err = true }. ct.py values re-checks it all.
-local VALUE_NAMES = [[
-C_ActionBar.GetActionChargeDuration C_ActionBar.GetActionCharges C_ActionBar.GetActionCooldown
-C_ActionBar.GetActionCooldownDuration C_ActionBar.GetActionDisplayCount
-C_ActionBar.GetActionLossOfControlCooldownDuration C_ActionBar.GetActionLossOfControlCooldownInfo
-C_ActionBar.GetActionTexture C_ActionBar.HasAction C_ActionBar.IsActionInRange C_ActionBar.IsAssistedCombatAction
-C_AddOns.DoesAddOnExist C_AddOns.GetAddOnEnableState C_AddOns.GetAddOnInfo C_AddOns.GetNumAddOns
-C_AddOns.IsAddOnLoadOnDemand C_ArtifactUI.IsEquippedArtifactDisabled C_AssistedCombat.GetNextCastSpell
-C_AzeriteItem.FindActiveAzeriteItem C_AzeriteItem.GetAzeriteItemXPInfo C_AzeriteItem.GetPowerLevel
-C_AzeriteItem.IsAzeriteItemAtMaxLevel C_AzeriteItem.IsAzeriteItemEnabled C_CVar.GetCVar C_CVar.GetCVarBitfield
-C_CVar.GetCVarBool C_CVar.GetCVarDefault C_CVar.GetCVarInfo C_ChallengeMode.GetActiveChallengeMapID
-C_ChallengeMode.GetActiveKeystoneInfo C_ChallengeMode.GetAffixInfo C_ChallengeMode.GetDungeonScoreRarityColor
-C_ChallengeMode.GetMapTable C_ChallengeMode.GetMapUIInfo C_ChallengeMode.GetOverallDungeonScore
-C_ChallengeMode.GetSlottedKeystoneInfo C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor
-C_ChallengeMode.HasSlottedKeystone C_ChallengeMode.IsChallengeModeActive C_ClassColor.GetClassColor
-C_ClassTalents.GetActiveConfigID C_ClassTalents.GetConfigIDsBySpecID C_ClassTalents.GetLastSelectedSavedConfigID
-C_Container.GetContainerItemCooldown C_Container.GetContainerItemID C_Container.GetContainerItemInfo
-C_Container.GetContainerItemLink C_Container.GetContainerItemQuestInfo C_Container.GetContainerNumFreeSlots
-C_Container.GetContainerNumSlots C_Container.GetItemCooldown C_ContentTracking.GetTrackedIDs
-C_CooldownViewer.GetCooldownViewerCooldownInfo C_CooldownViewer.IsCooldownViewerAvailable C_CreatureInfo.GetClassInfo
-C_CreatureInfo.GetRaceInfo C_CurrencyInfo.GetCoinTextureString C_CurrencyInfo.GetCurrencyInfo
-C_DateAndTime.GetCurrentCalendarTime C_DateAndTime.GetSecondsUntilDailyReset C_EditMode.GetLayouts
-C_EncounterJournal.GetSectionInfo C_EncounterTimeline.GetEventInfo C_EncounterTimeline.GetEventList
-C_EncounterTimeline.GetEventState C_EncounterTimeline.GetEventTimeRemaining C_EncounterTimeline.GetViewType
-C_EncounterTimeline.HasActiveEvents C_EncounterTimeline.IsFeatureAvailable C_Engraving.GetRuneForEquipmentSlot
-C_Engraving.IsEngravingEnabled C_EquipmentSet.GetEquipmentSetIDs C_EquipmentSet.GetEquipmentSetInfo
-C_EventUtils.IsEventValid C_GameRules.IsGameRuleActive C_GameRules.IsHardcoreActive C_GossipInfo.GetActiveQuests
-C_GossipInfo.GetAvailableQuests C_GossipInfo.GetFriendshipReputation C_GossipInfo.GetNumActiveQuests
-C_GossipInfo.GetNumAvailableQuests C_GossipInfo.GetOptions C_HouseEditor.IsHouseEditorActive
-C_IncomingSummon.HasIncomingSummon C_InputInterfaceStyle.GetCurrentStyle C_InstanceEncounter.IsEncounterInProgress
-C_InstanceEncounter.IsEncounterSuppressingRelease C_Item.CanScrapItem C_Item.DoesItemExist C_Item.DoesItemExistByID
-C_Item.GetCurrentItemLevel C_Item.GetDetailedItemLevelInfo C_Item.GetItemClassInfo C_Item.GetItemCooldown
-C_Item.GetItemCount C_Item.GetItemFamily C_Item.GetItemGem C_Item.GetItemIDByGUID C_Item.GetItemIDForItemInfo
-C_Item.GetItemIcon C_Item.GetItemIconByID C_Item.GetItemInfo C_Item.GetItemInfoInstant C_Item.GetItemLink
-C_Item.GetItemLinkByGUID C_Item.GetItemNameByID C_Item.GetItemQualityByID C_Item.GetItemQualityColor
-C_Item.GetItemSetInfo C_Item.GetItemSpell C_Item.GetItemStats C_Item.GetItemSubClassInfo C_Item.IsBound
-C_Item.IsBoundToAccountUntilEquip C_Item.IsConsumableItem C_Item.IsCosmeticItem C_Item.IsCurrentItem
-C_Item.IsEquippableItem C_Item.IsEquippedItem C_Item.IsItemInRange C_Item.IsItemKeystoneByID C_Item.IsLocked
-C_Item.IsUsableItem C_LFGList.GetActivityInfoTable C_LFGList.GetSearchResultInfo C_LootHistory.GetItem
-C_LootHistory.GetNumItems C_LootHistory.GetPlayerInfo C_LossOfControl.GetActiveLossOfControlData
-C_LossOfControl.GetActiveLossOfControlDataCount C_Map.CanSetUserWaypointOnMap C_Map.GetAreaInfo
-C_Map.GetBestMapForUnit C_Map.GetMapArtLayers C_Map.GetMapChildrenInfo C_Map.GetMapGroupID
-C_Map.GetMapGroupMembersInfo C_Map.GetMapInfo C_Map.GetMapRectOnMap C_Map.GetMapWorldSize C_Map.GetPlayerMapPosition
-C_Map.GetWorldPosFromMapPos C_MapExplorationInfo.GetExploredMapTextures C_Minimap.GetNumTrackingTypes
-C_Minimap.GetTrackingInfo C_Minimap.GetViewRadius C_MountJournal.GetMountInfoByID
-C_MythicPlus.GetOwnedKeystoneChallengeMapID C_MythicPlus.GetOwnedKeystoneLevel C_NamePlate.GetNamePlateForUnit
-C_NamePlate.GetNamePlates C_PartyInfo.GetLootMethod C_PetBattles.IsInBattle C_PetInfo.GetPetFoodTypes
-C_PetInfo.GetPetHappiness C_PlayerInfo.GetContentDifficultyCreatureForPlayer
-C_PlayerInfo.GetContentDifficultyQuestForPlayer C_PlayerInfo.GetPlayerMythicPlusRatingSummary C_PvP.GetScoreInfo
-C_PvP.GetZonePVPInfo C_PvP.IsWarModeDesired C_QuestLog.GetAllCompletedQuestIDs C_QuestLog.GetInfo
-C_QuestLog.GetLogIndexForQuestID C_QuestLog.GetMaxNumQuestsCanAccept C_QuestLog.GetNextWaypointText
-C_QuestLog.GetNumQuestLogEntries C_QuestLog.GetQuestInfo C_QuestLog.GetQuestObjectives C_QuestLog.GetQuestTagInfo
-C_QuestLog.GetQuestWatchType C_QuestLog.GetSelectedQuest C_QuestLog.GetTitleForQuestID C_QuestLog.IsComplete
-C_QuestLog.IsFailed C_QuestLog.IsOnQuest C_QuestLog.IsPushableQuest C_QuestLog.IsQuestFlaggedCompleted
-C_Reputation.GetFactionDataByID C_Reputation.GetGuildFactionData C_Reputation.GetWatchedFactionData
-C_RestrictedActions.IsAddOnRestrictionActive C_Scenario.GetStepInfo C_ScenarioInfo.GetCriteriaInfo
-C_Seasons.GetActiveSeason C_Seasons.HasActiveSeason C_Secrets.CanCompareUnitTokens C_Secrets.GetSpellAuraSecrecy
-C_Secrets.HasSecretRestrictions C_Secrets.ShouldAurasBeSecret C_Secrets.ShouldCooldownsBeSecret
-C_Secrets.ShouldUnitIdentityBeSecret C_SpecializationInfo.GetActiveSpecGroup
-C_SpecializationInfo.GetAllSelectedPvpTalentIDs C_SpecializationInfo.GetInspectSpecialization
-C_SpecializationInfo.GetNumSpecializationsForClassID C_SpecializationInfo.GetPvpTalentSlotInfo
-C_SpecializationInfo.GetSpecialization C_SpecializationInfo.GetSpecializationInfo C_SpecializationInfo.GetTalentInfo
-C_Spell.DoesSpellExist C_Spell.GetOverrideSpell C_Spell.GetSchoolString C_Spell.GetSpellCastCount
-C_Spell.GetSpellChargeDuration C_Spell.GetSpellCharges C_Spell.GetSpellCooldown C_Spell.GetSpellDescription
-C_Spell.GetSpellIDForSpellIdentifier C_Spell.GetSpellInfo C_Spell.GetSpellLink
-C_Spell.GetSpellLossOfControlCooldownInfo C_Spell.GetSpellMaxCumulativeAuraApplications C_Spell.GetSpellName
-C_Spell.GetSpellPowerCost C_Spell.GetSpellSubtext C_Spell.GetSpellTexture C_Spell.IsAutoRepeatSpell
-C_Spell.IsCurrentSpell C_Spell.IsSpellDataCached C_Spell.IsSpellHarmful C_Spell.IsSpellHelpful
-C_Spell.IsSpellImportant C_Spell.IsSpellInRange C_Spell.IsSpellPassive C_Spell.IsSpellUsable
-C_SpellActivationOverlay.IsSpellOverlayed C_SpellBook.FindSpellBookSlotForSpell C_SpellBook.GetNumSpellBookSkillLines
-C_SpellBook.GetSpellBookItemInfo C_SpellBook.GetSpellBookItemName C_SpellBook.GetSpellBookItemTexture
-C_SpellBook.GetSpellBookItemType C_SpellBook.GetSpellBookSkillLineInfo C_SpellBook.HasPetSpells
-C_SpellBook.IsSpellInSpellBook C_SpellBook.IsSpellKnown C_SpellBook.IsSpellKnownOrInSpellBook C_StorePublic.IsEnabled
-C_Texture.GetAtlasInfo C_TooltipInfo.GetHyperlink C_TooltipInfo.GetUnit C_ToyBox.GetToyInfo C_Traits.GetConfigInfo
-C_Traits.GetDefinitionInfo C_Traits.GetEntryInfo C_Traits.GetGroupCurrencyInfo C_Traits.GetGroupDisplayInfoByTreeID
-C_Traits.GetNodeInfo C_Traits.GetTreeInfo C_Traits.GetTreeNodes C_UIFileAsset.IsKnownFile
-C_UnitAuras.GetAuraDataByAuraInstanceID C_UnitAuras.GetAuraDataByIndex C_UnitAuras.GetAuraDataBySlot
-C_UnitAuras.GetAuraDataBySpellName C_UnitAuras.GetAuraDispelTypeColor C_UnitAuras.GetAuraDuration
-C_UnitAuras.GetAuraSlots C_UnitAuras.GetBuffDataByIndex C_UnitAuras.GetDebuffDataByIndex
-C_UnitAuras.GetPlayerAuraBySpellID C_UnitAuras.GetUnitAuraBySpellID C_UnitAuras.GetUnitAuras
-C_UnitAuras.IsAuraFilteredOutByInstanceID C_XMLUtil.GetTemplateInfo CanExitVehicle CanInspect ConsoleGetAllCommands CanMerchantRepair
-DoesTemplateExist FindSpellBookSlotBySpellID GetAchievementCriteriaInfo GetAchievementInfo GetAchievementLink
-GetAchievementNumCriteria GetActionCharges GetActionCooldown GetActionInfo GetActionLossOfControlCooldown
-GetActiveQuestID GetActiveTalentGroup GetActiveTitle GetArenaOpponentSpec GetArmorPenetration GetAvailableQuestInfo
-GetAvailableTitle GetAverageItemLevel GetBattlefieldPortExpiration GetBattlefieldScore GetBattlefieldStatus
-GetBindLocation GetBinding GetBindingAction GetBindingFromClick GetBindingKey GetBindingName GetBindingText
-GetBlockChance GetCVar GetCVarBool GetCVarDefault GetClassInfo GetCoinTextureString GetCombatRating
-GetCombatRatingBonus GetComboPoints GetCraftDisplaySkillLine GetCraftInfo GetCraftItemLink GetCraftNumReagents
-GetCraftReagentInfo GetCraftReagentItemLink GetCritChance GetCurrentBindingSet GetCurrentCombatTextEventInfo
-GetCurrentKeyBoardFocus GetCursorInfo GetDetailedItemLevelInfo GetDifficultyColor GetDifficultyInfo GetDodgeChance
-GetExpansionLevel GetExpertise GetExpertisePercent GetFactionInfo GetFactionInfoByID GetFileIDFromPath GetFlyoutInfo
-GetFlyoutSlotInfo GetFramerate GetGameTime GetGroupPreviewTalentPointsSpent GetGuildBankItemInfo GetHaste
-GetHitModifier GetInspectSpecialization GetInstanceInfo GetInventoryItemCooldown GetInventoryItemCount
-GetInventoryItemDurability GetInventoryItemID GetInventoryItemLink GetInventoryItemQuality GetInventoryItemTexture
-GetInventorySlotInfo GetItemCount GetItemIcon GetItemInfoInstant GetItemQualityColor GetItemStats GetLifesteal
-GetLooseMacroIcons GetLooseMacroItemIcons GetLootRollItemInfo GetLootRollItemLink GetLootRollTimeLeft GetLootSlotInfo
-GetLootSlotLink GetLootSlotType GetLootSpecialization GetMacroIcons GetMacroItemIcons GetMacroSpell GetManaRegen
-GetMasteryEffect GetMaxLevelForExpansionLevel GetMaxLevelForPlayerExpansion GetMaxPlayerLevel GetMeleeHaste
-GetMinimapZoneText GetMirrorTimerInfo GetMirrorTimerProgress GetModifiedClick GetMouseFoci GetNetStats
-GetNumActiveQuests GetNumArenaOpponentSpecs GetNumAvailableQuests GetNumBattlefieldScores GetNumBindings GetNumClasses
-GetNumCrafts GetNumGroupMembers GetNumGuildBankTabs GetNumGuildMembers GetNumLootItems GetNumMacros GetNumQuestChoices
-GetNumQuestLeaderBoards GetNumQuestLogEntries GetNumQuestWatches GetNumShapeshiftForms GetNumSkillLines
-GetNumSpecGroups GetNumSpecializations GetNumSpellTabs GetNumSubgroupMembers GetNumTalentGroups GetNumTalentTabs
-GetNumTalents GetNumTradeSkills GetParryChance GetPartyAssignment GetPetActionCooldown GetPetActionInfo
-GetPetExperience GetPhysicalScreenSize GetPlayerFacing GetPlayerInfoByGUID GetPowerRegen GetPrimaryTalentTree
-GetProfessionInfo GetProfessions GetPvpTalentInfoByID GetQuestID GetQuestIndexForWatch GetQuestItemInfo
-GetQuestItemLink GetQuestLink GetQuestLogIndexByID GetQuestLogItemLink GetQuestLogLeaderBoard GetQuestLogRewardMoney
-GetQuestLogRewardXP GetQuestLogSelection GetQuestLogSpecialItemInfo GetQuestLogTitle GetQuestProgressBarPercent
-GetQuestsCompleted GetRaidTargetIndex GetRangedCritChance GetRangedHaste GetReadyCheckStatus GetRealZoneText
-GetRepairAllCost GetRestState GetRuneCooldown GetRuneType GetScreenHeight GetScreenWidth GetServerTime
-GetShapeshiftForm GetShapeshiftFormCooldown GetShapeshiftFormID GetShapeshiftFormInfo GetShieldBlock GetSkillLineInfo
-GetSpecializationInfoByID GetSpecializationInfoForClassID GetSpecializationRole GetSpellBaseCooldown
-GetSpellBonusDamage GetSpellBonusHealing GetSpellBookItemInfo GetSpellBookItemName GetSpellBookItemTexture
-GetSpellCharges GetSpellCooldown GetSpellCount GetSpellCritChance GetSpellHitModifier GetSpellInfo GetSpellLink
-GetSpellPenetration GetSpellPowerCost GetSpellSubtext GetSpellTabInfo GetSpellTexture GetSubZoneText
-GetTalentGroupRole GetTalentInfo GetTalentInfoByID GetTalentLink GetTalentTabInfo GetText GetThreatStatusColor
-GetTickTime GetTotemDuration GetTotemInfo GetTrackingTexture GetTradeSkillInfo GetTradeSkillItemLink GetTradeSkillLine
-GetTradeSkillNumReagents GetTradeSkillReagentInfo GetTradeSkillReagentItemLink GetUnitChargedPowerPoints
-GetUnitEmpowerHoldAtMaxTime GetUnitEmpowerStageDuration GetUnitPowerBarInfo GetUnitPowerBarInfoByID GetUnitSpeed
-GetUnitTotalModifiedMaxHealthPercent GetUnspentTalentPoints GetValueOrCallFunction GetVersatilityBonus
-GetWeaponEnchantInfo GetXPExhaustion GetZoneText HasArtifactEquipped HasLFGRestrictions HasPetSpells HasPetUI
-IsActiveBattlefieldArena IsArenaSkirmish IsCurrentSpell IsEveryoneAssistant IsFalling IsFlying IsGuildMember IsInGroup
-IsInGuild IsInInstance IsInRaid IsItemInRange IsMacClient IsMetaKeyDown IsModifiedClick IsMounted IsMouseButtonDown
-IsPassiveSpell IsPlayerAtEffectiveMaxLevel IsPlayerMoving IsPlayerSpell IsQuestCompletable IsQuestWatched IsResting
-IsSecureCmd IsSpellInRange IsSpellKnown IsSpellKnownOrOverridesKnown IsStealthed IsSwimming IsTradeskillTrainer
-IsTrialAccount IsUsableSpell IsWindowsClient IsXPUserDisabled UnitAffectingCombat UnitArmor UnitAttackBothHands
-UnitAttackPower UnitAttackSpeed UnitAura UnitBattlePetLevel UnitBuff UnitCanAssist UnitCanAttack UnitCastingDuration
-UnitCastingInfo UnitChannelDuration UnitChannelInfo UnitClassBase UnitClassification UnitCreatureFamily
-UnitCreatureType UnitDamage UnitDebuff UnitDefense UnitDefenseSkill UnitDetailedThreatSituation UnitDistanceSquared
-UnitEffectiveLevel UnitEmpoweredChannelDuration UnitEmpoweredStagePercentages UnitExists UnitGUID
-UnitGetDetailedHealPrediction UnitGetIncomingHeals UnitGetTotalAbsorbs UnitGetTotalHealAbsorbs UnitGroupRolesAssigned
-UnitHasEffectivelyTankAura UnitHasIncomingResurrection UnitHasLFGDeserter UnitHasLFGRandomCooldown UnitHasPowerType
-UnitHasRelicSlot UnitHasVehiclePlayerFrameUI UnitHasVehicleUI UnitHealth UnitHealthMax UnitHealthMissing
-UnitHealthPercent UnitHonor UnitHonorLevel UnitHonorMax UnitInBattleground UnitInParty UnitInPartyIsAI UnitInPhase
-UnitInRaid UnitInRange UnitInVehicle UnitIsAFK UnitIsBattlePet UnitIsBattlePetCompanion UnitIsBossMob UnitIsCharmed
-UnitIsConnected UnitIsCorpse UnitIsDND UnitIsDead UnitIsDeadOrGhost UnitIsEnemy UnitIsFeignDeath UnitIsFriend
-UnitIsGameObject UnitIsGhost UnitIsGroupAssistant UnitIsGroupLeader UnitIsInMyGuild UnitIsLieutenant UnitIsMercenary
-UnitIsOtherPlayersPet UnitIsPVP UnitIsPVPFreeForAll UnitIsPVPSanctuary UnitIsPlayer UnitIsQuestBoss UnitIsSameServer
-UnitIsTapDenied UnitIsUnit UnitIsVisible UnitIsWildBattlePet UnitLevel UnitOnTaxi UnitPVPRank UnitPhaseReason
-UnitPlayerControlled UnitPlayerOrPetInParty UnitPlayerOrPetInRaid UnitPosition UnitPower UnitPowerBarID
-UnitPowerDisplayMod UnitPowerMax UnitPowerMissing UnitPowerPercent UnitPowerType UnitPvpClassification
-UnitRangedAttack UnitRangedAttackPower UnitRangedDamage UnitReaction UnitResistance UnitSelectionColor
-UnitSelectionType UnitSex UnitSpellHaste UnitSpellTargetClass UnitStagger UnitStat UnitThreatPercentageOfLead
-UnitThreatSituation UnitTokenFromGUID UnitUsingVehicle UnitWatchRegistered UnitXP UnitXPMax
-C_GameRules.GetGameRuleAsFloat C_SpecializationInfo.GetNumSpecGroups C_ChatInfo.GetChannelShortcutForChannelID SecondsFormatterMixin.Format
-]]
-local VALUE_SPELLS, VALUE_ITEMS, VALUE_MAPS = { 133, 6603, 1459 }, { 6948, 2589, 25 }, { 1415, 1414, 1429 } -- ids the game has on both clients
-local VALUE_CVARS = { "uiScale", "useUiScale", "Sound_EnableAllSound", "autoLootDefault", "scriptErrors" }
-local VALUE_UNITS = { "player", "target", "pet", "party1", "focus", "mouseover" }
+local VALUE_NAMES = ctNS.probeLists.VALUE_NAMES
+local VALUE_SPELLS, VALUE_ITEMS, VALUE_MAPS = ctNS.probeLists.VALUE_SPELLS, ctNS.probeLists.VALUE_ITEMS, ctNS.probeLists.VALUE_MAPS
+local VALUE_CVARS, VALUE_UNITS = ctNS.probeLists.VALUE_CVARS, ctNS.probeLists.VALUE_UNITS
 local VALUE_PER_FRAME = 20
 local VALUE_MAX_RETURNS, VALUE_MAX_ENTRIES, VALUE_MAX_DEPTH = 40, 300, 3
 local valueRun -- the running scan, nil when none runs
@@ -1947,16 +1381,18 @@ local function valueEncode(v, depth, budget, allowed, forbidden)
 end
 -- v18, Forever: /ctp collect reads a short fixed list in parts of 10 functions (the client crashed in a full run). names is that part (each
 -- must be on VALUE_NAMES); merge adds to the CTProbeDB.values of this build instead of replacing it.
-local function values(onDone, names, merge)
+local function values(onDone, names, merge, refresh, focused)
     if valueRun then say("values: a run is still going, " .. valueRun.left .. " calls left") return end
     CTProbeDB = CTProbeDB or {}
     local v, b, _, toc = GetBuildInfo()
     local key = tostring(v) .. "." .. tostring(b)
     CTProbeDB.values = CTProbeDB.values or {}
     CTProbeDB.valuesInfo = CTProbeDB.valuesInfo or {}
-    local db = merge and CTProbeDB.values[key] or {}
-    CTProbeDB.values[key] = db -- a fresh run of this build replaces the one before it
-    CTProbeDB.valuesInfo[key] = { toc = toc, locale = GetLocale and GetLocale() or nil }
+    -- Keep queued names out of the saved completion list until the part finishes.
+    local db, info = {}, { toc = toc, locale = GetLocale and GetLocale() or nil }
+    if merge then
+        for name, rows in pairs(CTProbeDB.values[key] or {}) do db[name] = rows end
+    end
     local allowed, forbidden = valueAllowed(), {}
     local queue, funcs = {}, 0
     local fixed = {}
@@ -1968,24 +1404,32 @@ local function values(onDone, names, merge)
         for _, n in ipairs(names) do if on[n] then fixed[#fixed + 1] = n end end
     end
     for _, name in ipairs(fixed) do
-        if valueResolve(name) then
+        if (not focused or focused[name]) and valueResolve(name) then
             funcs = funcs + 1
+            local prior = focused and db[name]
             db[name] = {}
-            for _, tokens in ipairs(valueJobs(name)) do queue[#queue + 1] = { name = name, tokens = tokens } end
+            if prior then for k, row in pairs(prior) do db[name][k] = row end end
+            for _, tokens in ipairs(focused and focused[name] or valueJobs(name)) do
+                if not refresh or refresh[name][table.concat(tokens, ",")] then
+                    queue[#queue + 1] = { name = name, tokens = tokens }
+                end
+            end
         end
     end
     local f = CreateFrame("Frame")
     local i = 0
     valueRun = { left = #queue }
     f:SetScript("OnUpdate", function(self)
+        if (refresh or focused) and InCombatLockdown() then return end
         valueForbidden(forbidden) -- units change while the scan runs
         for _ = 1, VALUE_PER_FRAME do
             i = i + 1
             local job = queue[i]
             if not job then
                 self:SetScript("OnUpdate", nil)
+                CTProbeDB.values[key], CTProbeDB.valuesInfo[key] = db, info
                 valueRun = nil
-                say(("values: %d functions recorded; /reload to save"):format(funcs))
+                if not refresh and not focused then say(("values: %d functions recorded; /reload to save"):format(funcs)) end
                 if onDone then onDone() end
                 return
             end
@@ -2015,15 +1459,44 @@ local function values(onDone, names, merge)
                 end
                 rec = { n = r.n - 1, v = got }
             end)
-            db[job.name][table.concat(job.tokens, ",")] = ok and rec or { err = true }
+            local template = table.concat(job.tokens, ",")
+            local old = focused and db[job.name][template]
+            if not old or not old.n or (ok and rec.n and rec.n >= old.n) then
+                db[job.name][template] = ok and rec or { err = true }
+            end
             valueRun.left = #queue - i
         end
     end)
 end
 
 
+-- M4 already reads the same two functions. Only publish complete functions:
+-- the values stage skips a name once this build has an entry for it.
+function ctNS.saveRuleValues(flags, numbers)
+    if valueRun then return end
+    local jobs = gameRuleTokens()
+    if #jobs == 0 then return end
+    local key = ctNS.gaps.build()
+    local function save(name, results, expected)
+        if CTProbeDB.values and CTProbeDB.values[key] and CTProbeDB.values[key][name] then return end
+        local rows = {}
+        for _, job in ipairs(jobs) do
+            local value = results[tonumber(job[1])]
+            if type(value) ~= expected then return end
+            rows[job[1]] = { n = 1, v = { value } }
+        end
+        CTProbeDB.values = CTProbeDB.values or {}
+        CTProbeDB.valuesInfo = CTProbeDB.valuesInfo or {}
+        CTProbeDB.values[key] = CTProbeDB.values[key] or {}
+        CTProbeDB.valuesInfo[key] = CTProbeDB.valuesInfo[key] or { toc = select(4, GetBuildInfo()), locale = GetLocale and GetLocale() or nil }
+        CTProbeDB.values[key][name] = rows
+    end
+    save("C_GameRules.IsGameRuleActive", flags, "boolean")
+    save("C_GameRules.GetGameRuleAsFloat", numbers, "number")
+end
+
 -- v19: the gap readers (Gaps.lua) use the same filters.
-ctNS.say, ctNS.pack, ctNS.VERSION = say, pack, VERSION
+ctNS.VERSION = VERSION
 ctNS.valueEncode, ctNS.valueAllowed, ctNS.valueForbidden = valueEncode, valueAllowed, valueForbidden
 ctNS.valueResolve = valueResolve
 ctNS.valueNames = {}
@@ -2098,12 +1571,15 @@ local function legacyTraits(t)
         local row = { name = type(name) == "string" and name or nil, icon = traitIcon(icon), background = gamePath(background), talents = {} }
         local count = try("GetNumTalents", tab)
         for i = 1, math.min(type(count) == "number" and count or 0, 60) do
-            local r = pack(try("GetTalentInfo", tab, i)) -- 1 name, 2 icon, 3 tier, 4 column, 5 rank (skipped), 6 maxRank, 7 exceptional
+            local r = pack(try("GetTalentInfo", tab, i))
+            -- Vanilla shim result 7 is eligibility. Older layouts put exceptional there.
+            local exceptional = r[r.n >= 12 and 10 or 7]
+            if type(exceptional) ~= "boolean" then exceptional = nil end
             local p = pack(try("GetTalentPrereqs", tab, i)) -- tier, column, learnable, repeated
             local pre = {}
             for k = 1, p.n, 3 do if isnum(p[k]) and isnum(p[k + 1]) then pre[#pre + 1] = { tier = p[k], column = p[k + 1] } end end
             row.talents[i] = { name = type(r[1]) == "string" and r[1] or nil, icon = traitIcon(r[2]), tier = isnum(r[3]) and r[3] or nil, column = isnum(r[4]) and r[4] or nil,
-                maxRank = isnum(r[6]) and r[6] or nil, exceptional = type(r[7]) == "boolean" and r[7] or nil, prereqs = #pre > 0 and pre or nil }
+                maxRank = isnum(r[6]) and r[6] or nil, exceptional = exceptional, prereqs = #pre > 0 and pre or nil }
         end
         t.tabs[tab] = row
     end
@@ -2589,6 +2065,72 @@ local HARVEST_SAVED = {
     widgets = function() return CTProbeDB.measure ~= nil and CTProbeDB.measure.widgets ~= nil end,
 }
 local function gaps() return ctNS.gaps end
+-- Only the positive map IDs omitted by the current 300-map sample and
+-- stateful calls that previously returned fewer fields on an empty character.
+function ctNS.finishReadings()
+    if InCombatLockdown() then return say("finish: wait until combat ends") end
+    ctNS.inventoryContext()
+    local function done() say("finish: done; /reload to save") end
+    if not foreverClient() then done(); return end
+    local bags = { { "1", "1" }, { "1", "2" }, { "4", "1" } }
+    local worn = { { "player", "9" }, { "player", "11" } }
+    local spells = {}
+    for _, id in ipairs({ "133", "1459" }) do
+        for _, args in ipairs({ { id }, { id, "player" }, { id, "target" } }) do spells[#spells + 1] = args end
+    end
+    local maps = tokenRange(1430, 1461)
+    for _, id in ipairs({ 947, 1411, 1412, 1413, 1416, 1417, 1418, 1419, 1420, 1421, 1422, 1423, 1424, 1425, 1426, 1427, 1428, 2482, 2521, 2524, 2548, 2652 }) do
+        maps[#maps + 1] = { tostring(id) }
+    end
+    say("finish: checking maps, equipment, bags and spells")
+    values(done, nil, true, nil, {
+        ["C_Map.GetMapGroupID"] = maps, ["C_Container.GetContainerItemInfo"] = bags,
+        ["C_Container.GetContainerItemID"] = bags, GetInventoryItemID = worn, GetInventoryItemLink = worn,
+        GetInventoryItemDurability = { { "9" } }, ["C_Spell.GetSpellDescription"] = spells,
+        ["C_SpellBook.FindSpellBookSlotForSpell"] = spells,
+    })
+end
+
+-- Refresh only previously answered functions from this client line. Saved names
+-- cannot expand VALUE_NAMES or supply arguments. Publish each complete batch.
+function ctNS.refreshValues(single)
+    if not foreverClient() then return say("values refresh: Forever only") end
+    local key = gaps().build()
+    local prefix = key:match("^(.+%.)%d+$")
+    local known = {}
+    for build, saved in pairs(CTProbeDB.values or {}) do
+        if prefix and type(build) == "string" and build ~= key and build:sub(1, #prefix) == prefix and type(saved) == "table" then
+            for name, rows in pairs(saved) do
+                if type(rows) == "table" then
+                    for template, rec in pairs(rows) do
+                        if type(rec) == "table" and type(rec.n) == "number" and not rec.err then
+                            known[name] = known[name] or {}
+                            known[name][template] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local parts = gaps().buildList(function()
+        local names = {}
+        for _, name in ipairs(valueNames19()) do
+            if known[name] then names[#names + 1] = name end
+        end
+        return names
+    end, PART19.values)
+    if parts.total == 0 then return say("values refresh: no more previously answered functions on this build") end
+    local function batch(i)
+        say(("values refresh: part %d of %d"):format(i, parts.total))
+        values(function()
+            if i == parts.total then say("values refresh: done; /reload to save")
+            elseif single then say("values refresh: /reload to save, then /ctp values next")
+            else batch(i + 1) end
+        end, parts.queue[i], true, known)
+    end
+    batch(1)
+end
+
 local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
     { "maps", function(_, done) harvestMaps(); done() end },
@@ -2768,31 +2310,217 @@ collectResume = function() -- a /reload while a part ran: the part starts again 
 end
 
 SLASH_CTPROBE1 = "/ctp"
-local function measureBehavior()
-    CTProbeDB.measure = CTProbeDB.measure or {}
-    local out = { clickOrder = {}, dragAnchor = nil, editOrder = {} }
-    local btn = CreateFrame("Button", nil, UIParent)
-    btn:SetSize(40, 20); btn:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    btn:SetMovable(true)
-    for _, ev in ipairs({ "OnMouseDown", "OnMouseUp", "PreClick", "OnClick", "PostClick" }) do
-        btn:SetScript(ev, function(_, button) out.clickOrder[#out.clickOrder + 1] = ev .. ":" .. tostring(button) end)
+-- Passive, session-only opt-in. Never index, stringify or save callback arguments.
+ctNS.eventTypes = (function()
+    local frame, active, received, dropped, window
+    local evidence, observe
+    local function kind(value)
+        if issecretvalue then
+            local ok, secret = pcall(issecretvalue, value)
+            if not ok or secret then return "secret" end
+        end
+        return type(value)
     end
-    pcall(btn.Click, btn, "LeftButton", false)
-    pcall(btn.StartMoving, btn); pcall(btn.StopMovingOrSizing, btn)
-    local pt = btn.GetPoint and select(1, btn:GetPoint(1))
-    out.dragAnchor = pt
-    local eb = CreateFrame("EditBox", nil, UIParent)
-    eb:SetAutoFocus(false)
-    eb:SetScript("OnTextChanged", function(self, user) out.editOrder[#out.editOrder + 1] = "changed:" .. tostring(self:GetText()) .. ":" .. tostring(user) end)
-    pcall(eb.SetText, eb, "a")
-    pcall(eb.Insert, eb, "b")
-    CTProbeDB.measure.behavior = out
-    say("behavior measured: clicks=" .. #out.clickOrder .. " anchor=" .. tostring(out.dragAnchor) .. " edits=" .. #out.editOrder)
-end
+    local function register(event)
+        local ok, result = pcall(frame.RegisterEvent, frame, event)
+        if not ok or result == false then return false end
+        if result ~= nil then return true end
+        local checked, registered = pcall(frame.IsEventRegistered, frame, event)
+        return checked and registered == true
+    end
+    local function countSignature(data, event, signature)
+        local counts = data[event]
+        if counts == nil then counts = {} end
+        if type(counts) ~= "table" then return false end
+        local count = counts[signature]
+        if count == nil then
+            local size = 0
+            for _ in pairs(counts) do
+                size = size + 1
+                if size >= 16 then return false end
+            end
+        elseif not isnum(count) or count < 1 or count % 1 ~= 0 then
+            return false
+        end
+        counts[signature] = (count or 0) + 1
+        data[event] = counts
+        return true
+    end
+    return function(msg)
+        local start = msg == "evidence on"
+        local report = start or msg == "evidence" or msg == "evidence off"
+        local key, interface
+        if (start and not observe) or (msg == "eventtypes on" and not active) then
+            local version, build, _, id = GetBuildInfo()
+            key, interface = version .. "." .. build, id
+        end
+        if start and not observe then
+            if InCombatLockdown() then return say("evidence: wait until combat ends") end
+            local db = CTProbeDB.observations
+            if db ~= nil and (type(db) ~= "table" or (db[key] ~= nil and
+                (type(db[key]) ~= "table" or db[key].revision ~= 1 or type(db[key].samples) ~= "table"))) then
+                return say("evidence: incompatible saved data")
+            end
+        end
+        if (msg == "eventtypes off" or (msg == "evidence off" and observe)) and active then
+            frame:UnregisterAllEvents()
+            frame:SetScript("OnEvent", nil)
+            active, observe = false, nil
+        elseif (msg == "eventtypes on" or start) and not active then
+            local events = { "CANCEL_PLAYER_COUNTDOWN", "PLAYER_SOFT_INTERACT_CHANGED",
+                "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP", "UPDATE_EXPANSION_LEVEL" }
+            local controls
+            if interface >= 11500 and interface < 11600 then
+                events[6], events[7], events[8] = "ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"
+                controls = {"PLAYER_MONEY", "QUEST_WATCH_UPDATE", "PLAYER_PVP_KILLS_CHANGED", "PLAYER_PVP_RANK_CHANGED"}
+            elseif interface >= 16000 and interface < 16100 then
+                events[6] = "PLAYERBANKBAGSLOTS_CHANGED"
+                controls = {"BANK_TABS_CHANGED"}
+            else return say("eventtypes: unsupported client") end
+            if CTProbeDB.eventTypes == nil then CTProbeDB.eventTypes = {} end
+            if type(CTProbeDB.eventTypes) ~= "table" then return say("eventtypes: invalid saved data") end
+            local data = CTProbeDB.eventTypes[key]
+            if data == nil then data = {} end
+            if type(data) ~= "table" then return say("eventtypes: invalid saved build data") end
+            local sessions = CTProbeDB.eventTypeSessions
+            if sessions == nil then sessions = {} end
+            if type(sessions) ~= "table" then return say("eventtypes: invalid saved sessions") end
+            window = {registered={}, samples={}, controls={}, dropped=0}
+            CTProbeDB.eventTypes[key] = data
+            CTProbeDB.eventTypeSessions = sessions
+            sessions[key] = window
+            frame, active, received, dropped = frame or CreateFrame("Frame"), true, 0, 0
+            for _, event in ipairs(controls) do
+                window.controls[event] = 0
+                events[#events + 1] = event
+            end
+            for _, event in ipairs(events) do
+                window.registered[event] = register(event)
+                if not window.registered[event] then say("eventtypes: unavailable " .. event) end
+            end
+            frame:SetScript("OnEvent", function(_, event, ...)
+                if observe and evidence.registered[event] then return observe(event, ...) end
+                if window.controls[event] ~= nil then
+                    window.controls[event] = window.controls[event] + 1
+                    return
+                end
+                received = received + 1
+                local n = select("#", ...)
+                if n <= 8 then
+                    local types = {}
+                    for i = 1, n do types[i] = kind(select(i, ...)) end
+                    local signature = n .. ":" .. table.concat(types, ",")
+                    if not countSignature(data, event, signature) then dropped = dropped + 1 end
+                    if not countSignature(window.samples, event, signature) then window.dropped = window.dropped + 1 end
+                else
+                    dropped = dropped + 1
+                    window.dropped = window.dropped + 1
+                end
+            end)
+        end
+        if start and not observe then
+            evidence, observe = ctNS.startObservations(key, interface < 11600, register, say)
+        end
+        if report then
+            local count = 0
+            if evidence then for _ in pairs(evidence.samples) do count = count + 1 end end
+            say(("evidence: %s, %d samples, %d skipped, %d errors. /reload saves and stops."):format(
+                observe and "on" or "off", count, evidence and evidence.skipped or 0, evidence and evidence.errors or 0))
+        end
+        local related, detail = 0, ""
+        if window then
+            for _, count in pairs(window.controls) do related = related + count end
+            if window.dropped ~= dropped then
+                detail = (" Build table recorded %d, dropped %d."):format(received - dropped, dropped)
+            end
+        end
+        local lost = window and window.dropped or 0
+        say(("eventtypes: %s, window recorded %d, dropped %d, related %d.%s /reload saves and stops."):format(
+            active and "on" or "off", (received or 0) - lost, lost, related, detail))
+    end
+end)()
 
 SlashCmdList.CTPROBE = function(msg)
+    if msg == "eventtypes" or msg == "eventtypes on" or msg == "eventtypes off" or msg == "evidence" or msg == "evidence off" then
+        return ctNS.eventTypes(msg)
+    end
+    if ctNS.gaps and ctNS.gaps.batch then
+        if msg == "gaps stop" then
+            if ctNS.gaps.stopEditMode then ctNS.gaps.stopEditMode() end
+            ctNS.gaps.batch = nil
+            say("gaps: paused. Repeat the command to resume")
+        else say("gaps: scan in progress. /ctp gaps stop to pause") end
+        return
+    end
+    if ctNS.gaps and ctNS.gaps.pendingBatch then
+        say(ctNS.gaps.pendingBatch == true and "gaps: /reload before continuing" or "gaps: waiting for the pending reader")
+        return
+    end
+    if ctNS.gaps and ctNS.gaps.itemScan then
+        if msg == "gaps stop" then
+            ctNS.gaps.itemScan(true)
+            ctNS.gaps.itemScan = nil
+        else
+            ctNS.gaps.itemScan()
+        end
+        return
+    end
+    local group = msg:match("^gaps (%a+)$")
+    local focused = group and (group == "selection" or group == "watch" or group == "play" or group == "companions" or group == "editmode" or gaps().isBatch(group))
+    if focused or msg == "evidence on" or msg == "finish" or msg == "gaps items" or msg == "gaps nodes" or msg == "quick" or msg == "values refresh" or msg == "values next" then
+        if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
+            or ctNS.harvestingItems
+            or (CTProbeDB.collect and CTProbeDB.collect.running) then
+            say("gaps: wait for login and other scans to finish")
+        elseif msg == "finish" then
+            ctNS.finishReadings()
+        elseif msg == "values refresh" or msg == "values next" then
+            ctNS.refreshValues(msg == "values next")
+        elseif msg == "evidence on" then
+            ctNS.eventTypes(msg)
+        elseif msg == "quick" then
+            gaps().quickWidgets()
+        elseif group == "selection" then
+            if gaps().refreshBuild() ~= "1.60.1.71427" then return say("selection requires Forever build 71427") end
+            CTProbeDB.gapsScenes = nil
+            gaps().scenesOn("selection")
+            say("selection: target friendly NPCs with yellow and green selection circles. /ctp gaps off to stop.")
+            gaps().readSelection()
+        elseif focused and not gaps().refreshBuild() then
+            say("gaps: this refresh requires Forever 1.60.1 build 71346 or 71427")
+        elseif group == "watch" or group == "play" then
+            CTProbeDB.gapsScenes = nil
+            gaps().scenesOn(group == "play" and "play" or true)
+            say("gaps: watching selected scenes until reload in " ..
+                (group == "play" and "play mode." or "watch mode. C7 is off."))
+            if group == "watch" then gaps().watchFriendly() end
+        elseif group == "editmode" then
+            gaps().readEditMode()
+        elseif group == "companions" then
+            gaps().companions()
+        elseif focused then
+            gaps().startBatch(group)
+        elseif msg == "gaps items" then
+            gaps().refreshItems()
+        else
+            gaps().treeNodesOnly(function(value, err)
+                if not value then say("gaps: " .. err) return end
+                gaps().put("S4", value)
+                say("gaps: S4 node lists read. /reload to save")
+            end)
+        end
+        return
+    end
     if msg == "build" then build()
-    elseif msg == "behavior" then measureBehavior()
+    elseif msg == "inventory" or msg:match("^inventory%s") then
+        if valueRun or collectBusy or (CTProbeDB and CTProbeDB.collect and CTProbeDB.collect.running) then
+            say("inventory: wait for the existing scan to finish")
+        else
+            ctNS.inventory(msg:match("^inventory%s*(.-)%s*$"))
+        end
+    elseif msg == "tablecheck" then ctNS.tableCheck()
+    elseif msg == "tablekeys" then say("tablekeys: disabled because the client can block table marking")
+    elseif msg == "behavior" then ctNS.measureBehavior()
     elseif msg == "clear" then if log then wipe(log) end; say("cleared")
     elseif msg == "now" then probe()
     elseif msg == "tooltip" then tooltip()
@@ -2801,10 +2529,7 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "measure widgets" then measureWidgets()
     elseif msg:match("^collect") then collect(msg:match("^collect%s*(%S*)"))
     elseif msg:match("^item") then measureItem(msg:match("^item%s*(.-)%s*$"))
-    elseif msg == "record arm" or msg:match("^record arm ") then arm(msg:match("^record arm%s+(.+)$"))
-    elseif msg == "record status" then status()
-    elseif msg == "record" then record()
-    elseif msg:match("^record%s+[%a_][%w_%.]*%s*%(") then recordOne(msg:match("^record%s+(.+)$"))
+    elseif (msg == "record" or msg:match("^record%s")) and ctNS.recordCommand(msg) then return
     elseif msg:match("^budget") then budget(msg:match("^budget%s*(%S*)"))
     elseif msg:match("^gaps") then gaps().command(msg:match("^gaps%s*(.-)%s*$"))
     elseif msg == "shapes" then shapes()
@@ -2813,5 +2538,5 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, values, collect, gaps, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, tablecheck, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, eventtypes on or off, evidence on or off, harvest, shapes, values, collect, gaps, life, clear") end
 end

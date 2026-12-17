@@ -104,21 +104,123 @@ function G.fixStale(recs)
     local r = type(h) == "table" and type(h.reaction) == "table" and type(h.reaction.v) == "table" and h.reaction.v[1]
     if r == 4 then u6.v.neutralAttackable = u6.v.neutralAttackable or h; u6.v.hostile = nil end
 end
+-- #911: keep both directions on repeat visits without changing the first U6 reading.
+local function friendlySample(build, row)
+    if row.isPlayer then return "target is a player" end
+    if row.reaction.n ~= 1 or row.reaction.v[1] ~= 5 then return "need a friendly NPC with reaction 5" end
+    local reverse = row.targetReaction.n == 1 and row.targetReaction.v[1]
+    if type(reverse) ~= "number" or reverse < 1 or reverse > 8 or reverse % 1 ~= 0 then
+        return "reverse reaction unavailable"
+    end
+    local kind = row.selectionType.n == 1 and row.selectionType.v[1]
+    if (kind ~= 2 and kind ~= 3) or row.selectionTypeExtended.n ~= 1
+            or type(row.selectionTypeExtended.v[1]) ~= "number" then return "selection type unavailable" end
+    for _, color in ipairs({ row.color, row.colorExtended }) do
+        if color.n ~= 4 then return "selection color unavailable" end
+        for i = 1, 4 do
+            local v = color.v[i]
+            if type(v) ~= "number" or not (v >= 0 and v <= 1) then return "selection color unavailable" end
+        end
+    end
+    CTProbeDB.friendlySelection = CTProbeDB.friendlySelection or {}
+    local samples = CTProbeDB.friendlySelection[build] or {}
+    local key = reverse .. "-" .. kind
+    if samples[key] then return "friendly selection already saved", true end
+    samples[key] = row
+    CTProbeDB.friendlySelection[build] = samples
+    return "friendly selection saved in memory", true
+end
+function G.friendlyNotice(reason)
+    if not G.watching or G.watching[reason] then return end
+    G.watching[reason] = true
+    ns.say("U6: " .. reason .. ".")
+end
+local function selectionReading(variant)
+    return {
+        color = G.ret("UnitSelectionColor", "target"),
+        colorExtended = G.ret("UnitSelectionColor", "target", true),
+        selectionType = G.ret("UnitSelectionType", "target"),
+        selectionTypeExtended = G.ret("UnitSelectionType", "target", true),
+        reaction = G.ret("UnitReaction", "player", "target"),
+        targetReaction = variant == "friendly" and G.ret("UnitReaction", "target", "player") or nil,
+        isPlayer = UnitIsPlayer("target") and true or false,
+    }
+end
+
+-- Separate from U6 and watch diagnostics. Only the two reactions choose the slot.
+local function selectionCandidate()
+    if targetVariant() ~= "friendly" then return end
+    local row = selectionReading("friendly")
+    if row.isPlayer or row.reaction.n ~= 1 or row.reaction.v[1] ~= 5 then return end
+    local reverse = row.targetReaction.n == 1 and row.targetReaction.v[1]
+    if reverse ~= 4 and reverse ~= 5 then return end
+    return tostring(reverse), row
+end
+
+function G.readSelection()
+    local build = G.refreshBuild()
+    if build ~= "1.60.1.71427" then return end
+    CTProbeDB.selectionCalibration = CTProbeDB.selectionCalibration or {}
+    local pair = CTProbeDB.selectionCalibration[build] or {}
+    if not (pair["4"] and pair["5"]) then
+        local ok, key, row = pcall(selectionCandidate)
+        if not ok then return ns.say("selection: target reader failed. Try another friendly NPC.") end
+        if not key then return end
+        for field, count in pairs({ selectionType = 1, selectionTypeExtended = 1, color = 4, colorExtended = 4 }) do
+            local result = row[field]
+            for i = 1, count do
+                if result.n ~= count or type(result.v[i]) ~= "number" then
+                    return ns.say("selection: invalid " .. field .. " for reaction " .. key .. ". Report this reading.")
+                end
+            end
+        end
+        if pair[key] then
+            if not G.sameValue(pair[key], row) then
+                pair.conflict = true
+                ns.say("selection: conflict for reaction " .. key .. ". Kept the first reading.")
+            end
+            return
+        end
+        pair[key] = row
+        CTProbeDB.selectionCalibration[build] = pair
+    end
+    if pair["4"] and pair["5"] then
+        G.watching = nil
+        ns.say(pair.conflict and "selection: conflict in readings. /reload to save and report it."
+            or "selection: both readings complete. /reload to save.")
+    else
+        ns.say("selection: one reading saved. Target another friendly NPC with a different selection circle color.")
+    end
+end
+
+function G.planYellow(build)
+    if targetVariant() ~= "friendly" then return end
+    local row = selectionReading("friendly")
+    local _, saved = friendlySample(build, row)
+    if saved and row.selectionType.v[1] == 2 and row.color.v[1] == 1 and row.color.v[2] == 1
+            and row.color.v[3] == 0 then return row end
+end
+
 G.scene("U6", {
     events = { "PLAYER_TARGET_CHANGED" },
-    read = function()
+    read = function(event)
         local okV, variant = pcall(targetVariant)
-        if not okV or not variant or G.has("U6", variant) then return nil end
-        return variant, {
-            color = G.ret("UnitSelectionColor", "target"),
-            colorExtended = G.ret("UnitSelectionColor", "target", true),
-            selectionType = G.ret("UnitSelectionType", "target"),
-            selectionTypeExtended = G.ret("UnitSelectionType", "target", true),
-            reaction = G.ret("UnitReaction", "player", "target"),
-            isPlayer = UnitIsPlayer("target") and true or false,
-        }
+        if not okV then return G.friendlyNotice("target classification failed") end
+        if event == "watch" and variant ~= "friendly" then return G.friendlyNotice("waiting for a friendly NPC") end
+        if not variant then return nil end
+        local saved = G.has("U6", variant)
+        local compare = variant == "friendly" and G.watching and G.refreshBuild()
+        if saved and not compare then return nil end
+        local row = selectionReading(variant)
+        if compare then G.friendlyNotice(friendlySample(compare, row)) end
+        if event ~= "watch" and not saved then return variant, row end
     end,
 })
+
+-- Read an existing target for diagnostics only. No target change occurred.
+function G.watchFriendly()
+    if not pcall(G.readers.U6.spec.read, "watch") then G.friendlyNotice("target reader failed") end
+end
 
 -- U7: UnitNameUnmodified("player"): only the type and length of each return (the call returns the name and the realm).
 G.idle("U7", function()
@@ -154,21 +256,24 @@ G.scene("U8", {
 
 -- U9: C_Item.GetItemGUID of the first bag item (digits masked) and C_Item.GetItemIDByGUID of it. Needs one item in the bags.
 G.idle("U9", function()
+    if G.batch and C_Container.GetContainerItemID(0, 1) ~= 6948 then return G.WAIT end
     local make = ItemLocation and ItemLocation.CreateFromBagAndSlot
     if type(make) ~= "function" or type(G.resolve("C_Item.GetItemGUID")) ~= "function" then return { missing = true } end
     local slots = G.resolve("C_Container.GetContainerNumSlots") or GetContainerNumSlots
     if type(slots) ~= "function" then return { missing = true, noContainerApi = true } end
     local tries = 0
-    for bag = 0, 4 do
+    for bag = 0, G.batch and 0 or 4 do
         local ok, n = pcall(slots, bag)
-        for slot = 1, ok and tonumber(n) or 0 do
+        local count = ok and tonumber(n) or 0
+        for slot = 1, G.batch and math.min(count, 1) or count do
             tries = tries + 1
             if tries > 120 then return { noItem = true, tries = tries } end
             local okLoc, loc = pcall(make, ItemLocation, bag, slot)
             if okLoc and loc then
                 local okG, guid = pcall(C_Item.GetItemGUID, loc)
                 if okG and type(guid) == "string" and guid ~= "" then
-                    local out = { guid = G.mask(guid), guidLen = #guid }
+                    local out = { guidLen = #guid }
+                    if not G.batch then out.guid = G.mask(guid) end
                     out.itemIDByGUID = G.ret("C_Item.GetItemIDByGUID", guid)
                     out.itemIDByBadGUID = G.ret("C_Item.GetItemIDByGUID", "Item-0-0-0")
                     return out
@@ -248,10 +353,12 @@ end)
 
 -- S1: the idle cooldown answers: GetSpellCooldown (and C_Spell) of an unknown id, GetActionCooldown of an empty slot, GetItemCooldown of an item id.
 G.idle("S1", function()
-    local slot = 120
+    local slot
     if type(HasAction) == "function" then
         for i = 1, 120 do local ok, has = pcall(HasAction, i); if ok and not has then slot = i; break end end
     end
+    if not slot and G.batch then return G.WAIT end
+    slot = slot or 120
     return {
         spellOld = G.ret("GetSpellCooldown", 999999999),
         spellNew = txRet("C_Spell.GetSpellCooldown", nil, 999999999),
@@ -372,8 +479,35 @@ local function playerTrees()
             if okT and type(tree) == "number" and not seen[tree] then seen[tree] = true; trees[#trees + 1] = tree end
         end
     end
-    return trees, specs
+    return trees, specs, count
 end
+
+-- Opt-in S4 reading after the native crash (#844). One node-list call per tree.
+function G.treeNodesOnly(done)
+    if G.client() ~= "forever" then return done(nil, "S4 node lists require Forever") end
+    if InCombatLockdown() then return done(nil, "S4 node lists are unavailable in combat") end
+    local trees, specs, count = playerTrees()
+    if #trees == 0 or count > 5 then return done(nil, "S4 could not read the class trees") end
+    for i = 1, count do
+        local tree = specs[i] and specs[i].treeID
+        if type(tree) ~= "number" or tree <= 0 or tree % 1 ~= 0 then
+            return done(nil, "S4 could not read the tree for specialization " .. i)
+        end
+    end
+    local out = { specs = specs, treeIDs = trees, trees = {} }
+    for i, tree in ipairs(trees) do
+        local list = G.ret("C_Traits.GetTreeNodes", tree)
+        local ids = list.v and list.v[1]
+        local err = "S4 could not read node IDs for tree " .. tree
+        if list.n ~= 1 or type(ids) ~= "table" or #ids == 0 then return done(nil, err) end
+        for _, id in ipairs(ids) do
+            if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 then return done(nil, err) end
+        end
+        out.trees[i] = { treeID = tree, nodeList = list, nodeCount = #ids }
+    end
+    done(out)
+end
+
 G.async("S4", function(finish)
     local out = { viewConfigID = viewConfig(), hasInitializeViewLoadout = type(G.resolve("C_ClassTalents.InitializeViewLoadout")) == "function" }
     local trees, specs = playerTrees()
@@ -480,7 +614,7 @@ end)
 -- S13: the trait tree hash (C_Traits.GetTreeHash) of each tree of the player's class and the config ids C_Traits.GetConfigIDBySystemID answers
 -- for the system ids 1 to 12. The import string itself is not read: GenerateImportString needs a real loadout.
 G.idle("S13", function()
-    local out = { hasGenerateImportString = type(G.resolve("C_Traits.GenerateImportString")) == "function", hashes = {}, systems = {} }
+    local out = { classID = classID(), hasGenerateImportString = type(G.resolve("C_Traits.GenerateImportString")) == "function", hashes = {}, systems = {} }
     local trees = type(G.resolve("C_ClassTalents.GetTraitTreeForSpec")) == "function" and playerTrees() or {}
     for i, tree in ipairs(trees) do
         local r = pack(pcall(C_Traits.GetTreeHash, tree))

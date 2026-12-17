@@ -404,14 +404,30 @@ end)
 test("level 8 keeps main's answers: no pool collection extras, ScrollBox mixin answers or ScrollUtil behavior", function()
     local function f()
         local c = CreateFramePoolCollection()
-        local box = {}
-        ScrollUtil.InitScrollBoxWithScrollBar(box, {}, { tag = "view" })
+        -- Both endpoints implement the callbacks required by SharedXML.
+        local function control()
+            local t = CreateFromMixins(CallbackRegistryMixin)
+            t:OnLoad()
+            t:SetUndefinedEventsAllowed(true)
+            function t:CanInterpolateScroll() return true end
+            return t
+        end
+        local box, bar = control(), control()
+        function box:Init(view) self.view = view end
+        function box:GetVisibleExtentPercentage() return .5 end
+        function box:CalculatePanExtentPercentage() return .1 end
+        function bar:Init(visible, pan) self.visible, self.pan = visible, pan end
+        function box:GetView() return self.view end
+        ScrollUtil.InitScrollBoxWithScrollBar(box, bar, { tag = "view", IsVirtualized = function() return true end })
         local behavior = ScrollUtil.AddSelectionBehavior(box)
         return type(c.CreatePool), type(c.HasPool), type(c.ReleaseAllByTemplate), type(c.EnumerateActiveByTemplate),
-            tostring(box.view and box.view.tag), type(behavior), tostring(ScrollBoxListMixin.IsVirtualized and ScrollBoxListMixin.IsVirtualized())
+            tostring(box.view and box.view.tag), type(behavior), tostring(ScrollBoxListMixin.IsVirtualized and ScrollBoxListMixin.IsVirtualized(box))
     end
     T.eq(ok(8, f, FOREVER), "returned [nil, nil, nil, nil, nil, nil, nil]")
-    T.eq(ok(9, f, FOREVER), "returned [function, function, function, function, view, table, true]")
+    -- Pools.lua exposes HasPool on the private collection only. The
+    -- packaged compatibility surface keeps its existing public helper.
+    local hasPool = H.uiSourceDir("forever") and "nil" or "function"
+    T.eq(ok(9, f, FOREVER), "returned [function, "..hasPool..", function, function, view, table, true]")
 end)
 
 test("level 8 keeps main's answers: a settings category has no SettingsCategoryMixin methods", function()

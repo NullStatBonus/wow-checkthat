@@ -1,0 +1,3 @@
+- [x] 1.1 Check pins and captured data and integrate existing providers.
+- [x] 1.2 Verify state changes, fallback paths and inbound-only reporting.
+- [x] 1.3 Check provider overlap and update documentation.

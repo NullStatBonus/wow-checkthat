@@ -235,6 +235,15 @@ class Compile(unittest.TestCase):
         self.assertEqual(code, 0, s)
         self.assertNotIn("needs", ct.decode(s), "a probe of revision 1 compiles as before")
 
+    def test_handoff_and_evidence_use_identical_plan_bytes(self):
+        plan = ct.load_yaml(os.path.join(ROOT, "examples/RowCheck/plans/row.yaml"))
+        code, handoff = self.compile_out(plan)
+        self.assertEqual(code, 0, handoff)
+        evidence = ct.merge_sections(plan)
+        self.assertEqual(ct.decode(handoff)["needs"], 5)
+        self.assertEqual(ct.encode(evidence), handoff)
+        self.assertNotIn("needs", plan)
+
     def test_a_revision_1_plan_compiles_without_needs_so_its_string_does_not_change(self):
         code, s = self.compile_out(good())
         self.assertEqual(code, 0, s)
@@ -362,6 +371,38 @@ class Plans(unittest.TestCase):
 
 class TemplateSlice(unittest.TestCase):
     """tools/template_slice.py reads templates from Blizzard-style XML and Lua; here a tiny fake source tree."""
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_era_template_uses_vanilla_group_finder_and_bar_atlas(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root / "templates.json"
+            for source, mixin in [("Blizzard_GroupFinder/Classic/LFGList.xml", "ExpansionMixin"),
+                                  ("Blizzard_GroupFinder_VanillaStyle/Blizzard_LFGVanilla_Browse.xml", "VanillaMixin")]:
+                path = root / "Interface" / "AddOns" / source
+                path.parent.mkdir(parents=True)
+                path.write_text(f'<Ui><Frame name="LFGListGroupDataDisplayTemplate" virtual="true" mixin="{mixin}">'
+                                '<BarTexture atlas="TestBar"/></Frame></Ui>')
+            subprocess.run(["luajit", "tools/templates_from_source.lua", "-o", str(out), f"era={root}"],
+                           cwd=ROOT, check=True, capture_output=True)
+            frame = json.loads(out.read_text())["clients"]["era"]["LFGListGroupDataDisplayTemplate"]
+            self.assertEqual(frame["mixin"], ["VanillaMixin"])
+            self.assertEqual(frame["children"][0]["atlas"], "TestBar")
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ingame_template_wins_over_character_selection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root / "templates.json"
+            for addon, mixin in [("Blizzard_GlueXML", "SelectionMixin"), ("Blizzard_UnitFrame", "PartyMemberFrameMixin")]:
+                path = root / "Interface" / "AddOns" / addon
+                path.mkdir(parents=True)
+                (path / "Frame.xml").write_text(
+                    f'<Ui><Button name="PartyMemberFrameTemplate" virtual="true" mixin="{mixin}"/></Ui>')
+            subprocess.run(["luajit", "tools/templates_from_source.lua", "-o", str(out),
+                            f"forever={root}"], cwd=ROOT, check=True, capture_output=True)
+            frame = json.loads(out.read_text())["clients"]["forever"]["PartyMemberFrameTemplate"]
+            self.assertEqual(frame["mixin"], ["PartyMemberFrameMixin"])
+
     def tree(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         def put(name, text):
@@ -917,6 +958,24 @@ class ContributeRecordings(unittest.TestCase):
 class EmptyCalls(unittest.TestCase):
     """#372: the "answered nothing" report and the /ctp record lines it suggests."""
 
+    def test_ui_failure_counts_survive_merges_and_cannot_suggest_recording(self):
+        failed = {"name": "GetExample", "count": 2, "uiSourceError": True}
+        default = {"name": "GetExample", "count": 1, "args": ["private"], "defaulted": True}
+        for first, last in [(default, failed), (failed, default)]:
+            calls = ct.merge_empty_calls([first], [last])
+            self.assertEqual(calls, [{**failed, "count": 3}])
+            self.assertEqual(ct.probe_lines(calls)[0], [])
+            self.assertIn("UI source", ct.probe_lines(calls)[1][0][1])
+            self.assertNotIn("record", ct.empty_call_report(calls))
+            drift = {"drift": [{"flavor": "classic-era", "step": "x", "run": 1, "predicted": "pass", "actual": "fail"}]}
+            self.assertNotIn("GetExample", str(ct.capture_drift_commands(drift, {"era": calls})))
+            got = {"clients": ["era"], "results": [{"client": "era", "ok": True}], "emptyCalls": {"era": calls}}
+            confidence = ct.confidence_report(got)
+            self.assertEqual(confidence["era"]["level"], "PARTIAL")
+            self.assertEqual(confidence["era"]["unmodeledStubs"], [])
+            self.assertIn("UI source", ct.confidence_text(confidence))
+            self.assertIn("UI source", ct.strict_test_failures(got, [])[0])
+
     def test_call_text_writes_lua_literals_or_marks_unknown_arguments(self):
         self.assertEqual(ct.call_text({"name": "GetCVar", "args": ["minimapZoom"]}), 'GetCVar("minimapZoom")')
         self.assertEqual(ct.call_text({"name": "C_Map.GetMapInfo", "args": [1415, True, 2.5]}), "C_Map.GetMapInfo(1415, true, 2.5)")
@@ -947,6 +1006,7 @@ class EmptyCalls(unittest.TestCase):
 
 class AddonTests(unittest.TestCase):
     """ct test (#273): a developer's own tests/test_*.lua run in the fake client for each client the addon has a TOC for."""
+    parallel_methods = True
 
     def folder(self, files=None, bare=False):
         """The fixture addon plus files. bare leaves out its own tests (10 a client), for a case that writes the test file it needs."""
@@ -966,6 +1026,2365 @@ class AddonTests(unittest.TestCase):
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
             code = ct.main(["test"] + list(argv))
         return code, buf.getvalue(), err.getvalue()
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_gap_trace_observes_callers_without_altering_confidence(self):
+        folder = self.folder({
+            "TestedAddon_Vanilla.toc": "## Interface: 11509\n## Dependencies: Helper\nCore.lua\nUI.xml\n",
+            "../Helper/Helper.toc": "## Interface: 11509\nHelper.lua\n",
+            "../Helper/Helper.lua": "GetWarGameQueueStatus()",
+            "UI.xml": '<Ui><Frame name="Trace972"><Scripts><OnLoad>GetNumScenarios()</OnLoad></Scripts></Frame></Ui>',
+            "Core.lua": """local _, ns = ...
+GetAchievementReward(42, "private-payload")
+GetAchievementReward(43)
+RegisterEventCallback("PLAYER_ENTERING_WORLD", function() end)
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_LOGIN")
+f:RegisterEvent("ACCOUNT_MONEY")
+f:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then GuildMasterAbsent() else GetInspectTalent() end
+end)
+function ns.run()
+    CreateFrame("EditBox"):ResetInputMode()
+    assert(loadstring("GetInspectTalent()", "hidden"))()
+    table.freeze({})
+    if StartAuction then StartAuction(1, 2, 3) end
+    if false then GetLFGRoleUpdateMember() end
+end
+""",
+            "tests/test_trace.lua": """local ct = ...
+ct.test("gap trace", function(ctx)
+    ctx.ns.run()
+    GetWarGameQueueStatus()
+    ctx.fire("ACCOUNT_MONEY")
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(("GetAchievementReward", "GetWarGameQueueStatus", "GetInspectTalent",
+                                "GetNumScenarios", "GetLFGRoleUpdateMember", "StartAuction", "GuildMasterAbsent",
+                                "table.freeze", "widgetMethods.ResetInputMode", "ACCOUNT_MONEY", "PLAYER_ENTERING_WORLD"), True)
+        normal = ct.addon_tests(folder)
+        self.assertNotIn("gapTrace", normal)
+        self.assertTrue(all(r["ok"] for r in normal["results"]), normal["results"])
+        traced = ct.addon_tests(folder, gap_trace=dict.fromkeys(("era", "forever"), targets))
+        rows = traced.pop("gapTrace")
+        self.assertEqual(normal, traced)
+        self.assertNotIn("private-payload", json.dumps(rows))
+        self.assertNotIn(folder, json.dumps(rows))
+        for client, hits in rows.items():
+            by = {(r["name"], r["owner"], r["phase"]): r for r in hits}
+            self.assertEqual(len(by), len(hits))
+            self.assertEqual(by["GetAchievementReward", "addon", "load"]["line"], 2)
+            self.assertEqual(by["GuildMasterAbsent", "addon", "simulator"]["event"], "PLAYER_LOGIN")
+            self.assertEqual(by["GetInspectTalent", "addon", "injected"]["event"], "ACCOUNT_MONEY")
+            self.assertIn(("PLAYER_ENTERING_WORLD", "addon", "registration"), by)
+            self.assertIn(("PLAYER_ENTERING_WORLD", "addon", "simulator"), by)
+            self.assertIn(("ACCOUNT_MONEY", "addon", "registration"), by)
+            self.assertIn(("ACCOUNT_MONEY", "addon", "injected"), by)
+            self.assertIn(("GetWarGameQueueStatus", "test", "call"), by)
+            self.assertIn(("widgetMethods.ResetInputMode", "addon", "call"), by)
+            self.assertIn(("table.freeze", "addon", "call"), by)
+            self.assertEqual(by["GetInspectTalent", "unknown", "call"],
+                             {"name": "GetInspectTalent", "owner": "unknown", "phase": "call"})
+            self.assertFalse(any(r["name"] == "GetLFGRoleUpdateMember" for r in hits))
+            self.assertEqual(("StartAuction", "addon", "call") in by, client == "era")
+            if client == "era":
+                self.assertEqual(by["GetWarGameQueueStatus", "dependency", "load"]["file"], "Helper.lua")
+                self.assertEqual(by["GetNumScenarios", "addon", "load"]["file"], "UI.xml")
+                self.assertNotIn("line", by["GetNumScenarios", "addon", "load"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_gap_trace_attributes_tail_calls_in_frame_scripts(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+local edit = CreateFrame("EditBox")
+local dismiss = CreateFrame("Button")
+dismiss:SetScript("OnClick", function()
+    edit:ClearFocus()
+    return edit:ResetInputMode()
+end)
+dismiss:HookScript("OnClick", function() return CreateFrame("Model"):AdvanceTime() end)
+edit:SetScript("OnHide", function() return CreateFrame("PlayerModel"):ZeroCachedCenterXY() end)
+edit:HookScript("OnShow", function() return CreateFrame("ModelScene"):TakeActor() end)
+ns.edit, ns.dismiss = edit, dismiss
+""",
+            "tests/test_dismiss.lua": """local ct = ...
+ct.test("dismiss", function(ctx)
+    ctx.ns.edit:SetFocus()
+    ctx.ok(ctx.ns.edit:HasFocus())
+    ctx.ns.dismiss:Click()
+    ctx.ok(not ctx.ns.edit:HasFocus())
+    ctx.ns.edit:Hide()
+    ctx.ns.edit:Show()
+    local button = CreateFrame("Button")
+    button:SetScript("OnClick", function() return ctx.ns.edit:ResetInputMode() end)
+    button:Click()
+end)
+""",
+        }, bare=True)
+        names = {"widgetMethods." + method for method in ("ResetInputMode", "AdvanceTime", "ZeroCachedCenterXY", "TakeActor")}
+        traces = dict.fromkeys(ct.CLIENT_ALIAS, dict.fromkeys(names, True))
+        report = ct.addon_tests(folder, gap_trace=traces)
+        self.assertTrue(all(row["ok"] for row in report["results"]), report["results"])
+        for client in traces:
+            self.assertEqual({r["name"]: r["count"] for r in report["emptyCalls"][client]}, dict.fromkeys(names, 1))
+            rows = {(r["name"], r["owner"], r["file"], r["phase"]) for r in report["gapTrace"][client]}
+            self.assertEqual(rows, {(name, "addon", "Core.lua", "call") for name in names}
+                             | {("widgetMethods.ResetInputMode", "test", "test_dismiss.lua", "call")})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_gap_trace_distinguishes_mocks_from_the_provider_on_both_clients(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.read(id) return GetAchievementReward(id, 1) end
+function ns.dashboard() return C_Debug.DashboardIsEnabled() end
+""",
+            "tests/test_mocks.lua": """local ct = ...
+ct.test("answers", function(ctx)
+    ctx.ns.read(17)
+    ctx.mock("GetAchievementReward", {args={17}, returns={"private-reward"}})
+    ctx.eq(ctx.ns.read(17), "private-reward")
+    ctx.ns.read(17)
+    ctx.ns.read(19)
+    ctx.mock("C_Debug.DashboardIsEnabled", {returns={true}})
+    ctx.eq(ctx.ns.dashboard(), true)
+    C_Debug.DashboardIsEnabled()
+end)
+""",
+        }, bare=True)
+        reward, dashboard = "GetAchievementReward", "C_Debug.DashboardIsEnabled"
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {reward: True, dashboard: True})
+        normal = ct.addon_tests(folder)
+        traced = ct.addon_tests(folder, gap_trace=targets)
+        hits = traced.pop("gapTrace")
+        self.assertEqual(normal, traced)
+        self.assertTrue(all(r["ok"] for r in normal["results"]), normal["results"])
+        self.assertNotIn("private-reward", json.dumps(hits))
+        for client in targets:
+            self.assertCountEqual([(r["name"], r["owner"], r.get("mock")) for r in hits[client]], [
+                (reward, "addon", None), (reward, "addon", "matched"), (reward, "addon", "unmatched"),
+                (dashboard, "addon", "matched"), (dashboard, "test", "matched")])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_workers_share_only_their_clients_bundled_readings(self):
+        folder = self.folder({"tests/test_" + name + ".lua":
+            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(12589)), ctx.client == "era" and 10251 or 10445) end)'
+            for name in ("a", "b")}, bare=True)
+        run, paths = ct.run_luajit, {}
+
+        def inspect(cmd, *args):
+            job = json.loads(Path(cmd[-1]).read_text())
+            snapshot = Path(job["bundledSnapshot"])
+            cl = job["client"]
+            self.assertEqual(paths.setdefault(cl, snapshot), snapshot)
+            self.assertEqual(list(json.loads(snapshot.read_text())["clients"]), [cl])
+            return run(cmd, *args)
+
+        with unittest.mock.patch.object(ct, "run_luajit", inspect):
+            result = ct.addon_tests(folder, jobs=2)
+        self.assertEqual(set(paths), {"era", "forever"})
+        self.assertFalse(any(path.exists() for path in paths.values()))
+        self.assertEqual([row["ok"] for row in result["results"]], [True] * 4, result["results"])
+        full = os.path.join(ROOT, "tools/clients/measured-gaps.json")
+        self.assertEqual(result["results"], ct.addon_tests(folder, jobs=2, static_snapshot=full)["results"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_ui_source_counts_in_junit(self):
+        from xml.etree import ElementTree as ET
+        env = dict(CT_UI_SOURCE_ERA=os.path.join(ROOT, "tests/fixtures/UISource"), CT_UI_SOURCE_FOREVER="/missing")
+        with unittest.mock.patch.dict(os.environ, env):
+            code, out, err = self.run_test(os.path.join(ROOT, "examples", "HelloCT"), "--format", "junit")
+            self.assertEqual(code, 0, err)
+            props = {p.get("name"): p.get("value") for p in ET.fromstring(out).find("properties")}
+            self.assertEqual(props["uiSourceProviders.forever"], "0")
+            self.assertGreater(int(props["uiSourceProviders.era"]), 0)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_ui_source_gate_requires_each_selected_load(self):
+        import ui_source
+        from xml.etree import ElementTree as ET
+        folder = self.folder({"tests/test_source.lua": 'local ct=...; ct.test("stock", function(ctx) ctx.eq(ctx.uiSourceInstalled("Square"), true) end)'}, bare=True)
+        source = os.path.relpath(os.path.join(ROOT, "tests/fixtures/UISource"))
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=source, CT_UI_SOURCE_FOREVER=""):
+            args = (folder, "--ui-source", "--client", "era")
+            with unittest.mock.patch.object(ui_source, "verified_pins", return_value={"era": "a" * 40}) as pins:
+                code, out, err = self.run_test(*args, "--format", "json")
+                self.assertEqual(code, 0, err + out)
+                self.assertEqual(list(pins.call_args.args[0]), ["era"])
+                data = json.loads(out)
+                self.assertEqual(data["format"], 8)
+                self.assertEqual(data["confidence"]["era"]["uiSourcePin"], "a" * 40)
+                self.assertGreater(data["confidence"]["era"]["uiSourceProviders"], 0)
+                code, out, err = self.run_test(*args, "--format", "junit")
+                props = {p.get("name"): p.get("value") for p in ET.fromstring(out).find("properties")}
+                self.assertEqual(props["uiSourcePin.era"], "a" * 40)
+                named = (folder, "--client", "era", "--ui-helper", "Square", "--format", "json")
+                code, out, err = self.run_test(*named)
+                self.assertEqual(code, 0, err + out)
+                self.assertIn("uiSourcePin", json.loads(out)["confidence"]["era"])
+                code, out, err = self.run_test(*named, "--ui-helper", "GetTime")
+                self.assertEqual(code, 1, err + out)
+                self.assertIn("missing Blizzard UI helper GetTime", out)
+                with open(os.path.join(folder, "tests/test_source.lua"), "a") as f:
+                    f.write('; ct.test("legacy", {level=8}, function() end)')
+                code, out, err = self.run_test(*args, "--format", "json")
+                self.assertEqual(code, 1, err + out)
+                self.assertEqual(json.loads(out)["failed"], 0)
+                self.assertIn("Blizzard UI", json.loads(out)["gateFailures"][0])
+            with unittest.mock.patch.object(ct, "run_luajit") as runner:
+                code, _, err = self.run_test(folder, "--ui-source", "--client", "forever")
+                self.assertEqual(code, 2)
+                self.assertIn("CT_UI_SOURCE_FOREVER", err)
+                runner.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_requested_ui_source_reports_per_client_fallback(self):
+        addon = os.path.join(ROOT, "examples", "HelloCT")
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "Interface/AddOns/Blizzard_SharedXMLBase"
+            empty.mkdir(parents=True)
+            (empty / "Blizzard_SharedXMLBase.toc").write_text("")
+            for source in (os.path.join(tmp, "missing"), tmp):
+                env = dict(CT_UI_SOURCE_ERA=source, CT_UI_SOURCE_FOREVER=os.path.join(ROOT, "tests/fixtures/UISource"))
+                with self.subTest(source=source), unittest.mock.patch.dict(os.environ, env):
+                    rc, out, err = self.run_test(addon, "--format", "json", "--confidence-min", "HIGH")
+                    data = json.loads(out)
+                    self.assertEqual(rc, 1, err)
+                    self.assertEqual(data["failed"], 0)
+                    self.assertEqual(data["format"], 6)
+                    self.assertEqual(data["confidence"]["era"]["level"], "PARTIAL")
+                    self.assertEqual(data["confidence"]["era"]["uiSourceProviders"], 0)
+                    self.assertGreater(data["confidence"]["forever"]["uiSourceProviders"], 0)
+                    self.assertEqual(data["confidence"]["forever"]["level"], "HIGH")
+                    self.assertIn("CT_UI_SOURCE_ERA", " ".join(data["warnings"]["era"]))
+                    self.assertNotIn(tmp, out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_ui_source_throw_survives_test_file_aggregation(self):
+        folder = self.folder({
+            "Core.lua": 'AddonList_IsAddOnLoadOnDemand("private argument")',
+            "tests/test_ui.lua": 'local ct=...; ct.test("one",function() end); ct.test("two",function() end)',
+            "../Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc": "",
+            "../Interface/AddOns/Blizzard_Channels/Blizzard_Channels.toc": "Panel.lua",
+            "../Interface/AddOns/Blizzard_Channels/Panel.lua": 'function AddonList_IsAddOnLoadOnDemand(i) error(i) end',
+        }, bare=True)
+        root = os.path.dirname(folder)
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=root, CT_UI_SOURCE_FOREVER=root):
+            code, out, err = self.run_test(folder, "--format", "json", "--confidence", "--strict")
+            with unittest.mock.patch("ui_source.verified_pins", return_value={"era": "a" * 40, "forever": "b" * 40}):
+                status, source_out, source_err = self.run_test(folder, "--format", "json", "--ui-source")
+                self.assertEqual(status, 1, source_err)
+                self.assertEqual(len(json.loads(source_out)["gateFailures"]), 2)
+        self.assertEqual(code, 1, err)
+        data = json.loads(out)
+        self.assertNotIn("private argument", out)
+        for cl in ("era", "forever"):
+            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True)])
+            self.assertEqual(data["confidence"][cl]["uiSourceErrors"], ["AddonList_IsAddOnLoadOnDemand"])
+            self.assertEqual(data["confidence"][cl]["unmodeledStubs"], [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_offline_ui_source_fallback_warning(self):
+        root = Path(ROOT) / "tests/fixtures"
+        plan = ct.load_yaml(root / "offline-plan/plan.yaml")
+        plan["offline"].update(level=9, steps=[dict(wait=0.1)])
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=str(root / "missing")):
+            info = {}
+            self.assertEqual(ct.offline_plan(plan, root, info=info)[0]["result"], "pass")
+            self.assertIn("CT_UI_SOURCE_ERA", " ".join(info["warnings"]))
+            self.assertEqual(info["uiSourceProviders"], 0)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "plan.yaml"
+                path.write_text(json.dumps(plan))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(ct.main(["offline", str(path), "--addons", str(root)]), 0)
+                self.assertIn('name="uiSourceProviders" value="0"', out.getvalue())
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_offline_source_gate_checks_selected_tocs_and_actual_loads(self):
+        import ui_source
+        from xml.etree import ElementTree as ET
+        fixtures = Path(ROOT) / "tests/fixtures"
+        plan = ct.load_yaml(fixtures / "offline-plan/plan.yaml")
+        block = plan["offline"]
+        block.pop("mocks")
+        block.update(level=9, steps=[dict(wait=0.1)],
+                     tocs={"era": block["toc"], "forever": "MockAddon/MockAddon_Camelot.toc"})
+        pins = {"era": "a" * 40, "forever": "b" * 40}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(fixtures / "MockAddon", root / "MockAddon")
+            (root / "probe.lua").write_text('return { check = function(ctx) return ctx.uiSourceInstalled("Square"), Square(3) end }')
+            path = root / "plan.yaml"
+            def run(*args):
+                path.write_text(json.dumps(plan))
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    rc = ct.main(["offline", str(path), "--addons", str(root), "--ui-source", *args])
+                return rc, out.getvalue(), err.getvalue()
+
+            with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""):
+                with unittest.mock.patch.object(ct, "run_luajit") as runner:
+                    rc, _, err = run()
+                    self.assertEqual(rc, 2)
+                    self.assertIn("CT_UI_SOURCE_ERA", err)
+                    runner.assert_not_called()
+
+            src = str(fixtures / "UISource")
+            with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=src, CT_UI_SOURCE_FOREVER=src), \
+                    unittest.mock.patch.object(ui_source, "verified_pins", return_value=pins):
+                check = dict(hook="check", returns=[True, "fixture-square"])
+                with unittest.mock.patch.dict(block, hooks="probe.lua", steps=[check, dict(reload=True), check]):
+                    rc, xml, err = run("--client", "both", "--ui-helper", "Square")
+                    bad, report, detail = run("--client", "both", "--ui-helper", "Square", "--ui-helper", "GetTime")
+                    self.assertEqual(bad, 1, detail)
+                    for load in (1, 2):
+                        self.assertEqual(report.count(f"missing Blizzard UI helper GetTime on load {load}"), 2)
+                self.assertEqual(rc, 0, err)
+                props = {p.get("name"): p.get("value") for p in ET.fromstring(xml).find("properties")}
+                for cl, pin in pins.items():
+                    self.assertEqual(props["uiSourcePin." + cl], pin)
+                    self.assertGreater(int(props["uiSourceProviders." + cl]), 0)
+                with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=tmp):
+                    rc, xml, err = run()
+                    self.assertEqual(rc, 1, err)
+                    self.assertIn("Blizzard UI", xml)
+                    self.assertIn('name="uiSourceProviders" value="0"', xml)
+                with unittest.mock.patch.dict(block, level=8):
+                    self.assertEqual(run()[0], 2)
+                reply = dict(interface=11509, ok=True, steps=[dict(step=1, kind="wait", ok=True)],
+                             emptyCalls=[dict(name="Square", count=1, uiSourceError=True)], uiSourceProviders=12)
+                with unittest.mock.patch.object(ct, "run_luajit", return_value=subprocess.CompletedProcess([], 0, json.dumps(reply))):
+                    rc, xml, err = run()
+                    self.assertEqual(rc, 1, err)
+                    self.assertIn("Blizzard UI", xml)
+                block["tocs"]["forever"] = block["toc"]
+                with unittest.mock.patch.object(ct, "run_luajit") as runner:
+                    rc, _, err = run("--client", "forever")
+                    self.assertEqual(rc, 2)
+                    self.assertIn("forever", err)
+                    runner.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_mock_hits_and_misses_in_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.name(unit) local name = UnitName(unit); return name end
+""",
+            "tests/test_mock.lua": """
+local ct = ...
+ct.test("mock", {mocks={UnitName={args={"player"}, returns={"fixture"}}}}, function(ctx)
+    ctx.eq(ctx.ns.name("player"), "fixture")
+    UnitName("test-only")
+    if ct.client == "era" then ctx.eq(ctx.ns.name("private-unit"), nil) end
+    ctx.mock("UnitName", {returns={}})
+    ctx.eq(ctx.ns.name("target"), nil)
+    ctx.reload()
+    ctx.eq(ctx.ns.name("target"), nil)
+end)
+""",
+            "tests/test_other.lua": """
+local ct = ...
+ct.test("dynamic", function(ctx)
+    ctx.mock("UnitName", {returns={"other"}})
+    ctx.eq(ctx.ns.name("player"), "other")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--strict", "--format", "json", "--confidence-min", "HIGH")
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        self.assertEqual(code, 1, err)
+        self.assertEqual(report["format"], 5)
+        self.assertNotIn("private-unit", out)
+        era, forever = (report["confidence"][cl] for cl in ("era", "forever"))
+        self.assertEqual(era["level"], "PARTIAL")
+        self.assertEqual(era["mockAnswers"], {"UnitName": {"matched": 4, "unmatched": 1}})
+        self.assertEqual(forever["level"], "HIGH")
+        self.assertEqual(forever["mockAnswers"], {"UnitName": {"matched": 4}})
+        self.assertIn("UnitName (4 matched, 1 unmatched)", ct.confidence_text(report["confidence"]))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_button_phase_and_unseeded_categories_cannot_prove_native_effects(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.check()
+    local button = CreateFrame("Button")
+    button:SetAttribute("useOnKeyDown", false)
+    button:SetAttribute("type", "macro")
+    local phase = SecureActionButton_OnClick(button, "LeftButton", false)
+    local rows = C_SpellDiminish.GetAllSpellDiminishCategories(2)
+    return phase and #rows == 0
+end
+""",
+            "tests/test_phase.lua": """
+local ct = ...
+ct.test("phase", function(ctx)
+    ctx.ok(ctx.ns.check(), "phase and fallback")
+    ctx.state({spellDiminish={supported=true,categories={{category=0,name="Root",rulesets={[2]=true}}}}})
+    ctx.ok(C_SpellDiminish.ShouldTrackSpellDiminishCategory(0,2), "fixture")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--strict", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        for client in ct.CLIENT_ALIAS:
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertCountEqual(confidence["typedDefaults"], [
+                "C_SpellDiminish.GetAllSpellDiminishCategories", "SecureActionButton_OnClick"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    @unittest.mock.patch.dict(os.environ)
+    def test_template_initialization_tracks_the_creator(self):
+        for var, _ in ct.UI_SOURCE_VARS:
+            os.environ.pop(var, None)
+        create = 'CreateFrame("GameTooltip", "FixtureTip", UIParent, "GameTooltipTemplate")'
+        for origin, call in (("test", create), ("external", create), ("addon", "ctx.ns.create()"), ("tail", "ctx.ns.tail()")):
+            with self.subTest(origin=origin):
+                folder = self.folder({
+                    "Core.lua": "local _, ns = ...\nfunction ns.create() local tip = " + create +
+                                "; return tip end\nfunction ns.tail() return " + create + " end",
+                    "tests/test_fixture.lua": 'local ct = ...; ct.test("tooltip", function(ctx) ' + call + ' end)',
+                }, bare=True)
+                tests = None
+                if origin == "external":
+                    tests = os.path.join(os.path.dirname(folder), "outside")
+                    shutil.move(os.path.join(folder, "tests"), tests)
+                report = ct.confidence_report(ct.addon_tests(folder, tests=tests, track_measurements=True))
+                for cl, row in report.items():
+                    self.assertEqual(row["passed"], 1)
+                    self.assertEqual(row["level"], "HIGH" if call == create else "PARTIAL", row)
+                    if call != create:
+                        if cl == "era":
+                            self.assertIn("GameTooltipMixin.OnLoadGameTooltip", row["unmodeledStubs"])
+                        else:
+                            self.assertIn("SharedTooltip_OnLoad", row["chosenDefaults"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_bare_html_height_is_an_assumption_only_before_content(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.height(text)
+    local html = CreateFrame("SimpleHTML")
+    if text then html:SetText(text) end
+    return html:GetContentHeight()
+end
+""", "tests/test_html.lua": """
+local ct = ...
+ct.test("bare", function(ctx) ctx.eq(ctx.ns.height(), 0, "empty fallback") end)
+ct.test("filled", function(ctx)
+    CreateFrame("SimpleHTML"):GetContentHeight()
+    ctx.ok(ctx.ns.height("<html><body><p>Title</p></body></html>") > 0, "paragraph")
+end)
+"""}, bare=True)
+        for case in ("bare", "filled"):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--name", case, "--confidence-min", "HIGH", "--format", "json")
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, err + out)
+                self.assertEqual(code, int(case == "bare"), err + out)
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual(report["confidence"][client].get("chosenDefaults", []),
+                                     ["widgetMethods.GetContentHeight"] if case == "bare" else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_widget_defaults_stop_high_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.refresh()
+    local model = CreateFrame("PlayerModel")
+    model:MakeCurrentCameraCustom()
+    Model_OnEvent(model, "UI_SCALE_CHANGED")
+    model:RefreshCamera()
+    return model:HasCustomCamera()
+end
+""",
+            "tests/test_camera.lua": """
+local ct = ...
+ct.test("camera", function(ctx)
+    ctx.ok(ctx.ns.refresh(), "custom camera")
+    local model = CreateFrame("PlayerModel")
+    model:AdvanceTime()
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--strict", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        for client in ct.CLIENT_ALIAS:
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertEqual(confidence["typedDefaults"], ["widgetMethods.RefreshCamera"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_unverified_client_contracts_cannot_disappear_from_addon_confidence(self):
+        # Calls run only in the local fake client. These are attribution checks, not live probe recipes.
+        shared = """GetAchievementReward GetInspectTalent GetLFGRoleUpdateMember GetNumScenarios
+                    GetWarGameQueueStatus GuildMasterAbsent setsecurehookforbidden C_ArrowCalloutManager.HideCallout
+                    C_Debug.DashboardIsEnabled C_Debug.ToggleDebugCharInfo Kiosk.ShutdownSession""".split()
+        stubs = {
+            "era": shared + """GetArenaTeamGdfInfo C_Debug.ToggleWindDebugMenu
+                               C_LootHistory.GetExpiration C_LootHistory.SetExpiration""".split(),
+            "forever": shared + """ArchaeologyGetIconInfo GetNumTreasurePickerItems GetPlayerTradeCurrency
+                                   GetPvpTalentInfoBySpecialization GetTargetTradeCurrency GetTaskPOIs
+                                   GetTreasurePickerItemInfo LearnPvpTalents C_Trophy.MonumentCloseMonumentUI
+                                   C_WoWLabsMatchmaking.IsWowLabsMatchmakingMember Kiosk.ShouldDeleteAllCharacters""".split(),
+        }
+        methods = {"Model": "AdvanceTime", "EditBox": "ResetInputMode",
+                   "ModelScene": "TakeActor", "PlayerModel": "ZeroCachedCenterXY"}
+        defaults = {"era": ["SetTableSecurityOption", "StartAuction"], "forever": ["settablesecurity"]}
+        for client, names in stubs.items():
+            defaults[client] += ["GetBattlegroundPoints", "SetLootPortrait"]
+            calls = [name + "()" for name in names + defaults[client][1:]]
+            calls.append(defaults[client][0] + "({}, Enum.TableSecurityOption.DisallowSecretKeys)")
+            calls += ['CreateFrame("%s"):%s()' % pair for pair in methods.items()]
+            calls.append("table.freeze({})")
+            wrappers = [f"function ns.f{i}() return {call} end" for i, call in enumerate(calls)]
+            aliases = [f"local f{i} = ctx.ns.f{i}; f{i}()" for i in range(len(calls))]
+            folder = self.folder({
+                "Core.lua": "\n".join(["local _, ns = ...", "function ns.check()", *calls, "end", *wrappers]),
+                "tests/test_contracts.lua": '\n'.join(['local ct = ...', 'ct.test("direct", function(ctx) ctx.ns.check() end)',
+                                                      'ct.test("aliases", function(ctx)', *aliases, 'end)']),
+            }, bare=True)
+            for case in ("direct", "aliases"):
+                code, out, err = self.run_test(folder, "--name", case, "--client", client, "--format", "json", "--confidence-min", "HIGH", "--strict")
+                self.assertEqual(code, 1, err + out)
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, out)
+                self.assertTrue(any("setsecurehookforbidden" in failure for failure in report["strictFailures"]))
+                notes = report["warnings"][client]
+                for name, scope in (("table.freeze", "other TOCs"), (defaults[client][0], "raw reads"),
+                                    ("setsecurehookforbidden", "dynamic")):
+                    self.assertEqual(sum(name in note and scope in note for note in notes), 1, notes)
+                evidence = report["confidence"][client]
+                self.assertEqual(evidence["level"], "PARTIAL")
+                self.assertEqual(evidence["unmodeledStubs"], sorted(names))
+                self.assertEqual(evidence["typedDefaults"], sorted(defaults[client] + ["widgetMethods." + n for n in methods.values()]))
+                self.assertIn("table.freeze", evidence["chosenDefaults"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_inferred_team_points_limit_the_supplied_scenario(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.points(team)
+    return GetBattlegroundPoints(team)
+end
+""",
+            "tests/test_scores.lua": """
+local ct = ...
+ct.test("scores", {scenario="scores"}, function(ctx)
+    ctx.character({pvp={match={kind="battleground", state=Enum.PvPMatchState.Complete, winner=0, duration=72,
+                               teamPoints={[0]=1750,[1]=900,maxPoints=1800}}}})
+    ctx.same({ctx.ns.points(0)}, {1750,1800}, "first")
+    ctx.same({ctx.ns.points(1)}, {900,1800}, "second")
+end)
+""",
+        }, bare=True)
+        for client in ("era", "forever"):
+            cases = {client: {"scores": ["first", "second"]}}
+            got = ct.addon_tests(folder, client=client, check_scenarios=cases, gap_trace={client: {"GetBattlegroundPoints": True}})
+            row, = ct.scenario_report(got, cases)
+            self.assertEqual(row["status"], "verified", got["results"])
+            self.assertEqual(row["fidelity"], {"chosenDefaults": ["inferred.GetBattlegroundPoints"]})
+            self.assertEqual(ct.confidence_report(got)[client]["level"], "PARTIAL")
+            self.assertEqual(got["gapTrace"][client][0]["name"], "GetBattlegroundPoints")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_reviewed_inferences_are_attributed_to_real_addon_calls(self):
+        # The addon owns the calls. Supplying fixtures from a test must never earn native agreement.
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.sample(era, events)
+    local f = CreateFrame("Frame")
+    for event in pairs(events) do f:RegisterEvent(event) end
+    f.PortraitContainer = {portrait = f:CreateTexture()}
+    SetLootPortrait(f)
+    GetAchievementReward(5, 1)
+    GetInspectTalent(1, 1)
+    GetLFGRoleUpdateMember(1)
+    GetNumScenarios()
+    GetWarGameQueueStatus()
+    GetBattlegroundPoints(1)
+    GuildMasterAbsent()
+    C_ArrowCalloutManager.HideCallout(42)
+    C_Debug.DashboardIsEnabled()
+    local model = CreateFrame("PlayerModel", "ProbePreview", UIParent)
+    model:AdvanceTime()
+    model:ZeroCachedCenterXY()
+    local box = CreateFrame("EditBox", "ProbeBox", UIParent)
+    box:SetFocus()
+    box:ResetInputMode()
+    local scene = CreateFrame("ModelScene", "ProbeScene", UIParent)
+    scene:CreateActor()
+    scene:TakeActor()
+    if era then
+        C_LootHistory.SetExpiration(2)
+        C_LootHistory.GetExpiration()
+        GetArenaTeamGdfInfo(1)
+        StartAuction(10, 30, 1, 2, 3)
+    else
+        ArchaeologyGetIconInfo(1)
+        GetNumTreasurePickerItems()
+        GetTreasurePickerItemInfo(1)
+        GetPvpTalentInfoBySpecialization(71, 2)
+        GetPlayerTradeCurrency()
+        GetTargetTradeCurrency()
+        GetTaskPOIs({})
+        C_Trophy.MonumentCloseMonumentUI()
+        C_WoWLabsMatchmaking.IsWowLabsMatchmakingMember()
+        Kiosk.ShouldDeleteAllCharacters()
+    end
+end
+""",
+            "tests/test_inference.lua": """
+local ct = ...
+ct.test("conditional", function(ctx)
+    local era = ctx.client == "era"
+    local events = era and {ACCOUNT_MONEY=true, SUPER_TRACKING_CHANGED=true, HONOR_LEVEL_UPDATE=true}
+        or {PLAYERBANKBAGSLOTS_CHANGED=true}
+    local row = {n=2, [2]=7}
+    ctx.character({unavailableEvents=events, achievements={[5]={rewardResults={row}}},
+        target={name="Inspectee", class="WARRIOR", guid="Player-1-00000001",
+            specializations={{talents={{id=10, inspectResult=row}}}}},
+        loot={portraitTexture=42,{money=1}}, guild={name="Order", masterAbsent=false},
+        lfg={roleCheck={members={{roleResult=row}}}, scenarioChoiceOrder={}},
+        pvp={warGameQueueStatus=row, arenaSeasonUsesTeams=era or nil,
+            arenaTeams=era and {{name="Order", size=2, gdfInfo=row}} or nil,
+            match={kind="battleground", state=Enum.PvPMatchState.Complete, winner=0, duration=72,
+                teamPoints={[0]=1750,[1]=900,maxPoints=1800}}}})
+    ctx.state({arrowCallouts={ids={[42]=true},hide=true},
+        widgetEffects={ProbePreview={stepSeconds=1,centerX=1,centerY=2},ProbeScene={takeActorIndex=1},
+                       ProbeBox={resetComposition=true}}})
+    if era then
+        ctx.character({bags={[0]={slots={{id=81,name="Cloth",count=6}}}}})
+        ctx.state({lootHistory={expiration=0}, auctions={open=true,captureStartAuction=true},
+                   account={debugDashboardEnabled=false}})
+        C_Container.PickupContainerItem(0,1)
+        ClickAuctionSellItemButton(nil,"LeftButton")
+    else
+        ctx.state({archaeology={races={},iconResults={row}}, garrison={monument={open=true,trophies={}}},
+            account={debugDashboardEnabled=false,kioskEnabled=true,kioskSession={shouldDeleteAllCharacters=false},
+                     wowLabsMatchmakingMember=false}})
+        ctx.character({quests={treasurePicker={questID=71,items={row}}, taskPOIOrder={[1411]={}}},
+            trade={playerCurrency=row,targetCurrency=row}, traits={pvpTalentInfo={[17]={name="Guard",spellID=52}},
+                pvpTalentIDsBySpecialization={[71]={[2]=17}}}})
+        C_QuestLog.SetMapForQuestPOIs(1411)
+    end
+    NotifyInspect("target")
+    ctx.advance(0.01)
+    ctx.ns.sample(era,events)
+end)
+""",
+        }, bare=True)
+        scopes = json.loads((Path(ROOT) / "tools/gap-scope.json").read_text())
+        for client, policy in scopes.items():
+            expected = set(policy["required"] + policy["deferred"])
+            got = ct.addon_tests(folder, client=client, gap_trace={client: dict.fromkeys(expected, True)})
+            self.assertEqual([r["ok"] for r in got["results"]], [True], got["results"])
+            confidence = ct.confidence_report(got)[client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            choices = {name[len("inferred."):].removeprefix("eventRegistration.")
+                       for name in confidence["chosenDefaults"] if name.startswith("inferred.")}
+            self.assertEqual(choices, expected)
+            calls = {row["name"] for row in got["gapTrace"][client] if row["owner"] == "addon"}
+            self.assertEqual(calls, expected)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_unknown_frame_templates_lower_only_the_calling_addons_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.make(template)
+    return CreateFrame("Frame", nil, UIParent, template)
+end
+""",
+            "tests/test_templates.lua": """
+local ct = ...
+ct.test("fixture", {scenario="fixture"}, function(ctx)
+    CreateFrame("Frame", nil, UIParent, "CTFixtureOnly")
+    ctx.eq(ctx.ns.make("BackdropTemplate"):GetObjectType(), "Frame", "known")
+end)
+ct.test("missing", {scenario="missing"}, function(ctx)
+    CreateFrame("Frame", nil, UIParent, "CTMissing")
+    ctx.eq(ctx.ns.make("BackdropTemplate, CTMissing, CTOther"):GetObjectType(), "Frame", "built")
+    ctx.ns.make("CTMissing")
+end)
+""",
+        }, bare=True)
+        path = Path(folder) / "scenarios.json"
+        path.write_text(json.dumps({c: {"fixture": ["known"], "missing": ["built"]} for c in ("era", "forever")}))
+        code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--confidence-min", "HIGH", "--format", "json")
+        data = json.loads(out)
+        self.assertEqual(data["failed"], 0, err + out)
+        self.assertEqual(code, 1, err + out)
+        expected = ["templates.CTMissing", "templates.CTOther"]
+        for client in ("era", "forever"):
+            self.assertEqual(data["confidence"][client]["level"], "PARTIAL")
+            self.assertEqual(data["confidence"][client]["chosenDefaults"], expected)
+            cases = {r["scenario"]: r for r in data["scenarios"] if r["client"] == client}
+            self.assertEqual(cases["fixture"]["status"], "verified")
+            self.assertNotIn("chosenDefaults", cases["fixture"].get("fidelity", {}))
+            self.assertEqual(sorted(cases["missing"]["fidelity"]["chosenDefaults"]), expected)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_only_instantiated_virtual_templates_report_missing_parents(self):
+        folder = self.folder({
+            "TestedAddon_Vanilla.toc": "## Interface: 11509\nTemplates.xml\nCore.lua\n",
+            "Templates.xml": """<Ui>
+                <Frame virtual="true" name="Unused" inherits="CTUnusedParent"/>
+                <Frame virtual="true" name="Base" inherits="CTMissingParent"/>
+                <Frame virtual="true" name="Child" inherits="Base"/>
+            </Ui>""",
+            "Core.lua": 'local _, ns = ...\nfunction ns.make() CreateFrame("Frame", nil, UIParent, "child") end\n',
+            "tests/test_templates.lua": 'local ct = ...\nct.test("child", function(ctx) ctx.ns.make() end)\n',
+        }, bare=True)
+        code, out, err = self.run_test(folder, "--client", "era", "--confidence-min", "HIGH", "--format", "json")
+        data = json.loads(out)
+        self.assertEqual(data["failed"], 0, err + out)
+        self.assertEqual(code, 1, err + out)
+        self.assertEqual(data["confidence"]["era"]["chosenDefaults"], ["templates.CTMissingParent"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_injected_catalog_registration_does_not_prove_a_matching_simulator_trigger(self):
+        events = {"era": ["SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE", "ACCOUNT_MONEY"],
+                  "forever": ["PLAYERBANKBAGSLOTS_CHANGED"]}
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+ns.subscribe = function(name) f:RegisterEvent(name) end
+f:SetScript("OnEvent", function(_, event) ns.seen = event end)
+""",
+            "tests/test_events.lua": """
+local ct = ...
+local events = { era = { "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE", "ACCOUNT_MONEY" },
+                 forever = { "PLAYERBANKBAGSLOTS_CHANGED" } }
+ct.test("listeners", {scenario="listeners"}, function(ctx)
+    for _, event in ipairs(events[ctx.client]) do
+        ctx.ns.subscribe(event)
+        ctx.fire(event)
+        ctx.eq(ctx.ns.seen, event, event)
+    end
+end)
+""",
+        }, bare=True)
+        path = Path(folder) / "scenarios.json"
+        for source, expected in (("simulator", "unverified"), ("injected", "verified")):
+            cases = {c: {"listeners": {"checks": names, "eventSequence": [{"event": n, "source": source} for n in names]}}
+                     for c, names in events.items()}
+            path.write_text(json.dumps(cases))
+            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--confidence", "--format", "json")
+            self.assertEqual(code, int(source == "simulator"), err + out)
+            report = json.loads(out)
+            self.assertEqual({r["client"]: r["status"] for r in report["scenarios"]},
+                             {c: expected for c in events})
+            for row in report["scenarios"]:
+                client = row["client"]
+                gaps = sorted("eventPayloads." + n for n in events[client])
+                self.assertEqual(report["confidence"][client]["level"], "PARTIAL")
+                self.assertEqual(report["confidence"][client]["chosenDefaults"], gaps)
+                self.assertEqual(row["fidelity"]["chosenDefaults"], gaps)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_registry_frame_delivery_tracks_the_addon_callback(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+function ns.start(event, bound)
+    local function refresh(owner, key) owner.last = key or "plain" end
+    if bound then
+        EventRegistry:RegisterFrameEventAndCallbackWithHandle(event, refresh, ns, "bound")
+    else
+        EventRegistry:RegisterFrameEventAndCallback(event, refresh, ns)
+    end
+end
+""", "tests/test_registry.lua": """
+local ct = ...
+ct.test("refresh", function(ctx)
+    local names = ctx.client == "era" and {"ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"}
+        or {"PLAYERBANKBAGSLOTS_CHANGED"}
+    for i, event in ipairs(names) do
+        if i == 2 then EventRegistry:RegisterFrameEventAndCallback(event, function() end, {}, "first") end
+        ctx.ns.start(event, i ~= 2)
+        ctx.ns.last = nil
+        ctx.fire(event)
+        ctx.eq(ctx.ns.last, i == 2 and "plain" or "bound")
+    end
+end)
+ct.test("manual", function(ctx)
+    local event = ctx.client == "era" and "ACCOUNT_MONEY" or "PLAYERBANKBAGSLOTS_CHANGED"
+    ctx.ns.start(event, false)
+    EventRegistry:TriggerEvent(event)
+    ctx.eq(ctx.ns.last, "plain")
+end)
+"""}, bare=True)
+        names = {"era": ["ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"],
+                 "forever": ["PLAYERBANKBAGSLOTS_CHANGED"]}
+        for case in ("manual", "refresh"):
+            got = ct.addon_tests(folder, name=case, gap_trace={c: dict.fromkeys(es, True) for c, es in names.items()})
+            self.assertTrue(all(r["ok"] for r in got["results"]), got["results"])
+            for client, events in names.items():
+                delivered = set(events) if case == "refresh" else set()
+                self.assertEqual(ct.confidence_report(got)[client]["level"], "PARTIAL" if delivered else "HIGH")
+                self.assertEqual(set(got["chosenDefaults"].get(client, [])), {"eventPayloads." + e for e in delivered})
+                hits = got["gapTrace"][client]
+                self.assertEqual({r["name"] for r in hits if r["owner"] == "addon" and r["phase"] == "injected"}, delivered)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_wrapped_event_delivery_tracks_only_executed_addon_callbacks(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+function ns.observe(_, event) ns.last = event end
+""", "tests/test_wrapped.lua": """
+local ct = ...
+local function listen(original, hook)
+    local f, owner = CreateFrame("Frame"), {handler=original}
+    hooksecurefunc(owner, "handler", hook)
+    hooksecurefunc(owner, "handler", function() end)
+    f:RegisterEvent("ACCOUNT_MONEY")
+    f:SetScript("OnEvent", owner.handler)
+end
+ct.test("original", {scenario="original"}, function(ctx)
+    listen(ctx.ns.observe, function() end)
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "ACCOUNT_MONEY", "delivered")
+end)
+ct.test("posthook", {scenario="posthook"}, function(ctx)
+    listen(function() end, ctx.ns.observe)
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "ACCOUNT_MONEY", "delivered")
+end)
+ct.test("helper", function(ctx)
+    local owner = {helper=ctx.ns.observe}
+    hooksecurefunc(owner, "helper", function() end)
+    listen(function() owner.helper(nil, "other") end, function() end)
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "other")
+end)
+ct.test("unreached", function(ctx)
+    listen(function() error("stop") end, ctx.ns.observe)
+    ctx.raises(function() ctx.fire("ACCOUNT_MONEY") end, "stop")
+    ctx.eq(ctx.ns.last, nil)
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        for name in ("original", "posthook", "unreached", "helper"):
+            delivered = name in ("original", "posthook")
+            args = []
+            if delivered:
+                spec = {"checks": ["delivered"], "eventSequence": ["ACCOUNT_MONEY"]}
+                path.write_text(json.dumps({c: {name: spec} for c in ct.CLIENT_ALIAS}))
+                args = ["--require-scenarios", str(path)]
+            code, out, err = self.run_test(folder, "--name", name, *args, "--confidence", "--format", "json")
+            self.assertEqual(code, 0, err + out)
+            report = json.loads(out)
+            self.assertEqual(report["confidence"]["forever"]["level"], "HIGH")
+            era = report["confidence"]["era"]
+            self.assertEqual(era.get("chosenDefaults", []),
+                             ["eventPayloads.ACCOUNT_MONEY"] if delivered else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_simulator_payload_confidence_preserves_delivery_evidence(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+function ns.listen()
+    f:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
+    f:SetScript("OnEvent", function(_, _, previous, current) ns.current = current end)
+end
+""", "tests/test_targets.lua": """
+local ct = ...
+ct.test("target", {scenario="target"}, function(ctx)
+    if ctx.client == "forever" then
+        ctx.character({softinteract={name="Guard", guid="Creature-1"}})
+    end
+    ctx.ns.listen()
+    ctx.character({softinteract={name="Scout", guid="Creature-2"}})
+    ctx.eq(ctx.ns.current, "Creature-2", "acquired")
+end)
+"""}, bare=True)
+        event = "PLAYER_SOFT_INTERACT_CHANGED"
+        order = [{"event": event, "source": "simulator"}]
+        path = Path(folder) / "events.json"
+        path.write_text(json.dumps({c: {"target": {"checks": ["acquired"], "eventSequence": order}}
+                                    for c in ct.CLIENT_ALIAS}))
+        code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--confidence", "--format", "json")
+        self.assertEqual(code, 0, err + out)
+        report = json.loads(out)
+        self.assertEqual(len(report["scenarios"]), 2)
+        for row in report["scenarios"]:
+            self.assertEqual(row["status"], "verified")
+            self.assertEqual(row["matchedEvents"], order)
+            evidence = report["confidence"][row["client"]]
+            missing = row["client"] == "era"
+            self.assertEqual(evidence["level"], "PARTIAL" if missing else "HIGH")
+            for source in (evidence, row.get("fidelity", {})):
+                self.assertEqual(source.get("chosenDefaults", []), ["eventPayloads." + event] if missing else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_event_confidence_only_counts_unchecked_deliveries_to_the_addon(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+function ns.listen(event, fail)
+    f:RegisterEvent(event)
+    f:HookScript("OnEvent", function(_, name)
+        if fail then error("cannot handle") end
+        ns.last = name
+    end)
+end
+""", "tests/test_delivery.lua": """
+local ct = ...
+ct.test("listener", function(ctx)
+    ctx.ns.listen("ACCOUNT_MONEY")
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "ACCOUNT_MONEY")
+end)
+ct.test("caught", function(ctx)
+    ctx.ns.listen("ACCOUNT_MONEY", true)
+    ctx.raises(function() ctx.fire("ACCOUNT_MONEY") end, "cannot handle")
+end)
+ct.test("setup", function(ctx)
+    ctx.ns.listen("ACCOUNT_MONEY")
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYERBANKBAGSLOTS_CHANGED")
+    f:RegisterEvent("HONOR_LEVEL_UPDATE")
+    f:SetScript("OnEvent", function() end)
+    ctx.fire("PLAYERBANKBAGSLOTS_CHANGED")
+    ctx.fire("HONOR_LEVEL_UPDATE", true)
+end)
+"""}, bare=True)
+        for name in ("setup", "listener", "caught"):
+            code, out, err = self.run_test(folder, "--name", name, "--confidence-min", "HIGH", "--format", "json")
+            report = json.loads(out)
+            self.assertEqual(report["failed"], 0, err + out)
+            self.assertEqual(code, int(name != "setup"))
+            self.assertEqual(report["confidence"]["forever"]["level"], "HIGH")
+            era = report["confidence"]["era"]
+            self.assertEqual(era["level"], "PARTIAL" if name != "setup" else "HIGH")
+            self.assertEqual(era.get("chosenDefaults", []), ["eventPayloads.ACCOUNT_MONEY"] if name != "setup" else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_injected_payload_types_affect_confidence_without_publishing_arguments(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+for _, name in ipairs({"CANCEL_PLAYER_COUNTDOWN", "CLUB_ADDED", "TRACKED_HOUSE_CHANGED",
+                       "ENCHANT_SPELL_COMPLETED", "NAME_PLATE_UNIT_ADDED", "SPELL_RANGE_CHECK_UPDATE",
+                       "BAG_UPDATE", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET"}) do
+    f:RegisterEvent(name)
+end
+f:SetScript("OnEvent", function(_, name) ns.seen = name end)
+""", "tests/test_types.lua": """
+local ct = ...
+ct.test("supported", function(ctx)
+    ctx.fire("TRACKED_HOUSE_CHANGED", nil)
+    ctx.fire("SPELL_RANGE_CHECK_UPDATE", "Fireball", true, true)
+    ctx.fire("SPELL_RANGE_CHECK_UPDATE", 133, true, true)
+    ctx.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    ctx.fire("ENCHANT_SPELL_COMPLETED", true, {})
+    ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
+    ctx.fire("BAG_UPDATE", 0)
+    ctx.fire("UI_ERROR_MESSAGE", 1, "example")
+    ctx.fire("PLAYER_ENTERING_WORLD", false, true)
+    ctx.fire("UPDATE_UI_WIDGET", {})
+    ctx.fire("UNIT_SPELLCAST_STOP", "player", "Cast-1", 133, nil)
+    ctx.eq(ctx.ns.seen, "UNIT_SPELLCAST_STOP")
+end)
+ct.test("invalid", function(ctx)
+    ctx.fire("CLUB_ADDED", false)
+    ctx.fire("CANCEL_PLAYER_COUNTDOWN", nil, false)
+    ctx.fire("SPELL_RANGE_CHECK_UPDATE", false, true, true)
+    ctx.fire("NAME_PLATE_UNIT_ADDED", 1)
+    ctx.fire("ENCHANT_SPELL_COMPLETED", true, "wrong")
+    ctx.fire("UNIT_POWER_UPDATE", 123, "MANA")
+    ctx.fire("BAG_UPDATE", "private-value")
+    ctx.fire("UI_ERROR_MESSAGE", 1, false)
+    ctx.fire("PLAYER_ENTERING_WORLD", 0, nil)
+    ctx.fire("UPDATE_UI_WIDGET", 1)
+    ctx.fire("UNIT_SPELLCAST_STOP", "player", "Cast-1", "private-value")
+    ctx.eq(ctx.ns.seen, "UNIT_SPELLCAST_STOP")
+end)
+"""}, bare=True)
+        for name in ("supported", "invalid"):
+            code, out, err = self.run_test(folder, "--name", name, "--confidence-min", "HIGH", "--format", "json")
+            report = json.loads(out)
+            self.assertEqual(report["failed"], 0, err + out)
+            self.assertNotIn("private-value", out)
+            self.assertEqual(code, int(name == "invalid"), out)
+            for client in ct.CLIENT_ALIAS:
+                evidence = report["confidence"][client]
+                self.assertEqual(evidence["level"], "HIGH" if name == "supported" else "PARTIAL")
+                if name == "invalid":
+                    self.assertEqual(evidence["chosenDefaults"], ["eventPayloads." + n for n in
+                                     ("BAG_UPDATE", "CANCEL_PLAYER_COUNTDOWN", "CLUB_ADDED", "ENCHANT_SPELL_COMPLETED", "NAME_PLATE_UNIT_ADDED", "PLAYER_ENTERING_WORLD",
+                                      "SPELL_RANGE_CHECK_UPDATE", "UI_ERROR_MESSAGE", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET")])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_item_confidence_distinguishes_recorded_nil_from_missing_returns(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.read(id)
+    if rawget(_G, "GetItemInfo") then GetItemInfo(id) end
+    return C_Item.GetItemInfo(id)
+end
+""", "tests/test_info.lua": """
+local ct = ...
+ct.test("missing", function(ctx)
+    ctx.eq(ctx.ns.read(2589), "Linen Cloth")
+end)
+ct.test("complete", function(ctx)
+    C_Item.GetItemInfo(2589) -- test setup alone does not lower confidence
+    local info = {ctx.ns.read(9000001)}
+    ctx.eq(info[1], "Sample")
+    ctx.eq(info[11], 0)
+    ctx.eq(info[17], false)
+    ctx.eq(info[18], "")
+end)
+""", **{client + "-items.json": json.dumps({"items": {"9000001": {
+            "name": "Sample", "quality": 0, "nReturns": 18, "sellPrice": 0,
+            "isCraftingReagent": False, "itemDescription": "",
+            "nilReturns": [4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16]}}})
+            for client in ct.CLIENT_ALIAS}}, bare=True)
+        for case in ("missing", "complete"):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--recordings", folder, "--name", case,
+                                               "--confidence-min", "HIGH", "--format", "json")
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, err + out)
+                self.assertEqual(code, int(case == "missing"), err + out)
+                for client in ct.CLIENT_ALIAS:
+                    expected = ["C_Item.GetItemInfo"] if case == "missing" else []
+                    if case == "missing" and client == "era":
+                        expected.append("GetItemInfo")
+                    self.assertEqual(report["confidence"][client].get("chosenDefaults", []), expected)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_merchant_confidence_tracks_only_price_dependent_calls(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.buy() BuyMerchantItem(1) end
+function ns.sell() C_Container.UseContainerItem(0, 1) end
+function ns.hover()
+    C_Container.ShowContainerSellCursor(0, 1)
+    if rawget(_G, "ShowInventorySellCursor") then ShowInventorySellCursor(5) end
+end
+function ns.cursor()
+    C_Container.PickupContainerItem(0, 1)
+    SellCursorItem()
+end
+function ns.junk()
+    C_MerchantFrame.GetNumJunkItems()
+    C_MerchantFrame.SellAllJunkItems()
+end
+""", "tests/test_prices.lua": """
+local ct = ...
+local function buy(ctx, price)
+    ctx.character({money=100, merchant={items={{id=9000001, price=80, sellPrice=price}}}})
+    ctx.ns.buy()
+    ctx.eq(GetMoney(), 20, "purchase")
+end
+ct.test("supplied", function(ctx)
+    buy(ctx, 7)
+    ctx.ns.sell()
+    ctx.eq(GetMoney(), 27, "configured price")
+    buy(ctx, 0)
+    ctx.ns.sell()
+    ctx.eq(GetMoney(), 20, "explicit zero")
+    buy(ctx)
+end)
+ct.test("estimated", function(ctx)
+    buy(ctx)
+    ctx.ns.sell()
+    ctx.eq(GetMoney(), 40, "legacy estimate")
+end)
+ct.test("absent", function(ctx)
+    ctx.character({money=10, merchant={}, equipment={[5]={id=9000001}}, bags={[0]={slots={{id=9000001,quality=0}}}}})
+    ctx.ns.hover()
+    if C_MerchantFrame and C_MerchantFrame.GetNumJunkItems then ctx.ns.junk() end
+    ctx.ns.cursor()
+    ctx.eq(GetMoney(), 10, "no known price")
+end)
+"""}, bare=True)
+        for case in ("supplied", "estimated", "absent"):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--name", case, "--confidence-min", "HIGH", "--format", "json")
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, err + out)
+                self.assertEqual(code, int(case != "supplied"), err + out)
+                for client in ct.CLIENT_ALIAS:
+                    expected = []
+                    if case == "estimated":
+                        expected = ["C_Container.UseContainerItem"]
+                    if case == "absent":
+                        expected = ["C_Container.ShowContainerSellCursor", "SellCursorItem"]
+                        if client == "era":
+                            expected.append("ShowInventorySellCursor")
+                        if client == "forever":
+                            expected.extend(["C_MerchantFrame.GetNumJunkItems", "C_MerchantFrame.SellAllJunkItems"])
+                    self.assertEqual(report["confidence"][client].get("chosenDefaults", []), sorted(expected))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_chosen_answers_lower_confidence_only_when_the_addon_uses_them(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.channels() return GetNumDisplayChannels() end
+function ns.pets() return C_PetJournal.GetNumPets() end
+function ns.GetNumPets() return 99 end
+function ns.measured() return GetNumLanguages(), GetDungeonDifficultyID() end
+""",
+            "tests/test_fixed.lua": """
+local ct = ...
+ct.test("fixed", function(ctx)
+    ctx.eq(ctx.ns.channels(), 0, "channel count")
+    ctx.reload()
+    ctx.eq(ctx.ns.channels(), 0, "channel count after reload")
+    local total, owned = ctx.ns.pets()
+    ctx.eq(total, 0, "total")
+    ctx.eq(owned, 0, "owned")
+end)
+ct.test("override", {mocks = { GetNumDisplayChannels = { returns = { 7 } } }}, function(ctx)
+    ctx.eq(ctx.ns.channels(), 7, "mock")
+    local total = C_PetJournal.GetNumPets()
+    ctx.eq(total, 0, "test code")
+    local languages, difficulty = ctx.ns.measured()
+    ctx.eq(languages, 2, "languages")
+    ctx.ok(difficulty ~= nil, "difficulty")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--name", "fixed", "--strict", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        self.assertEqual(report["format"], 4)
+        for client in ct.CLIENT_ALIAS:
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertEqual(confidence["chosenDefaults"], ["C_PetJournal.GetNumPets", "GetNumDisplayChannels"])
+            self.assertFalse(confidence["typedDefaults"])
+        self.assertIn("chosen defaults: C_PetJournal.GetNumPets, GetNumDisplayChannels", ct.confidence_text(report["confidence"]))
+        code, out, err = self.run_test(folder, "--name", "override", "--confidence-min", "HIGH")
+        self.assertEqual(code, 0, err + out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_known_sound_repeat_mismatch_cannot_earn_high_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+local checkbox = SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
+function ns.start()
+    local ok, handle = PlaySound(checkbox, "SFX")
+    return handle
+end
+function ns.repeatKit()
+    local ok, handle = PlaySound(checkbox)
+    return ok, handle
+end
+""",
+            "tests/test_sound.lua": """
+local ct = ...
+ct.test("immediate", function(ctx)
+    ctx.ns.start()
+    local ok, handle = ctx.ns.repeatKit()
+    ctx.ok(ok and handle, "simulator still returns a handle")
+end)
+ct.test("other", function(ctx)
+    ctx.ns.start()
+    ctx.advance(.1)
+    ctx.ok(ctx.ns.repeatKit(), "later frame")
+    StopSound(ctx.ns.start())
+    ctx.ok(ctx.ns.repeatKit(), "stopped handle")
+    ctx.ns.start()
+    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+end)
+"""}, bare=True)
+        for name, status in (("immediate", 1), ("other", 0)):
+            with self.subTest(name=name):
+                code, out, err = self.run_test(folder, "--name", name, "--confidence-min", "HIGH", "--format", "json")
+                self.assertEqual(code, status, err)
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0)
+                for client in ct.CLIENT_ALIAS:
+                    confidence = report["confidence"][client]
+                    self.assertEqual(confidence["level"], "PARTIAL" if status else "HIGH")
+                    self.assertEqual(confidence.get("chosenDefaults", []), ["PlaySound"] if status else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_request_traces_cannot_certify_service_outcomes(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.refresh() C_Discord.RefreshAuth() C_Debug.ToggleWindDebugMenu() end
+function ns.request()
+    ns.kiosk = Kiosk.GetKioskLoginInfo()
+    TargetToggle()
+    OutageDetected()
+    ClearOutage()
+    RequestRatedInfo()
+    RequestBattlegroundInstanceInfo(1)
+    RequestRandomBattlegroundInstanceInfo()
+    UpdateWarGamesList()
+    C_ArrowCalloutManager.AcknowledgeCallout(42)
+    if not C_LFGInfo.IsLFREnabled() then
+        JoinLFG(1)
+        JoinSingleLFG(1, 11)
+        NeutralPlayerSelectFaction(2)
+    end
+    SetPOIIconOverlapDistance(1)
+    SetPOIIconOverlapPushDistance(2)
+    ChannelSetAllSilent("Custom", "Scout", true)
+    ChannelSetPartyMemberSilent("Guard", false)
+    GMSurveyAnswerSubmit(1, 0, "private reply")
+    GMSurveyCommentSubmit("private comment")
+    GMSurveySubmit()
+    GetGMTicket()
+    DeleteGMTicket()
+    GMResponseResolve()
+    GMReportLag(1)
+    if rawget(_G, "LearnPvpTalents") then LearnPvpTalents(33, 22) end
+    ReportBug("private report")
+    ReportSuggestion("private suggestion")
+    if rawget(_G, "GMSubmitBug") then
+        GMSubmitBug("private report")
+        GMSubmitSuggestion("private suggestion")
+    end
+    if rawget(_G, "C_Discord") then
+        UnlearnSpecialization(1, false)
+        C_Discord.Authorize()
+        C_Discord.UpdateGuildLobby()
+    else
+        UnlearnSpecialization(1)
+    end
+end
+""",
+            "tests/test_requests.lua": """
+local ct = ...
+ct.test("outbound", function(ctx)
+    ctx.state({arrowCallouts={[42]=true}, restrictedRequests={},
+        account={kioskEnabled=true,kioskSession={loginAvailable=true}}})
+    ctx.character({
+        player={faction="Neutral",canSelectFaction=true,gmEuropaBugsEnabled=true,gmEuropaSuggestionsEnabled=true,
+            gmSurveyQuestions={{text="Helpful?",answers={"Yes"}}}},
+        channels={{name="Custom", roster={{name="Scout"}}}},
+        group={type="party",members={{name="Guard"}}},
+        quests={tracePOIOverlap=true},
+        pvp={battlemasterIndex=1,battlegrounds={{name="First",instances={91}}}},
+    })
+    if rawget(_G, "C_Discord") then
+        ctx.character({discord={enabled=true},guild={name="Guild",isOfficer=true},
+            talents={legacyActions={},tabs={{id=62,name="Arcane"}}}})
+    else
+        ctx.character({lfg={traceJoinRequests=true,selected={[1]={11}},dungeons={[11]={category=1}}}})
+    end
+    ctx.ns.request()
+    ctx.eq(ctx.state().arrowCallouts.requests[1],42,"acknowledgement")
+    ctx.eq(#ctx.state().restrictedRequests,3,"restricted attempts")
+    ctx.eq(ctx.ns.kiosk,"fixture-account","synthetic kiosk")
+    if rawget(_G, "C_Discord") then
+        ctx.character({discord={enabled=true, authorized=true}})
+        ctx.ns.refresh()
+        ctx.eq(ctx.state().restrictedRequests[4].api,"C_Debug.ToggleWindDebugMenu","debug attempt")
+    end
+    ctx.eq(ctx.character().pvp.ratedInfoRequested,true,"rated info request")
+    ctx.eq(#ctx.character().poiOverlapRequests, 2, "setup calls")
+    ctx.eq(#ctx.character().gmSurveyRequests, 3, "survey calls")
+end)
+ct.test("fixture only", function(ctx)
+    RequestRatedInfo()
+    ReportBug("test setup")
+    ctx.eq(ctx.character().supportRequests[1], "ReportBug", "setup request")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--name", "outbound", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertNotIn("private ", out)
+        for client in ct.CLIENT_ALIAS:
+            expected = ["TargetToggle", "OutageDetected", "ClearOutage", "Kiosk.GetKioskLoginInfo",
+                        "RequestRatedInfo", "RequestBattlegroundInstanceInfo", "RequestRandomBattlegroundInstanceInfo",
+                        "UpdateWarGamesList", "SetPOIIconOverlapDistance", "SetPOIIconOverlapPushDistance", "ChannelSetAllSilent",
+                        "ChannelSetPartyMemberSilent", "GMSurveyAnswerSubmit", "GMSurveyCommentSubmit",
+                        "GMSurveySubmit", "GetGMTicket", "DeleteGMTicket", "GMResponseResolve", "GMReportLag",
+                        "ReportBug", "ReportSuggestion", "UnlearnSpecialization", "C_ArrowCalloutManager.AcknowledgeCallout"]
+            if client == "era":
+                expected.extend(["GMSubmitBug", "GMSubmitSuggestion", "JoinLFG", "JoinSingleLFG", "NeutralPlayerSelectFaction"])
+            if client == "forever":
+                expected.extend(["C_Discord.Authorize", "C_Discord.UpdateGuildLobby", "C_Discord.RefreshAuth",
+                                 "C_Debug.ToggleWindDebugMenu", "LearnPvpTalents"])
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertEqual(confidence.get("chosenDefaults"), sorted(expected), confidence)
+        code, out, err = self.run_test(folder, "--name", "fixture only", "--confidence-min", "HIGH")
+        self.assertEqual(code, 0, err + out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_chat_membership_needs_explicit_state_for_high_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.membership()
+    local c = C_ChatInfo
+    return c.GetNumActiveChannels(), c.GetGeneralChannelLocalID and c.GetGeneralChannelLocalID()
+end
+""",
+            "tests/test_channels.lua": """
+local ct = ...
+ct.test("implicit", function(ctx) ctx.eq(ctx.ns.membership(), 0, "idle") end)
+ct.test("explicit", function(ctx)
+    ctx.character({channels = {}})
+    ctx.eq(ctx.ns.membership(), 0, "empty")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--name", "implicit", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        for client in ct.CLIENT_ALIAS:
+            names = ["C_ChatInfo.GetNumActiveChannels"]
+            if client == "forever":
+                names.insert(0, "C_ChatInfo.GetGeneralChannelLocalID")
+            self.assertEqual(report["confidence"][client]["chosenDefaults"], names)
+        code, out, err = self.run_test(folder, "--name", "explicit", "--confidence-min", "HIGH")
+        self.assertEqual(code, 0, err + out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measurement_gate_rejects_argument_template_collisions(self):
+        folder = self.folder({
+            "Core.lua": """
+UnitHasPowerType("player", 1)
+UnitHasPowerType("player,1")
+UnitHasPowerType("player", "1")
+""",
+            "tests/test_m.lua": 'local ct = ...; ct.test("load", function() end)',
+        }, bare=True)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        report = json.loads(out)
+        for client in ("era", "forever"):
+            counts = report["measuredCalls"][client]["UnitHasPowerType"]
+            self.assertEqual(counts["exact"], 1)
+            self.assertEqual(counts["nearest"], 2)
+            self.assertEqual(counts["current"], 3)
+        self.assertEqual(code, 1, err)
+        self.assertEqual(report["failed"], 0)
+        self.assertEqual(len(report["gateFailures"]), 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_saved_addon_callbacks_keep_tail_call_evidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.reward() return GetAchievementReward(1, 1) end
+function ns.queue() return GetWarGameQueueStatus() end
+function ns.power() return UnitHasPowerType("party3", 1) end
+function ns.weekly() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+""",
+            "tests/test_alias.lua": """
+local ct = ...
+ct.test("saved", function(ctx)
+    local read = ctx.ns.reward
+    local queue = ctx.ns.queue
+    local power = ctx.ns.power
+    local weekly = ctx.ns.weekly
+    read()
+    power()
+    local function callback()
+        queue()
+        weekly()
+    end
+    callback()
+end)
+ct.test("setup", function(ctx)
+    local read = ctx.ns.reward
+    local queue = GetWarGameQueueStatus
+    local power = UnitHasPowerType
+    do
+        local read = GetAchievementReward
+        read(1, 1)
+    end
+    local function callback()
+        queue()
+        power("party3", 1)
+    end
+    callback()
+end)
+""",
+        }, bare=True)
+        for name in ("setup", "saved"):
+            code, out, err = self.run_test(folder, "--name", name, "--format", "json",
+                                           "--confidence-min", "HIGH", "--require-current-measurements")
+            result = json.loads(out)
+            self.assertEqual(result["failed"], 0, err + out)
+            self.assertEqual(code, int(name == "saved"), out)
+            for client in ct.CLIENT_ALIAS:
+                evidence = result["confidence"][client]
+                calls = result["measuredCalls"][client]
+                if name == "setup":
+                    self.assertEqual(evidence["level"], "HIGH")
+                    self.assertEqual(calls, {})
+                else:
+                    self.assertEqual(evidence["level"], "PARTIAL")
+                    self.assertEqual(sorted(evidence["unmodeledStubs"]), ["GetAchievementReward", "GetWarGameQueueStatus"])
+                    self.assertEqual(calls["UnitHasPowerType"]["nearest"], 1)
+                    self.assertEqual(calls["C_DateAndTime.GetSecondsUntilDailyReset"]["derived"], 1)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_legacy_tail_call_evidence_stays_distinct_in_a_mixed_level_file(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.find() return C_Calendar.GetNumDayEvents(0, 1) end
+function LegacyPublicQuery() return GetAchievementReward(1) end
+ns.list = {ns.find, other = ns.find}
+""",
+            "tests/test_levels.lua": """local ct = ...
+ct.test("legacy", {level=8}, function(ctx)
+    local saved = ctx.ns.find
+    ctx.ns.find()
+    ctx.ns["find"]()
+    LegacyPublicQuery()
+    saved()
+    ctx.ns.list[1]()
+    ctx.ns.list.other()
+    pcall(ctx.ns.find)
+end)
+ct.test("latest", function(ctx) end)
+""",
+        }, bare=True)
+        report = ct.addon_tests(folder)
+        self.assertTrue(all(r["ok"] for r in report["results"]), report["results"])
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual([(r["name"], r["count"]) for r in report["emptyCalls"][client]],
+                             [("C_Calendar.GetNumDayEvents", 3)])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_table_and_protected_callbacks_share_their_actual_origin_with_tracing(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.reward() return GetAchievementReward(1, "private-value") end
+function ns.queue() return GetWarGameQueueStatus() end
+function ns.echo(...) return ... end
+ns.handlers = { ns.reward, read = ns.queue, echo = ns.echo }
+""",
+            "tests/test_origin.lua": """local ct = ...
+local function attempt(fn) return pcall(fn) end
+ct.test("addon", function(ctx)
+    local handlers = ctx.ns.handlers
+    local function index() return 1 end
+    handlers[index()]()
+    handlers.read()
+    handlers:read()
+    assert(handlers:echo() == handlers)
+    attempt(ctx.ns.reward)
+    assert(xpcall(ctx.ns.queue, error))
+    local saved = ctx.ns.reward
+    saved()
+    assert(select("#", handlers.echo(false, nil, nil)) == 3)
+    assert(select("#", xpcall(ctx.ns.echo, error, false, nil, nil)) == 4)
+end)
+ct.test("setup", function(ctx)
+    local handlers = { reward = GetAchievementReward, GetWarGameQueueStatus }
+    handlers.reward(1, 1)
+    handlers:reward()
+    handlers[1]()
+    assert(xpcall(GetWarGameQueueStatus, error))
+    attempt(GetAchievementReward)
+    local ok, msg = xpcall(error, function() return "caught" end, "stop")
+    assert(not ok and msg == "caught")
+end)
+""",
+        }, bare=True)
+        targets = {"GetAchievementReward": True, "GetWarGameQueueStatus": True}
+        for case in ("addon", "setup"):
+            normal = ct.addon_tests(folder, name=case)
+            traced = ct.addon_tests(folder, name=case, gap_trace=dict.fromkeys(ct.CLIENT_ALIAS, targets))
+            hits = traced.pop("gapTrace")
+            self.assertEqual(normal, traced)
+            self.assertNotIn("private-value", json.dumps(hits))
+            self.assertTrue(all(r["ok"] for r in normal["results"]), normal["results"])
+            for client in ct.CLIENT_ALIAS:
+                with self.subTest(case=case, client=client):
+                    calls = {r["name"]: r["count"] for r in normal["emptyCalls"][client]}
+                    self.assertEqual(calls, {"GetAchievementReward": 3, "GetWarGameQueueStatus": 3} if case == "addon" else {})
+                    self.assertEqual({r["name"] for r in hits[client]}, set(targets))
+                    self.assertEqual({r["owner"] for r in hits[client]}, {"addon" if case == "addon" else "test"})
+                    if case == "addon":
+                        self.assertEqual({(r["file"], r["line"]) for r in hits[client]}, {("Core.lua", 2), ("Core.lua", 3)})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_protected_addon_callbacks_keep_tail_call_evidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+ns.original = pcall
+function ns.reward() return GetAchievementReward(1, 1) end
+function ns.power() return UnitHasPowerType("party3", 1) end
+function ns.echo(...) assert(pcall == ns.original) return ... end
+""",
+            "tests/test_protected.lua": """
+local ct = ...
+ct.test("protected", function(ctx)
+    assert(select("#", pcall(ctx.ns.echo, false, nil, nil)) == 4)
+    assert(not pcall(error, "expected"))
+    assert(not pcall(pcall))
+    assert(pcall(ctx.ns.reward))
+    assert(pcall(ctx.ns.power))
+end)
+ct.test("setup", function(ctx)
+    assert(pcall(GetWarGameQueueStatus))
+    assert(pcall(UnitHasPowerType, "party3", 1))
+end)
+""",
+        }, bare=True)
+        for name in ("setup", "protected"):
+            code, out, err = self.run_test(folder, "--name", name, "--format", "json",
+                                           "--confidence-min", "HIGH", "--require-current-measurements")
+            result = json.loads(out)
+            self.assertEqual(result["failed"], 0, err + out)
+            self.assertEqual(code, int(name == "protected"), out)
+            for client in ct.CLIENT_ALIAS:
+                evidence = result["confidence"][client]
+                calls = result["measuredCalls"][client]
+                if name == "setup":
+                    self.assertEqual(evidence["level"], "HIGH")
+                    self.assertEqual(calls, {})
+                else:
+                    self.assertEqual(evidence["unmodeledStubs"], ["GetAchievementReward"])
+                    self.assertEqual(calls["UnitHasPowerType"]["nearest"], 1)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_secure_calls_attribute_native_targets_and_tail_callbacks(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function LegacyRead() return GetAchievementReward(1, 1) end
+function ns.native() return securecallfunction(GetAchievementReward, 1, 1) end
+function ns.named() return securecall("GetAchievementReward", 1, 1) end
+""",
+            "tests/test_secure.lua": """local ct = ...
+ct.test("test native", function()
+    securecallfunction(GetAchievementReward, 1, 1)
+    securecall("GetAchievementReward", 1, 1)
+end)
+ct.test("addon calls", function(ctx)
+    securecallfunction(LegacyRead)
+    securecall("LegacyRead")
+    ctx.ns.native()
+    ctx.ns.named()
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {"GetAchievementReward": True})
+        for case, owner, count in (("test native", "test", 0), ("addon calls", "addon", 4)):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--name", case, "--format", "json",
+                                               "--confidence-min", "HIGH")
+                result = json.loads(out)
+                self.assertEqual(result["failed"], 0, err + out)
+                self.assertEqual(code, int(count > 0), out)
+                traced = ct.addon_tests(folder, name=case, gap_trace=targets)
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual(result["confidence"][client]["unmodeledStubs"],
+                                     ["GetAchievementReward"] if count else [])
+                    self.assertEqual(sum(row["count"] for row in traced["emptyCalls"][client]), count)
+                    self.assertEqual({row["owner"] for row in traced["gapTrace"][client]}, {owner})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_timer_gap_trace_preserves_callback_and_registration_owners(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.read() return GetAchievementReward(1, 1) end
+function ns.raw() C_Timer.After(0, GetAchievementReward) end
+function ns.wrapped() C_Timer.After(0, ns.read) end
+function ns.cancel() C_Timer.NewTimer(0, GetAchievementReward):Cancel() end
+""",
+            "tests/test_timer.lua": """local ct = ...
+ct.test("raw", function(ctx) ctx.ns.raw(); ctx.advance(.1) end)
+ct.test("wrapped", function(ctx) ctx.ns.wrapped(); ctx.advance(.1) end)
+ct.test("cancel", function(ctx) ctx.ns.cancel(); ctx.advance(.1) end)
+ct.test("mixed", function(ctx)
+    ctx.ns.raw()
+    C_Timer.After(0, GetAchievementReward)
+    ctx.advance(.1)
+end)
+ct.test("replace", function(ctx)
+    ctx.ns.cancel()
+    C_Timer.After(0, function() return GetAchievementReward(1, 1) end)
+    ctx.advance(.1)
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {"GetAchievementReward": True})
+        expected = {"raw": {"addon"}, "wrapped": {"addon"}, "cancel": set(),
+                    "mixed": {"addon", "test"}, "replace": {"test"}}
+        for case, owners in expected.items():
+            with self.subTest(case=case):
+                normal = ct.addon_tests(folder, name=case)
+                traced = ct.addon_tests(folder, name=case, gap_trace=targets)
+                hits = traced.pop("gapTrace")
+                self.assertEqual(normal, traced)
+                self.assertTrue(all(row["ok"] for row in normal["results"]))
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual({row["owner"] for row in hits[client]}, owners)
+                    if case == "raw":
+                        self.assertNotIn("file", hits[client][0])
+                    if case == "wrapped":
+                        self.assertEqual((hits[client][0]["file"], hits[client][0]["line"]), ("Core.lua", 2))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_raw_frame_script_gap_trace_uses_each_registration(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.button() return CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate") end
+function ns.set(frame) frame:SetScript("OnClick", GetAchievementReward) end
+function ns.hook(frame) frame:HookScript("OnClick", GetAchievementReward) end
+""",
+            "tests/test_raw_click.lua": """local ct = ...
+ct.test("set", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    assert(frame:GetScript("OnClick") == GetAchievementReward)
+    frame:Click()
+end)
+ct.test("hook", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.hook(frame)
+    frame:Click()
+end)
+ct.test("mixed", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    frame:HookScript("OnClick", GetAchievementReward)
+    frame:Click()
+end)
+ct.test("replace", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    frame:SetScript("OnClick", GetAchievementReward)
+    frame:Click()
+end)
+ct.test("clear", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    frame:SetScript("OnClick", nil)
+    frame:Click()
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {"GetAchievementReward": True})
+        expected = {"set": {"addon"}, "hook": {"addon"}, "mixed": {"addon", "test"},
+                    "replace": {"test"}, "clear": set()}
+        for case, owners in expected.items():
+            with self.subTest(case=case):
+                normal = ct.addon_tests(folder, name=case)
+                traced = ct.addon_tests(folder, name=case, gap_trace=targets)
+                hits = traced.pop("gapTrace")
+                self.assertEqual(normal, traced)
+                self.assertTrue(all(row["ok"] for row in normal["results"]), normal["results"])
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual({row["owner"] for row in hits[client]}, owners)
+                    self.assertTrue(all("file" not in row for row in hits[client]))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measurement_gate_tracks_namespace_tail_calls_through_client_helpers(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.GetSecondsUntilWeeklyReset() return 0 end -- same field as the direct test call
+function ns.weekly() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+function ns:weeklyMethod() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+""",
+            "tests/test_week.lua": """
+local ct = ...
+ct.test("weekly", function(ctx)
+    C_DateAndTime.GetSecondsUntilWeeklyReset()
+    ctx.ns.weekly()
+    ctx.ns:weeklyMethod()
+end)
+""",
+        }, bare=True)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0)
+        for client in ("era", "forever"):
+            self.assertEqual(report["measuredCalls"][client]["C_DateAndTime.GetSecondsUntilDailyReset"],
+                             {"derived": 2, "current": 2})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measured_answers_distinguish_exact_nearest_and_test_code(self):
+        folder = self.folder({
+            "Core.lua": 'local x = UnitHasPowerType("player", 1)\nlocal y = UnitHasPowerType("party3", 1)',
+            "tests/test_m.lua": 'local ct = ...; ct.test("calls", function(ctx) UnitHasPowerType("pet", 1); ctx.reload() end)',
+        }, bare=True)
+        got = ct.addon_tests(folder, check_scenarios=True)
+        self.assertTrue(all(r["ok"] for r in got["results"]), got["results"])
+        for client in ("era", "forever"):
+            counts = got["measuredCalls"][client]["UnitHasPowerType"]
+            self.assertEqual((counts["exact"], counts["nearest"]), (2, 2))
+            self.assertEqual(counts["current"] + counts["stale"], 4)
+
+        code, text, err = self.run_test(folder, "--confidence")
+        self.assertEqual(code, 0, err)
+        self.assertIn("UnitHasPowerType", text)
+        self.assertIn("nearest=2", text)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        self.assertEqual(code, 1, err)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 7)
+        self.assertEqual(report["measuredCalls"], got["measuredCalls"])
+        self.assertEqual(report["failed"], 0)
+        self.assertEqual(len(report["gateFailures"]), 2)
+        for failure in report["gateFailures"]:
+            self.assertIn("UnitHasPowerType", failure)
+            self.assertIn("nearest", failure)
+            self.assertNotIn("party3", failure)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_mock_is_not_credited_as_measured(self):
+        folder = self.folder({
+            "Core.lua": 'local _, ns = ...; ns.value = UnitHasPowerType("party3", 1)',
+            "tests/test_mock.lua": """
+local ct = ...
+ct.test("mock", {mocks={UnitHasPowerType={returns={true}}}}, function(ctx)
+    ctx.eq(ctx.ns.value, true)
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual(report["measuredCalls"][client], {})
+            self.assertEqual(report["confidence"][client]["mockAnswers"]["UnitHasPowerType"]["matched"], 1)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measurement_gate_rejects_current_redacted_answer(self):
+        folder = self.folder({
+            "Core.lua": 'local name = GetBindingName("player")',
+            "tests/test_m.lua": 'local ct = ...; ct.test("load", function() end)',
+        }, bare=True)
+        for fmt in ("json", "junit"):
+            code, out, err = self.run_test(folder, "--client", "era", "--format", fmt, "--require-current-measurements")
+            self.assertEqual(code, 1, err + out)
+            if fmt == "json":
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0)
+                self.assertEqual(report["measuredCalls"]["era"]["GetBindingName"], dict(current=1, exact=1, redacted=1))
+            else:
+                self.assertIn('name="measuredCalls.era.GetBindingName.redacted" value="1"', out)
+
+    def test_measurement_gate_allows_current_and_unused_but_rejects_mixed_origins(self):
+        got = dict(clients=["era", "forever"], results=[dict(client="era", name="read", file="test.lua", ok=True)],
+                   leftOut=0, outputs={}, skipped=[], emptyCalls={}, nilReads={}, warnings={}, builds={},
+                   measuredCalls={"era": {}, "forever": {}})
+        with unittest.mock.patch.object(ct, "addon_tests", return_value=got):
+            for counts, status in (({}, 0), ({"current": 3, "exact": 2, "derived": 1}, 0),
+                                   ({"current": 1, "stale": 1, "exact": 2}, 1), ({"unknown": 1, "exact": 1}, 1),
+                                   ({"current": 1, "derived": 2}, 1)):
+                got["measuredCalls"]["era"] = {"Read": counts} if counts else {}
+                with self.subTest(counts=counts):
+                    code, out, err = self.run_test("Example", "--format", "json", "--require-current-measurements")
+                    self.assertEqual(code, status, err)
+                    self.assertEqual(json.loads(out)["ok"], not status)
+                    self.assertNotIn("forever measurement", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_fresh_saved_reads_are_raw_but_do_not_lower_confidence(self):
+        code, out, err = self.run_test(os.path.join(ROOT, "examples", "HelloCT"), "--strict", "--confidence-min", "HIGH", "--format", "json")
+        self.assertEqual(code, 0, out + err)
+        for client in ("era", "forever"):
+            report = json.loads(out)["confidence"][client]
+            self.assertEqual(report["nilReads"], ["HelloCTDB"])
+            self.assertEqual(report["freshSavedReads"], ["HelloCTDB"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_saved_read_exceptions_are_narrow_and_unexplained_reads_win(self):
+        folder = self.folder({
+            "TestedAddon_Vanilla.toc": "## Interface: 11509\n## Dependencies: Helper\n## SavedVariables: DB, Twice, Empty, Early, Seeded, Later, Mixed, Reloaded\n## SavedVariablesPerCharacter: CharDB\nCore.lua\n",
+            "../Helper/Helper.toc": "## Interface: 11509\n## SavedVariables: HelperDB\nHelper.lua\n",
+            "../Helper/Helper.lua": "local name = ...",
+            "Core.lua": """
+local name, ns = ...
+local early = Early
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:SetScript("OnEvent", function(_, _, who)
+    if who ~= name then return end
+    DB = DB or {}
+    CharDB = CharDB or false
+    local twice = Twice
+    Twice = Twice or {}
+    local empty = Empty
+    Early = {}
+    Seeded = nil
+    Seeded = Seeded or {}
+    Later = Later or {}
+    Mixed = Mixed or {}
+    if DB.loaded then Reloaded = nil end
+    Reloaded = Reloaded or {}
+    DB.loaded = true
+    HelperDB = HelperDB or {}
+    Typoo = Typoo or {}
+end)
+function ns.clearLater() Later = nil; Later = Later or {} end
+function ns.clearMixed() Mixed = nil; Mixed = Mixed or {} end
+""",
+            "tests/test_a.lua": """local ct = ...
+ct.test("initial", { savedVariables = { Seeded = false } }, function(ctx) ctx.ns.clearLater(); ctx.reload() end)
+ct.test("fresh", function() end)
+""",
+            "tests/test_b.lua": 'local ct = ...; ct.test("mixed", function(ctx) ctx.ns.clearMixed() end)',
+        }, bare=True)
+        got = ct.addon_tests(folder, client="era")
+        report = ct.confidence_report(got)["era"]
+        self.assertEqual(report["passed"], 3, got["results"])
+        self.assertEqual(report["level"], "PARTIAL")
+        self.assertEqual(report["nilReads"], sorted("DB CharDB Twice Empty Early Seeded Later Mixed Reloaded HelperDB Typoo".split()))
+        self.assertEqual(report["freshSavedReads"], ["CharDB", "DB"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenarios_name_only_the_required_assertion_that_failed(self):
+        failures = {
+            "equal": 'ctx.eq(1, 2, "expected")',
+            "nested": 'ctx.same({a=1}, {a=2}, "expected")',
+            "truth": 'ctx.ok(false, "expected")',
+            "returned": 'ctx.raises(function() end, "specific expected error", "expected")',
+            "wrong": 'ctx.raises(function() error("other") end, "specific expected error", "expected")',
+            "private": 'ctx.ok(false, "private")',
+            "caught": 'pcall(function() ctx.ok(false, "expected") end) error("elsewhere")',
+        }
+        cases = {name: ["expected", "later"] for name in failures}
+        tests = ["local ct = ..."] + [
+            f'ct.test("{name}", {{scenario="{name}"}}, function(ctx) {body} end)'
+            for name, body in failures.items()]
+        folder = self.folder({"tests/test_bad.lua": "\n".join(tests),
+                              "checks.json": json.dumps(dict(era=cases, forever=cases))}, bare=True)
+        code, out, err = self.run_test(folder, "--require-scenarios", os.path.join(folder, "checks.json"),
+                                       "--format", "json")
+        self.assertEqual(code, 1, err)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 7)
+        self.assertEqual(len(report["scenarios"]), 2 * len(cases))
+        for row in report["scenarios"]:
+            self.assertEqual(row["status"], "failed", row)
+            if row["scenario"] in ("private", "caught"):
+                self.assertNotIn("failedCheck", row)
+            else:
+                self.assertEqual(row.get("failedCheck"), "expected", row)
+        self.assertIn("failed check: expected", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_error_text_cannot_match_only_a_source_location(self):
+        cases = {"errors": ["filename", "windows", "nested", "line", "chunk", "trace", "actual", "message", "any", "plain"]}
+        folder = self.folder({"tests/test_marker.lua": r"""
+local ct = ...
+ct.test("throws", {scenario = "errors"}, function(ctx)
+    local err = ctx.raises(function() error("unrelated") end, "marker", "filename")
+    assert(err:find("marker", 1, true))
+    ctx.raises(function() error([[C:\Program Files\Addon\marker.lua:51: unrelated]], 0) end, "marker", "windows")
+    ctx.raises(function() ctx.entry("fail") end, "Core.lua", "nested")
+    ctx.raises(function() ctx.entry("fail") end, "entry broke", "actual")
+    ctx.raises(function() error("Addon/main.lua:123: unrelated", 0) end, "123", "line")
+    ctx.raises(function() error('[string "marker"]:55: unrelated', 0) end, "marker", "chunk")
+    ctx.raises(function() error("unrelated\nstack traceback:\n marker.lua:55: in function", 0) end, "marker", "trace")
+    ctx.raises(function() error("marker found") end, "marker", "message")
+    ctx.raises(function() error("anything") end, nil, "any")
+    ctx.raises(function() error("invalid: marker", 0) end, "marker", "plain")
+end)
+""", "checks.json": json.dumps(dict(era=cases, forever=cases))}, bare=True)
+        code, out, err = self.run_test(folder)
+        self.assertEqual(code, 0, err + out)
+        code, out, err = self.run_test(folder, "--require-scenarios", os.path.join(folder, "checks.json"),
+                                       "--format", "json")
+        self.assertEqual(code, 1, err)
+        report = json.loads(out)
+        self.assertEqual(report["passed"], 2)
+        self.assertEqual([r["missingChecks"] for r in report["scenarios"]],
+                         [["filename", "windows", "nested", "line", "chunk", "trace"]] * 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_checks_need_a_callable_and_stored_table_fields(self):
+        labels = ["absent", "wrongType", "masked", "missingField", "extraField", "lazy", "reused",
+                  "callable", "ordinary", "present", "explicit"]
+        folder = self.folder({
+            "checks.json": json.dumps({cl: {"proof": labels} for cl in ct.CLIENT_ALIAS}),
+            "tests/test_proof.lua": """
+local ct = ...
+ct.test("proof", {scenario = "proof"}, function(ctx)
+    ctx.raises(nil, nil, "absent")
+    ctx.raises(function() error("real") end, nil, "absent")
+    ctx.raises(function() error("real") end, "real", "reused")
+    ctx.raises(function() error("other") end, "test_proof.lua", "reused")
+    ctx.raises(false, "boolean", "wrongType")
+    ctx.raises(setmetatable({}, { __metatable = { __call = function() end } }), nil, "masked")
+    local defaults = { __index = {enabled = false} }
+    ctx.same({ settings = setmetatable({}, defaults) }, { settings = {enabled = false} }, "missingField")
+    ctx.same({enabled = true}, setmetatable({}, defaults), "extraField")
+    local lazy = setmetatable({}, { __index = function(t, k) t[k] = 3; return 3 end })
+    ctx.same(lazy, {limit = 3}, "lazy")
+    ctx.same(lazy, {limit = 3}, "lazy")
+    local callable = setmetatable({}, { __metatable = false, __call = function() error("invalid") end })
+    ctx.raises(callable, "invalid", "callable")
+    ctx.raises(function() error("invalid") end, nil, "ordinary")
+    ctx.same(setmetatable({enabled = false}, defaults), {enabled = false}, "present")
+    ctx.eq(setmetatable({}, defaults).enabled, false, "explicit")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder)
+        self.assertEqual(code, 0, err + out)
+        code, out, err = self.run_test(folder, "--require-scenarios", os.path.join(folder, "checks.json"),
+                                       "--format", "json")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["passed"], 2)
+        self.assertEqual([(r["status"], r["missingChecks"]) for r in report["scenarios"]],
+                         [("unverified", labels[:7])] * 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_rejects_conflicting_checks_even_when_the_error_is_caught(self):
+        labels = ["early", "late", "nested", "repeat", "valid"]
+        folder = self.folder({
+            "checks.json": json.dumps({c: {"update": labels} for c in ct.CLIENT_ALIAS}),
+            "tests/test_update.lua": """
+local ct = ...
+ct.test("update", {scenario="update"}, function(ctx)
+    pcall(ctx.eq, 1, 2, "early")
+    ctx.eq(2, 2, "early")
+    ctx.same({1}, {1}, "late")
+    pcall(ctx.same, {1}, {2}, "late")
+    ctx.ok(true, "nested")
+    ctx.raises(function() ctx.ok(false, "nested") end, "expected a true value", "valid")
+    ctx.ok(true, "repeat")
+    ctx.ok(true, "repeat")
+    pcall(ctx.raises, function() end, "missing", "repeat")
+    pcall(ctx.ok, false, "unrelated")
+    ctx.ok(true, "valid")
+end)
+"""}, bare=True)
+        args = (folder, "--format", "json")
+        self.assertEqual(self.run_test(*args)[0], 0)
+        code, out, err = self.run_test(*args, "--require-scenarios", os.path.join(folder, "checks.json"))
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0)
+        self.assertEqual(len(report["scenarios"]), 2)
+        for row in report["scenarios"]:
+            self.assertEqual(row["status"], "unverified")
+            self.assertEqual(row["missingChecks"], labels[:-1])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_checks_reject_interrupted_comparisons(self):
+        labels = ["compare", "diagnostic", "field", "errorText", "nested", "valid"]
+        folder = self.folder({
+            "checks.json": json.dumps({cl: {"proof": labels} for cl in ct.CLIENT_ALIAS}),
+            "tests/test_interrupt.lua": """
+local ct = ...
+ct.test("proof", { scenario = "proof" }, function(ctx)
+    local function interrupt() error("interrupted") end
+    local mt = { __eq = interrupt, __tostring = interrupt }
+    local a, b = setmetatable({}, mt), setmetatable({}, mt)
+    ctx.ok(true, "compare")
+    ctx.ok(true, "field")
+    assert(not pcall(ctx.eq, a, b, "compare"))
+    assert(not pcall(ctx.eq, a, false, "diagnostic"))
+    assert(not pcall(ctx.same, {a}, {false}, "field"))
+    assert(not pcall(ctx.raises, function() error(a) end, "expected", "errorText"))
+    local nested = setmetatable({}, { __tostring = function()
+        ctx.ok(true, "nested")
+        interrupt()
+    end })
+    assert(not pcall(ctx.eq, nested, false, "nested"))
+    ctx.reload()
+    ctx.ok(true, "diagnostic")
+    ctx.ok(true, "errorText")
+    ctx.raises(function()
+        ctx.eq(3, 3, "valid")
+        error("expected")
+    end, "expected", "valid")
+end)
+"""}, bare=True)
+        args = (folder, "--format", "json")
+        self.assertEqual(self.run_test(*args)[0], 0)
+        code, out, err = self.run_test(*args, "--require-scenarios", os.path.join(folder, "checks.json"))
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, err + out)
+        self.assertEqual([(r["status"], r["missingChecks"]) for r in report["scenarios"]],
+                         [("unverified", labels[:-1])] * 2)
+        self.assertEqual(code, 1)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_scenarios_attribute_calls_to_the_right_test(self):
+        cases = {key: ["result"] for key in ("assumed", "mocked", "clean")}
+        folder = self.folder({
+            "checks.json": json.dumps({cl: cases for cl in ct.CLIENT_ALIAS}),
+            "Core.lua": """
+local _, ns = ...
+function ns.count()
+    CreateFrame("PlayerModel"):RefreshCamera()
+    return GetNumDisplayChannels()
+end
+function ns.reset() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+""", "tests/test_calls.lua": """
+local ct = ...
+ct.test("first", {scenario="assumed"}, function(ctx)
+    ctx.eq(ctx.ns.count(), 0, "result")
+    ctx.ns.reset()
+    ctx.reload()
+    ctx.ns.reset()
+end)
+ct.test("second", {scenario="mocked", mocks={GetNumDisplayChannels={returns={7}}}}, function(ctx)
+    ctx.eq(ctx.ns.count(), 7, "result")
+    ctx.ns.reset()
+end)
+ct.test("third", {scenario="clean"}, function(ctx)
+    GetNumDisplayChannels()
+    ctx.eq(1, 1, "result")
+end)
+"""}, bare=True)
+        args = [folder, "--require-scenarios", os.path.join(folder, "checks.json"), "--format"]
+        code, out, err = self.run_test(*args, "json")
+        self.assertEqual(code, 0, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 9)
+        for cl in ct.CLIENT_ALIAS:
+            rows = {r["scenario"]: r for r in report["scenarios"] if r["client"] == cl}
+            self.assertTrue(all(r["status"] == "verified" for r in rows.values()))
+            self.assertNotIn("fidelity", rows["clean"])
+            first, second = (rows[s]["fidelity"] for s in ("assumed", "mocked"))
+            self.assertEqual(first["chosenDefaults"], ["GetNumDisplayChannels"])
+            for trace in (first, second):
+                self.assertEqual(trace["typedDefaults"], ["widgetMethods.RefreshCamera"])
+            self.assertNotIn("mockAnswers", first)
+            self.assertNotIn("chosenDefaults", second)
+            self.assertEqual(second["mockAnswers"], {"GetNumDisplayChannels": {"matched": 1}})
+            self.assertEqual(second["mockAnswers"], report["confidence"][cl]["mockAnswers"])
+            api = "C_DateAndTime.GetSecondsUntilDailyReset"
+            one = second["measuredCalls"][api]
+            self.assertTrue(one)
+            self.assertEqual(first["measuredCalls"][api], {k: 2*v for k, v in one.items()})
+            self.assertEqual(report["measuredCalls"][cl][api], {k: 3*v for k, v in one.items()})
+        for fmt in ("text", "junit"):
+            code, out, err = self.run_test(*args, fmt)
+            self.assertEqual(code, 0, err + out)
+            self.assertIn("assumed chosenDefaults GetNumDisplayChannels", out)
+            self.assertIn("mocked mockAnswers GetNumDisplayChannels", out)
+            self.assertNotIn("clean chosenDefaults", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_scenarios(self):
+        required = {client: {"sum": ["value", "shape", "valid", "reject"]} for client in ("era", "forever")}
+        folder = self.folder({"checks.json": json.dumps(required), "tests/test_cases.lua": """
+local ct = ...
+ct.test("math", { scenario = "sum" }, function(ctx)
+    ctx.eq(1 + 1, 2, "value")
+    ctx.same({2}, {2}, "shape")
+    ctx.ok(true, "valid")
+    ctx.raises(function() error("bad") end, "bad", "reject")
+end)
+ct.test("empty", { scenario = "empty" }, function() end)
+ct.test("caught", { scenario = "caught" }, function(ctx) pcall(ctx.eq, 1, 2, "value") end)
+ct.test("one", { scenario = "dup" }, function(ctx) ctx.ok(true, "value") end)
+ct.test("two", { scenario = "dup" }, function(ctx) ctx.ok(true, "value") end)
+ct.test("only", { scenario = "solo", clients = {"era"} }, function() end)
+"""}, bare=True)
+        path = os.path.join(folder, "checks.json")
+        args = [folder, "--require-scenarios", path]
+        code, out, err = self.run_test(*args, "--format", "json")
+        self.assertEqual(code, 0, err + out)
+        self.assertEqual([r["status"] for r in json.loads(out)["scenarios"]], ["verified", "verified"])
+        for extra in (("--client", "era"), ("--name", "empty")):
+            code, out, err = self.run_test(*args, *extra)
+            self.assertEqual(code, 1, err + out)
+            self.assertIn("missing", out)
+        with open(path, "w") as f:
+            json.dump({"forever": {s: ["value"] for s in ("empty", "caught", "dup", "solo")}}, f)
+        code, out, err = self.run_test(*args, "--format", "json")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertFalse(report["ok"])
+        self.assertEqual([r["status"] for r in report["scenarios"]], ["unverified", "unverified", "duplicate", "skipped"])
+        from xml.etree import ElementTree as ET
+        with open(path) as f:
+            cases = json.load(f)
+        cases["era"] = required["era"]
+        with open(path, "w") as f:
+            json.dump(cases, f)
+        code, out, err = self.run_test(*args, "--format", "junit")
+        self.assertEqual(code, 1, err + out)
+        self.assertIn('failures="4"', out)
+        suite = ET.fromstring(out)
+        props = {row.get("name"): row.get("value") for row in suite.findall("properties/property")}
+        self.assertEqual(props["scenario.era.sum"], "verified")
+        for row in report["scenarios"]:
+            self.assertEqual(props["scenario.forever." + row["scenario"]], row["status"])
+        for client in ("era", "forever"):
+            self.assertEqual(props["confidence." + client], report["confidence"][client]["level"])
+        self.assertEqual(int(suite.get("tests")), len(suite.findall("testcase")))
+        for bad in ('{}', '{"era":{"a":[]}}', '{"era":{"a":["x"],"a":["y"]}}', '{"era":{"a":["x","x"]}}', '{"bad":{"a":["ok"]}}'):
+            with open(path, "w") as f:
+                f.write(bad)
+            self.assertEqual(self.run_test(*args)[0], 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_name_filter_cannot_hide_a_duplicate_required_scenario(self):
+        required = {client: {"update": ["ready"]} for client in ("era", "forever")}
+        folder = self.folder({"checks.json": json.dumps(required), "tests/test_selected.lua": """
+local ct = ...
+ct.test("primary", {scenario="update", clients={"era"}}, function(ctx) ctx.ok(true, "ready") end)
+ct.test("primary", {scenario="update", clients={"forever"}}, function(ctx) ctx.ok(true, "ready") end)
+""", "tests/test_other.lua": """
+local ct = ...
+ct.test("secondary", {scenario="update", clients={"forever"}}, function() error("filtered body ran") end)
+"""}, bare=True)
+        args = [folder, "--require-scenarios", os.path.join(folder, "checks.json"), "--name", "primary"]
+        for fmt in ("json", "text", "junit"):
+            with self.subTest(fmt=fmt):
+                code, out, err = self.run_test(*args, "--format", fmt)
+                self.assertEqual(code, 1, err + out)
+                self.assertIn("duplicate", out)
+                self.assertNotIn("filtered body ran", out)
+                if fmt == "json":
+                    report = json.loads(out)
+                    self.assertEqual(report["passed"], 2)
+                    self.assertEqual({r["client"]: r["status"] for r in report["scenarios"]},
+                                     {"era": "verified", "forever": "duplicate"})
+
+    def test_scenario_report_accepts_legacy_results_without_filtered_registrations(self):
+        got = {"results": [dict(client="era", scenario="update", ok=True, checks=["ready"])],
+               "skippedScenarios": {("era", "update")}}
+        # Older results also recorded tests intended only for the other client as skipped.
+        self.assertEqual(ct.scenario_report(got, {"era": {"update": ["ready"]}})[0]["status"], "verified")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_event_origin_separates_injection_from_combat_and_reload(self):
+        folder = self.folder({"Core.lua": """
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_REGEN_ENABLED")
+f:RegisterEvent("PLAYER_LOGIN")
+f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+f:SetScript("OnEvent", function() end)
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("combat", {scenario="recover"}, function(ctx)
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    ctx.fire("COMBAT_LOG_EVENT_UNFILTERED")
+    ctx.combat(true)
+    ctx.combat(false)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.reload()
+    ctx.ok(true, "ready")
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        regen = "PLAYER_REGEN_ENABLED"
+        def event(name, source="simulator"):
+            return {"event": name, "source": source}
+        def run(order, fmt="json"):
+            case = {"checks": ["ready"], "eventSequence": order}
+            path.write_text(json.dumps({"era": {"recover": case}, "forever": {"recover": ["ready"]}}))
+            return self.run_test(folder, "--require-scenarios", str(path), "--format", fmt)
+        order = [event("PLAYER_LOGIN"), event(regen, "injected"), event("COMBAT_LOG_EVENT_UNFILTERED", "injected"),
+                 event(regen), "PLAYER_LOGIN", event("PLAYER_LOGIN")]
+        code, out, err = run(order)
+        self.assertEqual(code, 0, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 3)
+        self.assertEqual(report["scenarios"][0]["matchedEvents"], order)
+        self.assertNotIn("matchedEvents", report["scenarios"][1])
+        code, out, err = run([event(regen)] * 2)
+        self.assertEqual(code, 1, err + out)
+        row = json.loads(out)["scenarios"][0]
+        self.assertEqual(row["matchedEvents"], [event(regen)])
+        self.assertEqual(row["missingEvents"], [event(regen)])
+        code, out, err = run([event("PLAYER_LOGIN", "injected")] * 2, "junit")
+        self.assertEqual(code, 1, err + out)
+        self.assertIn("PLAYER_LOGIN (injected)", out)
+        for bad in (event(regen, "unknown"), event("NO_SUCH_EVENT"), {"event": regen}, dict(event(regen), extra=True)):
+            self.assertEqual(run([bad])[0], 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_event_callback_delivery(self):
+        folder = self.folder({"Core.lua": """
+local f = CreateFrame("Frame")
+f:RegisterUnitEventCallback("UNIT_HEALTH", function() end, "player")
+RegisterEventCallback("PLAYER_MONEY", function() error("rejected") end)
+RegisterEventCallback("BAG_UPDATE", function() end)
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("callbacks", {scenario="callbacks"}, function(ctx)
+    RegisterEventCallback("PLAYER_TARGET_CHANGED", function() end)
+    ctx.fire("PLAYER_TARGET_CHANGED")
+    ctx.fire("UNIT_HEALTH", "target")
+    local ok, err = pcall(ctx.fire, "PLAYER_MONEY")
+    ctx.ok(not ok and tostring(err):find("rejected"), "rejected")
+    ctx.fire("BAG_UPDATE", 2)
+    ctx.fire("UNIT_HEALTH", "player")
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        success = ["BAG_UPDATE", "UNIT_HEALTH"]
+        for order, matched in [(success, success), (["UNIT_HEALTH", "BAG_UPDATE"], ["UNIT_HEALTH"]),
+                               (["PLAYER_TARGET_CHANGED"], []), (["PLAYER_MONEY"], [])]:
+            case = {"checks": ["rejected"], "eventSequence": order}
+            path.write_text(json.dumps({client: {"callbacks": case} for client in ("era", "forever")}))
+            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--format", "json")
+            self.assertEqual(code, 0 if matched == order else 1, err + out)
+            self.assertEqual([row["matchedEvents"] for row in json.loads(out)["scenarios"]], [matched, matched])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_counts_only_delivered_addon_map_provider_events(self):
+        folder = self.folder({"Map.xml": '<Ui><Frame name="ExamplePin" virtual="true" mixin="MapCanvasPinMixin"/></Ui>',
+                              "Core.lua": """
+local p = CreateFromMixins(MapCanvasDataProviderMixin)
+WorldMapFrame:AddDataProvider(p)
+local category = Settings.RegisterVerticalLayoutCategory("Map")
+Settings.RegisterAddOnSetting(category, "ShowPin", "enabled", {enabled=false}, "boolean", "Show pin", true)
+Settings.SetOnValueChangedCallback("ShowPin", function(_, setting, value)
+    if value then p:RegisterEvent("BAG_UPDATE") else p:UnregisterEvent("BAG_UPDATE") end
+end, p)
+p:RegisterEvent("PLAYER_MONEY")
+function p:OnEvent(name, bag)
+    if name == "PLAYER_MONEY" then error("rejected") end
+    self.bag = bag
+    self.pin = WorldMapFrame:AcquirePin("ExamplePin")
+    self.pin:SetPosition(0.25, 0.75)
+end
+local _, ns = ...
+ns.provider = p
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("provider", {scenario="map"}, function(ctx)
+    local other = CreateFromMixins(MapCanvasDataProviderMixin)
+    WorldMapFrame:AddDataProvider(other)
+    function other:OnEvent() end
+    other:RegisterEvent("PLAYER_TARGET_CHANGED")
+    ctx.fire("PLAYER_TARGET_CHANGED")
+    pcall(ctx.fire, "PLAYER_MONEY")
+    WorldMapFrame:GetCanvas():SetSize(400,200)
+    ctx.eq(Settings.GetValue("ShowPin"), false, "stored value")
+    Settings.SetValue("ShowPin", true)
+    ctx.fire("BAG_UPDATE", 3)
+    Settings.SetValue("ShowPin", false)
+    ctx.fire("BAG_UPDATE", 4)
+    ctx.eq(ctx.ns.provider.bag, 3, "delivered")
+    local _, _, _, x, y = ctx.ns.provider.pin:GetPoint()
+    ctx.eq(x, 100, "x")
+    ctx.eq(y, -150, "y")
+end)
+"""}, bare=True)
+        for toc in Path(folder).glob("TestedAddon_*.toc"):
+            toc.write_text(toc.read_text().replace("Core.lua", "Map.xml\nCore.lua"))
+        path = Path(folder) / "events.json"
+        for name, expected in [("BAG_UPDATE", 0), ("PLAYER_MONEY", 1), ("PLAYER_TARGET_CHANGED", 1)]:
+            case = {"checks": ["delivered"], "eventSequence": [name]}
+            path.write_text(json.dumps({client: {"map": case} for client in ("era", "forever")}))
+            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--format", "json")
+            self.assertEqual(code, expected, err + out)
+            self.assertEqual([r["matchedEvents"] for r in json.loads(out)["scenarios"]],
+                             [[name], [name]] if not expected else [[], []])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_event_sequence_counts_successful_addon_dispatches_only(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local function watch()
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("ADDON_LOADED")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:RegisterEvent("BAG_UPDATE")
+    f:RegisterUnitEvent("UNIT_HEALTH", "player")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f:RegisterEvent("PLAYER_MONEY")
+    f:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_MONEY" then error("rejected") end
+    end)
+end
+watch(); watch()
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("events", {scenario="events", checkThat="late"}, function(ctx)
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_TARGET_CHANGED")
+    f:SetScript("OnEvent", function() end)
+    ctx.fire("PLAYER_TARGET_CHANGED")
+    ctx.fire("UNIT_HEALTH", "target")
+    pcall(ctx.fire, "PLAYER_MONEY")
+    ctx.fire("BAG_UPDATE", 99)
+    ctx.combat(true)
+    ctx.combat(false)
+    ctx.reload()
+    ctx.ok(true, "done")
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        args = [folder, "--require-scenarios", str(path)]
+        order = ["PLAYER_LOGIN", "BAG_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN"]
+        def run(events, fmt="json"):
+            case = {"checks": ["done"], "eventSequence": events}
+            path.write_text(json.dumps({"era": {"events": case}, "forever": {"events": ["done"]}}))
+            return self.run_test(*args, "--format", fmt)
+        code, out, err = run(order)
+        self.assertEqual(code, 0, err + out)
+        rows = json.loads(out)["scenarios"]
+        self.assertEqual(rows[0]["matchedEvents"], order)
+        self.assertNotIn("matchedEvents", rows[1])
+        for seq in (["BAG_UPDATE", "BAG_UPDATE"], ["PLAYER_REGEN_ENABLED", "BAG_UPDATE"],
+                    ["PLAYER_TARGET_CHANGED"], ["UNIT_HEALTH"], ["PLAYER_MONEY"], ["ADDON_LOADED"] * 3):
+            with self.subTest(seq=seq):
+                code, out, err = run(seq)
+                self.assertEqual(code, 1, err + out)
+                row = json.loads(out)["scenarios"][0]
+                self.assertEqual(row["status"], "unverified")
+                self.assertEqual(row["missingEvents"], seq[-1:])
+        for fmt in ("text", "junit"):
+            code, out, err = run(["UNIT_HEALTH"], fmt)
+            self.assertEqual(code, 1, err + out)
+            self.assertIn("UNIT_HEALTH", out)
+        for bad in ([], "PLAYER_LOGIN", [None], ["NO_SUCH_EVENT"]):
+            self.assertEqual(run(bad)[0], 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_confidence_gate_in_all_formats(self):
+        folder = self.folder({"tests/test_error.lua": 'local ct = ...; ct.test("error", function() pcall(geterrorhandler(), "oops") end)'}, bare=True)
+        for fmt in ("junit", "json", "text"):
+            code, out, err = self.run_test(folder, "--client", "era", "--confidence-min", "HIGH", "--format", fmt)
+            self.assertEqual(code, 1, err + out)
+            if fmt == "json":
+                self.assertFalse(json.loads(out)["ok"])
+            if fmt == "junit":
+                self.assertIn('failures="1"', out)
+                self.assertIn('name="confidence.era" value="LOW"', out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_example_scenarios_detect_a_broken_counter(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = shutil.copytree(os.path.join(ROOT, "examples", "HelloCT"), os.path.join(d, "HelloCT"))
+            args = [folder, "--require-scenarios", os.path.join(folder, "tests", "scenarios.json"), "--format", "json"]
+            code, out, err = self.run_test(*args)
+            self.assertEqual(code, 0, err + out)
+            self.assertEqual([r["status"] for r in json.loads(out)["scenarios"]], ["verified"] * 4)
+            core = os.path.join(folder, "Core.lua")
+            with open(core) as f:
+                broken = f.read().replace("HelloCTDB.bags + 1", "HelloCTDB.bags + 2")
+            with open(core, "w") as f:
+                f.write(broken)
+            code, out, err = self.run_test(*args)
+            self.assertEqual(code, 1, err + out)
+            report = json.loads(out)
+            self.assertEqual([r["status"] for r in report["scenarios"]], ["failed"] * 4)
+            self.assertIn("bag updates: expected 1, got 2", out)
 
     def tocs(self, files, folder="MyAddon"):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
@@ -1332,6 +3751,233 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         self.assertEqual(code, 1, out)
         self.assertIn("first fails", out)
         self.assertNotIn("second skipped", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_verification_rejects_silent_blocked_actions(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+function ns.update()
+    EditMacro(1, nil, nil, "modified")
+end
+function ns.move()
+    SetMoveEnabled(true)
+end
+""", "tests/test_actions.lua": """
+local ct = ...
+local function combat(ctx)
+    ctx.character({ macros = {{ name = "Example", body = "original" }} })
+    ctx.combat(true)
+end
+ct.test("early", { failOnError = false }, function(ctx)
+    combat(ctx)
+    ctx.ns.update()
+    ctx.eq(GetMacroBody(1), "original")
+    ctx.combat(false)
+    ctx.reload()
+end)
+ct.test("protected", function(ctx)
+    ctx.ns.move()
+end)
+ct.test("deferred", function(ctx)
+    combat(ctx)
+    ctx.combat(false)
+    ctx.ns.update()
+    ctx.eq(GetMacroBody(1), "modified")
+    ctx.reload()
+end)
+"""}, bare=True)
+        ordinary = ct.addon_tests(folder, fail_on_error=True)
+        self.assertTrue(all(r["ok"] for r in ordinary["results"]), ordinary["results"])
+        confidence = ct.confidence_report(ordinary)
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual(confidence[client]["level"], "LOW", client)
+            self.assertTrue(any("early: 1 blocked combat" in w for w in ordinary["warnings"][client]))
+        forced = ct.addon_tests(folder, force_errors=True)
+        for client in ct.CLIENT_ALIAS:
+            rows = {r["name"]: r for r in forced["results"] if r["client"] == client}
+            self.assertTrue(rows["deferred"]["ok"], rows)
+            for name, reason in (("early", "blocked combat action(s), first: EditMacro"),
+                                 ("protected", "blocked protected action(s), first: SetMoveEnabled")):
+                with self.subTest(client=client, case=name):
+                    self.assertFalse(rows[name]["ok"], rows)
+                    self.assertIn(reason, rows[name]["detail"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_frozen_assignments_in_addon_files(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+local original = { false, 2, x = 1, nested = {} }
+ns.t = table.freeze(original)
+assert(ns.t == original)
+local sink = {}
+ns.delegated = table.freeze(setmetatable({x=1}, {__newindex=sink}))
+ns.sink = sink
+""",
+            "Writes.lua": """
+local name, ns = ...
+assert(name == "TestedAddon")
+local __ctWrite = "unchanged"
+local function replace(t)
+    t.x = 2
+end
+function ns.check()
+    local a = ns.t
+    local b = {a}
+    local function rejects(fn)
+        local ok, err = pcall(fn)
+        assert(not ok and tostring(err):find("frozen"), tostring(err))
+    end
+    rejects(function() replace(a) end)
+    rejects(function() ns.t.x = nil end)
+    rejects(function() a[1] = false end)
+    rejects(function() b[1].x = 2 end)
+    rejects(function() a.x, a[2] = 2, 3 end)
+    rejects(function() ns.delegated.x = 4 end)
+    ns.delegated.extra = 5
+    assert(ns.sink.extra == 5 and ns.delegated.x == 1)
+    local called = 0
+    local function tick() called = called + 1; return called end
+    rejects(function() a[tick()] = tick() end)
+    assert(called == 2)
+    assert(getmetatable(a) == nil and #a == 2 and rawget(a, 1) == false and a.x == 1)
+    local count = 0
+    for k in pairs(a) do count = count + 1 end
+    assert(count == 4 and next(a))
+    local t = {a.x, label = [=[a.x = "ignore"]=], [a.x + 1] = 10}
+    -- a.x = 6
+    assert(t[1] == 1 and t[2] == 10 and __ctWrite == "unchanged")
+    t.x = a.x == 1
+    a.nested.x = 7
+    assert(t.x and a.nested.x == 7)
+end
+""",
+            "tests/test_write.lua": """
+local ct = ...
+ct.test("write", function(ctx)
+    ctx.ns.check()
+    ctx.reload()
+    ctx.ns.check()
+end)
+""",
+        }, bare=True)
+        for toc in Path(folder).glob("*.toc"):
+            with toc.open("a") as f:
+                f.write("\nWrites.lua\n")
+        got = ct.addon_tests(folder, jobs=1)
+        self.assertEqual(len(got["results"]), 2)
+        self.assertTrue(all(r["ok"] for r in got["results"]), got["results"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_freezing_client_tables_cannot_poison_reload_or_the_next_test(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local globals, spells = _G, C_Spell
+ns.ioType = type(io)
+function ns.tryFreeze(t) return pcall(table.freeze, t) end
+local button = CreateFrame("Button")
+local methods = getmetatable(button).__index
+ns.shared = {globals, table, string, math, Enum, Enum.ItemQuality, spells, C_AddOns,
+             UIParent, getmetatable(UIParent), getmetatable(button), methods}
+""", "tests/test_ownership.lua": """
+local ct = ...
+ct.test("owner", function(ctx)
+    for i = 1, 12 do
+        local t = ctx.ns.shared[i]
+        ctx.eq(type(t), "table")
+        local ok = ctx.ns.tryFreeze(t)
+        ctx.eq(ok, false)
+        ctx.eq(table.isfrozen(t), false)
+    end
+    local original = C_Spell
+    C_Spell = {}
+    ctx.eq(ctx.ns.tryFreeze(original), false)
+    ctx.eq(ctx.ns.tryFreeze(C_Spell), true)
+    C_Spell = original
+    ctx.reload()
+    ctx.eq(table.isfrozen(C_Spell), false)
+    ctx.eq(table.isfrozen(_G), false)
+end)
+ct.test("next", function(ctx)
+    ctx.eq(table.isfrozen(_G), false)
+    ctx.eq(type(C_Spell.GetSpellInfo), "function")
+    ctx.eq(ctx.ns.ioType, "nil")
+end)
+"""}, bare=True)
+        got = ct.addon_tests(folder, jobs=1)
+        self.assertEqual(len(got["results"]), 4)
+        self.assertTrue(all(row["ok"] for row in got["results"]), got["results"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_verification_checks_table_integrity_across_loads(self):
+        folder = self.folder({"tests/test_integrity.lua": """
+local ct = ...
+local function marked(ctx)
+    local key = secretwrap(12)
+    local t = { visible = key }
+    local mark = SetTableSecurityOption or settablesecurity
+    mark(t, Enum.TableSecurityOption.DisallowSecretKeys)
+    ctx.ns.marked = t
+    return t, key
+end
+ct.test("frozen", { failOnError = false }, function(ctx)
+    ctx.ns.t = table.freeze({ value = 1 })
+    ctx.ns.t.value = 2
+    ctx.reload()
+end)
+ct.test("secret", function(ctx)
+    local t, key = marked(ctx)
+    t[key] = false
+end)
+ct.test("clean", function(ctx)
+    marked(ctx)
+    ctx.ns.t = table.freeze({ nested = {} })
+    ctx.ns.t.nested.value = 1
+    ctx.reload()
+end)
+"""}, bare=True)
+        ordinary = ct.addon_tests(folder, fail_on_error=True)
+        self.assertTrue(all(r["ok"] for r in ordinary["results"]), ordinary["results"])
+        confidence = ct.confidence_report(ordinary)
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual(confidence[client]["level"], "LOW", client)
+            self.assertTrue(any("frozen: frozen table" in w for w in ordinary["warnings"][client]))
+        forced = ct.addon_tests(folder, force_errors=True)
+        for client in ct.CLIENT_ALIAS:
+            rows = {r["name"]: r for r in forced["results"] if r["client"] == client}
+            self.assertTrue(rows["clean"]["ok"], rows)
+            for name, reason in (("frozen", "frozen table"), ("secret", "secret key")):
+                with self.subTest(client=client, case=name):
+                    self.assertFalse(rows[name]["ok"], rows)
+                    self.assertIn(reason, rows[name]["detail"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_verification_catches_secure_callback_errors_before_reload(self):
+        folder = self.folder({"tests/test_background.lua": """
+local ct = ...
+ct.test("background", { failOnError = false }, function(ctx)
+    local caught
+    seterrorhandler(function(message) caught = message end)
+    C_Timer.After(0, function()
+        securecallfunction(function() error("background callback failed", 0) end)
+    end)
+    ctx.advance(.1)
+    ctx.eq(caught, "background callback failed")
+    ctx.reload()
+end)
+ct.test("clean", function(ctx)
+    seterrorhandler(function() end)
+    ctx.eq(securecallfunction(function() return 42 end), 42)
+end)
+"""}, bare=True)
+        ordinary = ct.addon_tests(folder, fail_on_error=True)
+        self.assertTrue(all(r["ok"] for r in ordinary["results"]), ordinary["results"])
+        forced = ct.addon_tests(folder, force_errors=True)
+        for client in ct.CLIENT_ALIAS:
+            rows = {r["name"]: r for r in forced["results"] if r["client"] == client}
+            self.assertTrue(rows["clean"]["ok"], rows)
+            self.assertFalse(rows["background"]["ok"], rows)
+            self.assertIn("background callback failed", rows["background"]["detail"])
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_strict_and_fail_on_error(self):
@@ -2222,8 +4868,9 @@ class AgentContract(unittest.TestCase):
         for kind, key in (("api", "api"), ("plan", "plan_revision"), ("ctx", "ctx_api")):
             for n in range(1, int(want[key]) + 1):
                 self.assertIn(f"{kind} {n}", rows, f"Upgrades has no row for {kind} {n}")
-        for n in range(1, int(got["doc"]) + 1):
-            self.assertIn(f"doc {n}", rows, f"Upgrades has no row for doc {n}")
+        revisions = re.findall(r"^\| doc (\d+) \|", doc, re.M)
+        self.assertEqual(revisions, [str(n) for n in range(1, int(got["doc"]) + 1)],
+                         "Upgrades needs one row per contract revision in order")
         self.assertIn(f"offline 1-{want['offline_level']}", rows, "Upgrades row for the offline levels")
         self.assertIsNone(re.search(r"(?<!offline_)level: \d", doc), "name the level as offline_level, so only the block above holds the number")
 
@@ -2351,6 +4998,15 @@ class PlanSkill(unittest.TestCase):
 
     missing_commands = staticmethod(ct.warnings)
 
+    def test_background_guide_matches_the_replayed_step(self):
+        import yaml
+        guide = (Path(self.SKILL) / "reference.md").read_text(encoding="utf-8")
+        example = re.search(r"```yaml\n(- id: row\.saved\n.*?)\n```", guide, re.S)
+        self.assertIsNotNone(example)
+        plan = ct.load_yaml(os.path.join(ROOT, "examples", "RowCheck", "plans", "row.yaml"))
+        saved = [step for section in plan["sections"] for step in section["steps"] if step["id"] == "row.saved"]
+        self.assertEqual(yaml.safe_load(example[1]), saved)
+
     def test_example_plan_validates_and_lists_named_commands(self):
         plan = ct.load_yaml(os.path.join(self.SKILL, "example.yaml"))
         self.assertEqual(ct.validate(plan), [])
@@ -2382,6 +5038,11 @@ class PlanSkill(unittest.TestCase):
         skill_dir = os.path.join(ROOT, "skills", "ct-test-plan")
         with open(os.path.join(skill_dir, "SKILL.md"), encoding="utf-8") as f:
             main = f.read()
+        self.assertIn("Blizzard UI Lua", main)
+        with open(os.path.join(skill_dir, "offline.md"), encoding="utf-8") as guide:
+            offline = guide.read()
+        for term in ("--prepare era", "--prepare forever", "configured local checkout", ".ct.env", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors", "ct test --ui-source", "ct offline", "--ui-source --client both", "uiSourcePin"):
+            self.assertIn(term, offline)
         self.assertLess(len(main.split()), 1800, "SKILL.md must stay compact under progressive disclosure")
         self.assertNotIn("Read `$CT/docs/test-plan.md`", main)
         for guide in ("schema-cheatsheet.md", "plan-shapes.md", "offline.md", "revise.md", "reference.md"):
@@ -3084,10 +5745,10 @@ class ClientSlice(unittest.TestCase):
 
 class InstallSkill(unittest.TestCase):
     SRC = os.path.join(ROOT, "skills", "ct-test-plan")
-    BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "CONTRIBUTING.md",
+    BUNDLE = ("tools/ct.py", "tools/ui_source.py", "tools/coverage.py", "tools/model-scopes.json", "tools/coverage_probe.lua", "tools/corpus_scan.py", "tests/fake_uisource.lua", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
               "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
-              "tests/fake_xml.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json", "tools/clients/frame-fields.json",
+              "tests/fake_xml.lua", "tests/fake_alerts.lua", "tests/fake_alert_collection.lua", "tests/fake_alert_garrison.lua", "tests/fake_alert_loot.lua", "tests/fake_alert_scenario.lua", "tests/fake_chat.lua", "tests/fake_unit_popup.lua", "tests/fake_grid.lua", "tests/fake_status.lua", "tests/fake_powerbar.lua", "tests/fake_questframe.lua", "tests/fake_questinfo.lua", "tests/fake_questlog.lua", "tests/fake_maptracking.lua", "tests/fake_areapins.lua", "tests/fake_mapfilters.lua", "tests/fake_dropdownbutton.lua", "tests/fake_worldquest.lua", "tests/fake_scrollcontroller.lua", "tests/fake_scrollbar.lua", "tests/fake_scrollselection.lua", "tests/fake_eventframe.lua", "tests/fake_eventbutton.lua", "tests/fake_eventedit.lua", "tests/fake_scrollview.lua", "tests/fake_mapscroll.lua", "tests/fake_paperdoll.lua", "tests/fake_mail.lua", "tests/fake_lootframe.lua", "tests/fake_textspan.lua", "tests/fake_inherited.lua", "tests/fake_inherited_era.lua", "tests/fake_inherited_forever.lua", "tests/fake_shared_utils.lua", "tests/fake_controls.lua", "tests/fake_tracker.lua", "tests/fake_nameplate.lua", "tests/fake_castbar.lua", "tests/fake_plateauras.lua", "tests/fake_platehealth.lua", "tests/fake_buffframe.lua", "tests/fake_platedriver.lua", "tests/fake_orbit.lua", "tests/fake_modelscene.lua", "tests/fake_scenecontrols.lua", "tests/fake_stablemodel.lua", "tests/fake_talentbutton.lua", "tests/fake_talentframe.lua", "tests/fake_talentedges.lua", "tests/fake_actionbuttons.lua", "tests/fake_animatedbars.lua", "tests/fake_widgetbars.lua", "tests/fake_vieweritem.lua", "tests/fake_tradeframe.lua", "tests/fake_bankbuttons.lua", "tests/fake_equipmentmanager.lua", "tests/fake_moneydisplay.lua", "tests/fake_reputationframe.lua", "tests/fake_friendbuttons.lua", "tests/fake_multicast.lua", "tests/fake_chatdelivery.lua", "tests/fake_voicecontrols.lua", "tests/fake_voiceactivity.lua", "tests/fake_lfglisting.lua", "tests/fake_partyframes.lua", "tests/fake_compositor.lua", "tests/fake_helptip.lua", "tests/fake_glowemitter.lua", "tests/fake_tooltipdata.lua", "tests/fake_communityrows.lua", "tests/fake_bagmanager.lua", "tests/fake_worldpins.lua", "tests/fake_colorquality.lua", "tests/fake_iconselection.lua", "tests/fake_pagedcontent.lua", "tests/fake_resizelayout.lua", "tests/fake_pingframes.lua", "tests/fake_prompted.lua", "tests/fake_unitactions.lua", "tests/fake_trackingrows.lua", "tests/fake_collectiongaps.lua", "tests/fake_companionchoices.lua", "tests/fake_clientpanels.lua", "tests/fake_classpower.lua", "tests/fake_diminishtray.lua", "tests/fake_supertracked.lua", "tests/fake_messagehistory.lua", "tests/fake_canvascontrols.lua", "tests/fake_accountsettings.lua", "tests/fake_trackermodules.lua", "tests/fake_channelcontrols.lua", "tests/fake_gamedialog.lua", "tests/fake_textsize.lua", "tests/fake_devconsole.lua", "tests/fake_reportframe.lua", "tests/fake_lootcontrols.lua", "tests/fake_socialtoast.lua", "tests/fake_voicetest.lua", "tests/fake_meterwindows.lua", "tests/fake_metermenus.lua", "tests/fake_quickkeys.lua", "tests/fake_panelspells.lua", "tests/fake_paneltransform.lua", "tests/fake_rosterbuttons.lua", "tests/fake_micromenu.lua", "tests/fake_bagbar.lua", "tests/fake_overridemenu.lua", "tests/fake_uierrors.lua", "tests/fake_quickjoin.lua", "tests/fake_recentallies.lua", "tests/fake_recruitfriend.lua", "tests/fake_socialframe.lua", "tests/fake_socialbnet.lua", "tests/fake_socialignore.lua", "tests/fake_socialraid.lua", "tests/fake_communitylist.lua", "tests/fake_communitiesframe.lua", "tests/fake_communitymembers.lua", "tests/fake_communitychat.lua", "tests/fake_clubtickets.lua", "tests/fake_clubsettings.lua", "tests/fake_clublanguage.lua", "tests/fake_guildutil.lua", "tests/fake_guildnews.lua", "tests/fake_guilddetails.lua", "tests/fake_guildpreferences.lua", "tests/fake_guildcontrol.lua", "tests/fake_guildstatus.lua", "tests/fake_guildrename.lua", "tests/fake_guildachievements.lua", "tests/fake_interactionmanager.lua", "tests/fake_guildbank.lua", "tests/fake_tutorials.lua", "tests/fake_queuecontrols.lua", "tests/fake_rewardrows.lua", "tests/fake_statrows.lua", "tests/fake_reprows.lua", "tests/fake_icons.lua", "tests/fake_platepreview.lua", "tests/fake_editsystem.lua", "tests/fake_editdialogs.lua", "tests/fake_loadsystem.lua", "tests/fake_timecontrols.lua", "tests/fake_speechcommands.lua", "tests/fake_combataudio.lua", "tests/fake_privateaurasettings.lua", "tests/fake_groupmap.lua", "tests/fake_raidmanager.lua", "tests/fake_dropdowncontrols.lua", "tests/fake_modelpreview.lua", "tests/fake_audioalerts.lua", "tests/fake_playercontrols.lua", "tests/fake_coolcontrols.lua", "tests/fake_bagcontrols.lua", "tests/fake_statcontrols.lua", "tests/fake_viewercontrols.lua", "tests/fake_capstonecontrols.lua", "tests/fake_smartcontrols.lua", "tests/fake_editsystems.lua", "tests/fake_viewerlayout.lua", "tests/fake_bookcontrols.lua", "tests/fake_tipcontrols.lua", "tests/fake_tutorialbase.lua", "tests/fake_tutorialtalents.lua", "tests/fake_tutorialprofessions.lua", "tests/fake_consolecontrols.lua", "tests/fake_tutorialbags.lua", "tests/fake_padtarget.lua", "tests/fake_gamepadmode.lua", "tests/fake_headercontrols.lua", "tests/fake_barcontrols.lua", "tests/fake_gossipcontrols.lua", "tests/fake_friendcontrols.lua", "tests/fake_navigationcontrols.lua", "tests/fake_keycontrols.lua", "tests/fake_trackingbars.lua", "tests/fake_chatcontrols.lua", "tests/fake_speechcontrols.lua", "tests/fake_itemcontrols.lua", "tests/fake_addoncontrols.lua", "tests/fake_petbar.lua", "tests/fake_settingsnavigation.lua", "tests/fake_spinnercontrols.lua", "tests/fake_chatdock.lua", "tests/fake_compactcontrols.lua", "tests/fake_merchantcontrols.lua", "tests/fake_panelhelpers.lua", "tests/fake_interfacecontrols.lua", "tests/fake_settingsinputs.lua", "tests/fake_editframecontrols.lua", "tests/fake_targetcontrols.lua", "tests/fake_padbars.lua", "tests/fake_padbuttons.lua", "tests/fake_padflyouts.lua", "tests/fake_vignettepins.lua", "tests/fake_mapregions.lua", "tests/fake_mapunits.lua", "tests/fake_mapquests.lua", "tests/fake_worldmapcontrols.lua", "tests/fake_visualalerts.lua", "tests/fake_panelcontrols.lua", "tests/fake_containerframes.lua", "tests/fake_unitpopupshared.lua", "tests/fake_settingsmodel.lua", "tests/fake_settingsregistrar.lua", "tests/fake_combatlogutil.lua", "tests/fake_dialogactions.lua", "tests/fake_targetbars.lua", "tests/fake_actionedit.lua", "tests/fake_itemdialogs.lua", "tests/fake_socialdialogs.lua", "tests/fake_talentdisplay.lua", "tests/fake_lfgbrowse.lua", "tests/fake_menucallbacks.lua", "tests/fake_unitindicators.lua", "tests/fake_listviewextent.lua", "tests/fake_canvasdetail.lua", "tests/fake_widgetactions.lua", "tests/fake_slicebuttons.lua", "tests/fake_popupdifficulty.lua", "tests/fake_widgetrows.lua", "tests/fake_popupsocial.lua", "tests/fake_popuploot.lua", "tests/fake_bnetfriends.lua", "tests/fake_channelactions.lua", "tests/fake_questdetails.lua", "tests/fake_accessibility.lua", "tests/fake_stockindicators.lua", "tests/fake_socialcommands.lua", "tests/fake_poibutton.lua", "tests/fake_windows.lua", "tests/fake_scrolllist.lua", "tests/fake_scrolldrag.lua", "tests/fake_spellsearch.lua", "tests/fake_chatconfig.lua", "tests/fake_flowcontainer.lua", "tests/fake_unitposition.lua", "tests/fake_channelframe.lua", "tests/fake_searchboxlist.lua", "tests/fake_portraitframe.lua", "tests/fake_widgetcontainer.lua", "tests/fake_gameevent.lua", "tests/fake_gameevent_start.lua", "tests/fake_gameevent_group.lua", "tests/fake_gameevent_player.lua", "tests/fake_compact.lua", "tests/fake_aura_container.lua", "tests/fake_popup.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json", "tools/clients/frame-fields.json",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
               "tests/manifests/README.md") + tuple("docs/" + n for n in sorted(os.listdir(os.path.join(ROOT, "docs"))) if n.endswith(".md"))
     VERIFY = os.path.join(ROOT, "skills", "ct-verify")
@@ -3453,7 +6114,7 @@ class ToolkitLinks(unittest.TestCase):
                 pages += [os.path.join(base, n) for n in files if n.endswith(".md")]
             rels = {os.path.relpath(p, root) for p in pages}
             for need in ("ct-test-plan/SKILL.md", "ct-verify/SKILL.md", "ct-test-plan/ct/docs/test-plan.md", "ct-test-plan/ct/docs/skills.md",
-                         "ct-test-plan/ct/examples/HelloCT/README.md", "ct-test-plan/ct/tests/manifests/README.md",
+                         "ct-test-plan/ct/examples/HelloCT/README.md", "ct-test-plan/ct/examples/RowCheck/README.md", "ct-test-plan/ct/tests/manifests/README.md",
                          "ct-test-plan/ct/openspec/specs/test-plan-format/spec.md"):
                 self.assertIn(need.replace("/", os.sep), rels)
             broken = []
@@ -3493,6 +6154,18 @@ class SVReader(unittest.TestCase):
         self.assertEqual(self.read(r'A = "q\"b\\c\n\65\x41\z   d"'), r'{"A":"q\"b\\c\nAAd"}')
         self.assertEqual(self.read("A = { 1e15, 999999999999999, 0.5, -3, 0x10, 1e300 }"), '{"A":[1e+15,999999999999999,0.5,-3,16,1e+300]}')
         self.assertEqual(self.read(r'A = "\195\169\240\159\152\128\1"'), r'{"A":"\u00e9\ud83d\ude00\u0001"}')
+
+    def test_long_strings_and_malformed_multibyte_sequences(self):
+        block = b"abc" * 20000
+        for quote in (b'"', b"'"):
+            other = b"'" if quote == b'"' else b'"'
+            raw = block + other + b"\\" + quote + b"\\n" + block + b"\x7f\xe2\x82"
+            want = block + other + quote + b"\n" + block + b"\x7f"
+            self.assertEqual(self.read(b"A = " + quote + raw + quote),
+                             json.dumps({"A": want.decode() + "\ufffd\ufffd"}, separators=(",", ":")))
+            for suffix in (b"\r", b"\n", b"\\q", b""):
+                with self.assertRaisesRegex(ct.SVError, "at byte"):
+                    self.read(b"A = " + quote + block + suffix)
 
     def test_tables_follow_sv2json(self):
         self.assertEqual(self.read("A = {}"), '{"A":[]}')
@@ -4083,6 +6756,38 @@ class CliErgonomics(unittest.TestCase):
     def cli(self, *args, **env):
         return subprocess.run([sys.executable, self.CT] + list(args), capture_output=True, text=True, env=dict(os.environ, **env))
 
+    def test_doctor_compares_both_skills_even_at_the_same_version(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "tools_ready", return_value=True):
+            root = Path(d) / "installed"
+            shutil.copytree(Path(ROOT) / "skills", root)
+            args = ["doctor", "--tools", "--compare-skills", str(root)]
+            plan, verify = root / "ct-test-plan", root / "ct-verify"
+            (plan / "ct").mkdir()
+            (plan / "ct" / "VERSION").write_text(ct.tools_version())
+            self.assertEqual(self.run_main(args)[0], 0)
+            (plan / "offline.md").write_text("old guidance")
+            (plan / "example.yaml").unlink()
+            (verify / "SKILL.md").write_text("old verification")
+            code, out, err = self.run_main(args)
+            self.assertEqual(code, 1, err)
+            for name in ("ct-test-plan/offline.md", "ct-test-plan/example.yaml", "ct-verify/SKILL.md"):
+                self.assertIn(name, out)
+            self.assertNotIn("old verification", out)
+
+    def test_doctor_accepts_plugin_name_rewrites_and_windows_newlines(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "tools_ready", return_value=True):
+            root = Path(d)
+            for old, new in (("ct-test-plan", "plan"), ("ct-verify", "verify")):
+                dest = root / new
+                shutil.copytree(Path(ROOT) / "skills" / old, dest)
+                for p in dest.glob("*.md"):
+                    text = p.read_text(encoding="utf-8").replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                    p.write_bytes(text.replace("\n", "\r\n").encode())
+            args = ["doctor", "--tools", "--compare-skills", d]
+            self.assertEqual(self.run_main(args)[0], 0)
+            (root / "verify" / "SKILL.md").unlink()
+            self.assertEqual(self.run_main(args)[0], 1)
+
     def test_every_command_has_a_summary_in_the_help(self):
         out = self.cli("--help").stdout
         for cmd in ("validate", "compile", "decode", "from-md", "sv2json", "collect", "report", "import-results"):
@@ -4474,7 +7179,7 @@ CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-test-plan/schema-cheatshee
            "skills/ct-test-plan/plan-shapes.md", "skills/ct-test-plan/offline.md",
            "skills/ct-test-plan/revise.md", "skills/ct-test-plan/reference.md",
            "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
-           "docs/settings.md", "docs/commands.md", "docs/faq.md",
+           "docs/settings.md", "docs/commands.md", "docs/faq.md", "docs/verification.md", "docs/fixture-notes.md",
            "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
            "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
 STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
@@ -4890,6 +7595,46 @@ class BuildToolkit(unittest.TestCase):
         with open(os.path.join(ROOT, "CheckThat", "CheckThat_Vanilla.toc"), encoding="utf-8") as f:
             return re.search(r"^## Version:\s*(\S+)", f.read(), re.M).group(1)
 
+    def test_installed_runtime_check_detects_same_version_drift_without_running_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            result = self.build(d)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            root = Path(d) / "toolkit/ct-test-plan/ct"
+            cmd = [sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), "--installed", str(root)]
+
+            def check(*extra):
+                return subprocess.run(cmd + list(extra), cwd=d, capture_output=True, text=True)
+
+            cache = root / "tools/__pycache__"
+            cache.mkdir(exist_ok=True)
+            (cache / "ct.cpython-312.pyc").write_bytes(b"local cache")
+            sentinel = Path(d) / "build/row-offline/report.json"
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_text("keep")
+            result = check()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for rel, change in (("tools/ct.py", 'raise RuntimeError("ran installed code")'),
+                                ("tools/clients/measured-values.json", "{}"), ("tests/harness.lua", None),
+                                ("tests/fake_obsolete.lua", "obsolete")):
+                with self.subTest(rel=rel):
+                    path = root / rel
+                    before = path.read_bytes() if path.exists() else None
+                    if change is None:
+                        path.unlink()
+                    else:
+                        path.write_text(change)
+                    result = check()
+                    if before is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(before)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn(str(Path(rel)), result.stderr)
+                    self.assertNotIn("ran installed code", result.stderr)
+            for arg in ("--ui-source", "ignored.zip"):
+                self.assertEqual(check(arg).returncode, 2)
+            self.assertEqual(sentinel.read_text(), "keep")
+
     def test_zip_unpacks_into_a_skills_folder_and_validates_a_plan(self):
         import zipfile
         with tempfile.TemporaryDirectory() as d:
@@ -4905,13 +7650,21 @@ class BuildToolkit(unittest.TestCase):
                 z.extractall(skills)
             self.assertFalse(any(n.split("/")[1:2] == [".venv"] for n in names), "no private Python")
             self.assertEqual(sorted({n.split("/")[0] for n in names}), ["ct-test-plan", "ct-verify"])
-            for probe in ("CTProbe.lua", "CTProbe_Vanilla.toc", "CTProbe_Camelot.toc", "GapList.lua", "Gaps.lua"):   # the probe that records a developer's own calls (#214) and the gaps (#424)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/CTProbe/" + probe, names)
-            for companion in ("CTProbeGameType", "CTProbeLoD", "CTProbeDepA", "CTProbeDepB", "CTProbeQuirks"):   # the v19 companions (#424)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/%s/%s_Vanilla.toc" % (companion, companion), names)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/%s/%s_Camelot.toc" % (companion, companion), names)
-            for probe in ("!CTEarly.lua", "!CTEarlyAfter.lua", "!CTEarly_Vanilla.toc", "!CTEarly_Camelot.toc", "Libs/LibStub/LibStub.lua", "Libs/AceAddon-3.0/AceAddon-3.0.lua"):   # the load-order probe (#286)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/!CTEarly/" + probe, names)
+            probe_root = "ct-test-plan/ct/tools/ctprobe/"
+            probe_files = {n[len(probe_root):] for n in names if n.startswith(probe_root) and not n.endswith("/")}
+            # No calibration loaders, companions, maintenance scripts, local caches or research instructions.
+            self.assertEqual(probe_files, {
+                "README.md", "gaps.json", "behavior/test_behavior.lua", "table_keys/test_table_keys.lua",
+                "freeze_writes/test_freeze_writes.lua", "CTProbe/ProbeLists.lua", "CTProbe/FreezeWrites.lua",
+                "CTProbe/CTProbe.lua", "CTProbe/Recorder.lua", "CTProbe/CTProbe_Vanilla.toc", "CTProbe/CTProbe_Camelot.toc",
+            })
+            for suffix, interface in (("Vanilla", "11509"), ("Camelot", "16001")):
+                with open(os.path.join(skills, probe_root, "CTProbe", "CTProbe_" + suffix + ".toc"), encoding="utf-8") as f:
+                    toc = f.read().splitlines()
+                self.assertIn("## Interface: " + interface, toc)
+                self.assertIn("## SavedVariables: CTProbeDB", toc)
+                self.assertEqual([line for line in toc if line and not line.startswith("#")],
+                                 ["Recorder.lua", "FreezeWrites.lua", "CTProbe.lua"])
             ct = os.path.join(skills, "ct-test-plan", "ct")
             with open(os.path.join(ct, "VERSION")) as f:
                 self.assertEqual(f.read().strip(), self.version())
@@ -4968,11 +7721,342 @@ class BuildToolkit(unittest.TestCase):
                 self.assertEqual([k for k in sorted(got) if got[k] != installed[k]], [], name)
 
 class ReleaseWorkflow(unittest.TestCase):
+    def add_guides(self, archive, omit=None):
+        root = Path(ROOT) / "skills"
+        for path in root.glob("ct-*/*"):
+            if path.suffix in (".md", ".yaml"):
+                archive.write(path, path.relative_to(root))
+
+        pilot = Path(ROOT) / "examples/RowCheck"
+        for path in pilot.rglob("*"):
+            if path.is_file() and path.name != omit:
+                archive.write(path, Path("ct-test-plan/ct/examples/RowCheck") / path.relative_to(pilot))
+
+    def test_packaged_pilot_cannot_drop_a_required_check(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            archive = Path(d) / "weaker.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z, omit="scenarios.json")
+                requirements = json.loads((Path(ROOT) / "examples/RowCheck/tests/scenarios.json").read_text())
+                requirements["era"]["row.restore"]["checks"].remove("selected row inside viewport")
+                z.writestr("ct-test-plan/ct/examples/RowCheck/tests/scenarios.json", json.dumps(requirements))
+            with unittest.mock.patch.object(subprocess, "call", return_value=1) as run:
+                with self.assertRaisesRegex(SystemExit, "RowCheck.*scenarios.json"):
+                    verify_toolkit.main([archive])
+                run.assert_not_called()
+
+    def test_packaged_runtime_drift_stops_before_simulation(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            archive = Path(d) / "drift.zip"
+            for name in ("tests/harness.lua", "tools/clients/measured-gaps.json",
+                         "tests/fixtures/Seeded/SeedTests/Core.lua", "VERSION", "tests/fake_obsolete.lua",
+                         "tools/__pycache__/ct.cpython-312.pyc"):
+                with self.subTest(name=name), zipfile.ZipFile(archive, "w") as z:
+                    self.add_guides(z)
+                    z.writestr("ct-test-plan/ct/" + name, "stale")
+                with self.subTest(name=name), unittest.mock.patch.object(subprocess, "call", return_value=1) as run:
+                    with self.assertRaisesRegex(SystemExit, re.escape(str(Path(name)))):
+                        verify_toolkit.main([archive])
+                    run.assert_not_called()
+
+    def test_packaged_skill_drift_stops_before_simulation(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            archive = Path(d) / "stale.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z)
+                z.writestr("ct-test-plan/ct/VERSION", ct.tools_version())
+                z.writestr("ct-verify/obsolete.md", "superseded")
+            with unittest.mock.patch.object(subprocess, "call", return_value=1) as run:
+                with self.assertRaisesRegex(SystemExit, "ct-verify/obsolete.md"):
+                    verify_toolkit.main([archive])
+                run.assert_not_called()
+
     """release.yml and tools/publish_plugin.sh: the addon publishes only for a tag push, the toolkit only after validation."""
     def workflow(self):
         import yaml
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
             return yaml.safe_load(f)
+
+    def test_linux_jobs_install_pinned_policy_runner_before_checks(self):
+        import yaml
+        ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        for job in (ci["jobs"]["test"], ci["jobs"]["gates"], self.workflow()["jobs"]["release"]):
+            steps = job["steps"]
+            install = next(s for s in steps if s.get("name") == "Install conftest")
+            self.assertEqual(install, {"name": "Install conftest", "run": "sh .github/install-conftest.sh"})
+            self.assertLess(steps.index(install), next(i for i, s in enumerate(steps)
+                                                     if s.get("name") in ("Tests", "Change gates")))
+        script = (Path(ROOT) / ".github/install-conftest.sh").read_text(encoding="utf-8")
+        self.assertIn("set -eu", script)
+        self.assertRegex(script, r"CONFTEST_SHA256=[0-9a-f]{64}\n")
+        self.assertLess(script.index("sha256sum -c -"), script.index("tar -xzf"))
+        self.assertIn("conftest --version", script)
+
+    def test_packaged_widgets_ignore_shell_and_settings_sources(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d:
+            settings = Path(d) / "settings"
+            settings.write_text("CT_UI_SOURCE_FOREVER=file-tree\nCT_TEST_MANIFESTS=file-manifests\n", encoding="utf-8")
+            shell = dict(os.environ, CT_ENV=str(settings), CT_UI_SOURCE_ERA="shell-tree",
+                         LUA_INIT="error('local startup')", LUA_PATH="local/?.lua", LUA_CPATH="local/?.so")
+            shell.pop("CT_UI_SOURCE_FOREVER", None)
+            shell.pop("CT_TEST_MANIFESTS", None)
+            with unittest.mock.patch.dict(os.environ, shell, clear=True):
+                code = ("import sys; sys.path.insert(0,'tools'); import ct,os,json; ct.load_env(); "
+                        "keys = [k for k,_ in ct.UI_SOURCE_VARS] + ['CT_TEST_MANIFESTS', 'LUA_INIT', 'LUA_PATH', 'LUA_CPATH']; "
+                        "print(json.dumps([os.getenv(k) for k in keys]))")
+                def read(env):
+                    return json.loads(subprocess.check_output([sys.executable, "-Es", "-c", code], cwd=ROOT, env=env))
+                self.assertEqual(read(os.environ), ["shell-tree", "file-tree", "file-manifests",
+                                                    "error('local startup')", "local/?.lua", "local/?.so"])
+                self.assertEqual(read(verify_toolkit.packaged_env()), ["", "", "", "", ";;", ";;"])
+                self.assertEqual(dict(os.environ), shell)
+
+    def test_packaged_widget_holdouts_reject_missing_and_divergent_observations(self):
+        import verify_toolkit
+        traces = json.loads((Path(ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())
+        outputs = {cl + ":test_behavior.lua": json.dumps(t) for cl, t in traces.items()}
+        builds = {cl: t["build"] for cl, t in traces.items()}
+        verify_toolkit.check_widgets(outputs, builds)
+        for client in ct.CLIENT_ALIAS:
+            with self.subTest(client=client):
+                key = client + ":test_behavior.lua"
+                for timers in ({}, dict(traces[client]["timers"], afterInOnUpdate=dict(frame1=1, frame2=1, sameFrame=True))):
+                    with self.assertRaisesRegex(SystemExit, "timers.afterInOnUpdate"):
+                        verify_toolkit.check_widgets({**outputs, key: json.dumps(dict(traces[client], timers=timers))}, builds)
+                stale = dict(traces[client], build="1.2.3.4")
+                with contextlib.redirect_stderr(io.StringIO()) as notice:
+                    verify_toolkit.check_widgets({**outputs, key: json.dumps(stale)}, {**builds, client: stale["build"]})
+                self.assertIn("historical widget match across builds", notice.getvalue())
+                changed = dict(stale, editOrder=["private"])
+                with self.assertRaisesRegex(SystemExit, "editOrder") as failure:
+                    verify_toolkit.check_widgets({**outputs, key: json.dumps(changed)}, {**builds, client: stale["build"]})
+                self.assertNotIn("private", str(failure.exception))
+                with self.assertRaisesRegex(SystemExit, client):
+                    verify_toolkit.check_widgets({k: v for k, v in outputs.items() if k != key}, builds)
+                with self.assertRaisesRegex(SystemExit, client):
+                    verify_toolkit.check_widgets({**outputs, key: json.dumps(stale)}, builds)
+
+    def test_toolkit_gate_checks_the_actual_pilot_and_defects(self):
+        import copy, corpus_scan, verify_addon, verify_toolkit
+        builds, inventories = verify_addon.calibration_sources()
+        for row in builds.values():
+            row["gaps"] = row["census"]  # Synthetic aligned control, independent of historical captures.
+        provenance = unittest.mock.patch.object(verify_addon, "calibration_sources", return_value=(builds, inventories))
+        provenance.start()
+        self.addCleanup(provenance.stop)
+        plan = ct.merge_sections(ct.load_yaml(os.path.join(ROOT, "examples/RowCheck/plans/row.yaml")))
+        cases = {name: "detected" for name in corpus_scan.SEEDS}
+        def clean(names):
+            return dict(level="HIGH", passed=len(names), failed=0, scenarios=sorted(names), interactions=2,
+                        unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
+        seeds = dict(source="skipped", expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence=clean(cases))
+        data = dict(format=18, addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
+                    seededControlsPassed=True, strictFailures=0, unreadableRevisions=0, conflictingRevisions=0, clients={})
+        for client in ct.CLIENT_ALIAS:
+            scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],
+                            matchedEvents=[dict(event="ADDON_LOADED", source="simulator")] * 2)
+            steps = ["row.select", "row.reload", "row.saved", "row.restore"]
+            data["clients"][client] = dict(offlinePassed=True, verified=False, confidence=clean(["row.restore"]),
+                                           strictFailures=0, unlinked=[], unknownSteps=[], openConflicts=[], pendingEnd=[],
+                                           pendingSteps=[], pendingCalibration=[], completeRunWriters=[], probe={"status": "missing"},
+                                           evidence={sid: ["missing"] for sid in steps}, observations={sid: [] for sid in steps},
+                                           measurementInventory=inventories[client], builds=builds[client], alignedBuilds=True, attributedCalls=True, measuredCalls={},
+                                           workflow=dict(executed=1, checked=1, conditional=[], blocked=[],
+                                                         matchedSteps=0, corroboratedSteps=0,
+                                                         controls=dict.fromkeys(corpus_scan.ROW_FAULTS, "detected")),
+                                           required=1, exercised=1, scenarios=[scenario],
+                                           seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
+                                           unresolved=steps, categories=["rows"], offlineBlock=None)
+        verify_toolkit.check_pilot(data, plan)
+        historical = copy.deepcopy(data)
+        historical["clients"]["forever"]["builds"]["gaps"] = "mixed"
+        with unittest.mock.patch.dict(builds["forever"], gaps="mixed"):
+            with self.assertRaisesRegex(SystemExit, "build provenance"):
+                verify_toolkit.check_pilot(historical, plan)
+            historical["clients"]["forever"]["alignedBuilds"] = False
+            verify_toolkit.check_pilot(historical, plan)
+        pins = {"era": "a" * 40, "forever": "b" * 40}
+        pinned = copy.deepcopy(data)
+        with self.assertRaisesRegex(SystemExit, "UI source"):
+            verify_toolkit.check_pilot(pinned, plan, pins=pins)
+        for client, result in pinned["clients"].items():
+            result["uiSourcePin"] = pins[client]
+            result["confidence"]["uiSourceProviders"] = 10
+            result["seeds"]["source"] = "enabled"
+            result["seeds"]["confidence"]["uiSourceProviders"] = 11
+        verify_toolkit.check_pilot(pinned, plan, pins=pins)
+        with self.assertRaisesRegex(SystemExit, "UI source"):
+            verify_toolkit.check_pilot(pinned, plan)
+        for key, value in (("uiSourcePin", pins["era"]), ("confidence.uiSourceProviders", True),
+                           ("seeds.source", "skipped"), ("seeds.confidence.uiSourceProviders", 0)):
+            broken = copy.deepcopy(pinned)
+            row = broken["clients"]["forever"]
+            *parts, field = key.split(".")
+            for part in parts:
+                row = row[part]
+            row[field] = value
+            with self.subTest(key=key), self.assertRaisesRegex(SystemExit, "UI source"):
+                verify_toolkit.check_pilot(broken, plan, pins=pins)
+        for path, value in (("verified", True), ("replayPassed", False), ("seededControlsPassed", False),
+                            ("clients.era.verified", True), ("clients.forever.required", 0),
+                            ("clients.era.categories", []), ("clients.forever.offlineBlock", {}),
+                            ("clients.era.strictFailures", 1), ("clients.forever.unlinked", ["row.saved"]),
+                            ("clients.era.evidence", {sid: ["matched"] for sid in steps}), ("clients.forever.probe.status", "matched"),
+                            ("clients.era.pendingSteps", ["row.restore"]), ("clients.era.completeRunWriters", ["1.4.0"]),
+                            ("clients.forever.observations", {sid: [{"verdict": "pass"}] for sid in steps}),
+                            ("unreadableRevisions", 1), ("conflictingRevisions", 1),
+                            ("clients.era.scenarios", []), ("clients.forever.confidence.level", "PARTIAL"),
+                            ("clients.era.seeds.cases.background", "survived"), ("clients.forever.seeds.executed", 0),
+                            ("clients.forever.unresolved", []), ("clients.era.seeds.cases", {}),
+                            ("clients.era.seeds.confidence.level", "PARTIAL"),
+                            ("clients.era.seeds.build", "older"), ("clients.era.builds.values", "missing"),
+                            ("clients.forever.builds.gaps", "mixed"), ("clients.forever.alignedBuilds", False),
+                            ("clients.era.attributedCalls", False), ("clients.era.measuredCalls", {"Read": {"nearest": 1}}),
+                            ("clients.era.confidence.passed", 0), ("clients.era.confidence.guessedKeys", ["Frame.Unknown"]),
+                            ("clients.era.confidence.unmodeledStubs", ["Missing"]), ("clients.era.confidence.typedDefaults", ["Stub"]),
+                            ("clients.forever.seeds.confidence.failed", 1), ("clients.forever.seeds.confidence.handledErrors", 1),
+                            ("clients.forever.seeds.confidence.scenarios", [])):
+            with self.subTest(path=path), self.assertRaisesRegex(SystemExit, "RowCheck"):
+                broken = copy.deepcopy(data)
+                obj = broken
+                *keys, key = path.split(".")
+                for part in keys:
+                    obj = obj[part]
+                obj[key] = value
+                verify_toolkit.check_pilot(broken, plan)
+        stale = copy.deepcopy(data)
+        result = stale["clients"]["forever"]
+        result["builds"] = dict.fromkeys(result["builds"], "1.60.1.71309")
+        result["seeds"]["build"] = "1.60.1.71309"
+        with self.assertRaisesRegex(SystemExit, "build provenance"):
+            verify_toolkit.check_pilot(stale, plan)
+        with self.assertRaisesRegex(SystemExit, "RowCheck"):
+            verify_toolkit.check_pilot(data, good())
+
+    def test_release_requires_pinned_toolkit_before_publication(self):
+        steps = self.workflow()["jobs"]["release"]["steps"]
+        validation = next(step for step in steps if step.get("id") == "validate")
+        commands = validation["run"].splitlines()
+        default = commands.index(".venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip")
+        prepare = commands.index("make ui-source")
+        pinned = commands.index("CT_ENV=build/ui-source.env .venv/bin/python tools/verify_toolkit.py --ui-source build/CheckThat-toolkit-*.zip")
+        self.assertLess(default, prepare)
+        self.assertLess(prepare, pinned)
+        artifact = next(step for step in steps[steps.index(validation)+1:] if step.get("with", {}).get("name") == "row-pinned")
+        self.assertEqual(artifact["uses"], "actions/upload-artifact@v4")
+        self.assertEqual(artifact["with"]["path"], "build/row-pinned/report.json")
+        self.assertIn("always()", artifact["if"])
+
+    def test_ci_and_release_run_the_extracted_archive_and_retain_the_report(self):
+        import yaml
+        ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        source = ci["jobs"]["pinned-ui"]["steps"]
+        runs = [step.get("run", "") for step in source]
+        check = next(i for i, run in enumerate(runs) if "verify_toolkit.py --ui-source" in run)
+        self.assertTrue(any("make ui-source" in cmd for cmd in runs[:check]))
+        self.assertTrue(any("make build-toolkit" in cmd for cmd in runs[:check]))
+        self.assertIn("CT_ENV=build/ui-source.env", runs[check])
+        upload = next(step for step in source[check+1:] if step.get("uses") == "actions/upload-artifact@v4")
+        self.assertEqual(upload["with"]["path"], "build/row-pinned/report.json")
+        for job in (ci["jobs"]["test"], self.workflow()["jobs"]["release"]):
+            steps = job["steps"]
+            checks = [i for i, step in enumerate(steps) if "tools/verify_toolkit.py build/CheckThat-toolkit-*.zip" in step.get("run", "")]
+            self.assertEqual(len(checks), 1)
+            self.assertTrue(any("build-toolkit" in s.get("run", "") for s in steps[:checks[0]]))
+            if job != ci["jobs"]["test"]:
+                self.assertEqual(steps[checks[0]]["id"], "validate")
+            upload = next(s for s in steps[checks[0]+1:] if s.get("with", {}).get("name") == "row-offline")
+            self.assertEqual(upload["uses"], "actions/upload-artifact@v4")
+            self.assertEqual(upload["with"]["path"].splitlines(), ["build/row-offline/report.json", "build/row-offline/guide.txt", "build/row-offline/plan.ct"])
+
+    def test_toolkit_gate_clears_stale_handoffs_even_without_one_archive(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            for pinned, target in ((False, "row-offline"), (True, "row-pinned")):
+                folder = Path(d) / "build" / target
+                folder.mkdir(parents=True)
+                for inputs in ([], ["a.zip", "b.zip"]):
+                    for name in ("plan.ct", "guide.txt", "report.json"):
+                        (folder / name).write_text("old")
+                    with self.assertRaisesRegex(SystemExit, "exactly one"):
+                        verify_toolkit.main(inputs, ui_source=pinned)
+                    self.assertEqual(list(folder.iterdir()), [])
+
+    def test_toolkit_gate_cannot_fall_back_to_checkout_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "broken.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z)
+                z.write(Path(ROOT) / "tools/ct.py", "ct-test-plan/ct/tools/ct.py")
+            cmd = [sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), str(archive)]
+            result = subprocess.run(cmd, cwd=d, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("verify_addon", result.stderr)
+            self.assertFalse((Path(d) / "build/row-offline/report.json").exists())
+            duplicate = subprocess.run(cmd + [str(archive)], cwd=d, text=True, capture_output=True)
+            self.assertIn("exactly one", duplicate.stderr)
+
+    def check_synthetic_report(self, archive, message):
+        # These tiny archives exercise the subprocess and output checks after bundle comparison.
+        import verify_toolkit
+        with unittest.mock.patch.object(verify_toolkit, "check_bundle"), \
+                unittest.mock.patch.object(Path, "cwd", return_value=archive.parent), \
+                self.assertRaisesRegex(SystemExit, message):
+            verify_toolkit.main([archive])
+
+    def add_report_writer(self, archive, script):
+        self.add_guides(archive)
+        archive.writestr("ct-test-plan/ct/tools/ct.py", """
+import sys
+if sys.argv[1:] == ["mutate", "examples/HelloCT", "--list"]:
+    print("Core.lua:15  [reset-count]  counter = counter + 1  ->  counter = 1")
+    sys.exit(0)
+""" + script)
+
+    def test_archive_missing_mutation_output_stops_before_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "no-mutations.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z)
+                z.writestr("ct-test-plan/ct/tools/ct.py", 'print("0 mutants")')
+            self.check_synthetic_report(archive, "ct mutate")
+            self.assertFalse((Path(d) / "build/row-offline/report.json").exists())
+
+    def test_toolkit_gate_requires_fresh_results_from_both_clients(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "silent.zip"
+            old = Path(d) / "build/row-offline/report.json"
+            old.parent.mkdir(parents=True)
+            old.write_text('{"offlinePassed": true}', encoding="utf-8")
+            partial = '{"offlinePassed":true,"clients":{"era":{"offlinePassed":true}}}'
+            writer = f'import sys, pathlib; pathlib.Path(sys.argv[sys.argv.index("--out")+1]).write_text({partial!r})'
+            for script in ("", writer):
+                for name in ("guide.txt", "plan.ct"):
+                    (old.parent / name).write_text("stale", encoding="utf-8")
+                with zipfile.ZipFile(archive, "w") as z:
+                    self.add_report_writer(z, script)
+                self.check_synthetic_report(archive, "two-client")
+                self.assertEqual(old.exists(), bool(script))
+                self.assertFalse((old.parent / "guide.txt").exists())
+                self.assertFalse((old.parent / "plan.ct").exists())
+
+    def test_archive_guide_and_import_must_match_the_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "mismatch.zip"
+            report = json.dumps(dict(offlinePassed=True, planDigest="bad",
+                                     clients={cl: dict(offlinePassed=True) for cl in ct.CLIENT_ALIAS}))
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_report_writer(z, f"""
+import pathlib, sys
+pathlib.Path(sys.argv[sys.argv.index("--out")+1]).write_text({report!r})
+pathlib.Path("guide.txt").write_text("RowCheck 0.1.0   bad")
+pathlib.Path("plan.ct").write_text({ct.encode(good())!r})
+""")
+            self.check_synthetic_report(archive, "digest")
 
     def test_publish_steps_and_their_conditions(self):
         wf = self.workflow()
@@ -5284,6 +8368,359 @@ class Drift(unittest.TestCase):
     def preds(self, **kw):
         return {"era": {k: {"predicted": v, "offline": ["offline.1"], "why": "x"} for k, v in kw.items()}}
 
+    def test_client_aliases_and_stale_counts(self):
+        tests = ct.test_predictions({"results": [{"client": "era", "name": "broken", "predicts": ["a"], "ok": False}]})
+        runs = self.runs({"a": "pass"})
+        self.assertEqual(len(ct.drift_report(tests, runs)["drift"]), 1)
+        merged = ct.merge_predictions(self.preds(a="pass"), tests)
+        self.assertEqual(list(merged), ["era"])
+        self.assertEqual(merged["era"]["a"]["predicted"], "fail")
+
+    def test_stale_only_on_matching_client(self):
+        preds = dict(self.preds(a="pass"), forever=self.preds(a="pass")["era"])
+        rep = ct.drift_report(preds, self.runs({"a": "pass"}), version="2")
+        self.assertEqual([rep["outcomes"][c]["stale"] for c in preds], [1, 0])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_correct_offset_cannot_hide_a_clipped_or_hidden_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "RowCheck"
+            shutil.copytree(Path(ROOT) / "examples" / "RowCheck", folder)
+            required = ct.scenario_requirements(str(folder / "tests" / "scenarios.json"))
+            core = folder / "Core.lua"
+            source = core.read_text()
+            for old, new in (("-(i - 1) * 24", "-(i - 1) * 24 - 4"),
+                             ("ns.check:Hide()", "ns.check:Hide() ns.last:Hide()")):
+                with self.subTest(change=new):
+                    self.assertEqual(source.count(old), 1)
+                    core.write_text(source.replace(old, new))
+                    got = ct.addon_tests(str(folder), check_scenarios=required)
+                    self.assertEqual([r.get("failedCheck") for r in got["results"]],
+                                     ["selected row inside viewport"] * 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_selection_requires_player_even_when_every_fact_matches(self):
+        folder = os.path.join(ROOT, "examples", "RowCheck")
+        plan = ct.load_yaml(os.path.join(folder, "plans", "row.yaml"))
+        self.assertFalse(ct.quality_warnings(plan))
+        code, text = ct.replay_flow(plan)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.count("replay ok"), 2)
+        required = ct.scenario_requirements(os.path.join(folder, "tests", "scenarios.json"))
+        got = ct.addon_tests(folder, check_scenarios=required, fail_on_error=True)
+        self.assertEqual([r["status"] for r in ct.scenario_report(got, required)], ["verified"] * 2, got["results"])
+        preds = ct.test_predictions(got)
+        steps = plan["sections"][0]["steps"]
+        self.assertEqual(steps[-1]["verify"], ["player", "assertions"])
+        self.assertFalse(steps[-1].get("auto"))
+        runs = {}
+        for flavor, client in ct.FLAVOR.items():
+            self.assertEqual(set(preds[flavor]), {step["id"] for step in steps})
+            records = {}
+            for step in steps:
+                attempt = {"n": 1, "claimed": "pass", "verdict": "pass", "evidence": "matched",
+                           "outcomes": [{"result": "pass"} for a in step["assertions"]]}
+                if step.get("auto"):
+                    attempt["by"] = "auto"
+                records[step["id"]] = {"verdict": "pass", "attempts": [attempt]}
+            runs[client] = {"addon": plan["addon"], "planTitle": plan["title"], "client": flavor, "endedAt": 123,
+                            "targetVersion": "0.1.0", "build": got["builds"][client], "steps": records,
+                            "planDigest": ct.encode(plan).split("!")[2]}
+        def report():
+            return ct.drift_evidence(preds, runs, plan, "0.1.0", got["builds"])
+        self.assertTrue(report()["complete"], report())
+        rec = runs["era"]["steps"]["row.restore"]
+        attempt = rec["attempts"][0]
+        for patch in ({"by": "auto"}, {"claimed": None}, {"claimed": "partial"}, {"claimed": "fail"}):
+            with self.subTest(patch=patch), unittest.mock.patch.dict(attempt, patch):
+                self.assertFalse(report()["complete"])
+        for verdict in ("partial", "skip", "fail"):
+            with unittest.mock.patch.dict(rec, verdict=verdict), unittest.mock.patch.dict(attempt, claimed=verdict, verdict=verdict):
+                self.assertFalse(report()["complete"])
+        attempt["n"] = 2
+        rec["attempts"].insert(0, {"n": 1, "verdict": "fail", "claimed": "fail"})
+        self.assertTrue(report()["complete"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_row_handoff_through_real_callbacks(self):
+        plan = ct.merge_sections(ct.load_yaml(os.path.join(ROOT, "examples", "RowCheck", "plans", "row.yaml")))
+        self.assertIsInstance(plan["sections"][0]["steps"][-1]["expect"], str)
+        automatic = ("row.select", "row.reload", "row.saved")
+        visual = "row.restore"
+        steps = (*automatic, visual)
+        preds = {ct.FLAVOR[client]: {step: {"predicted": "pass"} for step in steps} for client, _ in ct.CLIENTS}
+        manifests = {fl: json.loads((Path(ROOT) / "tools" / "clients" / (fl + ".json")).read_text(encoding="utf-8"))
+                     for fl in preds}
+        builds = {fl: manifests[fl]["build"] for fl in preds}
+        open_runs, finished_runs = {}, {}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "row.ct"
+            path.write_text(ct.encode(plan))
+            for client, _ in ct.CLIENTS:
+                with self.subTest(client=client):
+                    fl = ct.FLAVOR[client]
+                    interface = str(manifests[fl]["interface"])
+                    result = ct.run_luajit(["tests/row_handoff.lua", str(path), interface, builds[fl]], ROOT)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    partial, finished = map(ct.decode, result.stdout.splitlines())
+                    self.assertEqual(partial["runId"], finished["runId"])
+                    self.assertIsNone(partial.get("endedAt"))
+                    self.assertEqual(partial["steps"][visual]["verdict"], "pending")
+                    self.assertEqual(finished["steps"][visual]["attempts"][-1]["claimed"], "pass")
+                    open_runs[client] = partial
+                    finished_runs[client] = finished
+        pending = set()
+        opened = ct.drift_evidence(preds, open_runs, plan, "0.1.0", builds, pending_steps=pending)
+        self.assertEqual(pending, {visual})
+        self.assertFalse(opened["complete"])
+        self.assertCountEqual(
+            [(r["client"], r["step"], r["status"]) for r in opened["rows"]],
+            [(fl, step, "open-matched") for fl in preds for step in automatic]
+            + [(fl, step, "missing") for fl in preds for step in steps],
+        )
+        pending.clear()
+        completed = ct.drift_evidence(preds, finished_runs, plan, "0.1.0", builds, pending_steps=pending)
+        self.assertEqual(pending, set())
+        self.assertTrue(completed["complete"], completed)
+        self.assertCountEqual(
+            [(r["client"], r["step"], r["status"]) for r in completed["rows"]],
+            [(fl, step, "matched") for fl in preds for step in steps],
+        )
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_row_replay_extracts_only_the_failed_offset(self):
+        from xml.etree import ElementTree as ET
+
+        plan = Path(ROOT) / "examples" / "RowCheck" / "plans" / "row.yaml"
+        encoded = ct.encode(ct.merge_sections(ct.load_yaml(plan)))
+        digest = encoded.split("!")[2]
+        for client, _ in ct.CLIENTS:
+            pin = json.loads((Path(ROOT) / "tools" / "clients" / (ct.FLAVOR[client] + ".json")).read_text())
+            for sample, expected in (("offset", 1), ("pass", 2), ("visual", 2)):
+                with self.subTest(client=client, sample=sample), tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    compiled = root / "row.ct"
+                    compiled.write_text(encoded)
+                    result = ct.run_luajit(
+                        ["tests/row_handoff.lua", str(compiled), str(pin["interface"]), pin["build"], sample], ROOT
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    _, run = map(ct.decode, result.stdout.splitlines())
+                    self.assertEqual(run["planDigest"], digest)
+                    self.assertEqual(run["targetVersion"], "0.1.0")
+                    self.assertEqual(run["build"], pin["build"])
+                    run["character"] = "Privatecharacter-Privaterealm"
+                    evidence = root / "evidence"
+                    self.assertEqual(ct.write_revision(str(evidence), run), "new")
+                    fixture = root / "fixture"
+                    replay = ["replay", str(plan), "--fact", "row.restore", "offset"]
+                    xml = root / "result.xml"
+
+                    def invoke(*args):
+                        return subprocess.run(
+                            [sys.executable, str(Path(ROOT) / "tools" / "ct.py"), *replay, *args, "-o", str(xml)],
+                            cwd=ROOT, capture_output=True, text=True,
+                        )
+
+                    made = invoke("--run", run["runId"], "--dest", str(evidence),
+                                  "--expect-version", "0.1.0", "--save-fixture", str(fixture))
+                    self.assertEqual(made.returncode, expected, made.stdout + made.stderr)
+                    if expected == 2:
+                        self.assertFalse(fixture.exists())
+                        continue
+                    self.assertEqual({p.name for p in fixture.iterdir()}, {"CheckThat.lua", "fixture.json"})
+                    meta = (fixture / "fixture.json").read_text()
+                    self.assertEqual(json.loads(meta)["digest"], digest)
+                    saved = (fixture / "CheckThat.lua").read_text()
+                    self.assertIn("190", saved)
+                    for private in (run["character"], run["runId"], "row.select", "row.saved",
+                                    "resumed run", "logTail"):
+                        self.assertNotIn(private, saved + meta)
+                    def check_case():
+                        cases = ET.parse(xml).findall("testcase")
+                        self.assertEqual(len(cases), 1)
+                        self.assertEqual(cases[0].get("classname"), "row.restore")
+                        self.assertEqual(cases[0].get("name"), "List scrolled to the last four rows")
+                        self.assertIsNotNone(cases[0].find("failure"))
+
+                    check_case()
+                    replayed = invoke("--sv", str(fixture))
+                    self.assertEqual(replayed.returncode, 1, replayed.stdout + replayed.stderr)
+                    check_case()
+                    duplicate = invoke("--run", run["runId"], "--dest", str(evidence),
+                                       "--expect-version", "0.1.0", "--save-fixture", str(fixture))
+                    self.assertEqual(duplicate.returncode, 2, duplicate.stdout + duplicate.stderr)
+                    self.assertEqual((fixture / "fixture.json").read_text(), meta)
+                    self.assertEqual((fixture / "CheckThat.lua").read_text(), saved)
+
+    def test_duplicate_revision_numbers_compare_exported_content(self):
+        with tempfile.TemporaryDirectory() as dest:
+            run = dict(runId="R/1", revision=1, steps={}, current="a")
+            ct.write_revision(dest, run)
+            folder = Path(dest, "runs/R_1")
+            alias = folder / "r01.json"
+            alias.write_text(json.dumps(dict(run, current="b")))
+            self.assertEqual(ct.revision_conflicts(dest), 0)
+            alias.write_text(json.dumps(dict(run, steps={"a": {"verdict": "fail"}})))
+            self.assertEqual(ct.revision_conflicts(dest), 1)
+            self.assertTrue(any("r01.json" in p and "r1.json" in p for p in ct.status_data(dest)[1]))
+            ct.note_problem(dest, "run R/1 revision 1 already stored with different content")
+            self.assertEqual(ct.revision_conflicts(dest), 1)
+            ct.write_revision(dest, dict(run, revision=2))
+            (folder / "r02.json").write_text("{")
+            self.assertEqual(ct.revision_conflicts(dest), 2)
+            self.assertEqual(json.loads(alias.read_text())["steps"]["a"]["verdict"], "fail")
+
+    def test_strict_revision_identity(self):
+        with tempfile.TemporaryDirectory() as dest:
+            run = dict(runId="R/1", revision=1, steps={})
+            ct.write_revision(dest, run)
+            path = Path(dest) / "runs/R_1/r2.json"
+            for invalid in (run, dict(run, revision=2, runId="another"), dict(run, revision=True),
+                            dict(run, revision=2, runId=None)):
+                with self.subTest(invalid=invalid):
+                    path.write_text(json.dumps(invalid))
+                    self.assertEqual(ct.latest_runs(dest)["R_1"], invalid)
+                    skipped = []
+                    self.assertEqual(ct.latest_runs(dest, skipped, verify_identity=True)["R_1"], run)
+                    self.assertEqual([r[:2] for r in skipped], [("R_1", "r2.json")])
+                    self.assertTrue(any("r2.json is unreadable" in p for p in ct.status_data(dest)[1]))
+
+    def test_predicted_failure_requires_matching_recorded_scope(self):
+        runs = self.runs({"a": "fail"})
+        run = runs["KeepThat-1"]
+        assertion = dict(kind="fact", source="facts", label="count")
+        plan = {"addon": "KeepThat", "title": "t", "sections": [{"steps": [{"id": "a", "assertions": [assertion]}]}]}
+        for scope, saved in (("session", {"scope": "session"}), ("run", {"since": "run"})):
+            assertion["scope"] = scope
+            run.update(planDigest=ct.encode(plan).split("!")[2], targetVersion="2", endedAt=123)
+            for recorded, expected in ((saved, True), ({"scope": "attempt"}, False)):
+                outcome = dict(result="fail", kind="fact", source="facts", label="count", **recorded)
+                run["steps"]["a"]["attempts"][0]["outcomes"] = [outcome]
+                result = ct.drift_evidence(self.preds(a="fail"), runs, plan, "2", {"era": "1"})
+                self.assertEqual(result["complete"], expected, (scope, recorded))
+
+    def test_selected_results_complete_without_closing(self):
+        steps = {v: {"verdict": v} for v in ("pass", "partial", "fail", "skip")}
+        run = dict(steps=steps, order=list(steps))
+        steps.update(other={"verdict": "inapplicable"}, omitted={"verdict": "deselected"})
+        self.assertTrue(ct.finished(run))
+        for v in ("pending", "unverified", "unknown"):
+            with unittest.mock.patch.dict(steps["fail"], verdict=v):
+                self.assertFalse(ct.finished(run))
+        self.assertFalse(ct.finished(dict(run, order=run["order"] + ["missing"])))
+        self.assertFalse(ct.finished(dict(run, steps={})))
+        self.assertFalse(ct.finished(dict(steps={"a": {"verdict": "deselected"}})))
+
+    def test_character_inapplicable_card_counts_as_resolved_without_closing(self):
+        plan = {"sections": [{"id": "main", "steps": [{"id": "a"}, {"id": "b"}]}]}
+        run = dict(selected={"main": True}, order=["a", "b"], steps={
+            "a": {"verdict": "pass"},
+            "b": {"verdict": "inapplicable", "unmet": "Needs a Mage."},
+        })
+        for required_plan in (None, plan):
+            self.assertTrue(ct.finished(run, required_plan))
+            self.assertFalse(ct.finished(dict(run, order=["a"]), required_plan))
+            with unittest.mock.patch.dict(run["steps"]["b"], unmet=True):
+                self.assertFalse(ct.finished(run, required_plan))
+        self.assertFalse(ct.finished(dict(run, order=["b", "a"]), plan))
+
+    def test_required_evidence(self):
+        preds = self.preds(a="pass")
+        runs = self.runs({"a": "pass"})
+        run = runs["KeepThat-1"]
+        plan = {"addon": "KeepThat", "title": "t", "sections": [{"steps": [{"id": "a", "assertions": [{}]}]}]}
+        run.update(planDigest=ct.encode(plan).split("!")[2], targetVersion="2", endedAt=123)
+        attempt = run["steps"]["a"]["attempts"][0]
+        attempt.update(build="2", outcomes=[{"result": "pass"}])
+
+        def check():
+            return ct.drift_evidence(preds, runs, plan, "2", {"era": "2"})
+
+        with unittest.mock.patch.dict(run, endedAt=None):
+            self.assertTrue(check()["complete"])
+        for end in (0, False, "123"):
+            with self.subTest(end=end), unittest.mock.patch.dict(run, endedAt=end):
+                result = check()
+                self.assertFalse(result["complete"])
+                self.assertEqual([r["status"] for r in result["rows"]], ["open-matched", "missing"])
+        with unittest.mock.patch.dict(runs, separate=dict(run, steps={"a": {"verdict": "deselected"}})):
+            self.assertTrue(check()["complete"])
+        self.assertTrue(check()["complete"])
+        for key, value in (("planDigest", "old"), ("targetVersion", None), ("client", "forever-camelot")):
+            with self.subTest(key=key), unittest.mock.patch.dict(run, {key: value}):
+                self.assertFalse(check()["complete"])
+        with unittest.mock.patch.dict(attempt, finishedBuild="3"):
+            self.assertFalse(check()["complete"])
+            self.assertEqual(check()["rows"][0]["status"], "stale-build")
+            self.assertFalse(ct.drift_evidence(preds, runs, plan, "2", {"era": "3"})["complete"])
+        for patch in ({"build": "old"}, {"outcomes": []}, {"outcomes": [{"result": "pass", "diagnostic": True}]},
+                      {"outcomes": [{"result": "fail"}]}, {"outcomes": [{"result": "unverified"}]}):
+            with self.subTest(patch=patch), unittest.mock.patch.dict(attempt, patch):
+                self.assertFalse(check()["complete"])
+        for result in ("partial", "skip", "pending", "fail", "unverified"):
+            with unittest.mock.patch.dict(run["steps"]["a"], verdict=result):
+                self.assertFalse(check()["complete"])
+        attempt["n"] = 2
+        run["steps"]["a"]["attempts"].insert(0, {"verdict": "fail", "outcomes": [{"result": "fail"}]})
+        self.assertTrue(check()["complete"])
+        with unittest.mock.patch.dict(attempt, claimed="pass", verdict="fail", evidence="contradicts", outcomes=[{"result": "fail"}]), \
+                unittest.mock.patch.dict(run["steps"]["a"], verdict="fail"), unittest.mock.patch.dict(preds["era"]["a"], predicted="fail"):
+            self.assertEqual(check()["rows"][0]["status"], "contradicted")
+        with unittest.mock.patch.dict(attempt, outcomes=[{"result": "pass"}]), \
+                unittest.mock.patch.dict(runs, old=dict(run, targetVersion="1")):
+            self.assertTrue(check()["complete"])
+        preds["era"]["b"] = preds["era"]["a"]
+        self.assertFalse(check()["complete"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_require_evidence_command(self):
+        self.assertEqual(self.drift_cli("partial")[0], 0)
+        self.assertEqual(self.drift_cli("pass", "--require-evidence")[0], 2)
+        args = ("--require-evidence", "--expect-version", "1.0")
+        code, out = self.drift_cli("partial", *args)
+        self.assertEqual(code, 1)
+        self.assertIn("missing", out)
+        code, out = self.drift_cli("pass", *args, "--format", "json")
+        self.assertFalse(json.loads(out)["evidence"]["complete"])
+        code, out = self.drift_cli("pass", *args, checked=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Evidence complete", out)
+        code, out = self.drift_cli("pass", *args, checked=True, conflict=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 conflicting revision", out)
+        self.assertEqual(self.drift_cli("pass", checked=True, conflict=True)[0], 0)
+        code, out = self.drift_cli("pass", *args, checked=True, duplicate=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 conflicting revision", out)
+        code, out = self.drift_cli("pass", *args, checked=True, renamed=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 unreadable revision", out)
+        self.assertEqual(self.drift_cli("pass", checked=True, renamed=True)[0], 0)
+        code, out = self.drift_cli("pass", *args, checked=True, damaged=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 unreadable revision", out)
+        self.assertEqual(self.drift_cli("pass", checked=True, damaged=True)[0], 0)
+        code, out = self.drift_cli("partial", *args, checked=True)
+        self.assertEqual(code, 1)
+        self.assertIn("partial", out)
+
+    def test_evidence_text_counts_each_step_once_and_separates_historical_scores(self):
+        rep = ct.drift_report(self.preds(a="pass"), self.runs({"a": "partial"}))
+        original = ct.drift_text(rep)
+        self.assertIn("era: 1 of 1 predictions matched (100%)", original)
+        statuses = {"era": {"a": ["matched", "partial"], "b": ["matched", "matched", "stale-plan"],
+                            "c": ["open-matched", "missing"], "d": ["matched", "open-contradicted"]},
+                    "forever": {"a": ["matched"], "b": ["stale-build", "missing"]}}
+        rows = [dict(client=client, step=sid, status=status) for client, steps in statuses.items()
+                for sid, values in steps.items() for status in values]
+        rep["evidence"] = dict(complete=False, rows=rows)
+        text = ct.drift_text(rep)
+        self.assertTrue(text.startswith("Evidence incomplete"))
+        self.assertIn("era: 1 of 4 steps have matching current evidence", text)
+        self.assertIn("forever: 1 of 2 steps have matching current evidence", text)
+        self.assertIn("Historical comparison (partial counts as pass)\n" + original, text)
+
     def test_matching_predictions_score_and_a_wrong_one_is_drift(self):
         rep = ct.drift_report(self.preds(a="pass", b="pass", c="fail"), self.runs({"a": "pass", "b": "fail", "c": "fail"}))
         self.assertEqual(rep["flavors"]["era"], {"matched": 2, "total": 3, "score": 0.667})
@@ -5333,7 +8770,7 @@ class Drift(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("no predicts", out.stderr)
 
-    def drift_cli(self, results, *extra, version="1.0", mutate=None):
+    def drift_cli(self, results, *extra, version="1.0", mutate=None, checked=False, damaged=False, conflict=False, renamed=False, duplicate=False):
         p = ct.load_yaml(self.PLAN)
         first = p["sections"][0]["steps"][0]["id"]
         p["offline"].update(level=6, tocs={"era": p["offline"]["toc"]}, predicts={first: ["offline.1"]})
@@ -5341,12 +8778,30 @@ class Drift(unittest.TestCase):
             mutate(p)
         run = {"R-1": {"planTitle": p["title"], "addon": p["addon"], "revision": 1, "client": "classic-era", "build": "1", "character": "X",
                        "targetVersion": version, "order": [first], "steps": {first: {"verdict": results, "attempts": [{"n": 1, "verdict": results}]}}}}
+        if checked:
+            step = p["sections"][0]["steps"][0]
+            step.update(verify=["assertions"], assertions=[{"kind": "state", "probe": "money", "op": "ge", "value": 1, "label": "At least one copper"}])
+            with open(os.path.join(ROOT, "tools", "clients", "era.json")) as f:
+                run["R-1"].update(endedAt=123, planDigest=ct.encode(ct.merge_sections(p)).split("!")[2], build=json.load(f)["build"])
+            run["R-1"]["steps"][first]["attempts"][0]["outcomes"] = [{"result": "pass"}]
         with tempfile.TemporaryDirectory() as d:
             plan = os.path.join(d, "plan.yaml")
             with open(plan, "w") as f: json.dump(p, f)
             buf = io.StringIO()
-            with unittest.mock.patch.object(ct, "latest_runs", return_value=run), contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-                code = ct.main(["drift", plan, "--addons", os.path.dirname(os.path.dirname(self.PLAN)), "--strict", *extra])
+            records = Path(d) / "runs" / "R-1"
+            records.mkdir(parents=True)
+            (records / "r1.json").write_text(json.dumps(run["R-1"]))
+            if conflict:
+                ct.note_problem(d, "run R-1 revision 1 already stored with different content; kept the first")
+            if duplicate:
+                other = dict(run["R-1"], steps={first: {"verdict": "fail"}})
+                (records / "r01.json").write_text(json.dumps(other))
+            if renamed:
+                (records / "r1.json").rename(records / "r2.json")
+            if damaged:
+                (records / "r2.json").write_text("{")
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                code = ct.main(["drift", plan, "--addons", os.path.dirname(os.path.dirname(self.PLAN)), "--dest", d, "--strict", *extra])
         return code, buf.getvalue()
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
@@ -5567,6 +9022,107 @@ class ShapesImport(unittest.TestCase):
 
 
 
+class BehaviorProbe(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_freeze_writes_replay_denied_native_operations(self):
+        for client, interface, build in (("era", 11509, "1.15.9.71313"), ("forever", 16001, "1.60.1.71427")):
+            trace = {"revision": 1, "interface": interface, "build": build, "status": "complete"}
+            for op in ("add", "replace", "delete", "rawAdd", "rawReplace", "metatable"):
+                trace[op] = trace[op + "Changed"] = False
+            with unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB":{"measure":{"freezeWrites":trace}}}):
+                def compare(code, message):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        self.assertEqual(ct.main(["behavior", "--freeze-writes", "--src", "sample"]), code)
+                    self.assertIn(message, buf.getvalue())
+                compare(0, "all 12 frozen write checks matched")
+                with unittest.mock.patch.object(ct, "offline_behavior", return_value=dict(trace)):
+                    with unittest.mock.patch.dict(trace, delete=True, replaceChanged=True):
+                        compare(1, "different delete, replaceChanged")
+                    for change in (dict(status="freeze-rejected"), dict(revision=True), dict(delete=0),
+                                   dict(interface=True), dict(build="old")):
+                        with unittest.mock.patch.dict(trace, change):
+                            compare(2, "cannot compare")
+                    del trace["addChanged"]
+                    compare(2, "cannot compare")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_table_key_comparison_requires_matching_controls_and_provenance(self):
+        for client, api in (("era", "SetTableSecurityOption"), ("forever", "settablesecurity")):
+            trace = ct.offline_behavior(client, "table_keys")
+            self.assertEqual(trace["api"], api)
+            self.assertEqual(len(trace["marked"]), 8)
+            self.assertFalse(trace["marked"]["absentRawWrite"])
+            self.assertTrue(trace["plain"]["presentRawWrite"])
+            with unittest.mock.patch.object(ct, "offline_behavior", return_value=trace), \
+                    unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB":{"measure":{"tableKeys":trace}}}):
+                def compare(code, expected):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        self.assertEqual(ct.main(["behavior", "--table-keys", "--src", "sample"]), code)
+                    self.assertIn(expected, buf.getvalue())
+                compare(0, "24")
+                with unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB":{
+                        "measure":{"tableKeys":trace}, "log":["1 combat=false event ADDON_ACTION_FORBIDDEN CTProbe UNKNOWN()"]}}):
+                    compare(2, "forbidden")
+                for change in (dict(complete=False), dict(revision=True), dict(status="option-rejected"),
+                               dict(marked={}), dict(plain=dict(trace["plain"], absentRead=1))):
+                    with unittest.mock.patch.dict(trace, change):
+                        compare(2, "incomplete")
+                with unittest.mock.patch.object(ct, "offline_behavior", return_value=dict(trace, build="old")):
+                    compare(2, "build")
+                for group in ("plain", "control", "marked"):
+                    changed = dict(trace)
+                    changed[group] = dict(trace[group], presentRead=not trace[group]["presentRead"])
+                    with unittest.mock.patch.object(ct, "offline_behavior", return_value=changed):
+                        compare(1, group + ".presentRead")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_compare_and_detect_divergence(self):
+        for client in ("era", "forever"):
+            with open(os.path.join(ROOT, "tools", "clients", client + ".json")) as f:
+                surface = json.load(f)
+            trace = ct.offline_behavior(client)
+            self.assertEqual(trace["clickOrder"], ["PreClick:LeftButton", "OnClick:LeftButton", "PostClick:LeftButton"])
+            self.assertEqual(trace["build"], surface["build"])
+            self.assertTrue(trace["complete"])
+            self.assertIsInstance(trace["insertedText"], bool)
+            sample = json.loads((Path(ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())[client]
+            provenance, differences = ct.compare_behavior(sample, trace)
+            self.assertEqual(provenance, [] if sample["build"] == trace["build"] else ["build"], client)
+            self.assertEqual(differences, [], client)
+            # Vary one field at a time to test the comparator itself.
+            with unittest.mock.patch.object(ct, "offline_behavior", return_value=trace) as replay:
+                self.assertEqual(ct.behavior_diff(trace), [])
+                for field, value in (("insertedText", not trace["insertedText"]), ("editOrder", ["changed:x:true"]), ("dragAnchor", "TOPLEFT"), ("clickOrder", ["OnMouseDown:LeftButton"])):
+                    self.assertEqual(ct.behavior_diff(dict(trace, **{field: value})), [field])
+                with self.assertRaisesRegex(ValueError, "build"):
+                    ct.behavior_diff(dict(trace, build="1.2.3.4"))
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    ct.behavior_diff(dict(trace, complete=False))
+                replay.assert_called_with(client)
+
+    def test_read_only_behavior_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "CTProbe.lua")
+            with open(path, "w") as f:
+                f.write('CTProbeDB = { ["measure"] = { ["behavior"] = { ["build"] = "1.15.9.71313", ["interface"] = 11509, '
+                        '["complete"] = true, ["insertedText"] = true, ["clickOrder"] = {"OnClick:LeftButton"}, ["dragAnchor"] = "CENTER", ["editOrder"] = {} } } }')
+            buf = io.StringIO()
+            trace = {"build": "1.15.9.71313", "interface": 11509, "complete": True, "insertedText": True, "clickOrder": ["OnClick:LeftButton"],
+                     "dragAnchor": "CENTER", "editOrder": []}
+            with unittest.mock.patch.object(ct, "offline_behavior", return_value=trace), contextlib.redirect_stdout(buf):
+                self.assertEqual(ct.main(["behavior", "--src", path]), 0)
+                trace["editOrder"] = ["private"]
+                self.assertEqual(ct.main(["behavior", "--src", path]), 1)
+            self.assertIn("editOrder", buf.getvalue())
+            self.assertNotIn("private", buf.getvalue())
+            with open(path, "w") as f:
+                f.write('CTProbeDB = { ["measure"] = { ["behavior"] = { ["clickOrder"] = {} } } }')
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ct.main(["behavior", "--src", path]), 2)
+
+
 class HarvestV17(unittest.TestCase):
     """CTProbe v17: atlases, spell flags, traits, item classes, item extras and widget readings become tools/recordings files, kept to named fields."""
     SV = '''CTProbeDB = {
@@ -5580,7 +9136,7 @@ class HarvestV17(unittest.TestCase):
 ["traits"] = { ["tabs"] = { { ["name"] = "Arms", ["points"] = 31, ["talents"] = { { ["name"] = "T1", ["tier"] = 1, ["column"] = 2, ["maxRank"] = 5, ["rank"] = 3 } } } },
   ["specs"] = { [71] = { ["name"] = "Arms", ["nodes"] = { [10] = { ["maxRanks"] = 3, ["currentRank"] = 2, ["entryIDs"] = { 20 } } }, ["loadout"] = "Mine" } } },
 ["itemclasses"] = { [2] = { ["name"] = "Weapon", ["sub"] = { [7] = { ["name"] = "Swords", ["isArmorType"] = false } } } },
-["items"] = { [25] = { ["name"] = "Sword", ["quality"] = 2, ["nReturns"] = 13, ["nilReturns"] = { 11 }, ["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["lower"] = 1 },
+["items"] = { [25] = { ["name"] = "Sword", ["quality"] = 2, ["maxStack"] = 5, ["nReturns"] = 13, ["nilReturns"] = { 11 }, ["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["lower"] = 1 },
   ["spellName"] = "Spell", ["spellID"] = 4242, ["usable"] = true, ["noMana"] = false, ["set"] = "Set Name", ["isKeystone"] = false, ["guid"] = "Item-1-2-3", ["unique"] = 99 } },
 ["itemsInstant"] = { [26] = { ["n"] = 7, ["v"] = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } } },
 },
@@ -5589,6 +9145,24 @@ class HarvestV17(unittest.TestCase):
   ["cursor"] = { ["cursorPosition"] = { ["numbers"] = true }, ["leak"] = "a player name", ["x"] = 123.5 } } },
 }
 '''
+
+    def test_static_item_fields_preserve_zero_false_and_empty_description(self):
+        fields = {"minLevel": 0, "sellPrice": 0, "expansionID": 1, "setID": 451,
+                  "isCraftingReagent": False, "itemDescription": ""}
+        self.assertEqual(ct._shape(fields, ct.ITEM_SPEC), fields)
+        self.assertFalse(ct._shape({"setID": 0}, ct.ITEM_SPEC))
+        text = self.SV.replace('["maxStack"] = 5', '["sellPrice"] = 0, ["itemDescription"] = "", ["isCraftingReagent"] = false')
+        text = text.replace('["nReturns"] = 13, ["nilReturns"] = { 11 }', '["nReturns"] = 18, ["nilReturns"] = { 16 }')
+        data = self.read(self.run_recordings(text), "forever-items.json")
+        self.assertEqual(data["rev"], 2)
+        for key in ("sellPrice", "itemDescription", "isCraftingReagent"):
+            self.assertEqual(data["items"]["25"][key], fields[key])
+        self.assertFalse(ct._shape({"sellPrice": -1, "minLevel": 2.5, "expansionID": True,
+                                    "setID": "451", "itemDescription": {}, "isCraftingReagent": 0}, ct.ITEM_SPEC))
+
+    def test_stack_limit_is_a_positive_whole_number(self):
+        for bad in [0, -1, 1.5, True, "5"]:
+            self.assertEqual(ct._shape({"name": "Cloth", "maxStack": bad}, ct.ITEM_SPEC), {"name": "Cloth"})
 
     def run_recordings(self, text=None):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
@@ -5629,7 +9203,8 @@ class HarvestV17(unittest.TestCase):
         c = self.read(out, "forever-itemclasses.json")["itemclasses"]
         self.assertEqual(c["2"], {"name": "Weapon", "sub": {"7": {"name": "Swords", "isArmorType": False}}})
         items = self.read(out, "forever-items.json")
-        self.assertEqual(items["items"]["25"], {"name": "Sword", "quality": 2, "nReturns": 13, "nilReturns": [11], "spellName": "Spell", "spellID": 4242, "usable": True,
+        self.assertEqual(items["rev"], 2)
+        self.assertEqual(items["items"]["25"], {"name": "Sword", "quality": 2, "maxStack": 5, "nReturns": 13, "nilReturns": [11], "spellName": "Spell", "spellID": 4242, "usable": True,
                                                  "noMana": False, "set": "Set Name", "isKeystone": False, "stats": {"ITEM_MOD_STRENGTH_SHORT": 5}})
         self.assertEqual(items["instant"]["26"], {"n": 7, "v": {"1": 26, "2": "Armor", "3": "Cloth", "4": "INVTYPE_CHEST", "5": 135001, "6": 4, "7": 1}})
 
@@ -5648,9 +9223,14 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(out)), ["era-widgets.json"])
 
     def test_maps_keep_the_area_group_and_group_index(self):
-        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["maps"] = { [1415] = { ["name"] = "E", ["areaID"] = 12, ["group"] = 7, ["groupIndex"] = 2, ["x"] = 1 } } } }\n'
+        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["maps"] = { [1415] = { ["name"] = "E", ["areaID"] = 12, ["flags"] = 2, ["group"] = 7, ["groupIndex"] = 2, ["x"] = 1 } } } }\n'
         m = self.read(self.run_recordings(text), "era-maps.json")
-        self.assertEqual(m["maps"]["1415"], {"name": "E", "areaID": 12, "group": 7, "groupIndex": 2})
+        self.assertEqual(m["maps"]["1415"], {"name": "E", "areaID": 12, "flags": 2, "group": 7, "groupIndex": 2})
+
+    def test_map_flags_require_nonnegative_integers(self):
+        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.60.1", "71427", "x", 16001 }, ["maps"] = { [1] = { ["flags"] = "private" }, [2] = { ["flags"] = true }, [3] = { ["flags"] = -1 }, [4] = { ["flags"] = 0 } } } }'
+        maps = self.read(self.run_recordings(text), "forever-maps.json")["maps"]
+        self.assertEqual([maps[str(i)].get("flags") for i in range(1, 5)], [None, None, None, 0])
 
     def test_a_v16_harvest_still_reads_the_same(self):
         text = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
@@ -5712,7 +9292,8 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual(fns["C_AddOns.GetAddOnInfo"]["1"]["v"], {"1": {"redacted": True, "len": 7}, "2": {"redacted": True, "len": 7}})
 
     def test_the_probe_and_the_importer_drop_the_same_player_records(self):
-        text = ct._probe_lua_text()
+        # Redaction happens in the research entry, independently of the shared API lists.
+        text = (Path(ROOT) / "tools/ctprobe/CTProbe/CTProbe.lua").read_text(encoding="utf-8")
         m = re.search(r"local VALUE_PEOPLE = \{(.*?)\n\}", text, re.S)
         probe = set(re.findall(r'\[?"?([A-Za-z_.]+)"?\]? = \{ \d', m.group(1)))
         self.assertEqual(probe, set(ct.VALUE_PEOPLE_POSITIONS))
@@ -5793,13 +9374,13 @@ class ValuesImport(unittest.TestCase):
         with open(out) as f: data = json.load(f)
         era = data["clients"]["era"]
         fns = era["functions"]
-        self.assertEqual(data["format"], 1)
+        self.assertEqual(data["format"], 2)
         self.assertEqual(era["build"], "1.15.9.70576")
-        self.assertEqual(fns["UnitClassBase"]["player"], {"n": 2, "v": {"1": "WARRIOR", "2": "Warrior"}}, "an enum token and a class name stay")
+        self.assertEqual(fns["UnitClassBase"]["player"], {"build": "1.15.9.70576", "n": 2, "v": {"1": "WARRIOR", "2": "Warrior"}}, "an enum token and a class name stay")
         self.assertEqual(fns["UnitClassBase"]["target"]["v"], {"1": {"redacted": True, "len": 7}, "2": "Abandon Quest"}, "a global string stays")
         self.assertEqual(fns["UnitClassBase"]["pet"]["v"], {"1": "Player-0-00000000", "3": {"redacted": True, "len": 17}}, "the GUID placeholder stays, other text goes")
         self.assertNotIn("party1", fns["UnitClassBase"], "a call that raised says nothing")
-        self.assertEqual(fns["GetNumGroupMembers"][""], {"n": 3, "v": {"1": 0, "2": False}})
+        self.assertEqual(fns["GetNumGroupMembers"][""], {"build": "1.15.9.70576", "n": 3, "v": {"1": 0, "2": False}})
         self.assertEqual(fns["C_Item.GetItemInfoInstant"]["6948"]["v"]["2"], {"itemLevel": 5, "list": [1, 2.5], "ENUM": True})
         self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": "Interface\\Icons\\INV_Misc_Bag_08"})
         self.assertEqual(fns["UnitArmor"]["focus"]["v"], {"1": "|cff112233"})
@@ -5815,6 +9396,34 @@ class ValuesImport(unittest.TestCase):
         self.assertNotIn("Someplayername", raw); self.assertNotIn("Guild of Tests", raw)
         self.assertEqual(json.loads(raw)["clients"]["era"]["functions"]["UnitClassBase"]["player"]["v"], {"1": {"redacted": True, "len": 14}, "2": {"redacted": True, "len": 14}})
 
+    def test_build_follows_selected_template_across_files_and_within_save(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "values.json")
+            old, new = "1.15.9.70576", "1.15.9.71313"
+            def values(n):
+                return {"GetNumGroupMembers": {"": {"n": n, "v": [1]}}}
+            def record(rows):
+                db = {"values": rows, "valuesInfo": {b: {"toc": 11509} for b in rows}}
+                with unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB": db}):
+                    self.run_values("", out)
+                with open(out) as f:
+                    era = json.load(f)["clients"]["era"]
+                self.assertEqual(era["build"], new)
+                return era["functions"]["GetNumGroupMembers"]
+            older = values(3)
+            older["GetNumGroupMembers"]["1"] = {"n": 0, "v": []}
+            rows = record({new: values(1), old: older})
+            self.assertEqual(rows[""]["build"], new)
+            self.assertEqual(rows["1"]["build"], old)
+            self.assertEqual(record({old: older})[""]["build"], old)
+            self.assertEqual(record({new: values(1)})[""]["build"], old)
+            self.assertEqual(record({new: values(3)})[""]["build"], new)
+            self.assertEqual(record({old: older})[""]["build"], new)
+
+    def test_invalid_build_cannot_be_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_values(self.SV.replace("1.15.9.70576", "private"), os.path.join(d, "m.json"), expect=2)
+
     def test_a_second_run_adds_and_the_richer_template_stays(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         out = os.path.join(d, "m.json")
@@ -5825,6 +9434,7 @@ class ValuesImport(unittest.TestCase):
         self.run_values(self.SV, out)
         with open(out) as f: data = json.load(f)
         era = data["clients"]["era"]["functions"]
+        self.assertNotIn("build", era["GetNumGroupMembers"][""])
         self.assertIn("GetOld", era); self.assertIn("GetOther", data["clients"]["forever"]["functions"])
         self.assertEqual(era["GetNumGroupMembers"][""]["n"], 5, "the record with more returns stays")
         self.assertIn("0", era["GetNumGroupMembers"]); self.assertEqual(era["GetNumGroupMembers"]["1"]["n"], 0, "a template the old file lacked is added")
@@ -6305,6 +9915,61 @@ class Results(unittest.TestCase):
             ct.write_revision(d, {**run, "runId": rid})
         return d
 
+    def test_outstanding_live_steps_remain_visible_after_ten_foundation_passes(self):
+        steps = {"base.%d" % i: {"verdict": "pass", "attempts": [{"n": 1, "verdict": "pass", "by": "auto"}]}
+                 for i in range(10)}
+        steps.update({"live.%d" % i: {"verdict": "pending", "attempts": []} for i in range(6)})
+        steps.update({"skip.%d" % i: {"verdict": "skip", "attempts": [{"n": 1, "verdict": "skip", "by": "player"}]}
+                      for i in range(2)})
+        steps["other"] = {"verdict": "deselected", "attempts": []}
+        runs = self.run_with(steps, build="1.15.9.71313", selected={"base": True, "live": True},
+                             categories=[{"id": k, "title": k} for k in ("base", "live", "other")],
+                             cat={k: "live" if k.startswith("skip.") else k.split(".")[0] for k in steps})
+        dest = self.dest_with(runs)
+        code, out, err = self.cli("report", "--dest", dest, "--format", "json", "--strict")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["totals"], {"pass": 10, "skipped": 9})
+        run = doc["runs"][0]
+        self.assertEqual(run["verdictCounts"], {"pass": 10, "pending": 6, "skip": 2, "deselected": 1})
+        self.assertNotIn("endedAt", run)
+        self.assertNotIn("attemptBuilds", run["steps"][0])
+        text = ct.report_text(runs)
+        self.assertIn("10/10", text)
+        self.assertIn("result: ok\n", text)
+        self.assertIn("Outstanding checks include 6 pending and 2 skipped.", text)
+
+    def test_attempt_builds_stay_with_recorded_attempts_on_a_later_build(self):
+        steps = self.steps()
+        steps["a"]["attempts"][1]["build"] = "1.60.1.71309"
+        runs = self.run_with(steps, client="forever-camelot", build="1.60.1.71000", endedAt=300, planDigest="abc12345")
+        run = json.loads(ct.report_json(runs))["runs"][0]
+        self.assertEqual(run["endedAt"], 300)
+        self.assertEqual(run["planDigest"], "abc12345")
+        self.assertEqual(run["build"], "1.60.1.71000")
+        self.assertEqual(run["steps"][0]["attempts"], 2)
+        self.assertEqual(run["steps"][0]["attemptBuilds"], [{"attempt": 2, "build": "1.60.1.71309"}])
+        self.assertIn("1.60.1.71309", ct.report_text(runs))
+        steps["a"]["attempts"][1]["finishedBuild"] = "1.60.1.71427"
+        self.assertIn("finished on build 1.60.1.71427", ct.report_text(runs))
+        self.assertEqual(json.loads(ct.report_json(runs))["runs"][0]["steps"][0]["attemptBuilds"],
+                         [dict(attempt=2, build="1.60.1.71309", finishedBuild="1.60.1.71427")])
+
+    def test_ordered_missing_record_is_unverified_in_all_reports(self):
+        runs = self.run_with({"done": {"verdict": "pass", "attempts": []}}, order=["done", "absent"])
+        dest = self.dest_with(runs)
+        for args in ([], ["--failed-only"]):
+            code, out, err = self.cli("report", "--dest", dest, "--strict", *args)
+            self.assertEqual(code, 1, err)
+            self.assertIn("result: UNVERIFIED (0 fail, 1 unverified)", out)
+            self.assertIn("absent: unverified", out)
+            self.assertIn("the run has no record of this step", out)
+        self.assertNotIn("done ", out)
+        run = json.loads(ct.report_json(runs))["runs"][0]
+        self.assertEqual(run["counts"], {"pass": 1, "unverified": 1})
+        self.assertEqual(run["verdictCounts"], {"pass": 1})
+
     def test_readers_accept_values_they_do_not_know_in_the_open_lists(self):
         """#252: by, evidence, at, and an outcome's kind, scope and since are open lists: a value a newer CheckThat adds is read,
         never a crash, so it needs no new major."""
@@ -6460,6 +10125,12 @@ class Results(unittest.TestCase):
         self.assertEqual(code, 1); self.assertIn("failed or are unverified", err); json.loads(out)   # stdout stays valid JSON
         clean = self.dest_with(self.run_with({"a": {"verdict": "pass", "attempts": [{"n": 1, "verdict": "pass"}]}}))
         self.assertEqual(self.cli("report", "--dest", clean, "--format", "json", "--strict")[0], 0)
+        revision = Path(clean) / "runs/R-1/r2.json"
+        revision.rename(revision.with_name("r3.json"))
+        self.assertEqual(self.cli("report", "--dest", clean, "--format", "json")[0], 0)
+        code, _, err = self.cli("report", "--dest", clean, "--format", "json", "--strict")
+        self.assertEqual(code, 1)
+        self.assertIn("revision does not match its file", err)
         self.assertEqual(self.cli("report", "--dest", tempfile.mkdtemp(), "--format", "json", "--strict")[0], 1)
 
     def test_status_says_what_is_wrong_with_the_folder(self):
@@ -6787,6 +10458,42 @@ class Results(unittest.TestCase):
             fh.write(body)
         return d, type("A", (), {"src": os.path.join(d, "src"), "dest": os.path.join(d, "dest"), "shots": None})
 
+    def test_conflicting_import_is_visible_to_release_checks(self):
+        run = dict(self.run_with({"a": {"verdict": "pass"}})["R-1"], kind="results", runId="R-1")
+        d = self.dest_with({"R-1": run})
+        other = ct.encode(dict(run, steps={"a": {"verdict": "fail"}}))
+        self.assertEqual(self.cli("import-results", other, "--dest", d)[0], 1)
+        self.assertEqual(ct.latest_runs(d)["R-1"]["steps"]["a"]["verdict"], "pass")
+        self.assertTrue(any("different content" in p for p in ct.status_data(d)[1]))
+        ct.note_problem(d, "run R-1 revision 2 already stored with different content; kept the first")
+        ct.note_problem(d, "unrelated historical warning")
+        self.assertEqual(ct.revision_conflicts(d), 1)
+
+    def test_damaged_refusals_cannot_erase_or_certify_an_older_pass(self):
+        d = self.dest_with(self.run_with({"a": {"verdict": "pass"}}))
+        path = Path(d) / "refused.json"
+        for raw in ('{', '[]', '{"R-1":null}', '{"R-1":{}}'):
+            with self.subTest(raw=raw):
+                path.write_text(raw)
+                skipped = []
+                self.assertIn("R-1", ct.latest_runs(d, skipped))
+                self.assertEqual(len(skipped), 1)
+                self.assertTrue(any("refused.json" in p for p in ct.status_data(d)[1]))
+                self.assertEqual(self.cli("report", "--dest", d, "--format", "json", "--strict")[0], 1)
+                self.assertEqual(self.cli("collect", "--src", d, "--dest", d)[0], 1)
+                self.assertEqual(path.read_text(), raw)
+
+    def test_latest_refusal_survives_an_older_copy_and_interrupted_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            ct.set_refused(d, "R-1", 9, "new")
+            ct.set_refused(d, "R-1", 3, "old")
+            ct.clear_refused(d, "R-1", 4)
+            self.assertEqual(ct.load_refused(d)["R-1"]["revision"], 9)
+            with unittest.mock.patch.object(os, "replace", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+                ct.clear_refused(d, "R-1", 9)
+            self.assertEqual(ct.load_refused(d)["R-1"]["revision"], 9)
+            self.assertEqual(os.listdir(d), ["refused.json"])
+
     def test_a_run_set_aside_does_not_mask_a_readable_run_with_the_same_id_and_strict_stays_failed_until_it_is_stored(self):
         d, args = self.collect_sv('CheckThatDB = {["global"] = {["runs"] = {["R-1"] = {["ct"] = 1, ["runId"] = "R-1", ["revision"] = 3, ["steps"] = {["a"] = {["verdict"] = "pass", ["attempts"] = {}}}, ["order"] = {"a"}}}, '
                                   '["future"] = {["R-1"] = {["ct"] = 2, ["runId"] = "R-1", ["revision"] = 9, ["steps"] = {}}}}}\n')
@@ -6991,6 +10698,8 @@ class CompareRuns(unittest.TestCase):
 
     def test_an_unfinished_run_needs_include_open(self):
         a = self.mk({"s1": self.st("pass")}); b = self.mk({"s1": self.st("fail")}, ended=False)
+        self.assertEqual(self.diff(a, b)[0], 0)
+        b = self.mk({"s1": self.st("pending")}, ended=False)
         code, d, err = self.diff(a, b)
         self.assertEqual(code, 2)
         self.assertIn("not finished", err)
@@ -7010,6 +10719,8 @@ class CompareRuns(unittest.TestCase):
 
     def test_trend_marks_flaky_steps_and_skips_open_runs(self):
         runs = {"R-%d" % i: self.mk({"s1": self.st(v), "s2": self.st("pass")}, started=100 * i, ended=i != 4) for i, v in ((1, "pass"), (2, "fail"), (3, "pass"), (4, "fail"))}
+        runs["R-4"]["steps"]["s2"] = self.st("pending")
+        runs["R-3"].pop("endedAt")
         d = self.dest(runs)
         code, out, err = self.cli("trend", "--dest", d, "--format", "json", "--by", "build")
         t = json.loads(out)
@@ -7223,6 +10934,29 @@ class Coverage(unittest.TestCase):
         put("Libs/Lib.lua", 'elseif cmd == "lib" then end\n')
         put("Slash.lua", 'if cmd == "old" then end\n')
         self.assertEqual(ct.slash_commands(d), ["deep", "get", "old", "put"])
+
+    def test_slash_handler_literals_are_scoped_to_the_registered_argument(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "Slash.lua").write_text("""
+                if msg == "before" then end
+                SlashCmdList.TEST = function(msg)
+                    -- if msg == "comment" then end
+                    local sample = [[if msg == "string" then end]]
+                    local function nested(msg) return msg == "nested" end
+                    if other == "other" or self.msg == "field" then return end
+                    if msg == 'gaps watch' then return end
+                    if msg == "gaps stop" or msg == "build" then return end
+                end
+                if msg == "after" then end
+                SlashCmdList["MORE"] = function(text) if text == "list" then end end
+            """)
+            self.assertEqual(ct.slash_commands(d), ["build", "gaps", "list"])
+
+    def test_probe_inventory_contains_real_commands(self):
+        names = ct.slash_commands(os.path.join(ROOT, "tools", "ctprobe", "CTProbe"))
+        self.assertTrue({"build", "gaps", "inventory", "record"} <= set(names))
+        author = ct.slash_commands(os.path.join(ROOT, "tools", "ctprobe", "author", "CTProbe"))
+        self.assertEqual(set(author), {"record", "behavior"})
 
     def test_nothing_extracted_and_mixed_addons_are_errors(self):
         p = self.plan(("c1", {"kind": "manual", "text": "t"}, None))
@@ -7444,6 +11178,14 @@ class QualityWarnings(unittest.TestCase):
         st_diag = dict(st, assertions=[{"kind": "log", "source": "debug", "contains": "ok", "diagnostic": True}])
         self.assertEqual(ct.quality_warnings(self._plan(st_diag)), [])
 
+    def test_alternative_verdicts_are_not_checklist_items(self):
+        step = {"id": "visual", "title": "Inspect", "action": {"kind": "manual", "text": "Look."},
+                "verify": ["player"], "expect": ["Press Pass if clear.", "Click Fail if clipped."]}
+        self.assertTrue(any("checkbox" in w for w in ct.quality_warnings(self._plan(step))))
+        self.assertFalse(ct.quality_warnings(self._plan(step, purpose=None)))
+        step["expect"] = ["The label is visible.", "It is complete. Press Pass."]
+        self.assertFalse(ct.quality_warnings(self._plan(step)))
+
     def test_manual_step_missing_press_prompt_warns(self):
         st = {
             "id": "a.1", "title": "No prompt",
@@ -7532,6 +11274,24 @@ class QualityWarnings(unittest.TestCase):
 
 
 class EmpiricalLoopTests(unittest.TestCase):
+    def test_drift_commands_only_offer_reproducible_recordings(self):
+        drift = {"drift": [{"flavor": "forever-camelot", "step": "s", "run": 1,
+                            "predicted": "pass", "actual": "fail"}]}
+        omitted = [{"name": "GetAchievementReward"}, {"name": "GetQuestReward", "args": [1]},
+                   {"name": "Kiosk.ShutdownSession", "args": {}}, {"name": "UnitLevel", "args": ["pet"]},
+                   {"name": "GetExample", "args": ['a"b']}, {"name": "GetOther", "args": ["a\nb"]},
+                   {"name": "widgetMethods.GetName", "args": {}}, {"name": "GetNested", "args": [[1]]},
+                   {"name": "GetBad", "args": [1e-8]}, {"name": "GetExample", "uiSourceError": True, "args": []}]
+        allowed = [{"name": "GetExample", "args": ["Éclair", False]}, {"name": "GetTime", "args": {}}]
+        commands = ['/ctp record GetExample("Éclair", false)', '/ctp record GetTime()']
+        calls = omitted + allowed
+        self.assertEqual(ct.probe_lines(calls)[0], commands)
+        captured = ct.capture_drift_commands(drift, {"forever": calls + allowed + ["GetUnknown"]})
+        self.assertEqual(captured["forever-camelot"]["commands"], commands)
+        self.assertIn(commands[0], ct.capture_drift_text(captured))
+        skipped = ct.capture_drift_commands(drift, {"forever-camelot": omitted})
+        self.assertNotIn("/ctp record", ct.capture_drift_text(skipped))
+
     def test_test_predictions_and_merge_and_capture_drift(self):
         got = {
             "results": [

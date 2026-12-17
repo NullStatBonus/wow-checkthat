@@ -207,6 +207,8 @@ test("census skips what an addon defined when issecurevariable can tell, and cut
     T.eq(members.Added, "number"); T.eq(filtered, false)
     _G.issecurevariable = nil
     T.eq(select(2, A.CensusType("CensusBlizz")), nil)
+    _G.issecurevariable = setmetatable({}, { __call = function() return true end })
+    T.eq(select(2, A.CensusType("CensusBlizz")), nil, "a callable table cannot certify a global")
     _G.CensusMine, _G.CensusBlizz, _G.issecurevariable = nil, nil, isv
 end)
 
@@ -255,6 +257,8 @@ test("census rev 2 reads: scalar values, proxy tables, a second level, frames, s
     -- A named frame: kind, protected flag and child keys; a forbidden frame is only named.
     local child = { [0] = newproxy() }
     local methods = { IsForbidden = function() return false end, GetObjectType = function() return "Button" end, IsProtected = function() return true end }
+    H.stub(_G, "CT_TEST_LOOKALIKE", methods)
+    T.eq(A.CensusFrame("CT_TEST_LOOKALIKE"), nil, "methods alone do not identify a frame")
     H.stub(_G, "CT_TEST_FRAME", setmetatable({ [0] = newproxy(), Icon = child, label = "text" }, { __index = methods }))
     T.same(A.CensusFrame("CT_TEST_FRAME"), { kind = "Button", objType = "Button", protected = true, keys = { "Icon" } }, "frame differs")
     -- #393: the type the metatable's GetObjectType names, when the frame's own lookup answers another (a mixin put one on it)

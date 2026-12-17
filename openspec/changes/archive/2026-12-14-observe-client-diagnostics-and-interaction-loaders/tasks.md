@@ -1,0 +1,3 @@
+- [x] 1.1 Test script and binding requests, talent reads, movement, ping and trainer callbacks.
+- [x] 1.2 Verify diagnostic validation and separate inbound coverage through addon listeners.
+- [x] 1.3 Load pinned interaction routes and check source ownership. Document evidence.

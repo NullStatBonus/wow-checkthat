@@ -1,0 +1,3 @@
+- [x] 1.1 Check pinned signatures, censuses and providers.
+- [x] 1.2 Reproduce missing selection and invalid input acceptance.
+- [x] 1.3 Exercise boundaries, filters, replacement and stale targets on both clients.

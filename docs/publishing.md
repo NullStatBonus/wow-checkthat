@@ -1,4 +1,10 @@
-# Publishing
+# CheckThat — Publishing
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 Releases are built by [BigWigsMods/packager](https://github.com/BigWigsMods/packager) from `.github/workflows/release.yml` and uploaded to CurseForge and Wago, plus a GitHub release.
 
@@ -45,10 +51,39 @@ The skills and the plan tools ship outside the addon package, in two forms:
 
 `make build-plugin` builds the Claude Code plugin in `build/plugin/` (`PLUGIN_DIR=<dir>` changes the target) with both skills, the plan tools, and the version stamp. `make build-toolkit` builds the toolkit zip as `build/CheckThat-toolkit-<version>.zip` (`TOOLKIT_DIR=<dir>` changes the folder, and the zip goes beside it). `make install-skill`, `make build-plugin`, and `make build-toolkit` copy the bundle with one script (`tools/bundle.sh`), so all three hold the same files.
 
+CI and release jobs install the same checksum-pinned Linux conftest before the test suite so the Rego holdouts run before publication. CI and release validation run RowCheck against both simulated clients from a fresh extraction of the toolkit ZIP. Run the same check locally after `make build-toolkit` with `.venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip`. Supply exactly one trusted archive built from this checkout. If several versions exist, name the current ZIP explicitly.
+
+The ZIP check compares the imported plan, required scenarios, event sources and complete seeded fault list against the checkout. The default archive check disables optional UI source trees, including paths set in local settings files. The ZIP also runs the bundled behavior probe against four recorded widget observations per client. These historical samples detect regressions across builds. They cannot supply current live evidence. Both clients must leave every live step unresolved in this offline run. The check clears the three generated files in `build/row-offline/` before each run and retains a fresh report for diagnosis even on failure.
+
+CI and the Release workflow run the extracted pilot with both pinned Blizzard UI trees. Toolkit and plugin publication require both the default and pinned checks to pass. Reproduce the `pinned-ui` job with `make ui-source`, `make build-toolkit` and `CT_ENV=build/ui-source.env .venv/bin/python tools/verify_toolkit.py --ui-source build/CheckThat-toolkit-*.zip`. The `row-pinned` artifact contains the separate report with commit IDs and provider counts. This comparison checks the required scenarios and seeded controls. Widget samples stay isolated from source settings. Both offline reports leave live cards open.
+
+The `row-offline` workflow artifact contains `build/row-offline/report.json` and, on success, the matching player guide and plan import. Inspect each client's scenario results, measured calls, seeded defects and outstanding live checks. A failed archive check holds back the toolkit and plugin. A tag can still publish the game addon. Full live verification requires [current client evidence](addon-tests.md#verify-both-clients).
+
 - Load the built plugin for one session with `claude --plugin-dir build/plugin`.
 - Its commands are `/checkthat:plan` and `/checkthat:verify`. The installed skills run as `/ct-test-plan` and `/ct-verify`.
 - `make test` builds both and runs `claude plugin validate` on the plugin and the marketplace when `claude` is installed.
 - A tag, or a manual publish run with no tag, publishes both: the plugin to the `plugin` branch, which `.claude-plugin/marketplace.json` names, and the zip on the GitHub release.
+
+### Verify the live RowCheck pilot
+
+From a clean checkout of the candidate, prepare both UI trees and run the private comparison with both collected probes and the finished run evidence. Keep these inputs outside the release artifacts.
+
+```sh
+make ui-source
+CT_ENV=build/ui-source.env .venv/bin/python tools/verify_candidate.py --dest <evidence-dir> --probe <era-CTProbe.lua> --probe <forever-CTProbe.lua>
+```
+
+For a claim about the candidate writer version, add `--require-current-writers`. The command then emits no success report unless each client has a complete matching run saved by this CheckThat version. In either mode, `currentWriterEvidence` identifies that condition per client and across both. A report with `verified=true` and `currentWriterEvidence=false` includes a historical comparison for at least one client. The writer identifies the version that last saved the run. A newer version can end a run after an upgrade. You cannot infer the version that recorded each card from this check or from the attempt's format revision. No writer version proves which files were installed.
+
+The command extracts the committed Git tree into a new folder and launches the two-client verification there. Before reading private evidence, it runs `luajit tests/run.lua _calibration.lua` with packaged providers. Every required measurement group must be read for each client and all calibration assertions must pass. The gate also requires both clients to replay current argument samples for 24 read-only queries across the two builds. It compares return counts with recorded answers disabled in the harness. It also checks individual fields for idle queries, unknown boolean settings and expansion caps. The idle fixture has a pet on Era and no pet on Forever. This checks the recorded cases only. It accepts no previous report. A failed or incomplete run emits no success JSON. Use [the private verification guide](addon-tests.md#verify-both-clients) to review unresolved checks.
+
+The release checks require the current report format. A probe conflict, a failed check or a missing event result blocks approval even if the summary says the scenario passed. Each step needs a finished match on the current build. Older plans, versions and builds may remain in the history. Missing results, unknown statuses and unresolved observations block the claim.
+
+After the live comparison succeeds, the gate runs the same candidate again with both pinned Blizzard UI trees and no private input arguments. Both modes must pass the same plan, scenarios and seeded controls. The first report must omit UI provider counts and pins and mark source comparison skipped. The second must include positive provider counts for both the pilot and controls. Any reported UI commits must agree with the verified client pins. The second run supplies no live credit. The `pinnedUI` summary gives each client's UI commit, minimum provider counts for the pilot and clean controls, and detected and expected faults. If either run fails, the gate emits no success JSON.
+
+Only retain stdout from a successful invocation on a trusted runner. Compare its `tree` with `git rev-parse 'HEAD^{tree}'` on the release candidate. The result identifies the CheckThat version, RowCheck version, plan digest, client builds and verified counts. A copied JSON file alone cannot prove who generated it. The tree and `checkThat` identify the candidate used for offline comparison. Each client needs a single finished run covering all four RowCheck steps. Check `completeRunWriters` for the CheckThat versions that saved those runs. The gate rejects `unknown` writers, writers newer than the candidate and non-integer counts. A valid earlier writer identifies a historical comparison only. The in-game exports identify the addon by version and the plan by digest. They do not record a hash of the installed files. This pilot does not certify other addons. Ordinary tag publication stays independent of the private comparison.
+
+For each client, compare `scenarios` exercised with `required` and seeded defects `detected` with `expected`. The summary counts unresolved live steps, unmodeled stub names and typed default names separately. All three must be zero. Under `measuredCalls`, `apis` counts distinct API names. `exact` and `derived` count simulator answers from current measurements across addon tests and plan checks. Zero means these checks used no measured answers. Modeled behavior and the separate calibration suite do not add to those counts. The gate also compares each client's `measurementInventory` with the checkout. This counts all bundled API templates by build, including unused recordings. An API with both current and older recordings counts under `someCurrent`.
 
 **Without a tag.** A change to the tools or skills alone gets no version bump and no tag. To publish it, run the Release workflow by hand on `main` (Actions, Release, Run workflow) and tick `publish`. It runs the tests, builds and validates the plugin and the toolkit, replaces the toolkit zip on the release of the current version, then commits the plugin to the `plugin` branch. When that release does not exist yet (a version bump that is not tagged), the run fails before the plugin is published. A manual run never packages the addon or creates a release, even when it runs from a tag. Without `publish` it is a dry run: it uploads both as the `developer-toolkit` workflow artifact and publishes nothing.
 

@@ -1,0 +1,3 @@
+- [x] Reproduce a retained widget reading hiding a newer session and an inconsistent release report.
+- [x] Use the session for follow-up checks while preserving the actual widget build.
+- [x] Verify earlier reports, retries, both client timer comparisons, release controls and the supplied Forever save.

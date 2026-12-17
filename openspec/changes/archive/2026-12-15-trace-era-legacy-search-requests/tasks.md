@@ -1,0 +1,3 @@
+- [x] Check census names, availability and historical signatures.
+- [x] Reproduce missing trace and verify argument order, unsupported inputs and lifetime.
+- [x] Preserve disabled flags and document client boundaries.

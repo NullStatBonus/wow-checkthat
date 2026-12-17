@@ -1,0 +1,1 @@
+- [x] Reproduce the bundled C3 failure and a busy P9 sample. Verify both shipped clients and reject invalid traffic and registration drift.

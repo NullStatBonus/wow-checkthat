@@ -1,0 +1,3 @@
+- [x] Check both pinned sources and available recordings.
+- [x] Exercise warnings, cancellations and server notices with focused regressions.
+- [x] Document client boundaries and check addon callback attribution.

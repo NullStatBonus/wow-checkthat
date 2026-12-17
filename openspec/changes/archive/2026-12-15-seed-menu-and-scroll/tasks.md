@@ -1,0 +1,3 @@
+- [x] Run clean and defective callbacks on both clients.
+- [x] Check repeatability with one and two workers.
+- [x] Verify both pinned sources and the packaged toolkit.

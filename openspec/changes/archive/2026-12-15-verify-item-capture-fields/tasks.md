@@ -1,0 +1,3 @@
+- [x] Reproduce missing reagent and substituted ID false passes.
+- [x] Validate required fields and match the Era list.
+- [x] Check both saved clients and run focused import and replay tests.

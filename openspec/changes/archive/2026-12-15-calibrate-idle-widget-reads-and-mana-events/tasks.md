@@ -1,0 +1,3 @@
+- [x] 1.1 Check W23 provenance and both inventory captures.
+- [x] 1.2 Cover idle, changed, restricted and other-build widget reads.
+- [x] 1.3 Observe primary and secondary mana transitions and test callback payloads.

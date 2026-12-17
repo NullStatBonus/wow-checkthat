@@ -1,0 +1,3 @@
+- [x] Reproduce the missed Era raw assignment.
+- [x] Reuse retained-key checks without replacing metatables.
+- [x] Document the scope of the two APIs.

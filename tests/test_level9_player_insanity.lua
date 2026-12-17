@@ -1,0 +1,17 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Forever reads explicit player insanity state", function()
+    W.ok(9, function(ctx)
+        T.eq(IsInsane(), false)
+        ctx.character({ player = { insane = true } })
+        T.eq(IsInsane(), true)
+        T.raises(function() ctx.character({ player = { insane = 1 } }) end, "player.insane needs a boolean")
+        T.eq(IsInsane(), true)
+        ctx.character({ player = { insane = false } })
+        T.eq(IsInsane(), false)
+    end, W.FOREVER)
+    T.eq(W.ok(9, function() return type(IsInsane) end, W.ERA), "returned [nil]")
+end)
+
+W.finish()

@@ -1,0 +1,3 @@
+- [x] Reproduce both wrong layers and the Forever false pass.
+- [x] Replace duplicate layout with pinned XML.
+- [x] Check both pins, packaged controls and bag and bank interactions.

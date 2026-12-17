@@ -80,7 +80,7 @@ test("drops are logged and accepted facts are logged", function()
 end)
 
 -- Plans read facts as an ordinary log: an auto step passes from a reported fact, and an older fact does not count.
-local function autoRun(list)
+local function autoRun(list, background)
     local plan = { kind = "plan", ct = 1, addon = "KeepThat", title = "t",
         logs = { facts = { global = "CheckThatDB", path = "global.facts", format = "strings" } },
         sections = { { id = "s", title = "S", steps = {
@@ -88,6 +88,12 @@ local function autoRun(list)
               verify = { "assertions" }, assertions = { { kind = "log", source = "facts", equals = "[KeepThat] bagFull=true" } } },
             { id = "b", title = "B", action = { kind = "manual", text = "t" }, expect = "e", verify = { "player" } },
         } } } }
+    if background then
+        local step = plan.sections[1].steps[1]
+        step.background = true
+        step.assertions = { { kind = "fact", source = "facts", addon = "KeepThat", key = "ready",
+            op = "eq", value = 1, scope = "run" } }
+    end
     local env = { CheckThatDB = { global = { facts = list } } }
     local ctx = { plan = plan, client = "classic-era", build = "1.15", character = "X", now = 100, env = env, planDigest = "d" }
     return ns.Run.New(ctx), ctx
@@ -108,6 +114,26 @@ test("a fact reported before the step opened does not count", function()
     ns.Run.Begin(run, ctx, "a")
     T.eq(ns.Run.AutoSettle(run, ctx, "a"), nil)
     T.eq(run.steps.a.verdict, "pending")
+end)
+
+test("a background fact belongs to this run and addon even when the fact list rolls over", function()
+    local list = bind()
+    local api = ns.Facts.API()
+    for i = 1, ns.Facts.MAX - 1 do list[i] = "[KeepThat] old=" .. i end
+    T.ok(api.Report("KeepThat", "ready", 1))
+    local run, ctx = autoRun(list, true)
+    ns.Run.Begin(run, ctx, "b")
+    T.ok(api.Report("Other", "ready", 1))
+    T.eq(#ns.Run.SettleBackground(run, ctx), 0, "stale and unrelated reports")
+    T.ok(api.Report("KeepThat", "ready", 1))
+    T.eq(#ns.Run.SettleBackground(run, ctx), 1)
+    T.eq(run.steps.a.verdict, "pass")
+    T.eq(ns.Run.CurrentId(run), "b")
+    T.eq(#ns.Run.SettleBackground(run, ctx), 0)
+
+    local nextRun, nextCtx = autoRun(list, true)
+    T.ok(api.Report("KeepThat", "ready", 1))
+    T.eq(#ns.Run.SettleBackground(nextRun, nextCtx), 1, "fresh report before the first poll")
 end)
 
 -- The public table: what a sibling addon calls.

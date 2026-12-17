@@ -24,7 +24,7 @@ class Mutate(unittest.TestCase):
         d = tempfile.mkdtemp(); self.addCleanup(_rmtree, d)
         def put(name, text):
             p = os.path.join(d, name); os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w") as f: f.write(text)
+            with open(p, "w", newline="\n") as f: f.write(text)
         put("CheckThat/Core/A.lua", '-- a == b is a comment, true too\nlocal s = "x == y and true"\nfunction F(x)\n  if x == 1 then return true end\n  return false\nend\nfunction G() return 5 end\n')
         put("CheckThat/Libs/Skipped.lua", "x = true\n")
         put("CheckThat/Core/B.lua", 'function T()\n  return {\n    a = 1,\n  }\nend\nlocal reg = {}\nreg:RegisterEvent("X")\nif reg then H = 1 end\n')
@@ -45,6 +45,79 @@ class Mutate(unittest.TestCase):
         ms = [m for m in ms if m["file"].endswith("A.lua")]
         self.assertEqual({m["line"] for m in ms}, {4, 5, 7}, "lines 1 and 2 hold only a comment and a string")
         self.assertIn(("eq", "==", "~="), {(m["op"], m["before"], m["after"]) for m in ms})
+
+    def test_selected_mutant_reuses_the_full_file_operator_and_preserves_crlf(self):
+        d = self.project()
+        rel = "CheckThat/Core/B.lua"
+        path = os.path.join(d, rel)
+        with open(path, "rb") as f:
+            original = f.read().replace(b"\n", b"\r\n")
+        with open(path, "wb") as f:
+            f.write(original)
+        mutant = mutate.selected_mutant(d, rel, "register", '  reg:RegisterEvent("X")  ')
+        expected = next(m for m in mutate.mutants_in(d) if m["file"] == rel and m["op"] == "register")
+        self.assertEqual(mutant, dict(expected, id=0))
+        self.assertEqual(mutant["text"].encode(), original.replace(b'reg:RegisterEvent("X")', b"local _ = nil"))
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), original)
+
+    def test_reset_count_only_changes_a_standalone_self_increment(self):
+        d = self.project()
+        rel = "CheckThat/Core/Counter.lua"
+        source = "  HelloCTDB.bags = HelloCTDB.bags + 1"
+        untouched = [
+            "  HelloCTDB.items = HelloCTDB.other + 1",
+            "  HelloCTDB.tabs = HelloCTDB.tabs + 10",
+            "  HelloCTDB.messages = HelloCTDB.messages + 1 + getCount()",
+            "  if ready then HelloCTDB.toggles = HelloCTDB.toggles + 1 end",
+            '  local text = "HelloCTDB.clicks = HelloCTDB.clicks + 1"',
+        ]
+        with open(os.path.join(d, rel), "w", newline="") as f:
+            f.write("\r\n".join([source, *untouched, ""]))
+        mu = mutate.selected_mutant(d, rel, "reset-count", source)
+        self.assertEqual(mu["text"], "\r\n".join(["  HelloCTDB.bags = 1", *untouched, ""]))
+        for line in untouched:
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                mutate.selected_mutant(d, rel, "reset-count", line)
+
+    def test_selected_mutant_rejects_ambiguous_or_invalid_selection(self):
+        d = self.project()
+        rel = "CheckThat/Core/A.lua"
+        with open(os.path.join(d, rel), "a") as f:
+            f.write("local many = true or false\nlocal repeated = true\nlocal repeated = true\n")
+            f.write("--[[\nlocal masked = true\n]]\nreturn\n  123\n")
+        for file, op, source in (
+            (rel, "bool", "local many = true or false"),
+            (rel, "bool", "local repeated = true"),
+            (rel, "bool", "local masked = true"),
+            (rel, "return-nil", "return"),
+            (rel, "bool", "return true"),
+            (rel, "unknown", "return false"),
+            (rel, "bool", None),
+            (rel, "bool", " "),
+            (rel, "bool", "return false\n"),
+            (rel, "bool", "return false\r"),
+            (None, "bool", "return false"),
+            (os.path.join(d, rel), "bool", "return false"),
+            ("CheckThat/Core/../Core/A.lua", "bool", "return false"),
+            ("CheckThat//Core/A.lua", "bool", "return false"),
+            ("CheckThat/Core/Missing.lua", "bool", "return false"),
+            ("CheckThat/Libs/Skipped.lua", "bool", "x = true"),
+            ("tests/test_a.lua", "eq", "assert(F(1) == true)"),
+        ):
+            with self.subTest(file=file, op=op, source=source), self.assertRaises(ValueError):
+                mutate.selected_mutant(d, file, op, source)
+
+    @unittest.skipUnless(os.name == "posix", "symlink and FIFO fixtures require POSIX")
+    def test_selected_mutant_rejects_symlinks_and_nonregular_files(self):
+        d = self.project()
+        os.symlink("A.lua", os.path.join(d, "CheckThat/Core/Alias.lua"))
+        os.symlink("Core", os.path.join(d, "CheckThat/Alias"))
+        os.mkfifo(os.path.join(d, "CheckThat/Core/Pipe.lua"))
+        for path in ("CheckThat/Core/Alias.lua", "CheckThat/Alias/A.lua", "CheckThat/Core/Pipe.lua"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                mutate.selected_mutant(d, path, "bool", "return false")
+            self.assertNotIn(path, mutate.lua_files_in(d))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_tested_change_is_killed_and_an_untested_one_survives(self):

@@ -1,0 +1,3 @@
+- [x] Reproduce duplicate reports and test row binding before delayed delivery.
+- [x] Require exact diagnostic failures and verify controls on both pinned clients.
+- [x] Compare one and two standalone workers and run the seeded verification tests.

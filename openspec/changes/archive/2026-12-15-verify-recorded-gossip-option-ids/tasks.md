@@ -1,0 +1,1 @@
+- [x] Verify the index mutation on both clients, missing IDs and truncated rows, then replay the shipped menus and both current profiles.

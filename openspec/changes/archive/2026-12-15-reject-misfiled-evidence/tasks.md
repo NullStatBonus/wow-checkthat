@@ -1,0 +1,3 @@
+- [x] Reproduce renamed revisions and inconsistent passes.
+- [x] Apply path checks to strict evidence consumers and status.
+- [x] Replay archived evidence and run focused tests.

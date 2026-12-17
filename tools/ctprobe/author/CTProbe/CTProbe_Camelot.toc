@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: CTProbe
+## Notes: Record API answers and compare widget behavior with CheckThat. Type /ctp for help.
+## SavedVariables: CTProbeDB
+
+Recorder.lua
+FreezeWrites.lua
+CTProbe.lua

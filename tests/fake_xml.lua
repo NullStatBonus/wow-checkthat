@@ -27,7 +27,7 @@ local function canon(tag)
         CANON = {}
         for w in ("Ui UI Frames Layers Layer Scripts KeyValues KeyValue Anchors Anchor Size Script Include Animations Attributes "
             .. "ButtonText NormalTexture PushedTexture DisabledTexture HighlightTexture NormalFont HighlightFont DisabledFont ThumbTexture BarTexture "
-            .. "ScrollChild CheckedTexture DisabledCheckedTexture"):gmatch("%S+") do CANON[w:lower()] = w end
+            .. "ScrollChild CheckedTexture DisabledCheckedTexture PushedTextOffset"):gmatch("%S+") do CANON[w:lower()] = w end
         for w in pairs(M.WIDGETS) do CANON[w:lower()] = w end
     end
     return CANON[tag:lower()] or tag
@@ -136,6 +136,10 @@ for w in ("Frame Button CheckButton EditBox ScrollFrame Slider StatusBar GameToo
     WIDGETS[w] = true
 end
 M.WIDGETS = WIDGETS
+local events9 = { EventEditBox = true, EventScrollFrame = true, EventButton = true }
+local function isWidget(tag, level9)
+    return WIDGETS[tag] or (level9 and events9[tag])
+end
 local REGION = { Texture = true, FontString = true, MaskTexture = true, Line = true }
 local PARTS_ON = false -- set by M.items(tree, caseless, animations, parts): level 9 reads a button's parts under their own tags
 local PART = { NormalTexture = "Normal", PushedTexture = "Pushed", HighlightTexture = "Highlight", DisabledTexture = "Disabled",
@@ -155,16 +159,22 @@ local function widget(el, anim)
         virtual = bool(a.virtual), intrinsic = bool(a.intrinsic), parent = a.parent, mixin = list(a.mixin),
         secureMixin = list(a.secureMixin), keyValues = {}, scripts = {}, children = {}, hidden = bool(a.hidden),
         text = a.text, id = a.id and tonumber(a.id) or nil,
+        atlas = PARTS_ON and PART[el.tag] and a.atlas or nil,
+        orientation = anim and el.tag == "Slider" and a.orientation or nil,
+        minValue = anim and el.tag == "Slider" and tonumber(a.minValue) or nil,
+        maxValue = anim and el.tag == "Slider" and tonumber(a.maxValue) or nil,
+        historyLines = anim and el.tag == "EditBox" and tonumber(a.historyLines) or nil,
         -- #405: set only when the element writes it, so an inheriting instance can tell "not set" from false
         hiddenSet = a.hidden ~= nil or nil, setAllPoints = a.setAllPoints ~= nil and bool(a.setAllPoints) or nil }
+    if anim and el.tag == "ThumbTexture" then d.drawLayer = "OVERLAY" end
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do
-        if anim and c.tag == "Size" then
+        if anim and (c.tag == "Size" or c.tag == "PushedTextOffset") then
             -- Level 9 (fix/final-regress): <Size x= y=> or <Size><AbsDimension x= y=/></Size> (Blizzard UI.xsd: SizeType). Read only
             -- for level 9; levels 1-8 keep no layout.
             local ab = c.children[1] and c.children[1].tag == "AbsDimension" and c.children[1].attrs or c.attrs
-            d.size = { tonumber(ab.x) or 0, tonumber(ab.y) or 0 }
+            d[c.tag == "Size" and "size" or "pushedTextOffset"] = { tonumber(ab.x) or 0, tonumber(ab.y) or 0 }
         elseif anim and c.tag == "Anchors" then
             d.anchors = {}
             for _, an in ipairs(c.children) do
@@ -185,7 +195,7 @@ local function widget(el, anim)
         elseif c.tag == "Scripts" then
             for _, s in ipairs(c.children) do
                 d.scripts[#d.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
-                    inherit = s.attrs.inherit }
+                    inherit = s.attrs.inherit, intrinsicOrder = s.attrs.intrinsicOrder }
             end
         elseif c.tag == "Animations" then
             -- Offline level 9 (fix/l9-idle2): an <AnimationGroup parentKey="flashAnim"> is a child of its frame, its <Alpha>,
@@ -199,6 +209,8 @@ local function widget(el, anim)
                         for _, an in ipairs(g.children) do
                             if an.tag ~= "Scripts" and an.tag ~= "KeyValues" then
                                 gd.children[#gd.children + 1] = { type = an.tag, name = an.attrs.name, parentKey = an.attrs.parentKey, inherits = an.attrs.inherits,
+                                    duration = tonumber(an.attrs.duration), startDelay = tonumber(an.attrs.startDelay),
+                                    endDelay = tonumber(an.attrs.endDelay), order = tonumber(an.attrs.order),
                                     mixin = {}, keyValues = {}, scripts = {}, children = {} }
                             end
                         end
@@ -207,19 +219,29 @@ local function widget(el, anim)
                 end
             end
         elseif c.tag == "Frames" then
-            for _, f in ipairs(c.children) do if WIDGETS[f.tag] then d.children[#d.children + 1] = widget(f, anim) end end
+            for _, f in ipairs(c.children) do if isWidget(f.tag, anim) then d.children[#d.children + 1] = widget(f, anim) end end
         elseif c.tag == "Layers" then
             for _, layer in ipairs(c.children) do
-                for _, r in ipairs(layer.children) do if WIDGETS[r.tag] then d.children[#d.children + 1] = widget(r, anim) end end
+                for _, r in ipairs(layer.children) do
+                    if WIDGETS[r.tag] then
+                        local region = widget(r, anim)
+                        if anim then region.drawLayer = layer.attrs.level end
+                        d.children[#d.children + 1] = region
+                    end
+                end
             end
+        elseif anim and el.tag == "EditBox" and c.tag == "FontString" then
+            d.editBoxFont = c.attrs.inherits
         elseif PARTS_ON and PART[c.tag] and not c.attrs.parentKey then
             -- Level 9: a button's <NormalTexture file=.../> with no parentKey is the button's own part (GetNormalTexture), under no key.
             local r = widget(c, anim); r.type = "Texture"; r.part = PART[c.tag]
+            if c.tag == "HighlightTexture" then r.drawLayer = "HIGHLIGHT" end
             d.children[#d.children + 1] = r
         elseif REGION[c.tag] or (c.tag:match("Texture$") and WIDGETS[c.tag] == nil and c.attrs.parentKey) then
             -- a button's NormalTexture, HighlightTexture and the like: a region under its own tag (and its button part at level 9)
             local r = widget(c, anim); r.type = "Texture"; r.parentKey = r.parentKey or c.tag
             if PARTS_ON and PART[c.tag] then r.part = PART[c.tag] end
+            if anim and c.tag == "HighlightTexture" then r.drawLayer = "HIGHLIGHT" end
             d.children[#d.children + 1] = r
         elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
             local r = widget(c, anim); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)
@@ -227,14 +249,14 @@ local function widget(el, anim)
         elseif c.tag == "ScrollChild" then
             -- Level 9: keep both scrollChildName (for census frames) and the child widget (for addon XML templates with parentKey/children).
             for _, f in ipairs(c.children) do
-                if WIDGETS[f.tag] then
+                if isWidget(f.tag, anim) then
                     if f.attrs.name and not d.scrollChildName then d.scrollChildName = f.attrs.name end
                     local sc = widget(f, anim)
                     sc.scrollChild = true
                     d.children[#d.children + 1] = sc
                 end
             end
-        elseif WIDGETS[c.tag] and c.tag ~= "Font" then
+        elseif isWidget(c.tag, anim) and c.tag ~= "Font" then
             d.children[#d.children + 1] = widget(c, anim) -- a scroll child, a thumb texture
         end
     end
@@ -255,7 +277,7 @@ function M.items(tree, caseless, animations, parts)
             if tag == "Ui" or tag == "UI" then walk(el.children)
             elseif tag == "Script" then out[#out + 1] = { kind = "script", file = el.attrs.file, body = el.text }
             elseif tag == "Include" then out[#out + 1] = { kind = "include", file = el.attrs.file }
-            elseif WIDGETS[el.tag] then out[#out + 1] = { kind = "widget", def = widget(el, anim) }
+            elseif isWidget(el.tag, anim) then out[#out + 1] = { kind = "widget", def = widget(el, anim) }
             end
         end
     end

@@ -1,0 +1,28 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Forever WoWLabs records ready, playlist and requeue preferences without acting", function()
+    W.withState(9, function(ctx, st)
+        local state, api = st.capi.get(), C_WoWLabsMatchmaking
+        local solo, duo = Enum.PartyPlaylistEntry.SoloGameMode, Enum.PartyPlaylistEntry.DuoGameMode
+        api.SetAutoQueueOnLogout(true, solo)
+        T.eq(state.wowLabsPartyRequest, nil)
+        ctx.state({ wowLabsParty = { autoQueue = false, playlistEntryID = solo, isPlayerReady = false } })
+        api.SetPlayerReady(true)
+        T.same(state.wowLabsPartyRequest, { kind = "ready", isReady = true })
+        T.eq(api.SetPartyPlaylistEntry(duo), nil)
+        T.same(state.wowLabsPartyRequest, { kind = "playlist", playlistEntryID = duo })
+        api.SetAutoQueueOnLogout(false)
+        T.same(state.wowLabsPartyRequest, { kind = "autoQueue", autoQueue = false })
+        api.SetAutoQueueOnLogout(true, duo)
+        T.same(state.wowLabsPartyRequest, { kind = "autoQueue", autoQueue = true, playlistEntryID = duo })
+        api.SetAutoQueueOnLogout(true, -1)
+        T.same(state.wowLabsPartyRequest, { kind = "autoQueue", autoQueue = true, playlistEntryID = duo })
+        T.eq(api.IsPlayerReady(), false)
+        T.eq(api.GetPartyPlaylistEntry(), solo)
+        T.eq(api.GetAutoQueueOnLogout(), false)
+        T.eq(C_LobbyMatchmakerInfo.GetQueueFromMainlineEnabled(), false)
+    end, W.FOREVER)
+end)
+
+finish()

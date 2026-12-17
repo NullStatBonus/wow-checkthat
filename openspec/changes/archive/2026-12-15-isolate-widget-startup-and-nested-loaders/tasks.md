@@ -1,0 +1,3 @@
+- [x] Reproduce missing enum and cross-client loader failures.
+- [x] Exercise bare widget startup and nested client success and failure.
+- [x] Restore the synthetic exact and redacted tuple tests on a measured provider.

@@ -1,0 +1,3 @@
+- [x] Exercise disabled and unknown load failures.
+- [x] Exercise unavailable text, unfocused boxes, replacement drafts and failed cleanup.
+- [x] Clarify character enablement and the load trigger.

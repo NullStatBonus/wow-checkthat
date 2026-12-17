@@ -1,0 +1,3 @@
+- [x] Disable the focused matcher in a scratch copy and reproduce a false pass.
+- [x] Exercise real scene dispatch on both clients and confirm the mutation fails.
+- [x] Replay all census colors and reject a cross-client substitution.
