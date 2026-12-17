@@ -2240,13 +2240,13 @@ class SeededTest(unittest.TestCase):
         self.assertEqual(set(one["clients"]), {"era", "forever"})
         for client in one["clients"].values():
             self.assertEqual(client["source"], "skipped")
-            self.assertEqual(client["expected"], 26)
-            for name in ("preview-reload", "preview-replaced", "disabled", "overlap", "background", "report-burst", "row-delay", "replacement", "resume", "item-cache", "pointer", "menu-close", "viewport", "recycled-row", "tooltip-lines", "combat", "combat-switch", "item-switch"):
+            self.assertEqual(client["expected"], 27)
+            for name in ("settled-report", "preview-reload", "preview-replaced", "disabled", "overlap", "background", "report-burst", "row-delay", "replacement", "resume", "item-cache", "pointer", "menu-close", "viewport", "recycled-row", "tooltip-lines", "combat", "combat-switch", "item-switch"):
                 self.assertEqual(client["cases"][name], "detected")
-            self.assertEqual(client["executed"], 26)
-            self.assertEqual(client["detected"], 26)
+            self.assertEqual(client["executed"], 27)
+            self.assertEqual(client["detected"], 27)
             self.assertEqual(client["missed"], [])
-            self.assertEqual(client["confidence"]["interactions"], 12)
+            self.assertEqual(client["confidence"]["interactions"], 13)
             self.assertIn("SeedDB", client["confidence"]["nilReads"])
             self.assertEqual(client["confidence"]["freshSavedReads"], ["SeedDB"])
 

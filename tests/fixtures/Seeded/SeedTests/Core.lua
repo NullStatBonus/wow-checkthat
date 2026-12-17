@@ -98,8 +98,9 @@ button:SetScript("OnEvent", function(_, event, name, success)
         if owner and queued ~= owner then
             queued = owner
             C_Timer.After(0.1, function()
+                local balance = GetMoney()
                 if queued == owner then queued = nil end
-                if owner == active then CheckThat.Report(addon, "ready", 1) end
+                if owner == active then CheckThat.Report(addon, "balance", balance) end
             end)
         end
         if InCombatLockdown() then ns.pending = true else ns.updated = true end

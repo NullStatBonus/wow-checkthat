@@ -568,7 +568,10 @@ SEEDS = {
     "disabled": ("SeedDB.enabled == nil", "not SeedDB.enabled", "disabled after reload: expected false, got true"),
     "keyboard": ('key == "ESCAPE"', 'key == "ENTER"', "escape hides button: expected false, got true"),
     "scroll": ("ns.row - delta", "ns.row + delta", "next row: expected 2, got 0"),
-    "background": ("if owner and queued", "if owner and button:IsShown() and queued", "hidden report: expected [SeedTests] ready=1, got nil"),
+    "background": ("if owner and queued", "if owner and button:IsShown() and queued", "hidden report: expected [SeedTests] balance=0, got nil"),
+    "settled-report": ("C_Timer.After(0.1, function()\n                local balance = GetMoney()",
+                       "local balance = GetMoney()\n            C_Timer.After(0.1, function()",
+                       "reported settled balance: expected [SeedTests] balance=50, got [SeedTests] balance=150"),
     "report-burst": ("and queued ~= owner", "", "single burst report: expected 1, got 2"),
     "row-delay": ("self.binding == binding", "true", "late row icon: expected 134401, got 134400"),
     "overlap": ("if queued == owner then queued = nil end", "queued = nil", "one replacement burst: expected 1, got 2"),
@@ -661,7 +664,8 @@ def _seeded_report(jobs, sources, local):
     sequences = {"item-cache": [item], "item-switch": [item, item], "combat-switch": [regen, regen],
                  "migration": [load, load], "viewport": [load, load], "events": [bag],
                  "combat": [bag, regen],
-                 "server": [money, money], "background": [bag], "report-burst": [bag, bag, bag],
+                 "server": [money, money], "settled-report": [money, bag, money],
+                 "background": [bag], "report-burst": [bag, bag, bag],
                  "overlap": [bag, bag, bag], "disabled": [load, load],
                  "replacement": [bag, bag], "resume": [load, load],
                  "preview-reload": [load, load], "preview-replaced": [load]}
@@ -678,6 +682,8 @@ def _seeded_report(jobs, sources, local):
     cases["menu-close"].extend(["menu opened", "close callback", "one close per opening"])
     cases["viewport"]["checks"].extend(["initial list offset", "last row selected", "persisted selection", "list range"])
     cases["pointer"].extend(["hint outside button", "hint over exposed button", "hint restored over button"])
+    cases["settled-report"]["checks"].extend(["balance before settlement", "no pending balance report",
+                                               "balance after settlement", "single balance report"])
     cases["report-burst"]["checks"].extend(["burst deferred", "burst fact", "next burst delivered"])
     cases["row-delay"].extend(["new row icon", "current row text"])
     cases["background"]["checks"].extend(["no early report", "single hidden report"])
