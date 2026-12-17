@@ -1327,6 +1327,34 @@ end)
                             self.assertIn("SharedTooltip_OnLoad", row["chosenDefaults"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_bare_html_height_is_an_assumption_only_before_content(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.height(text)
+    local html = CreateFrame("SimpleHTML")
+    if text then html:SetText(text) end
+    return html:GetContentHeight()
+end
+""", "tests/test_html.lua": """
+local ct = ...
+ct.test("bare", function(ctx) ctx.eq(ctx.ns.height(), 0, "empty fallback") end)
+ct.test("filled", function(ctx)
+    CreateFrame("SimpleHTML"):GetContentHeight()
+    ctx.ok(ctx.ns.height("<html><body><p>Title</p></body></html>") > 0, "paragraph")
+end)
+"""}, bare=True)
+        for case in ("bare", "filled"):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--name", case, "--confidence-min", "HIGH", "--format", "json")
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, err + out)
+                self.assertEqual(code, int(case == "bare"), err + out)
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual(report["confidence"][client].get("chosenDefaults", []),
+                                     ["widgetMethods.GetContentHeight"] if case == "bare" else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_widget_defaults_stop_high_confidence(self):
         folder = self.folder({
             "Core.lua": """

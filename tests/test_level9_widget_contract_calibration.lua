@@ -131,21 +131,14 @@ for _, client in ipairs(W.BOTH) do
                     if reading.cursorAfter ~= nil then
                         T.eq(got.cursorAfter, reading.cursorAfter, path .. ".cursorAfter")
                     end
-                    -- #899: compare the supported parts without counting a full transition.
-                    if kind == "EditBox" and name == "SetCursorPosition" then
-                        T.eq(reading.before, 0, path .. ".before")
-                        T.eq(got.err, reading.err, path .. ".err")
-                        compare(got.after, reading.after, path .. ".after")
+                    compare(got.before, reading.before, path .. ".before")
+                    if reading.err then
+                        T.ok(type(got.err) == "string" and got.err ~= "", path .. ".err")
                     else
-                        compare(got.before, reading.before, path .. ".before")
-                        if reading.err then
-                            T.ok(type(got.err) == "string" and got.err ~= "", path .. ".err")
-                        else
-                            T.eq(got.err, false, path .. ".err")
-                        end
-                        compare(got.after, reading.after, path .. ".after")
-                        verified = verified + 1
+                        T.eq(got.err, false, path .. ".err")
                     end
+                    compare(got.after, reading.after, path .. ".after")
+                    verified = verified + 1
                 end
                 for name, value in pairs(row.getters) do
                     if not contextual[name] and not (kind == "Frame" and name == "GetEffectiveScale")
@@ -158,7 +151,7 @@ for _, client in ipairs(W.BOTH) do
             -- Focused captures deliberately contain getters only.
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
-                T.eq(verified, 265)
+                T.eq(verified, 266)
                 T.eq(checks, client[1] == "era" and 1338 or 1509)
             else
                 T.eq(checks, client[1] == "era" and 201 or 215)

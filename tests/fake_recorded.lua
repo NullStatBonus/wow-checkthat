@@ -741,7 +741,7 @@ return function(st, rec, ctx)
         local html = w.simplehtml
         if type(html) == "table" and not html.missing then
             M.GetContentHeight = function(self)
-                if kindOf(self):lower() ~= "simplehtml" then return NO end
+                if kindOf(self):lower() ~= "simplehtml" or rawget(self, "text") == nil then return NO end
                 local row = html[(tonumber(self:GetWidth()) or 0) > 0 and "fixedWidth" or "noWidth"]
                 if type(row) ~= "table" then return NO end
                 local _, n = tostring(rawget(self, "text") or ""):gsub("<[pP]>", "")

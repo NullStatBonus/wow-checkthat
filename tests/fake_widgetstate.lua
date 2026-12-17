@@ -164,6 +164,11 @@ local function setter(frames, k, role, slot, defaults)
             local oldOffset = scrollEvent and (t[slot] and t[slot][1] or 0)
             local oldZoom = k == "SetZoom" and self == rawget(_G, "Minimap") and self:GetZoom()
             local wasEnabled = enable and self:IsEnabled()
+            -- /ctp quick: enabling numeric mode with alphabetic text moves the cursor to zero.
+            if k == "SetNumeric" and (...) and kindOf(self) == "editbox" and not (t[slot] and t[slot][1])
+                    and tostring(rawget(self, "text") or ""):match("^%a+$") then
+                t.cursor = 0
+            end
             if k == "Clear" then t.cooldown, t.messages = nil, nil end
             if role == "en" then
                 local n, a = select("#", ...), ...
@@ -1529,7 +1534,13 @@ function X.GetCooldownDuration(self)
 end
 function X.GetTimerDuration(self) local v = slots(self)["TimerDuration!"]; return v and v[1] end
 -- SimpleHTML's content is its text, a line the font size high, wrapped to the frame's width (wiki: API SimpleHTML GetContentHeight).
-function X.GetContentHeight(self) return lineCount(self) * fontSize(self) end
+function X.GetContentHeight(self)
+    local frames = rawget(self, "_frames8")
+    if rawget(self, "text") == nil and frames and frames.st and frames.st.onChosen then
+        frames.st.onChosen("widgetMethods.GetContentHeight")
+    end
+    return lineCount(self) * fontSize(self)
+end
 -- A model shows one thing at a time: a display id, a creature, a file or a unit; each setter replaces the last and ClearModel ends it
 -- (wiki: API Model SetModel, SetDisplayInfo, SetCreature, ClearModel). GetModelFileID answers a file id and nil for a path.
 -- FrameAPIModelSceneFrame and OrbitCameraMixin use radians. Vector3D_CalculateNormalFromYawPitch

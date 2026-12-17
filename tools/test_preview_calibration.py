@@ -237,12 +237,29 @@ class Preview(unittest.TestCase):
                 self.assertIn(build, out.getvalue())
                 self.assertIn(models[client]["build"], out.getvalue())
                 saved["quickWidgets"][build] = dict(row, htmlHeight=72,
-                    cursor=dict(row["cursor"], SetNumeric=0, SetEnabled=0))
+                    cursor=dict(row["cursor"], SetNumeric=9, SetEnabled=9))
                 self.assertEqual(preview.main(), 1)
                 text = out.getvalue()
                 self.assertLess(text.index("SetNumeric"), text.index("SetEnabled"))
                 self.assertIn("htmlHeight", text)
                 self.assertNotIn("88", text)
+
+    def test_quick_recordings_isolate_the_bare_html_discrepancy(self):
+        models = preview.quick_models()
+        # Numeric readings only. Do not use the model as the expected result.
+        offsets = [2.8366115093231, -2.8366115093231]
+        common = dict(Button=offsets, CheckButton=offsets, height=-2836.6115722656,
+                      fontHeight=-2836.6115722656, lineHeight=0,
+                      cursor=dict(SetText=5, SetMaxLetters=5, SetNumeric=0, SetMultiLine=0,
+                                  SetEnabled=0, SetCursorPosition=0))
+        for build, height in (("1.15.9.71313", 0), ("1.60.1.71427", -3.3202298579066e35)):
+            with self.subTest(build=build), patch.object(preview, "quick_models", return_value=models), \
+                    patch.object(sys, "stdout", io.StringIO()) as out:
+                self.assertEqual(preview.quick({"quickWidgets": {build: dict(common, htmlHeight=height)}}),
+                                 int(height != 0))
+                lines = out.getvalue().splitlines()
+                self.assertEqual(len(lines), 2, lines)
+                self.assertTrue(lines[1].startswith("htmlHeight observed" if height else "All quick widget readings matched"), lines)
 
     def test_quick_rejects_invalid_readings_without_disclosing_them(self):
         models = preview.quick_models()

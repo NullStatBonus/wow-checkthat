@@ -1914,7 +1914,7 @@ size 8191, alpha gradient (-1, 0), scale animation mode zero and black shadow
 with full alpha. Their initial width does not constrain text wrapping.
 
 Full historical W23 captures include 266 setter calls per client. Replay runs
-the probe sequence in order and compares 265 before/error/after triples on
+the probe sequence in order and compares all 266 before/error/after triples on
 each client. Focused getter captures provide no setter evidence. Fresh buttons
 have nil text. Sliders and status bars stay at zero before the first range.
 Fresh font strings report 1 by 1, allow wrapping, have no font object and
@@ -1941,12 +1941,23 @@ template permits writes. This check does not validate font files or template
 names. Synthetic XML labels can lack inheritance data. The harness keeps
 their previous behavior and uses explicit fonts for stock Lua labels.
 
-One transition per client has partial checks (#899). Replay checks that
-setting the edit box cursor to zero succeeds and leaves it at zero.
-The preceding cursor read zero in game
-and five in the simulator. The original scan cannot identify the cause.
-New full W23 readings record `cursorAfter` after each edit box setter from
-`SetText` up to the call before `SetCursorPosition`. Focused readings omit setters.
+The separate `/ctp quick` readings on Era 1.15.9.71313 and Forever 1.60.1.71427
+agree on all six edit box cursor positions (#899). After `SetText("probe")`
+and `SetMaxLetters(5)` the position was 5. It became 0 at `SetNumeric(true)`
+and stayed 0 through `SetMultiLine(true)`, `SetEnabled(false)` and
+`SetCursorPosition(0)`. Level 9 applies that reset when enabling numeric
+mode on alphabetic text. The readings do not establish what text remains,
+the effect on mixed or numeric input, or whether any callback fires.
+The historical W23 sequence independently confirms the position before and
+after the final setter. Focused getter readings supply no setter evidence.
+
+The same quick readings matched the recorded font metrics and pushed text
+offsets. A fresh SimpleHTML frame returned 0 on Era and approximately
+−3.32 × 10^35 on Forever before text assignment. These differ from the
+historical heights above. No cause is established. Level 9 retains zero and
+reports that fallback in `chosenDefaults` when addon code queries it.
+Paragraph measurements remain separate. Quick readings are diagnostic and
+cannot certify a different simulator build.
 
 The Forever 1.60.1.71427 watch recorded the following observations. The
 bundled census still targets 71346. These comparisons do not certify 71427.
