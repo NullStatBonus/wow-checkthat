@@ -5,6 +5,19 @@ local collect, hostRawset, hostSetmetatable = collectgarbage, rawset, setmetatab
 local function clean(ctx) ctx.assertClean({ allowTaint = true }) end
 
 for _, client in ipairs({ W.ERA, W.FOREVER }) do
+    test(client.." shared widget methods stay protected when first requested by addon code", function()
+        W.withState(9, function()
+            local picker = CreateFrame("ColorSelect")
+            local mt = getmetatable(picker)
+            local methods = mt.__index
+            T.raises(function() table.freeze(mt) end, "client-owned")
+            T.raises(function() table.freeze(methods) end, "client-owned")
+            T.eq(getmetatable(CreateFrame("ColorSelect")).__index, methods)
+            local copy = { GetName = methods.GetName }
+            T.eq(table.freeze(copy), copy)
+        end, client)
+    end)
+
     test(client.." frozen plain tables reject absent keys before a write can be undone", function()
         local retained
         W.withState(9, function(ctx)

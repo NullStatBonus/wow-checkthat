@@ -55,6 +55,14 @@ return function(env)
         for name in pairs(st.surface.namespaces) do remember(name) end
         remember("Enum", true)
         remember("Constants", true)
+        for _, frame in ipairs(st.frames) do shared[frame] = true end
+        -- Creating an addon widget can initialize a shared type for the first time.
+        function st.frames.rememberWidgetMeta(mt)
+            shared[mt] = true
+            local methods = rawget(mt, "__index")
+            if type(methods) == "table" then shared[methods] = true end
+        end
+        for _, mt in pairs(st.frames.meta8 or {}) do st.frames.rememberWidgetMeta(mt) end
         local meta, next, rawget, rawequal = debug.getmetatable, next, rawget, rawequal
         local function isFrozen(t)
             if type(t) ~= "table" then error("table expected, got " .. type(t), 3) end

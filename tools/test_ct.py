@@ -3276,12 +3276,16 @@ local _, ns = ...
 local globals, spells = _G, C_Spell
 ns.ioType = type(io)
 function ns.tryFreeze(t) return pcall(table.freeze, t) end
-ns.shared = {globals, table, string, math, Enum, Enum.ItemQuality, spells, C_AddOns}
+local button = CreateFrame("Button")
+local methods = getmetatable(button).__index
+ns.shared = {globals, table, string, math, Enum, Enum.ItemQuality, spells, C_AddOns,
+             UIParent, getmetatable(UIParent), getmetatable(button), methods}
 """, "tests/test_ownership.lua": """
 local ct = ...
 ct.test("owner", function(ctx)
-    for i = 1, 8 do
+    for i = 1, 12 do
         local t = ctx.ns.shared[i]
+        ctx.eq(type(t), "table")
         local ok = ctx.ns.tryFreeze(t)
         ctx.eq(ok, false)
         ctx.eq(table.isfrozen(t), false)

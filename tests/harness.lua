@@ -1780,6 +1780,7 @@ local function sharedMeta(frames, kind, census)
         end }
     end
     frames.meta8[key] = mt
+    if frames.rememberWidgetMeta then frames.rememberWidgetMeta(mt) end
     return mt
 end
 
