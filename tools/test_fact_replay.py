@@ -41,6 +41,11 @@ class FactReplay(unittest.TestCase):
             with self.subTest(change=change), patch.dict(self.run, change), self.assertRaisesRegex(ValueError, "selection"):
                 self.extract()
 
+    def test_failed_fact_cannot_postdate_run(self):
+        self.attempt.update(started=1, finished=3)
+        with self.assertRaisesRegex(ValueError, "ordered attempt"):
+            self.extract()
+
     def test_reordered_failure_cannot_supply_a_regression(self):
         later_pass = dict(n=2, verdict="pass")
         with patch.dict(self.record, attempts=[later_pass, self.attempt]), self.assertRaises(ValueError):

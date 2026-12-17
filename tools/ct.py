@@ -1396,11 +1396,23 @@ def attempt_on_build(attempt, run, build):
     return attempt.get("build", run.get("build")) == build and attempt.get("finishedBuild", build) == build
 
 
-def settled_attempts(attempts):
-    """Run.lua numbers attempts from one. Older exports can omit the number."""
-    return all(a.get("verdict") in ("pass", "partial", "fail", "skip", "unverified")
-               and ("n" not in a or (_pos(a["n"]) and a["n"] == i))
-               for i, a in enumerate(attempts, 1))
+def settled_attempts(run, attempts):
+    """Compare only recorded times within this card. Background cards can finish in any order."""
+    previous = run.get("started")
+    if "started" in run and not is_num(previous):
+        return False
+    for i, attempt in enumerate(attempts, 1):
+        if attempt.get("verdict") not in ("pass", "partial", "fail", "skip", "unverified"):
+            return False
+        if "n" in attempt and (not _pos(attempt["n"]) or attempt["n"] != i):
+            return False
+        for key in ("started", "finished"):
+            if key in attempt:
+                stamp = attempt[key]
+                if not is_num(stamp) or (previous is not None and stamp < previous):
+                    return False
+                previous = stamp
+    return not _pos(run.get("endedAt")) or previous is None or previous <= run["endedAt"]
 
 
 def failed_fact(plan, dest, rid, version, selector):
@@ -1425,7 +1437,7 @@ def failed_fact(plan, dest, rid, version, selector):
         raise ValueError("step conflicts with the saved selection or order")
     record = run["steps"].get(step["id"], {})
     attempts = record.get("attempts") or []
-    if not attempts or not settled_attempts(attempts):
+    if not attempts or not settled_attempts(run, attempts):
         raise ValueError("need a complete ordered attempt history")
     attempt = attempts[-1]
     outcomes = attempt.get("outcomes", [])
@@ -3220,7 +3232,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                         row["status"] = "contradicted"
                     elif result not in ("pass", "fail"):
                         row["status"] = result
-                    elif not settled_attempts(attempts):
+                    elif not settled_attempts(run, attempts):
                         row["status"] = "unverified"
                     elif result == "pass" and (attempt.get("claimed", "pass") != "pass"
                             or attempt.get("evidence", "matched") != "matched"

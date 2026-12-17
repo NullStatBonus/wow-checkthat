@@ -1248,6 +1248,23 @@ end)
                 self.assertEqual(result["completeRunWriters"], [])
                 self.assertEqual(result["unresolved"], ["row.select"])
 
+    def test_attempt_times_must_fit_run(self):
+        run = self.runs["era-private"]
+        run.update(started=10, endedAt=20)
+        rec = run["steps"]["row.select"]
+        passed = dict(rec["attempts"][0], n=2, started=15, finished=20)
+        failed = dict(n=1, verdict="fail", started=10, finished=15)
+        rec["attempts"] = [failed, passed]
+        self.assertTrue(self.report()["verified"])
+        for target, change in ((failed, dict(started=9)), (failed, dict(finished=16)),
+                               (passed, dict(finished=21)), (passed, dict(finished=14)),
+                               (passed, dict(started=True))):
+            with self.subTest(change=change), patch.dict(target, change):
+                report = self.report()
+                self.assertFalse(report["clients"]["era"]["verified"])
+                self.assertEqual(report["clients"]["era"]["completeRunWriters"], [])
+                self.assertTrue(report["clients"]["forever"]["verified"])
+
     def test_only_ordered_retries_can_supply_a_complete_run(self):
         rec = self.runs["era-private"]["steps"]["row.select"]
         passed = rec["attempts"][0]
