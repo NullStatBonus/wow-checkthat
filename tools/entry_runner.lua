@@ -376,6 +376,46 @@ local function hasReload(steps)
     return false
 end
 
+-- Match the unambiguous Lua representations used by coverage._event_report.
+-- UnitTokenType can carry tokens rather than enum values. Unknown aliases stay unchecked.
+local function eventKinds(manifest, surface)
+    local kinds = { number = "number", luaIndex = "number", bool = "boolean", boolean = "boolean",
+        cstring = "string", string = "string", table = "table", WOWGUID = "string" }
+    if surface and surface.game and surface.build == manifest.build then
+        local enums = surface.game.enums or {}
+        for name, declaration in pairs(manifest.fieldKinds or {}) do
+            if declaration == "Structure" then kinds[name] = "table"
+            elseif declaration == "Enumeration" and name ~= "UnitTokenType" then
+                local values = enums[name]
+                if values and next(values) then
+                    kinds[name] = "number"
+                    for _, v in pairs(values) do
+                        if type(v) ~= "number" then kinds[name] = nil; break end
+                    end
+                end
+            end
+        end
+    end
+    return kinds
+end
+
+local function uncheckedPayload(event, kinds, ...)
+    if not event or event.documented == false then return true end
+    for i = 1, select("#", ...) do
+        local field = event.types and event.types[i]
+        if field then
+            local alias, optional = field:gsub("%?$", "")
+            local expected = kinds[alias]
+            local actual = type(select(i, ...))
+            -- Some stock handlers accept absent GUIDs (#875).
+            if expected and actual ~= expected and not (actual == "nil" and (optional == 1 or alias == "WOWGUID")) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- spec is a decoded table. opts.root is the repository root (default "."); opts.prepare(H, st) runs after the
 -- fake client is built, so a test can add the "real" values a mock will replace. opts.loaded(ns, st, n) runs after
 -- load n of the addon (1 for the first, then once for each reload or group), so a test can drive the addon's own code.
@@ -486,7 +526,7 @@ local function run(spec, opts)
     end
     -- Level 4: the events of the client the TOC names (below interface 16000 Era, from 16000 Forever), from Blizzard's
     -- generated API documentation and the events Blizzard's own code registers. An event step is checked before load.
-    local events, eventsErr
+    local events, eventsErr, fieldKinds
     -- What is wrong with firing name with nargs values on this client (level 4), or nil. who names the step or ctx.fire.
     local function eventProblem(evName, nargs, who)
         local e = events and events[evName]
@@ -507,12 +547,16 @@ local function run(spec, opts)
             local f = io.open(root .. "/tools/events/" .. client .. ".json", "r")
             if f then
                 local m = jns.Json.Decode(f:read("*a")); f:close()
-                if m and m.events then evVal = m.events end
+                if m and m.events then evVal = m end
             end
             if useEvCache then evCache[evKey] = evVal end
             events = evVal or nil
         else
             events = evCache[evKey] or nil
+        end
+        if events then
+            if l9 then fieldKinds = eventKinds(events, surface) end
+            events = events.events
         end
         if not events then eventsErr = ("no event list for %s (tools/events/%s.json)"):format(client, client) end
         for _, g in ipairs(groups) do
@@ -816,17 +860,23 @@ local function run(spec, opts)
     -- H.tocFiles folds chunk paths when loading with a level 8+ addon root.
     local sourcePrefix = "@" .. (l8 and H.foldPath(folder) or folder) .. "/"
     -- Attribute a delivery to the callback source, including shipped libraries but excluding test helpers.
-    local function addonHandler(fn)
+    local function addonHandler(fn, unchecked)
         local src = getinfo(fn, "S").source
         if src:sub(1, #sourcePrefix) ~= sourcePrefix then return false end
         local rel = "/" .. src:sub(#sourcePrefix + 1):lower()
         for _, skip in ipairs(cur.testSkip) do if rel:find(skip, 1, true) then return false end end
+        -- A caught callback error invalidates delivery credit, but the addon saw the payload.
+        if unchecked then opts.chosenDefaults["eventPayloads." .. unchecked] = true end
         return true
     end
 
     -- Fires an event at each frame that registered it. Returns the number of frames, or nil and the error.
     local function deliverEvent(source, ev, ...)
         local fired, observed = 0, false
+        -- An injected fixture can exercise a listener even with an unsupported payload.
+        local unchecked = l9 and source == "injected" and opts.chosenDefaults and events
+            and uncheckedPayload(events[ev], fieldKinds, ...) and ev
+        local track = opts.eventSequence or unchecked
         if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then
             cur.st.inWorld = ev == "PLAYER_ENTERING_WORLD"
         end
@@ -844,7 +894,7 @@ local function run(spec, opts)
             for _, row in ipairs(listeners) do
                 local fn = not row.removed and cur.st.eventFunction(row.cb)
                 if fn and (not row.unit or row.unit == (...)) then
-                    if opts.eventSequence and not observed then observed = addonHandler(fn) end
+                    if track and not observed then observed = addonHandler(fn, unchecked) end
                     local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, nil, ...)
                     if not ok then return nil, tostring(err) end
                 end
@@ -855,18 +905,18 @@ local function run(spec, opts)
             local forUnit = not (units and units[ev]) or units[ev][(...)]
             if l9 and type(evs) == "table" and type(evs[ev]) == "function" and forUnit then
                 local fn = evs[ev]
-                if opts.eventSequence and not observed then observed = addonHandler(fn) end
+                if track and not observed then observed = addonHandler(fn, unchecked) end
                 local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
                 if not ok then return nil, tostring(err) end
                 if not rawget(f, "_blizzard") then fired = fired + 1 end
             elseif type(evs) == "table" and (evs[ev] or evs[H.state9.ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
-                if opts.eventSequence and not observed then observed = addonHandler(f.scripts.OnEvent) end
+                if track and not observed then observed = addonHandler(f.scripts.OnEvent, unchecked) end
                 -- WorldMapFrame forwards events to addon providers. Registration alone is not delivery.
                 local st = cur.st
                 local previous = st.providerDelivered
-                if opts.eventSequence and f == rawget(_G, "WorldMapFrame") then
+                if track and f == rawget(_G, "WorldMapFrame") then
                     st.providerDelivered = function(event, handler)
-                        if event == ev and addonHandler(handler) then observed = true end
+                        if event == ev and addonHandler(handler, unchecked) then observed = true end
                     end
                 end
                 local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
@@ -875,7 +925,7 @@ local function run(spec, opts)
                 if not ok then return nil, tostring(err) end
                 if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
                     for _, hook in ipairs(f.hooks.OnEvent or {}) do
-                        if opts.eventSequence and not observed then observed = addonHandler(hook) end
+                        if track and not observed then observed = addonHandler(hook, unchecked) end
                         ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
                         if not ok then return nil, tostring(err) end
                     end
@@ -883,7 +933,7 @@ local function run(spec, opts)
             end
         end
         -- Count each successful dispatch once regardless of frame count. Keep only the matched prefix.
-        if observed and (ev ~= "ADDON_LOADED" or (...) == name) then
+        if opts.eventSequence and observed and (ev ~= "ADDON_LOADED" or (...) == name) then
             local nextIndex = #opts.matchedEvents + 1
             local expected = opts.eventSequence[nextIndex]
             if expected == ev or (type(expected) == "table" and expected.event == ev and expected.source == source) then

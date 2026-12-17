@@ -1078,6 +1078,33 @@ end)
                 self.assertEqual(info["interface"], interface)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_block_attributes_injected_event_payloads_per_client(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "RowCheck"
+            folder.mkdir()
+            (folder / "RowCheck.toc").write_text("## Interface: 11509, 16001\nCore.lua\n")
+            (folder / "Core.lua").write_text("""
+local addon = ...
+local f = CreateFrame("Frame")
+f:RegisterEvent("ACCOUNT_MONEY")
+f:SetScript("OnEvent", function(self, event) self.last = event end)
+CheckThat.Entry(addon, "read", function() return f.last end)
+""")
+            toc = "RowCheck/RowCheck.toc"
+            plan = ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml")
+            plan["offline"] = dict(level=9, toc=toc, tocs=dict(era=toc, forever=toc), steps=[
+                dict(event=dict(name="ACCOUNT_MONEY")),
+                dict(call=dict(addon="RowCheck", entry="read"), returns=["ACCOUNT_MONEY"])])
+            targets = ct.addon_tocs(str(folder))
+            for client in ct.CLIENT_ALIAS:
+                block = v.verify_block(plan, d, None, client, targets[client])
+                self.assertEqual(block["passed"], 2, block)
+                confidence = block["confidence"]
+                self.assertEqual(confidence["level"], "PARTIAL" if client == "era" else "HIGH")
+                self.assertEqual(confidence.get("chosenDefaults", []),
+                                 ["eventPayloads.ACCOUNT_MONEY"] if client == "era" else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_offline_block_forces_verification_errors(self):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d) / "RowCheck"

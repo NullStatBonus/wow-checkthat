@@ -1506,10 +1506,101 @@ end)
             cases = {c: {"listeners": {"checks": names, "eventSequence": [{"event": n, "source": source} for n in names]}}
                      for c, names in events.items()}
             path.write_text(json.dumps(cases))
-            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--format", "json")
+            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--confidence", "--format", "json")
             self.assertEqual(code, int(source == "simulator"), err + out)
-            self.assertEqual({r["client"]: r["status"] for r in json.loads(out)["scenarios"]},
+            report = json.loads(out)
+            self.assertEqual({r["client"]: r["status"] for r in report["scenarios"]},
                              {c: expected for c in events})
+            for row in report["scenarios"]:
+                client = row["client"]
+                gaps = sorted("eventPayloads." + n for n in events[client])
+                self.assertEqual(report["confidence"][client]["level"], "PARTIAL")
+                self.assertEqual(report["confidence"][client]["chosenDefaults"], gaps)
+                self.assertEqual(row["fidelity"]["chosenDefaults"], gaps)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_event_confidence_only_counts_unchecked_deliveries_to_the_addon(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+function ns.listen(event, fail)
+    f:RegisterEvent(event)
+    f:HookScript("OnEvent", function(_, name)
+        if fail then error("cannot handle") end
+        ns.last = name
+    end)
+end
+""", "tests/test_delivery.lua": """
+local ct = ...
+ct.test("listener", function(ctx)
+    ctx.ns.listen("ACCOUNT_MONEY")
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "ACCOUNT_MONEY")
+end)
+ct.test("caught", function(ctx)
+    ctx.ns.listen("ACCOUNT_MONEY", true)
+    ctx.raises(function() ctx.fire("ACCOUNT_MONEY") end, "cannot handle")
+end)
+ct.test("setup", function(ctx)
+    ctx.ns.listen("ACCOUNT_MONEY")
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYERBANKBAGSLOTS_CHANGED")
+    f:RegisterEvent("HONOR_LEVEL_UPDATE")
+    f:SetScript("OnEvent", function() end)
+    ctx.fire("PLAYERBANKBAGSLOTS_CHANGED")
+    ctx.fire("HONOR_LEVEL_UPDATE", true)
+end)
+"""}, bare=True)
+        for name in ("setup", "listener", "caught"):
+            code, out, err = self.run_test(folder, "--name", name, "--confidence-min", "HIGH", "--format", "json")
+            report = json.loads(out)
+            self.assertEqual(report["failed"], 0, err + out)
+            self.assertEqual(code, int(name != "setup"))
+            self.assertEqual(report["confidence"]["forever"]["level"], "HIGH")
+            era = report["confidence"]["era"]
+            self.assertEqual(era["level"], "PARTIAL" if name != "setup" else "HIGH")
+            self.assertEqual(era.get("chosenDefaults", []), ["eventPayloads.ACCOUNT_MONEY"] if name != "setup" else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_injected_payload_types_affect_confidence_without_publishing_arguments(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+for _, name in ipairs({"BAG_UPDATE", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET"}) do
+    f:RegisterEvent(name)
+end
+f:SetScript("OnEvent", function(_, name) ns.seen = name end)
+""", "tests/test_types.lua": """
+local ct = ...
+ct.test("supported", function(ctx)
+    ctx.fire("BAG_UPDATE", 0)
+    ctx.fire("UI_ERROR_MESSAGE", 1, "example")
+    ctx.fire("PLAYER_ENTERING_WORLD", false, true)
+    ctx.fire("UPDATE_UI_WIDGET", {})
+    ctx.fire("UNIT_SPELLCAST_STOP", "player", "Cast-1", 133, nil)
+    ctx.eq(ctx.ns.seen, "UNIT_SPELLCAST_STOP")
+end)
+ct.test("invalid", function(ctx)
+    ctx.fire("BAG_UPDATE", "private-value")
+    ctx.fire("UI_ERROR_MESSAGE", 1, false)
+    ctx.fire("PLAYER_ENTERING_WORLD", 0, nil)
+    ctx.fire("UPDATE_UI_WIDGET", 1)
+    ctx.fire("UNIT_SPELLCAST_STOP", "player", "Cast-1", "private-value")
+    ctx.eq(ctx.ns.seen, "UNIT_SPELLCAST_STOP")
+end)
+"""}, bare=True)
+        for name in ("supported", "invalid"):
+            code, out, err = self.run_test(folder, "--name", name, "--confidence-min", "HIGH", "--format", "json")
+            report = json.loads(out)
+            self.assertEqual(report["failed"], 0, err + out)
+            self.assertNotIn("private-value", out)
+            self.assertEqual(code, int(name == "invalid"), out)
+            for client in ct.CLIENT_ALIAS:
+                evidence = report["confidence"][client]
+                self.assertEqual(evidence["level"], "HIGH" if name == "supported" else "PARTIAL")
+                if name == "invalid":
+                    self.assertEqual(evidence["chosenDefaults"], ["eventPayloads." + n for n in
+                                     ("BAG_UPDATE", "PLAYER_ENTERING_WORLD", "UI_ERROR_MESSAGE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET")])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_item_confidence_distinguishes_recorded_nil_from_missing_returns(self):
