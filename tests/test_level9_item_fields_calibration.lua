@@ -63,9 +63,16 @@ for _, client in ipairs(W.BOTH) do
         T.eq(H.harvestData(name, nil, "stale").items[2589].sellPrice, nil)
         T.eq(H.harvestData(name).items[2589].sellPrice, nil)
         local dir = W.tmpTree({ [name .. "-items.json"] =
-            [[{"items":{"2589":{"name":"Fixture","maxStack":8,"sellPrice":7,"isCraftingReagent":false}}}]] })
+            [[{"items":{
+                "2589":{"name":"Fixture","maxStack":8,"sellPrice":7,"isCraftingReagent":false},
+                "9000001":{"returns":["Sample","link",1,1,1,"","",1,"",1,7]},
+                "9000002":{"returns":["Other","link",1,1,1,"","",1,"",1,0],"nils":[11]}
+            }}]] })
         T.finally(function() os.execute("rm -rf " .. dir) end)
-        local item = H.harvestData(name, { dir }, build).items[2589]
+        local items = H.harvestData(name, { dir }, build).items
+        T.eq(items[9000001].sellPrice, 7)
+        T.eq(items[9000002].sellPrice, nil)
+        local item = items[2589]
         T.same({ item.maxStack, item.sellPrice, item.isCraftingReagent }, { 8, 7, false })
         T.eq(current.items[2589].sellPrice, 13)
     end)

@@ -1429,6 +1429,72 @@ end)
                              {c: expected for c in events})
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_merchant_confidence_tracks_only_price_dependent_calls(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.buy() BuyMerchantItem(1) end
+function ns.sell() C_Container.UseContainerItem(0, 1) end
+function ns.hover()
+    C_Container.ShowContainerSellCursor(0, 1)
+    if rawget(_G, "ShowInventorySellCursor") then ShowInventorySellCursor(5) end
+end
+function ns.cursor()
+    C_Container.PickupContainerItem(0, 1)
+    SellCursorItem()
+end
+function ns.junk()
+    C_MerchantFrame.GetNumJunkItems()
+    C_MerchantFrame.SellAllJunkItems()
+end
+""", "tests/test_prices.lua": """
+local ct = ...
+local function buy(ctx, price)
+    ctx.character({money=100, merchant={items={{id=9000001, price=80, sellPrice=price}}}})
+    ctx.ns.buy()
+    ctx.eq(GetMoney(), 20, "purchase")
+end
+ct.test("supplied", function(ctx)
+    buy(ctx, 7)
+    ctx.ns.sell()
+    ctx.eq(GetMoney(), 27, "configured price")
+    buy(ctx, 0)
+    ctx.ns.sell()
+    ctx.eq(GetMoney(), 20, "explicit zero")
+    buy(ctx)
+end)
+ct.test("estimated", function(ctx)
+    buy(ctx)
+    ctx.ns.sell()
+    ctx.eq(GetMoney(), 40, "legacy estimate")
+end)
+ct.test("absent", function(ctx)
+    ctx.character({money=10, merchant={}, equipment={[5]={id=9000001}}, bags={[0]={slots={{id=9000001,quality=0}}}}})
+    ctx.ns.hover()
+    if C_MerchantFrame and C_MerchantFrame.GetNumJunkItems then ctx.ns.junk() end
+    ctx.ns.cursor()
+    ctx.eq(GetMoney(), 10, "no known price")
+end)
+"""}, bare=True)
+        for case in ("supplied", "estimated", "absent"):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--name", case, "--confidence-min", "HIGH", "--format", "json")
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, err + out)
+                self.assertEqual(code, int(case != "supplied"), err + out)
+                for client in ct.CLIENT_ALIAS:
+                    expected = []
+                    if case == "estimated":
+                        expected = ["C_Container.UseContainerItem"]
+                    if case == "absent":
+                        expected = ["C_Container.ShowContainerSellCursor", "SellCursorItem"]
+                        if client == "era":
+                            expected.append("ShowInventorySellCursor")
+                        if client == "forever":
+                            expected.extend(["C_MerchantFrame.GetNumJunkItems", "C_MerchantFrame.SellAllJunkItems"])
+                    self.assertEqual(report["confidence"][client].get("chosenDefaults", []), sorted(expected))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_chosen_answers_lower_confidence_only_when_the_addon_uses_them(self):
         folder = self.folder({
             "Core.lua": """

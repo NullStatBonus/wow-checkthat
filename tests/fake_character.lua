@@ -7398,12 +7398,17 @@ return function(env)
         end
         return false
     end
+    function env.hasSellPrice(item, path)
+        local price = tonumber(item.sellPrice)
+        if path and st.onChosen and (not price or item.estimatedSellPrice) then st.onChosen(path) end
+        return (price or 0) > 0
+    end
     if client == "era" then
         -- Legacy merchant hover on an inventory slot changes only the cursor image.
         d.ShowInventorySellCursor = function(slot)
             if S.merchant and not S.cursor and not S.cursorShape and not S.pendingSpell and slot ~= 0 then
                 local item = worn("player", slot)
-                if item and not item.locked and (tonumber(item.sellPrice) or 0) > 0 then
+                if item and not item.locked and env.hasSellPrice(item, "ShowInventorySellCursor") then
                     S.cursorShape = "BUY_CURSOR"
                 end
             end
@@ -8381,7 +8386,12 @@ return function(env)
                         local old = b.slots[slot]
                         if not old or debits[old] == old.count then
                             local it = itemOf({ id = row.id or row.itemID or 0, name = row.name, quality = row.quality, texture = row.texture, count = qty })
-                            it.sellPrice = row.sellPrice ~= nil and row.sellPrice or it.sellPrice or math.floor((tonumber(row.price) or 0) / 4)
+                            if row.sellPrice ~= nil then it.sellPrice = row.sellPrice end
+                            if it.sellPrice == nil then
+                                -- Preserve the old estimate. Attribute it only when a sale query uses it.
+                                it.sellPrice = math.floor((tonumber(row.price) or 0) / 4)
+                                it.estimatedSellPrice = true
+                            end
                             if next(debits) then purchase.charge(debits, bag) end
                             b.slots[slot] = it
                             S.money = S.money - cost
@@ -23207,6 +23217,7 @@ return function(env)
     api.worn = worn
     api.tooltip = tipSource
     api.itemOf, api.itemLink = itemOf, env.itemLink
+    api.hasSellPrice = env.hasSellPrice
     st.character = api
     return d
 end

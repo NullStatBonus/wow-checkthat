@@ -3692,7 +3692,8 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             local info = debug.getinfo(level, "S")
             if not info then break end
             local file = info.source or ""
-            local model = measurement and file:sub(1, #modelPrefix) == modelPrefix
+            -- Shared price and other helpers can sit between a chosen answer and the addon.
+            local model = (measurement or defaulted == "chosen") and file:sub(1, #modelPrefix) == modelPrefix
                 and file:sub(#modelPrefix + 1):match("^fake_[%w_]+%.lua$")
             local stock = measurement and stockPrefix and file:sub(1, #stockPrefix) == stockPrefix
                 and ("/" .. file:sub(#stockPrefix + 1)):match("/Blizzard_[^/]+/")
@@ -5505,7 +5506,7 @@ function H.harvestData(client, dirs, build)
         local info = { n = tonumber(e.n) or #list }
         for i = 1, info.n do info[i] = list[i] end
         for _, i in ipairs(e.nils or {}) do info[i] = nil end -- the recording keeps a placeholder where the game answered nil
-        return { info = info, name = info[1], link = info[2], quality = info[3], icon = info[10] }
+        return { info = info, name = info[1], link = info[2], quality = info[3], icon = info[10], sellPrice = info[11] }
     end
     local bundled = {} -- the item calls of the bundled <client>.json (a small file, read now)
     for _, d in ipairs({ folders[1] }) do

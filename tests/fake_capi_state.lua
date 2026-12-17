@@ -8087,15 +8087,16 @@ return function(env)
         local function hasTradeTimer(item)
             return item.bound == true and item.tradeable == true
         end
-        local function sellable(c, bag, slot, item, cursor)
+        local function sellable(c, bag, slot, item, cursor, path)
             local held = c.cursor and c.cursor.from
-            return bag >= 0 and bag <= 4 and item and not item.locked and (tonumber(item.sellPrice) or 0) > 0
+            return bag >= 0 and bag <= 4 and item and not item.locked
                 and (cursor or not (held and held.bag == bag and held.slot == slot))
+                and st.character.hasSellPrice(item, path)
         end
         def("C_Container.ShowContainerSellCursor", function(bag, slot)
             local c = C()
             local it = itemAt({ bagID = bag, slotIndex = slot })
-            c.cursorShape = sellable(c, bag, slot, it) and "SELL_CURSOR" or nil
+            c.cursorShape = sellable(c, bag, slot, it, nil, "C_Container.ShowContainerSellCursor") and "SELL_CURSOR" or nil
         end)
         local function included(bag)
             if bag == 0 then return not S.backpackSellJunkDisabled end
@@ -8133,7 +8134,7 @@ return function(env)
             local pending = tradeTimerSale
             if not from or not from.bag or from.equip then return end
             local item = st.character.cursorSource(cursor, false)
-            if not sellable(c, from.bag, from.slot, item, cursor) then return end
+            if not sellable(c, from.bag, from.slot, item, cursor, "SellCursorItem") then return end
             local endTradeTimer = hasTradeTimer(item)
             if endTradeTimer then
                 if not (pending and pending.cursor == cursor and pending.item == item and pending.merchant == c.merchant) then
@@ -8161,7 +8162,7 @@ return function(env)
             end
             S.used[#S.used + 1] = use
             if c.merchant then
-                if not sellable(c, bag, slot, it) then return end
+                if not sellable(c, bag, slot, it, nil, "C_Container.UseContainerItem") then return end
                 if hasTradeTimer(it) then
                     if c.cursor then return end
                     d["C_Container.PickupContainerItem"](bag, slot)
@@ -8175,12 +8176,13 @@ return function(env)
         end)
         local function junk(selling)
             local c, n = C(), 0
+            local path = selling and "C_MerchantFrame.SellAllJunkItems" or "C_MerchantFrame.GetNumJunkItems"
             for bag = 0, 4 do
                 local b = c.bags[bag]
                 if b and included(bag) then
                     for slot = 1, b.size do
                         local it = b.slots[slot]
-                        if it and it.quality == 0 and not hasTradeTimer(it) and sellable(c, bag, slot, it) then
+                        if it and it.quality == 0 and not hasTradeTimer(it) and sellable(c, bag, slot, it, nil, path) then
                             n = n + 1
                             if selling then sell(c, bag, slot, it, true) end
                         end

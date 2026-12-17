@@ -1328,7 +1328,11 @@ Forever supports additional state in `ctx.character`.
 
 ### Tooltip and collection updates
 
-Level 9 uses the recorded stack limit and unit sell price when available. For example, three units of item 2589 sell for 39 copper in the merchant fixture on both clients. Set `sellPrice = 0` on a bag row to make that item unsellable. An explicit `maxStack` on a bag row overrides the recorded limit for that stack. The recorded reagent flag for 2589 is false on Era and true on Forever.
+Level 9 uses the recorded stack limit and unit sell price when available. To test resale on both clients independently of recording coverage, use `ctx.character({merchant={}, money=0, bags={[0]={slots={{id=2589, count=3, sellPrice=13}}}}})`. Selling this stack pays 39 copper. Set `sellPrice=0` to make an item unsellable.
+
+A merchant row’s `price` is the purchase cost. Supply `sellPrice` for the resale value per unit. Without a supplied or recorded resale value, the simulator treats an existing bag item as unsellable and estimates a newly purchased item’s value at one quarter of the listed price, rounded down. When addon code relies on either assumption, the report lists the call under `chosenDefaults` and limits confidence to PARTIAL. Buying alone does not use the estimate.
+
+An explicit `maxStack` on a bag row overrides the recorded limit for that stack. The recorded reagent flag for 2589 is false on Era and true on Forever.
 
 To exercise a failed Level 9 item load, look up `C_Item.GetItemInfo(999999999)`, call `C_Item.RequestLoadItemDataByID(999999999)`, then use `ctx.advance(0)`. Expect `ITEM_DATA_LOAD_RESULT` followed by `GET_ITEM_INFO_RECEIVED`, both with success false. The simulator treats unrecorded IDs above 9999999 as missing. This cutoff is a test convention.
 
