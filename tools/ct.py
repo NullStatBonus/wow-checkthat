@@ -2422,7 +2422,7 @@ def empty_call_report(calls):
 
 
 # What CTProbe's /ctp record accepts (tools/ctprobe/CTProbe/CTProbe.lua QUERY and ACTS): the last part of the name reads as a query.
-PROBE_QUERY = re.compile(r"(?:^|\.)(?:Get|Is|Has|Can|Num|Unit)[A-Z]\w*$")
+PROBE_QUERY = re.compile(r"(?:[A-Za-z_]\w*\.)*(?:Get|Is|Has|Can|Num|Unit)[A-Z]\w*", re.ASCII)
 PROBE_ACTS = {"GetQuestReward"}
 
 
@@ -2434,13 +2434,18 @@ def probe_lines(calls):
         if e.get("uiSourceError"):
             left.append((name, "local UI source failed")); continue
         last = name.rsplit(".", 1)[-1]
-        if not PROBE_QUERY.search(name) or last in PROBE_ACTS:
+        if name.startswith("widgetMethods."):
+            left.append((name, "widget methods need an object and cannot be recorded as global functions")); continue
+        if not PROBE_QUERY.fullmatch(name) or last in PROBE_ACTS:
             left.append((name, "CTProbe records only read-only calls (Get, Is, Has, Can, Num or Unit names)")); continue
-        if plain_args(e) is None:
+        args = plain_args(e)
+        if args is None or any(not isinstance(v, (str, int, float)) for v in args):
             left.append((name, "its first call had arguments that are not plain numbers, text or booleans")); continue
-        if any(isinstance(v, str) and ('"' in v or "\\" in v or any(ord(c) < 32 for c in v)) for v in plain_args(e)):
+        if any(isinstance(v, float) and (not math.isfinite(v) or not v.is_integer() and "e" in repr(v)) for v in args):
+            left.append((name, "CTProbe needs plain decimal numbers")); continue
+        if any(isinstance(v, str) and ('"' in v or "\\" in v or any(ord(c) < 32 for c in v)) for v in args):
             left.append((name, "an argument holds a quote, a backslash or a control character, which /ctp record cannot take")); continue
-        if any(isinstance(v, str) and v.lower() in ("player", "pet") for v in plain_args(e)):
+        if any(isinstance(v, str) and v.lower() in ("player", "pet") for v in args):
             left.append((name, "it reads your own character, which recordings leave out: mock it")); continue
         lines.append("/ctp record " + call_text(e))
     return lines, left
@@ -3011,13 +3016,6 @@ def merge_predictions(plan_preds, test_preds):
                         slot[sid]["why"] = v["why"]
     return out
 
-def _lua_arg(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return str(v)
-    return json.dumps(str(v))
-
 def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
     """Build ready-to-run /ctp record Name(args) commands for drifting steps and observed empty calls (and list missing globals separately)."""
     by_flavor = {}
@@ -3030,17 +3028,12 @@ def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
         cl = flavor_to_client.get(fl, fl)
         seen = set()
         for e in (empty_calls or {}).get(cl, []) or (empty_calls or {}).get(fl, []):
-            if isinstance(e, dict):
-                if e.get("uiSourceError"):
-                    continue
-                name = e.get("name")
-                args = e.get("args") or []
-            else:
-                name, args = str(e), []
-            if name and name not in seen:
-                seen.add(name)
-                call = "%s(%s)" % (name, ", ".join(_lua_arg(a) for a in args))
-                entry["commands"].append("/ctp record %s" % call)
+            if not isinstance(e, dict) or not e.get("name") or e["name"] in seen:
+                continue
+            commands, _ = probe_lines([e])
+            if commands:
+                seen.add(e["name"])
+                entry["commands"].extend(commands)
         raw_nils = (nil_reads or {}).get(cl) if cl in (nil_reads or {}) else (nil_reads or {}).get(fl)
         if isinstance(raw_nils, (list, tuple)) and len(raw_nils) == 2 and isinstance(raw_nils[1], (list, tuple, set)):
             nil_names = sorted(str(x) for x in raw_nils[1])
@@ -3064,7 +3057,7 @@ def capture_drift_text(captured):
             for cmd in info["commands"]:
                 lines.append("    %s" % cmd)
         else:
-            lines.append("  No empty calls were recorded; inspect the step log and run /ctp record Name(args) for the API it depends on.")
+            lines.append("  No recordable calls found. Check the step log and mock any missing answers.")
         if info.get("missingGlobals"):
             lines.append("  Missing globals read as nil: " + ", ".join(info["missingGlobals"]))
     return "\n".join(lines)

@@ -147,7 +147,7 @@ Turn the answered-nothing list into CTProbe commands:
 ct recordings --suggest MyAddon            # add --tests DIR or --client era|forever as for ct test
 ```
 
-This command runs your `ct test` suite and writes no files. It prints one `/ctp record <call>` line for each call CTProbe can record. It also prints a `left out` line with the reason for each other call. For example, mock calls that read your own character instead.
+This command runs your `ct test` suite and writes no files. It prints one `/ctp record <call>` line for each call CTProbe can record. It also prints a `left out` line with the reason for each other call. The same filter applies to `ct capture-drift`. It skips widget methods, actions, queries about the player or pet, and arguments CTProbe cannot read. A missing argument list cannot establish a zero-argument call. Use mocks for skipped calls.
 
 ### 3. Install CTProbe
 

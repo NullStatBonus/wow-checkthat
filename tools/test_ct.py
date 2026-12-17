@@ -10606,6 +10606,24 @@ class QualityWarnings(unittest.TestCase):
 
 
 class EmpiricalLoopTests(unittest.TestCase):
+    def test_drift_commands_only_offer_reproducible_recordings(self):
+        drift = {"drift": [{"flavor": "forever-camelot", "step": "s", "run": 1,
+                            "predicted": "pass", "actual": "fail"}]}
+        omitted = [{"name": "GetAchievementReward"}, {"name": "GetQuestReward", "args": [1]},
+                   {"name": "Kiosk.ShutdownSession", "args": {}}, {"name": "UnitLevel", "args": ["pet"]},
+                   {"name": "GetExample", "args": ['a"b']}, {"name": "GetOther", "args": ["a\nb"]},
+                   {"name": "widgetMethods.GetName", "args": {}}, {"name": "GetNested", "args": [[1]]},
+                   {"name": "GetBad", "args": [1e-8]}, {"name": "GetExample", "uiSourceError": True, "args": []}]
+        allowed = [{"name": "GetExample", "args": ["Éclair", False]}, {"name": "GetTime", "args": {}}]
+        commands = ['/ctp record GetExample("Éclair", false)', '/ctp record GetTime()']
+        calls = omitted + allowed
+        self.assertEqual(ct.probe_lines(calls)[0], commands)
+        captured = ct.capture_drift_commands(drift, {"forever": calls + allowed + ["GetUnknown"]})
+        self.assertEqual(captured["forever-camelot"]["commands"], commands)
+        self.assertIn(commands[0], ct.capture_drift_text(captured))
+        skipped = ct.capture_drift_commands(drift, {"forever-camelot": omitted})
+        self.assertNotIn("/ctp record", ct.capture_drift_text(skipped))
+
     def test_test_predictions_and_merge_and_capture_drift(self):
         got = {
             "results": [
