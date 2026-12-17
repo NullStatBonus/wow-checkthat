@@ -6888,6 +6888,46 @@ class BuildToolkit(unittest.TestCase):
         with open(os.path.join(ROOT, "CheckThat", "CheckThat_Vanilla.toc"), encoding="utf-8") as f:
             return re.search(r"^## Version:\s*(\S+)", f.read(), re.M).group(1)
 
+    def test_installed_runtime_check_detects_same_version_drift_without_running_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            result = self.build(d)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            root = Path(d) / "toolkit/ct-test-plan/ct"
+            cmd = [sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), "--installed", str(root)]
+
+            def check(*extra):
+                return subprocess.run(cmd + list(extra), cwd=d, capture_output=True, text=True)
+
+            cache = root / "tools/__pycache__"
+            cache.mkdir(exist_ok=True)
+            (cache / "ct.cpython-312.pyc").write_bytes(b"local cache")
+            sentinel = Path(d) / "build/row-offline/report.json"
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_text("keep")
+            result = check()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for rel, change in (("tools/ct.py", 'raise RuntimeError("ran installed code")'),
+                                ("tools/clients/measured-values.json", "{}"), ("tests/harness.lua", None),
+                                ("tests/fake_obsolete.lua", "obsolete")):
+                with self.subTest(rel=rel):
+                    path = root / rel
+                    before = path.read_bytes() if path.exists() else None
+                    if change is None:
+                        path.unlink()
+                    else:
+                        path.write_text(change)
+                    result = check()
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn(rel, result.stderr)
+                    self.assertNotIn("ran installed code", result.stderr)
+                    if before is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(before)
+            for arg in ("--ui-source", "ignored.zip"):
+                self.assertEqual(check(arg).returncode, 2)
+            self.assertEqual(sentinel.read_text(), "keep")
+
     def test_zip_unpacks_into_a_skills_folder_and_validates_a_plan(self):
         import zipfile
         with tempfile.TemporaryDirectory() as d:
@@ -6996,7 +7036,8 @@ class ReleaseWorkflow(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
             archive = Path(d) / "drift.zip"
             for name in ("tests/harness.lua", "tools/clients/measured-gaps.json",
-                         "tests/fixtures/Seeded/SeedTests/Core.lua", "VERSION", "tests/fake_obsolete.lua"):
+                         "tests/fixtures/Seeded/SeedTests/Core.lua", "VERSION", "tests/fake_obsolete.lua",
+                         "tools/__pycache__/ct.cpython-312.pyc"):
                 with self.subTest(name=name), zipfile.ZipFile(archive, "w") as z:
                     self.add_guides(z)
                     z.writestr("ct-test-plan/ct/" + name, "stale")

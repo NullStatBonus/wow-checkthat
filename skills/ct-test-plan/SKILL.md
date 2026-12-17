@@ -22,15 +22,20 @@ Do not read `$CT/docs/test-plan.md` (that is CheckThat's own manual checklist) o
 
 ## 0. Locate the tools
 
-A path counts as the tools root (`$CT`) only when `tools/ct.py`, `schema/test-plan.schema.json`, and `CheckThat/Model/Plan.lua` all exist under it.
+Require `tools/ct.py`, `schema/test-plan.schema.json`, and `CheckThat/Model/Plan.lua` under `$CT`.
 
 1. Try `ct/` beside this file (bundle install). Pick `$PY` in order: `.venv/bin/python` beside this file (`make install-skill`), the per-user venv from `ct setup` (`$XDG_DATA_HOME/checkthat/venv/bin/python`, default `~/.local/share/checkthat/venv/bin/python`; Windows `%LOCALAPPDATA%\checkthat\venv\Scripts\python.exe`), or `python3` when `python3 -c "import yaml, jsonschema"` succeeds.
 2. Else try two folders up from this file (a CheckThat checkout), using `$CT/.venv/bin/python` or `python3` under the same import check.
-3. If neither is a root, ask for the CheckThat checkout. Never use the working directory or draft before finding `$CT`.
-4. If no Python imports `yaml` and `jsonschema`, stop, tell the author to run `python3 $CT/tools/ct.py setup` once, and do not claim validation. (`$PY $CT/tools/ct.py doctor` reports Python and LuaJIT.)
+3. Otherwise request a CheckThat checkout before drafting. Never assume the working directory.
+4. Missing `yaml` or `jsonschema`? Stop and recommend `python3 $CT/tools/ct.py setup`. Never claim validation.
 5. Report `$CT/VERSION` (or "checkout"). If it differs from `## Version:` in a known checkout's `CheckThat/CheckThat_Vanilla.toc`, warn that the bundle is stale and name the update: `claude plugin update checkthat@checkthat`, the newer toolkit zip, or `make install-skill`.
 
-Even at matching versions, compare installed guidance with a known checkout. Run `$PY <checkout>/tools/ct.py doctor --tools --compare-skills <skills-parent>` on the directory containing both installed skills. Report differences and follow the current checkout guides.
+If a trusted checkout is available, use its Python to check installed tools before running them, even at matching versions. Supply the directory containing both skills as `<skills-parent>`.
+
+- `$PY <checkout>/tools/ct.py doctor --tools --compare-skills <skills-parent>`
+- `$PY <checkout>/tools/verify_toolkit.py --installed "$CT"`
+
+Report differences or errors. On failure, set `$CT` to the checkout and use its Python and guides. Preserve installed files.
 
 ## 1. Inspect and interview
 

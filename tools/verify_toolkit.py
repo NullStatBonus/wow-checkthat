@@ -1,4 +1,4 @@
-"""Run the two-client offline gate from the trusted ZIP built by this checkout."""
+"""Verify a toolkit ZIP or compare an installed runtime with this trusted checkout."""
 import argparse
 from collections import Counter
 import json
@@ -190,7 +190,7 @@ def check_guide(guide, data, plan):
             sys.exit(f"Invalid RowCheck {client} guide steps or instructions")
 
 
-def check_bundle(root):
+def check_bundle(root, *, installed=False):
     """Check the actual files, including same-version builds with different simulation data."""
     source = Path(ct.ROOT)
     inputs = subprocess.check_output(["make", "--no-print-directory", "-s", "toolkit-inputs"],
@@ -202,7 +202,8 @@ def check_bundle(root):
             expected.update(p.relative_to(source) for p in path.rglob("*") if p.is_file())
         else:
             expected.add(Path(name))
-    packed = {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
+    packed = {p.relative_to(root) for p in root.rglob("*") if p.is_file()
+              and not (installed and p.parent.name == "__pycache__" and p.suffix == ".pyc")}
     version = Path("VERSION")
     expected.add(version)
     for name in sorted(packed & expected):
@@ -272,6 +273,18 @@ def main(archives, *, ui_source=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ui-source", action="store_true", help="require both pinned source trees for the pilot")
+    parser.add_argument("--installed", type=Path, metavar="DIR", help="compare an installed ct directory without running it")
     parser.add_argument("archives", nargs="*")
     args = parser.parse_args()
+    if args.installed is not None:
+        if args.archives or args.ui_source:
+            parser.error("--installed cannot be combined with ZIP verification")
+        if not (args.installed / "VERSION").is_file():
+            parser.error("--installed needs the ct directory containing VERSION")
+        try:
+            check_bundle(args.installed, installed=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            parser.error(str(error))
+        print("Installed toolkit files match the checkout.")
+        sys.exit(0)
     sys.exit(main(args.archives, ui_source=args.ui_source))

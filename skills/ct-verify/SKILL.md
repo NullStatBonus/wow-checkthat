@@ -18,7 +18,12 @@ The tools root holds `tools/ct.py`, `tools/sv2json.lua`, `CheckThat/Model/Json.l
 
 Read `$CT/VERSION` and tell the author which tools version you use. Only an installed bundle has that file; in a checkout say that you use the checkout. `collect` needs no `luajit`. For a plan about another addon, run `collect --plan <plan>` so that addon's saved variables are collected. If it is missing, say so and stop; do not guess results from raw files.
 
-Even at matching versions, compare installed guidance with a known checkout. Run `$PY <checkout>/tools/ct.py doctor --tools --compare-skills <skills-parent>` on the directory containing both installed skills. Report differences and follow the current checkout guides.
+If a trusted checkout is available, use its Python to check installed tools before running them, even at matching versions. Supply the directory containing both skills as `<skills-parent>`.
+
+- `$PY <checkout>/tools/ct.py doctor --tools --compare-skills <skills-parent>`
+- `$PY <checkout>/tools/verify_toolkit.py --installed "$CT"`
+
+Report differences or errors. On failure, set `$CT` to the checkout and use its Python and guides. Preserve installed files.
 
 ## 1. Establish scope
 

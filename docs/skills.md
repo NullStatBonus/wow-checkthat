@@ -35,6 +35,12 @@ From a trusted checkout, run `.venv/bin/python tools/ct.py doctor --tools --comp
 
 This read-only check compares the Markdown guides and YAML examples even when both copies have the same version. It accounts for the plugin's renamed skills and Windows line endings. Exit 0 means the tools are ready and the files match. Exit 1 indicates a difference or missing prerequisite. Exit 2 means the comparison could not run. Review different files before replacing a local copy.
 
+## Compare installed tools
+
+From the trusted checkout, run `.venv/bin/python tools/verify_toolkit.py --installed "$HOME/.codex/skills/ct-test-plan/ct"`. For another installation, supply the `ct` directory containing `VERSION`. For the plugin, use `skills/plan/ct` under the plugin directory.
+
+This check needs Make. It compares installed files with the checkout's toolkit inputs, including the simulator, recordings and test fixtures. It ignores generated `.pyc` files inside `__pycache__`. It does not run the installed tools or change existing reports. Exit 0 means the files match. Exit 1 reports a difference. Exit 2 indicates an invalid invocation or a comparison error. If the comparison fails, use the trusted checkout until you review the differences.
+
 ## Install
 
 Follow [Set up the tools](setup.md#2-install-the-checkthat-tools) to install via the **Toolkit zip** (`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, `~/.gemini/config/skills` for Antigravity (`agy`), or any skills folder), the **Claude Code plugin** (`/checkthat:plan` and `/checkthat:verify`), or a **CheckThat checkout**, plus Python setup (`ct setup`) and `luajit` for offline commands (`ct test`, `ct offline`, `ct replay`, `ct replay-flow`, `ct drift`, and `ct coverage --harness`).
