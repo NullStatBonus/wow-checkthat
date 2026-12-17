@@ -399,6 +399,9 @@ test("a step that reads the Lua error list shows the warning while nothing recor
     ns.Card.UpdateChecks()
     T.ok(card.checks.text:find("cannot detect new Lua errors", 1, true), "the live update lays the card out again and shows the warning")
     ns.Errors.Covered = covered
+    T.eq(ns.Run.Goto(ns.App.Current(), 1), 2)
+    ns.Card.UpdateChecks()
+    T.eq(card.checkStep, "s1a", "a timer between navigation and refresh must leave the old card intact")
 end)
 
 test("rerun asks first and reopens only when the player accepts", function()

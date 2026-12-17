@@ -862,6 +862,9 @@ test("TickExpect records expect checkbox ticks without changing verdict", functi
     T.eq(run.steps.e.attempts[1].expectTicks[2], false)
     T.ok(R.TickExpect(run, ctx, "e", 1, false))
     T.eq(run.steps.e.attempts[1].expectTicks[1], false)
+    R.End(run, ctx.now)
+    T.eq(R.TickExpect(run, ctx, "e", 1, true), false, "an ended run refuses edits")
+    T.eq(run.steps.e.attempts[1].expectTicks[1], false)
 end)
 
 local function bgStep(id, line, absent)

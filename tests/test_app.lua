@@ -686,6 +686,7 @@ test("Runs lists newest first with counts", function()
     T.ok(rows[1].text:find("KT") and rows[1].text:find("Tester"), rows[1].text)
     T.ok(#rows[1].text < 50, "short enough for the dropdown: " .. rows[1].text)
     T.ok(#App.RunText(ids[1]) > #rows[1].text and App.RunText(ids[1]):find("open"), "the full text stays for questions")
+    T.ok(App.RunText(ids[1]):find("KT (", 1, true), App.RunText(ids[1]))
     T.ok(rows[1].ended)
     T.ok(rows[1].text:find(", ended", 1, true), rows[1].text)
     local run = App.db.runs[ids[1]]; run.endedAt = nil
