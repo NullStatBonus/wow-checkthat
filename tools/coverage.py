@@ -695,16 +695,16 @@ def main(argv=None, *, ui_files=None):
         try:
             db = ct.sv_json(args.event_session if latest else args.event_types)["CTProbeDB"]
             if latest:
-                report = compare_event_session(client, db["eventTypeSessions"][surface["build"]], event_rows(surface))
-                incomplete = not report["samples"] or report["dropped"] > 0 or "unavailable" in report["listeners"].values()
+                event_result = compare_event_session(client, db["eventTypeSessions"][surface["build"]], event_rows(surface))
+                incomplete = not event_result["samples"] or event_result["dropped"] > 0 or "unavailable" in event_result["listeners"].values()
             else:
                 samples = db["eventTypes"][surface["build"]]
-                report = dict(events=compare_event_types(client, samples, event_rows(surface)))
+                event_result = dict(events=compare_event_types(client, samples, event_rows(surface)))
                 incomplete = False
         except (KeyError, TypeError, ValueError, OSError):
             p.error("Missing or invalid CTProbe event types for " + surface["build"])
-        print(json.dumps(dict(client=client, build=surface["build"], **report), sort_keys=True))
-        return int(incomplete or any(s != "matched" for group in report["events"].values() for s in group.values()))
+        print(json.dumps(dict(client=client, build=surface["build"], **event_result), sort_keys=True))
+        return int(incomplete or any(s != "matched" for group in event_result["events"].values() for s in group.values()))
     if args.check_base is not None:
         failed = False
         for client in args.client or ("era", "forever"):

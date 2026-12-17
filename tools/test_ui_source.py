@@ -9,6 +9,28 @@ import ui_source as ui
 
 
 class UISourceTest(unittest.TestCase):
+    def test_support_scope_separates_operator_effects_from_queries(self):
+        era = {"C_Debug.ToggleDebugCharInfo", "C_Debug.ToggleWindDebugMenu", "Kiosk.ShutdownSession"}
+        for client, build, required, excluded in (
+                ("era", "1.15.9.71313", "GetBattlegroundPoints", era),
+                ("forever", "1.60.1.71427", "PLAYERBANKBAGSLOTS_CHANGED", era - {"C_Debug.ToggleWindDebugMenu"})):
+            reads = {"C_Debug.DashboardIsEnabled"}
+            if client == "forever":
+                reads.update({"Kiosk.ShouldDeleteAllCharacters", "GetBattlegroundPoints"})
+            targets = dict.fromkeys(excluded | reads | {required, "table.freeze", "NewCall"}, True)
+            before = targets.copy()
+            result = ui.support_scope(client, build, targets)
+            self.assertEqual(result["required"], [required])
+            self.assertEqual(set(result["excluded"]), excluded)
+            self.assertEqual(set(result["deferred"]), reads)
+            self.assertEqual(result["limited"], ["table.freeze"])
+            self.assertEqual(result["unreviewed"], ["NewCall"])
+            self.assertIn("widgetMethods.AdvanceTime", result["noLongerListed"])
+            self.assertEqual(targets, before)
+            changed = ui.support_scope(client, "new", targets)
+            self.assertEqual(changed["excluded"], [])
+            self.assertEqual(changed["unreviewed"], sorted(targets))
+
     def test_event_gap_evidence_separates_source_leads_from_documented_payloads(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

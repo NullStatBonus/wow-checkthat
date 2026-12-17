@@ -43,6 +43,17 @@ class TraceGaps(unittest.TestCase):
     def write(self, name, value):
         (self.inventory / f"era-{name}.csv").write_text(value, encoding="utf-8")
 
+    def test_finished_inventory_can_be_summarized_without_starting_an_empty_trace(self):
+        self.write("inventory", "client,build,category,name,class,source,deferredBy\n"
+                   f"era,{self.build},api,Example,modeled,character-state,\n")
+        self.write("gap-evidence", "category,name,source,verifiedAfterLoad\n")
+        self.write("event-gap-evidence", "build,name,scope\n")
+        (self.inventory / "era.json").write_text(json.dumps({"inventoryScope": {
+            "gapWork": {"unresolved": 0}, "eventGaps": {"active": []}}}))
+        self.assertEqual(trace_gaps.candidates(self.inventory, "era", self.build, allow_empty=True), {})
+        with self.assertRaisesRegex(ValueError, "empty era trace targets"):
+            trace_gaps.candidates(self.inventory, "era", self.build)
+
     def run_report(self):
         with patch.object(trace_gaps.ct, "addon_tests", return_value=self.got) as run:
             report = trace_gaps.report("Addon", self.inventory, "era", tests="custom", jobs=2, name="focus")

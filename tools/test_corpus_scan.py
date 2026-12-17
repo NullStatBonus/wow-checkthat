@@ -742,6 +742,15 @@ class CoverageTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "GetTime"):
                 cov.standalone_inventory("era", cov.ROOT)
 
+    def test_coverage_cli_prints_the_standard_summary(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cov, "load_env"), \
+                mock.patch.object(cov, "probe", return_value={}), mock.patch("builtins.print") as output:
+            path = os.path.join(d, "usage.json")
+            with open(path, "w") as f:
+                json.dump({"families": {"era": 2}, "usage": {}}, f)
+            self.assertEqual(cov.main(["--client", "era", "--usage", path, "--out", d]), 0)
+            self.assertTrue(any("era: 2 addon families" in call.args[0] for call in output.call_args_list if call.args))
+
     def test_inventory_guard_checks_both_clients_and_fails_on_one_loss(self):
         good = {("api", "GetQuestReward"): "modeled"}
         bad = {("api", "GetQuestReward"): "defaulted"}

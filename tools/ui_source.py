@@ -305,6 +305,35 @@ def prepare(client, build, helpers):
     print(f"{key}={path}")
 
 
+def support_scope(client, build, targets):
+    """Project planning decisions onto trace targets without changing provider credit."""
+    policy = json.loads((ROOT / "tools/gap-scope.json").read_text(encoding="utf-8"))[client]
+    current = set(targets)
+    reviewed = set()
+    result = {"build": build}
+    for group in ("required", "deferred", "excluded", "limited"):
+        names = policy[group]
+        if len(set(names)) != len(names) or reviewed.intersection(names):
+            raise ValueError(f"duplicate {client} support decision")
+        reviewed.update(names)
+        result[group] = sorted(current.intersection(names)) if build == policy["build"] else []
+    result["unreviewed"] = sorted(current - reviewed if build == policy["build"] else current)
+    result["noLongerListed"] = sorted(reviewed - current)
+    return result
+
+
+def write_support_scope(out):
+    from trace_gaps import candidates, client_build
+
+    summary = {}
+    for client in PINS:
+        build = client_build(client)
+        scope = support_scope(client, build, candidates(out, client, build, allow_empty=True))
+        summary[client] = scope
+        print(f"{client} support: " + ", ".join(f"{len(names)} {key}" for key, names in scope.items() if key != "build"))
+    (out / "support-scope.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
@@ -365,6 +394,7 @@ def main():
             for key in overlaps(source, after, before):
                 print(f"{client}: {key[1]} already supplied by {source[key][1]}")
                 failed = True
+    write_support_scope(out)
     settings = build / "ui-source.env"
     settings.write_text("".join(f"{key}={value}\n" for key, value in env.items()))
     print(f"Use CT_ENV={settings} with ct offline or ct test at level 9")

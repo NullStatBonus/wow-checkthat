@@ -32,7 +32,7 @@ def csv_rows(directory, client, kind, required):
             yield row
 
 
-def candidates(directory, client, build):
+def candidates(directory, client, build, *, allow_empty=False):
     inventory = {}
     unresolved = {}
     for row in csv_rows(directory, client, "inventory", "client build category name class source deferredBy"):
@@ -82,7 +82,7 @@ def candidates(directory, client, build):
             names[name] = True
     if active != set(summary["eventGaps"]["active"]):
         raise ValueError(f"incomplete {client} event evidence")
-    if not names:
+    if not names and not allow_empty:
         raise ValueError(f"empty {client} trace targets")
     return dict(sorted(names.items()))
 
