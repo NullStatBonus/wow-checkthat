@@ -1495,3 +1495,17 @@ Strict drift, addon verification and failed fact replay SHALL require recorded t
 
 - **WHEN** two attempts on one card share a boundary time and a later card finishes first
 - **THEN** neither equality nor the other card's completion order invalidates the history
+
+### Requirement: Frozen observations constrain Forever static previews
+
+The Forever 71427 batch preview SHALL leave a group unresolved if its complete item data or overlapping talent evidence contradicts the frozen 71427 observations. Agreement alone SHALL NOT confer independent calibration credit.
+
+#### Scenario: Self-consistent change in a measured value
+
+- **WHEN** a valid recorded price, talent mapping, ordered node list or hash changes and the provider replays the changed input
+- **THEN** the batch reports the affected group as unresolved
+
+#### Scenario: Another class
+
+- **WHEN** a different class supplies a distinct tree and specialization
+- **THEN** the Rogue fixture does not invalidate it

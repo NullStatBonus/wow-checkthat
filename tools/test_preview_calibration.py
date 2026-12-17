@@ -143,6 +143,36 @@ class Preview(unittest.TestCase):
         self.assertTrue(preview.replay(data, "S4", "tree", "Forever S4", static=True))
         self.assertTrue(preview.replay(data, "S13", "tree", "Forever S13", static=True))
 
+        groups = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in readings}
+        with patch.dict(preview.verify_addon.CALIBRATION_FIELDS, groups, clear=True):
+            result = preview.batch(data, ["tree", "item_fields"])
+            self.assertEqual(result["static"], {"I6", "S4", "S13"})
+            self.assertFalse(result["matched"])
+            items["15741"] = json.dumps(dict(reversed(delta["changed"]["15741"].items())))
+            self.assertFalse(preview.static_conflicts(data["gaps"], {}))
+            fixture["S4"]["trees"][0]["nodeList"]["v"][0][0] += 10000
+            self.assertEqual(preview.static_conflicts(data["gaps"], {}), {"S4"})
+            fixture["S13"]["hashes"][0]["v"][0] ^= 1
+            items["15741"] = items["15741"].replace("4000", "4001")
+            result = preview.batch(data, ["tree", "item_fields"])
+            self.assertTrue({"I6", "S4", "S13"} <= result["unresolved"])
+
+    def test_static_mapping_only_constrains_recorded_class_and_tree(self):
+        fixture = json.loads((Path(preview.ct.ROOT) / "tests/fixtures/CTProbe/forever-71427-static.json").read_text())
+        build = fixture["build"]
+        gaps = {k: {"profile": {"sourceBuild": build, "v": fixture[k]}} for k in ("S3", "S4", "S13")}
+        groups = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in gaps}
+        fixture["S4"]["specs"][0].update(specID=1482, treeID=1112)
+        fixture["S4"]["treeIDs"][0] = fixture["S4"]["trees"][0]["treeID"] = 1112
+        fixture["S13"]["hashes"][0]["treeID"] = 1112
+        with patch.dict(preview.verify_addon.CALIBRATION_FIELDS, groups, clear=True):
+            data = {"build": build, "gaps": gaps}
+            result = preview.batch(data, ["tree"])
+            self.assertTrue({"S4", "S13"} <= result["unresolved"])
+            fixture["S3"]["classID"] = fixture["S13"]["classID"] = 8
+            result = preview.batch(data, ["tree"])
+            self.assertEqual(result["static"], {"S4", "S13"})
+
     def test_tooltip_preview_needs_a_current_companion(self):
         data = {"build": "1.60.1.71427", "gaps": {
             "T4": {"one": {"sourceBuild": "1.60.1.71427"}},
@@ -175,9 +205,9 @@ class Preview(unittest.TestCase):
                 patch.object(sys, "stderr", io.StringIO()) as output:
             result = preview.batch(data, ["selection", "dialog", "item_fields", "toc", "cache"], diagnose=True)
         self.assertIn("replay failed: T2, U6", output.getvalue())
-        self.assertNotIn("I6", output.getvalue())
-        self.assertEqual(result, {"matched": {"U7", "W16", "H1", "H2", "H7"}, "static": {"I6"},
-                                  "unresolved": {"U6", "H4", "T2"}})
+        self.assertIn("static mismatch: I6", output.getvalue())
+        self.assertEqual(result, {"matched": {"U7", "W16", "H1", "H2", "H7"}, "static": set(),
+                                  "unresolved": {"U6", "H4", "T2", "I6"}})
 
     def test_era_auto_detection_and_build_isolation(self):
         build = "1.15.9.71313"

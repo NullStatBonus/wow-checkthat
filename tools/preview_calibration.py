@@ -1,6 +1,7 @@
 """Run private Era or Forever comparisons without updating fixtures or earning credit."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -50,6 +51,39 @@ def replay(data, group, area, name, *, client="forever", static=False):
         return result.returncode == 0 and log.exists() and f"preview {client} {group}" in log.read_text().splitlines()
 
 
+def static_conflicts(current, issues):
+    """Check frozen 71427 observations before accepting any replay result."""
+    frozen = json.loads((Path(ct.ROOT) / "tests/fixtures/CTProbe/forever-71427-static.json").read_text())
+    conflicts = set()
+    if "I6" not in issues:
+        for row in current.get("I6", {}).values():
+            items = {key: json.dumps(value, sort_keys=True, separators=(",", ":"))
+                     for key, value in ct.item_field_rows(row["v"]["items"])}
+            packed = json.dumps(items, sort_keys=True, separators=(",", ":")).encode()
+            if hashlib.sha256(packed).hexdigest() != frozen["I6"]["sha256"]:
+                conflicts.add("I6")
+
+    # S4 identifies the class through its companion profile. Tree IDs also
+    # identify overlapping evidence when profiles have different names.
+    class_id = frozen["S13"]["classID"]
+    specs = {s["specID"]: s["treeID"] for s in frozen["S4"]["specs"]}
+    for gid, read in (("S4", verify_addon.tree_node_lists), ("S13", verify_addon.tree_hashes)):
+        if gid in issues:
+            continue
+        expected = read(frozen[gid])
+        for profile, row in current.get(gid, {}).items():
+            value = row["v"]
+            samples = read(value)
+            companion = current.get("S3", {}).get(profile, {}).get("v")
+            owner = value.get("classID") if gid == "S13" else (
+                companion.get("classID") if isinstance(companion, dict) else None)
+            mapping = {s["specID"]: s["treeID"] for s in value["specs"]} if gid == "S4" else {}
+            if owner == class_id or samples.keys() & expected.keys() or mapping.keys() & specs.keys():
+                if samples != expected or owner not in (None, class_id) or (mapping and mapping != specs):
+                    conflicts.add(gid)
+    return conflicts
+
+
 def batch(data, areas=None, *, client="forever", diagnose=False):
     """Replay each test file once. A failed case vetoes all successes for the same group."""
     required = set(verify_addon.calibration_groups(client))
@@ -91,10 +125,14 @@ def batch(data, areas=None, *, client="forever", diagnose=False):
                     gid, outcome = line.split()
                     if gid in required:
                         (matched if outcome == "matched" else failed).add(gid)
+    conflicts = set()
+    if client == "forever" and data["build"] == "1.60.1.71427":
+        conflicts = static_conflicts(current, issues)
+        failed.update(conflicts)
     matched -= failed
     for gid, area, name in (("I6", "item_fields", "forever I6 all"), ("S4", "tree", "Forever S4"),
                             ("S13", "tree", "Forever S13")):
-        if client != "forever" or gid not in failed or gid in issues:
+        if client != "forever" or gid not in failed or gid in issues or gid in conflicts:
             continue
         if gid != "I6" and issues.keys() & {"S3", "S4", "S13"}:
             continue
@@ -104,7 +142,7 @@ def batch(data, areas=None, *, client="forever", diagnose=False):
     if diagnose:
         reasons = {}
         for gid in sorted(unresolved):
-            reason = issues.get(gid)
+            reason = "static mismatch" if gid in conflicts else issues.get(gid)
             if not current[gid]:
                 reason = "no current reading"
             elif reason == "missing" and gid in ct.REQUIRED_SCENES:
