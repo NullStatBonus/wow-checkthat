@@ -79,10 +79,6 @@ bind("ColorPickerFrameMixin",{
     GetColorRGB=function(self) return self.Content.ColorPicker:GetColorRGB() end,
     GetColorAlpha=function(self) return self.Content.ColorPicker:GetColorAlpha() end,
 })
-bind("PlayerChoiceBaseOptionButtonTemplateMixin",{OnConfirm=function(self)
-    C_PlayerChoice.SendPlayerChoiceResponse(self.buttonID)
-    if self.parentOption then self.parentOption:OnSelected() end
-end})
 
 local narration={}
 function narration.ResolveForwardedRegion(r)

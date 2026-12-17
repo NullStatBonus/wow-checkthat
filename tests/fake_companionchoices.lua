@@ -556,6 +556,10 @@ function owner:AlignOptionHeights(skip)
     self:Layout()
 end
 choiceMethods("PlayerChoiceFrameMixin",owner)
+choiceMethods("PlayerChoiceBaseOptionButtonTemplateMixin",{OnConfirm=function(self)
+    C_PlayerChoice.SendPlayerChoiceResponse(self.buttonID)
+    if self.parentOption then self.parentOption:OnSelected() end
+end})
 local option={OnShow=hook,SetupHeader=hook,SetupSubHeader=hook,SetupRewards=hook,SetupTextFonts=hook,GetOptionFontInfo=hook}
 function option:OnLoad()
     if self.Layout then self:Layout() end
