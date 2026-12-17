@@ -4942,6 +4942,40 @@ for _, client in ipairs({"era", "forever"}) do
             T.eq(ui.GetLFGMode(1),"suspended")
         end
         spec.queue=nil
+        local rf, lfd = LE_LFG_CATEGORY_RF, LE_LFG_CATEGORY_LFD
+        spec.roleCheck = { category = rf, id = 11, members = {{}} }
+        local stockCategory, stockID
+        if ui then
+            local stockMode = st.stockLFGMode
+            H.stub(st, "stockLFGMode", function(category, id)
+                stockCategory, stockID = category, id
+                return stockMode(category, id)
+            end)
+            H.stub(ui, "GetLFGRoleUpdateMember", function() error("unexpected legacy member lookup") end)
+        end
+        H.stub(_G, "GetLFGRoleUpdateMember", function() error("unexpected legacy member lookup") end)
+        st.character.set({lfg=spec})
+        T.same({GetLFGMode(rf, 11)}, {"rolecheck"})
+        if ui then T.same({stockCategory, stockID}, {rf, 11}) end
+        T.eq(GetLFGMode(rf, 12), nil)
+        T.eq(GetLFGMode(lfd, 11), nil)
+        spec.roleCheck.category = lfd
+        st.character.set({lfg=spec})
+        T.eq(GetLFGMode(lfd, 12), "rolecheck")
+        spec.queue = { category = lfd, id = 11, mode = "queued", submode = "empowered" }
+        st.character.set({lfg=spec})
+        T.same({GetLFGMode(lfd, 11)}, {"queued", "empowered"})
+        spec.proposal = { category = lfd, id = 11 }
+        st.character.set({lfg=spec})
+        T.same({GetLFGMode(lfd, 11)}, {"proposal", "unaccepted"})
+        spec.proposal = nil
+        spec.queue.mode = "suspended"
+        st.character.set({lfg=spec})
+        T.eq(GetLFGMode(lfd, 11), "rolecheck")
+        spec.roleCheck = nil
+        st.character.set({lfg=spec})
+        T.same({GetLFGMode(lfd, 11)}, {"suspended", "empowered"})
+        spec.queue = nil
         spec.canTeleport=true
         spec.serverControlledBackfill=true
         st.character.set({lfg=spec,instance={lfgDungeonID=11}})

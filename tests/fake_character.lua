@@ -16498,14 +16498,21 @@ return function(env)
         end
         def("GetLFGMode", function(_, category, id)
             local q = queue(category, id)
-            if st.stockLFGMode and not id and not (q and (q.mode or q.submode)) then
-                return st.stockLFGMode(category)
+            local raidFinder = category == _G.LE_LFG_CATEGORY_RF
+            -- Explicit fixtures keep their mode and submode. Non-RF queue fixtures
+            -- also support ID lookups that stock GetLFGMode treats as category-wide.
+            if st.stockLFGMode and not (q and (q.mode or q.submode))
+                and not (id and not raidFinder and queue(category)) then
+                return st.stockLFGMode(category, id)
             end
             local p = lfg().proposal
             if p and p.category == category and (not id or id == p.id) then
                 return "proposal", p.responded and "accepted" or "unaccepted"
             end
-            if q then return q.mode or "queued", q.submode end
+            if q and (not q.mode or q.mode == "queued") then return "queued", q.submode end
+            local active, _, _, roleCategory, roleID = d.GetLFGRoleUpdate()
+            if active and roleCategory == category and (not raidFinder or not id or id == roleID) then return "rolecheck" end
+            if q then return q.mode, q.submode end
         end, true)
         d.AcceptProposal = function()
             local p = lfg().proposal

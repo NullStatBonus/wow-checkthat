@@ -434,14 +434,26 @@ local function combatRestricted(frames,k)
 end
 local function inCombat() return _G.InCombatLockdown and _G.InCombatLockdown() end
 
+-- A script and then its hooks, as Show and Hide run them.
+local function runScript(f, ev, ...)
+    -- The recorder reads slots 3–5 after a tail call. Two scripts can use the
+    -- same game function, so keep the active registration as well as the target.
+    local callback = f.scripts[ev]
+    local slots, key = f.scripts, ev
+    if callback then callback(f, ...) end
+    slots = f.hooks[ev]
+    for i, hook in ipairs(slots or {}) do
+        callback, key = hook, i
+        callback(f, ...)
+    end
+end
+
 -- Show and Hide run the OnShow and OnHide scripts and hooks, once for each real change.
 local function setShown(f, v)
     v = v and true or false
     if f.shown == v then return end
     f.shown = v
-    local ev = v and "OnShow" or "OnHide"
-    if f.scripts[ev] then f.scripts[ev](f) end
-    for _, fn in ipairs(f.hooks[ev] or {}) do fn(f) end
+    runScript(f, v and "OnShow" or "OnHide")
 end
 
 local stubFrame
@@ -644,11 +656,6 @@ function H.optionParse(text, st)
     return nil
 end
 
--- A script and then its hooks, as Show and Hide run them.
-local function runScript(f, ev, ...)
-    if f.scripts[ev] then f.scripts[ev](f, ...) end
-    for _, fn in ipairs(f.hooks[ev] or {}) do fn(f, ...) end
-end
 -- SetAttribute at level 7 (wiki: API Frame:SetAttribute, UIHANDLER OnAttributeChanged): the name is case-insensitive (kept in lower
 -- case), and OnAttributeChanged(self, name, value) runs on every call, also when the value is the same (wiki). The secure code of the
 -- fake client (the state driver manager) sets attributes through this too, past the combat rule a protected frame has.
@@ -694,6 +701,9 @@ local WBORN, wSerial = setmetatable({}, { __mode = "k" }), 0
 local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = wSerial + 1; WBORN[f] = wSerial end; return s end
 -- A replacement changes only the addon handler on an intrinsic control.
 function H.eventScript(f,ev,fn)
+    local frames = rawget(f, "_frames8")
+    local st = frames and frames.st
+    if st and st.traceScript then st.traceScript(f.scripts, ev, fn) end
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
     if not hook or fn==hook.combined then return fn end
@@ -1312,8 +1322,14 @@ local function member(frames, k)
                 error('Frame:HookScript(): GameTooltip doesn\'t have a "OnTooltipSetItem" script', 2)
             end
             -- Level 7: a hook on a script with no handler is the handler (wiki: "equivalent to SetScript"), and it returns true.
-            if frames.real and not self.scripts[ev] then self.scripts[ev] = fn; return true end
+            local remember = frames.st and frames.st.traceScript
+            if frames.real and not self.scripts[ev] then
+                self.scripts[ev] = fn
+                if remember then remember(self.scripts, ev, fn) end
+                return true
+            end
             self.hooks[ev] = self.hooks[ev] or {}; table.insert(self.hooks[ev], fn)
+            if remember then remember(self.hooks[ev], #self.hooks[ev], fn) end
             if frames.real then return true end
         end
     end
@@ -3305,6 +3321,7 @@ end
         if not handled then error(err, 0) end
     end
     local function secureRun(fn, ...) return secureDone(st.pathCall(pcall, fn, ...)) end
+    st.secureRun = secureRun
     _G.securecall = function(f, ...)
         if type(f) == "string" then f = rawget(_G, f) end
         return secureRun(f, ...)
@@ -3314,7 +3331,31 @@ end
         _G.securecallmethod = function(object, method, ...) return secureRun(object[method], object, ...) end
     end
     -- secureexecuterange(t, fn, ...) calls fn(key, value, ...) for each pair; an error goes to the handler and the next pair runs
-    _G.secureexecuterange = function(t, fn, ...) for k, v in pairs(t) do secureRun(fn, k, v, ...) end end
+    _G.secureexecuterange = function(t, fn, ...)
+        -- Pinned GlobalCallbackRegistry's frame calls TriggerEvent, which enumerates
+        -- each callback table here. Exclude manual and nested registry notifications.
+        local observe, base, listener
+        if st.observeListener and st.uiSource and st.eventListener then
+            base = "@" .. st.uiSource.folder .. "/Interface/AddOns/Blizzard_SharedXMLBase/"
+            local frame = debug.getinfo(3, "Sf")
+            if frame and frame.func == st.eventListener and frame.source == base .. "GlobalCallbackRegistry.lua"
+                and debug.getinfo(2, "S").source == base .. "CallbackRegistry.lua" then
+                observe, listener = st.observeListener, frame.func
+            end
+        end
+        for k, v in pairs(t) do
+            if observe and type(v) == "function" then
+                local callback = v
+                if debug.getinfo(v, "S").source == base .. "FunctionUtil.lua" then
+                    local name, bound = upvalue(v, 1) -- GenerateClosure captures f before its bound arguments.
+                    if name == "f" and type(bound) == "function" then callback = bound end
+                end
+                observe(callback)
+                st.eventListener = listener -- the second callback table still belongs to the same frame
+            end
+            secureRun(fn, k, v, ...)
+        end
+    end
     _G.print = function(...) st.said[#st.said + 1] = table.concat({ ... }, " ") end
     local helpers = opts.widgets and HELPERS or LEVEL6_HELPERS -- level 7 has the game's own strsplit and wipe
     _G.strsplit, _G.wipe = helpers.strsplit, helpers.wipe
@@ -3724,7 +3765,8 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         return observed[fn]
     end
     hear = function(name, defaulted, ...)
-        local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen")
+        local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
+        local mock = trace and defaulted == "mock" and (...) or nil
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
         -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
         local src
@@ -3740,13 +3782,35 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             local file = info.source or ""
             if file == modelPrefix .. "harness.lua" then
                 local caller = debug.getinfo(level, "f").func
-                if caller == testDispatch or caller == testPcall or caller == testXpcall then
-                    local _, target = debug.getlocal(level, 1)
+                -- Look through secure dispatch, but keep a tail-called addon callback as the owner.
+                if caller == st.pathCall then
+                    local bridge = debug.getinfo(level + 1, "f")
+                    if bridge and bridge.func == st.secureRun then file = "" end
+                elseif caller == runScript or caller == st.secureRun or caller == testDispatch
+                    or caller == testPcall or caller == testXpcall then
+                    local _, target = debug.getlocal(level, caller == runScript and 3 or 1)
                     src = type(target) == "function" and debug.getinfo(target, "S").source
                     local addon = addonSource(src)
-                    if trace then st.traceGap(name, nil, addon and target or nil); trace = false end
-                    if not addon then return end
-                    break
+                    if addon ~= nil then
+                        if trace then st.traceGap(name, nil, target, mock); trace = false end
+                        if not addon then return end
+                        break
+                    elseif caller == runScript then
+                        if trace then
+                            local _, slots = debug.getlocal(level, 4)
+                            local _, key = debug.getlocal(level, 5)
+                            local site = st.scriptSites[slots] and st.scriptSites[slots][key]
+                            if site and site.fn == target then
+                                st.traceGap(name, nil, nil, mock, site)
+                                trace = false
+                            end
+                        end
+                    elseif caller == st.secureRun then
+                        file = ""
+                    else
+                        if trace then st.traceGap(name, nil, nil, mock) end
+                        return
+                    end
                 end
             end
             -- Shared helpers can sit between a price fallback and the addon.
@@ -3763,7 +3827,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
                 break
             end
         end
-        if trace then st.traceGap(name) end
+        if trace then st.traceGap(name, nil, nil, mock) end
         -- Template OnLoad runs synchronously inside CreateFrame. Follow only harness frames
         -- to its caller, keeping addon callbacks and uncertain origins in the report.
         if st.frameFactory and src == modelPrefix .. "harness.lua" then
@@ -4532,7 +4596,9 @@ function H.clock(st, clock)
     local function add(seconds, fn, handle, level)
         if type(seconds) ~= "number" or type(fn) ~= "function" then error("Usage: C_Timer(seconds, callback)", level) end
         st.seq = st.seq + 1
-        st.queue[#st.queue + 1] = { due = st.now + math.max(seconds, 0), seq = st.seq, fn = fn, handle = handle, every = seconds, frame = st.frameNo }
+        local entry = { due = st.now + math.max(seconds, 0), seq = st.seq, fn = fn, handle = handle, every = seconds, frame = st.frameNo }
+        if st.callbackTraceSite then entry.traceSite = st.callbackTraceSite(fn) end
+        st.queue[#st.queue + 1] = entry
     end
     local function handle(seconds, fn, iterations)
         if iterations ~= nil and type(iterations) ~= "number" then error("Usage: C_Timer.NewTicker(seconds, callback[, iterations])", 3) end
@@ -4625,7 +4691,10 @@ function H.clock(st, clock)
                 if not (h and h.cancelled) then
                     st.now = math.max(st.now, best.due)
                     ran = ran + 1
+                    local previous = st.timerTraceOrigin
+                    if st.callbackTraceSite then st.timerTraceOrigin = best.traceSite end
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, best.fn, h)
+                    if st.callbackTraceSite then st.timerTraceOrigin = previous end
                     if not ok and not firstErr then firstErr = tostring(err) end
                     if h and not h.cancelled then
                         if h.left then h.left = h.left - 1 end

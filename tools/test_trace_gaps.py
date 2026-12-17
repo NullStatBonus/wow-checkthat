@@ -95,6 +95,29 @@ class TraceGaps(unittest.TestCase):
         self.assertEqual(len(report["observed"]), 2)
         self.assertNotIn("Example", report["missed"])
 
+    def test_mock_status_is_observed_without_covering_the_gap(self):
+        call = {"name": "Example", "owner": "addon", "phase": "call"}
+        matched = dict(call, mock="matched")
+        unmatched = dict(call, mock="unmatched")
+        self.got["gapTrace"]["era"] = [matched, unmatched, matched]
+        report = self.run_report()
+        self.assertEqual(report["observed"], [matched, unmatched])
+        self.assertIn("Example", report["missed"])
+
+        self.got["gapTrace"]["era"].append(call)
+        report = self.run_report()
+        self.assertEqual(report["observed"], [call, matched, unmatched])
+        self.assertNotIn("Example", report["missed"])
+
+    def test_mock_status_must_be_matched_or_unmatched(self):
+        for invalid in (None, False, True, 0, "", "unknown", [], {}):
+            with self.subTest(mock=invalid):
+                self.got["gapTrace"]["era"] = [
+                    {"name": "Example", "owner": "addon", "phase": "call", "mock": invalid},
+                ]
+                with self.assertRaisesRegex(ValueError, "invalid mock status"):
+                    self.run_report()
+
     def test_rejects_unusable_runner_output(self):
         for changes in (
             {"builds": {"era": "old"}},

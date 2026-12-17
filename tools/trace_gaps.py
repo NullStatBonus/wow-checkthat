@@ -105,14 +105,19 @@ def observations(rows, names):
             item["via"] = via
         if event:
             item["event"] = event
+        mock = row.get("mock", "")
+        if "mock" in row:
+            if mock not in ("matched", "unmatched"):
+                raise ValueError("invalid mock status")
+            item["mock"] = mock
         file, line = row.get("file"), row.get("line")
         if (isinstance(file, str) and CODE_PATH.fullmatch(file)
                 and not any(part in {".", ".."} for part in file.split("/"))):
             item["file"] = file
             if type(line) is int and line > 0:
                 item["line"] = line
-        first.setdefault((name, owner, phase, event, via), item)
-        if (via or owner) in {"addon", "stock"} and phase not in {"registration", "injected"}:
+        first.setdefault((name, owner, phase, event, via, mock), item)
+        if not mock and (via or owner) in {"addon", "stock"} and phase not in {"registration", "injected"}:
             reached.add(name)
     return {"observed": [first[key] for key in sorted(first)], "missed": sorted(names.keys() - reached)}
 

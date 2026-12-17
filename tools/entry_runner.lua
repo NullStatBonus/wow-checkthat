@@ -470,13 +470,44 @@ local function traceGaps(st, trace, prefix, deps, foldPath, events)
             if path:sub(1, #base) == base then return root[2], path:sub(#base + 1) end
         end
     end
+    -- A callback can lose its frame on a tail call. A directly scheduled
+    -- game function has no addon definition, so retain only its registering caller.
+    st.callbackTraceSite = function(fn)
+        local info = getinfo(fn, "S")
+        local owner, file = source(info.source)
+        if owner then return {owner = owner, file = file, line = info.linedefined} end
+        if info.what ~= "C" and info.source:sub(1, 1) ~= "@" then return end
+        for level = 2, 18 do
+            local caller = getinfo(level, "S")
+            if not caller then break end
+            owner = source(caller.source)
+            if owner then return {owner = owner} end
+        end
+    end
+    st.scriptSites = setmetatable({}, {__mode = "k"})
+    st.traceScript = function(slots, key, fn)
+        local sites = st.scriptSites[slots]
+        if sites then sites[key] = nil end
+        if type(fn) ~= "function" then return end
+        local site = st.callbackTraceSite(fn)
+        if not site or site.file then return end
+        if not sites then sites = {}; st.scriptSites[slots] = sites end
+        site.fn = fn
+        sites[key] = site
+    end
     st.gapPhase = "load"
-    st.traceGap = function(name, phase, handler)
+    st.traceGap = function(name, phase, handler, mock, script)
         if not trace.wanted[name] then return end
         local owner, file, line, via
+        local timer = not handler and st.timerTraceOrigin
         for level = 2, 18 do
-            local info = getinfo(handler or level, "Sl")
+            if script then owner = script.owner; break end
+            local info = getinfo(handler or level, timer and "Slf" or "Sl")
             if not info then break end
+            if timer and info.func == st.pathCall and not owner then
+                owner, file, line = timer.owner, timer.file, timer.line
+                break
+            end
             local src = info.source or ""
             if info.what ~= "C" then
                 if src:sub(1, 1) ~= "@" then break end
@@ -497,11 +528,11 @@ local function traceGaps(st, trace, prefix, deps, foldPath, events)
         owner = owner or "unknown"
         phase = phase or st.gapPhase
         local event = st.currentEvent and events[st.currentEvent] and st.currentEvent or nil
-        local key = table.concat({name, owner, phase, event or "", via or ""}, ":")
+        local key = table.concat({name, owner, phase, event or "", via or "", mock or ""}, ":")
         if trace.seen[key] then return end
         trace.seen[key] = true
         trace.rows[#trace.rows + 1] = { name = name, owner = owner, phase = phase,
-            file = file, line = line, event = event, via = via }
+            file = file, line = line, event = event, via = via, mock = mock }
     end
 end
 

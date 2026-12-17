@@ -1092,6 +1092,78 @@ end)
                 self.assertNotIn("line", by["GetNumScenarios", "addon", "load"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_gap_trace_attributes_tail_calls_in_frame_scripts(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+local edit = CreateFrame("EditBox")
+local dismiss = CreateFrame("Button")
+dismiss:SetScript("OnClick", function()
+    edit:ClearFocus()
+    return edit:ResetInputMode()
+end)
+dismiss:HookScript("OnClick", function() return CreateFrame("Model"):AdvanceTime() end)
+edit:SetScript("OnHide", function() return CreateFrame("PlayerModel"):ZeroCachedCenterXY() end)
+edit:HookScript("OnShow", function() return CreateFrame("ModelScene"):TakeActor() end)
+ns.edit, ns.dismiss = edit, dismiss
+""",
+            "tests/test_dismiss.lua": """local ct = ...
+ct.test("dismiss", function(ctx)
+    ctx.ns.edit:SetFocus()
+    ctx.ok(ctx.ns.edit:HasFocus())
+    ctx.ns.dismiss:Click()
+    ctx.ok(not ctx.ns.edit:HasFocus())
+    ctx.ns.edit:Hide()
+    ctx.ns.edit:Show()
+    local button = CreateFrame("Button")
+    button:SetScript("OnClick", function() return ctx.ns.edit:ResetInputMode() end)
+    button:Click()
+end)
+""",
+        }, bare=True)
+        names = {"widgetMethods." + method for method in ("ResetInputMode", "AdvanceTime", "ZeroCachedCenterXY", "TakeActor")}
+        traces = dict.fromkeys(ct.CLIENT_ALIAS, dict.fromkeys(names, True))
+        report = ct.addon_tests(folder, gap_trace=traces)
+        self.assertTrue(all(row["ok"] for row in report["results"]), report["results"])
+        for client in traces:
+            self.assertEqual({r["name"]: r["count"] for r in report["emptyCalls"][client]}, dict.fromkeys(names, 1))
+            rows = {(r["name"], r["owner"], r["file"], r["phase"]) for r in report["gapTrace"][client]}
+            self.assertEqual(rows, {(name, "addon", "Core.lua", "call") for name in names}
+                             | {("widgetMethods.ResetInputMode", "test", "test_dismiss.lua", "call")})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_gap_trace_distinguishes_mocks_from_the_provider_on_both_clients(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.read(id) return GetAchievementReward(id, 1) end
+function ns.dashboard() return C_Debug.DashboardIsEnabled() end
+""",
+            "tests/test_mocks.lua": """local ct = ...
+ct.test("answers", function(ctx)
+    ctx.ns.read(17)
+    ctx.mock("GetAchievementReward", {args={17}, returns={"private-reward"}})
+    ctx.eq(ctx.ns.read(17), "private-reward")
+    ctx.ns.read(17)
+    ctx.ns.read(19)
+    ctx.mock("C_Debug.DashboardIsEnabled", {returns={true}})
+    ctx.eq(ctx.ns.dashboard(), true)
+    C_Debug.DashboardIsEnabled()
+end)
+""",
+        }, bare=True)
+        reward, dashboard = "GetAchievementReward", "C_Debug.DashboardIsEnabled"
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {reward: True, dashboard: True})
+        normal = ct.addon_tests(folder)
+        traced = ct.addon_tests(folder, gap_trace=targets)
+        hits = traced.pop("gapTrace")
+        self.assertEqual(normal, traced)
+        self.assertTrue(all(r["ok"] for r in normal["results"]), normal["results"])
+        self.assertNotIn("private-reward", json.dumps(hits))
+        for client in targets:
+            self.assertCountEqual([(r["name"], r["owner"], r.get("mock")) for r in hits[client]], [
+                (reward, "addon", None), (reward, "addon", "matched"), (reward, "addon", "unmatched"),
+                (dashboard, "addon", "matched"), (dashboard, "test", "matched")])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_workers_share_only_their_clients_bundled_readings(self):
         folder = self.folder({"tests/test_" + name + ".lua":
             'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(12589)), ctx.client == "era" and 10251 or 10445) end)'
@@ -1592,6 +1664,50 @@ end)
                 self.assertEqual(report["confidence"][client]["level"], "PARTIAL")
                 self.assertEqual(report["confidence"][client]["chosenDefaults"], gaps)
                 self.assertEqual(row["fidelity"]["chosenDefaults"], gaps)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_registry_frame_delivery_tracks_the_addon_callback(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+function ns.start(event, bound)
+    local function refresh(owner, key) owner.last = key or "plain" end
+    if bound then
+        EventRegistry:RegisterFrameEventAndCallbackWithHandle(event, refresh, ns, "bound")
+    else
+        EventRegistry:RegisterFrameEventAndCallback(event, refresh, ns)
+    end
+end
+""", "tests/test_registry.lua": """
+local ct = ...
+ct.test("refresh", function(ctx)
+    local names = ctx.client == "era" and {"ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"}
+        or {"PLAYERBANKBAGSLOTS_CHANGED"}
+    for i, event in ipairs(names) do
+        if i == 2 then EventRegistry:RegisterFrameEventAndCallback(event, function() end, {}, "first") end
+        ctx.ns.start(event, i ~= 2)
+        ctx.ns.last = nil
+        ctx.fire(event)
+        ctx.eq(ctx.ns.last, i == 2 and "plain" or "bound")
+    end
+end)
+ct.test("manual", function(ctx)
+    local event = ctx.client == "era" and "ACCOUNT_MONEY" or "PLAYERBANKBAGSLOTS_CHANGED"
+    ctx.ns.start(event, false)
+    EventRegistry:TriggerEvent(event)
+    ctx.eq(ctx.ns.last, "plain")
+end)
+"""}, bare=True)
+        names = {"era": ["ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"],
+                 "forever": ["PLAYERBANKBAGSLOTS_CHANGED"]}
+        for case in ("manual", "refresh"):
+            got = ct.addon_tests(folder, name=case, gap_trace={c: dict.fromkeys(es, True) for c, es in names.items()})
+            self.assertTrue(all(r["ok"] for r in got["results"]), got["results"])
+            for client, events in names.items():
+                delivered = set(events) if case == "refresh" else set()
+                self.assertEqual(ct.confidence_report(got)[client]["level"], "PARTIAL" if delivered else "HIGH")
+                self.assertEqual(set(got["chosenDefaults"].get(client, [])), {"eventPayloads." + e for e in delivered})
+                hits = got["gapTrace"][client]
+                self.assertEqual({r["name"] for r in hits if r["owner"] == "addon" and r["phase"] == "injected"}, delivered)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_wrapped_event_delivery_tracks_only_executed_addon_callbacks(self):
@@ -2317,6 +2433,138 @@ end)
                 else:
                     self.assertEqual(evidence["unmodeledStubs"], ["GetAchievementReward"])
                     self.assertEqual(calls["UnitHasPowerType"]["nearest"], 1)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_secure_calls_attribute_native_targets_and_tail_callbacks(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function LegacyRead() return GetAchievementReward(1, 1) end
+function ns.native() return securecallfunction(GetAchievementReward, 1, 1) end
+function ns.named() return securecall("GetAchievementReward", 1, 1) end
+""",
+            "tests/test_secure.lua": """local ct = ...
+ct.test("test native", function()
+    securecallfunction(GetAchievementReward, 1, 1)
+    securecall("GetAchievementReward", 1, 1)
+end)
+ct.test("addon calls", function(ctx)
+    securecallfunction(LegacyRead)
+    securecall("LegacyRead")
+    ctx.ns.native()
+    ctx.ns.named()
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {"GetAchievementReward": True})
+        for case, owner, count in (("test native", "test", 0), ("addon calls", "addon", 4)):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--name", case, "--format", "json",
+                                               "--confidence-min", "HIGH")
+                result = json.loads(out)
+                self.assertEqual(result["failed"], 0, err + out)
+                self.assertEqual(code, int(count > 0), out)
+                traced = ct.addon_tests(folder, name=case, gap_trace=targets)
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual(result["confidence"][client]["unmodeledStubs"],
+                                     ["GetAchievementReward"] if count else [])
+                    self.assertEqual(sum(row["count"] for row in traced["emptyCalls"][client]), count)
+                    self.assertEqual({row["owner"] for row in traced["gapTrace"][client]}, {owner})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_timer_gap_trace_preserves_callback_and_registration_owners(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.read() return GetAchievementReward(1, 1) end
+function ns.raw() C_Timer.After(0, GetAchievementReward) end
+function ns.wrapped() C_Timer.After(0, ns.read) end
+function ns.cancel() C_Timer.NewTimer(0, GetAchievementReward):Cancel() end
+""",
+            "tests/test_timer.lua": """local ct = ...
+ct.test("raw", function(ctx) ctx.ns.raw(); ctx.advance(.1) end)
+ct.test("wrapped", function(ctx) ctx.ns.wrapped(); ctx.advance(.1) end)
+ct.test("cancel", function(ctx) ctx.ns.cancel(); ctx.advance(.1) end)
+ct.test("mixed", function(ctx)
+    ctx.ns.raw()
+    C_Timer.After(0, GetAchievementReward)
+    ctx.advance(.1)
+end)
+ct.test("replace", function(ctx)
+    ctx.ns.cancel()
+    C_Timer.After(0, function() return GetAchievementReward(1, 1) end)
+    ctx.advance(.1)
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {"GetAchievementReward": True})
+        expected = {"raw": {"addon"}, "wrapped": {"addon"}, "cancel": set(),
+                    "mixed": {"addon", "test"}, "replace": {"test"}}
+        for case, owners in expected.items():
+            with self.subTest(case=case):
+                normal = ct.addon_tests(folder, name=case)
+                traced = ct.addon_tests(folder, name=case, gap_trace=targets)
+                hits = traced.pop("gapTrace")
+                self.assertEqual(normal, traced)
+                self.assertTrue(all(row["ok"] for row in normal["results"]))
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual({row["owner"] for row in hits[client]}, owners)
+                    if case == "raw":
+                        self.assertNotIn("file", hits[client][0])
+                    if case == "wrapped":
+                        self.assertEqual((hits[client][0]["file"], hits[client][0]["line"]), ("Core.lua", 2))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_raw_frame_script_gap_trace_uses_each_registration(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.button() return CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate") end
+function ns.set(frame) frame:SetScript("OnClick", GetAchievementReward) end
+function ns.hook(frame) frame:HookScript("OnClick", GetAchievementReward) end
+""",
+            "tests/test_raw_click.lua": """local ct = ...
+ct.test("set", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    assert(frame:GetScript("OnClick") == GetAchievementReward)
+    frame:Click()
+end)
+ct.test("hook", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.hook(frame)
+    frame:Click()
+end)
+ct.test("mixed", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    frame:HookScript("OnClick", GetAchievementReward)
+    frame:Click()
+end)
+ct.test("replace", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    frame:SetScript("OnClick", GetAchievementReward)
+    frame:Click()
+end)
+ct.test("clear", function(ctx)
+    local frame = ctx.ns.button()
+    ctx.ns.set(frame)
+    frame:SetScript("OnClick", nil)
+    frame:Click()
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(ct.CLIENT_ALIAS, {"GetAchievementReward": True})
+        expected = {"set": {"addon"}, "hook": {"addon"}, "mixed": {"addon", "test"},
+                    "replace": {"test"}, "clear": set()}
+        for case, owners in expected.items():
+            with self.subTest(case=case):
+                normal = ct.addon_tests(folder, name=case)
+                traced = ct.addon_tests(folder, name=case, gap_trace=targets)
+                hits = traced.pop("gapTrace")
+                self.assertEqual(normal, traced)
+                self.assertTrue(all(row["ok"] for row in normal["results"]), normal["results"])
+                for client in ct.CLIENT_ALIAS:
+                    self.assertEqual({row["owner"] for row in hits[client]}, owners)
+                    self.assertTrue(all("file" not in row for row in hits[client]))
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_measurement_gate_tracks_namespace_tail_calls_through_client_helpers(self):

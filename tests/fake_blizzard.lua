@@ -6105,6 +6105,7 @@ return function(env)
     -- The game keeps these in tables keyed by owner and iterates unordered; a list keeps the order stable (unmeasured, chosen, gap W12).
     local ownerCounter = 0
     local CBR = {}
+    local frameListener, boundCallbacks = nil, setmetatable({}, { __mode = "k" })
     local function entries(self, event, make)
         local e = self.callbacks[event]
         if not e and make then e = {}; self.callbacks[event] = e end
@@ -6161,6 +6162,7 @@ return function(env)
                     for i = 1, select("#", ...) do args[bound.n+i] = select(i, ...) end
                     return func(owner, unpack(args, 1, bound.n + select("#", ...)))
                 end
+                boundCallbacks[fn] = func
             end
             self:GetMutableCallbacksByEvent(kind, event)[owner] = fn
             e[#e + 1] = { owner = owner }
@@ -6184,6 +6186,10 @@ return function(env)
             local closures, funcs = self:GetCallbacksByEvent(1, event), self:GetCallbacksByEvent(2, event)
             if not (closures and next(closures) or funcs and next(funcs)) then return end
             local depth = self.executingEvents[event] or 0
+            -- Only the hidden frame forwards a client event. Direct TriggerEvent calls are local notifications.
+            local st = env.st
+            local observe = depth == 0 and self == _G.EventRegistry and st and frameListener and st.eventListener == frameListener
+                and st.currentEvent == event and st.observeListener
             self.executingEvents[event] = depth + 1
             -- Closure callbacks precede plain functions. Keep registration order within each type.
             local owners, seen = {}, {}
@@ -6201,6 +6207,7 @@ return function(env)
                         local fn = callbacks[owner]
                         if fn then
                             local ok, err
+                            if observe then observe(boundCallbacks[fn] or fn) end
                             if kind == 1 then ok, err = pcall(fn, ...) else ok, err = pcall(fn, owner, ...) end
                             if not ok then soft(err) end
                         end
@@ -6297,7 +6304,8 @@ return function(env)
     local function eventFrame(self)
         if type(self.frameEventFrame) ~= "table" or type(self.frameEventFrame.RegisterEvent) ~= "function" then
             local f = _G.CreateFrame("Frame")
-            f:SetScript("OnEvent", function(_, event, ...) self:TriggerEvent(event, ...) end)
+            frameListener = function(_, event, ...) self:TriggerEvent(event, ...) end
+            f:SetScript("OnEvent", frameListener)
             self.frameEventFrame = f
         end
         return self.frameEventFrame
