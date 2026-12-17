@@ -359,7 +359,7 @@ Level 9 directional targeting requires `ctx.character` input with `targetConeAng
 
 At level 9, `hooksecurefunc` raises an error before it replaces a client function marked `SecureHooksAllowed=false` on the matching build. For example, both clients forbid hooks on `Mixin`. An addon's own table can still define and hook a method with that name. A successful offline hook does not establish live permission.
 
-At level 9, `ct verify-addon` checks for blocked actions, retained frozen table changes and disallowed secret keys before each reload and at test completion. These violations fail verification even with `failOnError=false`. Ordinary tests keep their assertion result and report a named warning with LOW confidence on that client. Call `ctx.assertClean()` while the affected tables are still reachable.
+At level 9, `ct verify-addon` checks for blocked actions, retained frozen table changes and disallowed secret keys before each reload and at test completion. These violations and secure callback errors fail verification for both named tests and plan offline blocks, even with `failOnError=false`. Ordinary tests keep their assertion result and report a named warning with LOW confidence on that client. Call `ctx.assertClean()` while the affected tables are still reachable.
 
 Level 9 rejects `rawset` with a secret key on tables marked `DisallowSecretKeys`. It also checks for retained secret keys on tables marked `DisallowSecretKeys` at `ctx.assertClean()`, including with `allowTaint=true`. Keep Era’s `SetTableSecurityOption` and Forever’s `settablesecurity` defaulted. Native access restrictions need live evidence.
 

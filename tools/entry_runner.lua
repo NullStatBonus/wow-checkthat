@@ -2435,7 +2435,7 @@ local function run(spec, opts)
             end
         end
     end
-    local failOnError = spec.failOnError
+    local failOnError = opts.forceErrors or spec.failOnError
     if failOnError == nil then failOnError = opts.failOnError end
     if failOnError and #handledErrors > 0 then
         ok = false
@@ -2551,7 +2551,8 @@ local function main()
     -- Verification supplies the target selected from the addon TOCs, independent of the plan.
     local measured, chosen, mocks = arg[3] and {}, arg[3] and {}, arg[3] and {}
     local result, Json = Runner.run(spec, { root = here, interface = tonumber(arg[2]), addonName = arg[3],
-        checkThat = arg[3] and "early" or nil, measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks })
+        checkThat = arg[3] and "early" or nil, forceErrors = arg[3] ~= nil and spec.level == 9,
+        measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks })
     result.measuredCalls, result.chosenDefaults, result.mockAnswers = measured, chosen, mocks
     io.write(Json.Encode(result), "\n")
     os.exit(result.ok and 0 or 1)

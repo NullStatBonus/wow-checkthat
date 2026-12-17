@@ -1078,6 +1078,46 @@ end)
                 self.assertEqual(info["interface"], interface)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_offline_block_forces_verification_errors(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "RowCheck"
+            folder.mkdir()
+            (folder / "RowCheck.toc").write_text("## Interface: 11509, 16001\nCore.lua\n")
+            (folder / "Core.lua").write_text("""
+local addon, ns = ...
+CheckThat.Entry(addon, "inspect", function(mode)
+    if mode == "protected" then
+        SetMoveEnabled(true)
+    elseif mode == "frozen" then
+        ns.t = table.freeze({ value = 1 })
+        ns.t.value = 2
+    elseif mode == "callback" then
+        seterrorhandler(function() end)
+        securecallfunction(function() error("private callback failure") end)
+    end
+    return true
+end)
+""")
+            targets = ct.addon_tocs(str(folder))
+            toc = "RowCheck/RowCheck.toc"
+            plan = ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml")
+            for client, target in targets.items():
+                for mode in ("protected", "callback", "frozen", "clean"):
+                    with self.subTest(client=client, mode=mode):
+                        call = dict(addon="RowCheck", entry="inspect", args=[mode])
+                        plan["offline"] = dict(level=9, toc=toc, tocs=dict(era=toc, forever=toc),
+                                               steps=[dict(call=call, returns=[True]), dict(reload=True)])
+                        ordinary = ct.offline_plan(plan, d, client=client)
+                        self.assertEqual([s["result"] for s in ordinary], ["pass", "pass"])
+                        block = v.verify_block(plan, d, None, client, target)
+                        self.assertNotIn("private callback failure", json.dumps(block))
+                        if mode == "clean":
+                            self.assertEqual(block["confidence"]["level"], "HIGH", block)
+                        else:
+                            self.assertLess(block["passed"], block["total"], block)
+                            self.assertEqual(block["confidence"]["level"], "LOW", block)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_rowcheck_block_loads_the_same_run_api_as_addon_tests(self):
         folder = Path(ct.ROOT) / "examples/RowCheck"
         plan = ct.load_yaml(folder / "plans/row.yaml")
