@@ -1118,6 +1118,9 @@ CheckThat.Entry(addon, "inspect", function(mode)
     elseif mode == "frozen" then
         ns.t = table.freeze({ value = 1 })
         ns.t.value = 2
+    elseif mode == "dynamic" then
+        ns.t = table.freeze({ value = 1 })
+        assert(loadstring("local t = ...; t.value = 2"))(ns.t)
     elseif mode == "callback" then
         seterrorhandler(function() end)
         securecallfunction(function() error("private callback failure") end)
@@ -1129,13 +1132,17 @@ end)
             toc = "RowCheck/RowCheck.toc"
             plan = ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml")
             for client, target in targets.items():
-                for mode in ("protected", "callback", "frozen", "clean"):
+                for mode in ("protected", "callback", "frozen", "dynamic", "clean"):
                     with self.subTest(client=client, mode=mode):
                         call = dict(addon="RowCheck", entry="inspect", args=[mode])
                         plan["offline"] = dict(level=9, toc=toc, tocs=dict(era=toc, forever=toc),
                                                steps=[dict(call=call, returns=[True]), dict(reload=True)])
                         ordinary = ct.offline_plan(plan, d, client=client)
-                        self.assertEqual([s["result"] for s in ordinary], ["pass", "pass"])
+                        # The TOC guard rejects direct writes immediately. A dynamic write still needs the reload audit.
+                        expected = "fail" if mode == "frozen" else "pass"
+                        self.assertEqual([s["result"] for s in ordinary], [expected, "pass"])
+                        if mode == "frozen":
+                            self.assertIn("cannot modify a frozen table", json.dumps(ordinary[0]))
                         block = v.verify_block(plan, d, None, client, target)
                         self.assertNotIn("private callback failure", json.dumps(block))
                         if mode == "clean":
