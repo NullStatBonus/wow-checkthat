@@ -5448,14 +5448,14 @@ do
     test("level 9 bar2: secrets are never restricted on the classic client, and follow the secrets area on the other", function()
         local function f(ctx)
             local idle = J(C_Secrets.ShouldAurasBeSecret(), C_Secrets.HasSecretRestrictions(), C_Secrets.GetSpellAuraSecrecy(1))
-            ctx.character({ secrets = { auras = true, spellAuras = { [7] = 1 } } })
+            ctx.character({ secrets = { auras = true, spellAuras = { [7] = 1, [9] = 0 } } })
             local a = J(C_Secrets.ShouldAurasBeSecret(), C_Secrets.ShouldUnitAuraIndexBeSecret(), C_Secrets.ShouldUnitIdentityBeSecret(), C_Secrets.HasSecretRestrictions(),
-                C_Secrets.GetSpellAuraSecrecy(7), C_Secrets.GetSpellAuraSecrecy(8), issecretvalue(1))
+                C_Secrets.GetSpellAuraSecrecy(7), C_Secrets.GetSpellAuraSecrecy(8), C_Secrets.GetSpellAuraSecrecy(9), issecretvalue(1))
             ctx.character({ secrets = { all = true } })
             return idle .. "#" .. a .. "#" .. J(C_Secrets.ShouldUnitIdentityBeSecret(), C_Secrets.CanCompareUnitTokens())
         end
-        T.eq(ok(9, f, FOREVER), "returned [false|false|0#true|true|false|true|1|0|false#true|false]")
-        T.eq(ok(9, f, ERA), "returned [false|false|0#false|false|false|false|0|0|false#false|true]")
+        T.eq(ok(9, f, FOREVER), "returned [false|false|2#true|true|false|true|1|2|0|false#true|false]")
+        T.eq(ok(9, f, ERA), "returned [false|false|0#false|false|false|false|0|0|0|false#false|true]")
     end)
 
     test("level 9 bar2: Forever secret proxies on UnitHealth and UnitPower raise on compare and satisfy issecretvalue (#476)", function()

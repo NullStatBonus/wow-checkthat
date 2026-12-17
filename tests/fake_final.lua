@@ -1466,10 +1466,7 @@ return function(env)
     -- wiki: API C_SpellBook.IsSpellKnownOrInSpellBook(spellID [, spellBank [, includeOverrides]]): known, or in a spellbook slot, or its override is.
     def("C_SpellBook.IsSpellKnownOrInSpellBook", function(id, bank, includeOverrides)
         if type(id) ~= "number" then return false end
-        local function present(x) return (call("IsSpellKnown", x) or call("C_SpellBook.FindSpellBookSlotBySpellID", x, bank) ~= nil) and true or false end
-        if present(id) then return true end
-        local o = overrides()
-        return includeOverrides ~= false and o ~= nil and o[id] ~= nil and present(o[id])
+        return call("C_SpellBook.IsSpellKnown", id, bank) or call("C_SpellBook.IsSpellInSpellBook", id, bank, includeOverrides)
     end)
     -- wiki: API C_SpellBook.GetSpellBookItemType(slot, bank): itemType (1 spell), the base spell id, the overriding spell id; from the slot's item info.
     def("C_SpellBook.GetSpellBookItemType", function(slot, bank)

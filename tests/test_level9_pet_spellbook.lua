@@ -15,7 +15,7 @@ for _, client in ipairs(W.BOTH) do
                 T.eq(select("#", api.GetSpellBookItemInfo(slot, petBank)), 0, "Info")
             end
 
-            ctx.character({ spellbook = { tabs = { { spells = { { id = 133, name = "Fireball", icon = 135812 } } } } } })
+            ctx.character({ spellbook = { overrides = { [9001] = 16827 }, tabs = { { spells = { { id = 133, name = "Fireball", icon = 135812 } } } } } })
             checkEmpty(1)
             for _, query in ipairs({ api.GetSpellBookItemInfo, api.GetSpellBookItemName, api.GetSpellBookItemTexture }) do
                 T.eq(select("#", query(2589, playerBank)), 0)
@@ -27,6 +27,23 @@ for _, client in ipairs(W.BOTH) do
 
             pet.spellbook = { { spellID = 16827, name = "Claw", rank = "Rank 2", texture = 132140, passive = true } }
             ctx.character({ pet = pet })
+            for _, query in ipairs({ IsSpellKnown, IsSpellKnownOrOverridesKnown }) do
+                T.eq(query(133, true), false)
+                T.eq(query(16827, true), true)
+                T.eq(query(16827, false), false)
+                T.eq(query(17253, true), false)
+            end
+            T.eq(IsSpellKnown(9001, true), false)
+            T.eq(IsSpellKnownOrOverridesKnown(9001, true), true)
+            T.eq(IsSpellKnownOrOverridesKnown(9001), false)
+            local bank = Enum.SpellBookSpellBank.Pet
+            for _, query in ipairs({ C_SpellBook.IsSpellKnown, C_SpellBook.IsSpellInSpellBook, C_SpellBook.IsSpellKnownOrInSpellBook }) do
+                T.eq(query(133, bank), false)
+                T.eq(query(16827, bank), true)
+                T.eq(query(16827), false)
+            end
+            T.eq(C_SpellBook.IsSpellInSpellBook(9001, bank, false), false)
+            T.eq(C_SpellBook.IsSpellKnownOrInSpellBook(9001, bank), true)
             local spellName, rank, spellID = api.GetSpellBookItemName(1, petBank)
             T.eq(spellName, "Claw")
             T.eq(rank, "Rank 2")

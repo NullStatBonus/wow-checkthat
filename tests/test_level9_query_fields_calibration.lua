@@ -63,6 +63,14 @@ for _, client in ipairs(W.BOTH) do
             for _, id in ipairs({ 25, 2589, 6948 }) do
                 T.eq(C_Item.IsEquippableItem("item:" .. id), id == 25)
             end
+            total = 0
+            ctx.character({ spellbook = { tabs = { { spells = { 6603 } } } } })
+            for _, path in ipairs({ "C_Secrets.GetSpellAuraSecrecy", "IsPlayerSpell", "IsSpellKnown",
+                    "IsSpellKnownOrOverridesKnown", "C_SpellBook.IsSpellKnown", "C_SpellBook.IsSpellInSpellBook",
+                    "C_SpellBook.IsSpellKnownOrInSpellBook" }) do
+                compare(path, true)
+            end
+            T.ok(total >= (name == "era" and 92 or 103), "current spell answer samples")
             -- Match the inventory, pet commands and stance independently of the timer samples.
             local slots = { 6948 }
             if name == "era" then

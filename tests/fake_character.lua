@@ -2539,10 +2539,26 @@ return function(env)
         if slot then return slot, Enum.SpellBookSpellBank.Player end
     end
     d["C_SpellBook.FindSpellBookSlotBySpellID"] = function(id) return slotFor(id) end
-    d.IsSpellKnown = function(id) return type(id) == "number" and knows(id) end
-    d.IsPlayerSpell = d.IsSpellKnown
-    d["C_SpellBook.IsSpellKnown"] = d.IsSpellKnown
-    d["C_SpellBook.IsSpellInSpellBook"] = d.IsSpellKnown
+    do
+        local function inBank(id, bank)
+            if type(id) ~= "number" then return false end
+            if bank ~= Enum.SpellBookSpellBank.Pet then return knows(id) end
+            for _, spell in pairs(S.pet and S.pet.spellbook or {}) do
+                if spell.spellID == id then return true end
+            end
+            return false
+        end
+        local function inBook(id, bank, includeOverrides)
+            if inBank(id, bank) then return true end
+            local overrides = S.spellOverrides or S.spellbook.overrides
+            return includeOverrides ~= false and overrides ~= nil and inBank(overrides[id], bank)
+        end
+        d["C_SpellBook.IsSpellKnown"] = inBank
+        d["C_SpellBook.IsSpellInSpellBook"] = inBook
+        d.IsPlayerSpell = function(id) return inBank(id) end
+        d.IsSpellKnown = function(id, pet) return inBank(id, pet and Enum.SpellBookSpellBank.Pet) end
+        d.IsSpellKnownOrOverridesKnown = function(id, pet) return inBook(id, pet and Enum.SpellBookSpellBank.Pet) end
+    end
 
     -- ===== talents (the tab form; Era) =====
     local function trees(pet, group)
@@ -9569,7 +9585,6 @@ return function(env)
         d["C_AssistedCombat.GetActionSpell"] = function() return (S.player.assistedCombat or {}).actionSpell end
         d["C_AssistedCombat.GetRotationSpells"] = function() return copy((S.player.assistedCombat or {}).rotation or {}) end
     end
-    d.IsSpellKnownOrOverridesKnown = d.IsSpellKnown
     d.FindSpellBookSlotBySpellID = function(id) return (slotFor(id)) end
     d.GetSpellCharges = function(spell)
         local id = spellFrom(spell)
@@ -17075,7 +17090,8 @@ return function(env)
         return function(_, id)
             local s = type(S.secrets) == "table" and S.secrets[kind] or nil
             if client ~= "era" and type(s) == "table" and s[id] ~= nil then return s[id] end
-            return 0
+            -- CTProbe: contextual classification does not activate a restriction.
+            return client == "forever" and kind == "spellAuras" and 2 or 0
         end
     end
     def("C_Secrets.GetSpellAuraSecrecy", secrecy("spellAuras"))
