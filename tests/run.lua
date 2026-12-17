@@ -64,7 +64,14 @@ local function isNonAddon(path)
 end
 local ls = io.popen("ls " .. dir .. "/test_*.lua 2>/dev/null")
 for line in ls:lines() do
-    if (not pattern or line:find(pattern, 1, true)) and (not addonOnly or not isNonAddon(line)) then files[#files + 1] = line end
+    local matches = not pattern or line:find(pattern, 1, true)
+    if line == "tests/test_level9_character.lua" and not addonOnly then
+        for _, path in ipairs(dofile("tests/character/parts.lua")) do
+            if matches or path:find(pattern, 1, true) then files[#files + 1] = path end
+        end
+    elseif matches and (not addonOnly or not isNonAddon(line)) then
+        files[#files + 1] = line
+    end
 end
 ls:close()
 

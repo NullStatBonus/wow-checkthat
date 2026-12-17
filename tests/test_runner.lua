@@ -47,6 +47,14 @@ test("run.lua ignores an inherited test name without a name argument", function(
     T.ok(out:find("ok    test_filter.lua", 1, true), out)
 end)
 
+test("the character suite keeps the old file and name filters across parallel parts", function()
+    local out, code = run("-j 2 tests/test_level9_character.lua 'item locations resolve recorded stack limits'")
+    T.eq(code, 0, out)
+    T.ok(out:find("test_level9_character_units.lua", 1, true), out)
+    T.ok(out:find("1 passed, 0 failed", 1, true), out)
+    T.ok(out:find("3 skipped", 1, true), out)
+end)
+
 test("run.lua refuses -j without a number of 1 or more", function()
     local out, code = run("-j 0 test_pattern")
     T.eq(code, 2, out)

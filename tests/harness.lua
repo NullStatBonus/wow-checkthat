@@ -6274,7 +6274,10 @@ end
 -- budget to stubClient({ scriptBudget = n }) for timer callbacks. A coroutine the script starts has no hook, so its work is not counted.
 H.DEFAULT_BUDGET = 100000000
 local CALL_COST, COUNT_STEP = 20, 100
-local budgetActive = false
+-- A cached provider can belong to a different harness instance than the runner.
+-- Only the owner of the active debug hook can suspend and restore its budget.
+local budgetState = package.loaded["checkthat.budgetState"] or {}
+package.loaded["checkthat.budgetState"] = budgetState
 -- Level 9 (#400): the runner's own work for a load-on-demand addon (reading the TOC, the Lua 5.1 scan, compiling) is not the
 -- script's: while this is set the hook counts nothing. The addon's files run counted.
 H.budgetPaused = false
@@ -6301,10 +6304,12 @@ end
 
 local jitDirty = true
 function H.offBudget(fn, ...)
+    local owner = budgetState.owner
+    if owner and owner ~= H then return owner.offBudget(fn, ...) end
     local paused = H.budgetPaused
     H.budgetPaused = true
     local hook, mask, count
-    local active = budgetActive and debug.sethook
+    local active = owner and debug.sethook
     if active then
         hook, mask, count = debug.gethook()
         debug.sethook()
@@ -6324,7 +6329,7 @@ function H.offBudget(fn, ...)
 end
 function H.budgeted(budget, fn, ...)
     -- A nested call (a handler that fires another budgeted callback) is counted by the outer call, so it is a plain pcall.
-    if not budget or not debug.sethook or budgetActive then return pcall(fn, ...) end
+    if not budget or not debug.sethook or budgetState.owner then return pcall(fn, ...) end
     local oldHook, oldMask, oldCount = debug.gethook()
     local jitWasOn = jit and jit.status and jit.status()
     -- Compiled loops skip the hook: turn the JIT off, and flush only when traces may have compiled since the last flush (#423, #475).
@@ -6333,7 +6338,7 @@ function H.budgeted(budget, fn, ...)
         jit.off()
     end
     local spent, callBatch = 0, 0
-    budgetActive = true
+    budgetState.owner = H
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
     -- being taken off: the error always lands inside the script.
@@ -6371,7 +6376,7 @@ function H.budgeted(budget, fn, ...)
         debug.sethook()
         if oldHook then debug.sethook(oldHook, oldMask, oldCount) end
         if jitWasOn then jit.on(); jitDirty = true end
-        budgetActive = false
+        budgetState.owner = nil
         return ...
     end
     return done(pcall(fn, ...))

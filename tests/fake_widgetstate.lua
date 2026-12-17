@@ -1880,13 +1880,13 @@ local function idleRead(frames, k, fallback)
     end
 end
 
-local cache = setmetatable({}, { __mode = "k" })
 function M._clickRegistered(self, button) return X._clickRegistered(self, button) end
 function M._dragRegistered(self, button) return X._dragRegistered(self, button) end
 -- The level 9 function for method k, or nil when the state model has none (the typed default answers).
 function M.member(frames, k)
-    local c = cache[frames]
-    if not c then c = {}; cache[frames] = c end
+    -- Getters close over frames. A global weak-key cache would retain its own key in LuaJIT.
+    local c = frames.widgetMembers
+    if not c then c = {}; frames.widgetMembers = c end
     local fn = c[k]
     if fn ~= nil then return fn or nil end
     fn = implementation(frames,k)
