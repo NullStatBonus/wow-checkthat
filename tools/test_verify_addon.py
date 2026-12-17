@@ -1461,6 +1461,30 @@ end)
             v.focus_categories(plan, "forever", ["observe"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_handoff_preserves_command_lines_and_card_instructions(self):
+        self.plan["commands"] = ["/row"]
+        self.plan["macros"] = [{"id": "select", "text": "/row select  12\n/row check"}]
+        select, reload, saved, visual = self.plan["sections"][0]["steps"]
+        select.update(action={"kind": "secure-macro", "macro": "select"}, share="export")
+        reload["action"] = {"kind": "reload"}
+        saved["action"] = {"kind": "wait-event"}
+        visual["action"] = {"kind": "copy-slash", "text": "/row show\n/row list", "commands": ["/row inspect"]}
+        visual.update(screenshot=True, reload="after_action", cleanup="Close the list.", share="reload")
+        self.runs.clear()
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, self.report(), self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertEqual((Path(d) / "plan.ct").read_text().strip(), ct.encode(self.plan))
+        for line in ("Card command  /row select  12\n    Card command  /row check",
+                     "Card command  /reload", "Action  Wait for CheckThat to record the result.",
+                     "Card command  /row show\n    Card command  /row list\n    Card command  /row inspect",
+                     "If the card asks for a reload, type /reload after the action.",
+                     "Press Print Screen while the result is visible.", "After the result  Close the list.",
+                     "After the result  Type /reload to save the log.",
+                     "After the result  Copy the run from the export window."):
+            self.assertEqual(guide.count(line), 2, guide)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_focus_replays_original_import_and_excludes_complete_client(self):
         del self.runs["era-private"]["steps"]["row.restore"]
         self.got["results"].append(dict(client="era", name="unrequired", scenario="unchecked.extra",
@@ -1813,6 +1837,9 @@ end)
         run["steps"]["row.restore"].update(verdict="pending", attempts=[])
         card = self.plan["sections"][0]["steps"][-1]
         card["setup"] = "|cffffd100Keep the list visible.|r"
+        card["action"]["commands"] = ["/reload"]
+        card["reload"] = "after_action"
+        card["cleanup"] = "|cffffd100Close the list.|r"
         card["expect"] = ["The label is complete.", "The selection is visible."]
         card["assertions"].append(dict(card["assertions"][0], diagnostic=True, label="Optional reviewer detail"))
         run["planDigest"] = ct.encode(self.plan).split("!")[2]
@@ -1823,6 +1850,9 @@ end)
             v.write_handoff(d, self.plan, self.report(), self.got)
             guide = (Path(d) / "guide.txt").read_text()
             self.assertIn("Setup  Keep the list visible.", guide)
+            self.assertEqual(guide.count("Card command  /reload"), 1)
+            self.assertNotIn("type /reload after the action", guide)
+            self.assertIn("After the result  Close the list.", guide)
             self.assertIn("Check  The label is complete.\n    Check  The selection is visible.", guide)
             self.assertNotIn("Optional reviewer detail", guide)
             self.assertNotIn("|cffffd100", guide)

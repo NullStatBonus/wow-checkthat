@@ -1071,10 +1071,37 @@ def write_handoff(folder, plan, report, got, hooks=None):
                         instruction("Requires", plan["requirements"][key]["text"])
                 previous = requirements
                 instruction("Setup", step.get("setup"))
-                instruction("Action", step["action"].get("text"))
+                action = step["action"]
+                kind = action["kind"]
+                # Match App.Copyables. Normalizing whitespace can merge two commands or change arguments.
+                commands = list(action.get("commands", []))
+                if kind == "copy-slash":
+                    commands.insert(0, action["text"])
+                else:
+                    instruction("Action", action.get("text"))
+                if kind == "secure-macro":
+                    commands.append(next(m["text"] for m in plan["macros"] if m["id"] == action["macro"]))
+                elif kind == "reload":
+                    commands.append("/reload")
+                copies = [line for command in commands for line in command.split("\n") if line]
+                if not action.get("text"):
+                    if copies:
+                        instruction("Action", "Use the command on the card." if len(copies) == 1 else "Use the commands on the card in order.")
+                    elif kind == "wait-event":
+                        instruction("Action", "Wait for CheckThat to record the result.")
+                lines.extend("    Card command  " + line for line in copies)
+                if step.get("reload") == "after_action" and not any(line.strip().lower() in ("/reload", "/reloadui") for line in copies):
+                    instruction("Reload", "If the card asks for a reload, type /reload after the action.")
                 instruction("Check", step.get("expect"))
+                if step.get("screenshot"):
+                    instruction("Screenshot", "Press Print Screen while the result is visible.")
                 labels = [a["label"] for a in step.get("assertions", []) if a.get("label") and not a.get("diagnostic")]
                 instruction("Automatic checks", ", ".join(labels))
+                instruction("After the result", step.get("cleanup"))
+                if step.get("share") == "reload":
+                    instruction("After the result", "Type /reload to save the log.")
+                elif step.get("share") == "export":
+                    instruction("After the result", "Copy the run from the export window.")
 
             if result.get("pendingSteps"):
                 find_run()

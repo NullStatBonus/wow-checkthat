@@ -1929,7 +1929,9 @@ For failed item loads (I4), verification checks each lookup form, the request re
 
 Add `--handoff build/review` to either verification command. After the offline checks pass, the tool writes `build/review/plan.ct` and `build/review/guide.txt`. The full verification command can still exit 1 when live evidence is incomplete. Inspect the report before sending a guide. Use a new output folder for each handoff.
 
-The guide groups cards by client. Each card names the step, its role and the required offline scenarios that verified their checks and predicted that step on this client. Read the prerequisites, action and expected result under the card title. The automatic checks line lists labeled required assertions. It omits optional diagnostics and raw logs. These labels describe what the game will check. They do not indicate a pass. A resumed run shows only unfinished cards and skips the initial setup instructions.
+The guide groups cards by client. Each card names the step, its role and the required offline scenarios that verified their checks and predicted that step on this client. Read the prerequisites, action and expected result under the card title. Each Card command line shows one command from the card. If Run already executed a command, skip its copy box. Follow reload and screenshot prompts when the card shows them. After the result, follow any cleanup, log save or export instructions.
+
+The automatic checks line lists labeled required assertions. It omits optional diagnostics and raw logs. These labels describe what the game will check. They do not indicate a pass. A resumed run shows only unfinished cards and skips the initial setup instructions.
 
 Format 17 adds optional `clients.<client>.scenarios[].fidelity` with the same details as `ct test --require-scenarios`. The RowCheck candidate gate checks scenario measurements against the client totals and rejects conflicting simulator limitations.
 
