@@ -890,6 +890,12 @@ local function run(spec, opts)
         local unchecked = l9 and opts.chosenDefaults and events
             and uncheckedPayload(ev, events[ev], fieldKinds, ...) and ev
         local track = opts.eventSequence or unchecked
+        local function observe(fn)
+            if not track or observed then return end
+            observed = addonHandler(fn, unchecked)
+            if l9 then cur.st.eventListener = fn end
+        end
+        if l9 then cur.st.observeListener = track and observe or nil end
         if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then
             cur.st.inWorld = ev == "PLAYER_ENTERING_WORLD"
         end
@@ -907,7 +913,7 @@ local function run(spec, opts)
             for _, row in ipairs(listeners) do
                 local fn = not row.removed and cur.st.eventFunction(row.cb)
                 if fn and (not row.unit or row.unit == (...)) then
-                    if track and not observed then observed = addonHandler(fn, unchecked) end
+                    observe(fn)
                     local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, nil, ...)
                     if not ok then return nil, tostring(err) end
                 end
@@ -918,18 +924,18 @@ local function run(spec, opts)
             local forUnit = not (units and units[ev]) or units[ev][(...)]
             if l9 and type(evs) == "table" and type(evs[ev]) == "function" and forUnit then
                 local fn = evs[ev]
-                if track and not observed then observed = addonHandler(fn, unchecked) end
+                observe(fn)
                 local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
                 if not ok then return nil, tostring(err) end
                 if not rawget(f, "_blizzard") then fired = fired + 1 end
             elseif type(evs) == "table" and (evs[ev] or evs[H.state9.ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
-                if track and not observed then observed = addonHandler(f.scripts.OnEvent, unchecked) end
+                observe(f.scripts.OnEvent)
                 -- WorldMapFrame forwards events to addon providers. Registration alone is not delivery.
                 local st = cur.st
                 local previous = st.providerDelivered
                 if track and f == rawget(_G, "WorldMapFrame") then
                     st.providerDelivered = function(event, handler)
-                        if event == ev and addonHandler(handler, unchecked) then observed = true end
+                        if event == ev then observe(handler) end
                     end
                 end
                 local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
@@ -938,7 +944,7 @@ local function run(spec, opts)
                 if not ok then return nil, tostring(err) end
                 if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
                     for _, hook in ipairs(f.hooks.OnEvent or {}) do
-                        if track and not observed then observed = addonHandler(hook, unchecked) end
+                        observe(hook)
                         ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
                         if not ok then return nil, tostring(err) end
                     end
@@ -959,10 +965,10 @@ local function run(spec, opts)
         if not l9 then return deliverEvent(source, ev, ...) end
         local st = cur.st
         if ev == "FIRST_FRAME_RENDERED" then st.pendingFirstFrame = nil end
-        local previous = st.currentEvent
-        st.currentEvent = ev
+        local previous, listener, observer = st.currentEvent, st.eventListener, st.observeListener
+        st.currentEvent, st.eventListener = ev, nil
         local count, err = deliverEvent(source, ev, ...)
-        st.currentEvent = previous
+        st.currentEvent, st.eventListener, st.observeListener = previous, listener, observer
         return count, err
     end
     local function fire(...) return dispatch("simulator", ...) end

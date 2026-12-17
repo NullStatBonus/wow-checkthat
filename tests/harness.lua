@@ -2012,7 +2012,11 @@ function H.taint(st)
         end
         local function pack(...) return { n = select("#", ...), ... } end
         local function wrapper(...)
+            -- Only follow a wrapper invoked as the listener, never helpers it calls.
+            local observe = st.eventListener == wrapper and st.observeListener
+            if observe then observe(orig) end
             local r = pack(orig(...))
+            if observe then observe(fn) end
             local prevExec = st.taintedExec
             st.taintedExec = true
             -- A hook that throws does not change what the original returned: the error goes to the error handler.

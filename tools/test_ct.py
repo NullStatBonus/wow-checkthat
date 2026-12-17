@@ -1519,6 +1519,59 @@ end)
                 self.assertEqual(row["fidelity"]["chosenDefaults"], gaps)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_wrapped_event_delivery_tracks_only_executed_addon_callbacks(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+function ns.observe(_, event) ns.last = event end
+""", "tests/test_wrapped.lua": """
+local ct = ...
+local function listen(original, hook)
+    local f, owner = CreateFrame("Frame"), {handler=original}
+    hooksecurefunc(owner, "handler", hook)
+    hooksecurefunc(owner, "handler", function() end)
+    f:RegisterEvent("ACCOUNT_MONEY")
+    f:SetScript("OnEvent", owner.handler)
+end
+ct.test("original", {scenario="original"}, function(ctx)
+    listen(ctx.ns.observe, function() end)
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "ACCOUNT_MONEY", "delivered")
+end)
+ct.test("posthook", {scenario="posthook"}, function(ctx)
+    listen(function() end, ctx.ns.observe)
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "ACCOUNT_MONEY", "delivered")
+end)
+ct.test("helper", function(ctx)
+    local owner = {helper=ctx.ns.observe}
+    hooksecurefunc(owner, "helper", function() end)
+    listen(function() owner.helper(nil, "other") end, function() end)
+    ctx.fire("ACCOUNT_MONEY")
+    ctx.eq(ctx.ns.last, "other")
+end)
+ct.test("unreached", function(ctx)
+    listen(function() error("stop") end, ctx.ns.observe)
+    ctx.raises(function() ctx.fire("ACCOUNT_MONEY") end, "stop")
+    ctx.eq(ctx.ns.last, nil)
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        for name in ("original", "posthook", "unreached", "helper"):
+            delivered = name in ("original", "posthook")
+            args = []
+            if delivered:
+                spec = {"checks": ["delivered"], "eventSequence": ["ACCOUNT_MONEY"]}
+                path.write_text(json.dumps({c: {name: spec} for c in ct.CLIENT_ALIAS}))
+                args = ["--require-scenarios", str(path)]
+            code, out, err = self.run_test(folder, "--name", name, *args, "--confidence", "--format", "json")
+            self.assertEqual(code, 0, err + out)
+            report = json.loads(out)
+            self.assertEqual(report["confidence"]["forever"]["level"], "HIGH")
+            era = report["confidence"]["era"]
+            self.assertEqual(era.get("chosenDefaults", []),
+                             ["eventPayloads.ACCOUNT_MONEY"] if delivered else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_simulator_payload_confidence_preserves_delivery_evidence(self):
         folder = self.folder({"Core.lua": """
 local _, ns = ...
