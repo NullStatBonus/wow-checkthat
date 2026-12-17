@@ -9292,7 +9292,8 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual(fns["C_AddOns.GetAddOnInfo"]["1"]["v"], {"1": {"redacted": True, "len": 7}, "2": {"redacted": True, "len": 7}})
 
     def test_the_probe_and_the_importer_drop_the_same_player_records(self):
-        text = ct._probe_lua_text()
+        # Redaction happens in the research entry, independently of the shared API lists.
+        text = (Path(ROOT) / "tools/ctprobe/CTProbe/CTProbe.lua").read_text(encoding="utf-8")
         m = re.search(r"local VALUE_PEOPLE = \{(.*?)\n\}", text, re.S)
         probe = set(re.findall(r'\[?"?([A-Za-z_.]+)"?\]? = \{ \d', m.group(1)))
         self.assertEqual(probe, set(ct.VALUE_PEOPLE_POSITIONS))
