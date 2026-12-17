@@ -2026,6 +2026,44 @@ end)
                          [["filename", "windows", "nested", "line", "chunk", "trace"]] * 2)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_checks_need_a_callable_and_stored_table_fields(self):
+        labels = ["absent", "wrongType", "masked", "missingField", "extraField", "lazy", "reused",
+                  "callable", "ordinary", "present", "explicit"]
+        folder = self.folder({
+            "checks.json": json.dumps({cl: {"proof": labels} for cl in ct.CLIENT_ALIAS}),
+            "tests/test_proof.lua": """
+local ct = ...
+ct.test("proof", {scenario = "proof"}, function(ctx)
+    ctx.raises(nil, nil, "absent")
+    ctx.raises(function() error("real") end, nil, "absent")
+    ctx.raises(function() error("real") end, "real", "reused")
+    ctx.raises(function() error("other") end, "test_proof.lua", "reused")
+    ctx.raises(false, "boolean", "wrongType")
+    ctx.raises(setmetatable({}, { __metatable = { __call = function() end } }), nil, "masked")
+    local defaults = { __index = {enabled = false} }
+    ctx.same({ settings = setmetatable({}, defaults) }, { settings = {enabled = false} }, "missingField")
+    ctx.same({enabled = true}, setmetatable({}, defaults), "extraField")
+    local lazy = setmetatable({}, { __index = function(t, k) t[k] = 3; return 3 end })
+    ctx.same(lazy, {limit = 3}, "lazy")
+    ctx.same(lazy, {limit = 3}, "lazy")
+    local callable = setmetatable({}, { __metatable = false, __call = function() error("invalid") end })
+    ctx.raises(callable, "invalid", "callable")
+    ctx.raises(function() error("invalid") end, nil, "ordinary")
+    ctx.same(setmetatable({enabled = false}, defaults), {enabled = false}, "present")
+    ctx.eq(setmetatable({}, defaults).enabled, false, "explicit")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder)
+        self.assertEqual(code, 0, err + out)
+        code, out, err = self.run_test(folder, "--require-scenarios", os.path.join(folder, "checks.json"),
+                                       "--format", "json")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["passed"], 2)
+        self.assertEqual([(r["status"], r["missingChecks"]) for r in report["scenarios"]],
+                         [("unverified", labels[:7])] * 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_scenario_rejects_conflicting_checks_even_when_the_error_is_caught(self):
         labels = ["early", "late", "nested", "repeat", "valid"]
         folder = self.folder({

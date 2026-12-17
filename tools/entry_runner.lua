@@ -28,7 +28,7 @@ function Runner.declareCommands(Plan, addon, list)
 end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 local hostPackage = package
-local getinfo = debug.getinfo
+local getinfo, realMetatable = debug.getinfo, debug.getmetatable
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 9
@@ -1231,11 +1231,16 @@ local function run(spec, opts)
     end
     local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
     local failedCheck, rejectedChecks
-    local function failCheck(label, detail)
+    local function rejectCheck(label)
         if opts.checks and type(label) == "string" then
-            -- Catching an assertion cannot turn the same label into evidence later.
+            -- Repeating the label cannot turn a rejected assertion into evidence.
             rejectedChecks = rejectedChecks or {}
             rejectedChecks[label] = true
+        end
+    end
+    local function failCheck(label, detail)
+        if opts.checks and type(label) == "string" then
+            rejectCheck(label)
             local site = getinfo(3, "Sl")
             if site then failedCheck = { label = label, message = ("%s:%d: %s"):format(site.short_src, site.currentline, detail) } end
         end
@@ -1257,7 +1262,7 @@ local function run(spec, opts)
         if opts.checks and type(label) == "string" then opts.checks[#opts.checks + 1] = label end
     end
     local function ctxFor(counts, mocks)
-        local function differ(a, b, path, seen)
+        local function differ(a, b, path, seen, label)
             if type(a) ~= type(b) or type(a) ~= "table" then
                 if a ~= b then return path, a, b end
                 return nil
@@ -1266,8 +1271,17 @@ local function run(spec, opts)
             if seen[a] and seen[a][b] then return nil end
             seen[a] = seen[a] or {}
             seen[a][b] = true
-            for k, v in pairs(b) do local p, x, y = differ(a[k], v, path .. "." .. tostring(k), seen); if p then return p, x, y end end
-            for k, v in pairs(a) do if b[k] == nil then return path .. "." .. tostring(k), v, nil end end
+            -- Check presence before __index can supply or even insert a default.
+            -- Keep the original lookup and diagnostic for ordinary test execution.
+            for k, v in pairs(b) do
+                if opts.checks and rawget(a, k) == nil then rejectCheck(label) end
+                local p, x, y = differ(a[k], v, path .. "." .. tostring(k), seen, label)
+                if p then return p, x, y end
+            end
+            for k, v in pairs(a) do
+                if opts.checks and rawget(b, k) == nil then rejectCheck(label) end
+                if b[k] == nil then return path .. "." .. tostring(k), v, nil end
+            end
             return nil
         end
         local ctx, leave
@@ -1871,7 +1885,7 @@ local function run(spec, opts)
                 checked(what)
             end,
             same = function(got, want, what)
-                local p, x, y = differ(got, want, what or "value", {})
+                local p, x, y = differ(got, want, what or "value", {}, what)
                 if p then failCheck(what, ("%s: expected %s, got %s"):format(p, tostring(y), tostring(x))) end
                 checked(what)
             end,
@@ -1881,6 +1895,11 @@ local function run(spec, opts)
             end,
             -- fn must raise, with the plain text in its error when text is given. Returns the error.
             raises = function(fn, text, what)
+                if opts.checks and type(fn) ~= "function" then
+                    -- An invalid call fails before the callback can run. __metatable can mask __call.
+                    local mt = realMetatable(fn)
+                    if not mt or type(rawget(mt, "__call")) ~= "function" then rejectCheck(what) end
+                end
                 local rok, rerr = pcall(fn)
                 if rok then failCheck(what, ("%s: expected an error, the call returned"):format(what or "raises")) end
                 local detail = text ~= nil and tostring(rerr)
@@ -1888,7 +1907,9 @@ local function run(spec, opts)
                 if detail and not detail:find(expected, 1, true) then
                     failCheck(what, ("%s: expected an error containing %q, got %q"):format(what or "raises", expected, detail))
                 end
-                if not opts.checks or not detail or errorMessage(detail):find(expected, 1, true) then
+                if opts.checks and detail and not errorMessage(detail):find(expected, 1, true) then
+                    rejectCheck(what)
+                else
                     checked(what)
                 end
                 return rerr
