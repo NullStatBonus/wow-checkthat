@@ -3,8 +3,18 @@ ns.revision = SeedLib.revision
 local button = CreateFrame("Button", nil, UIParent)
 ns.button = button
 local active, queued
+local function enterPreview()
+    if SeedDB.previewBackup == nil then SeedDB.previewBackup = SeedDB.preview end
+    SeedDB.preview = true
+end
 CheckThat.OnRun(addon, function(event, info)
     active = event == "start" and info or nil
+    if active then
+        if ns.loaded then enterPreview() end
+    elseif SeedDB.previewBackup ~= nil then
+        SeedDB.preview = SeedDB.previewBackup
+        SeedDB.previewBackup = nil
+    end
 end)
 button:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 8, -12)
 button:SetSize(96, 24)
@@ -70,6 +80,9 @@ end
 button:SetScript("OnEvent", function(_, event, name, success)
     if event == "ADDON_LOADED" and name == addon then
         SeedDB = SeedDB or {}
+        ns.loaded = true
+        if SeedDB.preview == nil then SeedDB.preview = false end
+        if active then enterPreview() end
         if SeedDB.enabled == nil then SeedDB.enabled = true end
         if SeedDB.old then
             SeedDB.count = SeedDB.old

@@ -574,6 +574,10 @@ SEEDS = {
     "overlap": ("if queued == owner then queued = nil end", "queued = nil", "one replacement burst: expected 1, got 2"),
     "replacement": ("owner == active", "active and owner.runId == active.runId", "stale reports: expected 0, got 1"),
     "resume": ("if CheckThat.ActiveRun(addon) then", "if false then", "restored fact: expected [SeedTests] restored=17, got nil"),
+    "preview-reload": ("if SeedDB.previewBackup == nil then", "if not SeedDB.previewBackup then",
+                       "original preview after reload: expected false, got true"),
+    "preview-replaced": ("elseif SeedDB.previewBackup ~= nil then", 'elseif info.reason == "ended" then',
+                         "preview after replacement: expected false, got true"),
     "item-switch": ("and name == ns.pendingItem then", "and ns.pendingItem then",
                     "latest item response: expected ready, got unavailable"),
     "combat-switch": ("ns.pendingUnit = unit", "ns.pendingUnit = ns.pendingUnit or unit",
@@ -643,7 +647,8 @@ def _seeded_report(jobs, sources, local):
                  "combat": [bag, regen],
                  "server": [money, money], "background": [bag], "report-burst": [bag, bag, bag],
                  "overlap": [bag, bag, bag], "disabled": [load, load],
-                 "replacement": [bag, bag], "resume": [load, load]}
+                 "replacement": [bag, bag], "resume": [load, load],
+                 "preview-reload": [load, load], "preview-replaced": [load]}
     cases = {}
     for key, (_, _, diagnostic) in SEEDS.items():
         checks = [diagnostic.split(":")[0]]
@@ -664,6 +669,8 @@ def _seeded_report(jobs, sources, local):
     cases["disabled"]["checks"].extend(["initial setting", "setting disabled"])
     cases["replacement"]["checks"].extend(["new run report", "single new run report"])
     cases["resume"]["checks"].extend(["no initial report", "single restored fact"])
+    cases["preview-reload"]["checks"].extend(["preview active", "preview resumed", "preview backup cleared"])
+    cases["preview-replaced"]["checks"].extend(["preview before replacement", "replacement backup cleared"])
     required = {c: cases for c in clients}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "AddOns"
