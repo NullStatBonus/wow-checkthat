@@ -1055,6 +1055,7 @@ do
         if old.chat and #(old.chat.order or {}) >= ORDER_MAX then M.chat.order = old.chat.order end
         if old.tooltip then M.tooltip = old.tooltip end
         M.behavior = old.behavior
+        M.freezeWrites, M.tableKeys = old.freezeWrites, old.tableKeys
         if old.widgets then M.widgets = old.widgets end -- v17: the widget readings are slow to repeat, and a collect run spans reloads
         CTProbeDB.measure = M
         M.build = table.concat({ GetBuildInfo() }, " ")
@@ -2920,49 +2921,6 @@ local function measureBehavior()
     say("behavior measured: clicks=" .. #out.clickOrder .. " anchor=" .. tostring(out.dragAnchor) .. " edits=" .. #out.editOrder)
 end
 
--- Manual only (#864). Each operation gets a fresh probe-owned table. Keep only
--- whether it raised, never the wrapped key, the table, the answer or an error.
-function ctNS.tableKeys()
-    if InCombatLockdown() then say("tablekeys: wait until combat ends") return end
-    local version, build, _, interface = GetBuildInfo()
-    local api = type(settablesecurity) == "function" and "settablesecurity" or "SetTableSecurityOption"
-    local mark = _G[api]
-    local option = Enum and Enum.TableSecurityOption and Enum.TableSecurityOption.DisallowSecretKeys
-    local out = {revision=1, build=version .. "." .. build, interface=interface, api=api}
-    CTProbeDB.measure = CTProbeDB.measure or {}
-    CTProbeDB.measure.tableKeys = out
-    local function finish(status)
-        out.status, out.complete = status, status == "complete"
-        say("tablekeys: " .. status .. "; /reload to save")
-    end
-    if type(mark) ~= "function" or not option or type(secretwrap) ~= "function"
-        or type(issecretvalue) ~= "function" then return finish("unavailable") end
-    local ok, key = pcall(secretwrap, 17)
-    if not ok then return finish("wrap-rejected") end
-    local checked, wrapped = pcall(issecretvalue, key)
-    if not checked or not wrapped then return finish("no-secret") end
-    local function read(t, k) local value = t[k] end
-    local function write(t, k) t[k] = true end
-    local function rawWrite(t, k) rawset(t, k, true) end
-    for _, mode in ipairs({"plain", "control", "marked"}) do
-        local flags = {}
-        for _, state in ipairs({"absent", "present"}) do
-            local function measure(label, fn)
-                local t = {}
-                if state == "present" then t[17] = false end
-                if mode ~= "control" and not pcall(mark, t, option) then return false end
-                flags[state .. label] = pcall(fn, t, mode == "plain" and 17 or key)
-                return true
-            end
-            if not (measure("Read", read) and measure("Write", write)
-                    and measure("RawRead", rawget) and measure("RawWrite", rawWrite)) then
-                return finish("option-rejected")
-            end
-        end
-        out[mode] = flags
-    end
-    finish("complete")
-end
 
 -- Passive, session-only opt-in. Never index, stringify or save callback arguments.
 ctNS.eventTypes = (function()
@@ -3051,7 +3009,6 @@ function ctNS.tableCheck()
         check("rawReplace", function(t) rawset(t, "x", 2) end)
         check("metatable", function(t) setmetatable(t, {}) end)
     end
-    ctNS.tableKeys()
     say("tablecheck: " .. out.status .. "; /reload to save")
 end
 
@@ -3132,7 +3089,7 @@ SlashCmdList.CTPROBE = function(msg)
             ctNS.inventory(msg:match("^inventory%s*(.-)%s*$"))
         end
     elseif msg == "tablecheck" then ctNS.tableCheck()
-    elseif msg == "tablekeys" then ctNS.tableKeys()
+    elseif msg == "tablekeys" then say("tablekeys: disabled because the client can block table marking")
     elseif msg == "behavior" then measureBehavior()
     elseif msg == "clear" then if log then wipe(log) end; say("cleared")
     elseif msg == "now" then probe()
@@ -3154,5 +3111,5 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, tablekeys, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, eventtypes on or off, harvest, shapes, values, collect, gaps, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, tablecheck, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, eventtypes on or off, harvest, shapes, values, collect, gaps, life, clear") end
 end

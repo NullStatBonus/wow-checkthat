@@ -143,19 +143,15 @@ After `/reload`, run `ct.py values --src <CTProbe.lua>` to update `tools/clients
 
 ### Compare table key access
 
-For a combined check of #864 and #869, run `/ctp tablecheck` once out of combat. Wait for the final `tablecheck:` message and use `/reload`. This includes `/ctp tablekeys`. The additional `CTProbeDB.measure.freezeWrites` record contains build, interface, revision, status and paired flags for six operations on separate frozen scratch tables. Each operation flag records whether the call completed without error. Its `Changed` flag records a difference in fields or metatable. Keep partial or rejected readings separate from completed results. The table key comparison below reads only the key portion.
-
-This optional check for #864 runs only when requested. It has no inventory or collection dependency. Do not rerun the withdrawn inventory. The probe has been tested offline. Native behavior and crash safety have not been verified.
-
-With the current CTProbe installed, stay out of combat. Run `/ctp tablekeys` once. If it reports a status, use `/reload` to save it. Keep the saved file private. Compare it locally with the matching client build.
+For #869, run `/ctp tablecheck` out of combat. Wait for `tablecheck: complete` and use `/reload`. The command tests six operations on separate frozen scratch tables. The saved `CTProbeDB.measure.freezeWrites` flags record whether each call completed without error and whether fields or the metatable changed. Run the comparison on the private file.
 
 ```sh
-ct behavior --table-keys --src /path/to/SavedVariables/CTProbe.lua
+ct behavior --freeze-writes --src /path/to/SavedVariables/CTProbe.lua
 ```
 
-Each operation uses a fresh table. `plain` uses a numeric key on a marked table, `control` uses a wrapped key on an unmarked table and `marked` uses a wrapped key on a marked table. The probe uses the number 17 and tests both an empty table and one with a public entry at 17. It checks normal and raw reads and writes. A true flag means only that the operation returned without raising an error. The probe never compares the wrapped key or saves returned values.
+Exit 0 means all flags agree. Exit 1 names differences. Exit 2 means the reading cannot be compared. A difference can be immediate even if a later integrity check detects the change.
 
-Exit 0 means all flags agree. Exit 1 lists differing operations. Exit 2 means the reading cannot be compared. If wrapping or marking was unavailable or rejected, retain the status from `CTProbeDB.measure.tableKeys` and stop. Never infer support from an incomplete reading. A comparison does not certify private aura handling or add release credit.
+The live `/ctp tablekeys` command is disabled (#971). Forever recorded forbidden actions during table marking. An earlier `complete` status alone cannot establish successful marking. The historical `ct behavior --table-keys` comparison refuses saved logs containing a forbidden CTProbe action. Keep readings private. Do not rerun the withdrawn probe or inventory.
 
 ### Check the verification command
 

@@ -8385,6 +8385,28 @@ class ShapesImport(unittest.TestCase):
 
 class BehaviorProbe(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_freeze_writes_replay_denied_native_operations(self):
+        for client, interface, build in (("era", 11509, "1.15.9.71313"), ("forever", 16001, "1.60.1.71427")):
+            trace = {"revision": 1, "interface": interface, "build": build, "status": "complete"}
+            for op in ("add", "replace", "delete", "rawAdd", "rawReplace", "metatable"):
+                trace[op] = trace[op + "Changed"] = False
+            with unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB":{"measure":{"freezeWrites":trace}}}):
+                def compare(code, message):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        self.assertEqual(ct.main(["behavior", "--freeze-writes", "--src", "sample"]), code)
+                    self.assertIn(message, buf.getvalue())
+                compare(1, "different delete, deleteChanged, replace, replaceChanged")
+                with unittest.mock.patch.object(ct, "offline_behavior", return_value=dict(trace)):
+                    compare(0, "all 12")
+                    for change in (dict(status="freeze-rejected"), dict(revision=True), dict(delete=0),
+                                   dict(interface=True), dict(build="old")):
+                        with unittest.mock.patch.dict(trace, change):
+                            compare(2, "cannot compare")
+                    del trace["addChanged"]
+                    compare(2, "cannot compare")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_table_key_comparison_requires_matching_controls_and_provenance(self):
         for client, api in (("era", "SetTableSecurityOption"), ("forever", "settablesecurity")):
             trace = ct.offline_behavior(client, "table_keys")
@@ -8400,6 +8422,9 @@ class BehaviorProbe(unittest.TestCase):
                         self.assertEqual(ct.main(["behavior", "--table-keys", "--src", "sample"]), code)
                     self.assertIn(expected, buf.getvalue())
                 compare(0, "24")
+                with unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB":{
+                        "measure":{"tableKeys":trace}, "log":["1 combat=false event ADDON_ACTION_FORBIDDEN CTProbe UNKNOWN()"]}}):
+                    compare(2, "forbidden")
                 for change in (dict(complete=False), dict(revision=True), dict(status="option-rejected"),
                                dict(marked={}), dict(plain=dict(trace["plain"], absentRead=1))):
                     with unittest.mock.patch.dict(trace, change):

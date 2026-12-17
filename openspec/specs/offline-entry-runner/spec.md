@@ -7689,15 +7689,15 @@ Live verification SHALL reject a current result that contradicts its saved categ
 - **THEN** the guide requests review and withholds the end command
 
 ### Requirement: Isolated table key probe
-CTProbe SHALL check table key behavior only on an explicit out-of-combat request using new probe-owned tables. Comparison SHALL require all 24 operation flags on the matching client revision and build.
+CTProbe SHALL never mark tables or generate secret keys for the manual table diagnostics. Historical key replay SHALL require complete matching readings and reject logs with forbidden CTProbe actions.
 
 #### Scenario: A raw write differs
-- **WHEN** a marked table accepts a wrapped key for a raw write on only one side
+- **WHEN** an eligible marked table accepts a wrapped key for a raw write on only one side
 - **THEN** comparison names the differing operation without exposing any key or error text
 
 #### Scenario: Marking is unavailable
-- **WHEN** the client refuses the table option
-- **THEN** the reading remains incomplete and supplies no agreement
+- **WHEN** a player invokes the old tablekeys command
+- **THEN** the probe explains that the command is disabled and retains previous evidence
 
 ### Requirement: Separate bundled measurement inventory from addon usage
 Verification SHALL report per-client template counts by source build status and API counts by completeness of current templates. The candidate gate SHALL verify those counts against the checkout separately from addon calls.
@@ -8186,7 +8186,7 @@ Level 9 SHALL record ordered LearnPvpTalents requests only for Forever with an e
 - **THEN** the entire call remains unsupported and records no request
 
 ### Requirement: Measure frozen writes on scratch tables
-CTProbe SHALL offer a manual out-of-combat comparison of direct writes, raw writes and metatable replacement on separate probe-owned frozen tables together with the existing table key check.
+CTProbe SHALL offer a manual out-of-combat comparison of direct writes, raw writes and metatable replacement on separate probe-owned frozen tables. It SHALL preserve saved readings on reload and compare only complete results for the exact client build.
 
 #### Scenario: A write raises
 - **WHEN** the client rejects a write to a frozen table

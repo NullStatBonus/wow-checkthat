@@ -4938,18 +4938,49 @@ def table_key_diff(trace):
     return [g + "." + op for g in groups for op in sorted(operations) if trace[g][op] != offline[g][op]]
 
 
+def freeze_write_diff(trace):
+    operations = ("add", "replace", "delete", "rawAdd", "rawReplace", "metatable")
+    flags = {op + suffix for op in operations for suffix in ("", "Changed")}
+
+    def validate(row):
+        if (not isinstance(row, dict) or type(row.get("revision")) is not int or row["revision"] != 1
+                or row.get("status") != "complete" or type(row.get("interface")) is not int
+                or not toc_client(row["interface"]) or not isinstance(row.get("build"), str) or not row["build"]
+                or any(type(row.get(k)) is not bool for k in flags)):
+            raise ValueError("incomplete or incompatible frozen write reading")
+
+    validate(trace)
+    offline = offline_behavior(toc_client(trace["interface"]), "freeze_writes")
+    validate(offline)
+    if any(trace[k] != offline[k] for k in ("build", "interface")):
+        raise ValueError("frozen write build or interface differs from the offline client")
+    return sorted(k for k in flags if trace[k] != offline[k])
+
+
 def cmd_behavior(a):
-    command = "tablekeys" if a.table_keys else "behavior"
+    command = "tablekeys" if a.table_keys else "tablecheck" if a.freeze_writes else "behavior"
     try:
-        measure = sv_json(a.src)["CTProbeDB"]["measure"]
-        trace = measure["tableKeys" if a.table_keys else "behavior"]
-        differences = table_key_diff(trace) if a.table_keys else behavior_diff(trace, measure if "timers" in measure else None)
+        db = sv_json(a.src)["CTProbeDB"]
+        measure = db["measure"]
+        if a.table_keys:
+            trace = measure["tableKeys"]
+            if any("event ADDON_ACTION_FORBIDDEN CTProbe " in line for line in db.get("log", [])):
+                raise ValueError("forbidden CTProbe action in saved log, cannot trust table marking")
+            differences = table_key_diff(trace)
+            matched = "all 24 table key checks matched"
+        elif a.freeze_writes:
+            trace = measure["freezeWrites"]
+            differences = freeze_write_diff(trace)
+            matched = "all 12 frozen write checks matched"
+        else:
+            trace = measure["behavior"]
+            differences = behavior_diff(trace, measure if "timers" in measure else None)
+            matched = "all four behavior checks matched"
+            if "timers" in measure:
+                matched += " and both timer checks matched"
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"error: cannot compare /ctp {command}:", e, file=sys.stderr)
         return 2
-    matched = "all 24 table key checks matched" if a.table_keys else "all four behavior checks matched"
-    if not a.table_keys and "timers" in measure:
-        matched += " and both timer checks matched"
     print("%s %s: %s" % (toc_client(trace["interface"]), trace["build"],
                           "different " + ", ".join(differences) if differences else matched))
     return int(bool(differences))
@@ -6959,8 +6990,10 @@ def main(argv=None):
     guides.add_argument("--diagnostic-handoff", metavar="DIR", help="replay cards linked to scenario defaults without granting verification")
     p.add_argument("--out", help="write the report to this file instead of stdout")
     p = sub.add_parser("behavior", help=MAINTAINER_NOTE + "compare /ctp behavior with the same client build offline")
-    p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior or /ctp tablekeys")
-    p.add_argument("--table-keys", action="store_true", help="compare the manual /ctp tablekeys reading instead")
+    p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior or /ctp tablecheck")
+    comparisons = p.add_mutually_exclusive_group()
+    comparisons.add_argument("--table-keys", action="store_true", help="compare a historical table key reading")
+    comparisons.add_argument("--freeze-writes", action="store_true", help="compare the manual /ctp tablecheck reading")
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p.add_argument("--selection-pair", action="store_true", help="use the explicit Forever 71427 two-direction selection capture")
     p.add_argument("--preview", action="store_true", help="check calibration after merging with existing readings in memory; write nothing")

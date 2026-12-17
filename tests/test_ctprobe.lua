@@ -35,47 +35,25 @@ for _, client in ipairs({"era", "forever"}) do
         T.eq(data.replace, true)
         T.eq(data.rawAdd, true)
         T.eq(data.delete, true)
-        T.eq(type(CTProbeDB.measure.tableKeys.status), "string")
+        T.eq(CTProbeDB.measure.tableKeys, nil)
         T.ok(has("tablecheck:"))
     end)
 end
 
-test("tablekeys stays manual and records no secret values or error strings", function()
-    probe({client="era", widgets=true})
-    local calls, combat = 0, true
-    _G.InCombatLockdown = function() return combat end
-    _G.Enum.TableSecurityOption = {DisallowSecretKeys=1}
-    local secret = {}
-    _G.secretwrap = function(id) T.eq(id, 17); return secret end
-    _G.issecretvalue = function(k) return k == secret end
-    _G.SetTableSecurityOption = function(t, opt)
-        T.eq(opt, 1)
-        calls = calls + 1
-        setmetatable(t, {__index=function(_, key) if key == secret then error("private") end end})
-    end
-    local function run()
-        SlashCmdList.CTPROBE("tablekeys")
-        return CTProbeDB.measure and CTProbeDB.measure.tableKeys
-    end
-    T.eq(run(), nil)
+test("manual table readings survive reload and neither command calls restricted APIs", function()
+    local keys, frozen = {status="no-secret"}, {status="complete"}
+    probe({client="forever", widgets=true, db={measure={tableKeys=keys,freezeWrites=frozen}}})
+    T.eq(CTProbeDB.measure.freezeWrites, frozen)
+    T.eq(CTProbeDB.measure.tableKeys, keys)
+    local calls = 0
+    local function rejected() calls = calls + 1; error("restricted") end
+    _G.secretwrap, _G.settablesecurity, _G.SetTableSecurityOption = rejected, rejected, rejected
+    _G.InCombatLockdown = function() return false end
+    SlashCmdList.CTPROBE("tablekeys")
+    T.ok(has("tablekeys: disabled"))
+    SlashCmdList.CTPROBE("tablecheck")
     T.eq(calls, 0)
-    combat = false
-    local data = run()
-    T.eq(data.api, "SetTableSecurityOption")
-    T.eq(data.complete, true)
-    T.eq(data.marked.absentRead, false)
-    T.eq(data.control.absentRead, true)
-    T.eq(data.plain.absentRead, true)
-    T.eq(calls, 16)
-    for _, group in ipairs({data.plain, data.control, data.marked}) do
-        local count = 0
-        for _, flag in pairs(group) do T.eq(type(flag), "boolean"); count = count + 1 end
-        T.eq(count, 8)
-    end
-    _G.SetTableSecurityOption = function() error("private") end
-    T.eq(run().status, "option-rejected")
-    _G.SetTableSecurityOption = nil
-    T.eq(run().status, "unavailable")
+    T.eq(CTProbeDB.measure.tableKeys, keys)
 end)
 
 -- Observe dispatch itself. An extra query must fail even if the probe discards
