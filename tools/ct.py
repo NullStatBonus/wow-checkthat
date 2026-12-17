@@ -3175,6 +3175,10 @@ def outcome_matches_assertion(outcome, assertion):
             and ("scope" not in outcome or scope != "run" and outcome["scope"] == scope))
 
 
+def required_assertion_indices(step):
+    return [i for i, a in enumerate(step.get("assertions") or []) if not a.get("diagnostic")]
+
+
 def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None, pending_by_run=None):
     """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
     digest = encode(plan).split("!")[2]
@@ -3228,7 +3232,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None, pe
                     player = "player" in (step.get("verify") or []) and not step.get("auto")
                     assertions = step.get("assertions") or []
                     outcomes = attempt.get("outcomes") or []
-                    required = [i for i, a in enumerate(assertions) if not a.get("diagnostic")]
+                    required = required_assertion_indices(step)
                     if disputed:
                         row["status"] = "selection-conflict"
                     elif attempt.get("evidence") == "contradicts" or attempt.get("claimed", result) != result and result == "fail":

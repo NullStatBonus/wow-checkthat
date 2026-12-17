@@ -1156,6 +1156,31 @@ end)
         block["measuredCalls"] = {"Read": {"exact": -1, "derived": 2, "current": 1}}
         self.assertFalse(self.report(blocks={"era": block})["verified"])
 
+    def test_verification_rejects_cards_that_cannot_supply_required_evidence(self):
+        folder = os.path.join(ct.ROOT, "examples/RowCheck")
+        args = SimpleNamespace(addon=folder, plan=os.path.join(folder, "plans/row.yaml"),
+                               scenarios=None, expect_version="0.1.0", offline_only=True, probe=None, hooks=None)
+        for diagnostic in (False, True):
+            plan = ct.load_yaml(args.plan)
+            card = plan["sections"][0]["steps"][-1]
+            if diagnostic:
+                for assertion in card["assertions"]:
+                    assertion["diagnostic"] = True
+            else:
+                card.pop("assertions")
+                card["verify"] = ["player"]
+            with self.subTest(diagnostic=diagnostic):
+                self.assertEqual(ct.validate(plan), [])
+                with patch.object(ct, "load_yaml", return_value=plan), \
+                        patch.object(ct, "replay_flow", side_effect=AssertionError("reached replay")):
+                    with self.assertRaisesRegex(ValueError, "row.restore.*required assertion"):
+                        v.run(args)
+                self.plan = ct.merge_sections(plan)
+                report = self.report()
+                self.assertFalse(report["offlinePassed"])
+                with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(ValueError, "offline failures"):
+                    v.write_handoff(d, self.plan, report, self.got)
+
     def test_bad_plan_stops_before_simulation(self):
         folder = os.path.join(ct.ROOT, "examples/RowCheck")
         args = SimpleNamespace(addon=folder, plan=os.path.join(folder, "plans/row.yaml"),

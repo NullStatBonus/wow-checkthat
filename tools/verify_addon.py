@@ -76,11 +76,17 @@ def handoff_build(probe, census):
     return observed, ct._value_build(observed) < ct._value_build(census)
 
 
+def cards_without_evidence(plan):
+    return [step["id"] for section in plan["sections"] for step in section["steps"]
+            if not ct.required_assertion_indices(step)]
+
+
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True, pins=None):
     cases = ct.scenario_report(got, required)
     confidence = ct.confidence_report(got)
     predictions = ct.test_predictions({"results": verified_results(got, cases)})
+    unsupported = set(cards_without_evidence(plan))
     seed_checks = {cl: corpus_scan.complete_seeds(seeds[cl]) for cl in ct.CLIENT_ALIAS}
     report = dict(format=REPORT_FORMAT, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
@@ -108,7 +114,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and checks["level"] == "HIGH" and not approximate_calls(measured)
                        and seed_checks[cl]
                        and build and seed["build"] == got["builds"].get(cl) == build
-                       and steps and not missing and not extra and all(p["predicted"] == "pass" for p in predicted.values())
+                       and steps and unsupported.isdisjoint(steps) and not missing and not extra
+                       and all(p["predicted"] == "pass" for p in predicted.values())
                        and (block is None or (block["passed"] == block["total"] > 0
                                              and block["build"] == build and ct.toc_client(block["interface"] or 0) == cl
                                              and block["confidence"]["level"] == "HIGH")))
@@ -1204,6 +1211,9 @@ def run(a, pins=None):
                 raise ValueError(f"offline.tocs.{client} must select the same TOC as ct test for {plan['addon']}")
     # Both TOCs already agree. Catch a stale plan before generating any synthetic evidence.
     issues = ct.quality_warnings(plan)
+    compiled = ct.merge_sections(plan)
+    for sid in cards_without_evidence(compiled):
+        issues.append(f"{sid} needs a required assertion for verify-addon. Keep the player judgment and check the state it depends on.")
     version = ct.version_lag_warning(plan, tocs["era"]["toc"], target=True)
     if version:
         issues.append(version)
@@ -1224,7 +1234,6 @@ def run(a, pins=None):
             blocks[cl] = verify_block(plan, root, reqs, cl, tocs[cl])
     seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
     failures = ct.strict_test_failures(got, ct.census_manifests())
-    compiled = ct.merge_sections(plan)
     builds, inventories = calibration_sources(diagnose=True)
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
                     readings, runs, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
