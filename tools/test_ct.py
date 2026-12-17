@@ -1998,6 +1998,38 @@ end)
                          [["filename", "windows", "nested", "line", "chunk", "trace"]] * 2)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_rejects_conflicting_checks_even_when_the_error_is_caught(self):
+        labels = ["early", "late", "nested", "repeat", "valid"]
+        folder = self.folder({
+            "checks.json": json.dumps({c: {"update": labels} for c in ct.CLIENT_ALIAS}),
+            "tests/test_update.lua": """
+local ct = ...
+ct.test("update", {scenario="update"}, function(ctx)
+    pcall(ctx.eq, 1, 2, "early")
+    ctx.eq(2, 2, "early")
+    ctx.same({1}, {1}, "late")
+    pcall(ctx.same, {1}, {2}, "late")
+    ctx.ok(true, "nested")
+    ctx.raises(function() ctx.ok(false, "nested") end, "expected a true value", "valid")
+    ctx.ok(true, "repeat")
+    ctx.ok(true, "repeat")
+    pcall(ctx.raises, function() end, "missing", "repeat")
+    pcall(ctx.ok, false, "unrelated")
+    ctx.ok(true, "valid")
+end)
+"""}, bare=True)
+        args = (folder, "--format", "json")
+        self.assertEqual(self.run_test(*args)[0], 0)
+        code, out, err = self.run_test(*args, "--require-scenarios", os.path.join(folder, "checks.json"))
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0)
+        self.assertEqual(len(report["scenarios"]), 2)
+        for row in report["scenarios"]:
+            self.assertEqual(row["status"], "unverified")
+            self.assertEqual(row["missingChecks"], labels[:-1])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_required_scenarios(self):
         required = {client: {"sum": ["value", "shape", "valid", "reject"]} for client in ("era", "forever")}
         folder = self.folder({"checks.json": json.dumps(required), "tests/test_cases.lua": """

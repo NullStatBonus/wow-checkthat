@@ -1230,9 +1230,12 @@ local function run(spec, opts)
         return unpack(r, 2, r.n)
     end
     local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
-    local failedCheck
+    local failedCheck, rejectedChecks
     local function failCheck(label, detail)
         if opts.checks and type(label) == "string" then
+            -- Catching an assertion cannot turn the same label into evidence later.
+            rejectedChecks = rejectedChecks or {}
+            rejectedChecks[label] = true
             local site = getinfo(3, "Sl")
             if site then failedCheck = { label = label, message = ("%s:%d: %s"):format(site.short_src, site.currentline, detail) } end
         end
@@ -2420,6 +2423,13 @@ local function run(spec, opts)
     if missing then
         ok = false
         results[#results + 1] = { step = 0, kind = "source", ok = false, detail = table.concat(missing, ", ") }
+    end
+    if rejectedChecks then
+        local checks, kept = opts.checks, 0
+        for _, label in ipairs(checks) do
+            if not rejectedChecks[label] then kept = kept + 1; checks[kept] = label end
+        end
+        for i = kept + 1, #checks do checks[i] = nil end
     end
     table.sort(guessedKeys)
     if providers == 0 then
