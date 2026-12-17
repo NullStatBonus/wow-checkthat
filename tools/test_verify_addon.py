@@ -1375,11 +1375,15 @@ end)
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_focus_replays_original_import_and_excludes_complete_client(self):
         del self.runs["era-private"]["steps"]["row.restore"]
+        self.got["results"].append(dict(client="era", name="unrequired", scenario="unchecked.extra",
+                                        ok=True, predicts=["row.restore"], checks=[]))
         report = self.report()
         with tempfile.TemporaryDirectory() as d:
             v.write_handoff(d, self.plan, report, self.got)
             self.assertEqual((Path(d) / "plan.ct").read_text().strip(), ct.encode(self.plan))
             guide = (Path(d) / "guide.txt").read_text()
+            self.assertNotIn("unchecked.extra", guide)
+            self.assertIn("row.restore · Check the last row after reload · row.restore", guide)
             self.assertIn("/ct focus RowCheck era 0.1.0 rows " + report["planDigest"], guide)
             self.assertNotIn("/ct focus RowCheck forever", guide)
             self.assertEqual(guide.count("/ct import"), 1)
@@ -1565,6 +1569,8 @@ end)
                 self.assertEqual(report["clients"]["era"]["pendingEnd"], [])
 
     def test_handoff_preserves_the_open_run_until_the_visual_card_is_done(self):
+        self.got["results"].append(dict(client="era", name="extra", scenario="unrequired",
+                                        ok=True, predicts=["row.restore"], checks=[]))
         run = self.runs["era-private"]
         run["endedAt"] = None
         visual = run["steps"]["row.restore"]
@@ -1580,6 +1586,7 @@ end)
                 self.assertNotIn("/ct focus", guide)
                 self.assertNotIn("Private User", guide)
                 self.assertIn("Player decision · row.restore", guide)
+                self.assertNotIn("unrequired", guide)
                 self.assertIn("Look at the bottom row without scrolling.", guide)
                 self.assertIn("The full label Row 12 (selected) is visible", guide)
                 self.assertNotIn("Click Select row 12", guide)

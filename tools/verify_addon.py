@@ -64,14 +64,17 @@ def step_observations(runs, plan, digest, version, flavor, steps, unresolved):
     return observations
 
 
+def verified_results(got, cases):
+    # An additional empty test cannot stand in for a scenario with required assertions.
+    checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
+    return [r for r in got["results"] if (r["client"], r.get("scenario")) in checked]
+
+
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True, pins=None):
     cases = ct.scenario_report(got, required)
     confidence = ct.confidence_report(got)
-    # An additional empty test cannot stand in for a scenario with required assertions.
-    checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
-    predictions = ct.test_predictions({"results": [r for r in got["results"]
-                                                    if (r["client"], r.get("scenario")) in checked]})
+    predictions = ct.test_predictions({"results": verified_results(got, cases)})
     seed_checks = {cl: corpus_scan.complete_seeds(seeds[cl]) for cl in ct.CLIENT_ALIAS}
     report = dict(format=REPORT_FORMAT, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
@@ -1011,13 +1014,13 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 close_run("select End run in the card menu")
 
             previous = []
+            linked = verified_results(got, result["scenarios"])
 
             def write_card(step, purpose):
                 nonlocal previous
                 sid = step["id"]
                 mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
-                scenarios = [r["scenario"] for r in got["results"] if r["client"] == client
-                             and r.get("scenario") and sid in r.get("predicts", [])]
+                scenarios = [r["scenario"] for r in linked if sid in r.get("predicts", [])]
                 label = " ".join(f'{sid} · {step["title"]} · {", ".join(scenarios)}'.split())
                 lines.append(f"  {purpose} · {mode} · {label}")
                 requirements = step.get("requires", [])

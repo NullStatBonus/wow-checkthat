@@ -1904,7 +1904,7 @@ For failed item loads (I4), verification checks each lookup form, the request re
 
 Add `--handoff build/review` to either verification command. After the offline checks pass, the tool writes `build/review/plan.ct` and `build/review/guide.txt`. The full verification command can still exit 1 when live evidence is incomplete. Inspect the report before sending a guide. Use a new output folder for each handoff.
 
-The guide groups cards by client. Each card names the step, its role and its offline scenarios. Read the prerequisites, action and expected result under the card title. The automatic checks line lists labeled required assertions. It omits optional diagnostics and raw logs. These labels describe what the game will check. They do not indicate a pass. A resumed run shows only unfinished cards and skips the initial setup instructions.
+The guide groups cards by client. Each card names the step, its role and the required offline scenarios that verified their checks and predicted that step on this client. Read the prerequisites, action and expected result under the card title. The automatic checks line lists labeled required assertions. It omits optional diagnostics and raw logs. These labels describe what the game will check. They do not indicate a pass. A resumed run shows only unfinished cards and skips the initial setup instructions.
 
 Format 16 adds `clients.<client>.probe.sessionBuild` when a newer timer session shares the retained widget check's interface. The guide uses that session for completed checks, conflicts and retries. The widget reading keeps its original `probe.build`. These different builds block live verification. Older reports and matching sessions use `probe.build` for guidance.
 
