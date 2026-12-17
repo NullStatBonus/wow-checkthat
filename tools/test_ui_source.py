@@ -278,6 +278,27 @@ class UISourceTest(unittest.TestCase):
         self.assertEqual(ui.overlaps(before, after, {("api", "B"): "measured"}),
                          [("api", "A"), ("api", "D")])
 
+    def test_fresh_checkout_has_even_sparse_blobs_for_offline_verification(self):
+        with tempfile.TemporaryDirectory() as folder:
+            origin = Path(folder) / "origin"
+            origin.mkdir()
+            ui.git(origin, "init", "-q")
+            ui.git(origin, "config", "uploadpack.allowFilter", "true")
+            source = origin / "Interface/AddOns/UI.lua"
+            source.parent.mkdir(parents=True)
+            source.write_text("return true")
+            (origin / "version.txt").write_text("build")
+            (origin / "excluded.txt").write_text("outside the sparse selection")
+            ui.git(origin, "add", ".")
+            ui.git(origin, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                   "commit", "-qm", "pinned tree")
+            target = Path(folder) / "checkout"
+            with mock.patch.object(ui, "REMOTE", origin.as_uri()):
+                ui.checkout(target, ui.git(origin, "rev-parse", "HEAD"), "build")
+            self.assertFalse((target / "excluded.txt").exists())
+            self.assertEqual(ui.git(target, "show", "HEAD:excluded.txt", local=True),
+                             "outside the sparse selection")
+
     def test_checkout_never_repairs_existing_files(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "git") as git:
             git.side_effect = ["wrong", "pin", "wrong", "pin", "build", " M file.lua"]

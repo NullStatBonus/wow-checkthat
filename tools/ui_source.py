@@ -31,7 +31,8 @@ def checkout(path, pin, build):
             git(tmp, "init", "-q")
             git(tmp, "remote", "add", "origin", REMOTE)
             git(tmp, "sparse-checkout", "set", "--no-cone", "*.lua", "*.toc", "*.xml", "/version.txt")
-            git(tmp, "fetch", "-q", "--depth=1", "--filter=blob:none", "origin", pin)
+            # Offline git status can inspect blobs outside the sparse working tree.
+            git(tmp, "fetch", "-q", "--depth=1", "origin", pin)
             git(tmp, "checkout", "-q", "--detach", pin)
             checkout(Path(tmp), pin, build)
             Path(tmp).rename(path)

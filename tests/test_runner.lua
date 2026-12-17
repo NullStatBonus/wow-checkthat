@@ -9,6 +9,16 @@ local function run(args, env)
     return (out:gsub("EXIT:%d+%s*$", "")), code
 end
 
+test("the mutation runner can run an older checkout with a single character test file", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local out, code = run("-j 1 test_level9_character",
+        "mkdir '" .. dir .. "/tests' && cp tests/run.lua '" .. dir .. "/tests/' && cd '" .. dir ..
+        "' && echo 'print(1)' > tests/test_level9_character.lua && ")
+    T.eq(code, 0, out)
+    T.ok(out:find("1 test file(s), 0 failed", 1, true), out)
+end)
+
 test("run.lua runs every matching file in parallel with the same lines and summary as one at a time", function()
     local serial, c1 = run("-j 1 test_pattern")
     local parallel, c2 = run("-j 4 test_pattern")
@@ -98,7 +108,8 @@ test("run.lua falls back to getconf when nproc and sysctl are unavailable", func
         local file = assert(io.open(dir .. "/" .. name, "w"))
         file:write("#!/bin/sh\n", body, "\n")
         file:close()
-        assert(os.execute("chmod +x '" .. dir .. "/" .. name .. "'") == 0)
+        local ok = os.execute("chmod +x '" .. dir .. "/" .. name .. "'")
+        assert(ok == 0 or ok == true)
     end
     command("nproc", "exit 1")
     command("sysctl", "exit 1")

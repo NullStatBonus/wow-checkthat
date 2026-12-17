@@ -3380,6 +3380,8 @@ end
     string.format = st.level9 and H.gameFormat or rawFormat
     colorSteps = st.level9
     _G.format = string.format
+    -- M5 on both clients exposes global unpack only, even on hosts with Lua 5.2 extensions.
+    if st.level9 then table.pack, table.unpack = nil, nil end
     -- The game's bit library answers unsigned 32-bit numbers (bit.bnot(0) is 4294967295, bit.lshift(1, 31) is 2147483648) and has no
     -- bit.tohex; LuaJIT's answers signed ones (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M5).
     if st.level9 and type(rawget(_G, "bit")) == "table" then

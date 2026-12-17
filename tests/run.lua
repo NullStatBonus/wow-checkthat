@@ -65,8 +65,10 @@ end
 local ls = io.popen("ls " .. dir .. "/test_*.lua 2>/dev/null")
 for line in ls:lines() do
     local matches = not pattern or line:find(pattern, 1, true)
-    if line == "tests/test_level9_character.lua" and not addonOnly then
-        for _, path in ipairs(dofile("tests/character/parts.lua")) do
+    -- Mutation comparisons also use this runner on revisions before the suite was split.
+    local parts = line == "tests/test_level9_character.lua" and not addonOnly and loadfile("tests/character/parts.lua")
+    if parts then
+        for _, path in ipairs(parts()) do
             if matches or path:find(pattern, 1, true) then files[#files + 1] = path end
         end
     elseif matches and (not addonOnly or not isNonAddon(line)) then
@@ -108,9 +110,12 @@ for _, file in ipairs(files) do
 end
 -- A single wave can read the source concurrently without waiting for preparation.
 local prepare = calibrationFiles > jobs
-if prepare and os.execute("luajit tests/calibration_data.lua " .. shq(tmp)) ~= 0 then
-    os.execute("rm -rf " .. shq(tmp))
-    os.exit(1)
+if prepare then
+    local ok = os.execute("luajit tests/calibration_data.lua " .. shq(tmp))
+    if ok ~= 0 and ok ~= true then
+        os.execute("rm -rf " .. shq(tmp))
+        error("calibration data preparation failed")
+    end
 end
 local surfaces = level9Files > 2 * jobs and pcall(require, "string.buffer")
 if surfaces then

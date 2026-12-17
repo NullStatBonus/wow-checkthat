@@ -6,6 +6,9 @@ local readers = W.probeReaders("System")
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     test(name .. " M5 Lua syntax, globals, bit operations and numeric conversions", function()
+        -- Simulate a LuaJIT host built with Lua 5.2 compatibility.
+        H.stub(table, "pack", table.pack or function(...) return { ... } end)
+        H.stub(table, "unpack", unpack)
         W.final(function(ctx, st)
             local actual
             -- Execute the probe's fixed snippets with addon globals, never captured source.
