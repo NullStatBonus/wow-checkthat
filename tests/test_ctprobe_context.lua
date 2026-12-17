@@ -49,4 +49,67 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(CTProbeDB.inventory, nil)
     end)
 end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("passive event evidence retains counts and types only on " .. client, function()
+        local _, _, ns = CP.probe(H, T, { client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+        local function record(event, ...)
+            local captured
+            ns.contextEvidence(client == "era", function(key, row) captured = { key, row } end, event, ...)
+            return captured
+        end
+
+        local secret = {}
+        H.stub(_G, "issecretvalue", function(value) return value == secret end)
+        H.stub(_G, "GetNumQuestChoices", function() return 2 end)
+        H.stub(_G, "GetQuestItemInfo", function(kind, index)
+            T.eq(kind, "choice")
+            T.eq(index, 1)
+            return "item name", nil, secret, nil
+        end)
+        T.same(record("QUEST_COMPLETE", "event text"), { "questChoice", { count = 2, signature = "4:string,nil,secret,nil" } })
+        H.stub(_G, "GetQuestItemInfo", false)
+        T.same(record("QUEST_COMPLETE"), { "questChoice", { count = 2 } })
+        H.stub(_G, "GetNumQuestChoices", function() return secret end)
+        T.eq(record("QUEST_COMPLETE"), nil)
+        H.stub(_G, "GetNumQuestChoices", function() return math.huge end)
+        T.eq(record("QUEST_COMPLETE"), nil)
+
+        local countCalls, rewardCalls = 0, 0
+        local count = 1
+        H.stub(_G, "GetAchievementNumRewards", function(id)
+            countCalls = countCalls + 1
+            T.eq(id, 42)
+            return count
+        end)
+        H.stub(_G, "GetAchievementReward", function(id, index)
+            rewardCalls = rewardCalls + 1
+            T.eq(id, 42)
+            T.eq(index, 1)
+            return "reward name", nil
+        end)
+        T.eq(record("ACHIEVEMENT_EARNED", secret), nil)
+        T.eq(record("ACHIEVEMENT_EARNED", -42), nil)
+        T.eq(record("ACHIEVEMENT_EARNED", 1.5), nil)
+        T.eq(countCalls, 0)
+        T.same(record("ACHIEVEMENT_EARNED", 42), { "achievementReward", { count = 1, signature = "2:string,nil" } })
+        count = 0
+        T.same(record("ACHIEVEMENT_EARNED", 42), { "achievementReward", { count = 0 } })
+        count = 1
+        H.stub(_G, "GetAchievementReward", function() error("private payload") end)
+        T.same(record("ACHIEVEMENT_EARNED", 42), { "achievementReward", { count = 1 } })
+        T.eq(countCalls, 3)
+        T.eq(rewardCalls, 1)
+
+        for _, event in ipairs({ "TRADE_SHOW", "PLAYER_TRADE_CURRENCY", "TRADE_CURRENCY_CHANGED", "TRADE_CLOSED" }) do
+            if client == "era" then
+                T.eq(record(event, "name", nil, secret), nil)
+            else
+                T.same(record(event), { event, { signature = "0:" } })
+                T.same(record(event, "name", nil, secret), { event, { signature = "3:string,nil,secret" } })
+            end
+        end
+        T.eq(record("TRADE_ACCEPT_UPDATE", true), nil)
+    end)
+end
 finish()

@@ -2925,6 +2925,7 @@ end
 -- Passive, session-only opt-in. Never index, stringify or save callback arguments.
 ctNS.eventTypes = (function()
     local frame, active, received, dropped, window
+    local evidence, observe
     local function kind(value)
         if issecretvalue then
             local ok, secret = pcall(issecretvalue, value)
@@ -2958,13 +2959,26 @@ ctNS.eventTypes = (function()
         return true
     end
     return function(msg)
-        if msg == "eventtypes off" and active then
+        local start = msg == "evidence on"
+        local report = start or msg == "evidence" or msg == "evidence off"
+        local key, interface
+        if (start and not observe) or (msg == "eventtypes on" and not active) then
+            local version, build, _, id = GetBuildInfo()
+            key, interface = version .. "." .. build, id
+        end
+        if start and not observe then
+            if InCombatLockdown() then return say("evidence: wait until combat ends") end
+            local db = CTProbeDB.observations
+            if db ~= nil and (type(db) ~= "table" or (db[key] ~= nil and
+                (type(db[key]) ~= "table" or db[key].revision ~= 1 or type(db[key].samples) ~= "table"))) then
+                return say("evidence: incompatible saved data")
+            end
+        end
+        if (msg == "eventtypes off" or (msg == "evidence off" and observe)) and active then
             frame:UnregisterAllEvents()
             frame:SetScript("OnEvent", nil)
-            active = false
-        elseif msg == "eventtypes on" and not active then
-            local version, build, _, interface = GetBuildInfo()
-            local key = version .. "." .. build
+            active, observe = false, nil
+        elseif (msg == "eventtypes on" or start) and not active then
             local events = { "CANCEL_PLAYER_COUNTDOWN", "PLAYER_SOFT_INTERACT_CHANGED",
                 "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP", "UPDATE_EXPANSION_LEVEL" }
             local controls
@@ -2997,6 +3011,7 @@ ctNS.eventTypes = (function()
                 if not window.registered[event] then say("eventtypes: unavailable " .. event) end
             end
             frame:SetScript("OnEvent", function(_, event, ...)
+                if observe and evidence.registered[event] then return observe(event, ...) end
                 if window.controls[event] ~= nil then
                     window.controls[event] = window.controls[event] + 1
                     return
@@ -3014,6 +3029,15 @@ ctNS.eventTypes = (function()
                     window.dropped = window.dropped + 1
                 end
             end)
+        end
+        if start and not observe then
+            evidence, observe = ctNS.startObservations(key, interface < 11600, register, say)
+        end
+        if report then
+            local count = 0
+            if evidence then for _ in pairs(evidence.samples) do count = count + 1 end end
+            say(("evidence: %s, %d samples, %d skipped, %d errors. /reload saves and stops."):format(
+                observe and "on" or "off", count, evidence and evidence.skipped or 0, evidence and evidence.errors or 0))
         end
         local related, detail = 0, ""
         if window then
@@ -3055,7 +3079,7 @@ function ctNS.tableCheck()
 end
 
 SlashCmdList.CTPROBE = function(msg)
-    if msg == "eventtypes" or msg == "eventtypes on" or msg == "eventtypes off" then
+    if msg == "eventtypes" or msg == "eventtypes on" or msg == "eventtypes off" or msg == "evidence" or msg == "evidence off" then
         return ctNS.eventTypes(msg)
     end
     if ctNS.gaps and ctNS.gaps.batch then
@@ -3081,7 +3105,7 @@ SlashCmdList.CTPROBE = function(msg)
     end
     local group = msg:match("^gaps (%a+)$")
     local focused = group and (group == "selection" or group == "watch" or group == "play" or group == "companions" or group == "editmode" or gaps().isBatch(group))
-    if focused or msg == "finish" or msg == "gaps items" or msg == "gaps nodes" or msg == "quick" or msg == "values refresh" or msg == "values next" then
+    if focused or msg == "evidence on" or msg == "finish" or msg == "gaps items" or msg == "gaps nodes" or msg == "quick" or msg == "values refresh" or msg == "values next" then
         if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
             or ctNS.harvestingItems
             or (CTProbeDB.collect and CTProbeDB.collect.running) then
@@ -3090,6 +3114,8 @@ SlashCmdList.CTPROBE = function(msg)
             ctNS.finishReadings()
         elseif msg == "values refresh" or msg == "values next" then
             ctNS.refreshValues(msg == "values next")
+        elseif msg == "evidence on" then
+            ctNS.eventTypes(msg)
         elseif msg == "quick" then
             gaps().quickWidgets()
         elseif group == "selection" then
@@ -3153,5 +3179,5 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, tablecheck, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, eventtypes on or off, harvest, shapes, values, collect, gaps, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, tablecheck, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, eventtypes on or off, evidence on or off, harvest, shapes, values, collect, gaps, life, clear") end
 end

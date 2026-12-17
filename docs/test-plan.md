@@ -637,3 +637,17 @@ Use CTProbe on Era or Forever during normal play. No purchase or other game acti
 2. Type `/ctp eventtypes off`.
    Check: CTProbe says listening is off and shows recorded, dropped and related counts.
    Log: After reload, the window contains only this interval. Earlier signatures remain in CTProbeDB.eventTypes.
+
+## 27. Workflow observation window
+
+Use CTProbe on either client in the open world, outside combat. No match, purchase or trade is required.
+
+1. Type `/ctp evidence on`.
+   Check: CTProbe says evidence and event listening are on.
+   Log: CTProbeDB.observations has the current build and an idle reading when available.
+2. Type `/ctp evidence` after normal play.
+   Check: CTProbe shows sample, skip and error counts.
+   Log: The current window keeps only bounded workflow samples. CTProbeDB.eventTypeSessions holds separate passive counts.
+3. Type `/reload`.
+   Check: The interface reloads and collection stops.
+   Log: The saved window remains available to the offline reader. The next session needs a new opt-in.

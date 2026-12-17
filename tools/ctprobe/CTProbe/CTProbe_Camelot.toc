@@ -9,6 +9,9 @@ CTProbeFont.xml
 GapList.lua
 ItemScope.lua
 CTProbe.lua
+ContextEvidence.lua
+ScoreEvidence.lua
+Observations.lua
 Inventory.lua
 Gaps.lua
 GapsUnit.lua
