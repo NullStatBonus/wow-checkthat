@@ -33,6 +33,14 @@ def current_calls(calls):
         for api, c in calls.items())
 
 
+def supported_trace(trace):
+    """Controls and seeded failures must not depend on unsupported answers."""
+    if not isinstance(trace, dict) or trace.keys() - {"measuredCalls"}:
+        return False
+    calls = trace.get("measuredCalls", {})
+    return current_calls(calls) and not approximate_calls(calls)
+
+
 def step_observations(runs, plan, digest, version, flavor, steps, unresolved):
     """Explain unresolved checks without copying player data or deciding eligibility."""
     observations = {sid: [] for sid in unresolved}

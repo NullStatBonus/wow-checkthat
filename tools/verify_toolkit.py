@@ -133,8 +133,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
         observed = {}
         for row in rows:
             trace = row.get("fidelity", {})
-            if (not isinstance(trace, dict) or trace.keys() - {"measuredCalls"}
-                    or not verify_addon.current_calls(trace.get("measuredCalls", {}))):
+            if not verify_addon.supported_trace(trace):
                 sys.exit(f"Invalid RowCheck {client} scenario fidelity")
             for api, counts in trace.get("measuredCalls", {}).items():
                 observed.setdefault(api, Counter()).update(counts)

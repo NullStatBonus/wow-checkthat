@@ -638,6 +638,7 @@ def complete_seeds(stats):
 
 
 def verdict(control, rows, case, diagnostic):
+    from verify_addon import supported_trace
     if control != "verified":
         return "invalid control"
     if len(rows) != 1 or rows[0].get("scenario") != case:
@@ -646,7 +647,9 @@ def verdict(control, rows, case, diagnostic):
         return "survived"
     if rows[0].get("failedCheck") != diagnostic.split(":", 1)[0]:
         return "wrong diagnostic"
-    return "detected" if rows[0]["detail"].endswith(": " + diagnostic) else "wrong diagnostic"
+    if not rows[0]["detail"].endswith(": " + diagnostic):
+        return "wrong diagnostic"
+    return "detected" if supported_trace(rows[0].get("fidelity", {})) else "unsupported evidence"
 
 
 def seeded_report(jobs, sources=(), local=()):
@@ -672,6 +675,7 @@ def seeded_report(jobs, sources=(), local=()):
 
 def _seeded_report(jobs, sources, local):
     import ct
+    from verify_addon import supported_trace
     clients = CLIENTS
     load = {"event": "ADDON_LOADED", "source": "simulator"}
     bag = {"event": "BAG_UPDATE", "source": "injected"}
@@ -730,7 +734,8 @@ def _seeded_report(jobs, sources, local):
         original = core.read_text(encoding="utf-8")
         clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, force_errors=True, require_ui_source=sources,
                                static_snapshot=os.path.join(HERE, "clients/measured-gaps.json"))
-        controls = {(r["client"], r["scenario"]): r["status"] for r in ct.scenario_report(clean, required)}
+        controls = {(r["client"], r["scenario"]): r["status"] if supported_trace(r.get("fidelity", {})) else "unsupported"
+                    for r in ct.scenario_report(clean, required)}
         loaded_controls = clean.get("uiSourceProviders", {})
         confidence = ct.confidence_report(clean)
         report = {"ok": all(r["ok"] for r in clean["results"]), "clients": {}, "local": []}

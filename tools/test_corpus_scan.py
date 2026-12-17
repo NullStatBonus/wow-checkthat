@@ -2366,6 +2366,9 @@ class SeededTest(unittest.TestCase):
                 gear = next(r for r in controls["results"] if r["client"] == "era" and r["scenario"] == "gear-clear")
                 self.assertEqual(gear["matchedEvents"], [{"event": "PLAYER_EQUIPMENT_CHANGED", "source": "simulator"}] * 3)
                 gear["matchedEvents"].pop()
+                # The clean summary can be HIGH despite an approximate measurement.
+                aura = next(r for r in controls["results"] if r["client"] == "forever" and r["scenario"] == "aura-page")
+                aura["fidelity"] = {"measuredCalls": {"Read": {"nearest": 1, "current": 1}}}
                 return controls
             self.assertEqual(jobs, 1)
             self.assertIn(client, ("era", "forever"))
@@ -2383,7 +2386,8 @@ class SeededTest(unittest.TestCase):
         with patch.object(ct, "addon_tests", run):
             report = cs.seeded_report(3)
         self.assertFalse(report["ok"], report)
-        self.assertEqual(report["clients"]["forever"]["missed"], ["layout"])
+        self.assertEqual(report["clients"]["forever"]["missed"], ["aura-page", "layout"])
+        self.assertEqual(report["clients"]["forever"]["cases"]["aura-page"], "invalid control")
         self.assertEqual(report["clients"]["era"]["missed"], ["gear-clear"])
         self.assertEqual(report["clients"]["era"]["cases"]["gear-clear"], "invalid control")
         self.assertEqual(len(workers), 3)
@@ -2401,6 +2405,7 @@ class SeededTest(unittest.TestCase):
             core = folder / "Core.lua"
             source = core.read_text()
             for code, expected in (('error("' + diagnostic + '")', "wrong diagnostic"),
+                                   (source.replace("8, -12", "8, table.freeze({12})[1]"), "unsupported evidence"),
                                    (source.replace("8, -12", "8, 12"), "detected")):
                 core.write_text(code)
                 run = ct.addon_tests(folder, client="era", name="layout", check_scenarios=True, fail_on_error=True)
@@ -2412,6 +2417,12 @@ class SeededTest(unittest.TestCase):
         self.assertEqual(cs.verdict("failed", [bad], "layout", diagnostic), "invalid control")
         self.assertEqual(cs.verdict("unverified", [bad], "layout", diagnostic), "invalid control")
         self.assertEqual(cs.verdict("verified", [bad], "layout", diagnostic), "detected")
+        def measured(**counts):
+            return dict(bad, fidelity={"measuredCalls": {"Read": counts}})
+        for row in (measured(exact=1, stale=1), measured(derived=1, unknown=1), measured(exact=1, current=1, redacted=1),
+                    measured(nearest=1, current=1), measured(exact=2, current=1), dict(bad, fidelity={"guessedKeys": ["row"]})):
+            self.assertEqual(cs.verdict("verified", [row], "layout", diagnostic), "unsupported evidence")
+        self.assertEqual(cs.verdict("verified", [measured(exact=1, derived=1, current=2)], "layout", diagnostic), "detected")
         for rows in ([], [bad, bad], [dict(bad, failedCheck=None)], [dict(bad, failedCheck="left offset")], [dict(bad, scenario="scroll")], [dict(bad, detail="load error")],
                      [dict(bad, detail="top offset: expected -12, got 0")]):
             self.assertNotEqual(cs.verdict("verified", rows, "layout", diagnostic), "detected")
