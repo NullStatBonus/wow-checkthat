@@ -678,20 +678,40 @@ ROW_FAULTS = {
 }
 
 
-def complete_row_controls(results):
-    return bool(ROW_FAULTS and results == dict.fromkeys(ROW_FAULTS, "detected"))
+def complete_row_controls(results, *, diagnostic=False):
+    allowed = ("detected", "default-dependent") if diagnostic else ("detected",)
+    return bool(ROW_FAULTS and isinstance(results, dict) and results.keys() == ROW_FAULTS.keys()
+                and all(value in allowed for value in results.values()))
+
+
+def row_verdict(control, rows, diagnostic, label):
+    from verify_addon import supported_trace
+    result = verdict(control.get("status"), rows, "row.restore", diagnostic, label=label)
+    clean = control.get("fidelity", {})
+    if result not in ("detected", "unsupported evidence") or supported_trace(clean):
+        return result
+    # A matched failure can guide diagnosis only under the original assumptions.
+    broken = rows[0].get("fidelity", {})
+    defaults = ("chosenDefaults", "typedDefaults")
+    for trace in (clean, broken):
+        if not isinstance(trace, dict) or not supported_trace({k: v for k, v in trace.items() if k not in defaults}):
+            return "unsupported evidence"
+        if any(not isinstance(trace[k], list) or not trace[k] or
+               not all(isinstance(v, str) and v for v in trace[k]) for k in defaults if k in trace):
+            return "unsupported evidence"
+    if any(not set(broken.get(k, ())).issubset(clean.get(k, ())) for k in defaults):
+        return "unsupported evidence"
+    return "default-dependent"
 
 
 def row_controls(required, clean, jobs, sources=(), *, folder=None):
     """Exercise the submitted pilot in temporary copies without player records."""
     import ct
-    from verify_addon import supported_trace
     folder = Path(folder) if folder is not None else Path(ROOT) / "examples" / "RowCheck"
     if (folder / "Core.lua").is_symlink() or not (folder / "Core.lua").is_file():
         raise ValueError("RowCheck fault checks require a regular Core.lua")
     scenario = "row.restore"
-    controls = {r["client"]: r["status"] if supported_trace(r.get("fidelity", {})) else "unsupported"
-                for r in ct.scenario_report(clean, required) if r["scenario"] == scenario}
+    controls = {r["client"]: r for r in ct.scenario_report(clean, required) if r["scenario"] == scenario}
     results = {client: {} for client in CLIENTS}
     original = (folder / "Core.lua").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as tmp:
@@ -718,7 +738,7 @@ def row_controls(required, clean, jobs, sources=(), *, folder=None):
                 return "missing UI source"
             if run["handledErrors"].get(client):
                 return "handled error"
-            return verdict(controls.get(client), run["results"], scenario, diagnostic, label=label)
+            return row_verdict(controls.get(client, {}), run["results"], diagnostic, label)
 
         with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
             for (client, name, _, _), status in zip(tasks, pool.map(exercise, tasks)):

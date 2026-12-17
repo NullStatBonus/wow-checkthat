@@ -157,14 +157,15 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and ct._pos(checks.get("uiSourceProviders"))
                        and ct._pos(seed["confidence"].get("uiSourceProviders"))
                        and (block is None or ct._pos(block["confidence"].get("uiSourceProviders"))))
-        offline = (offline and not (block and block["confidence"].get("mockAnswers"))
-                   and (controls is None or corpus_scan.complete_row_controls(controls.get(cl))))
-        if diagnostic is not None and offline and cl in defaults_only:
+        offline = offline and not (block and block["confidence"].get("mockAnswers"))
+        if (diagnostic is not None and offline and cl in defaults_only
+                and (controls is None or corpus_scan.complete_row_controls(controls.get(cl), diagnostic=True))):
             targets = diagnostic_steps(checks, verified_results(got, scenarios))
             if targets:
                 diagnostic[cl] = targets
         # A matched author mock can test addon logic. It cannot establish a client answer.
-        offline = offline and checks["level"] == "HIGH" and not conditional
+        offline = (offline and checks["level"] == "HIGH" and not conditional
+                   and (controls is None or corpus_scan.complete_row_controls(controls.get(cl))))
         pending_by_run = {}
         evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_by_run=pending_by_run)
         states = {sid: [] for sid in steps}

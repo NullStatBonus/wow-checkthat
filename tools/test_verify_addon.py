@@ -2249,6 +2249,10 @@ end)
             report = json.loads(out.read_text())
             self.assertTrue(report["replayPassed"])
             self.assertFalse(report["offlinePassed"])
+            for row in report["clients"].values():
+                faults = row["workflow"]["controls"]
+                self.assertEqual(faults, dict.fromkeys(v.corpus_scan.ROW_FAULTS, "default-dependent"))
+                self.assertFalse(v.corpus_scan.complete_row_controls(faults))
             guide = (folder / "guide.txt").read_text()
             self.assertEqual(guide.count("/ct focus"), 2)
             self.assertEqual(guide.count("eventPayloads.PLAYER_SOFT_INTERACT_CHANGED"), 2)

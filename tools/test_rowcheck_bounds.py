@@ -18,6 +18,19 @@ from verify_toolkit import packaged_env
 
 @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class RowCheckBounds(unittest.TestCase):
+    def test_diagnostic_fault_cannot_add_an_assumption_or_hide_a_survivor(self):
+        control = dict(status="verified", fidelity=dict(typedDefaults=["first"]))
+        bad = dict(ok=False, scenario="row.restore", failedCheck="row", detail="test: row: clipped")
+        def result(**fields):
+            return corpus_scan.row_verdict(control, [dict(bad, **fields)], "row: clipped", "row")
+        self.assertEqual(result(fidelity=control["fidelity"]), "default-dependent")
+        self.assertEqual(result(fidelity=dict(typedDefaults=["second"])), "unsupported evidence")
+        self.assertEqual(result(fidelity=dict(typedDefaults=None)), "unsupported evidence")
+        self.assertEqual(result(fidelity=dict(chosenDefaults=["first"])), "unsupported evidence")
+        self.assertEqual(result(fidelity=dict(guessedKeys=["first"])), "unsupported evidence")
+        self.assertEqual(result(ok=True), "survived")
+        self.assertEqual(result(failedCheck="wrong"), "wrong diagnostic")
+
     def test_pilot_copy_requires_the_actual_plan_and_a_local_mutation_site(self):
         original = Path(ct.ROOT) / "examples" / "RowCheck"
         plan = ct.merge_sections(ct.load_yaml(original / "plans/row.yaml"))

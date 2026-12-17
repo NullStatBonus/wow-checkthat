@@ -1716,3 +1716,15 @@ The candidate summary SHALL show whether each client and both clients together h
 #### Scenario: One earlier writer
 - **WHEN** only one client has a matching writer
 - **THEN** the ordinary comparison identifies the other client's historical evidence and strict writer review refuses a success report
+
+### Requirement: Diagnose the same assumption across pilot faults
+
+RowCheck SHALL allow diagnostic review when all expected faults fail at the intended checks and only assumptions from the clean scenario remain. Verification SHALL still fail.
+
+#### Scenario: Same assumed event in the clean and broken workflows
+- **WHEN** both workflows use the same default for a predicted card
+- **THEN** the diagnostic guide identifies the default and the fault earns no detection credit
+
+#### Scenario: Additional limitation
+- **WHEN** a mutant relies on an additional default or survives the test
+- **THEN** the diagnostic guide stays blocked
