@@ -1480,6 +1480,7 @@ return function(env)
             if type(_G.GetClassInfo) ~= "function" then return nil end
             local name, file, cid = _G.GetClassInfo(id)
             if name then return { className = name, classFile = file, classID = cid } end
+            if client == "era" and id == 0 then return nil end
         end
 
         -- No target, no nameplates, no open dialog, no talents tree loaded, no auras by id.

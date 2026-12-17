@@ -3,6 +3,51 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
 for _, client in ipairs(W.BOTH) do
     local name, toc = unpack(client)
+    test(name .. " absent focus positions and idle Era queries keep empty fields", function()
+        W.ok(9, function()
+            T.eq(W.J(UnitPosition("focus")), name == "era" and "nil|nil|nil|nil" or "nil|nil|nil|0")
+            if name == "era" then
+                T.eq(W.J(C_CreatureInfo.GetClassInfo(0)), "nil")
+                T.eq(W.J(GetTradeSkillReagentInfo(1, 1)), "nil|nil|nil|nil")
+                T.eq(W.J(GetCraftReagentInfo(1, 1)), "nil|nil|nil|nil")
+            end
+        end, toc)
+    end)
+    test(name .. " missing items, spells, forms and quest objectives preserve nil fields", function()
+        W.ok(9, function()
+            T.eq(W.J(C_Item.GetItemNameByID(1)), "nil")
+            T.eq(W.J(C_Item.GetItemQualityByID(1)), "nil")
+            T.eq(W.J(FindSpellBookSlotBySpellID(133)), "nil")
+            T.eq(W.J(GetShapeshiftFormID()), "nil")
+            T.eq(W.J(GetQuestLogLeaderBoard(1, 1)), "nil|nil|nil")
+            T.eq(W.J(C_Map.GetPlayerMapPosition(1414, 1)), "nil")
+            if name == "forever" then T.eq(W.J(C_QuestLog.GetQuestWatchType(1)), "nil") end
+        end, toc)
+    end)
+    test(name .. " absent units, auras and unknown ranges return one nil", function()
+        W.ok(9, function(ctx)
+            local function absent(api, ...)
+                T.eq(select("#", ...), 1, api)
+                T.eq((...), nil, api)
+            end
+            for _, api in ipairs({ "UnitGUID", "UnitSex", "UnitPhaseReason", "UnitGetIncomingHeals",
+                    "UnitThreatSituation", "UnitPvpClassification" }) do
+                absent(api, _G[api]("focus"))
+            end
+            absent("lead", UnitThreatPercentageOfLead("focus", "target"))
+            absent("token", UnitTokenFromGUID("target"))
+            absent("aura name", C_UnitAuras.GetAuraDataBySpellName("player", "1", "HELPFUL"))
+            absent("player aura", C_UnitAuras.GetPlayerAuraBySpellID(133))
+            absent("unit aura", C_UnitAuras.GetUnitAuraBySpellID("player", 1))
+            absent("spell range", C_Spell.IsSpellInRange(133, "target"))
+            absent("item range", C_Item.IsItemInRange(6948, "target"))
+            ctx.character({ target = { name = "Wolf", guid = "Creature-123", inRange = false } })
+            T.eq(UnitGUID("target"), "Creature-123")
+            T.eq(UnitTokenFromGUID("Creature-123"), "target")
+            T.eq(C_Spell.IsSpellInRange(133, "target"), false)
+            T.eq(C_Item.IsItemInRange(6948, "target"), false)
+        end, toc)
+    end)
     test(name .. " stat and equipment queries preserve trailing results", function()
         W.ok(9, function(ctx)
             local forever = name == "forever"

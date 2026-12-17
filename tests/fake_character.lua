@@ -778,10 +778,18 @@ return function(env)
 
     -- ===== units =====
     local function onUnit(path, fn, absent, wrap)
+        -- CTProbe: these single-result queries return one nil for an absent unit.
+        local single = path == "UnitGUID" or path == "UnitSex" or path == "UnitPhaseReason"
+            or path == "UnitGetIncomingHeals" or path == "UnitThreatSituation"
+            or path == "UnitThreatPercentageOfLead" or path == "UnitPvpClassification"
         def(path, function(before, u, ...)
             local r = unitRec(u)
             if r then return fn(r, u, ...) end
             if absent ~= nil then return absent end
+            if single then
+                if before then return (before(u, ...)) end
+                return nil
+            end
             if before then return before(u, ...) end
         end, wrap)
     end
@@ -1121,6 +1129,7 @@ return function(env)
         for _, u in ipairs({ "softenemy", "softfriend", "softinteract" }) do
             if S[u] and S[u].guid == g then return u end
         end
+        return nil
     end)
     -- MainActionBarFrame queries the interaction offered by the addressed unit.
     onUnit("UnitHasLootInteraction", function(r) return r.lootInteraction == true end, false)
@@ -1901,12 +1910,15 @@ return function(env)
     end
     d["C_UnitAuras.GetAuraDataBySpellName"] = function(u, name, f)
         for _, a in ipairs(auraList(u)) do if a.name == name and accepts(a, f) then return auraData(u, a) end end
+        return nil
     end
     d["C_UnitAuras.GetPlayerAuraBySpellID"] = function(id)
         for _, a in ipairs(auraList("player")) do if a.spellId == id then return auraData("player", a) end end
+        return nil
     end
     d["C_UnitAuras.GetUnitAuraBySpellID"] = function(u, id)
         for _, a in ipairs(auraList(u)) do if a.spellId == id then return auraData(u, a) end end
+        return nil
     end
     d["C_UnitAuras.GetUnitAuras"] = function(u, f, max)
         local out = {}
@@ -2206,6 +2218,7 @@ return function(env)
         d.GetQuestLogLeaderBoard = function(n, i)
             local q = objectiveEntry(i); local o = q and q.objectives and q.objectives[n]
             if o then return o.text, o.type or "monster", o.done and true or false end
+            return nil, nil, nil
         end
     end
     local function removeQuest(index)
@@ -3698,6 +3711,7 @@ return function(env)
     d.GetTradeSkillReagentInfo = function(i, n)
         local r = recipes()[i]; local g = r and r.reagents and r.reagents[n]
         if g then local it = itemOf(g.id and g or { id = g[1], count = g[2] }); return it.name, it.texture, g.count or g[2] or 1, count(it.id) end
+        return nil, nil, nil, nil
     end
 
     -- ===== mail, guild, currencies, cursor =====
@@ -4749,6 +4763,8 @@ return function(env)
             local inst, x, y = worldPos()
             if inst ~= nil then return x, y, 0, inst end
         end
+        -- Both pins keep all four fields for an absent unit.
+        if not unitRec(u) then return nil, nil, nil, client == "forever" and 0 or nil end
         if before then return before(u) end
     end)
     local function project(map, inst, wx, wy)
@@ -4768,11 +4784,11 @@ return function(env)
     end
     def("C_Map.GetPlayerMapPosition", function(before, map, u)
         local l, m = loc(), cmap()
-        if lower(u) ~= "player" or not l.mapID then if before then return before(map, u) end end
+        if lower(u) ~= "player" or not l.mapID then if before then return (before(map, u)) end end
         if map == l.mapID then return vec(l.x or 0.5, l.y or 0.5) end
         local inst, wx, wy = worldPos()
         if inst == nil or not m.GetWorldPosFromMapPos then return nil end
-        return project(map, inst, wx, wy)
+        return (project(map, inst, wx, wy))
     end)
     -- MapDocumentation: prefer an explicit map. Otherwise use the smallest containing rectangle in the same instance.
     do
@@ -5248,7 +5264,8 @@ return function(env)
     local function inRange(before, _, unit, ...)
         local r = unitRec(unit or "target")
         if r and r.inRange ~= nil then return r.inRange and true or false end
-        if before then return before(_, unit, ...) end
+        if before then return (before(_, unit, ...)) end
+        return nil
     end
     def("C_Spell.IsSpellInRange", inRange)
     -- SpellDocumentation: notify only on transitions, including loss of a
@@ -5431,8 +5448,8 @@ return function(env)
         local it = knownItem(id)
         return it and it.maxStack
     end)
-    def("C_Item.GetItemNameByID", function(before, id) local it = knownItem(id); if it then return it.name end; if before then return before(id) end end)
-    def("C_Item.GetItemQualityByID", function(before, id) local it = knownItem(id); if it then return it.quality end; if before then return before(id) end end)
+    def("C_Item.GetItemNameByID", function(before, id) local it = knownItem(id); if it then return it.name end; if before then return (before(id)) end; return nil end)
+    def("C_Item.GetItemQualityByID", function(before, id) local it = knownItem(id); if it then return it.quality end; if before then return (before(id)) end; return nil end)
     -- The completed quests fill the table a caller passes (wiki: API GetQuestsCompleted).
     d.GetQuestsCompleted = function(t)
         t = type(t) == "table" and t or {}
@@ -8655,7 +8672,7 @@ return function(env)
     end
     d.GetShapeshiftFormID = function()
         local form = forms()[d.GetShapeshiftForm()]
-        if form then return form.formID end
+        return form and form.formID
     end
     d.GetShapeshiftFormCooldown = function(i)
         local f = forms()[tonumber(i) or 0]
@@ -9526,7 +9543,7 @@ return function(env)
         d["C_AssistedCombat.GetRotationSpells"] = function() return copy((S.player.assistedCombat or {}).rotation or {}) end
     end
     d.IsSpellKnownOrOverridesKnown = d.IsSpellKnown
-    d.FindSpellBookSlotBySpellID = function(id) return slotFor(id) end
+    d.FindSpellBookSlotBySpellID = function(id) return (slotFor(id)) end
     d.GetSpellCharges = function(spell)
         local id = spellFrom(spell)
         local c = id and S.cooldowns.charges and S.cooldowns.charges[id]
@@ -11141,6 +11158,7 @@ return function(env)
     d.GetCraftReagentInfo = function(i, n)
         local it = reagent(crafts()[tonumber(i) or 0], n)
         if it then return it.name, it.texture, it.count, count(it.id) end
+        return nil, nil, nil, nil
     end
     d.GetCraftReagentItemLink = function(i, n) local it = reagent(crafts()[tonumber(i) or 0], n); return it and it.link end
     d.GetCraftItemLink = function(i) local r = crafts()[tonumber(i) or 0]; if r and r.item then return itemOf(r.item).link end end

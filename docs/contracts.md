@@ -2109,6 +2109,14 @@ Both clients returned three item levels and three expertise percentages. Camelot
 
 Level 9 uses exact current samples for an absent atlas after fixture lookup, numeric unit comparisons that returned nothing and equipment queries with the slot omitted. For example, `GetInventoryItemID("player")` returned no results on Era and one zero on Forever. An explicit nil slot is a different call. These exceptions do not use neighboring samples.
 
+## Missing query fields (#937)
+
+Era 71313 and Forever 71427 CTProbe values show one nil for an absent focus with `UnitGUID`, `UnitSex`, `UnitPhaseReason`, `UnitGetIncomingHeals`, `UnitThreatSituation`, `UnitThreatPercentageOfLead` and `UnitPvpClassification`. A failed `UnitTokenFromGUID` lookup also has one result.
+
+Both builds recorded one nil for missing `C_UnitAuras` lookups by spell name, player spell ID and unit spell ID. Unknown item and spell ranges have one nil. An explicit out-of-range fixture returns false. With no simulated item request pending, missing `C_Item.GetItemNameByID`, `C_Item.GetItemQualityByID`, `C_Map.GetPlayerMapPosition`, `FindSpellBookSlotBySpellID` and `GetShapeshiftFormID` results also have one field. Forever recorded the same for `C_QuestLog.GetQuestWatchType`. A missing `GetQuestLogLeaderBoard` objective returns three nils on both clients.
+
+For an absent focus, `UnitPosition` returned four nils on Era and three nils followed by 0 on Forever. The model uses that last value for absent units. The recording does not establish whether the value changes on other continents. Era returned four nils for missing reagent slots in `GetTradeSkillReagentInfo` and `GetCraftReagentInfo`, and one nil for `C_CreatureInfo.GetClassInfo(0)`. These counts do not establish how the client validates other arguments.
+
 ## Populated query results (#933, #934)
 
 The Era 71313 Hunter and Forever 71427 Rogue samples establish result counts for these states. A different character, an empty slot or a closed panel can change the answer.

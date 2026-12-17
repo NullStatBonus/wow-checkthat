@@ -8361,6 +8361,7 @@ return function(env)
         local q = questById(id)
         if q and q.worldWatchType ~= nil then return q.worldWatchType end
         if q and q.watched then local e = rawget(_G, "Enum"); return type(e) == "table" and type(e.QuestWatchType) == "table" and e.QuestWatchType.Manual or 1 end
+        return nil
     end)
     def("C_QuestLog.GetNextWaypointText", function(id) local q = questById(id); if q and q.waypointText then return q.waypointText end end)
     def("C_QuestLog.GetSelectedQuest", function() local qs = quests(); return qs.selectedQuestID or 0 end)

@@ -4745,7 +4745,7 @@ test("bar-capi state: the quest log answers watch, selection, failure and abando
         local left = #ctx.character().quests
         ctx.advance(0)
         return a .. "#" .. w .. "#" .. J(before, left, sel, C_QuestLog.GetSelectedQuest(), q("GetQuestInfo", 11), q("GetQuestInfo", 12), q("GetMaxNumQuestsCanAccept") == MAX_QUESTLOG_QUESTS, table.concat(got, ","))
-    end, FOREVER), "returned [nil|nil|true|false|true|false|Go east|0#true|true|false|true#2|1|11|0|nil|nil|true|QUEST_WATCH_LIST_CHANGED|12|true,QUEST_WATCH_LIST_CHANGED|12|false,QUEST_REMOVED|11|false]")
+    end, FOREVER), "returned [nil|nil|true|false|true|false|Go east|0|nil#true|true|false|true#2|1|11|0|nil|nil|true|QUEST_WATCH_LIST_CHANGED|12|true,QUEST_WATCH_LIST_CHANGED|12|false,QUEST_REMOVED|11|false]")
 end)
 
 -- gap U4: measured on Era 1.15.9 (CTProbe v16, 239 of 239 health), a full bar reads 1: UnitHealthPercent is a ratio, so half a bar reads 0.5.
