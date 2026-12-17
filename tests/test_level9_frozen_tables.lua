@@ -50,6 +50,37 @@ for _, client in ipairs({ W.ERA, W.FOREVER }) do
         end, client)
     end)
 
+    test(client.." global mutation aliases honor frozen tables", function()
+        W.withState(9, function(ctx)
+            T.eq(wipe, table.wipe)
+            T.eq(tinsert, table.insert)
+            T.eq(tremove, table.remove)
+            T.eq(sort, table.sort)
+            local mutations = {
+                tinsert = function(t) tinsert(t, 3) end,
+                tremove = function(t) tremove(t) end,
+                sort = function(t) sort(t) end,
+                wipe = function(t) wipe(t) end,
+                ["table.wipe"] = function(t) table.wipe(t) end,
+                ["table.removemulti"] = function(t) table.removemulti(t, 1, 2) end,
+                tUnorderedRemove = function(t) tUnorderedRemove(t, 1) end,
+                tDeleteItem = function(t) tDeleteItem(t, 1) end,
+            }
+            if client == W.FOREVER then
+                mutations["table.removeunordered"] = function(t) table.removeunordered(t, 1) end
+                mutations["table.removevalue"] = function(t) table.removevalue(t, 1) end
+            end
+            for name, mutate in pairs(mutations) do
+                local t = table.freeze({ 2, 1 })
+                local ok, err = pcall(mutate, t)
+                T.ok(not ok and tostring(err):find("frozen", 1, true), name)
+                T.same(t, { 2, 1 })
+                mutate({ 2, 1 })
+            end
+            clean(ctx)
+        end, client)
+    end)
+
     test(client.." frozen identity is shallow and preserves indexing and delegated writes", function()
         W.withState(9, function(ctx)
             local sink, nested = {}, {}

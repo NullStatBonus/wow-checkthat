@@ -64,6 +64,18 @@ return function(env)
         end
         _G.rawset, _G.setmetatable = guarded(rawset, env.disallowedSecretKey), guarded(setmetatable)
         table.insert, table.remove, table.sort = guarded(table.insert), guarded(table.remove), guarded(table.sort)
+        -- The harness binds the global aliases before installing level 9.
+        -- Unordered removal can overwrite the first slot before calling remove.
+        if tinsert then _G.tinsert = table.insert end
+        if tremove then _G.tremove = table.remove end
+        if sort then _G.sort = table.sort end
+        if wipe then
+            _G.wipe = guarded(wipe)
+            if table.wipe then table.wipe = wipe end
+        end
+        if tUnorderedRemove then _G.tUnorderedRemove = guarded(tUnorderedRemove) end
+        if table.removeunordered then table.removeunordered = guarded(table.removeunordered) end
+        if table.removemulti then table.removemulti = guarded(table.removemulti) end
         function st.frozenTableChanged()
             for t, snapshot in next, frozen do
                 if not rawequal(meta(t), snapshot.mt) then return true end
