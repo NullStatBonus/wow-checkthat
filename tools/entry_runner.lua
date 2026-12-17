@@ -763,7 +763,15 @@ local function run(spec, opts)
         end
     end
 
-    local function tableViolation(st)
+    local function stateViolation(st)
+        local blocked = st.blockedActions
+        if blocked and #blocked > 0 then
+            local kind = "combat"
+            for _, action in ipairs(blocked) do
+                if action.restriction then kind = "protected"; break end
+            end
+            return ("%d blocked %s action(s), first: %s"):format(#blocked, kind, tostring(blocked[1].action))
+        end
         if st.frozenTableChanged and st.frozenTableChanged() then
             return "frozen table contents or metatable changed"
         end
@@ -774,10 +782,12 @@ local function run(spec, opts)
 
     local function stopLoad()
         -- Audit while the old globals and addon namespace still retain their tables.
-        if opts.forceErrors and l9 and cur.st then
-            local violation = tableViolation(cur.st)
-            if violation then
+        if l9 and cur.st and (opts.testName or opts.forceErrors) then
+            local violation = stateViolation(cur.st)
+            if violation and opts.forceErrors then
                 results[#results + 1] = { step = 0, kind = "error", ok = false, detail = violation }
+            elseif violation then
+                runWarnings[#runWarnings + 1] = "Level 9 state violation: " .. opts.testName .. ": " .. violation
             end
         end
         if cur.unhide then cur.unhide(); cur.unhide = nil end
@@ -1675,15 +1685,7 @@ local function run(spec, opts)
                 if #handledList > 0 then
                     error(("ctx.assertClean: %d handled error(s), first: %s"):format(#handledList, tostring(handledList[1].message)), 2)
                 end
-                if #(cur.st.blockedActions or {}) > 0 then
-                    local blocked = cur.st.blockedActions
-                    local kind = "combat"
-                    for _, action in ipairs(blocked) do
-                        if action.restriction then kind = "protected"; break end
-                    end
-                    error(("ctx.assertClean: %d blocked %s action(s), first: %s"):format(#blocked, kind, tostring(blocked[1].action)), 2)
-                end
-                local violation = tableViolation(cur.st)
+                local violation = stateViolation(cur.st)
                 if violation then error("ctx.assertClean: " .. violation, 2) end
                 if not aopts.allowTaint then
                     if cur.st.tainted and next(cur.st.tainted) ~= nil then

@@ -2773,7 +2773,7 @@ def confidence_report(got):
         fresh = (got.get("freshSavedReads") or {}).get(cl, [])
         if passed + failed == 0:
             level = "UNTESTED"
-        elif failed > 0 or errs:
+        elif failed > 0 or errs or any(w.startswith("Level 9 state violation: ") for w in (got.get("warnings") or {}).get(cl, [])):
             level = "LOW"
         elif providers == 0 or ui_errors or stubs or set(nils).difference(fresh) or defaults or chosen or guessed or any(c.get("unmatched") for c in mocks.values()):
             level = "PARTIAL"

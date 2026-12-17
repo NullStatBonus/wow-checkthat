@@ -2879,6 +2879,56 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         self.assertNotIn("second skipped", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_verification_rejects_silent_blocked_actions(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+function ns.update()
+    EditMacro(1, nil, nil, "modified")
+end
+function ns.move()
+    SetMoveEnabled(true)
+end
+""", "tests/test_actions.lua": """
+local ct = ...
+local function combat(ctx)
+    ctx.character({ macros = {{ name = "Example", body = "original" }} })
+    ctx.combat(true)
+end
+ct.test("early", { failOnError = false }, function(ctx)
+    combat(ctx)
+    ctx.ns.update()
+    ctx.eq(GetMacroBody(1), "original")
+    ctx.combat(false)
+    ctx.reload()
+end)
+ct.test("protected", function(ctx)
+    ctx.ns.move()
+end)
+ct.test("deferred", function(ctx)
+    combat(ctx)
+    ctx.combat(false)
+    ctx.ns.update()
+    ctx.eq(GetMacroBody(1), "modified")
+    ctx.reload()
+end)
+"""}, bare=True)
+        ordinary = ct.addon_tests(folder, fail_on_error=True)
+        self.assertTrue(all(r["ok"] for r in ordinary["results"]), ordinary["results"])
+        confidence = ct.confidence_report(ordinary)
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual(confidence[client]["level"], "LOW", client)
+            self.assertTrue(any("early: 1 blocked combat" in w for w in ordinary["warnings"][client]))
+        forced = ct.addon_tests(folder, force_errors=True)
+        for client in ct.CLIENT_ALIAS:
+            rows = {r["name"]: r for r in forced["results"] if r["client"] == client}
+            self.assertTrue(rows["deferred"]["ok"], rows)
+            for name, reason in (("early", "blocked combat action(s), first: EditMacro"),
+                                 ("protected", "blocked protected action(s), first: SetMoveEnabled")):
+                with self.subTest(client=client, case=name):
+                    self.assertFalse(rows[name]["ok"], rows)
+                    self.assertIn(reason, rows[name]["detail"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_verification_checks_table_integrity_across_loads(self):
         folder = self.folder({"tests/test_integrity.lua": """
 local ct = ...
@@ -2908,6 +2958,10 @@ end)
 """}, bare=True)
         ordinary = ct.addon_tests(folder, fail_on_error=True)
         self.assertTrue(all(r["ok"] for r in ordinary["results"]), ordinary["results"])
+        confidence = ct.confidence_report(ordinary)
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual(confidence[client]["level"], "LOW", client)
+            self.assertTrue(any("frozen: frozen table" in w for w in ordinary["warnings"][client]))
         forced = ct.addon_tests(folder, force_errors=True)
         for client in ct.CLIENT_ALIAS:
             rows = {r["name"]: r for r in forced["results"] if r["client"] == client}

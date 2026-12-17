@@ -8003,3 +8003,14 @@ Forced level 9 verification SHALL fail a test if a retained frozen table changed
 #### Scenario: Secret key at exit
 - **WHEN** a marked table retains a secret key at test completion
 - **THEN** verification reports the violation without including the key or value
+
+### Requirement: Blocked actions in verified addon tests
+Level 9 forced verification SHALL reject recorded blocked actions even when the client did not raise a Lua error.
+
+#### Scenario: Blocked edit followed by reload
+- **WHEN** an addon attempts a blocked macro edit during combat and the test reloads
+- **THEN** forced verification fails with the blocked action name
+
+#### Scenario: Ordinary test result
+- **WHEN** a passing addon test leaves a blocked action or retained table violation
+- **THEN** the ordinary report preserves its result, identifies the test in a warning and sets client confidence to LOW

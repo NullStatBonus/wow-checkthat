@@ -170,7 +170,7 @@ for _, t in ipairs(tests) do
         local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
         local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
+            testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
         if checks then
             res.fidelity = scenarioCalls(calls, rok and r)
