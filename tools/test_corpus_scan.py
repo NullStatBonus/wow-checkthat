@@ -336,6 +336,43 @@ class CoverageTest(unittest.TestCase):
             {"event": "UNIT_SPELLCAST_CHANNEL_STOP", "trigger": "cast", "received": 3, "required": 4, "maximum": 5},
         ])
 
+    def test_event_samples_compare_exact_current_signatures_only(self):
+        name = "CANCEL_PLAYER_COUNTDOWN"
+        rows = ["test\t" + name + "\t2\tnil,boolean"]
+        data = {name: {"2:nil,boolean": 2, "3:nil,boolean,nil": 1, "2:secret,boolean": 1},
+                "ACCOUNT_MONEY": {"0:": 1}}
+        report = cov.compare_event_types("era", data, rows)
+        self.assertEqual(report[name], {"2:nil,boolean": "matched", "3:nil,boolean,nil": "different",
+                                        "2:secret,boolean": "opaque"})
+        self.assertEqual(report["ACCOUNT_MONEY"], {"0:": "unmodeled"})
+        self.assertEqual(report["HONOR_LEVEL_UPDATE"], {})
+        self.assertNotIn("PLAYERBANKBAGSLOTS_CHANGED", report)
+        for bad in ({"PLAYERBANKBAGSLOTS_CHANGED": {"0:": 1}}, {name: {"1:private": 1}},
+                    {name: {"1:nil,boolean": 1}}, {name: {"0:": True}}, {name: {"0:": 0}}, {name: []}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                cov.compare_event_types("era", bad, rows)
+
+    def test_event_type_cli_uses_current_build_and_excludes_injected_rows(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "CTProbe.lua")
+            args = ["--client", "forever", "--event-types", path]
+            for build, trigger, code in (("1.60.1.71346", "cast", 2), ("1.60.1.71427", "incoming-cast", 1),
+                                         ("1.60.1.71427", "cast", 0)):
+                with open(path, "w") as f:
+                    f.write('CTProbeDB = {private="hidden", eventTypes={["%s"]={CANCEL_PLAYER_COUNTDOWN='
+                            '{["2:nil,boolean"]=1}}}}' % build)
+                with mock.patch.object(cov, "event_rows", return_value=[
+                        trigger + "\tCANCEL_PLAYER_COUNTDOWN\t2\tnil,boolean"]), \
+                        mock.patch("sys.stderr"), mock.patch("builtins.print") as output:
+                    if code == 2:
+                        with self.assertRaises(SystemExit) as error:
+                            cov.main(args)
+                        self.assertEqual(error.exception.code, 2)
+                    else:
+                        self.assertEqual(cov.main(args), code)
+                        self.assertNotIn("hidden", output.call_args.args[0])
+                        self.assertIn("matched" if not code else "unmodeled", output.call_args.args[0])
+
     def test_event_aliases_use_lua_types_on_both_tracks(self):
         rows = {
             "UNIT_SPELLCAST_STOP": "number,string,number,string",

@@ -2964,7 +2964,74 @@ function ctNS.tableKeys()
     finish("complete")
 end
 
+-- Passive, session-only opt-in. Never index, stringify or save callback arguments.
+ctNS.eventTypes = (function()
+    local frame, active, seen, dropped
+    local function kind(value)
+        if issecretvalue then
+            local ok, secret = pcall(issecretvalue, value)
+            if not ok or secret then return "secret" end
+        end
+        return type(value)
+    end
+    return function(msg)
+        if msg == "eventtypes off" and active then
+            frame:UnregisterAllEvents()
+            frame:SetScript("OnEvent", nil)
+            active = false
+        elseif msg == "eventtypes on" and not active then
+            local version, build, _, interface = GetBuildInfo()
+            local key = version .. "." .. build
+            local events = { "CANCEL_PLAYER_COUNTDOWN", "PLAYER_SOFT_INTERACT_CHANGED",
+                "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP", "UPDATE_EXPANSION_LEVEL" }
+            if interface >= 11500 and interface < 11600 then
+                events[6], events[7], events[8] = "ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"
+            elseif interface >= 16000 and interface < 16100 then
+                events[6] = "PLAYERBANKBAGSLOTS_CHANGED"
+            else return say("eventtypes: unsupported client") end
+            if CTProbeDB.eventTypes == nil then CTProbeDB.eventTypes = {} end
+            if type(CTProbeDB.eventTypes) ~= "table" then return say("eventtypes: invalid saved data") end
+            local data = CTProbeDB.eventTypes[key]
+            if data == nil then data = {} end
+            if type(data) ~= "table" then return say("eventtypes: invalid saved build data") end
+            CTProbeDB.eventTypes[key] = data
+            frame, active, seen, dropped = frame or CreateFrame("Frame"), true, 0, 0
+            for _, event in ipairs(events) do
+                local ok, registered = pcall(frame.RegisterEvent, frame, event)
+                if not ok or registered == false then say("eventtypes: unavailable " .. event) end
+            end
+            frame:SetScript("OnEvent", function(_, event, ...)
+                local n = select("#", ...)
+                if n > 8 then dropped = dropped + 1; return end
+                local types = {}
+                for i = 1, n do types[i] = kind(select(i, ...)) end
+                local signature = n .. ":" .. table.concat(types, ",")
+                local counts = data[event]
+                if counts == nil then counts = {} end
+                if type(counts) ~= "table" then dropped = dropped + 1; return end
+                local count = counts[signature]
+                if count == nil then
+                    local size = 0
+                    for _ in pairs(counts) do
+                        size = size + 1
+                        if size >= 16 then dropped = dropped + 1; return end
+                    end
+                elseif not isnum(count) or count < 1 or count % 1 ~= 0 then
+                    dropped = dropped + 1; return
+                end
+                counts[signature] = (count or 0) + 1
+                data[event], seen = counts, seen + 1
+            end)
+        end
+        say(("eventtypes: %s, recorded %d, dropped %d. /reload saves and stops."):format(
+            active and "on" or "off", seen or 0, dropped or 0))
+    end
+end)()
+
 SlashCmdList.CTPROBE = function(msg)
+    if msg == "eventtypes" or msg == "eventtypes on" or msg == "eventtypes off" then
+        return ctNS.eventTypes(msg)
+    end
     if ctNS.gaps and ctNS.gaps.batch then
         if msg == "gaps stop" then
             if ctNS.gaps.stopEditMode then ctNS.gaps.stopEditMode() end
@@ -3059,5 +3126,5 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, tablekeys, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, values, collect, gaps, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, tablekeys, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, eventtypes on or off, harvest, shapes, values, collect, gaps, life, clear") end
 end

@@ -366,16 +366,49 @@ def write_revision_evidence(out, captures):
             writer.writerow(fields + scopes)
 
 
+def event_rows(surface):
+    run = subprocess.run(["luajit", "tools/coverage_events.lua", str(surface["interface"])],
+                         cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+    return run.stdout.splitlines()
+
+
+def compare_event_types(client, samples, rows):
+    """Compare whole tuples. A signature match says nothing about the native trigger."""
+    names = {"CANCEL_PLAYER_COUNTDOWN", "PLAYER_SOFT_INTERACT_CHANGED", "UNIT_SPELLCAST_CHANNEL_STOP",
+             "UNIT_SPELLCAST_EMPOWER_STOP", "UPDATE_EXPANSION_LEVEL"}
+    names.update({"ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"}
+                 if client == "era" else {"PLAYERBANKBAGSLOTS_CHANGED"})
+    if not isinstance(samples, dict) or not samples or not names.issuperset(samples):
+        raise ValueError("No usable event samples for this client")
+    simulated = {name: set() for name in names}
+    for line in rows:
+        trigger, event, count, types = line.split("\t")
+        if event in names and not trigger.startswith("incoming-"):
+            simulated[event].add(count + ":" + types)
+    allowed = {"nil", "boolean", "number", "string", "table", "function", "userdata", "thread", "secret"}
+    report = {name: {} for name in names}
+    for name, signatures in samples.items():
+        if not isinstance(signatures, dict) or not 1 <= len(signatures) <= 16:
+            raise ValueError("Invalid event sample group")
+        for key, count in signatures.items():
+            arity, sep, tail = key.partition(":")
+            fields = tail.split(",") if tail else []
+            if (not sep or arity != str(len(fields)) or len(fields) > 8 or not allowed.issuperset(fields)
+                    or type(count) is not int or count < 1):
+                raise ValueError("Invalid event signature or count")
+            report[name][key] = ("opaque" if "secret" in fields else "matched" if key in simulated[name]
+                                 else "different" if simulated[name] else "unmodeled")
+    return report
+
+
 def event_delivery(client, usage, *, inventory=False):
     """Count each used event once even when several simulator actions reach the fixture."""
     with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
         surface = json.load(f)
-    run = subprocess.run(["luajit", "tools/coverage_events.lua", str(surface["interface"])],
-                         cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+    rows = event_rows(surface)
     weights = {name: row[0] for name, row in usage.items() if row[0]}
     with open(os.path.join(HERE, "events", client + ".json"), encoding="utf-8") as f:
         manifest = json.load(f)
-    rows = run.stdout.splitlines()
     report = _event_report(client, surface, manifest, weights, rows)
     if inventory:
         if (manifest.get("client") != client or manifest["build"] != surface["build"]
@@ -613,6 +646,7 @@ def report(client, families, result, prev, top_rows):
 def main(argv=None, *, ui_files=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--client", choices=("era", "forever"), action="append")
+    p.add_argument("--event-types", metavar="CTProbe.lua", help="compare passive callback types for one --client")
     p.add_argument("--inventory", action="store_true", help="include unused census APIs in CSVs and the full event catalog in JSON")
     p.add_argument("--check-base", metavar="DIR", help="only check for standalone API regressions against DIR")
     p.add_argument("--usage", default=USAGE)
@@ -620,6 +654,20 @@ def main(argv=None, *, ui_files=None):
     p.add_argument("--out", default=OUT)
     p.add_argument("--min-families", type=int, default=3, help="the release bar counts names at least this many families use")
     args = p.parse_args(argv)
+    if args.event_types:
+        import ct
+        if len(args.client or []) != 1 or args.check_base or args.inventory:
+            p.error("--event-types needs exactly one --client and runs separately from inventory and base checks")
+        client = args.client[0]
+        with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
+            surface = json.load(f)
+        try:
+            samples = ct.sv_json(args.event_types)["CTProbeDB"]["eventTypes"][surface["build"]]
+            comparison = compare_event_types(client, samples, event_rows(surface))
+        except (KeyError, TypeError, ValueError, OSError):
+            p.error("Missing or invalid CTProbe event types for " + surface["build"])
+        print(json.dumps(dict(client=client, build=surface["build"], events=comparison), sort_keys=True))
+        return int(any(status != "matched" for group in comparison.values() for status in group.values()))
     if args.check_base is not None:
         failed = False
         for client in args.client or ("era", "forever"):
