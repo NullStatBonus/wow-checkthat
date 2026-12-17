@@ -448,6 +448,63 @@ local function uncheckedPayload(name, event, kinds, ...)
     return false
 end
 
+-- Optional maintainer trace. Observe the first matching call before confidence
+-- filtering, including the stock Lua caller behind a simulator bridge.
+local function traceGaps(st, trace, prefix, deps, foldPath, events)
+    local roots = {}
+    local function addRoot(path, owner)
+        if path then roots[#roots + 1] = { path, owner } end
+    end
+    addRoot(st.testPrefix, "test")
+    addRoot(prefix, "addon")
+    if st.uiSource then addRoot("@" .. st.uiSource.folder .. "/", "stock") end
+    for _, d in ipairs(deps) do
+        local folder = foldPath(d.toc):match("^.*/")
+        if folder then addRoot("@" .. folder, "dependency") end
+    end
+    -- Tests can be inside the addon, or contain a fixture addon.
+    table.sort(roots, function(a, b) return #a[1] > #b[1] end)
+    local function source(path)
+        for _, root in ipairs(roots) do
+            local base = root[1]
+            if path:sub(1, #base) == base then return root[2], path:sub(#base + 1) end
+        end
+    end
+    st.gapPhase = "load"
+    st.traceGap = function(name, phase, handler)
+        if not trace.wanted[name] then return end
+        local owner, file, line, via
+        for level = 2, 18 do
+            local info = getinfo(handler or level, "Sl")
+            if not info then break end
+            local src = info.source or ""
+            if info.what ~= "C" then
+                if src:sub(1, 1) ~= "@" then break end
+                local kind, path = source(src)
+                if kind and not owner then
+                    owner, file = kind, path
+                    -- Inline XML handlers compile as separate chunks starting at line 1.
+                    local n = handler and info.linedefined or info.currentline
+                    if n > 0 and file:lower():match("%.lua$") then line = n end
+                    if owner ~= "stock" then break end
+                elseif kind and kind ~= "stock" then
+                    via = kind
+                    break
+                end
+            end
+            if handler then break end
+        end
+        owner = owner or "unknown"
+        phase = phase or st.gapPhase
+        local event = st.currentEvent and events[st.currentEvent] and st.currentEvent or nil
+        local key = table.concat({name, owner, phase, event or "", via or ""}, ":")
+        if trace.seen[key] then return end
+        trace.seen[key] = true
+        trace.rows[#trace.rows + 1] = { name = name, owner = owner, phase = phase,
+            file = file, line = line, event = event, via = via }
+    end
+end
+
 -- spec is a decoded table. opts.root is the repository root (default "."); opts.prepare(H, st) runs after the
 -- fake client is built, so a test can add the "real" values a mock will replace. opts.loaded(ns, st, n) runs after
 -- load n of the addon (1 for the first, then once for each reload or group), so a test can drive the addon's own code.
@@ -910,6 +967,7 @@ local function run(spec, opts)
             and uncheckedPayload(ev, events[ev], fieldKinds, ...) and ev
         local track = opts.eventSequence or unchecked
         local function observe(fn)
+            if cur.st.traceGap then cur.st.traceGap(ev, nil, fn) end
             if not track or observed then return end
             observed = addonHandler(fn, unchecked)
             if l9 then cur.st.eventListener = fn end
@@ -985,8 +1043,11 @@ local function run(spec, opts)
         local st = cur.st
         if ev == "FIRST_FRAME_RENDERED" then st.pendingFirstFrame = nil end
         local previous, listener, observer = st.currentEvent, st.eventListener, st.observeListener
+        local phase = st.gapPhase
+        if st.traceGap and phase ~= "injected" then st.gapPhase = source end
         st.currentEvent, st.eventListener = ev, nil
         local count, err = deliverEvent(source, ev, ...)
+        if st.traceGap then st.gapPhase = phase end
         st.currentEvent, st.eventListener, st.observeListener = previous, listener, observer
         return count, err
     end
@@ -1135,6 +1196,7 @@ local function run(spec, opts)
                         error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
                     end
                     self.events[ev] = true
+                    if st.traceGap then st.traceGap(ev, "registration") end
                     return ev
                 end
                 rawset(f, "RegisterEvent", function(self, ev)
@@ -1256,6 +1318,7 @@ local function run(spec, opts)
         cur.unhide = hideGlobals(hidden)
         local ns = {}
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
+        if l9 and opts.gapTrace then traceGaps(cur.st, opts.gapTrace, sourcePrefix, deps, H.foldPath, events) end
         cur.stopEmpty = H.recordEmptyCalls(cur.st, { sourcePrefix }, testSkip, opts.measuredCalls, opts.chosenDefaults, ns, opts.mockAnswers)
         local ok, err
         local lok, lerr = xpcall(function()
@@ -1318,6 +1381,7 @@ local function run(spec, opts)
                 end
             end
         end, tostring)
+        if st.traceGap then st.gapPhase = "call" end
         if not lok then return false, "the runner failed while loading: " .. lerr end
         if ok and opts.loaded then -- test code: it runs with the hidden globals back, and its error fails the load
             cur.unhide()

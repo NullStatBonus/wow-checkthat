@@ -2094,6 +2094,7 @@ return function(env)
             end
             if add then nextList[#nextList + 1] = { cb = cb, unit = unit } end
             listeners[event] = nextList[1] and nextList or nil
+            if add and st.traceGap then st.traceGap(event, "registration") end
         end
         local function unitChange(event, cb, unit, add)
             if type(unit) ~= "string" then error("unit token required", 3) end

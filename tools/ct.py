@@ -2479,7 +2479,7 @@ def addon_snapshots(directory, clients):
     return paths
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=()):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2550,6 +2550,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
                                          "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
+            if gap_trace is not None:
+                payload["gapTrace"] = gap_trace[cl]
             if cl in pins:
                 payload["uiHelpers"] = ui_helpers
                 payload["uiSource"] = os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()])
@@ -2610,7 +2612,12 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         unexplained = collections.defaultdict(set)
         measured = {cl: {} for cl in tocs}
         mocks = {cl: {} for cl in tocs}
+        traces = {cl: [] for cl in tocs} if gap_trace is not None else {}
         for cl, path, res, printed in completed:
+            if gap_trace is not None:
+                if res.get("gapTrace") != {} and not isinstance(res.get("gapTrace"), list):
+                    raise ValueError("level 9 gap trace unavailable")
+                traces[cl].extend(as_list(res["gapTrace"]))
             rel = shown(path)
             if printed.strip():
                 outputs[(cl, rel)] = printed
@@ -2675,6 +2682,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if cl in warned:
                 warned[cl].extend(restriction_warnings(chosen.get(cl, ()), (e["name"] for e in empty[cl])))
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
+            **({"gapTrace": traces} if gap_trace is not None else {}),
             "measuredCalls": measured, "mockAnswers": mocks,
             "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
             "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,

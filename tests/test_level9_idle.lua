@@ -438,6 +438,39 @@ local function customAura()
 end
 
 if H.uiSourceDir("forever") then
+    test("custom aura: stock table security lowers confidence only for the calling addon", function()
+        local create = assert(loadstring([[
+            local f = CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+            f:AddAuraGroup("buff", "HELPFUL", {})
+        ]], "@" .. H.foldPath("tests/fixtures/MockAddon/Aura.lua")))
+        local trace = { wanted = { settablesecurity = true }, rows = {}, seen = {} }
+        local result = Runner.run({ toc = FOREVER, level = 9, steps = {{hook = "check"}} }, {
+            uiSource = H.uiSourceDir("forever"), gapTrace = trace, testDir = "tests",
+            hooks = { check = function()
+                create()
+                local helper = CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+                helper:AddAuraGroup("buff", "HELPFUL", {})
+            end },
+        })
+        T.ok(result.ok, result.loadError or result.steps[1].detail)
+        T.eq(#trace.rows, 2)
+        T.eq(trace.rows[1].via, "addon")
+        T.eq(trace.rows[2].via, "test")
+        local row = trace.rows[1]
+        T.eq(row.owner, "stock")
+        T.ok(row.file:match("Blizzard_AuraContainer/Blizzard_AuraContainerGroups.lua$"))
+        T.eq(row.line, 28)
+        local hits = 0
+        for _, e in ipairs(result.emptyCalls) do
+            if e.name == "settablesecurity" then
+                hits = hits + e.count
+                T.ok(e.defaulted)
+                T.eq(e.args, nil)
+            end
+        end
+        T.eq(hits, 1)
+    end)
+
     test("custom aura: pinned group manager owns frame assignments across refreshes", function()
         local f, st = customAura()
         local original = st.stockAuraGroups.CreateAuraGroupManager

@@ -90,6 +90,11 @@ end
 
 local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 if job.checkScenarios or job.trackMeasurements then out.measuredCalls = {} end
+local trace
+if job.gapTrace then
+    out.gapTrace = {}
+    trace = { wanted = job.gapTrace, rows = out.gapTrace, seen = {} }
+end
 -- Keep the existing file totals, including calls from tests with no scenario.
 local function scenarioCalls(calls, run)
     local evidence = {}
@@ -170,7 +175,7 @@ for _, t in ipairs(tests) do
         local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
         local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
+            gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
         if checks then
             res.fidelity = scenarioCalls(calls, rok and r)

@@ -1026,6 +1026,72 @@ class AddonTests(unittest.TestCase):
         return code, buf.getvalue(), err.getvalue()
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_gap_trace_observes_callers_without_altering_confidence(self):
+        folder = self.folder({
+            "TestedAddon_Vanilla.toc": "## Interface: 11509\n## Dependencies: Helper\nCore.lua\nUI.xml\n",
+            "../Helper/Helper.toc": "## Interface: 11509\nHelper.lua\n",
+            "../Helper/Helper.lua": "GetWarGameQueueStatus()",
+            "UI.xml": '<Ui><Frame name="Trace972"><Scripts><OnLoad>GetNumScenarios()</OnLoad></Scripts></Frame></Ui>',
+            "Core.lua": """local _, ns = ...
+GetAchievementReward(42, "private-payload")
+GetAchievementReward(43)
+RegisterEventCallback("PLAYER_ENTERING_WORLD", function() end)
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_LOGIN")
+f:RegisterEvent("ACCOUNT_MONEY")
+f:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then GuildMasterAbsent() else GetInspectTalent() end
+end)
+function ns.run()
+    CreateFrame("EditBox"):ResetInputMode()
+    assert(loadstring("GetInspectTalent()", "hidden"))()
+    table.freeze({})
+    if StartAuction then StartAuction(1, 2, 3) end
+    if false then GetLFGRoleUpdateMember() end
+end
+""",
+            "tests/test_trace.lua": """local ct = ...
+ct.test("gap trace", function(ctx)
+    ctx.ns.run()
+    GetWarGameQueueStatus()
+    ctx.fire("ACCOUNT_MONEY")
+end)
+""",
+        }, bare=True)
+        targets = dict.fromkeys(("GetAchievementReward", "GetWarGameQueueStatus", "GetInspectTalent",
+                                "GetNumScenarios", "GetLFGRoleUpdateMember", "StartAuction", "GuildMasterAbsent",
+                                "table.freeze", "widgetMethods.ResetInputMode", "ACCOUNT_MONEY", "PLAYER_ENTERING_WORLD"), True)
+        normal = ct.addon_tests(folder)
+        self.assertNotIn("gapTrace", normal)
+        self.assertTrue(all(r["ok"] for r in normal["results"]), normal["results"])
+        traced = ct.addon_tests(folder, gap_trace=dict.fromkeys(("era", "forever"), targets))
+        rows = traced.pop("gapTrace")
+        self.assertEqual(normal, traced)
+        self.assertNotIn("private-payload", json.dumps(rows))
+        self.assertNotIn(folder, json.dumps(rows))
+        for client, hits in rows.items():
+            by = {(r["name"], r["owner"], r["phase"]): r for r in hits}
+            self.assertEqual(len(by), len(hits))
+            self.assertEqual(by["GetAchievementReward", "addon", "load"]["line"], 2)
+            self.assertEqual(by["GuildMasterAbsent", "addon", "simulator"]["event"], "PLAYER_LOGIN")
+            self.assertEqual(by["GetInspectTalent", "addon", "injected"]["event"], "ACCOUNT_MONEY")
+            self.assertIn(("PLAYER_ENTERING_WORLD", "addon", "registration"), by)
+            self.assertIn(("PLAYER_ENTERING_WORLD", "addon", "simulator"), by)
+            self.assertIn(("ACCOUNT_MONEY", "addon", "registration"), by)
+            self.assertIn(("ACCOUNT_MONEY", "addon", "injected"), by)
+            self.assertIn(("GetWarGameQueueStatus", "test", "call"), by)
+            self.assertIn(("widgetMethods.ResetInputMode", "addon", "call"), by)
+            self.assertIn(("table.freeze", "addon", "call"), by)
+            self.assertEqual(by["GetInspectTalent", "unknown", "call"],
+                             {"name": "GetInspectTalent", "owner": "unknown", "phase": "call"})
+            self.assertFalse(any(r["name"] == "GetLFGRoleUpdateMember" for r in hits))
+            self.assertEqual(("StartAuction", "addon", "call") in by, client == "era")
+            if client == "era":
+                self.assertEqual(by["GetWarGameQueueStatus", "dependency", "load"]["file"], "Helper.lua")
+                self.assertEqual(by["GetNumScenarios", "addon", "load"]["file"], "UI.xml")
+                self.assertNotIn("line", by["GetNumScenarios", "addon", "load"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_workers_share_only_their_clients_bundled_readings(self):
         folder = self.folder({"tests/test_" + name + ".lua":
             'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(12589)), ctx.client == "era" and 10251 or 10445) end)'

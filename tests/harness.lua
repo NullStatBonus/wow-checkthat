@@ -3712,12 +3712,15 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         if file and st.testPrefix and file:sub(1, #st.testPrefix) == st.testPrefix then return false end
     end
     hear = function(name, defaulted, ...)
+        if st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen") then st.traceGap(name) end
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
         -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
         local src
         local widget = defaulted == true and name:match("^widgetMethods%.")
         local camera = widget or name == "GetUICameraInfo"
         local measurement = defaulted == "exact" or defaulted == "derived" or defaulted == "nearest"
+        -- A custom aura group calls settablesecurity through the stock Lua map and a simulator bridge.
+        local auraMap = name == "settablesecurity" and st.stockAuraGroups
         local clientFrame
         for level = 3, 12 do -- 1 hear (onEmpty and onDefault tail-call it, leaving no frame), 2 the stub, 3 its caller
             local info = debug.getinfo(level, "S")
@@ -3730,9 +3733,9 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
                 break
             end
             -- Shared helpers can sit between a price fallback and the addon.
-            local model = (measurement or defaulted == "chosen") and file:sub(1, #modelPrefix) == modelPrefix
+            local model = (measurement or defaulted == "chosen" or auraMap) and file:sub(1, #modelPrefix) == modelPrefix
                 and file:sub(#modelPrefix + 1):match("^fake_[%w_]+%.lua$")
-            local stock = measurement and stockPrefix and file:sub(1, #stockPrefix) == stockPrefix
+            local stock = (measurement or auraMap) and stockPrefix and file:sub(1, #stockPrefix) == stockPrefix
                 and ("/" .. file:sub(#stockPrefix + 1)):match("/Blizzard_[^/]+/")
             -- Look through camera helpers to attribute their native calls to the caller.
             if model or stock then
