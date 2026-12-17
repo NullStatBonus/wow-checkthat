@@ -1452,3 +1452,12 @@ Strict drift, addon verification and failed fact replay SHALL require a verdict 
 
 - **WHEN** a completed retry passes after an earlier failure with no recorded number
 - **THEN** the missing number alone does not invalidate the final pass
+
+### Requirement: Reconcile pilot scenario calls
+
+Author verification SHALL include available scenario call details. Candidate verification SHALL reject a RowCheck summary whose clean controls conflict with the scenario details.
+
+#### Scenario: Inconsistent client summary
+
+- **WHEN** a RowCheck scenario reports a simulated default or its measured calls disagree with client totals
+- **THEN** the candidate checker withholds the claim

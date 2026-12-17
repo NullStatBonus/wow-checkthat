@@ -27,7 +27,7 @@ class Candidate(unittest.TestCase):
         mocked = patch.object(verify_addon, "calibration_sources", return_value=(self.builds, self.inventories))
         mocked.start()
         self.addCleanup(mocked.stop)
-        self.data = dict(format=16, verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
+        self.data = dict(format=17, verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
                          strictFailures=0, seededControlsPassed=True, conflictingRevisions=0, unreadableRevisions=0,
                          planDigest=ct.encode(self.plan).split("!")[2], clients={}, private="sensitive")
         for client, builds in self.builds.items():
@@ -50,6 +50,8 @@ class Candidate(unittest.TestCase):
     def test_claim_includes_tree_and_only_reviewed_fields(self):
         self.data["clients"]["era"]["measuredCalls"] = {
             "sensitive": dict(exact=2, derived=1, current=3), "Other": dict(derived=2, current=2)}
+        era = self.data["clients"]["era"]
+        era["scenarios"][0]["fidelity"] = {"measuredCalls": era["measuredCalls"]}
         result = live.summary(self.data, "a" * 40)
         self.assertEqual(result["clients"]["era"]["measuredCalls"], dict(apis=2, exact=2, derived=3))
         self.assertEqual(result["clients"]["forever"]["measuredCalls"], dict(apis=0, exact=0, derived=0))
@@ -143,6 +145,17 @@ class Candidate(unittest.TestCase):
                         self.assertEqual(out.getvalue(), "")
                 self.assertEqual(seen, [False, True])
 
+    def test_candidate_rejects_scenario_calls_inconsistent_with_totals(self):
+        era = self.data["clients"]["era"]
+        row = era["scenarios"][0]
+        for trace in ({"chosenDefaults": ["GetNumDisplayChannels"]}, {"mockAnswers": {"Read": {"matched": 1}}},
+                      {"measuredCalls": {"Read": {"derived": 1, "current": 1}}}):
+            with self.subTest(trace=trace), patch.dict(row, fidelity=trace), self.assertRaises(SystemExit):
+                live.summary(self.data, "a" * 40)
+        era["measuredCalls"] = {"Read": {"derived": 1, "current": 1}}
+        with self.assertRaises(SystemExit):
+            live.summary(self.data, "a" * 40)
+
     def test_invalid_measurement_counts_cannot_support_a_claim(self):
         for counts in (None, {}, dict(current=0), dict(exact=True, current=1), dict(current=1, derived=1.0),
                        dict(exact=2, derived=-1, current=1), dict(exact="1", current=1),
@@ -188,9 +201,9 @@ class Candidate(unittest.TestCase):
                     if change == "missing":
                         del data["format"]
                     elif change == "previous":
-                        data["format"] = 15
+                        data["format"] = 16
                     elif change == "float":
-                        data["format"] = 16.0
+                        data["format"] = 17.0
                     elif change == "conflict":
                         row["probeConflicts"] = {"row.restore": ["open-fail"]}
                     elif change == "session":

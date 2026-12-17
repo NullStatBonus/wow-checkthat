@@ -1,5 +1,6 @@
 """Run the two-client offline gate from the trusted ZIP built by this checkout."""
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -124,13 +125,24 @@ def check_pilot(data, plan, *, live=False, pins=None):
                 or not counts_match(result, required=len(cases), exercised=len(cases))
                 or len(rows) != len(cases) or {r.get("scenario") for r in rows} != set(cases)):
             sys.exit(f"Incomplete RowCheck {client} scenario coverage")
+        # The pilot has only required tests and no offline block. Every measured
+        # answer must come from one of these scenarios.
+        observed = {}
         for row in rows:
+            trace = row.get("fidelity", {})
+            if (not isinstance(trace, dict) or trace.keys() - {"measuredCalls"}
+                    or not verify_addon.current_calls(trace.get("measuredCalls", {}))):
+                sys.exit(f"Invalid RowCheck {client} scenario fidelity")
+            for api, counts in trace.get("measuredCalls", {}).items():
+                observed.setdefault(api, Counter()).update(counts)
             case = cases[row["scenario"]]
             sequence = case["eventSequence"] if isinstance(case, dict) else []
             if (row.get("client") != client or row.get("status") != "verified" or row.get("missingChecks") != []
                     or "failedCheck" in row or row.get("missingEvents", None if sequence else []) != []
                     or row.get("matchedEvents", []) != sequence):
                 sys.exit(f"Invalid RowCheck {client} scenario evidence")
+        if observed != calls:
+            sys.exit(f"Inconsistent RowCheck {client} scenario measurements")
         if not corpus_scan.complete_seeds(seeds):
             sys.exit(f"Incomplete RowCheck {client} seeded controls")
 

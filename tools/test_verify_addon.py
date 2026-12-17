@@ -1127,7 +1127,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 16)
+        self.assertEqual(result["format"], 17)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])

@@ -90,6 +90,37 @@ end
 
 local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 if job.checkScenarios or job.trackMeasurements then out.measuredCalls = {} end
+-- Keep the existing file totals, including calls from tests with no scenario.
+local function scenarioCalls(calls, run)
+    local evidence = {}
+    for _, key in ipairs({ "mockAnswers", "measuredCalls" }) do
+        for api, counts in pairs(calls[key]) do
+            local totals = out[key][api] or {}
+            out[key][api] = totals
+            for kind, count in pairs(counts) do totals[kind] = (totals[kind] or 0) + count end
+            evidence[key] = calls[key]
+        end
+    end
+    local function add(key, name)
+        local names = evidence[key] or {}
+        evidence[key] = names
+        names[#names + 1] = name
+    end
+    for api in pairs(calls.chosenDefaults) do
+        out.chosenDefaults[api] = true
+        add("chosenDefaults", api)
+    end
+    if run then
+        for _, e in ipairs(run.emptyCalls or {}) do
+            add(e.uiSourceError and "uiSourceErrors" or e.defaulted and "typedDefaults" or "unmodeledStubs", e.name)
+        end
+        for _, name in ipairs(run.guessedKeys or {}) do add("guessedKeys", name) end
+        for _, name in ipairs(run.nilReads or {}) do
+            if not run.freshSavedReads[name] then add("nilReads", name) end
+        end
+    end
+    if next(evidence) then return evidence end
+end
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")
@@ -118,7 +149,7 @@ for _, t in ipairs(tests) do
         out.skippedScenarios[#out.skippedScenarios + 1] = t.options.scenario
         if forClient then
             -- A name filter skips execution, not this client's scenario registration.
-            out.format = 2
+            out.format = math.max(out.format, 2)
             out.filteredScenarios = out.filteredScenarios or {}
             out.filteredScenarios[#out.filteredScenarios + 1] = t.options.scenario
         end
@@ -136,10 +167,15 @@ for _, t in ipairs(tests) do
         local checks = job.checkScenarios and t.options.scenario and {}
         local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
         local matched = sequence and {}
-        local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = out.measuredCalls, chosenDefaults = out.chosenDefaults, mockAnswers = out.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
+        local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
             failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
+        if checks then
+            res.fidelity = scenarioCalls(calls, rok and r)
+            if res.fidelity then out.format = 3 end
+        end
         if t.options.predicts then res.predicts = t.options.predicts end
         if t.options.scenario then res.scenario, res.checks = t.options.scenario, checks end
         if not rok then

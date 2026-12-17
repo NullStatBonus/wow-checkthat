@@ -2030,6 +2030,64 @@ end)
             self.assertEqual(row["missingChecks"], labels[:-1])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_scenarios_attribute_calls_to_the_right_test(self):
+        cases = {key: ["result"] for key in ("assumed", "mocked", "clean")}
+        folder = self.folder({
+            "checks.json": json.dumps({cl: cases for cl in ct.CLIENT_ALIAS}),
+            "Core.lua": """
+local _, ns = ...
+function ns.count()
+    CreateFrame("PlayerModel"):RefreshCamera()
+    return GetNumDisplayChannels()
+end
+function ns.reset() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+""", "tests/test_calls.lua": """
+local ct = ...
+ct.test("first", {scenario="assumed"}, function(ctx)
+    ctx.eq(ctx.ns.count(), 0, "result")
+    ctx.ns.reset()
+    ctx.reload()
+    ctx.ns.reset()
+end)
+ct.test("second", {scenario="mocked", mocks={GetNumDisplayChannels={returns={7}}}}, function(ctx)
+    ctx.eq(ctx.ns.count(), 7, "result")
+    ctx.ns.reset()
+end)
+ct.test("third", {scenario="clean"}, function(ctx)
+    GetNumDisplayChannels()
+    ctx.eq(1, 1, "result")
+end)
+"""}, bare=True)
+        args = [folder, "--require-scenarios", os.path.join(folder, "checks.json"), "--format"]
+        code, out, err = self.run_test(*args, "json")
+        self.assertEqual(code, 0, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 9)
+        for cl in ct.CLIENT_ALIAS:
+            rows = {r["scenario"]: r for r in report["scenarios"] if r["client"] == cl}
+            self.assertTrue(all(r["status"] == "verified" for r in rows.values()))
+            self.assertNotIn("fidelity", rows["clean"])
+            first, second = (rows[s]["fidelity"] for s in ("assumed", "mocked"))
+            self.assertEqual(first["chosenDefaults"], ["GetNumDisplayChannels"])
+            for trace in (first, second):
+                self.assertEqual(trace["typedDefaults"], ["widgetMethods.RefreshCamera"])
+            self.assertNotIn("mockAnswers", first)
+            self.assertNotIn("chosenDefaults", second)
+            self.assertEqual(second["mockAnswers"], {"GetNumDisplayChannels": {"matched": 1}})
+            self.assertEqual(second["mockAnswers"], report["confidence"][cl]["mockAnswers"])
+            api = "C_DateAndTime.GetSecondsUntilDailyReset"
+            one = second["measuredCalls"][api]
+            self.assertTrue(one)
+            self.assertEqual(first["measuredCalls"][api], {k: 2*v for k, v in one.items()})
+            self.assertEqual(report["measuredCalls"][cl][api], {k: 3*v for k, v in one.items()})
+        for fmt in ("text", "junit"):
+            code, out, err = self.run_test(*args, fmt)
+            self.assertEqual(code, 0, err + out)
+            self.assertIn("assumed chosenDefaults GetNumDisplayChannels", out)
+            self.assertIn("mocked mockAnswers GetNumDisplayChannels", out)
+            self.assertNotIn("clean chosenDefaults", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_required_scenarios(self):
         required = {client: {"sum": ["value", "shape", "valid", "reject"]} for client in ("era", "forever")}
         folder = self.folder({"checks.json": json.dumps(required), "tests/test_cases.lua": """
@@ -6538,7 +6596,7 @@ class ReleaseWorkflow(unittest.TestCase):
             return dict(level="HIGH", passed=len(names), failed=0, scenarios=sorted(names), interactions=2,
                         unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
         seeds = dict(source="skipped", expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence=clean(cases))
-        data = dict(format=16, addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
+        data = dict(format=17, addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
                     seededControlsPassed=True, strictFailures=0, unreadableRevisions=0, conflictingRevisions=0, clients={})
         for client in ct.CLIENT_ALIAS:
             scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],

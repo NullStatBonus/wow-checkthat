@@ -1111,3 +1111,13 @@ A required label SHALL receive no credit if any assertion with that label fails 
 - **WHEN** a test passes and fails the same required label in either order and catches the error
 - **THEN** the test can pass but the scenario remains unverified and lists that label under missing checks
 - **AND** independent labels with only successful checks retain credit
+
+### Requirement: Attribute simulator calls to scenarios
+
+A required scenario with one matching test SHALL retain its own measurement and mock counts and observed simulator limitations. Client totals SHALL continue to include all tests.
+
+#### Scenario: Two tests use different providers
+
+- **WHEN** a test relies on a chosen default and another test in the same file supplies a mock
+- **THEN** the scenario details distinguish these calls and preserve measurement counts across reloads
+- **AND** passing assertions retain their verified status independently of simulator confidence

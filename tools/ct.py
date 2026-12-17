@@ -2607,6 +2607,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     row["scenario"] = t["scenario"]
                     if check_scenarios:
                         row["checks"] = list(t.get("checks") or [])
+                        if t.get("fidelity"):
+                            row["fidelity"] = {k: sorted(v) if isinstance(v, list) else v
+                                               for k, v in t["fidelity"].items()}
                         if t.get("failedCheck"):
                             row["failedCheck"] = t["failedCheck"]
                         if "matchedEvents" in t:
@@ -2721,6 +2724,8 @@ def scenario_report(got, required):
                 matched = test.get("matchedEvents", [])
                 status = "failed" if not test["ok"] else "unverified" if missing or matched != sequence else "verified"
             rows.append({"client": client, "scenario": name, "status": status, "missingChecks": missing})
+            if status in ("verified", "unverified", "failed") and test.get("fidelity"):
+                rows[-1]["fidelity"] = test["fidelity"]
             if status == "failed" and test.get("failedCheck") in labels:
                 rows[-1]["failedCheck"] = test["failedCheck"]
             if sequence:
@@ -2865,7 +2870,7 @@ def test_json(got, strict=False, strict_failures=None):
         "failed": bad,
         "clients": list(got.get("clients") or []),
         "builds": dict(got.get("builds") or {}),
-        "tests": [dict(r) for r in res],
+        "tests": [{k: v for k, v in r.items() if k != "fidelity"} for r in res],
         "outputs": outputs,
         "nilReads": {cl: {"interface": iface, "names": sorted(set(names))} for cl, (iface, names) in got.get("nilReads", {}).items()},
         "emptyCalls": dict(got.get("emptyCalls") or {}),
@@ -2874,6 +2879,14 @@ def test_json(got, strict=False, strict_failures=None):
         "skipped": list(got.get("skipped") or []),
         "strictFailures": sf,
     }
+
+
+def scenario_fidelity_lines(row):
+    for kind, values in sorted(row.get("fidelity", {}).items()):
+        for name in sorted(values):
+            counts = values[name] if isinstance(values, dict) else {}
+            detail = "".join(f" {k}={v}" for k, v in sorted(counts.items()))
+            yield f"{row['client']} {row['scenario']} {kind} {name}{detail}"
 
 
 def test_junit(got, strict_failures=None):
@@ -2905,6 +2918,8 @@ def test_junit(got, strict_failures=None):
         case = ET.SubElement(suite, "testcase", classname=cls, name=_xml_safe(r["name"] or r["file"]))
         if not r["ok"]:
             ET.SubElement(case, "failure", message=_xml_safe(r.get("detail") or "failed"))
+        if r.get("fidelity"):
+            ET.SubElement(case, "system-out").text = _xml_safe("\n".join(scenario_fidelity_lines(r)))
     for msg in sf:
         smsg = _xml_safe(msg)
         case = ET.SubElement(suite, "testcase", classname="strict", name=smsg)
@@ -7121,6 +7136,8 @@ def main(argv=None):
                     payload["format"] = 7
                 if a.ui_source:
                     payload["format"] = 8
+                if any("fidelity" in row for row in scenarios):
+                    payload["format"] = 9
                 if gates:
                     payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"
@@ -7161,6 +7178,8 @@ def main(argv=None):
             for msg in strict_failures:
                 lines.append("strict: " + msg)
             if scenarios:
+                for scenario in scenarios:
+                    lines.extend(scenario_fidelity_lines(scenario))
                 lines.append("Scenarios: %d of %d verified" % (sum(r["status"] == "verified" for r in scenarios), len(scenarios)))
             lines.extend("gate: " + msg for msg in gates)
             summary = "test: %d passed, %d failed" % (len(res) - bad, bad)

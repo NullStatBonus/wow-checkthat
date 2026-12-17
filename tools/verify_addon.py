@@ -10,7 +10,7 @@ import tempfile
 import corpus_scan
 import ct
 
-REPORT_FORMAT = 16
+REPORT_FORMAT = 17
 
 
 def writer_version(value):
