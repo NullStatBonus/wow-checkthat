@@ -4629,7 +4629,7 @@ return function(env)
     local function lootSlots() return S.loot or {} end
     local function lootAt(slot) local x = lootSlots()[slot]; if x and x.looted then return nil end; return x end -- a taken slot stays empty
     -- The hand signature supplies a frame. Reuse its existing PortraitFrame texture
-    -- with the explicit loot asset, without guessing what was looted.
+    -- with the explicit loot asset, without guessing the native portrait (gap I9, #974).
     d.SetLootPortrait = function(...)
         local frame = ...
         local asset = lootSlots().portraitTexture

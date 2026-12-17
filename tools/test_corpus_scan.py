@@ -894,13 +894,14 @@ class CoverageTest(unittest.TestCase):
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels"),
                                     ("api", "GetResSicknessDuration"), ("api", "BuyGuildBankTab"), ("api", "RunScript"),
                                     ("api", "ClearOutage"), ("api", "SetLootPortrait"), ("api", "MouseOverrideCinematicDisable"), ("api", "GetCurrentEnvironment"),
-                                    ("api", "GetStatisticsCategoryList")])
+                                    ("api", "GetStatisticsCategoryList"), ("api", "settablesecurity")])
         self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetResSicknessDuration")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "BuyGuildBankTab")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "RunScript")], ("modeled", "fake_final.lua"))
         self.assertEqual(got[("api", "ClearOutage")], ("modeled", "capi-state"))
-        self.assertEqual(got[("api", "SetLootPortrait")], ("defaulted", "fake_typed.lua (nothing)"))
+        self.assertEqual(got[("api", "SetLootPortrait")], ("modeled", "character-state"))
+        self.assertEqual(got[("api", "settablesecurity")], ("defaulted", "fake_typed.lua (nothing)"))
         self.assertEqual(got[("api", "MouseOverrideCinematicDisable")], ("modeled", "character-state"))
         self.assertEqual(got[("api", "GetCurrentEnvironment")], ("modeled", "fake_final.lua"))
         self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("modeled", "fake_guildachievements.lua"))
@@ -1028,7 +1029,7 @@ return function() return nil, nil, nil, nil, {
                          for hook in ("OnEnter", "OnLeave"))
             if client == "forever":
                 empty.append(("tableMethods", "GameEvent.HandleUpdateBattlefieldStatus"))
-            script = ("api", "SetLootPortrait")
+            script = ("api", "SetTableSecurityOption" if client == "era" else "settablesecurity")
             broken = [("tableMethods", name + ".OnLoad") for name in
                       ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
             forbidden = ("hooks", "Mixin")
@@ -1042,7 +1043,7 @@ return function() return nil, nil, nil, nil, {
                 self.assertEqual(tuple(got[key]), ("defaulted", "missing dependency: ModelSceneControlButtonMixin.OnLoad"))
             for key in empty:
                 self.assertEqual(tuple(got[key]), ("defaulted", "client hook (nothing)"), (client, key))
-            self.assertEqual(got[script][0], "defaulted")
+            self.assertEqual(tuple(got[script]), ("defaulted", "fake_typed.lua (nothing)"))
             self.assertEqual(tuple(got[button_hook]), ("defaulted", "client hook (nothing)"))
             branch = "defaulted" if client == "era" else "modeled"
             self.assertEqual([got[k][0] for k in maps], ["defaulted", branch, branch, "modeled"])
@@ -1070,8 +1071,29 @@ return function() return nil, nil, nil, nil, {
             for phase in phases:
                 self.assertEqual(got[phase][0] == "modeled", client == "forever", (client, phase, got[phase]))
             self.assertEqual([tuple(got[key]) for key in keys], [
-                ("defaulted", "widget action (nothing)"), ("measured" if client == "era" else "modeled", "CTProbe W23 idle widget"),
+                ("modeled", "widget"), ("measured" if client == "era" else "modeled", "CTProbe W23 idle widget"),
             ] + [("modeled", "widget")] * 5)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_generic_widget_action_alone_never_counts_as_behavior(self):
+        # Simulate an older harness that credits a generated setter until the
+        # probe asks the same question with the generated definitions removed.
+        key = ("widgetMethods", "OnlyRecorded")
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(os.path.join(root, "tests"))
+            with open(os.path.join(root, "tests", "harness.lua"), "w") as f:
+                f.write("""
+local H = {}
+function H.clientSurface() return {} end
+function H.eventList() return {} end
+function H.uiSourceDir() end
+function H.stubClient()
+    return { generated = {}, frames = { state9 = { OnlyRecorded = {"a"} }, returns = { OnlyRecorded = {} } } }
+end
+function H.memberClass(frames, name) return frames.state9[name] and "modeled" or "defaulted" end
+return function() return nil, nil, nil, nil, H end
+""")
+            self.assertEqual(cov.probe("era", [key], root=root)[key], ("defaulted", "widget action (nothing)"))
 
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
