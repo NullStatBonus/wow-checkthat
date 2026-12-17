@@ -2232,11 +2232,12 @@ class SeededTest(unittest.TestCase):
         self.assertEqual(set(one["clients"]), {"era", "forever"})
         for client in one["clients"].values():
             self.assertEqual(client["source"], "skipped")
-            self.assertEqual(client["expected"], 29)
-            for name in ("search-result", "search-enter", "settled-report", "preview-reload", "preview-replaced", "disabled", "overlap", "background", "report-burst", "row-delay", "replacement", "resume", "item-cache", "pointer", "menu-close", "viewport", "recycled-row", "tooltip-lines", "combat", "combat-switch", "item-switch"):
+            self.assertEqual(client["expected"], 33)
+            for name in ("search-result", "search-enter", "settled-report", "preview-reload", "preview-replaced", "disabled", "overlap", "background", "report-burst", "row-delay", "replacement", "resume", "item-cache", "pointer", "menu-close", "viewport", "recycled-row", "tooltip-lines", "combat", "combat-switch", "item-switch",
+                         "gear-clear", "skill-index", "talent-preview", "aura-unit"):
                 self.assertEqual(client["cases"][name], "detected")
-            self.assertEqual(client["executed"], 29)
-            self.assertEqual(client["detected"], 29)
+            self.assertEqual(client["executed"], 33)
+            self.assertEqual(client["detected"], 33)
             self.assertEqual(client["missed"], [])
             self.assertEqual(client["confidence"]["interactions"], 16)
             self.assertIn("SeedDB", client["confidence"]["nilReads"])
@@ -2280,7 +2281,12 @@ class SeededTest(unittest.TestCase):
         def run(folder, *, jobs, name=None, client=None, **kwargs):
             if name is None:
                 self.assertEqual(Path(kwargs["static_snapshot"]).name, "measured-gaps.json")
-                return original(folder, jobs=jobs, **kwargs)
+                controls = original(folder, jobs=jobs, **kwargs)
+                # A correct defect diagnostic cannot rescue an incomplete clean event trace.
+                gear = next(r for r in controls["results"] if r["client"] == "era" and r["scenario"] == "gear-clear")
+                self.assertEqual(gear["matchedEvents"], [{"event": "PLAYER_EQUIPMENT_CHANGED", "source": "simulator"}] * 3)
+                gear["matchedEvents"].pop()
+                return controls
             self.assertEqual(jobs, 1)
             self.assertIn(client, ("era", "forever"))
             self.assertEqual(Path(kwargs["static_snapshot"]).name, client + ".json")
@@ -2298,7 +2304,8 @@ class SeededTest(unittest.TestCase):
             report = cs.seeded_report(3)
         self.assertFalse(report["ok"], report)
         self.assertEqual(report["clients"]["forever"]["missed"], ["layout"])
-        self.assertEqual(report["clients"]["era"]["missed"], [])
+        self.assertEqual(report["clients"]["era"]["missed"], ["gear-clear"])
+        self.assertEqual(report["clients"]["era"]["cases"]["gear-clear"], "invalid control")
         self.assertEqual(len(workers), 3)
         for stats in report["clients"].values():
             self.assertEqual(list(stats["cases"]), list(cs.SEEDS))

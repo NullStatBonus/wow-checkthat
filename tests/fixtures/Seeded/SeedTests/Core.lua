@@ -179,3 +179,42 @@ function ns.makeUnitButton()
     end)
     return unitButton
 end
+
+local function watchLabel(event, update)
+    local frame = CreateFrame("Frame", nil, UIParent)
+    local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    frame:RegisterEvent(event)
+    frame:SetScript("OnEvent", function(_, _, ...) update(label, ...) end)
+    return label
+end
+
+function ns.watchGear(slot)
+    return watchLabel("PLAYER_EQUIPMENT_CHANGED", function(label, changed)
+        if changed ~= slot then return end
+        local id = GetInventoryItemID("player", slot)
+        label:SetText(id and tostring(id) or "Empty")
+    end)
+end
+
+function ns.watchProfession()
+    return watchLabel("SKILL_LINES_CHANGED", function(label)
+        local primary = GetProfessions()
+        local name = primary and GetProfessionInfo(primary)
+        label:SetText(name or "None")
+    end)
+end
+
+function ns.watchPoints()
+    return watchLabel("PLAYER_TALENT_UPDATE", function(label)
+        local spent = select(7, C_SpecializationInfo.GetSpecializationInfo(1))
+        label:SetText(tostring(spent))
+    end)
+end
+
+function ns.watchBuff()
+    return watchLabel("UNIT_AURA", function(label, unit)
+        if unit ~= "player" then return end
+        local aura = C_UnitAuras.GetAuraDataByIndex(unit, 1, "HELPFUL")
+        label:SetText(aura and aura.name or "None")
+    end)
+end

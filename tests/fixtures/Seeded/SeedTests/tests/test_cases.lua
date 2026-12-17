@@ -275,3 +275,45 @@ ct.test("disabled", { scenario = "disabled" }, function(ctx)
     ctx.reload()
     ctx.eq(SeedDB.enabled, false, "disabled after reload")
 end)
+
+ct.test("gear-clear", { scenario = "gear-clear" }, function(ctx)
+    local label = ctx.ns.watchGear(18)
+    ctx.character({ equipment = { [18] = 8182 } })
+    ctx.eq(label:GetText(), "8182", "equipped item")
+    ctx.character({ equipment = { [18] = 8182, [11] = 5001 } })
+    ctx.eq(label:GetText(), "8182", "unrelated slot ignored")
+    ctx.character({ equipment = { [11] = 5001 } })
+    ctx.eq(label:GetText(), "Empty", "removed item cleared")
+end)
+
+ct.test("skill-index", { scenario = "skill-index" }, function(ctx)
+    local label = ctx.ns.watchProfession()
+    ctx.character({ professions = { prof1 = { index = 6, name = "Mining" }, cooking = { name = "Cooking" } } })
+    ctx.eq(label:GetText(), "Mining", "primary skill by index")
+    ctx.character({ professions = { cooking = { name = "Cooking" } } })
+    ctx.eq(label:GetText(), "None", "unlearned primary cleared")
+end)
+
+ct.test("talent-preview", { scenario = "talent-preview" }, function(ctx)
+    local label = ctx.ns.watchPoints()
+    local function update(rank, preview)
+        ctx.character({ talents = { tabs = { { name = "Tree", talents = {
+            { rank = rank, preview = preview, maxRank = 5 },
+        } } } } })
+    end
+    update(2, 1)
+    ctx.eq(label:GetText(), "2", "committed points")
+    update(3, 0)
+    ctx.eq(label:GetText(), "3", "applied points")
+end)
+
+ct.test("aura-unit", { scenario = "aura-unit" }, function(ctx)
+    local label = ctx.ns.watchBuff()
+    ctx.character({ target = { name = "Scout" }, auras = {
+        player = { { name = "Fortitude", spellId = 1243 } },
+        target = { { name = "Intellect", spellId = 1459 } },
+    } })
+    ctx.eq(label:GetText(), "Fortitude", "player buff after target update")
+    ctx.character({ auras = {} })
+    ctx.eq(label:GetText(), "None", "expired player buff cleared")
+end)

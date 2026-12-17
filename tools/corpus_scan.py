@@ -598,6 +598,15 @@ SEEDS = {
     "recycled-row": ("ns.picked = row.item", "ns.picked = id", "rebound row click: expected 31, got 17"),
     "tooltip-lines": ('tip:AddLine("Selected item")', 'tip:SetText("Selected item")',
                       "appended tooltip line: expected true, got false"),
+    "gear-clear": ('or "Empty")', 'or label:GetText())',
+                   "removed item cleared: expected Empty, got 8182"),
+    "skill-index": ("GetProfessionInfo(primary)", "GetProfessionInfo(1)",
+                    "primary skill by index: expected Mining, got None"),
+    "talent-preview": ("select(7, C_SpecializationInfo.GetSpecializationInfo(1))",
+                       "select(9, C_SpecializationInfo.GetSpecializationInfo(1))",
+                       "committed points: expected 2, got 1"),
+    "aura-unit": ('if unit ~= "player" then return end', '',
+                  "player buff after target update: expected Fortitude, got Intellect"),
     "layout": ("8, -12", "8, 12", "top offset: expected -12, got 12"),
 }
 
@@ -699,6 +708,13 @@ def _seeded_report(jobs, sources, local):
     cases["resume"]["checks"].extend(["no initial report", "single restored fact"])
     cases["preview-reload"]["checks"].extend(["preview active", "preview resumed", "preview backup cleared"])
     cases["preview-replaced"]["checks"].extend(["preview before replacement", "replacement backup cleared"])
+    for case, event, count, extra in (
+        ("gear-clear", "PLAYER_EQUIPMENT_CHANGED", 3, ["equipped item", "unrelated slot ignored"]),
+        ("skill-index", "SKILL_LINES_CHANGED", 2, ["unlearned primary cleared"]),
+        ("talent-preview", "PLAYER_TALENT_UPDATE", 2, ["applied points"]),
+        ("aura-unit", "UNIT_AURA", 4, ["expired player buff cleared"]),
+    ):
+        cases[case] = {"checks": cases[case] + extra, "eventSequence": [{"event": event, "source": "simulator"}] * count}
     required = {c: cases for c in clients}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "AddOns"
