@@ -1,20 +1,35 @@
 """Exercise the bundled pilot with and without a real viewport assertion."""
+import json
 import os
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import corpus_scan
 import ct
+import verify_addon
 from verify_toolkit import packaged_env
 
 
 @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class RowCheckBounds(unittest.TestCase):
+    def test_pilot_copy_requires_the_actual_plan_and_a_local_mutation_site(self):
+        original = Path(ct.ROOT) / "examples" / "RowCheck"
+        plan = ct.merge_sections(ct.load_yaml(original / "plans/row.yaml"))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.assertFalse(verify_addon.row_pilot(folder, dict(plan, addon="Other")))
+            self.assertFalse(verify_addon.row_pilot(folder, dict(plan, title="Different plan")))
+            self.assertTrue(verify_addon.row_pilot(folder, plan))
+            (folder / "Core.lua").symlink_to(original / "Core.lua")
+            with self.assertRaisesRegex(ValueError, "regular Core.lua"):
+                corpus_scan.row_controls({}, {}, 1, folder=folder)
+
     def test_detects_horizontal_clipping(self):
         with patch.dict(os.environ, packaged_env(), clear=True):
             self.check_bounds(())
@@ -46,11 +61,19 @@ class RowCheckBounds(unittest.TestCase):
                             'ctx.eq(true, true, "selected row inside viewport")\n    ' +
                             source[source.index("ctx.eq(ctx.ns.selectLast:IsShown()"):])
             required = ct.scenario_requirements(addon / "tests" / "scenarios.json")
-            clean = ct.addon_tests(addon, check_scenarios=required, force_errors=True)
-            self.assertTrue(all(r["status"] == "verified" for r in ct.scenario_report(clean, required)))
+            args = SimpleNamespace(addon=addon, plan=addon / "plans/row.yaml", expect_version="0.1.0",
+                                   scenarios=None, offline_only=True, probe=[], hooks=None, jobs=2,
+                                   out=Path(tmp) / "report.json", handoff=None)
+            builds, _ = verify_addon.calibration_sources()
+            seeds = {c: dict(build=builds[c]["census"]) for c in required}
             fault = {"right-clip": corpus_scan.ROW_FAULTS["right-clip"]}
-            with patch.object(corpus_scan, "ROOT", tmp), patch.dict(corpus_scan.ROW_FAULTS, fault, clear=True):
-                checks = corpus_scan.row_controls(required, clean, 2)
+            with patch.object(corpus_scan, "seeded_report", return_value=dict(ok=True, clients=seeds)), \
+                    patch.object(corpus_scan, "complete_seeds", return_value=True), \
+                    patch.dict(corpus_scan.ROW_FAULTS, fault, clear=True):
+                self.assertEqual(verify_addon.run(args), 1)
+                report = json.loads(args.out.read_text())
                 for client in required:
-                    self.assertEqual(checks[client], {"right-clip": "survived"})
-                    self.assertFalse(corpus_scan.complete_row_controls(checks[client]))
+                    row = report["clients"][client]
+                    self.assertEqual(row["workflow"]["checked"], 1)
+                    self.assertEqual(row["workflow"]["controls"], {"right-clip": "survived"})
+                    self.assertFalse(row["offlinePassed"])

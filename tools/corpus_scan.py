@@ -682,11 +682,13 @@ def complete_row_controls(results):
     return bool(ROW_FAULTS and results == dict.fromkeys(ROW_FAULTS, "detected"))
 
 
-def row_controls(required, clean, jobs, sources=()):
-    """Exercise only the bundled pilot, in temporary copies without player records."""
+def row_controls(required, clean, jobs, sources=(), *, folder=None):
+    """Exercise the submitted pilot in temporary copies without player records."""
     import ct
     from verify_addon import supported_trace
-    folder = Path(ROOT) / "examples" / "RowCheck"
+    folder = Path(folder) if folder is not None else Path(ROOT) / "examples" / "RowCheck"
+    if (folder / "Core.lua").is_symlink() or not (folder / "Core.lua").is_file():
+        raise ValueError("RowCheck fault checks require a regular Core.lua")
     scenario = "row.restore"
     controls = {r["client"]: r["status"] if supported_trace(r.get("fidelity", {})) else "unsupported"
                 for r in ct.scenario_report(clean, required) if r["scenario"] == scenario}
@@ -698,7 +700,7 @@ def row_controls(required, clean, jobs, sources=()):
         for name, (before, after, diagnostic) in ROW_FAULTS.items():
             if original.count(before) != 1:
                 raise ValueError("stale pilot fault for " + name)
-            mutant = shutil.copytree(folder, Path(tmp) / name / "RowCheck")
+            mutant = shutil.copytree(folder, Path(tmp) / name / "RowCheck", symlinks=True)
             (mutant / "Core.lua").write_text(original.replace(before, after), encoding="utf-8")
             tasks.extend((client, name, mutant, diagnostic) for client in CLIENTS)
 

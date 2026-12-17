@@ -86,6 +86,17 @@ class Candidate(unittest.TestCase):
             self.assertEqual(row["unresolved"], 0)
             self.assertEqual(row["detected"], len(corpus_scan.SEEDS))
 
+    def test_current_writer_evidence_requires_both_clients(self):
+        with patch.object(ct, "toc_version_raw", return_value="1.5.0"):
+            self.data["clients"]["forever"]["completeRunWriters"] = ["1.5.0"]
+            result = live.summary(self.data, "tree")
+            self.assertTrue(result["verified"])
+            self.assertFalse(result["currentWriterEvidence"])
+            self.assertFalse(result["clients"]["era"]["currentWriterEvidence"])
+            self.assertTrue(result["clients"]["forever"]["currentWriterEvidence"])
+            self.data["clients"]["era"]["completeRunWriters"].append("1.5.0")
+            self.assertTrue(live.summary(self.data, "tree")["currentWriterEvidence"])
+
     def pinned_report(self):
         data = copy.deepcopy(self.data)
         data["verified"] = False
@@ -162,6 +173,16 @@ class Candidate(unittest.TestCase):
                             live.main()
                         self.assertEqual(out.getvalue(), "")
                 self.assertEqual(seen, [False, True])
+            args.append("--require-current-writers")
+            with patch.object(ct, "toc_version_raw", return_value="1.5.0"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                with self.assertRaisesRegex(SystemExit, "current writer"):
+                    live.main()
+                self.assertEqual(out.getvalue(), "")
+                for row in self.data["clients"].values():
+                    row["completeRunWriters"] = ["1.5.0"]
+                live.main()
+                self.assertTrue(json.loads(out.getvalue())["currentWriterEvidence"])
 
     def test_candidate_rejects_scenario_calls_inconsistent_with_totals(self):
         era = self.data["clients"]["era"]

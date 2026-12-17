@@ -54,7 +54,8 @@ def summary(report, tree):
             sys.exit(f"RowCheck run writer newer than the candidate for {client}")
         calls = result["measuredCalls"]
         totals = {key: sum(c.get(key, 0) for c in calls.values()) for key in ("exact", "derived")}
-        clients[client] = dict(completeRunWriters=writers, build=result["builds"]["census"], steps=len(result["evidence"]),
+        clients[client] = dict(completeRunWriters=writers, currentWriterEvidence=version in writers,
+                               build=result["builds"]["census"], steps=len(result["evidence"]),
                                required=result["required"], scenarios=result["exercised"],
                                checked=result["workflow"]["checked"], conditional=len(result["workflow"]["conditional"]),
                                corroboratedSteps=result["workflow"]["corroboratedSteps"],
@@ -66,7 +67,8 @@ def summary(report, tree):
                                detected=result["seeds"]["detected"],
                                expected=result["seeds"]["expected"])
     return dict(tree=tree, checkThat=version, pilot="RowCheck", version=report["version"],
-                planDigest=digest, clients=clients, verified=True)
+                planDigest=digest, clients=clients, verified=True,
+                currentWriterEvidence=all(row["currentWriterEvidence"] for row in clients.values()))
 
 
 def candidate_tree():
@@ -100,6 +102,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", type=Path, required=True, help="private collected evidence")
     parser.add_argument("--probe", type=Path, action="append", required=True, help="one CTProbe.lua per client")
+    parser.add_argument("--require-current-writers", action="store_true",
+                        help="require a complete run saved by this CheckThat version on each client")
     args = parser.parse_args()
     if len(args.probe) != 2:
         parser.error("supply both client probes")
@@ -127,6 +131,9 @@ def main():
         if result.returncode or not report.is_file():
             sys.exit("No live claim. Inspect the private verify-addon report and handoff locally.")
         claim = summary(json.loads(report.read_text(encoding="utf-8")), tree)
+        if args.require_current_writers and not claim["currentWriterEvidence"]:
+            missing = [c for c, row in claim["clients"].items() if not row["currentWriterEvidence"]]
+            sys.exit("No complete matching run from the current writer for " + ", ".join(missing))
         if candidate_tree() != tree:
             sys.exit("Candidate changed during verification")
         # Run from the same candidate, without passing the evidence paths to the source comparison.

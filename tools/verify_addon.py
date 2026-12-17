@@ -1265,6 +1265,14 @@ def restriction_warnings(row):
                                      for kind in ("chosenDefaults", "typedDefaults", "unmodeledStubs")))
 
 
+def row_pilot(addon, compiled):
+    pilot = os.path.join(ct.ROOT, "examples", "RowCheck")
+    if os.path.realpath(addon) == os.path.realpath(pilot):
+        return True
+    return compiled["addon"] == "RowCheck" and compiled == ct.merge_sections(
+        ct.load_yaml(os.path.join(pilot, "plans", "row.yaml")))
+
+
 def run(a, pins=None):
     required = ct.scenario_requirements(a.scenarios or os.path.join(a.addon, "tests", "scenarios.json"))
     plan = ct.load_yaml(a.plan)
@@ -1311,8 +1319,8 @@ def run(a, pins=None):
     builds, inventories = calibration_sources(diagnose=True)
     diagnostic = {} if getattr(a, "diagnostic_handoff", None) else None
     controls = None
-    if os.path.realpath(a.addon) == os.path.realpath(os.path.join(ct.ROOT, "examples", "RowCheck")):
-        controls = corpus_scan.row_controls(required, got, a.jobs, pins or ())
+    if row_pilot(a.addon, compiled):
+        controls = corpus_scan.row_controls(required, got, a.jobs, pins or (), folder=a.addon)
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
                     readings, runs, controls=controls, diagnostic=diagnostic, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
                     conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
