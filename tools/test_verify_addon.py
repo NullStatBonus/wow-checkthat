@@ -1216,6 +1216,26 @@ end)
                 with self.subTest(step=sid, by=by), patch.dict(attempt, by=by):
                     self.assertEqual(self.report()["clients"]["era"]["unresolved"], [sid])
 
+    def test_required_outcomes_belong_to_their_plan_assertions(self):
+        rec = self.runs["era-private"]["steps"]["row.select"]
+        checks = self.plan["sections"][0]["steps"][0]["assertions"]
+        rows = rec["attempts"][0]["outcomes"]
+        self.assertTrue(self.report()["verified"])  # Older outcomes omit metadata.
+        for row, check in zip(rows, checks):
+            row.update(kind=check["kind"], source=check["source"], label=check["label"], scope="attempt")
+        self.assertTrue(self.report()["verified"])
+        for change in (dict(kind="log"), dict(source="debug"), dict(label=rows[1]["label"]),
+                       dict(scope="session"), dict(since="run")):
+            with self.subTest(change=change), patch.dict(rows[0], change):
+                report = self.report()
+                client = report["clients"]["era"]
+                self.assertFalse(client["verified"])
+                self.assertEqual(client["completeRunWriters"], [])
+                self.assertEqual(client["evidence"]["row.select"], ["unverified"])
+                self.assertTrue(report["clients"]["forever"]["verified"])
+        rows.reverse()
+        self.assertFalse(self.report()["verified"])
+
     def test_inconsistent_passes_cannot_verify_or_supply_run_writers(self):
         rec = self.runs["era-private"]["steps"]["row.select"]
         attempt = rec["attempts"][0]

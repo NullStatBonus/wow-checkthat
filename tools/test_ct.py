@@ -7096,6 +7096,20 @@ class Drift(unittest.TestCase):
                     self.assertEqual([r[:2] for r in skipped], [("R_1", "r2.json")])
                     self.assertTrue(any("r2.json is unreadable" in p for p in ct.status_data(dest)[1]))
 
+    def test_predicted_failure_requires_matching_recorded_scope(self):
+        runs = self.runs({"a": "fail"})
+        run = runs["KeepThat-1"]
+        assertion = dict(kind="fact", source="facts", label="count")
+        plan = {"addon": "KeepThat", "title": "t", "sections": [{"steps": [{"id": "a", "assertions": [assertion]}]}]}
+        for scope, saved in (("session", {"scope": "session"}), ("run", {"since": "run"})):
+            assertion["scope"] = scope
+            run.update(planDigest=ct.encode(plan).split("!")[2], targetVersion="2", endedAt=123)
+            for recorded, expected in ((saved, True), ({"scope": "attempt"}, False)):
+                outcome = dict(result="fail", kind="fact", source="facts", label="count", **recorded)
+                run["steps"]["a"]["attempts"][0]["outcomes"] = [outcome]
+                result = ct.drift_evidence(self.preds(a="fail"), runs, plan, "2", {"era": "1"})
+                self.assertEqual(result["complete"], expected, (scope, recorded))
+
     def test_required_evidence(self):
         preds = self.preds(a="pass")
         runs = self.runs({"a": "pass"})

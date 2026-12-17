@@ -49,6 +49,7 @@ class FactReplay(unittest.TestCase):
             (self.attempt, dict(finishedBuild="newer")), (self.attempt, dict(build="older")), (self.record, dict(verdict="pending")),
             (self.attempt, dict(outcomes=[self.outcome])), (self.outcome, dict(diagnostic=True)),
             (self.outcome, dict(result="pass")), (self.outcome, dict(hits=[self.hit, self.hit])),
+            (self.outcome, dict(label="Saved row is 12")), (self.outcome, dict(scope="session")),
             (self.hit, dict(line="[RowCheck] other=190")), (self.hit, dict(line="[RowCheck] offset=191")),
             (self.hit, dict(value="private", line="[RowCheck] offset=private")),
             (self.hit, dict(value="1e999", line="[RowCheck] offset=1e999")),

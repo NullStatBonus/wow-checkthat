@@ -1425,7 +1425,8 @@ def failed_fact(plan, dest, rid, version, selector):
     outcome = outcomes[index]
     hits = outcome.get("hits", [])
     if (outcome.get("result") != "fail" or outcome.get("diagnostic") or outcome.get("kind") != "fact"
-            or outcome.get("source") != check["source"] or len(hits) != 1):
+            or outcome.get("source") != check["source"] or not outcome_matches_assertion(outcome, check)
+            or len(hits) != 1):
         raise ValueError("the selected fact has no single recorded failure")
     return numeric_fact(check, hits[0].get("line"), hits[0].get("value") or "")
 
@@ -3127,6 +3128,16 @@ def evidence_conflict(status):
     return status not in ("matched", "open-matched", "missing") and not status.startswith("stale-")
 
 
+def outcome_matches_assertion(outcome, assertion):
+    """Check recorded identity fields from Evidence.baseDetail. Passing checks usually omit them."""
+    if any(key in outcome and outcome[key] != assertion.get(key) for key in ("kind", "source", "label")):
+        return False
+    scope = assertion.get("scope", "attempt")
+    # Run-scoped checks store since instead of scope for compatibility with older readers.
+    return (("since" not in outcome or outcome["since"] == scope == "run")
+            and ("scope" not in outcome or scope != "run" and outcome["scope"] == scope))
+
+
 def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
     """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
     digest = encode(plan).split("!")[2]
@@ -3195,7 +3206,8 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                         row["status"] = "unverified"
                     elif rec.get("verdict") != attempt.get("verdict") or not required or len(outcomes) != len(assertions):
                         row["status"] = "unverified"
-                    elif any(outcomes[i].get("diagnostic") or outcomes[i].get("result") not in ("pass", "fail") for i in required):
+                    elif any(outcomes[i].get("diagnostic") or outcomes[i].get("result") not in ("pass", "fail")
+                             or not outcome_matches_assertion(outcomes[i], assertions[i]) for i in required):
                         row["status"] = "unverified"
                     elif (result == "fail") != any(outcomes[i]["result"] == "fail" for i in required) or result != rec["verdict"]:
                         row["status"] = "contradicted"
