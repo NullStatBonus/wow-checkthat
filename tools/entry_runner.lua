@@ -382,7 +382,10 @@ local function eventKinds(manifest, surface)
     local kinds = { number = "number", luaIndex = "number", bool = "boolean", boolean = "boolean",
         cstring = "string", string = "string", table = "table", WOWGUID = "string",
         UnitTokenVariant = "string", UnitCastBarID = "number", VoiceChatID = "number",
-        time_t = "number", WOWMONEY = "number", fileID = "number" }
+        time_t = "number", WOWMONEY = "number", fileID = "number",
+        ItemLocation = "table", AzeriteItemLocation = "table", AzeriteEmpoweredItemLocation = "table",
+        NamePlateFrame = "table", ScriptRegion = "table", GarrisonFollower = "string",
+        textureKit = "string", SpellIdentifier = { number = true, string = true } }
     if surface and surface.game and surface.build == manifest.build then
         local enums = surface.game.enums or {}
         for name, declaration in pairs(manifest.fieldKinds or {}) do
@@ -401,18 +404,20 @@ local function eventKinds(manifest, surface)
     return kinds
 end
 
-local function uncheckedPayload(event, kinds, ...)
+local function uncheckedPayload(name, event, kinds, ...)
     if not event or event.documented == false then return true end
     for i = 1, select("#", ...) do
         local field = event.types and event.types[i]
-        if field then
-            local alias, optional = field:gsub("%?$", "")
+        if not field then return true end
+        local alias, optional = field:gsub("%?$", "")
+        local actual = type(select(i, ...))
+        if actual ~= "nil" or optional == 0 then
             local expected = kinds[alias]
-            local actual = type(select(i, ...))
-            -- Some stock handlers accept absent GUIDs (#875).
-            if expected and actual ~= expected and not (actual == "nil" and (optional == 1 or alias == "WOWGUID")) then
-                return true
+            if alias == "UnitTokenType" and (name:match("^NAME_PLATE_UNIT_") or name:match("^FORBIDDEN_NAME_PLATE_UNIT_")) then
+                expected = "string"
             end
+            -- Missing required GUIDs still lack live confirmation (#875).
+            if actual ~= expected and not (type(expected) == "table" and expected[actual]) then return true end
         end
     end
     return false
@@ -877,7 +882,7 @@ local function run(spec, opts)
         local fired, observed = 0, false
         -- An injected fixture can exercise a listener even with an unsupported payload.
         local unchecked = l9 and source == "injected" and opts.chosenDefaults and events
-            and uncheckedPayload(events[ev], fieldKinds, ...) and ev
+            and uncheckedPayload(ev, events[ev], fieldKinds, ...) and ev
         local track = opts.eventSequence or unchecked
         if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then
             cur.st.inWorld = ev == "PLAYER_ENTERING_WORLD"

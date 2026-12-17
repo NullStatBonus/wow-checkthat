@@ -398,7 +398,10 @@ def _event_report(client, surface, manifest, weights, rows):
     primitive = {"number": "number", "luaIndex": "number", "cstring": "string", "string": "string",
                  "bool": "boolean", "boolean": "boolean", "table": "table",
                  "UnitTokenVariant": "string", "UnitCastBarID": "number", "VoiceChatID": "number",
-                 "time_t": "number", "WOWMONEY": "number", "fileID": "number"}
+                 "time_t": "number", "WOWMONEY": "number", "fileID": "number",
+                 "ItemLocation": "table", "AzeriteItemLocation": "table", "AzeriteEmpoweredItemLocation": "table",
+                 "NamePlateFrame": "table", "ScriptRegion": "table", "GarrisonFollower": "string",
+                 "textureKit": "string", "SpellIdentifier": ("number", "string")}
     # Metadata alone does not establish how an enum crosses the Lua boundary.
     # Nameplate callbacks in particular carry unit tokens despite UnitTokenType.
     if manifest["build"] == surface["build"]:
@@ -435,6 +438,8 @@ def _event_report(client, surface, manifest, weights, rows):
                 continue
             alias = expected.rstrip("?")
             kind = primitive.get(alias)
+            if alias == "UnitTokenType" and name.startswith(("NAME_PLATE_UNIT_", "FORBIDDEN_NAME_PLATE_UNIT_")):
+                kind = "string"
             if alias == "WOWGUID":
                 if received == "nil" and expected == "WOWGUID":
                     # Stock handlers accept absent GUIDs in some circumstances (#875).
@@ -443,7 +448,9 @@ def _event_report(client, surface, manifest, weights, rows):
                     kind = "string"
             if not kind:
                 unchecked_types.add(name)
-            elif received != kind and not (received == "nil" and expected.endswith("?")):
+            elif received == "nil" and expected.endswith("?"):
+                continue
+            elif received not in (kind if isinstance(kind, tuple) else (kind,)):
                 wrong_types.add((name, trigger, i, expected, received))
     # A supplied notification proves delivery only. Mixed triggers still have an independent path.
     inbound = {name for name, actions in triggers.items() if all(a.startswith("incoming-") for a in actions)}

@@ -1566,13 +1566,20 @@ end)
         folder = self.folder({"Core.lua": """
 local _, ns = ...
 local f = CreateFrame("Frame")
-for _, name in ipairs({"BAG_UPDATE", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET"}) do
+for _, name in ipairs({"CANCEL_PLAYER_COUNTDOWN", "CLUB_ADDED", "TRACKED_HOUSE_CHANGED",
+                       "ENCHANT_SPELL_COMPLETED", "NAME_PLATE_UNIT_ADDED", "SPELL_RANGE_CHECK_UPDATE",
+                       "BAG_UPDATE", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET"}) do
     f:RegisterEvent(name)
 end
 f:SetScript("OnEvent", function(_, name) ns.seen = name end)
 """, "tests/test_types.lua": """
 local ct = ...
 ct.test("supported", function(ctx)
+    ctx.fire("TRACKED_HOUSE_CHANGED", nil)
+    ctx.fire("SPELL_RANGE_CHECK_UPDATE", "Fireball", true, true)
+    ctx.fire("SPELL_RANGE_CHECK_UPDATE", 133, true, true)
+    ctx.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    ctx.fire("ENCHANT_SPELL_COMPLETED", true, {})
     ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
     ctx.fire("BAG_UPDATE", 0)
     ctx.fire("UI_ERROR_MESSAGE", 1, "example")
@@ -1582,6 +1589,11 @@ ct.test("supported", function(ctx)
     ctx.eq(ctx.ns.seen, "UNIT_SPELLCAST_STOP")
 end)
 ct.test("invalid", function(ctx)
+    ctx.fire("CLUB_ADDED", false)
+    ctx.fire("CANCEL_PLAYER_COUNTDOWN", nil, false)
+    ctx.fire("SPELL_RANGE_CHECK_UPDATE", false, true, true)
+    ctx.fire("NAME_PLATE_UNIT_ADDED", 1)
+    ctx.fire("ENCHANT_SPELL_COMPLETED", true, "wrong")
     ctx.fire("UNIT_POWER_UPDATE", 123, "MANA")
     ctx.fire("BAG_UPDATE", "private-value")
     ctx.fire("UI_ERROR_MESSAGE", 1, false)
@@ -1602,7 +1614,8 @@ end)
                 self.assertEqual(evidence["level"], "HIGH" if name == "supported" else "PARTIAL")
                 if name == "invalid":
                     self.assertEqual(evidence["chosenDefaults"], ["eventPayloads." + n for n in
-                                     ("BAG_UPDATE", "PLAYER_ENTERING_WORLD", "UI_ERROR_MESSAGE", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET")])
+                                     ("BAG_UPDATE", "CANCEL_PLAYER_COUNTDOWN", "CLUB_ADDED", "ENCHANT_SPELL_COMPLETED", "NAME_PLATE_UNIT_ADDED", "PLAYER_ENTERING_WORLD",
+                                      "SPELL_RANGE_CHECK_UPDATE", "UI_ERROR_MESSAGE", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET")])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_item_confidence_distinguishes_recorded_nil_from_missing_returns(self):

@@ -352,6 +352,33 @@ class CoverageTest(unittest.TestCase):
                 ("GOSSIP_CONFIRM", 3), ("NEW_HOUSING_ITEM_ACQUIRED", 3), ("START_PLAYER_COUNTDOWN", 2),
                 ("UNIT_SPELLCAST_STOP", 1), ("UNIT_SPELLCAST_STOP", 4), ("VOICE_CHAT_CHANNEL_VOLUME_CHANGED", 1)])
 
+    def test_event_objects_tokens_and_spell_identifiers(self):
+        for client in ("era", "forever"):
+            fields = {
+                "AZERITE_ITEM_EXPERIENCE_CHANGED": ("table,number,number", 1),
+                "AZERITE_EMPOWERED_ITEM_SELECTION_UPDATED": ("table", 1),
+                "ENCHANT_SPELL_COMPLETED": ("boolean,table", 2),
+                "NAME_PLATE_CREATED": ("table", 1),
+                "NAME_PLATE_UNIT_ADDED": ("string", 1),
+                "SPELL_RANGE_CHECK_UPDATE": ("string,boolean,boolean", 1),
+            }
+            if client == "forever":
+                fields["NAVIGATION_FRAME_CREATED"] = ("table", 1)
+                fields["GARRISON_FOLLOWER_ADDED"] = ("string,string,string,number,number,boolean,string,number", 7)
+            rows = ["id\tSPELL_RANGE_CHECK_UPDATE\t3\tnumber,boolean,boolean",
+                    "optional\tENCHANT_SPELL_COMPLETED\t2\tboolean,nil"]
+            for name, (types, index) in fields.items():
+                args = types.split(",")
+                rows.append(f"good\t{name}\t{len(args)}\t{types}")
+                args[index - 1] = "boolean" if name == "SPELL_RANGE_CHECK_UPDATE" else "number"
+                rows.append(f"bad\t{name}\t{len(args)}\t{','.join(args)}")
+            with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout="\n".join(rows))):
+                report = cov.event_delivery(client, dict.fromkeys(fields, [1]))
+            self.assertEqual(report["payloadTypeUnchecked"], [])
+            self.assertEqual(report["payloadMismatches"], [])
+            self.assertEqual([(m["event"], m["trigger"], m["index"]) for m in report["payloadTypeMismatches"]],
+                             sorted((name, "bad", index) for name, (_, index) in fields.items()))
+
     def test_event_payload_types_are_positional_and_optional(self):
         event = "UNIT_SPELLCAST_CHANNEL_STOP"
         rows = "".join(f"{trigger}\t{event}\t{len(types.split(','))}\t{types}\n" for trigger, types in (
@@ -385,7 +412,7 @@ class CoverageTest(unittest.TestCase):
                 ])
                 self.assertEqual(report["payloadNilGUIDs"], [
                     {"event": "CANCEL_PLAYER_COUNTDOWN", "trigger": "engage", "index": 1}])
-                self.assertIn("NAME_PLATE_UNIT_ADDED", report["payloadTypeUnchecked"])
+                self.assertNotIn("NAME_PLATE_UNIT_ADDED", report["payloadTypeUnchecked"])
                 self.assertIn("CANCEL_PLAYER_COUNTDOWN", report["payloadTypeUnchecked"])
 
     def test_enum_evidence_requires_matching_build_and_numeric_census(self):
