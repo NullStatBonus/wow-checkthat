@@ -2466,7 +2466,9 @@ return function(env)
     end
     local function knows(id)
         if S.known[id] then return true end
-        for _, s in ipairs((book())) do if s.id == id then return true end end
+        for _, s in ipairs((book())) do
+            if s.id == id and not (client == "forever" and s.future) then return true end
+        end
         return false
     end
     -- CTProbe values on both tracks. Preserve uncatalogued IDs and explicit fixture spells.
@@ -2530,7 +2532,12 @@ return function(env)
             if not s then return end
             local line = 1
             for ti, tab in ipairs(t) do if i > tab.offset and i <= tab.offset + tab.n then line = ti end end
-            return { actionID = s.id, spellID = s.id, itemType = 1, name = s.name, subName = s.rank or "", iconID = s.icon, isPassive = s.passive and true or false,
+            local kind, action, spell = Enum.SpellBookItemType.Spell, s.id, s.id
+            if client == "forever" then
+                if s.flyoutID or s.flyout then kind, action, spell = Enum.SpellBookItemType.Flyout, s.flyoutID or s.id, nil
+                elseif s.future then kind = Enum.SpellBookItemType.FutureSpell end
+            end
+            return { actionID = action, spellID = spell, itemType = kind, name = s.name, subName = s.rank or "", iconID = s.icon, isPassive = s.passive and true or false,
                 isOffSpec = s.offSpec == true or S.spellbook.tabs[line].offSpecID ~= nil, skillLineIndex = line }
         end
     end
@@ -2542,10 +2549,6 @@ return function(env)
             isGuild = tab.isGuild == true, shouldHide = tab.shouldHide == true, specID = tab.specID, offSpecID = tab.offSpecID } end
     end
     local function slotFor(id) for i, s in ipairs((book())) do if s.id == id then return i end end end
-    d["C_SpellBook.FindSpellBookSlotForSpell"] = function(id)
-        local slot = slotFor(id)
-        if slot then return slot, Enum.SpellBookSpellBank.Player end
-    end
     d["C_SpellBook.FindSpellBookSlotBySpellID"] = function(id) return slotFor(id) end
     do
         local function inBank(id, bank)
@@ -9343,6 +9346,7 @@ return function(env)
         return nil
     end
     function st.spellUsability(s)
+        if client == "forever" and s and s.future then return false, false end
         return not (s and (s.passive or s.disabled or s.noMana)), s ~= nil and s.noMana and true or false
     end
     -- Keep the idle recording (or tracked typed default) for fields the fixture omits.
@@ -9356,7 +9360,7 @@ return function(env)
                 local s = bookSpell((...), true)
                 if s then
                     if field and s[field] ~= nil then return not not s[field] end
-                    if not field and (s.noMana ~= nil or s.passive ~= nil or s.disabled ~= nil) then
+                    if not field and (s.noMana ~= nil or s.passive ~= nil or s.disabled ~= nil or (client == "forever" and s.future)) then
                         return st.spellUsability(s)
                     end
                 end
@@ -18283,11 +18287,30 @@ return function(env)
                 end
                 return ids
             end
+            local function containsSpell(s, id)
+                for _, member in ipairs(s.flyout or {}) do if member == id then return true end end
+                return s.flyoutID and S.flyouts and S.flyouts[s.flyoutID] and _G.FlyoutHasSpell(s.flyoutID, id)
+            end
             bank.FindFlyoutSlotBySpellID = function(id)
-                for i, s in ipairs((book())) do
-                    for _, member in ipairs(s.flyout or {}) do if member == id then return i end end
-                    if s.flyoutID and S.flyouts and S.flyouts[s.flyoutID] and _G.FlyoutHasSpell(s.flyoutID, id) then return i end
+                for i, s in ipairs((book())) do if containsSpell(s, id) then return i end end
+            end
+            -- SpellBookDocumentation: an active slot always wins over an inactive match.
+            bank.FindSpellBookSlotForSpell = function(identifier, hidden, flyouts, future, offSpec)
+                local id = st.lookupSpell(identifier)
+                if not id then return end
+                local slot, inactive = 0
+                for _, tab in ipairs(S.spellbook.tabs) do
+                    for _, s in ipairs(tab.spells) do
+                        slot = slot + 1
+                        local match = s.id == id
+                        if s.flyoutID or s.flyout then match = flyouts ~= false and containsSpell(s, id) end
+                        if match and (hidden or not s.hidden) and (future or not s.future) then
+                            if not s.offSpec and tab.offSpecID == nil then return slot, Enum.SpellBookSpellBank.Player end
+                            if offSpec and not inactive then inactive = slot end
+                        end
+                    end
                 end
+                if inactive then return inactive, Enum.SpellBookSpellBank.Player end
             end
             bank.ContainsAnyDisenchantSpell = function()
                 for _, s in ipairs((book())) do if s.disenchant then return true end end
@@ -19482,6 +19505,10 @@ return function(env)
             out.tabs[i] = copy(t); out.tabs[i].spells = {}
             for j, s in ipairs(t.spells or {}) do
                 local row = spellOf(s)
+                if client == "forever" then
+                    need(row.future == nil or type(row.future) == "boolean", "spell.future needs a boolean")
+                    need(row.hidden == nil or type(row.hidden) == "boolean", "spell.hidden needs a boolean")
+                end
                 need(row.tooltip == nil or type(row.tooltip) == "table", "a spell tooltip is a list of lines: text or { left =, right =, color = }")
                 local slot = row.introSlot
                 if slot ~= nil then
