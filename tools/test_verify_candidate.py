@@ -263,6 +263,12 @@ f:close()
                 with self.assertRaisesRegex(SystemExit, "forever W24"):
                     live.calibrate(root)
                 runner.write_text(runner.read_text().replace("era W24", "era W24\\nforever W24"))
+                with self.assertRaisesRegex(SystemExit, "era query-fields"):
+                    live.calibrate(root)
+                runner.write_text(runner.read_text().replace("era W24", "era W24\\nera query-fields"))
+                with self.assertRaisesRegex(SystemExit, "forever query-fields"):
+                    live.calibrate(root)
+                runner.write_text(runner.read_text().replace("era W24", "era W24\\nforever query-fields"))
                 live.calibrate(root)
                 verify_addon.CALIBRATION_FIELDS["M3"] = ()
                 with self.assertRaisesRegex(SystemExit, "forever M3"):
@@ -287,7 +293,7 @@ assert(os.getenv("CT_JOBS") == "1")
 local log = assert(os.getenv("CT_CALIBRATION_LOG"))
 assert(log ~= "stale-log")
 local f = assert(io.open(log, "a"))
-assert(f:write("era W24\\nforever W24\\n"))
+assert(f:write("era W24\\nforever W24\\nera query-fields\\nforever query-fields\\n"))
 assert(f:close())
 ''')
             live.calibrate(root)

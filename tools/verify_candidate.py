@@ -86,6 +86,7 @@ def calibrate(root):
         if result.returncode:
             sys.exit("Calibration failed. Run luajit tests/run.lua _calibration.lua for details.")
         required = {f"{client} {key}" for client in ct.CLIENT_ALIAS for key in verify_addon.calibration_groups(client)}
+        required.update(f"{client} query-fields" for client in ct.CLIENT_ALIAS)
         missing = required.difference(log.read_text().splitlines())
         if missing:
             sys.exit("Missing calibration replay for " + ", ".join(sorted(missing)))
