@@ -2879,6 +2879,45 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         self.assertNotIn("second skipped", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_verification_checks_table_integrity_across_loads(self):
+        folder = self.folder({"tests/test_integrity.lua": """
+local ct = ...
+local function marked(ctx)
+    local key = secretwrap(12)
+    local t = { visible = key }
+    local mark = SetTableSecurityOption or settablesecurity
+    mark(t, Enum.TableSecurityOption.DisallowSecretKeys)
+    ctx.ns.marked = t
+    return t, key
+end
+ct.test("frozen", { failOnError = false }, function(ctx)
+    ctx.ns.t = table.freeze({ value = 1 })
+    ctx.ns.t.value = 2
+    ctx.reload()
+end)
+ct.test("secret", function(ctx)
+    local t, key = marked(ctx)
+    t[key] = false
+end)
+ct.test("clean", function(ctx)
+    marked(ctx)
+    ctx.ns.t = table.freeze({ nested = {} })
+    ctx.ns.t.nested.value = 1
+    ctx.reload()
+end)
+"""}, bare=True)
+        ordinary = ct.addon_tests(folder, fail_on_error=True)
+        self.assertTrue(all(r["ok"] for r in ordinary["results"]), ordinary["results"])
+        forced = ct.addon_tests(folder, force_errors=True)
+        for client in ct.CLIENT_ALIAS:
+            rows = {r["name"]: r for r in forced["results"] if r["client"] == client}
+            self.assertTrue(rows["clean"]["ok"], rows)
+            for name, reason in (("frozen", "frozen table"), ("secret", "secret key")):
+                with self.subTest(client=client, case=name):
+                    self.assertFalse(rows[name]["ok"], rows)
+                    self.assertIn(reason, rows[name]["detail"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_verification_catches_secure_callback_errors_before_reload(self):
         folder = self.folder({"tests/test_background.lua": """
 local ct = ...

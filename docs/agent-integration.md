@@ -358,6 +358,8 @@ Level 9 directional targeting requires `ctx.character` input with `targetConeAng
 
 At level 9, `hooksecurefunc` raises an error before it replaces a client function marked `SecureHooksAllowed=false` on the matching build. For example, both clients forbid hooks on `Mixin`. An addon's own table can still define and hook a method with that name. A successful offline hook does not establish live permission.
 
+At level 9, `ct verify-addon` checks for retained frozen table changes and disallowed secret keys before each reload and at test completion. These violations fail verification even with `failOnError=false`. In ordinary tests, call `ctx.assertClean()` while the affected tables are still reachable.
+
 Level 9 rejects `rawset` with a secret key on tables marked `DisallowSecretKeys`. It also checks for retained secret keys on tables marked `DisallowSecretKeys` at `ctx.assertClean()`, including with `allowTaint=true`. Keep Era’s `SetTableSecurityOption` and Forever’s `settablesecurity` defaulted. Native access restrictions need live evidence.
 
 Level 9 tracks frozen table identity and blocks explicit raw writes, metatable replacement, insert, remove and sort on frozen tables. `ctx.assertClean()` compares shallow contents and metatable identity even with `allowTaint=true`. Weak snapshots allow collection. Collected entries and changes undone before the check escape detection. Keep `table.freeze` unresolved for ordinary assignments and ownership checks.
@@ -715,7 +717,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 6 | When the addon has test settings: meet the rule "Test settings never outlive a run" and add the test-settings tests from [Tests](#tests). Test settings that a run turned on but a hand toggle also controls follow the run marker. An addon without test settings has nothing to add. |
 | doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-9`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
 | doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
-| doc 9 | Review [verification](#verify) for both clients. Check the target version, replay hooks, focused handoff and fresh evidence across reload. Check local UI source, default answers, mock misses, assertion labels and event delivery before relying on offline results. See [addon tests](addon-tests.md) for optional fixtures. |
+| doc 9 | Review [verification](#verify) for both clients. Check the target version, replay hooks, focused handoff and fresh evidence across reload. Check local UI source, default answers, mock misses, table integrity, assertion labels and event delivery before relying on offline results. See [addon tests](addon-tests.md) for optional fixtures. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |

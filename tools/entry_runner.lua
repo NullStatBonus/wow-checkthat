@@ -763,7 +763,23 @@ local function run(spec, opts)
         end
     end
 
+    local function tableViolation(st)
+        if st.frozenTableChanged and st.frozenTableChanged() then
+            return "frozen table contents or metatable changed"
+        end
+        if st.hasDisallowedSecretKey and st.hasDisallowedSecretKey() then
+            return "table marked DisallowSecretKeys contains a secret key"
+        end
+    end
+
     local function stopLoad()
+        -- Audit while the old globals and addon namespace still retain their tables.
+        if opts.forceErrors and l9 and cur.st then
+            local violation = tableViolation(cur.st)
+            if violation then
+                results[#results + 1] = { step = 0, kind = "error", ok = false, detail = violation }
+            end
+        end
         if cur.unhide then cur.unhide(); cur.unhide = nil end
         if cur.stopNil then
             for _, n in ipairs(cur.stopNil()) do
@@ -1667,12 +1683,8 @@ local function run(spec, opts)
                     end
                     error(("ctx.assertClean: %d blocked %s action(s), first: %s"):format(#blocked, kind, tostring(blocked[1].action)), 2)
                 end
-                if cur.st.frozenTableChanged and cur.st.frozenTableChanged() then
-                    error("ctx.assertClean: frozen table contents or metatable changed", 2)
-                end
-                if cur.st.hasDisallowedSecretKey and cur.st.hasDisallowedSecretKey() then
-                    error("ctx.assertClean: table marked DisallowSecretKeys contains a secret key", 2)
-                end
+                local violation = tableViolation(cur.st)
+                if violation then error("ctx.assertClean: " .. violation, 2) end
                 if not aopts.allowTaint then
                     if cur.st.tainted and next(cur.st.tainted) ~= nil then
                         local k = next(cur.st.tainted)
