@@ -12,21 +12,24 @@ package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
 local candidateLog = os.getenv("CT_CALIBRATION_LOG")
 local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3 }
+local json = {}
+assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", json)
+local function decode(file, open)
+    local f = assert((open or io.open)(file, "rb"), "missing measurement: " .. file)
+    local text = f:read("*a")
+    f:close()
+    return assert(json.Json.Decode(text))
+end
+local function inventory(client)
+    return decode("tests/fixtures/CTProbe/" .. client .. "-inventory.json")
+end
 local function calibration(path)
     local source = "tools/clients/measured-gaps.json"
     local preview = (not path or path == source) and not candidateLog and package.loaded["checkthat.preview"]
     local log = not path and (candidateLog or preview)
     local batch = preview and package.loaded["checkthat.previewBatch"]
     local open = io.open
-    local ns = {}
-    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
     local dir = (not path or path == source) and os.getenv("CT_CALIBRATION_DIR")
-    local function decode(file)
-        local f = assert(open(file, "rb"), "missing measurement: " .. file)
-        local text = f:read("*a")
-        f:close()
-        return assert(ns.Json.Decode(text))
-    end
     local clients = not dir and decode(path or source).clients
     return function(st, id, replay)
         local surface = st.surface
@@ -34,7 +37,7 @@ local function calibration(path)
         if batch then
             if path then batch.companion = false else batch[id] = false end
         end
-        local data = clients or decode(dir .. "/" .. id .. ".json")
+        local data = clients or decode(dir .. "/" .. id .. ".json", open)
         local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
         if preview then
@@ -257,7 +260,7 @@ local function widgetColor(r,g,b,a)
     local function channel(x) return math.floor(x * 255 + .5) / 255 end
     return {channel(r),channel(g),channel(b),a and channel(a)}
 end
-return { widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+return { inventory = inventory, widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
     both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
 end

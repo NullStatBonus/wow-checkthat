@@ -2385,6 +2385,64 @@ test("/ctp values drops the name of a player-named record, even in capitals", fu
     T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].name, nil); T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].type, 1)
 end)
 
+test("Forever values refresh merges only previously answered names and resumes after combat", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local key = PNS.gaps.build()
+    local old = { player = { n = 1, v = { 1 } } }
+    CTProbeDB.values = { ["1.60.1.70000"] = { UnitLevel = old, UnitXP = { player = { err = true } },
+        GetAchievementInfo = old, NotAllowed = old }, [key] = { GetAchievementInfo = old } }
+    local calls, combat = 0, true
+    _G.InCombatLockdown = function() return combat end
+    _G.UnitLevel = function() calls = calls + 1; return 60 end
+    _G.GetAchievementInfo = function() error("already read") end
+    _G.UnitXP = function() return 7 end
+    _G.NotAllowed = function() return 1 end
+    SlashCmdList.CTPROBE("values refresh")
+    st.advance(1)
+    T.eq(calls, 0)
+    combat = false
+    for _ = 1, 100 do st.advance(1 / 32) end
+    T.eq(calls, 1, "only the previously answered argument list")
+    local db = CTProbeDB.values[key]
+    T.eq(db.UnitLevel.player.v[1], 60)
+    T.eq(db.GetAchievementInfo, old)
+    T.eq(db.UnitXP, nil)
+    T.eq(db.NotAllowed, nil)
+    T.ok(has("values refresh: done"))
+    SlashCmdList.CTPROBE("values refresh")
+    T.ok(has("values refresh: no more"))
+end)
+
+for _, mode in ipairs({ "next", "refresh" }) do
+    test("Forever values " .. mode .. " preserves batches across a restart", function()
+        local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+        local f = assert(io.open(PATH))
+        local names = assert(f:read("*a"):match("local VALUE_NAMES = %[%[\n(.-)%]%]"))
+        f:close()
+        local old, n = {}, 0
+        for name in names:gmatch("%S+") do
+            if name:match("^Get%a+$") and not old[name] then
+                old[name] = { [""] = { n = 1, v = { 1 } } }
+                H.stub(_G, name, function() return 1 end)
+                n = n + 1
+                if n == 61 then break end
+            end
+        end
+        T.eq(n, 61)
+        CTProbeDB.values = { ["1.60.1.70000"] = old }
+        local function scan()
+            SlashCmdList.CTPROBE("values " .. mode)
+            for _ = 1, 100 do st.advance(1 / 32) end
+            local count = 0
+            for _ in pairs(CTProbeDB.values[PNS.gaps.build()]) do count = count + 1 end
+            return count
+        end
+        if mode == "next" then T.eq(scan(), 60) end
+        T.eq(scan(), 61)
+        T.ok(has("values refresh: done"))
+    end)
+end
+
 test("/ctp values on Forever reads the fixed list ten functions a part, like /ctp collect", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
     _G.UnitLevel = function() return 60 end

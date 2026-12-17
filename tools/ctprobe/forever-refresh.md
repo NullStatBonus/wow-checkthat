@@ -2,6 +2,8 @@
 
 This is the collection guide for [#900](https://github.com/NullStatBonus/wow-checkthat/issues/900). The 71427 calibration set is complete. Keep the saved file private. Skip any group already captured on this build. RowCheck, the behavior trace and the inventory check are separate from the 89 calibration groups.
 
+For a values refresh, save a backup first. After the four numbered parts, use `/ctp values refresh` on the same account. Stand still outside combat. Wait for `values refresh: done`, then `/reload`. The scan pauses during combat. If an earlier save has no eligible history, the command reports no more functions. Do not restart part 1 because it replaces this build's values. Native calls can crash the game. For smaller batches use `/ctp values next` and reload after each part. Only saved parts survive a crash.
+
 Build 71427 uses the 71346 item ID list. Each build needs its own readings. Starting an item scan on a different build replaces unfinished progress. Completed readings stay separate.
 
 **Setup** Use the six development folders from this directory. The regular deployment script copies CTProbe alone. The companions supply startup, dependency and reload observations. Keep CheckThat installed for the tick sound. For full coverage use a level 10 character and a level 1 character with your existing bindings. Missing prerequisites leave individual gaps open.

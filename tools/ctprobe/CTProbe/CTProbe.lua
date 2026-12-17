@@ -1962,7 +1962,7 @@ local function valueEncode(v, depth, budget, allowed, forbidden)
 end
 -- v18, Forever: /ctp collect reads a short fixed list in parts of 10 functions (the client crashed in a full run). names is that part (each
 -- must be on VALUE_NAMES); merge adds to the CTProbeDB.values of this build instead of replacing it.
-local function values(onDone, names, merge)
+local function values(onDone, names, merge, refresh)
     if valueRun then say("values: a run is still going, " .. valueRun.left .. " calls left") return end
     CTProbeDB = CTProbeDB or {}
     local v, b, _, toc = GetBuildInfo()
@@ -1988,13 +1988,18 @@ local function values(onDone, names, merge)
         if valueResolve(name) then
             funcs = funcs + 1
             db[name] = {}
-            for _, tokens in ipairs(valueJobs(name)) do queue[#queue + 1] = { name = name, tokens = tokens } end
+            for _, tokens in ipairs(valueJobs(name)) do
+                if not refresh or refresh[name][table.concat(tokens, ",")] then
+                    queue[#queue + 1] = { name = name, tokens = tokens }
+                end
+            end
         end
     end
     local f = CreateFrame("Frame")
     local i = 0
     valueRun = { left = #queue }
     f:SetScript("OnUpdate", function(self)
+        if refresh and InCombatLockdown() then return end
         valueForbidden(forbidden) -- units change while the scan runs
         for _ = 1, VALUE_PER_FRAME do
             i = i + 1
@@ -2003,7 +2008,7 @@ local function values(onDone, names, merge)
                 self:SetScript("OnUpdate", nil)
                 CTProbeDB.values[key], CTProbeDB.valuesInfo[key] = db, info
                 valueRun = nil
-                say(("values: %d functions recorded; /reload to save"):format(funcs))
+                if not refresh then say(("values: %d functions recorded; /reload to save"):format(funcs)) end
                 if onDone then onDone() end
                 return
             end
@@ -2632,6 +2637,46 @@ local HARVEST_SAVED = {
     widgets = function() return CTProbeDB.measure ~= nil and CTProbeDB.measure.widgets ~= nil end,
 }
 local function gaps() return ctNS.gaps end
+-- Refresh only previously answered functions from this client line. Saved names
+-- cannot expand VALUE_NAMES or supply arguments. Publish each complete batch.
+function ctNS.refreshValues(single)
+    if not foreverClient() then return say("values refresh: Forever only") end
+    local key = gaps().build()
+    local prefix = key:match("^(.+%.)%d+$")
+    local known = {}
+    for build, saved in pairs(CTProbeDB.values or {}) do
+        if prefix and type(build) == "string" and build ~= key and build:sub(1, #prefix) == prefix and type(saved) == "table" then
+            for name, rows in pairs(saved) do
+                if type(rows) == "table" then
+                    for template, rec in pairs(rows) do
+                        if type(rec) == "table" and type(rec.n) == "number" and not rec.err then
+                            known[name] = known[name] or {}
+                            known[name][template] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local parts = gaps().buildList(function()
+        local names = {}
+        for _, name in ipairs(valueNames19()) do
+            if known[name] then names[#names + 1] = name end
+        end
+        return names
+    end, PART19.values)
+    if parts.total == 0 then return say("values refresh: no more previously answered functions on this build") end
+    local function batch(i)
+        say(("values refresh: part %d of %d"):format(i, parts.total))
+        values(function()
+            if i == parts.total then say("values refresh: done; /reload to save")
+            elseif single then say("values refresh: /reload to save, then /ctp values next")
+            else batch(i + 1) end
+        end, parts.queue[i], true, known)
+    end
+    batch(1)
+end
+
 local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
     { "maps", function(_, done) harvestMaps(); done() end },
@@ -2908,11 +2953,13 @@ SlashCmdList.CTPROBE = function(msg)
     end
     local group = msg:match("^gaps (%a+)$")
     local focused = group and (group == "selection" or group == "watch" or group == "play" or group == "companions" or group == "editmode" or gaps().isBatch(group))
-    if focused or msg == "gaps items" or msg == "gaps nodes" or msg == "quick" then
+    if focused or msg == "gaps items" or msg == "gaps nodes" or msg == "quick" or msg == "values refresh" or msg == "values next" then
         if not CTProbeDB or valueRun or widgetRunning or shapeRun or collectBusy or ctNS.inventoryRunning()
             or ctNS.harvestingItems
             or (CTProbeDB.collect and CTProbeDB.collect.running) then
             say("gaps: wait for login and other scans to finish")
+        elseif msg == "values refresh" or msg == "values next" then
+            ctNS.refreshValues(msg == "values next")
         elseif msg == "quick" then
             gaps().quickWidgets()
         elseif group == "selection" then
