@@ -15967,6 +15967,11 @@ for _,client in ipairs({"era","forever"}) do
     test(label.."loot specialization reads talent tabs and restores default",function()
         local st=trackingClient(client)
         local first,default=UnitPopupLootSpecialization1ButtonMixin,UnitPopupLootSpecializationDefaultButtonMixin
+        if client=="era" then
+            T.ok(first:CanShow())
+            T.eq(first:GetText(),select(2,GetTalentTabInfo(1)))
+        end
+        st.character.set({talents={tabs={}}})
         T.eq(first:CanShow(),false)
         T.eq(first:GetText(),"")
         st.character.set({talents={tabs={{name="Arms",talents={{name="A",rank=2,maxRank=3}}}}}})

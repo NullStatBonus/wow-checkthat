@@ -4917,7 +4917,7 @@ for _, client in ipairs({ "era", "forever" }) do
             for i=1,7 do state.quests[i] = {id=100+i,title="Row "..i} end
             T.eq(GetQuestIDFromLogIndex("1"),nil)
             T.eq(GetQuestIDFromLogIndex(1),101)
-            T.eq(GetQuestIDFromLogIndex(20),nil)
+            T.eq(GetQuestIDFromLogIndex(20),0) -- Vanilla returns field 8 even for a missing row.
             T.eq(#QUEST_WATCH_LIST,0)
             for i,timer in ipairs({999,30,20,20,999}) do AutoQuestWatch_Insert(i,timer) end
             T.eq(GetNumQuestWatches(),5)
