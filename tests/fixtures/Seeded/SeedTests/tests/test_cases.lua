@@ -317,3 +317,25 @@ ct.test("aura-unit", { scenario = "aura-unit" }, function(ctx)
     ctx.character({ auras = {} })
     ctx.eq(label:GetText(), "None", "expired player buff cleared")
 end)
+
+ct.test("bag-hole", { scenario = "bag-hole" }, function(ctx)
+    local label = ctx.ns.watchBagCount(1, 2589)
+    ctx.character({ bags = { [1] = { size = 4, slots = {
+        [1] = { id = 2589, count = 2 }, [3] = { id = 6948 }, [4] = { id = 2589, count = 5 },
+    } } } })
+    ctx.eq(label:GetText(), "7", "stack after empty slot")
+    ctx.character({ bags = { [1] = { size = 4, slots = {} } } })
+    ctx.eq(label:GetText(), "0", "cleared bag count")
+end)
+
+ct.test("aura-page", { scenario = "aura-page" }, function(ctx)
+    local label = ctx.ns.watchPagedBuff(1243)
+    ctx.character({ auras = { player = {
+        { name = "Intellect", spellId = 1459 },
+        { name = "Curse", spellId = 1, harmful = true },
+        { name = "Fortitude", spellId = 1243 },
+    } } })
+    ctx.eq(label:GetText(), "Fortitude", "buff on second page")
+    ctx.character({ auras = {} })
+    ctx.eq(label:GetText(), "Missing", "paged buff cleared")
+end)

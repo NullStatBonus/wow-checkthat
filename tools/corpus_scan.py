@@ -605,6 +605,10 @@ SEEDS = {
     "talent-preview": ("select(7, C_SpecializationInfo.GetSpecializationInfo(1))",
                        "select(9, C_SpecializationInfo.GetSpecializationInfo(1))",
                        "committed points: expected 2, got 1"),
+    "bag-hole": ("if item and item.itemID == itemID then", "if not item then break end; if item and item.itemID == itemID then",
+                 "stack after empty slot: expected 7, got 2"),
+    "aura-page": ("until found or not token", "until true",
+                  "buff on second page: expected Fortitude, got Missing"),
     "aura-unit": ('if unit ~= "player" then return end', '',
                   "player buff after target update: expected Fortitude, got Intellect"),
     "layout": ("8, -12", "8, 12", "top offset: expected -12, got 12"),
@@ -712,6 +716,8 @@ def _seeded_report(jobs, sources, local):
         ("gear-clear", "PLAYER_EQUIPMENT_CHANGED", 3, ["equipped item", "unrelated slot ignored"]),
         ("skill-index", "SKILL_LINES_CHANGED", 2, ["unlearned primary cleared"]),
         ("talent-preview", "PLAYER_TALENT_UPDATE", 2, ["applied points"]),
+        ("bag-hole", "BAG_UPDATE_DELAYED", 2, ["cleared bag count"]),
+        ("aura-page", "UNIT_AURA", 2, ["paged buff cleared"]),
         ("aura-unit", "UNIT_AURA", 4, ["expired player buff cleared"]),
     ):
         cases[case] = {"checks": cases[case] + extra, "eventSequence": [{"event": event, "source": "simulator"}] * count}

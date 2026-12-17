@@ -218,3 +218,29 @@ function ns.watchBuff()
         label:SetText(aura and aura.name or "None")
     end)
 end
+
+function ns.watchBagCount(bag, itemID)
+    return watchLabel("BAG_UPDATE_DELAYED", function(label)
+        local count = 0
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local item = C_Container.GetContainerItemInfo(bag, slot)
+            if item and item.itemID == itemID then count = count + item.stackCount end
+        end
+        label:SetText(tostring(count))
+    end)
+end
+
+function ns.watchPagedBuff(spellID)
+    return watchLabel("UNIT_AURA", function(label, unit)
+        if unit == "player" then
+            local token, found
+            repeat
+                local slot
+                token, slot = C_UnitAuras.GetAuraSlots(unit, "HELPFUL", 1, token)
+                local aura = slot and C_UnitAuras.GetAuraDataBySlot(unit, slot)
+                if aura and aura.spellId == spellID then found = aura.name end
+            until found or not token
+            label:SetText(found or "Missing")
+        end
+    end)
+end
