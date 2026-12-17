@@ -1416,3 +1416,11 @@ The guide SHALL withhold a new focus request that repeats a disputed finished pa
 #### Scenario: Prior version passed
 - **WHEN** only an older addon version passed and the current version still needs a check
 - **THEN** the older pass does not prevent a new focus request
+
+### Requirement: Report independent calibration results from a partial save
+
+A missing sample SHALL leave unrelated group comparisons in the same calibration file eligible for diagnostic matches on each client.
+
+#### Scenario: Partial Lua, item and unit collection
+- **WHEN** M7, I20 and U13 are absent and the save contains matching M6, M8, I19, U9 and U14 readings
+- **THEN** the preview reports those five matches and keeps the three absent groups unresolved

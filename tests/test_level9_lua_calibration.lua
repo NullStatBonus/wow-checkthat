@@ -5,12 +5,18 @@ local readers = W.probeReaders("System")
 
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
-    test("level 9: replay " .. name .. " CTProbe Lua helpers", function()
+    local prefix = "level 9: replay " .. name .. " CTProbe Lua helpers "
+    test(prefix .. "M6", function()
         W.final(function(_, st)
-            local replay = readers()
-            T.same(replay("M6"), sample(st, "M6"), name .. " format")
-            local saved = geterrorhandler()
+            local expected = sample(st, "M6")
+            T.same(readers()("M6"), expected, name .. " format")
+        end, toc)
+    end)
+    test(prefix .. "M7", function()
+        W.final(function(_, st)
             local expected = sample(st, "M7")
+            local replay = readers()
+            local saved = geterrorhandler()
             local helpers = replay("M7", "refresh")
             T.eq(geterrorhandler(), saved)
             if expected.securecallNil then
@@ -36,7 +42,12 @@ for _, client in ipairs(W.BOTH) do
                 end
             end
             T.same(helpers, expected, name .. " helpers")
-            local numbers, captured = replay("M8"), sample(st, "M8")
+        end, toc)
+    end)
+    test(prefix .. "M8", function()
+        W.final(function(_, st)
+            local captured = sample(st, "M8")
+            local numbers = readers()("M8")
             for _, key in ipairs({ "abbreviate", "abbreviateLarge", "breakUp", "globals" }) do
                 T.same(numbers[key], captured[key], name .. " " .. key)
             end

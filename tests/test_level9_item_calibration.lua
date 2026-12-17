@@ -6,16 +6,22 @@ local readers = W.probeReaders("Items", "Unit")
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     local pinned = H.uiSourceDir(name)
-    test("level 9: replay " .. name .. " CTProbe item queries", function()
+    local prefix = "level 9: replay " .. name .. " CTProbe item queries "
+    test(prefix .. "U9", function()
         W.withRealData()
         W.final(function(ctx, st)
-            local expectedLinks, _, profile = sample(st, "I20")
-            local class = assert(profile:match("^([A-Z]+)%-"))
-            ctx.character({ player = { level = 10, class = class }, bags = { [0] = { slots = { [1] = 6948, [2] = { id = 2589, link = "item:2589:123" } } } } })
-            local replay = readers()
-            local guid = replay("U9")
+            local expected = sample(st, "U9")
+            ctx.character({ bags = { [0] = { slots = { [1] = 6948 } } } })
+            local guid = readers()("U9")
             guid.guid = nil
-            local links
+            T.same(guid, expected, name .. " GUID lookup")
+        end, toc)
+    end)
+    test(prefix .. "I19", function()
+        W.withRealData()
+        W.final(function(_, st)
+            local expected = sample(st, "I19")
+            local replay = readers()
             local chosen = {}
             local previous = st.onChosen
             st.onChosen = function(path) chosen[#chosen + 1] = path end
@@ -24,15 +30,23 @@ for _, client in ipairs(W.BOTH) do
             T.eq(C_Item.ItemHasRange(6948), false)
             T.same(chosen, { "C_Item.ItemHasRange" })
             st.onChosen = previous
-            replay("I20", function(result) links = result end)
-            ctx.advance(2)
-            T.same(guid, sample(st, "U9"), name .. " GUID lookup")
-            local expected = sample(st, "I19")
             if name == "era" and not pinned then
                 -- Deprecated_ItemScript.lua owns the Era alias. The standalone replay checks C_Item.
                 for key, row in pairs(ranges) do row.legacy, expected[key].legacy = nil, nil end
             end
             T.same(ranges, expected, name .. " item range")
+        end, toc)
+    end)
+    test(prefix .. "I20", function()
+        W.withRealData()
+        W.final(function(ctx, st)
+            local expectedLinks, _, profile = sample(st, "I20")
+            local class = assert(profile:match("^([A-Z]+)%-"))
+            ctx.character({ player = { level = 10, class = class }, bags = { [0] = { slots = { [1] = 6948, [2] = { id = 2589, link = "item:2589:123" } } } } })
+            local replay = readers()
+            local links
+            replay("I20", function(result) links = result end)
+            ctx.advance(2)
             T.same(links, expectedLinks, name .. " item links")
             T.eq(C_Container.GetContainerItemLink(0, 1), (select(2, C_Item.GetItemInfo(6948))))
             ctx.character({ player = { level = 21, class = class } })

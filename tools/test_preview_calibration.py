@@ -256,3 +256,15 @@ class Preview(unittest.TestCase):
             with self.assertRaises(ValueError) as error, patch.object(preview, "quick_models", return_value=models):
                 preview.quick({"quickWidgets": {"1.15.9.71313": bad}})
             self.assertNotIn("secret", str(error.exception))
+
+    def test_missing_readings_cannot_veto_independent_comparisons(self):
+        from test_verify_addon import aligned_gaps
+        keys = ("M6", "M7", "M8", "I19", "I20", "U9", "U13", "U14")
+        fields = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in keys}
+        for client, data in aligned_gaps().items():
+            for key in ("M7", "I20", "U13"):
+                del data["gaps"][key]
+            with self.subTest(client=client), patch.dict(preview.verify_addon.CALIBRATION_FIELDS, fields, clear=True):
+                result = preview.batch(data, ["lua", "item", "unit"], client=client)
+                self.assertEqual(result["matched"], {"M6", "M8", "I19", "U9", "U14"})
+                self.assertEqual(result["unresolved"], {"M7", "I20", "U13"})
