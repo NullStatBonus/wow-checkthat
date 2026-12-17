@@ -567,6 +567,10 @@ SEEDS = {
     "settings": ("not SeedDB.enabled", "SeedDB.enabled", "saved click: expected true, got false"),
     "disabled": ("SeedDB.enabled == nil", "not SeedDB.enabled", "disabled after reload: expected false, got true"),
     "keyboard": ('key == "ESCAPE"', 'key == "ENTER"', "escape hides button: expected false, got true"),
+    "search-result": ("if self:GetText() == query then", "if true then",
+                      "latest search result: expected aé, got a"),
+    "search-enter": ("ns.submitted = self:GetText()", "ns.submitted = ns.result",
+                     "submitted query: expected ab, got a"),
     "scroll": ("ns.row - delta", "ns.row + delta", "next row: expected 2, got 0"),
     "background": ("if owner and queued", "if owner and button:IsShown() and queued", "hidden report: expected [SeedTests] balance=0, got nil"),
     "settled-report": ("C_Timer.After(0.1, function()\n                local balance = GetMoney()",
@@ -673,6 +677,8 @@ def _seeded_report(jobs, sources, local):
     for key, (_, _, diagnostic) in SEEDS.items():
         checks = [diagnostic.split(":")[0]]
         cases[key] = {"checks": checks, "eventSequence": sequences[key]} if key in sequences else checks
+    cases["search-result"].extend(["typed query", "fast search result"])
+    cases["search-enter"].extend(["previous search result", "no implicit submission", "search focus released"])
     cases["item-switch"]["checks"].extend(["new item selected", "new item pending", "new item settled"])
     cases["combat-switch"]["checks"].extend(["protected unit button", "unit unchanged in combat", "deferred unit cleared", "no stale unit replay"])
     cases["item-cache"]["checks"].extend(["pending item request", "failed item no longer pending", "item event count",

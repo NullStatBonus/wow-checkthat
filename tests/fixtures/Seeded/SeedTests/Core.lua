@@ -40,6 +40,26 @@ end)
 button:SetScript("OnClick", function()
     SeedDB.enabled = not SeedDB.enabled
 end)
+function ns.openSearch()
+    local box = CreateFrame("EditBox", nil, UIParent)
+    box:SetSize(160, 24)
+    box:SetPoint("CENTER")
+    box:SetFontObject("GameFontNormal")
+    box:SetAutoFocus(false)
+    box:SetScript("OnTextChanged", function(self, userInput)
+        if not userInput then return end
+        local query = self:GetText()
+        -- A broad search finishes after the narrower one.
+        C_Timer.After(#query == 1 and 0.3 or 0.1, function()
+            if self:GetText() == query then ns.result = query end
+        end)
+    end)
+    box:SetScript("OnEnterPressed", function(self)
+        ns.submitted = self:GetText()
+        self:ClearFocus()
+    end)
+    return box
+end
 function ns.openMenu()
     local menu = CreateFrame("Frame", nil, UIParent, "UIDropDownMenuTemplate")
     ns.closes = 0

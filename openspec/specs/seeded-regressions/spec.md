@@ -156,3 +156,18 @@ The seeded controls SHALL check the reported balance after settlement on each cl
 #### Scenario: Balance changes between scheduling and delivery
 - **WHEN** an injected bag update queues a report before a simulated purchase settles and the timer fires after settlement
 - **THEN** the clean case emits one report at the settled balance and the defect fails the named balance assertion with the prior value
+
+### Requirement: Detect stale edit box searches
+
+The paired suite SHALL check delayed search results and Enter submission for Era and Forever using separate defects.
+
+#### Scenario: Earlier search finishes last
+
+- **WHEN** a second character extends a query and the first search returns last
+- **THEN** the clean control keeps the newer result and the unguarded callback fails the latest result check
+
+#### Scenario: Enter while a search is pending
+
+- **WHEN** the user extends a query and submits before the new result arrives
+- **THEN** the clean control submits the current text and releases focus
+- **AND** submitting the previous result fails the submitted query check
