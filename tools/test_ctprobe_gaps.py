@@ -192,7 +192,7 @@ class Importer(unittest.TestCase):
         del green["targetReaction"]
         profiles = {"MAGE-Human-10": {"U6": {"v": {"friendly": old, "hostile": sample(3, 0)}}},
                     "PRIEST-Human-1": {"U6": {"v": {"friendly": green}}}}
-        db = dict(gaps={build: profiles}, gapsInfo={build: dict(toc=16001)}, friendlySelection={build: pair})
+        db = dict(gaps={build: profiles}, gapsInfo={build: dict(toc=16001)}, friendlySelection={build: {"4-2": pair["4"], "5-3": pair["5"]}})
         def rows(fresh):
             return self.ct.probe_db_gaps(db, "test", selection_pair=fresh)["forever"]["gaps"]["U6"]
         self.assertEqual(verify_addon.selection_gap(rows(False), "forever", build), "mismatch")
@@ -207,6 +207,19 @@ class Importer(unittest.TestCase):
         self.assertEqual(len(current), 3)
         self.assertIn("hostile", current["MAGE-Human-10"]["v"])
         self.assertEqual(verify_addon.selection_gap(rows(False), "forever", build), "mismatch")
+        db["friendlySelection"][build]["4-3"] = sample(4, 3)
+        with self.assertRaisesRegex(ValueError, "selection"):
+            rows(True)
+        del db["friendlySelection"][build]["4-3"]
+        out = os.path.join(self.dir.name, "pairs.json")
+        self.ct._merge_gaps(out, self.ct.probe_db_gaps(db, "test"))
+        incoming = self.ct.probe_db_gaps(db, "test", selection_pair=True)
+        merged = self.ct._merged_gaps(out, incoming)["clients"]["forever"]["gaps"]["U6"]
+        self.assertEqual(merged, current)
+        profiles["PRIEST-Human-1"]["U6"]["v"]["friendly"] = sample(4, 3)
+        self.ct._merge_gaps(out, self.ct.probe_db_gaps(db, "test"))
+        with self.assertRaisesRegex(ValueError, "selection"):
+            self.ct._merge_gaps(out, incoming)
         prior = {"selection-4": {"sourceBuild": build, "v": {"friendly": sample(4, 3)}}}
         with self.assertRaisesRegex(ValueError, "selection"):
             self.ct._store_gap(prior, "U6", "selection-4", current["selection-4"])

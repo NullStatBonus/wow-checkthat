@@ -4625,6 +4625,23 @@ def probe_gaps(sv_path):
     return probe_db_gaps(sv_json(sv_path).get("CTProbeDB"), sv_path)
 
 
+def friendly_readings(samples, build):
+    import verify_addon
+    if not isinstance(samples, dict) or not isinstance(samples.get(build, {}), dict):
+        raise ValueError("invalid friendly selection history")
+    readings = {}
+    for key, row in samples.get(build, {}).items():
+        reading = {"sourceBuild": build, "v": {"friendly": _gap_value(row)}}
+        if (not isinstance(key, str) or not re.fullmatch(r"[1-8]-[23]", key)
+                or verify_addon.selection_gap({"pair": reading}, "forever", build)
+                or row["isPlayer"] or row["reaction"]["v"] != [5]
+                or "targetReaction" not in row or row["targetReaction"]["v"] != [int(key[0])]
+                or row["selectionType"]["v"] != [int(key[2])]):
+            raise ValueError("invalid friendly selection observation")
+        readings[key] = reading
+    return readings
+
+
 def _selection_pair(db, bundle):
     """Build a separate U6 set from the explicit two-direction capture. Never infer a missing input."""
     import verify_addon
@@ -4642,6 +4659,15 @@ def _selection_pair(db, bundle):
                 or scene["reaction"]["v"] != [5] or scene.get("targetReaction", {}).get("v") != [int(key)]):
             raise ValueError("invalid selection pair inputs")
         fresh["selection-" + key] = row
+    diagnostics = friendly_readings(db.get("friendlySelection", {}), build)
+    if verify_addon.selection_gap({**diagnostics, **fresh}, "forever", build):
+        raise ValueError("conflicting selection diagnostics")
+    _check_selection_rows(rows, fresh, build)
+    rows.update(fresh)
+
+
+def _check_selection_rows(rows, fresh, build):
+    import verify_addon
     # A legacy row can retire only when all its recorded fields are reproduced.
     # Never assign it to either direction. Keep other scenes and fully observed rows.
     projections = [{k: v for k, v in r["v"]["friendly"].items() if k != "targetReaction"} for r in fresh.values()]
@@ -4658,8 +4684,8 @@ def _selection_pair(db, bundle):
             del scenes["friendly"]
             if not scenes:
                 del rows[profile]
-    rows.update(fresh)
-    if verify_addon.selection_gap({k: r for k, r in rows.items() if r["sourceBuild"] == build}, "forever", build):
+    current = {k: r for k, r in rows.items() if r["sourceBuild"] == build}
+    if verify_addon.selection_gap({**current, **fresh}, "forever", build):
         raise ValueError("conflicting selection observations")
 
 
@@ -4989,6 +5015,9 @@ def _merged_gaps(path, found):
         have["build"] = max(have["build"], rec["build"], key=_gap_build)
         for gid, chars in rec["gaps"].items():
             rows = have["gaps"].setdefault(gid, {})
+            if gid == "U6" and {"selection-4", "selection-5"} <= chars.keys():
+                pair = {key: chars[key] for key in ("selection-4", "selection-5")}
+                _check_selection_rows(rows, pair, rec["build"])
             for key, reading in chars.items():
                 _store_gap(rows, gid, key, reading)
     return data

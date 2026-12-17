@@ -160,17 +160,8 @@ def batch(data, areas=None, *, client="forever", diagnose=False):
 
 def friendly_results(samples, build):
     """Compare each reverse reaction independently, even when the same inputs disagree."""
-    if not isinstance(samples, dict) or not isinstance(samples.get(build, {}), dict):
-        raise ValueError("invalid friendly selection history")
     results = {}
-    for key, row in samples.get(build, {}).items():
-        reading = {"sourceBuild": build, "v": {"friendly": ct._gap_value(row)}}
-        if (not isinstance(key, str) or not re.fullmatch(r"[1-8]-[23]", key)
-                or verify_addon.selection_gap({"pair": reading}, "forever", build)
-                or row["isPlayer"] or row["reaction"]["v"] != [5]
-                or "targetReaction" not in row or row["targetReaction"]["v"] != [int(key[0])]
-                or row["selectionType"]["v"] != [int(key[2])]):
-            raise ValueError("invalid friendly selection observation")
+    for key, reading in ct.friendly_readings(samples, build).items():
         data = {"build": build, "gaps": {"U6": {"pair": reading}}}
         results[key] = replay(data, "U6", "selection", "forever U6")
     return results
