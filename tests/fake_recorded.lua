@@ -131,11 +131,15 @@ return function(st, rec, ctx)
         return rawget(t, k)
     end })
     if has(rec, "spellflags") then
+        local function flagID(x)
+            if type(x) == "number" then return x end
+            if type(x) == "string" then return st.lookupSpell(x) end
+        end
         local function boolFn(field, paths)
             each(paths, function(before)
                 return function(...)
                     local x, book = ...
-                    local e = type(x) == "number" and book == nil and flags[x] -- IsPassiveSpell(index, bookType) names a spell book slot
+                    local e = book == nil and flags[flagID(x)] -- IsPassiveSpell(index, bookType) names a spell book slot
                     if e and e[field] ~= nil then return e[field] end
                     return before(...) -- a synthetic nil would change the measured lookup key
                 end
@@ -150,7 +154,7 @@ return function(st, rec, ctx)
         local function valueFn(field, paths)
             each(paths, function(before)
                 return function(x, ...)
-                    local e = type(x) == "number" and flags[x]
+                    local e = flags[flagID(x)]
                     if e and e[field] ~= nil then return e[field] end
                     return before(x, ...)
                 end
@@ -161,21 +165,24 @@ return function(st, rec, ctx)
         valueFn("maxStacks", { "GetSpellMaxCumulativeAuraApplications", "C_Spell.GetSpellMaxCumulativeAuraApplications" })
         each({ "GetSpellBaseCooldown", "C_Spell.GetSpellBaseCooldown" }, function(before)
             return function(x, ...)
-                local e = type(x) == "number" and flags[x]
+                local e = flags[flagID(x)]
                 if e and (e.baseCooldown ~= nil or e.baseGcd ~= nil) then return e.baseCooldown, e.baseGcd end
                 return before(x, ...)
             end
         end)
         each({ "IsUsableSpell", "C_Spell.IsSpellUsable" }, function(before)
             return function(x, ...)
-                local e = type(x) == "number" and flags[x]
+                local e = flags[flagID(x)]
                 if e and e.usable ~= nil then return e.usable, e.noMana end
                 return before(x, ...)
             end
         end)
         each({ "GetSpellPowerCost", "C_Spell.GetSpellPowerCost" }, function(before)
             return function(x, ...)
-                local e = type(x) == "number" and flags[x]
+                local id = flagID(x)
+                local costs = st.character.state().player.spellCosts
+                if costs and costs[id] ~= nil then return before(x, ...) end
+                local e = flags[id]
                 if e and type(e.powerCost) == "table" then return copy(e.powerCost) end
                 return before(x, ...)
             end

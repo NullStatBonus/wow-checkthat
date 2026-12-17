@@ -160,7 +160,13 @@ return function(env)
     d.GetMaxPlayerLevel = function() return 60 end
     d.IsSpellKnown = function() return false end
     -- Spells (#373): a harvested spell has its name and icon; any other answers nothing, as an id the client lacks does.
-    local function spell(id) return type(id) == "number" and spells[id] or nil end
+    local function spell(id)
+        if st.lookupSpell then
+            local key, row = st.lookupSpell(id)
+            return row, key
+        end
+        return type(id) == "number" and spells[id] or nil, id
+    end
     d["C_Spell.GetSpellName"] = function(id) local s = spell(id); return s and s.name end
     d["C_Spell.GetSpellTexture"] = function(id)
         local s = spell(id)
@@ -171,11 +177,11 @@ return function(env)
     end
     d["C_Spell.DoesSpellExist"] = function(id) return spell(id) ~= nil end
     d["C_Spell.GetSpellInfo"] = function(id)
-        local s = spell(id)
-        if s then return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = 0, minRange = 0, maxRange = 0, spellID = id } end
+        local s, key = spell(id)
+        if s then return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = 0, minRange = 0, maxRange = 0, spellID = key } end
     end
     -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
-    d.GetSpellInfo = function(id) local s = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, id end end
+    d.GetSpellInfo = function(id) local s, key = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, key end end
     d.GetSpellTexture = function(id)
         local s = spell(id)
         -- The Era legacy call includes the original icon (CTProbe 71313).

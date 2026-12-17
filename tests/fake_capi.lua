@@ -416,25 +416,33 @@ return function(env)
             if spellByName[k] == nil or id < spellByName[k] then spellByName[k] = id end -- the lowest id answers a name, as the game's first match
         end
     end
-    local function spellId(x)
-        if type(x) == "number" then return x end
-        if type(x) == "string" then
-            local n = tonumber(x:match("spell:(%d+)") or x:match("^%s*(%d+)%s*$"))
-            return n or spellByName[x:lower()]
+    -- Resolve the current book first. Never retain a fixture row across character updates.
+    function st.lookupSpell(x)
+        local id, name
+        if type(x) == "number" then id = x
+        elseif type(x) == "string" then
+            id = tonumber(x:match("spell:(%d+)") or x:match("^%s*(%d+)%s*$"))
+            if not id then name = x:lower() end
+        else return end
+        for _, tab in ipairs(st.character.state().spellbook.tabs) do
+            for _, row in ipairs(tab.spells or {}) do
+                if row.id == id or (name and row.name:lower() == name) then return row.id, row, true end
+            end
         end
+        id = id or spellByName[name]
+        return id, spells[id]
     end
     -- Doc: GetSpellIDForSpellIdentifier(spellIdentifier) takes an id, a name or a link; a name or id the data lacks answers nothing.
     def("C_Spell.GetSpellIDForSpellIdentifier", function(x)
-        local id = spellId(x)
-        if id and (type(x) == "number" or spells[id]) and not st.missingSpell(id) then return id end
+        local id, row = st.lookupSpell(x)
+        if id and (type(x) == "number" or row) and not st.missingSpell(id) then return id end
     end, "census-data")
-    def("C_Spell.IsSpellDataCached", function(x) local id = spellId(x); return id ~= nil and spells[id] ~= nil end, "census-data")
+    def("C_Spell.IsSpellDataCached", function(x) local _, row = st.lookupSpell(x); return row ~= nil end, "census-data")
     -- Wiki: API GetSpellLink: |cff71d5ff|Hspell:id:0|h[name]|h|r.
     def("C_Spell.GetSpellLink", function(x, glyphID)
-        local id = spellId(x)
+        local id, s = st.lookupSpell(x)
         -- CTProbe measured these two glyph combinations only. Era accepts both.
         if client == "forever" and id == 1 and (glyphID == 1 or glyphID == 2) then return end
-        local s = id and spells[id]
         if s and s.name then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(id, s.name) end
     end, "census-data")
     -- The school masks 1, 2, 4, ... 64 name SPELL_SCHOOL0_CAP ... SPELL_SCHOOL6_CAP; a mask of several schools answers nothing here; with the recording

@@ -1715,8 +1715,7 @@ return function(env)
     local function spellKey(s)
         if type(s) == "number" then return s end
         if type(s) == "string" then
-            for id, h in pairs(spells) do if h.name == s then return id end end
-            return tonumber(s:match("spell:(%d+)")) or s
+            return st.lookupSpell(s) or s
         end
     end
     -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap S1): the table form answers nothing for an id the game does not have, and an item id
@@ -9189,12 +9188,13 @@ return function(env)
 
     -- ===== spells (wiki: API GetSpellLink, GetSpellSubtext, IsPassiveSpell, IsUsableSpell, IsSpellKnownOrOverridesKnown, GetSpellCharges) =====
     local function bookSpell(spell, onlyBook)
-        local id = spellFrom(spell)
-        if not id then return nil end
-        for _, tab in ipairs(S.spellbook.tabs) do
-            for _, s in ipairs(tab.spells or {}) do if s.id == id then return s end end
+        local id, row, inBook = st.lookupSpell(spell)
+        if inBook then return row end
+        if type(spell) == "string" and spell:find("(", 1, true) then
+            local ranked = spellFrom(spell)
+            if ranked then return bookSpell(ranked, onlyBook) end
         end
-        if not onlyBook then return spellOf(id) end
+        if not onlyBook and id then return spellOf(id) end
     end
     function tipSource.SetSpellByID(id)
         local spell = bookSpell(id)
