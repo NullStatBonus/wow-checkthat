@@ -1204,6 +1204,15 @@ end)
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])
 
+    def test_restriction_warnings_include_the_offline_block_once(self):
+        row = dict(confidence={"chosenDefaults": ["table.freeze"]},
+                   offlineBlock={"confidence": {"chosenDefaults": ["table.freeze"],
+                                                "typedDefaults": ["settablesecurity"],
+                                                "unmodeledStubs": ["setsecurehookforbidden"]}})
+        self.assertEqual([w.split()[0] for w in v.restriction_warnings(row)],
+                         ["table.freeze", "settablesecurity", "setsecurehookforbidden"])
+        self.assertEqual(list(v.restriction_warnings({"confidence": {}, "offlineBlock": None})), [])
+
     def test_offline_block_cannot_hide_simulator_gaps(self):
         block = dict(total=1, passed=1, interface=11509, build="1", confidence=dict(level="HIGH"), measuredCalls={})
         for change in (dict(interface=16001), dict(build="old"), dict(confidence=dict(level="PARTIAL")),

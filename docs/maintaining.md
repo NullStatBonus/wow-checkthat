@@ -149,7 +149,7 @@ For #869, run `/ctp tablecheck` out of combat. Wait for `tablecheck: complete` a
 ct behavior --freeze-writes --src /path/to/SavedVariables/CTProbe.lua
 ```
 
-Exit 0 means all flags agree. Exit 1 names differences. Exit 2 means the reading cannot be compared. A difference can be immediate even if a later integrity check detects the change.
+Exit 0 means all flags agree. Exit 1 names differences. Exit 2 means the reading cannot be compared. The six operations check immediate enforcement inside an addon. Both 71313 and 71427 reject every operation without mutation. Test a change to the assignment guard with `tests/test_lua51.lua` and `tools.test_ct.AddonTests.test_frozen_assignments_in_addon_files`.
 
 The live `/ctp tablekeys` command is disabled (#971). Forever recorded forbidden actions during table marking. An earlier `complete` status alone cannot establish successful marking. The historical `ct behavior --table-keys` comparison refuses saved logs containing a forbidden CTProbe action. Keep readings private. Do not rerun the withdrawn probe or inventory.
 

@@ -202,6 +202,10 @@ local function materializeChunks(H, items)
             chunks[i] = function() H.xmlWidget(def) end
         else
             chunks[i] = it.chunk
+            if it.guarded then
+                chunks.guarded = chunks.guarded or {}
+                chunks.guarded[it.chunk] = it.guarded
+            end
             if it.moduleFile then chunks[it.chunk] = it.moduleFile end
         end
     end
@@ -234,11 +238,19 @@ local function compileToc(Lua51, H, path, tocOpts)
         return false, err
     end
     local found, warnings, fix = {}, cacheKey and ownWarn or (tocOpts and tocOpts.warnings or {}), {}
+    local sources, usesFreeze = {}, false
     for _, file in ipairs(files) do
         if type(file) == "table" then -- level 8 (#374): an XML widget or inline script; its file was scanned as XML
-        else for _, m in ipairs(Lua51.check(file)) do
-            if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
-        end end
+        else
+            local findings, _, text = Lua51.check(file)
+            if tocOpts and tocOpts.l9 and text then
+                sources[file] = text
+                usesFreeze = usesFreeze or text:find("%f[%w_]freeze%f[^%w_]")
+            end
+            for _, m in ipairs(findings) do
+                if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
+            end
+        end
     end
     if #found > 0 then
         local ferr = table.concat(found, "; ")
@@ -281,6 +293,10 @@ local function compileToc(Lua51, H, path, tocOpts)
             end
             items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
         end
+        if usesFreeze and sources[file] then
+            local text = fix[file] and Lua51.fixText(sources[file]) or sources[file]
+            items[#items].guarded = Lua51.guardWrites(text, "@" .. file)
+        end
     end
     if cacheKey then
         tocCompileCache[cacheKey] = { ok = true, items = items, warnings = ownWarn }
@@ -312,6 +328,9 @@ local function runChunks(chunks, name, ns, st)
         setfenv(chunk, _G)
         -- A nested LoadAddOn has its own exports, even when both TOCs use the same filenames.
         local path = exports and chunks[chunk]
+        -- Bind the current client's registry even when compileToc reused a cached factory.
+        local factory = chunks.guarded and chunks.guarded[chunk]
+        if factory and st.writeTarget then chunk = factory(st.writeTarget) end
         local previous, directory = st.moduleExports, st.moduleDirectory
         st.moduleExports, st.moduleDirectory = exports, path and (path:match("^.*/") or "")
         local ok, e = st.pathCall(pcall, chunk, name, ns)

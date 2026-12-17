@@ -3,6 +3,38 @@ local _, test, T, finish = dofile("tests/harness.lua")()
 local L = dofile("tools/lua51_check.lua")
 
 local function find(text) return L.checkText(text, "t.lua") end
+test("write guards avoid comparisons, constructors, comments and strings", function()
+    T.eq(L.guardWrites([==[
+        local x = {t.a, t.b, k = 2, [t.k] = 4}
+        -- t.a = 3
+        local text = [=[ a.b = 1 ]=]
+        return t.a == "a.x = 5" or t[b] ~= nil or c.d <= 3 or x.y >= 2
+    ]==], "@read.lua"), nil)
+end)
+
+test("write guards evaluate receiver chains once and keep line numbers", function()
+    local factory = assert(L.guardWrites([[
+local t, value = ...
+t:child().field = value
+t.children[t:index()].value = 2
+t.field, value = 3, 4
+return value
+]], "@write.lua"))
+    local child, calls, targets = {}, 0, {}
+    local t = {children={child}, child=function() calls = calls + 1; return child end,
+               index=function() calls = calls + 1; return 1 end}
+    local fn = factory(function(target)
+        targets[#targets+1] = target
+        return target
+    end)
+    T.eq(fn(t, 1), 4)
+    T.eq(calls, 2)
+    T.same(targets, {child, child, t})
+    T.same(child, {field=1, value=2})
+    local fail = factory(function() return setmetatable({}, { __newindex=function() error("denied", 2) end }) end)
+    T.raises(function() fail(t, 1) end, "write.lua:2:")
+end)
+
 local function one(text, want)
     local r = find(text)
     T.eq(#r, 1, table.concat(r, " | "))

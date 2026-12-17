@@ -1243,6 +1243,12 @@ def verify_block(plan, root, reqs, client, target):
                 confidence=confidence, measuredCalls=info["measuredCalls"])
 
 
+def restriction_warnings(row):
+    return ct.restriction_warnings(*(source["confidence"].get(kind, ())
+                                     for source in (row, row["offlineBlock"]) if source
+                                     for kind in ("chosenDefaults", "typedDefaults", "unmodeledStubs")))
+
+
 def run(a, pins=None):
     required = ct.scenario_requirements(a.scenarios or os.path.join(a.addon, "tests", "scenarios.json"))
     plan = ct.load_yaml(a.plan)
@@ -1293,6 +1299,8 @@ def run(a, pins=None):
                     conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
     for client, row in report["clients"].items():
         row["measurementInventory"] = inventories[client]
+        for warning in restriction_warnings(row):
+            print(f"{client}: warning: {warning}", file=sys.stderr)
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if a.out:
         ct.write_out(a.out, text)

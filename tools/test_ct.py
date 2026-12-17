@@ -1416,10 +1416,15 @@ end)
                                                       'ct.test("aliases", function(ctx)', *aliases, 'end)']),
             }, bare=True)
             for case in ("direct", "aliases"):
-                code, out, err = self.run_test(folder, "--name", case, "--client", client, "--format", "json", "--confidence-min", "HIGH")
+                code, out, err = self.run_test(folder, "--name", case, "--client", client, "--format", "json", "--confidence-min", "HIGH", "--strict")
                 self.assertEqual(code, 1, err + out)
                 report = json.loads(out)
                 self.assertEqual(report["failed"], 0, out)
+                self.assertTrue(any("setsecurehookforbidden" in failure for failure in report["strictFailures"]))
+                notes = report["warnings"][client]
+                for name, scope in (("table.freeze", "other TOCs"), (defaults[client][0], "raw reads"),
+                                    ("setsecurehookforbidden", "dynamic")):
+                    self.assertEqual(sum(name in note and scope in note for note in notes), 1, notes)
                 evidence = report["confidence"][client]
                 self.assertEqual(evidence["level"], "PARTIAL")
                 self.assertEqual(evidence["unmodeledStubs"], sorted(names))
@@ -3269,6 +3274,72 @@ end)
                 with self.subTest(client=client, case=name):
                     self.assertFalse(rows[name]["ok"], rows)
                     self.assertIn(reason, rows[name]["detail"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_frozen_assignments_in_addon_files(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+local original = { false, 2, x = 1, nested = {} }
+ns.t = table.freeze(original)
+assert(ns.t == original)
+local sink = {}
+ns.delegated = table.freeze(setmetatable({x=1}, {__newindex=sink}))
+ns.sink = sink
+""",
+            "Writes.lua": """
+local name, ns = ...
+assert(name == "TestedAddon")
+local __ctWrite = "unchanged"
+local function replace(t)
+    t.x = 2
+end
+function ns.check()
+    local a = ns.t
+    local b = {a}
+    local function rejects(fn)
+        local ok, err = pcall(fn)
+        assert(not ok and tostring(err):find("frozen"), tostring(err))
+    end
+    rejects(function() replace(a) end)
+    rejects(function() ns.t.x = nil end)
+    rejects(function() a[1] = false end)
+    rejects(function() b[1].x = 2 end)
+    rejects(function() a.x, a[2] = 2, 3 end)
+    rejects(function() ns.delegated.x = 4 end)
+    ns.delegated.extra = 5
+    assert(ns.sink.extra == 5 and ns.delegated.x == 1)
+    local called = 0
+    local function tick() called = called + 1; return called end
+    rejects(function() a[tick()] = tick() end)
+    assert(called == 2)
+    assert(getmetatable(a) == nil and #a == 2 and rawget(a, 1) == false and a.x == 1)
+    local count = 0
+    for k in pairs(a) do count = count + 1 end
+    assert(count == 4 and next(a))
+    local t = {a.x, label = [=[a.x = "ignore"]=], [a.x + 1] = 10}
+    -- a.x = 6
+    assert(t[1] == 1 and t[2] == 10 and __ctWrite == "unchanged")
+    t.x = a.x == 1
+    a.nested.x = 7
+    assert(t.x and a.nested.x == 7)
+end
+""",
+            "tests/test_write.lua": """
+local ct = ...
+ct.test("write", function(ctx)
+    ctx.ns.check()
+    ctx.reload()
+    ctx.ns.check()
+end)
+""",
+        }, bare=True)
+        for toc in Path(folder).glob("*.toc"):
+            with toc.open("a") as f:
+                f.write("\nWrites.lua\n")
+        got = ct.addon_tests(folder, jobs=1)
+        self.assertEqual(len(got["results"]), 2)
+        self.assertTrue(all(r["ok"] for r in got["results"]), got["results"])
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_freezing_client_tables_cannot_poison_reload_or_the_next_test(self):
@@ -8396,9 +8467,10 @@ class BehaviorProbe(unittest.TestCase):
                     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
                         self.assertEqual(ct.main(["behavior", "--freeze-writes", "--src", "sample"]), code)
                     self.assertIn(message, buf.getvalue())
-                compare(1, "different delete, deleteChanged, replace, replaceChanged")
+                compare(0, "all 12 frozen write checks matched")
                 with unittest.mock.patch.object(ct, "offline_behavior", return_value=dict(trace)):
-                    compare(0, "all 12")
+                    with unittest.mock.patch.dict(trace, delete=True, replaceChanged=True):
+                        compare(1, "different delete, replaceChanged")
                     for change in (dict(status="freeze-rejected"), dict(revision=True), dict(delete=0),
                                    dict(interface=True), dict(build="old")):
                         with unittest.mock.patch.dict(trace, change):

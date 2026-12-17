@@ -2672,6 +2672,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         for cl in ("era", "forever"):
             if cl in iface_by_client:
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
+            if cl in warned:
+                warned[cl].extend(restriction_warnings(chosen.get(cl, ()), (e["name"] for e in empty[cl])))
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
             "measuredCalls": measured, "mockAnswers": mocks,
             "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
@@ -2751,6 +2753,19 @@ def scenario_report(got, required):
 
 
 CONFIDENCE_RANK = {"UNTESTED": 0, "LOW": 1, "LOAD_ONLY": 2, "PARTIAL": 3, "HIGH": 4}
+
+def restriction_warnings(*groups):
+    calls = set().union(*groups)
+    if "table.freeze" in calls:
+        yield ("table.freeze guards direct writes in Lua files of TOCs mentioning freeze. XML, dynamic scripts, "
+               "function declarations, other TOCs and cross-addon ownership can escape these checks.")
+    for api in ("SetTableSecurityOption", "settablesecurity"):
+        if api in calls:
+            yield (api + " checks raw writes and retained secret keys offline. The checks can miss raw reads, "
+                   "existing keys and transient access. Live enforcement is unverified.")
+    if "setsecurehookforbidden" in calls:
+        yield "setsecurehookforbidden is unsupported. Only documented static hook bans are enforced. No dynamic ban is applied."
+
 
 def confidence_report(got, *, defaults_only=None):
     """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/defaults/nil reads/guessed keys), or HIGH."""

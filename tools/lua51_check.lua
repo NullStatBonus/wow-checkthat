@@ -30,7 +30,7 @@ function M.isWarning(msg) return msg:find(": Lua 5.1 reads \\", 1, true) ~= nil 
 
 -- checkText(text, name): findings, then the positions (in the text with line ends made \n) of the backslashes Lua 5.1 drops,
 -- then that text.
-function M.checkText(text, name)
+function M.checkText(text, name, token)
     name = name or "?"
     text = text:gsub("\r\n", "\n"):gsub("\n\r", "\n"):gsub("\r", "\n") -- Lua counts \r\n, \n\r and a lone \r as one line end
     local out, drops = {}, {}
@@ -59,6 +59,7 @@ function M.checkText(text, name)
         end
     end
     while pos <= n do
+        local start = pos
         local c = text:sub(pos, pos)
         if c == "\n" then line = line + 1; pos = pos + 1
         elseif c:match("%s") then pos = pos + 1
@@ -130,6 +131,9 @@ function M.checkText(text, name)
         elseif text:sub(pos, pos + 2) == "..." then pos = pos + 3; prev = "..."
         elseif text:sub(pos, pos + 1) == ".." then pos = pos + 2; prev = ".."
         else pos = pos + 1; prev = c end
+        if token and not c:match("%s") and text:sub(start, start + 1) ~= "--" then
+            token(start, pos, c)
+        end
     end
     return out, drops, text
 end
@@ -149,6 +153,81 @@ end
 
 -- M5: dynamic text chunks follow the same syntax and escape rules as TOC files.
 local compile = loadstring
+
+-- LuaJIT bypasses __newindex for existing keys. In level 9 addon files that
+-- use freeze, wrap only assignment receivers: a.b[k] = v becomes
+-- guard(a.b)[k] = v. Leave the key, RHS, read paths and line numbers alone.
+function M.guardWrites(text, name)
+    if text:byte(1) == 27 or text:sub(1, 1) == "#" then return end
+    text = text:gsub("^\239\187\191", "")
+    local tokens, at, open, stack, edits = {}, {}, {}, {}, {}
+    local function identifier(i)
+        local s = tokens[i]
+        return s and s:match("^[%a_]") and not KEYWORD[s]
+    end
+    local function suffix(i)
+        if tokens[i] == "]" then return open[i] end
+        if identifier(i) and tokens[i-1] == "." then return i-1 end
+    end
+    local function receiver(i)
+        while i > 0 do
+            if identifier(i) then
+                if tokens[i-1] ~= "." and tokens[i-1] ~= ":" then return i end
+                i = i - 2
+            elseif tokens[i] == "]" then
+                i = open[i] - 1
+            elseif tokens[i] == ")" then
+                local p = open[i]
+                if not identifier(p-1) and tokens[p-1] ~= ")" and tokens[p-1] ~= "]" then return p end
+                i = p - 1
+            else return end
+        end
+    end
+    local braces = 0
+    local function assignment(i)
+        while i > 0 do
+            local last = suffix(i)
+            if last then
+                local first = receiver(last - 1)
+                if not first then return end
+                edits[at[first]], edits[at[last]] = true, false
+                i = first - 1
+            elseif identifier(i) and braces == 0 then
+                -- A bare name inside a constructor can be a field initializer.
+                i = i - 1
+            else return end
+            if tokens[i] ~= "," then return end
+            i = i - 1
+        end
+    end
+    M.checkText(text, name, function(start, after, c)
+        local i = #tokens + 1
+        tokens[i], at[i] = text:sub(start, after-1), start
+        if c == "{" then braces = braces + 1
+        elseif c == "}" then braces = braces - 1
+        elseif c == "(" or c == "[" and after == start+1 then stack[#stack+1] = i
+        elseif c == "]" or c == ")" then
+            open[i] = stack[#stack]
+            stack[#stack] = nil
+        elseif c == "=" and text:sub(after, after) ~= "=" and not (tokens[i-1] or ""):match("^[=<>~]$") then
+            assignment(i-1)
+        end
+    end)
+    if not next(edits) then return end
+    local var = "__ctWrite"
+    while text:find(var, 1, true) do var = var .. "_" end
+    local parts, from = { "local " .. var .. " = ...; return function(...) " }, 1
+    for _, pos in ipairs(at) do
+        if edits[pos] ~= nil then
+            parts[#parts+1] = text:sub(from, pos-1) .. (edits[pos] and var .. "(" or ")")
+            from = pos
+        end
+    end
+    -- A wrapper can exceed Lua's upvalue limit. Keep the validated original
+    -- and its snapshot audit if the guarded form cannot be compiled.
+    return compile(table.concat(parts) .. text:sub(from) .. "\nend", name)
+end
+
 function M.loadstring(text, name, mode)
     if type(text) ~= "string" or text:byte() == 27 then return compile(text, name, mode) end
     local findings, drops, norm = M.checkText(text, name or "loadstring")

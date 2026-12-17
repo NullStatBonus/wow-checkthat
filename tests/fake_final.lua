@@ -84,6 +84,20 @@ return function(env)
         end
         def("table.isfrozen", isFrozen)
         local inspect, guard = getmetatable, env.freezeGuard
+        -- Only the assignment uses this receiver. Evaluate the key and RHS
+        -- before raising, and keep reads, iteration and length on t itself.
+        local reject = setmetatable({}, guard)
+        function st.writeTarget(t)
+            local snapshot = frozen[t]
+            if not snapshot then return t end
+            if rawequal(snapshot.mt, guard) then return reject end
+            return setmetatable({}, { __newindex = function(_, k, v)
+                if rawget(t, k) ~= nil or not rawget(snapshot.mt, "__newindex") then
+                    error("cannot modify a frozen table", 2)
+                end
+                t[k] = v
+            end })
+        end
         _G.getmetatable = function(...)
             local mt = inspect(...)
             if not rawequal(mt, guard) then return mt end
