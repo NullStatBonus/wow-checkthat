@@ -105,6 +105,11 @@ local function byKind(map, other)
     end
 end
 local takesMouse = DEFAULT9.IsMouseEnabled
+-- W23 on both clients, before XML or a script supplies an offset.
+DEFAULT9.GetPushedTextOffset = D(2.8366115093231, -2.8366115093231)
+DEFAULT9.GetFontHeight = function(self)
+    if W[self] and W[self].needsFont then return (select(2, self:GetFont())) end
+end
 DEFAULT9.IsMouseEnabled = function(self) return takesMouse(self) or kindOf(self) == "colorselect" end
 DEFAULT9.IsMouseClickEnabled = DEFAULT9.IsMouseEnabled
 DEFAULT9.IsMouseMotionEnabled = DEFAULT9.IsMouseEnabled
@@ -1181,7 +1186,10 @@ end
 function X.GetUTF8CursorPosition(self)
     return letters(tostring(rawget(self, "text") or ""):sub(1, self:GetCursorPosition()))
 end
-X.GetLineHeight = fontSize
+function X.GetLineHeight(self)
+    if W[self] and W[self].needsFont and not W[self].font and not slots(self).FontObject then return 0 end
+    return fontSize(self)
+end
 function X.GetStringHeight(self) return lineCount(self) * fontSize(self) end
 function X.GetNumLetters(self) return letters(textOf(self)) end
 function X.GetNumLines(self) return lineCount(self) end

@@ -1091,6 +1091,53 @@ local function quietWidget(w, host)
     if type(host) == "table" and type(host.Hide) == "function" then pcall(host.Hide, host) end
 end
 G.quietWidget = quietWidget
+local function plain(value, kind)
+    return type(value) == kind and (type(issecretvalue) ~= "function" or not issecretvalue(value))
+end
+
+-- #899: isolate the remaining W23 readings without scanning methods or touching a player's edit box.
+function G.quickWidgets()
+    local build = G.build()
+    local saved = CTProbeDB.quickWidgets or {}
+    if saved[build] then ns.say("quick: already complete on " .. build .. ". /reload to save.") return end
+    if InCombatLockdown() then ns.say("quick: try again outside combat.") return end
+    local row, frames = { cursor = {} }, {}
+    local function number(v)
+        assert(plain(v, "number") and v > -math.huge and v < math.huge)
+        return v
+    end
+    local function widget(kind)
+        local f = CreateFrame(kind, nil, UIParent)
+        frames[#frames+1] = f
+        if kind == "EditBox" then f:SetAutoFocus(false) end
+        return f
+    end
+    local ok = pcall(function()
+        local box = widget("EditBox")
+        -- Keep the W23 text setter order, including disabling the widget before the cursor write.
+        for _, spec in ipairs(W23_SETTERS) do
+            local name = spec[1]
+            if name == "SetText" or name == "SetMaxLetters" or name == "SetNumeric"
+                    or name == "SetMultiLine" or name == "SetEnabled" or name == "SetCursorPosition" then
+                box[name](box, unpack(spec[3]))
+                row.cursor[name] = number(box:GetCursorPosition())
+            end
+        end
+        local label = widget("Frame"):CreateFontString()
+        local _, height = label:GetFont()
+        row.height, row.fontHeight, row.lineHeight = number(height), number(label:GetFontHeight()), number(label:GetLineHeight())
+        for _, kind in ipairs({ "Button", "CheckButton" }) do
+            local x, y = widget(kind):GetPushedTextOffset()
+            row[kind] = { number(x), number(y) }
+        end
+        row.htmlHeight = number(widget("SimpleHTML"):GetContentHeight())
+    end)
+    for _, f in ipairs(frames) do quietWidget(f) end
+    if not ok then ns.say("quick: widget check failed. No sample saved.") return end
+    saved[build] = row
+    CTProbeDB.quickWidgets = saved
+    ns.say("quick: complete on " .. build .. ". /reload to save.")
+end
 -- Only methods with a per-kind calibration assertion. No metatable discovery,
 -- setter trials or calls to unknown getters during the focused refresh.
 local sharedReads = { "GetLeft", "GetRight", "GetTop", "GetBottom", "GetName", "GetParentKey",
@@ -1230,10 +1277,6 @@ local EDIT_ENTER = "EditMode.Enter"
 local EDIT_FIELDS = { "id", "source", "spellID", "iconFileID", "duration", "maxQueueDuration", "icons", "severity", "isApproximate" }
 local EDIT_CVARS = { "combatWarningsEnabled", "encounterTimelineEnabled" }
 local editCapture
-
-local function plain(value, kind)
-    return type(value) == kind and (type(issecretvalue) ~= "function" or not issecretvalue(value))
-end
 
 local function editModeSnapshot(open)
     local frame = EditModeManagerFrame

@@ -1873,16 +1873,24 @@ All 14 report two false values for `IsProtected` and allow protected state chang
 at idle. The W19 secure handler reports two true values. These observations
 do not establish behavior during combat.
 
-Historical W23 replay uses the bundled widget recordings. It compares 1,333 of
-1,368 fresh getter values on Era and 1,503 of 1,538 on Forever. W23 recorded
+Historical W23 replay uses the bundled widget recordings. It compares 1,338 of
+1,368 fresh getter values on Era and 1,508 of 1,538 on Forever. W23 recorded
 the same effective scale for 14 widget types on each build (about 0.90 on Era
 and 0.99 on Forever). Replay uses the plain frame as the reference for the
 other 13 widgets. This checks scale inheritance only.
 
-Of the remaining 35 readings per client, 14 creation locations have a separate
+Of the remaining 30 readings per client, 14 creation locations have a separate
 check for the probe filename and a positive line number. Exact line numbers
 vary by source revision. The other readings are the scale reference, 14
-generated debug names and six font, button text offset and HTML height results.
+generated debug names and one SimpleHTML height result.
+
+On Era 71313 and Forever 71309, fresh buttons and check buttons both reported
+pushed text offsets of approximately (2.83661, -2.83661). XML and later setter
+values take precedence. Both recordings returned nil, -2836.6115722656 and
+an empty string for an unstyled Lua font string's `GetFont()`. Its font height
+matched that negative value and its line height was zero. These are recorded
+defaults. They establish no conversion rule for other display scales.
+
 The 11 fresh frame types return one nil for `GetWindow`.
 Lines reject `GetPoint()` and `GetNumPoints()` with a wrong object type error.
 Calls without the vertex index, texture mask index, message ID or text for

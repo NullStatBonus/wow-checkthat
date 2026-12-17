@@ -25,13 +25,9 @@ local function compare(actual, expected, path)
     end
 end
 
--- Locations, generated names and scale depend on the host. Font initialization,
--- pushed offsets and measured HTML height still need matching context (#899).
+-- Locations, generated names and scale depend on the host. HTML height still needs matching context (#899).
 local contextual = { GetSourceLocation = true, GetDebugName = true }
-local button = { GetPushedTextOffset = true }
 local unresolved = {
-    Button = button, CheckButton = button,
-    FontString = { GetFont = true, GetFontHeight = true, GetLineHeight = true },
     SimpleHTML = { GetContentHeight = true },
 }
 
@@ -42,15 +38,33 @@ W.both("bare Lua font strings reject text only at level 9", function()
 end, "returned [false, nil]", "returned [true, probe]")
 
 for _, client in ipairs(W.BOTH) do
+    test(client[1] .. " pushed text offsets honor XML and later writes", function()
+        local X = dofile("tests/fake_xml.lua")
+        local def = X.items(X.parse([[<Ui><Button name="OffsetButton" virtual="true">
+            <PushedTextOffset x="0" y="-4"/></Button></Ui>]]), nil, true)[1].def
+        W.withState(9, function(_, st)
+            st.frames.addonTemplates.OffsetButton = def
+            local button = CreateFrame("Button", nil, UIParent, "OffsetButton")
+            T.same({ button:GetPushedTextOffset() }, { 0, -4 })
+            button:SetPushedTextOffset(2, 0)
+            T.same({ button:GetPushedTextOffset() }, { 2, 0 })
+        end, client[2])
+    end)
     test(client[1] .. " W23 fresh font references and explicit assignments", function()
         W.withState(9, function()
             local font = CreateFont()
             font:SetFont("Fonts\\FRIZQT__.TTF", 16, "OUTLINE")
             local host = CreateFrame("Frame")
             local bare = host:CreateFontString()
+            T.eq(bare:GetLineHeight(), 0)
+            T.eq(select("#", bare:GetFont()), 3)
+            T.eq(bare:GetFont(), nil)
+            T.eq(bare:GetFontHeight(), (select(2, bare:GetFont())))
             T.raises(function() bare:SetText("probe") end, "Font not set")
             T.eq(bare:GetText(), nil)
             bare:SetFont("Fonts\\FRIZQT__.TTF", 14, "")
+            T.eq(bare:GetFontHeight(), 14)
+            T.eq(bare:GetLineHeight(), 14)
             bare:SetText("direct")
             T.eq(bare:GetText(), "direct")
             local assigned = host:CreateFontString()
@@ -63,6 +77,8 @@ for _, client in ipairs(W.BOTH) do
             T.eq(styled:GetFontObject(), GameFontNormal)
             for _, kind in ipairs({ "Button", "CheckButton" }) do
                 local button = CreateFrame(kind)
+                button:SetPushedTextOffset(3, -1)
+                T.same({ button:GetPushedTextOffset() }, { 3, -1 })
                 local label = button:CreateFontString()
                 for _, key in ipairs({ "FontString", "NormalFontObject", "HighlightFontObject", "DisabledFontObject" }) do
                     local get, set = button["Get" .. key], button["Set" .. key]
@@ -146,7 +162,7 @@ for _, client in ipairs(W.BOTH) do
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
                 T.eq(verified, 265)
-                T.eq(checks, client[1] == "era" and 1333 or 1503)
+                T.eq(checks, client[1] == "era" and 1338 or 1508)
             else
                 T.eq(checks, client[1] == "era" and 201 or 215)
             end

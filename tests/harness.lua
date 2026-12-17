@@ -1491,10 +1491,13 @@ local REAL8 = {
         if f then return f[1], f[2], f[3] end
         -- W23: both widgets expose a Font reference before they have a font path or size.
         local frames = rawget(self, "_frames8")
-        if frames and frames.l9 and (self.kind == "EditBox" or self.kind == "MessageFrame") then
+        if frames and frames.l9 and (self.kind == "EditBox" or self.kind == "MessageFrame" or W[self] and W[self].needsFont) then
             local state = W[self] and W[self].s9
             local object = state and state.FontObject and state.FontObject[1]
-            if not object or object == state.initialFont then return nil, 0, "" end
+            if not object or object == state.initialFont then
+                -- W23: unstyled Lua font strings have a negative height but no rendered line.
+                return nil, self.kind == "FontString" and -2836.6115722656 or 0, ""
+            end
             if type(object) == "table" and type(object.GetObjectType) == "function" and object:GetObjectType() == "Font" then
                 return object:GetFont()
             end
@@ -4699,6 +4702,7 @@ local function runOnLoads(onLoads, onError, childrenFirst)
 end
 function H.xmlSize(f, def)
     if def.orientation then f:SetOrientation(def.orientation) end
+    if def.pushedTextOffset then f:SetPushedTextOffset(unpack(def.pushedTextOffset)) end
     local size = def.size
     if size then
         if size[1] ~= 0 and type(f.SetWidth) == "function" then pcall(f.SetWidth, f, size[1]) end

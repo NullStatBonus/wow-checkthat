@@ -27,7 +27,7 @@ local function canon(tag)
         CANON = {}
         for w in ("Ui UI Frames Layers Layer Scripts KeyValues KeyValue Anchors Anchor Size Script Include Animations Attributes "
             .. "ButtonText NormalTexture PushedTexture DisabledTexture HighlightTexture NormalFont HighlightFont DisabledFont ThumbTexture BarTexture "
-            .. "ScrollChild CheckedTexture DisabledCheckedTexture"):gmatch("%S+") do CANON[w:lower()] = w end
+            .. "ScrollChild CheckedTexture DisabledCheckedTexture PushedTextOffset"):gmatch("%S+") do CANON[w:lower()] = w end
         for w in pairs(M.WIDGETS) do CANON[w:lower()] = w end
     end
     return CANON[tag:lower()] or tag
@@ -168,11 +168,11 @@ local function widget(el, anim)
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do
-        if anim and c.tag == "Size" then
+        if anim and (c.tag == "Size" or c.tag == "PushedTextOffset") then
             -- Level 9 (fix/final-regress): <Size x= y=> or <Size><AbsDimension x= y=/></Size> (Blizzard UI.xsd: SizeType). Read only
             -- for level 9; levels 1-8 keep no layout.
             local ab = c.children[1] and c.children[1].tag == "AbsDimension" and c.children[1].attrs or c.attrs
-            d.size = { tonumber(ab.x) or 0, tonumber(ab.y) or 0 }
+            d[c.tag == "Size" and "size" or "pushedTextOffset"] = { tonumber(ab.x) or 0, tonumber(ab.y) or 0 }
         elseif anim and c.tag == "Anchors" then
             d.anchors = {}
             for _, an in ipairs(c.children) do

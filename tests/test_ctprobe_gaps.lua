@@ -232,6 +232,43 @@ test("S4 node lists reject Era before reading a trait API", function()
 end)
 
 for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " quick widget diagnostic stays separate and hides the edit box", function()
+        local _, _, G = session(client)
+        local create, box, invalid = CreateFrame, nil, true
+        H.stub(_G, "CreateFrame", function(kind, ...)
+            local f = create(kind, ...)
+            if kind == "EditBox" then
+                box = f
+                if invalid then f.GetCursorPosition = function() return "private" end end
+            end
+            return f
+        end)
+        H.stub(_G, "InCombatLockdown", function() return true end)
+        SlashCmdList.CTPROBE("quick")
+        T.eq(box, nil)
+        H.stub(_G, "InCombatLockdown", function() return false end)
+        SlashCmdList.CTPROBE("quick")
+        T.eq(CTProbeDB.quickWidgets, nil)
+        T.eq(box:IsShown(), false)
+        invalid = false
+        SlashCmdList.CTPROBE("quick")
+        local row = assert(CTProbeDB.quickWidgets and CTProbeDB.quickWidgets[G.build()], "missing widget sample")
+        T.eq(row.cursor.SetText, 5)
+        T.eq(row.cursor.SetEnabled, 5)
+        T.eq(row.cursor.SetCursorPosition, 0)
+        T.eq(row.lineHeight, 0)
+        T.eq(row.fontHeight, row.height)
+        T.eq(#row.Button, 2)
+        T.eq(#row.CheckButton, 2)
+        T.eq(type(row.htmlHeight), "number")
+        T.eq(box:IsShown(), false)
+        T.eq(G.db().W23, nil)
+        T.ok(CP.has("quick: complete"))
+        box = nil
+        SlashCmdList.CTPROBE("quick")
+        T.eq(box, nil)
+        T.eq(CTProbeDB.quickWidgets[G.build()], row)
+    end)
     test(client .. " W23 isolates EditBox cursor changes between text and position setters", function()
         local st, _, G = session(client)
         local create = CreateFrame

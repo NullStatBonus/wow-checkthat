@@ -10,6 +10,7 @@ Install by copying the `CTProbe` folder into the game's `Interface/AddOns` folde
 
 | Command | Issue | What it measures |
 |---|---|---|
+| `/ctp quick` | #899 | One build-specific diagnostic for fresh button and check button offsets, unstyled font heights, empty HTML height and an edit box cursor after six setters. Run once outside combat on each client. Wait for `quick: complete`, then `/reload`. No companions or watch mode needed. |
 | `/ctp inventory` | 680 | Run the [single-session checklist](../../docs/maintaining.md#single-session-inventory). The command checks a fixed catalog outside combat. Use `/ctp inventory status` for progress, `stop` to cancel, or `refresh` to replace a completed snapshot after a new scan finishes. |
 | `/ctp tablekeys` | 864 | Optional, manual, outside combat. Checks 24 table accesses on temporary probe tables. See [table key comparison](../../docs/maintaining.md#compare-table-key-access). Excluded from inventory and collection. |
 | `/ctp behavior` | 494 | Programmatic button callbacks, movement anchor, edit callbacks and whether insertion changed the text. After `/reload`, compare the saved file with `ct behavior --src "<path to CTProbe.lua>"`. Exit 0 means agreement on the same build, 1 reports differing fields, 2 means incomplete, incompatible or unreadable evidence. This does not measure physical input or visible placement. |
@@ -153,3 +154,13 @@ Use `ct gaps --src <CTProbe.lua> --preview` to check the merged readings without
 - **v19:** added the gap readers (25 a part; H4 and S4 alone; the readers that call Blizzard menus, popups or panels in the last part; V1, V2 and M14 after the values), `/ctp gaps fresh` and `/ctp gaps read <id>`, `/ctp gaps`, `CTProbeDB.gaps` and `gapsStatus`, the item fields stage, Forever shapes and all values in crash-tolerant parts (`/ctp collect crashed`), skipped saved harvests (`/ctp collect full`), and the companions `CTProbeLoD`, `CTProbeDepA`, `CTProbeDepB` and `CTProbeQuirks` (#424).
 - **v20:** U6 reads a red creature as hostile, a yellow attackable one as neutralAttackable and an attackable friendly unit as attackableFriendly, and moves a v19 yellow "hostile" reading to neutralAttackable at login; I10 starts a pick-up only on an item lock or a cursor that leaves the default; I17 reads the Encounter Timeline half a second after Edit Mode opens and keeps the closed reading. Session: `plans/collect-v20.yaml` (#425).
 - **v21:** C1 saves every `ConsoleGetAllCommands` row (packed in `rows`); C2 saves every full macro icon picker list (packed in `chunks` of 200); W13 reads every named frame in resumable 3,000-frame parts over `/reload` (`frameparents` stage, `W13_complete` status flag); I10 keeps a pick-up burst open while an item is held and records `putdownSame` and `putdownEmpty` variants. Session: `plans/collect-v21.yaml` (#468).
+
+
+## Quick widget results
+
+The first complete sample on each build stays in `CTProbeDB.quickWidgets[build]`.
+On failure the probe hides the temporary widgets and leaves the build available
+for retry. The probe stores only numeric readings. It uses its own text and
+does not read player input. This short sequence omits layout changes and the
+full method sweep. It cannot replace W23 or establish the cause of a historical
+difference by itself.
