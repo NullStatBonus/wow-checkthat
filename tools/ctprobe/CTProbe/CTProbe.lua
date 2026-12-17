@@ -2152,12 +2152,15 @@ local function legacyTraits(t)
         local row = { name = type(name) == "string" and name or nil, icon = traitIcon(icon), background = gamePath(background), talents = {} }
         local count = try("GetNumTalents", tab)
         for i = 1, math.min(type(count) == "number" and count or 0, 60) do
-            local r = pack(try("GetTalentInfo", tab, i)) -- 1 name, 2 icon, 3 tier, 4 column, 5 rank (skipped), 6 maxRank, 7 exceptional
+            local r = pack(try("GetTalentInfo", tab, i))
+            -- Vanilla shim result 7 is eligibility. Older layouts put exceptional there.
+            local exceptional = r[r.n >= 12 and 10 or 7]
+            if type(exceptional) ~= "boolean" then exceptional = nil end
             local p = pack(try("GetTalentPrereqs", tab, i)) -- tier, column, learnable, repeated
             local pre = {}
             for k = 1, p.n, 3 do if isnum(p[k]) and isnum(p[k + 1]) then pre[#pre + 1] = { tier = p[k], column = p[k + 1] } end end
             row.talents[i] = { name = type(r[1]) == "string" and r[1] or nil, icon = traitIcon(r[2]), tier = isnum(r[3]) and r[3] or nil, column = isnum(r[4]) and r[4] or nil,
-                maxRank = isnum(r[6]) and r[6] or nil, exceptional = type(r[7]) == "boolean" and r[7] or nil, prereqs = #pre > 0 and pre or nil }
+                maxRank = isnum(r[6]) and r[6] or nil, exceptional = exceptional, prereqs = #pre > 0 and pre or nil }
         end
         t.tabs[tab] = row
     end

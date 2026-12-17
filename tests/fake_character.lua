@@ -145,7 +145,7 @@ local function questRewards(q)
         end
     end
     for _, key in ipairs({ "hasShortExpirationWarning", "shouldToastCompletion", "inArea", "fromAreaTrigger",
-        "hardWatched", "isStory", "isBreadcrumb", "hasLocalPOI" }) do
+        "hardWatched", "isStory", "isBreadcrumb", "hasLocalPOI", "displayQuestID", "isScaling" }) do
         need(q[key] == nil or type(q[key]) == "boolean", "quest." .. key .. " must be boolean")
     end
     need(q.poiBlobCount == nil or q.poiBlobCount == 0 or isID(q.poiBlobCount), "quest.poiBlobCount needs a nonnegative integer")
@@ -1012,7 +1012,10 @@ return function(env)
     end
     onUnit("UnitPlayerControlled", function(r) return r.player and true or false end, false)
     onUnit("UnitClassification", function(r) return r.classification or "normal" end)
-    onUnit("UnitCreatureType", function(r) return r.creatureType or (r.player and "Humanoid" or nil) end)
+    onUnit("UnitCreatureType", function(r)
+        local name = r.creatureType or (r.player and "Humanoid" or nil)
+        return name, r.creatureTypeID or (name == "Humanoid" and 7 or name == "Beast" and 1 or nil)
+    end)
     onUnit("UnitIsInMyGuild", function(r) return r.sameGuild and true or false end, false)
     onUnit("UnitIsCorpse", function(r) return r.dead and r.corpse and true or false end, false)
     for path, flag in pairs({ UnitIsBossMob = "boss", UnitIsBattlePetCompanion = "battlePetCompanion",
@@ -2018,16 +2021,22 @@ return function(env)
     local function complete(q) if q.complete ~= nil then return q.complete end; for _, o in ipairs(q.objectives or {}) do if not o.done then return false end end; return #(q.objectives or {}) > 0 end
     d.GetNumQuestLogEntries = function() return counts() end
     d["C_QuestLog.GetNumQuestLogEntries"] = d.GetNumQuestLogEntries
-    d.GetQuestLogTitle = function(i)
-        local q = logEntry(i)
-        if not q then return nil end
-        local c = (not q.header) and (q.failed and -1 or (complete(q) and 1 or nil)) or nil
-        return q.title, q.level or level, q.suggestedGroup or 0, q.header and true or false, q.collapsed and true or false, c, q.frequency or 1, q.id,
-            nil, q.id, false, false, false, false, false, q.hidden and true or false, false
-    end
     -- QuestTaskInfoDocumentation and QuestLogDocumentation. Era QuestTimerMixin consumes seconds as varargs.
     local function task(q) return q ~= nil and (q.isTask == true or q.isWorldQuest == true) end
-    local function onMap(q) return q.mapID ~= nil and q.mapID == (S.questMapID or (S.location and S.location.mapID)) end
+    local function questMapFlags(q)
+        local here = q.mapID ~= nil and q.mapID == (S.questMapID or (S.location and S.location.mapID))
+        if q.hasLocalPOI ~= nil then return here, q.hasLocalPOI end
+        return here, here and q.x ~= nil and q.y ~= nil
+    end
+    d.GetQuestLogTitle = function(i)
+        local q = logEntry(i)
+        if not q then return nil, 0, nil, false, false, nil, 1, 0, false, false, false, false, false, false, false, false, false end
+        local here, poi = questMapFlags(q)
+        local c = (not q.header) and (q.failed and -1 or (complete(q) and 1 or nil)) or nil
+        return q.title, q.header and 0 or q.level or level, q.questTag, q.header == true, q.collapsed == true, c,
+            q.frequency or 1, q.id or 0, q.startEvent == true, q.displayQuestID == true, here, poi, task(q),
+            q.isBounty == true, q.isStory == true, q.hidden == true, q.isScaling == true
+    end
     do
         local function timeLeft(q)
             if q and q.expiresAt then return math.max(0, math.ceil(q.expiresAt - now())) end
@@ -2069,7 +2078,7 @@ return function(env)
         d.GetTaskInfo = function(id)
             local _, q = byId(id)
             if activeTask(q) then
-                return q.inArea == true, onMap(q), #(q.objectives or {}), q.title, q.displayAsObjective == true
+                return q.inArea == true, questMapFlags(q), #(q.objectives or {}), q.title, q.displayAsObjective == true
             end
         end
         d["C_TaskQuest.GetQuestInfoByQuestID"] = function(id)
@@ -2144,9 +2153,10 @@ return function(env)
     d["C_QuestLog.GetInfo"] = function(i)
         local q = logEntry(i)
         if not q then return nil end
+        local here, poi = questMapFlags(q)
         local info = { title = q.title, questLogIndex = i, questID = q.id or 0, campaignID = q.campaignID or 0, level = q.level or level, difficultyLevel = q.difficultyLevel or q.level or level,
             suggestedGroup = q.suggestedGroup or 0, frequency = q.frequency or 0, isHeader = q.header and true or false, isCollapsed = q.collapsed and true or false,
-            startEvent = false, isTask = task(q), isBounty = q.isBounty == true, isStory = q.isStory == true, isScaling = false, isOnMap = onMap(q), hasLocalPOI = onMap(q) and q.x ~= nil and q.y ~= nil,
+            startEvent = q.startEvent == true, isTask = task(q), isBounty = q.isBounty == true, isStory = q.isStory == true, isScaling = q.isScaling == true, isOnMap = here, hasLocalPOI = poi,
             isHidden = q.hidden and true or false, isAutoComplete = q.isAutoComplete == true, overridesSortOrder = false, readyForTranslation = false }
         if client == "forever" then
             info.questClassification,info.useMinimalHeader = q.classification,q.useMinimalHeader
@@ -2370,12 +2380,11 @@ return function(env)
         local index = watched()[n]
         local q = S.quests[index]
         if not q then return end
-        local poi = q.hasLocalPOI
-        if poi == nil then poi = onMap(q) and q.x ~= nil and q.y ~= nil end
+        local here, poi = questMapFlags(q)
         local flags = q.watchFlags or {}
         return q.id, q.title, questRow(index), #(q.objectives or {}), q.requiredMoney or 0,
             q.failed and -1 or (complete(q) and 1 or nil), q.startEvent == true, q.isAutoComplete == true,
-            q.failureTime, q.timeElapsed, q.questType or 0, task(q), q.isStory == true, onMap(q), poi,
+            q.failureTime, q.timeElapsed, q.questType or 0, task(q), q.isStory == true, here, poi,
             flags[1] == true, flags[2] == true, flags[3] == true
     end
     d.GetQuestIndexForWatch = function(n) return questRow(watched()[n]) end
@@ -2551,7 +2560,31 @@ return function(env)
         return true
     end
     def("GetNumTalentTabs", function(before) local t = trees(); if t then return #t end; return before and before() or 0 end)
-    def("GetTalentTabInfo", function(before, i)
+    talentPoints.defaultTab = prior("GetTalentTabInfo")
+    function talentPoints.info(i, inspect, pet, target, _, group)
+        local index = tonumber(i)
+        local t = tab(index, pet, group, inspect, target)
+        if t then
+            return t.id or index, t.name, t.description or "", t.icon or QM, t.role, t.primaryStat,
+                talentPoints.spent(t), t.background or t.fileName, preview(t), t.isUnlocked ~= false
+        end
+        if not index or inspect or pet or group and group ~= st.capi.get().specGroup then return nil end
+        if client == "era" and not trees() and talentPoints.defaultTab then
+            local name, icon, spent, background, pending = talentPoints.defaultTab(index)
+            if name then
+                local _, _, classID = d.UnitClass("player")
+                local id, specName = GetSpecializationInfoForClassID(classID, index)
+                return specName == name and id or index, name, "", icon, nil, nil, spent, background, pending, true
+            end
+        end
+        return 0, nil, nil, nil, nil, nil, 0, nil, 0, true
+    end
+    def("GetTalentTabInfo", function(before, i, inspect, pet, group)
+        if client == "era" then
+            local id, name, description, icon, _, _, spent, background, pending, unlocked =
+                C_SpecializationInfo.GetSpecializationInfo(i, inspect, pet, nil, nil, group)
+            return id, name, description, icon, spent, background, pending, unlocked
+        end
         local t = tab(i)
         if t then return t.name, t.icon or QM, talentPoints.spent(t), t.fileName or t.name, preview(t) end
         if not trees() and before then return before(i) end
@@ -2617,6 +2650,14 @@ return function(env)
     d.GetNumTalents = function(i) local t = tab(i); return t and #(t.talents or {}) or 0 end
     local function talentName(x) return x.name or ("Talent " .. tostring(x.id or "")) end
     d.GetTalentInfo = function(i, j, inspect, pet, group)
+        if client == "era" then
+            local info = C_SpecializationInfo.GetTalentInfo({
+                specializationIndex = i, talentIndex = j, isInspect = inspect, isPet = pet, groupIndex = group,
+            })
+            if not info then return nil end
+            return info.name, info.icon, info.tier, info.column, info.rank, info.maxRank, info.meetsPrereq,
+                info.previewRank, info.meetsPreviewPrereq, info.isExceptional, info.hasGoldBorder, info.talentID
+        end
         if inspect then return end
         local t = tab(i, pet, group); local x = t and t.talents and t.talents[j]
         if x then return talentName(x), x.icon or QM, x.tier or 1, x.column or 1, x.rank or 0, x.maxRank or 1, false, eligible(t, x), (x.rank or 0) + (x.preview or 0), eligible(t, x, true) end
@@ -3024,8 +3065,18 @@ return function(env)
                     canSetInactive = f.canSetInactive == true, isAccountWide = f.accountWide == true }
             end
             d.GetNumFactions = function() return #visibleRows(rows()) end
-            d.GetFactionInfo = function(i) local n = index(i); return legacy(rows()[n], n) end
-            d.GetFactionInfoByID = function(id) return legacy(byID(id)) end
+            local function missingFaction()
+                return nil, nil, 1, 0, 0, 0, nil, nil, nil, nil, nil, nil, nil
+            end
+            d.GetFactionInfo = function(i)
+                if i == 0 then return missingFaction() end
+                local n = index(i)
+                return legacy(rows()[n], n)
+            end
+            d.GetFactionInfoByID = function(id)
+                if id == 0 then return missingFaction() end
+                return legacy(byID(id))
+            end
             d["C_Reputation.GetFactionDataByIndex"] = function(i) local n = index(i); return data(rows()[n], n) end
             d["C_Reputation.GetFactionDataByID"] = function(id) return data(byID(id)) end
             d["C_Reputation.GetWatchedFactionData"] = function() local n = S.reputation.watched; return data(rows()[n], n) end
@@ -3559,9 +3610,12 @@ return function(env)
         end
         d.GetSkillLineInfo = function(i)
             local s = S.skills[rows()[i]]
-            if not s then return nil end
-            return s.name, s.header and 1 or nil, s.header and s.expanded ~= false and 1 or nil, s.rank or 0, s.tempPoints or 0,
-                s.modifier or 0, s.max or 0, s.abandonable and 1 or nil, s.stepCost or 0, s.rankCost or 0, s.minLevel or 0, s.costType or 0, s.description or ""
+            if not s then return nil, nil, nil, 0, 0, 0, 0, nil, nil, nil, 0, 0, nil end
+            if s.header then
+                return s.name, 1, s.expanded ~= false and 1 or nil, 0, 0, 0, 0, nil, nil, nil, 0, 0
+            end
+            return s.name, nil, nil, s.rank or 0, s.tempPoints or 0, s.modifier or 0, s.max or 0,
+                s.abandonable and 1 or nil, s.stepCost, s.rankCost, s.minLevel or 0, s.costType or 0, s.description or ""
         end
         local function attributes(s)
             if not s then return nil end
@@ -3578,15 +3632,26 @@ return function(env)
         end
     end
     local PROF_KEYS = { "prof1", "prof2", "archaeology", "fishing", "cooking" }
+    if client == "forever" then
+        PROF_KEYS[6], PROF_KEYS[7] = "secondary4", "secondary5"
+    end
     d.GetNumPrimaryProfessions = function() return (S.professions.prof1 and 1 or 0) + (S.professions.prof2 and 1 or 0) end
     d.GetProfessions = function()
-        if client == "era" and not next(S.professions) then return end
         local out = {}
-        for i, k in ipairs(PROF_KEYS) do out[i] = S.professions[k] and i or nil end
-        return out[1], out[2], out[3], out[4], out[5]
+        for i, k in ipairs(PROF_KEYS) do
+            local row = S.professions[k]
+            if row then out[i] = row.index or i end
+        end
+        -- Camelot RefreshRightTabs consumes two primary and five secondary positions.
+        if next(out) then return unpack(out, 1, #PROF_KEYS) end
+        if client == "forever" then return nil, nil, nil, nil, nil end
     end
     d.GetProfessionInfo = function(i)
-        local r = S.professions[PROF_KEYS[i] or ""]
+        local r
+        for pos, key in ipairs(PROF_KEYS) do
+            local row = S.professions[key]
+            if row and (row.index or pos) == i then r = row; break end
+        end
         if r then
             local name, icon, rank, max = r.name, r.icon or QM, r.rank or 0, r.max or 0
             local abilities, offset, skillLine, modifier = r.numAbilities or 0, r.spellOffset or 0, r.skillLine or 0, r.modifier or 0
@@ -9516,7 +9581,7 @@ return function(env)
     end
     d.GetActiveTitle = function(i)
         local q = listOf("active")[tonumber(i) or 0]
-        if not q then return nil end
+        if not q then return nil, false end
         local ready = q.completable
         if ready == nil and q.id ~= nil then
             local _, logged = byId(q.id)
@@ -9777,7 +9842,7 @@ return function(env)
             end)
             api("IsOnMap", function(id)
                 local q = rewardQuest(id)
-                local here = q ~= nil and onMap(q)
+                local here = q ~= nil and questMapFlags(q)
                 return here, here and q.x ~= nil and q.y ~= nil
             end)
             api("GetDistanceSqToQuest", function(id)
@@ -10310,7 +10375,12 @@ return function(env)
             local it = rewardItem(rewardQuest(id), "reward", i)
             if it then return it.name, it.texture, it.count, it.quality, it.usable ~= false, it.id, it.itemLevel end
         end
-        d.GetQuestLogRewardXP = function(id) local q = rewardQuest(id); return q and q.rewardXP or 0 end
+        d.GetQuestLogRewardXP = function(id)
+            local q = rewardQuest(id)
+            local xp = q and q.rewardXP or 0
+            if client == "forever" then return xp, q and q.baseRewardXP or xp end
+            return xp
+        end
         d.GetQuestProgressBarPercent = function(id) local _, q = byId(id); return q and q.progress or 0 end
         d.SelectQuestLogEntry = function(i) S.quests.selected = questRow(tonumber(i), true); fire("QUEST_LOG_UPDATE") end
         local function setQuestWatch(i, on)
@@ -11023,7 +11093,7 @@ return function(env)
     d.GetNumCrafts = function() return #crafts() end
     d.GetCraftDisplaySkillLine = function()
         local craft = S.craft
-        if client == "era" and craft and craft.name then return craft.name, craft.rank or 0, craft.max or 0 end
+        if client == "era" then return craft and craft.name, craft and craft.rank or 0, craft and craft.max or 0 end
         return craft and craft.name
     end
     d.GetCraftInfo = function(i)
@@ -11611,9 +11681,15 @@ return function(env)
     -- pvp = { queues = { { status = "queued", mapName =, instanceID =, teamSize =, expires = ms } }, scores = { { name =, killingBlows =, ... } }, arena = { { specID =, gender = } } }
     local function queue(i) return S.pvp and S.pvp.queues and S.pvp.queues[tonumber(i) or 0] end
     d.GetBattlefieldStatus = function(i)
-        local q = queue(i)
-        if not q then return "none" end
-        return q.status or "none", q.mapName or "", q.instanceID or 0, q.minLevel or 0, q.maxLevel or 0, q.teamSize or 0, q.registeredMatch and true or false
+        local q = queue(i) or {}
+        if client == "forever" then
+            return q.status or "none", q.mapName, q.teamSize or 0, q.registeredMatch == true,
+                q.suspendedQueue == true, q.queueType, q.gameType, q.role, q.asGroup,
+                q.shortDescription, q.longDescription, q.isSoloQueued == true
+        end
+        return q.status or "none", q.mapName, q.instanceID or 0, q.minLevel or 0, q.maxLevel or 0,
+            q.teamSize or 0, q.registeredMatch == true, q.eligibleInQueue == true,
+            q.waitingOnOtherActivity == true, nil, nil, nil, q.asGroup, nil, q.longDescription
     end
     -- Classic Minimap passes this value to SecondsToTime. Keep the previous static expires field for existing fixtures.
     d.GetBattlefieldPortExpiration = function(i)
@@ -11670,7 +11746,7 @@ return function(env)
             if client == "era" then
                 columns.cp, columns.preMatchMMR = "honorGained", "prematchMMR"
             else
-                columns.honorLevel, columns.mmrPre = "honorLevel", "prematchMMR"
+                columns.honorLevel, columns.mmrPre = "honorLevel", "preMatchMMR"
                 columns.bgratingPre, columns.bgratingChange = "rating", "ratingChange"
             end
             d.SortBattlefieldScoreData = function(key)
@@ -11682,6 +11758,7 @@ return function(env)
                 local order = {}
                 for i, row in ipairs(rows) do
                     local value = row[field]
+                    if key == "mmrPre" and value == nil then value = row.prematchMMR end
                     if statIndex then
                         local stat = row.stats and row.stats[statIndex]
                         value = stat and stat.pvpStatValue
@@ -11708,8 +11785,16 @@ return function(env)
         d.RequestBattlefieldScoreData = function() fire("UPDATE_BATTLEFIELD_SCORE") end
         d.GetBattlefieldScore = function(i)
             local s = score(i)
-            if s then return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0, s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0, s.healingDone or 0 end
-            return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+            if client == "forever" then
+                if not s then return nil, 0, 0, 0, 0, 0, nil, nil, nil, 0, 0, 0, 0, 0, 0, nil, 0 end
+                return s.name, s.killingBlows, s.honorableKills, s.deaths, s.honorGained, s.faction,
+                    s.raceName or s.race, s.className or s.class, s.classToken, s.damageDone, s.healingDone,
+                    s.rating, s.ratingChange, s.preMatchMMR or s.prematchMMR, s.mmrChange, s.talentSpec, s.honorLevel
+            end
+            if not s then return nil, nil, 0, 0, 0, 0, 0, 0, nil, nil, nil, 0, 0, 0 end
+            return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0,
+                s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0,
+                s.healingDone or 0, s.ratingChange or 0, s.prematchMMR or 0
         end
         d.GetBattlefieldStatData = function(i, col)
             local row = score(i)
@@ -17909,7 +17994,7 @@ return function(env)
             local x = t and t.talents and t.talents[q.talentIndex]
             if not x then return nil end
             return { name = x.name or ("Talent " .. tostring(x.id or "")), icon = x.icon or 134400, tier = x.tier or 1, column = x.column or 1, rank = x.rank or 0,
-                maxRank = x.maxRank or 1, meetsPrereq = eligible(t, x), previewRank = (x.rank or 0) + (x.preview or 0), meetsPreviewPrereq = eligible(t, x, true), isExceptional = false, hasGoldBorder = false, talentID = x.id }
+                maxRank = x.maxRank or 1, meetsPrereq = eligible(t, x), previewRank = (x.rank or 0) + (x.preview or 0), meetsPreviewPrereq = eligible(t, x, true), isExceptional = client == "era" and x.exceptional == true, hasGoldBorder = client == "era" and x.hasGoldBorder == true, talentID = x.id }
         end
         local id = type(q) == "table" and q.talentID or q
         return list(traits().talents)[id]
@@ -20289,10 +20374,15 @@ return function(env)
     function build.skills(v) need(type(v) == "table", "skills is a list of { name =, rank =, max =, header = true }"); return copy(v) end
     function build.professions(v)
         need(type(v) == "table", "professions is { prof1 = { name =, rank =, max = }, prof2, archaeology, fishing, cooking }")
-        for _, key in ipairs(PROF_KEYS) do
+        local seen = {}
+        for pos, key in ipairs(PROF_KEYS) do
             local row = v[key]
             if row then
                 need(type(row) == "table", "professions." .. key .. " needs a table")
+                local index = row.index or pos
+                need((row.index == nil or isID(row.index)) and not seen[index],
+                    "professions." .. key .. ".index needs a unique positive integer")
+                seen[index] = true
                 for _, field in ipairs({ "specializationIndex", "specializationOffset" }) do
                     need(row[field] == nil or row[field] == 0 or isID(row[field]),
                         "professions." .. key .. "." .. field .. " needs a nonnegative integer")
@@ -23324,6 +23414,7 @@ return function(env)
     end
     -- A group of one unit state shared with the harness (the test reads it back): the table itself.
     api.state = function() return S end
+    api.specializationInfo = talentPoints.info
     api.worn = worn
     api.tooltip = tipSource
     api.itemOf, api.itemLink = itemOf, env.itemLink

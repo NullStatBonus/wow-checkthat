@@ -4292,6 +4292,8 @@ test("quest panel: Era refreshes visible rows and handles an empty log", functio
         assert(not EmptyQuestLogFrame:IsShown() and QuestLogFrameAbandonButton:IsEnabled())
         assert(QuestLogDetailScrollFrame:IsShown() and QuestLogTitle3:IsShown() and not QuestLogTitle4:IsShown())
         assert(QuestLogQuestCount:GetText() == string.format(QUEST_LOG_COUNT_TEMPLATE, 2, MAX_QUESTLOG_QUESTS))
+        assert(QuestLogTitle2:GetText() == "  First")
+        ctx.character({ quests = { { title = "Zone", header = true }, { id = 71, title = "First", displayQuestID = true }, { id = 72, title = "Second" } } })
         QuestLogListScrollFrame.offset = 1
         QuestLog_Update()
         ToggleQuestLog()

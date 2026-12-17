@@ -15333,7 +15333,16 @@ return function(env)
         end
         return S.summons[unit] == true
     end)
-    def("C_SpellBook.HasPetSpells", function() if S.petSpells and S.petSpells > 0 then return S.petSpells, "PET" end end)
+    def("C_SpellBook.HasPetSpells", function()
+        local count = S.petSpells
+        if count == nil then
+            local character = C()
+            local pet = character and character.pet
+            count = pet and pet.spells
+        end
+        -- Both pins document two returns when populated and no returns without pet spells.
+        if count and count > 0 then return count, "PET" end
+    end)
     -- PetStable.lua (Era) and Blizzard_StableUI.lua (Forever): slot one
     -- represents the current pet. An explicit stable snapshot can outlive it.
     S.stable = {}

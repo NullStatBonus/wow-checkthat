@@ -3396,7 +3396,7 @@ W.both("level 9 quest offer levels and completion follow the indexed quests", fu
     })
     return idle .. "#" .. J(GetAvailableLevel(1), GetActiveLevel(1), GetActiveTitle(1)) .. "#"
         .. J(GetActiveLevel(2), GetActiveTitle(2)) .. "#" .. J(GetAvailableLevel(2), GetActiveLevel(3))
-end, "returned [nil|nil|nil#13|12|Complete|true#8|Pending|false#nil|nil]")
+end, "returned [nil|nil|nil|false#13|12|Complete|true#8|Pending|false#nil|nil]")
 
 W.both("level 9 replacing a shared quest snapshot withdraws the offer", function(ctx)
     ctx.character({ quests = { sharedQuest = { id = 413, title = "Shared Errand", name = "Guide" } } })
@@ -5020,7 +5020,7 @@ test("PvP fixture: permitted arena surrender freezes the winner and requeues a s
         ctx.character({ pvp = { match = m } })
         SurrenderArena()
         RequeueSkirmish()
-        local a = J(p.IsMatchActive(), GetBattlefieldStatus(1))
+        local a = J(p.IsMatchActive(), (GetBattlefieldStatus(1)))
         m.canSurrender = true
         ctx.character({ pvp = { match = m } })
         local got = watch("PVP_MATCH_COMPLETE")
@@ -5152,7 +5152,7 @@ test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channel
             J(GetNumArenaOpponentSpecs(), GetArenaOpponentSpec(1)), J(GetNumBindings(), GetBinding(1), GetModifiedClick("AUTOLOOTTOGGLE"), GetModifiedClick("SELFCAST")),
             J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(2)),
             J(GetNumMacros(), GetMacroInfo(1), GetMacroInfo(121), GetMacroSpell(1), GetMacroSpell(121)), J(EJ_GetCurrentTier()) }, "#")
-    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Linen Cloth|132889|2|0#true|true|Enchanting|0|0#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath|0#1|Heal|Mine|2061|585#3]")
+    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Linen Cloth|132889|2|0#true|true|Enchanting|0|0#true|true#queued|Warsong Gulch|0|0|0|0|false|false|false|nil|nil|nil|nil|nil|nil#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath|0#1|Heal|Mine|2061|585#3]")
 end)
 
 test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub text answer from the spellbook", function()

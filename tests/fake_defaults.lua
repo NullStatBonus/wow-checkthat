@@ -162,7 +162,13 @@ return function(env)
     -- Spells (#373): a harvested spell has its name and icon; any other answers nothing, as an id the client lacks does.
     local function spell(id) return type(id) == "number" and spells[id] or nil end
     d["C_Spell.GetSpellName"] = function(id) local s = spell(id); return s and s.name end
-    d["C_Spell.GetSpellTexture"] = function(id) local s = spell(id); if s then return s.icon, s.icon end end
+    d["C_Spell.GetSpellTexture"] = function(id)
+        local s = spell(id)
+        if not s then return end
+        -- Forever includes a conditional icon even when it is nil (CTProbe 71427).
+        if env.level9 and client == "forever" then return s.icon, s.icon, nil end
+        return s.icon, s.icon
+    end
     d["C_Spell.DoesSpellExist"] = function(id) return spell(id) ~= nil end
     d["C_Spell.GetSpellInfo"] = function(id)
         local s = spell(id)
@@ -170,7 +176,12 @@ return function(env)
     end
     -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
     d.GetSpellInfo = function(id) local s = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, id end end
-    d.GetSpellTexture = function(id) local s = spell(id); return s and s.icon end
+    d.GetSpellTexture = function(id)
+        local s = spell(id)
+        -- The Era legacy call includes the original icon (CTProbe 71313).
+        if env.level9 and s then return s.icon, s.icon end
+        return s and s.icon
+    end
     d.IsPlayerSpell = function() return false end
     d["C_SpellBook.IsSpellKnown"] = function() return false end
     d["C_SpellBook.IsSpellInSpellBook"] = function() return false end

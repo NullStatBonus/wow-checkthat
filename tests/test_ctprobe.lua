@@ -1580,6 +1580,21 @@ test("v17: /ctp harvest traits (Era) keeps tab and talent fields, never the poin
     walk(t, function(v, path) T.ok(path:find("rank", 1, true) == nil or path:find("maxRank", 1, true), "a rank leaked: " .. path); T.ok(v ~= 31 and v ~= 2 or path:find("column") or path:find("tier") or path:find("maxRank") or path:find("prereqs"), "points leaked: " .. path) end)
 end)
 
+test("#934: Era trait harvest reads exceptional independently of eligibility and ranks", function()
+    probe({ client = "era", widgets = true })
+    _G.GetNumTalentTabs = function() return 1 end
+    _G.GetTalentTabInfo = function() return 361, "Beast Mastery", "", 132164, 12, "Tree", 0, true end
+    _G.GetNumTalents = function() return 2 end
+    _G.GetTalentInfo = function(_, i)
+        return "Talent", 135002, 1, i, 3, 5, i == 1, 4, true, i == 2, false, 100 + i
+    end
+    SlashCmdList.CTPROBE("harvest traits")
+    local rows = CTProbeDB.harvest.traits.tabs[1].talents
+    for i = 1, 2 do
+        T.same(rows[i], { name = "Talent", icon = 135002, tier = 1, column = i, maxRank = 5, exceptional = i == 2 })
+    end
+end)
+
 test("#416/#419: /ctp harvest traits handles Era specId-first GetTalentTabInfo + class, and harvest items records bindType", function()
     local st = probe({ client = "era", widgets = true })
     _G.UnitClass = function() return "Mage", "MAGE", 8 end

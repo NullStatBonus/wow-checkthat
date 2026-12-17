@@ -204,7 +204,7 @@ return function(st, data)
         return row
     end
 
-    -- Index only the stable ID, name and role. Do not synthesize a name
+    -- Index only the stable ID, name, role and primary stat. Do not synthesize a name
     -- from a redacted string or borrow a specialization from another build.
     st.specByID = {}
     for _, path in ipairs({"C_SpecializationInfo.GetSpecializationInfo", "GetSpecializationInfoForClassID"}) do
@@ -217,6 +217,9 @@ return function(st, data)
                 local spec = st.specByID[id] or {}
                 if type(v["2"]) == "string" then spec.name = v["2"] end
                 if type(v["5"]) == "string" then spec.role = v["5"] end
+                if path == "C_SpecializationInfo.GetSpecializationInfo" and type(v["6"]) == "number" then
+                    spec.primaryStat = v["6"]
+                end
                 st.specByID[id] = spec
             end
         end

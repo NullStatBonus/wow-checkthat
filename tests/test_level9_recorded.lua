@@ -49,8 +49,8 @@ end)
 
 test("feat/l9-v17-consumers: Era talents come from the recorded trees with no points until the character has some", function()
     local function f()
-        local name, icon, spent, bg = GetTalentTabInfo(1)
-        local tn, ti, tier, col, rank, max, exc, avail = GetTalentInfo(1, 2)
+        local _, name, _, _, spent, bg = GetTalentTabInfo(1)
+        local tn, ti, tier, col, rank, max, avail, _, _, exc = GetTalentInfo(1, 2)
         local pt, pc = GetTalentPrereqs(1, 2)
         return GetNumTalentTabs(), name, spent, bg, GetNumTalents(1), tn, tier, col, rank, max, exc, avail, pt, pc
     end

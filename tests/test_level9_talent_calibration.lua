@@ -69,7 +69,7 @@ test("Era explicit recordings take precedence over the bundled talent trees", fu
     })
     T.finally(function() os.execute("rm -rf " .. dir) end)
     W.final(function()
-        T.eq(GetTalentTabInfo(1), "Custom tree")
+        T.eq(select(2, GetTalentTabInfo(1)), "Custom tree")
         T.eq(GetTalentInfo(1, 1), "Custom talent")
     end, W.ERA, { recordings = dir })
 end)

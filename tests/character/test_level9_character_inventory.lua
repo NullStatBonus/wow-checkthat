@@ -361,7 +361,7 @@ test("level 9 character: the spellbook, known spells and talents answer from the
         local tab1 = J(GetSpellTabInfo(1))
         return J(GetNumSpellTabs(), name, offset, num, tab1, J(GetSpellBookItemName(2, "spell")), J(GetSpellBookItemInfo(3, "spell")), IsSpellKnown(772), IsSpellKnown(2457), IsSpellKnown(1),
             GetNumTalentTabs(), J(GetTalentTabInfo(1)), J(GetTalentInfo(1, 1)), GetUnspentTalentPoints(), table.concat(got, ","))
-    end, ERA), "returned [2|Arms|2|1|General|132219|0|2|false|0|false|nil|Charge|Rank 1|100|SPELL|772|true|true|false|1|Arms|134400|2|Arms|0|Deflection|134400|1|2|2|5|false|true|2|true|3|SPELLS_CHANGED,SPELLS_CHANGED]")
+    end, ERA), "returned [2|Arms|2|1|General|132219|0|2|false|0|false|nil|Charge|Rank 1|100|SPELL|772|true|true|false|1|1|Arms||134400|2|nil|0|true|Deflection|134400|1|2|2|5|true|2|true|false|false|nil|3|SPELLS_CHANGED,SPELLS_CHANGED]")
 end)
 
 for _, client in ipairs({ ERA, FOREVER }) do
@@ -1618,7 +1618,7 @@ test("level 9 character: reputation, skills and professions answer from the stat
             tradeskill = { name = "Cooking", recipes = { { name = "Spiced Wolf Meat", reagents = { { id = 12208, count = 2 } } } } } })
         return J(GetNumFactions(), J(GetFactionInfo(2)), GetNumSkillLines(), J(GetSkillLineInfo(2)), J(GetProfessions()), J(GetProfessionInfo(1)),
             GetNumTradeSkills(), GetTradeSkillNumReagents(1), J(GetTradeSkillReagentInfo(1, 1)), J(GetTradeSkillLine()))
-    end, ERA), "returned [2|Stormwind||6|9000|21000|12000|false|false|false|false|false|true|false|72|false|false|2|Mining|nil|nil|150|0|0|225|nil|0|0|0|0||1|nil|nil|nil|5|Mining|134400|150|225|0|0|186|0|0|0|1|1|Tender Wolf Meat|133970|2|0|Cooking|0|0]")
+    end, ERA), "returned [2|Stormwind||6|9000|21000|12000|false|false|false|false|false|true|false|72|false|false|2|Mining|nil|nil|150|0|0|225|nil|nil|nil|0|0||1|nil|nil|nil|5|Mining|134400|150|225|0|0|186|0|0|0|1|1|Tender Wolf Meat|133970|2|0|Cooking|0|0]")
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
@@ -2314,7 +2314,7 @@ test("bar-capi: the specialization is the talent tree with the most points, the 
         local events = st.capi.set({ specGroup = 2, numSpecGroups = 2 })
         return idle .. "#" .. J(tie, spec, id, name, icon, group, C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups(), events[1][1],
             C_SpecializationInfo.GetNumSpecializationsForClassID(1), C_SpecializationInfo.GetNumSpecializationsForClassID(11))
-    end, FOREVER), "returned [nil|nil#1|2|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|1|1]") -- gap S6: Forever 1.60.1 has one specialization for each class that exists
+    end, FOREVER), "returned [nil|0|nil|nil|nil|nil|nil|0|nil|0|true#1|2|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|1|1]") -- gap S6: Forever 1.60.1 has one specialization for each class that exists
 end)
 
 test("bar-capi: aura sounds and private aura anchors keep what is added and answer ids", function()
@@ -2579,7 +2579,7 @@ test("talent state: preview enforces prerequisites and point budget before reset
         AddPreviewTalentPoints(1, 2, 1)
         local before = J(GetGroupPreviewTalentPointsSpent(false, 1), GetTalentPrereqs(1, 2))
         AddPreviewTalentPoints(1, 1, 1); AddPreviewTalentPoints(1, 2, 1); AddPreviewTalentPoints(1, 2, 1)
-        local preview = J(GetPreviewTalentPointsSpent(1), select(5, GetTalentInfo(1, 2)), select(9, GetTalentInfo(1, 2)), GetUnspentTalentPoints())
+        local preview = J(GetPreviewTalentPointsSpent(1), select(5, GetTalentInfo(1, 2)), select(8, GetTalentInfo(1, 2)), GetUnspentTalentPoints())
         ResetGroupPreviewTalentPoints(false, 1)
         local reset = GetPreviewTalentPointsSpent(1)
         AddPreviewTalentPoints(1, 1, 1); AddPreviewTalentPoints(1, 2, 1); LearnPreviewTalents(false)

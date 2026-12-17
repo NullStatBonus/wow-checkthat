@@ -12548,10 +12548,10 @@ end)
 test("level 9: Era has three talent trees with no points", function()
     local function f()
         local out = {}
-        for i = 1, GetNumTalentTabs() do local name, _, points = GetTalentTabInfo(i); out[#out + 1] = name .. points end
-        return table.concat(out, ","), GetTalentTabInfo(4)
+        for i = 1, GetNumTalentTabs() do local _, name, _, _, points = GetTalentTabInfo(i); out[#out + 1] = name .. points end
+        return table.concat(out, ","), (GetTalentTabInfo(4))
     end
-    T.eq(ok(9, f, ERA), "returned [Arms0,Fury0,Protection0]")
+    T.eq(ok(9, f, ERA), "returned [Arms0,Fury0,Protection0, 0]")
     T.eq(ok(8, function() return select("#", GetTalentTabInfo(1)) end, ERA), "returned [0]")
     local r = Runner.run({
         toc = ERA, level = 9,
@@ -12559,7 +12559,7 @@ test("level 9: Era has three talent trees with no points", function()
         steps = { { hook = "t" } },
     }, { hooks = { t = function()
         local out = {}
-        for i = 1, GetNumTalentTabs() do local name, icon = GetTalentTabInfo(i); out[#out + 1] = name .. ":" .. tostring(icon) end
+        for i = 1, GetNumTalentTabs() do local _, name, _, icon = GetTalentTabInfo(i); out[#out + 1] = name .. ":" .. tostring(icon) end
         return table.concat(out, ",")
     end } })
     local last = r.steps[#r.steps]

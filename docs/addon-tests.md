@@ -348,6 +348,12 @@ Use `ctx.state` to replace each list. Set an area to `false` to clear it.
 
 Set `skills` and `professions` with `ctx.character`. Mark a skill row `abandonable = true`. Era uses the visible row in `AbandonSkill`. Forever uses the skill line ID in `C_SkillInfo.AbandonSkill`. A successful change updates the profession before `SKILL_LINES_CHANGED`.
 
+A profession row can set a unique positive `index`. Otherwise it uses its position. Forever supports `secondary4` and `secondary5` after the five existing positions. For example, set `professions = { prof1 = { index = 6, name = "Mining" } }` and use `GetProfessionInfo(6)`. On Era a skill header has no description field.
+
+Set `talents.tabs[i].isUnlocked` to false to test a locked tab. Era talent rows accept `exceptional` and `hasGoldBorder` independently of prerequisites. Set `pet.spells` for the pet spell count. An explicit `ctx.state` value for `petSpells` takes precedence in the namespaced query.
+
+A unit can supply `creatureType` and `creatureTypeID` together. On Era, use `quests[i].questTag` for the tag text and `displayQuestID = true` to show the ID in the quest list. Forever quest rows can set `baseRewardXP` separately from `rewardXP`. On Forever, `pvp.scores[i].preMatchMMR` supplies both the displayed rating and the sort key. The earlier spelling `prematchMMR` also works.
+
 On Era, give the master looter an unfinished `ctx.state` loot history row with `isMasterLoot = true` and eligible players. `C_LootHistory.GiveMasterLoot` records the winner without transferring inventory. On Forever, use `lootRolls.duration` on each roll to distinguish its duration from the remaining time.
 
 Use a group leader or raid assistant for `PlaceRaidMarker` and `ClearRaidMarker`. Check active slots 1 through 8 after `RAID_TARGET_UPDATE`. The simulation does not place markers at world coordinates.

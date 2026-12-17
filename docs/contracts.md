@@ -2109,6 +2109,17 @@ Both clients returned three item levels and three expertise percentages. Camelot
 
 Level 9 uses exact current samples for an absent atlas after fixture lookup, numeric unit comparisons that returned nothing and equipment queries with the slot omitted. For example, `GetInventoryItemID("player")` returned no results on Era and one zero on Forever. An explicit nil slot is a different call. These exceptions do not use neighboring samples.
 
+## Populated query results (#933, #934)
+
+The Era 71313 Hunter and Forever 71427 Rogue samples establish result counts for these states. A different character, an empty slot or a closed panel can change the answer.
+
+- Both clients returned ten specialization fields, including points spent, background, preview points and unlock state. The Rogue sample supplies role and primary stat only for its matching specialization ID. Era's Vanilla compatibility code selects eight results for `GetTalentTabInfo` and twelve for a known `GetTalentInfo` entry. Talent result 7 is eligibility, 8 is preview rank and 10 is exceptional. The bundled legacy harvest has no tab names, so the loader ignores its 46 talent rows. S5 uses a separate reader.
+- Forever returned profession indices `6, 7, nil, nil, 5, nil, nil`. Camelot ProfessionsFrame reads all seven positions and passes each nonempty index to `GetProfessionInfo`. Empty Forever profession lists still have the prior five-position fallback without a matching empty capture. Era returned no professions, twelve skill fields for a header, thirteen for an ordinary skill and three fields for the idle craft line. Faction index or ID zero returned thirteen fields. Present factions returned sixteen.
+- Both clients returned two creature type fields for the player, including ID 7. The Hunter pet returned Beast and 1. The Era legacy aura and buff queries returned fifteen fields for the active aura. Both pet spell queries on Era returned the count and `PET`. Forever had no pet spells. For a harvested icon, Era returns two texture fields. Forever's namespaced query appends a third field, nil in the observed cases. Different original or conditional icons remain unverified.
+- The Era quest title query returned seventeen fields. Vanilla QuestLogFrame reads quest ID at 8 and the boolean that controls its display at 10. The recorded header had level and ID zero. An absent active quest title returned nil and false on both clients. Era returned total quest reward XP alone. Forever returned total and base XP. The recorded totals equaled the base amounts.
+- Idle battlefield status and score calls returned 15 and 14 fields on Era, 12 and 17 on Forever. Era's idle score name was redacted. The model leaves it nil. Populated field order follows Vanilla WorldStateFrame, the queue consumers and the Forever score compatibility function. The last two Era score positions rely on historical callers. No live match was captured.
+- CTProbe stores the server time alongside seconds until daily reset. Only the first number is an API result.
+
 ## CTProbe argument matching
 
 CTProbe `valueArgs` converts decimal digits to numbers and resolves `guid:` tokens with `UnitGUID`. Both pinned value bundles record `UnitHasPowerType` at `player,1`. This is evidence for two arguments. The offline matcher preserves the earlier return for colliding keys but reports `nearest` when it loses argument type, boundaries or GUID identity. The same limit applies when measured wrappers ignore extra arguments. These cases provide no evidence that the game accepts the other input.

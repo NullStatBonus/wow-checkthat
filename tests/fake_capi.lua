@@ -327,11 +327,7 @@ return function(env)
         for i, t in ipairs(tabs()) do local n = spent(t); if n > best then best, bi = n, i end end
         return bi
     end, "capi-state")
-    def("C_SpecializationInfo.GetSpecializationInfo", function(i)
-        local t = tabs()[tonumber(i)]
-        if not t then return nil end
-        return t.id or i, t.name, t.description or "", t.icon or 134400, t.role, t.primaryStat
-    end, "capi-state")
+    def("C_SpecializationInfo.GetSpecializationInfo", st.character.specializationInfo, "capi-state")
     def("C_SpecializationInfo.SetActiveSpecGroup", function(i)
         if type(i) ~= "number" or i % 1 ~= 0 or i < 1 or i > S.numSpecGroups or i == S.specGroup then return end
         local old = S.specGroup

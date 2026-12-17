@@ -1109,7 +1109,7 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(type(GetValuesArray({ a = 42 })) == "table" and GetValuesArray({ a = 42 })[1] == 42, "GetValuesArray")
                 local np, no = C_PetJournal.GetNumPets()
                 assert(np == 0 and no == 0, "C_PetJournal.GetNumPets")
-                assert(type(select(7, GetBattlefieldScore(1))) == "nil", "GetBattlefieldScore returns 12 values")
+                assert(select("#", GetBattlefieldScore(1)) == 17, "GetBattlefieldScore returns 17 values")
                 assert(type(ChatFrame1.visibleLines) == "table", "ChatFrame1.visibleLines")
 
                 local sf = CreateFrame("ScrollFrame", "TestFauxScroll", UIParent, "FauxScrollFrameTemplate")

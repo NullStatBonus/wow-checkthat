@@ -213,8 +213,12 @@ return function(st, rec, ctx)
         end, true)
         install("GetTalentTabInfo", function(before)
             return function(t, ...)
-                local x = not own() and tab(t)
+                local inspect, pet, group = ...
+                local x = not inspect and not pet and not group and not own() and tab(t)
                 if not x then return before(t, ...) end
+                if ctx.client == "era" then
+                    return x.id or t, x.name, x.description or "", x.icon, spent(t), x.background, 0, x.isUnlocked ~= false
+                end
                 return x.name, x.icon, spent(t), x.background, 0
             end
         end, true)
@@ -223,9 +227,14 @@ return function(st, rec, ctx)
         end, true)
         install("GetTalentInfo", function(before)
             return function(t, i, ...)
-                local x = not own() and talent(t, i)
+                local inspect, pet, group = ...
+                local x = not inspect and not pet and not group and not own() and talent(t, i)
                 if not x then return before(t, i, ...) end
                 local rank = ranks(t, i)
+                if ctx.client == "era" then
+                    return x.name, x.icon, x.tier, x.column, rank, x.maxRank, true, rank, true,
+                        x.exceptional == true, x.hasGoldBorder == true, x.id
+                end
                 -- name, icon, tier, column, rank, maxRank, isExceptional, available. Measured (CTProbe v19, Era 1.15.9, gap S5): every talent of a
                 -- fresh level 1 and a level 10 character answers available true, at any tier.
                 return x.name, x.icon, x.tier, x.column, rank, x.maxRank, x.exceptional or false, true, rank, true
@@ -316,7 +325,7 @@ return function(st, rec, ctx)
             end
         end, calibration ~= nil)
     end
-    if calibration and next(calibration.trees) and not next(tabs) then
+    if calibration and not next(tabs) then
         local function measuredTab(index, inspect, pet, group)
             if inspect or pet or group then return end
             local state = st.character.state()
@@ -328,52 +337,58 @@ return function(st, rec, ctx)
         install("C_SpecializationInfo.GetSpecializationInfo", function(before)
             return function(index, inspect, pet, target, sex, group, class)
                 local tab, classID = measuredTab(index, inspect, pet, group)
-                local spec = tab and calibration.specs[classID] and calibration.specs[classID][index]
+                local spec = calibration.specs[classID] and calibration.specs[classID][index]
                 if spec and target == nil and sex == nil and class == nil then
-                    return spec.id, tab.name, "", tab.icon, nil, nil, 0, tab.background, 0, true
+                    if tab then return spec.id, tab.name, "", tab.icon, nil, nil, 0, tab.background, 0, true end
+                    if ctx.client == "forever" then
+                        local details = st.specByID and st.specByID[spec.id] or {}
+                        return spec.id, spec.name, "", spec.icon, details.role, details.primaryStat, 0, nil, 0, true
+                    end
                 end
                 return before(index, inspect, pet, target, sex, group, class)
             end
         end, true)
-        install("GetNumTalents", function(before)
-            return function(index, ...)
-                local tab = measuredTab(index, ...)
-                if tab then return #tab.talents end
-                return before(index, ...)
-            end
-        end, true)
-        install("C_SpecializationInfo.GetTalentInfo", function(before)
-            return function(query)
-                if type(query) == "table" and query.specializationIndex and query.talentIndex and not query.target then
-                    local tab, classID = measuredTab(query.specializationIndex, query.isInspect, query.isPet, query.groupIndex)
-                    local talent = tab and tab.talents[query.talentIndex]
-                    local availability = calibration.availability[classID]
-                    local flags
-                    if availability and availability.level == UnitLevel("player") and availability.tabs then
-                        local row = availability.tabs[query.specializationIndex]
-                        flags = row and row[query.talentIndex]
-                    end
-                    if talent then
-                        return { name = talent.name, icon = talent.icon, tier = talent.tier, column = talent.column, rank = 0,
-                            maxRank = talent.maxRank, meetsPrereq = flags and flags.available, previewRank = 0,
-                            isExceptional = flags and flags.exceptional }
-                    end
+        if next(calibration.trees) then
+            install("GetNumTalents", function(before)
+                return function(index, ...)
+                    local tab = measuredTab(index, ...)
+                    if tab then return #tab.talents end
+                    return before(index, ...)
                 end
-                return before(query)
-            end
-        end, true)
-        install("GetTalentPrereqs", function(before)
-            return function(index, talentIndex, ...)
-                local tab = measuredTab(index, ...)
-                local talent = tab and tab.talents[talentIndex]
-                if not talent then return before(index, talentIndex, ...) end
-                local out = {}
-                for _, req in ipairs(talent.prereqs) do
-                    out[#out + 1], out[#out + 2], out[#out + 3] = req.tier, req.column, false
+            end, true)
+            install("C_SpecializationInfo.GetTalentInfo", function(before)
+                return function(query)
+                    if type(query) == "table" and query.specializationIndex and query.talentIndex and not query.target then
+                        local tab, classID = measuredTab(query.specializationIndex, query.isInspect, query.isPet, query.groupIndex)
+                        local talent = tab and tab.talents[query.talentIndex]
+                        local availability = calibration.availability[classID]
+                        local flags
+                        if availability and availability.level == UnitLevel("player") and availability.tabs then
+                            local row = availability.tabs[query.specializationIndex]
+                            flags = row and row[query.talentIndex]
+                        end
+                        if talent then
+                            return { name = talent.name, icon = talent.icon, tier = talent.tier, column = talent.column, rank = 0,
+                                maxRank = talent.maxRank, meetsPrereq = flags and flags.available, previewRank = 0,
+                                isExceptional = flags and flags.exceptional }
+                        end
+                    end
+                    return before(query)
                 end
-                return unpack(out)
-            end
-        end, true)
+            end, true)
+            install("GetTalentPrereqs", function(before)
+                return function(index, talentIndex, ...)
+                    local tab = measuredTab(index, ...)
+                    local talent = tab and tab.talents[talentIndex]
+                    if not talent then return before(index, talentIndex, ...) end
+                    local out = {}
+                    for _, req in ipairs(talent.prereqs) do
+                        out[#out + 1], out[#out + 2], out[#out + 3] = req.tier, req.column, false
+                    end
+                    return unpack(out)
+                end
+            end, true)
+        end
     end
 
     ---------------------------------------------------------------- item classes
