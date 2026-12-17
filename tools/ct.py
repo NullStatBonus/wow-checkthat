@@ -6496,13 +6496,40 @@ def toc_lua_files(src):
                             add(os.path.join(root, line))
     return out
 
+def registered_commands(text):
+    """Literal first words compared with the first argument of inline slash handlers."""
+    if "SlashCmdList" not in text:
+        return
+    from corpus_scan import lex_lua
+    code, strings = lex_lua(text)
+    handler = re.compile(r'\bSlashCmdList\s*(?:\.\s*\w+|\[\s*"\x00\d+"\s*\])\s*=\s*function\s*\(\s*(\w+)\s*[,)]')
+    for match in handler.finditer(code):
+        tokens = re.compile(r'\b' + re.escape(match[1]) + r'\s*==\s*"\x00(\d+)"|\w+|\S')
+        blocks = []
+        previous = None
+        for token in tokens.finditer(code, match.end()):
+            word = token[0]
+            if word in ("function", "if", "do", "repeat"):
+                blocks.append(word)
+            elif word in ("end", "until"):
+                if not blocks:
+                    break
+                blocks.pop()
+            elif token[1] and previous not in (".", ":") and "function" not in blocks:
+                first = re.fullmatch(r"(\w+)(?:\s+.*)?", strings[int(token[1])])
+                if first:
+                    yield first[1]
+            previous = word
+
 def slash_commands(src):
-    """Subcommand names an addon handles: cmd == "name" in its Slash*.lua files and in every Lua file its TOC lists."""
+    """Scan legacy cmd dispatch and registered inline handlers in slash and TOC files."""
     out = set()
     paths = [p for p in lua_files(src) if os.path.basename(p).startswith("Slash")] + toc_lua_files(src)
     for p in dict.fromkeys(paths):
         with open(p, encoding="utf-8", errors="replace") as f:
-            out.update(SLASH_CMD.findall(f.read()))
+            text = f.read()
+            out.update(SLASH_CMD.findall(text))
+            out.update(registered_commands(text))
     return sorted(out)
 
 def setting_keys(src):
@@ -6598,7 +6625,7 @@ def coverage_data(plans, src, specs=None, runs=None, tests=None, harness=False):
         raise ValueError("unknown addon %s: no slash aliases known; list its command prefixes in the plan's commands" % plans[0]["addon"])
     cmds = slash_commands(src)
     if not cmds:
-        raise ValueError("no subcommand found in %s: looked for cmd == \"name\" in Slash*.lua files and in the Lua files its TOC lists" % src)
+        raise ValueError("no subcommand found in %s: looked for cmd comparisons and inline SlashCmdList handlers in Slash*.lua files and in the Lua files its TOC lists" % src)
     keys, settings_source = setting_keys(src), None
     if harness:
         reg_keys, tables, toc_name, err = registry_setting_keys(src)

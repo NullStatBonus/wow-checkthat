@@ -9358,6 +9358,27 @@ class Coverage(unittest.TestCase):
         put("Slash.lua", 'if cmd == "old" then end\n')
         self.assertEqual(ct.slash_commands(d), ["deep", "get", "old", "put"])
 
+    def test_slash_handler_literals_are_scoped_to_the_registered_argument(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "Slash.lua").write_text("""
+                if msg == "before" then end
+                SlashCmdList.TEST = function(msg)
+                    -- if msg == "comment" then end
+                    local sample = [[if msg == "string" then end]]
+                    local function nested(msg) return msg == "nested" end
+                    if other == "other" or self.msg == "field" then return end
+                    if msg == 'gaps watch' then return end
+                    if msg == "gaps stop" or msg == "build" then return end
+                end
+                if msg == "after" then end
+                SlashCmdList["MORE"] = function(text) if text == "list" then end end
+            """)
+            self.assertEqual(ct.slash_commands(d), ["build", "gaps", "list"])
+
+    def test_probe_inventory_contains_real_commands(self):
+        names = ct.slash_commands(os.path.join(ROOT, "tools", "ctprobe", "CTProbe"))
+        self.assertTrue({"build", "gaps", "inventory", "record"} <= set(names))
+
     def test_nothing_extracted_and_mixed_addons_are_errors(self):
         p = self.plan(("c1", {"kind": "manual", "text": "t"}, None))
         out = io.StringIO()
