@@ -11064,7 +11064,7 @@ test("#407 level 9: after Item:ContinueOnItemLoad a loaded item has a name, befo
         local name = C_Item.GetItemNameByID(1006948)
         return before, called, name, C_Item.GetItemNameByID(424242)
     end
-    T.eq(ok(9, f, FOREVER), "returned [nil, Item 1006948, Item 1006948]")
+    T.eq(ok(9, f, FOREVER), "returned [nil, Item 1006948, Item 1006948, nil]")
     T.eq(ok(8, function(ctx)
         Item:CreateFromItemID(1006948):ContinueOnItemLoad(function() end); ctx.advance(0); return C_Item.GetItemNameByID(1006948)
     end, FOREVER), "returned []")
