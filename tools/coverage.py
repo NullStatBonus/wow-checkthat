@@ -396,7 +396,9 @@ def _event_report(client, surface, manifest, weights, rows):
         references[expansion] = "https://warcraft.wiki.gg/wiki/Event:UPDATE_EXPANSION_LEVEL"
     triggers, mismatches, unchecked = {}, set(), set()
     primitive = {"number": "number", "luaIndex": "number", "cstring": "string", "string": "string",
-                 "bool": "boolean", "boolean": "boolean", "table": "table"}
+                 "bool": "boolean", "boolean": "boolean", "table": "table",
+                 "UnitTokenVariant": "string", "UnitCastBarID": "number", "VoiceChatID": "number",
+                 "time_t": "number", "WOWMONEY": "number", "fileID": "number"}
     # Metadata alone does not establish how an enum crosses the Lua boundary.
     # Nameplate callbacks in particular carry unit tokens despite UnitTokenType.
     if manifest["build"] == surface["build"]:

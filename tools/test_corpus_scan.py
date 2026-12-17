@@ -336,6 +336,22 @@ class CoverageTest(unittest.TestCase):
             {"event": "UNIT_SPELLCAST_CHANNEL_STOP", "trigger": "cast", "received": 3, "required": 4, "maximum": 5},
         ])
 
+    def test_event_aliases_use_lua_types_on_both_tracks(self):
+        rows = {
+            "UNIT_SPELLCAST_STOP": "number,string,number,string",
+            "VOICE_CHAT_CHANNEL_VOLUME_CHANGED": "string,number",
+            "NEW_HOUSING_ITEM_ACQUIRED": "number,string,string",
+            "GOSSIP_CONFIRM": "number,string,string",
+            "START_PLAYER_COUNTDOWN": "string,string,number,boolean,nil",
+        }
+        data = "".join(f"test\t{k}\t{v.count(',') + 1}\t{v}\n" for k, v in rows.items())
+        for client in ("era", "forever"):
+            with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=data)):
+                report = cov.event_delivery(client, {k: [1] for k in rows})
+            self.assertEqual([(m["event"], m["index"]) for m in report["payloadTypeMismatches"]], [
+                ("GOSSIP_CONFIRM", 3), ("NEW_HOUSING_ITEM_ACQUIRED", 3), ("START_PLAYER_COUNTDOWN", 2),
+                ("UNIT_SPELLCAST_STOP", 1), ("UNIT_SPELLCAST_STOP", 4), ("VOICE_CHAT_CHANNEL_VOLUME_CHANGED", 1)])
+
     def test_event_payload_types_are_positional_and_optional(self):
         event = "UNIT_SPELLCAST_CHANNEL_STOP"
         rows = "".join(f"{trigger}\t{event}\t{len(types.split(','))}\t{types}\n" for trigger, types in (
@@ -344,7 +360,7 @@ class CoverageTest(unittest.TestCase):
         with mock.patch.object(cov.subprocess, "run", return_value=mock.Mock(stdout=rows)):
             report = cov.event_delivery("era", {event: [1]})
         self.assertEqual(report["payloadMismatches"], [])
-        self.assertEqual(report["payloadTypeUnchecked"], [event])
+        self.assertEqual(report["payloadTypeUnchecked"], [])
         self.assertEqual(report["payloadTypeMismatches"], [
             {"event": event, "trigger": "missing", "index": 3, "expected": "number", "received": "nil"},
             {"event": event, "trigger": "wrong", "index": 3, "expected": "number", "received": "string"},
@@ -1948,7 +1964,7 @@ return function() return nil, nil, nil, nil, {
                 ("CANCEL_PLAYER_COUNTDOWN", 1), ("PLAYER_SOFT_INTERACT_CHANGED", 1),
                 ("UNIT_SPELLCAST_CHANNEL_STOP", 4), ("UNIT_SPELLCAST_EMPOWER_STOP", 5)])
             self.assertNotIn("CONFIRM_LOOT_ROLL", report["payloadTypeUnchecked"])
-            self.assertIn("UNIT_SPELLCAST_SUCCEEDED", report["payloadTypeUnchecked"])
+            self.assertNotIn("UNIT_SPELLCAST_SUCCEEDED", report["payloadTypeUnchecked"])
             self.assertEqual(report["payloadUnchecked"], [])
             self.assertEqual(report["inboundOnly"], sorted(client_inbound))
             self.assertEqual(report["names"], 11 + len(expected))

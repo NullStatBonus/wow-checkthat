@@ -1566,13 +1566,14 @@ end)
         folder = self.folder({"Core.lua": """
 local _, ns = ...
 local f = CreateFrame("Frame")
-for _, name in ipairs({"BAG_UPDATE", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET"}) do
+for _, name in ipairs({"BAG_UPDATE", "UI_ERROR_MESSAGE", "PLAYER_ENTERING_WORLD", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET"}) do
     f:RegisterEvent(name)
 end
 f:SetScript("OnEvent", function(_, name) ns.seen = name end)
 """, "tests/test_types.lua": """
 local ct = ...
 ct.test("supported", function(ctx)
+    ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
     ctx.fire("BAG_UPDATE", 0)
     ctx.fire("UI_ERROR_MESSAGE", 1, "example")
     ctx.fire("PLAYER_ENTERING_WORLD", false, true)
@@ -1581,6 +1582,7 @@ ct.test("supported", function(ctx)
     ctx.eq(ctx.ns.seen, "UNIT_SPELLCAST_STOP")
 end)
 ct.test("invalid", function(ctx)
+    ctx.fire("UNIT_POWER_UPDATE", 123, "MANA")
     ctx.fire("BAG_UPDATE", "private-value")
     ctx.fire("UI_ERROR_MESSAGE", 1, false)
     ctx.fire("PLAYER_ENTERING_WORLD", 0, nil)
@@ -1600,7 +1602,7 @@ end)
                 self.assertEqual(evidence["level"], "HIGH" if name == "supported" else "PARTIAL")
                 if name == "invalid":
                     self.assertEqual(evidence["chosenDefaults"], ["eventPayloads." + n for n in
-                                     ("BAG_UPDATE", "PLAYER_ENTERING_WORLD", "UI_ERROR_MESSAGE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET")])
+                                     ("BAG_UPDATE", "PLAYER_ENTERING_WORLD", "UI_ERROR_MESSAGE", "UNIT_POWER_UPDATE", "UNIT_SPELLCAST_STOP", "UPDATE_UI_WIDGET")])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_item_confidence_distinguishes_recorded_nil_from_missing_returns(self):

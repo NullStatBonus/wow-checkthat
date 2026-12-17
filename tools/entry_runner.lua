@@ -380,7 +380,9 @@ end
 -- UnitTokenType can carry tokens rather than enum values. Unknown aliases stay unchecked.
 local function eventKinds(manifest, surface)
     local kinds = { number = "number", luaIndex = "number", bool = "boolean", boolean = "boolean",
-        cstring = "string", string = "string", table = "table", WOWGUID = "string" }
+        cstring = "string", string = "string", table = "table", WOWGUID = "string",
+        UnitTokenVariant = "string", UnitCastBarID = "number", VoiceChatID = "number",
+        time_t = "number", WOWMONEY = "number", fileID = "number" }
     if surface and surface.game and surface.build == manifest.build then
         local enums = surface.game.enums or {}
         for name, declaration in pairs(manifest.fieldKinds or {}) do
