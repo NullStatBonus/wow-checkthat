@@ -1881,7 +1881,7 @@ return function(env)
             isHelpful = not a.harmful, isHarmful = a.harmful and true or false, canApplyAura = a.canApply and true or false,
             isFromPlayerOrPlayerPet = (a.source == "player" or a.source == "pet"), isBossAura = a.boss and true or false,
             isRaid = a.raid and true or false, isNameplateOnly = false, nameplateShowAll = a.nameplateShowAll and true or false,
-            nameplateShowPersonal = a.nameplateShowPersonal and true or false, points = a.points or {}, timeMod = a.timeMod or 1,
+            nameplateShowPersonal = a.nameplateShowPersonal and true or false, points = copy(a.points) or {}, timeMod = a.timeMod or 1,
             -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap U10): these five booleans are in the table; charges and maxCharges are not.
             canActivePlayerDispel = false, hideOnPartyFrames = false, isDPSRoleAura = false, isHealerRoleAura = false, isTankRoleAura = false }
     end
@@ -1891,10 +1891,16 @@ return function(env)
     d["C_UnitAuras.GetAuraDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, f, "helpful")) end
     d["C_UnitAuras.GetBuffDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, (f or "") .. " HELPFUL")) end
     d["C_UnitAuras.GetDebuffDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, (f or "") .. " HARMFUL")) end
-    local function slots(u, f, max)
-        local out = {}
-        for i, a in ipairs(auraList(u)) do
-            if accepts(a, f) and (not max or #out < max) then out[#out + 1] = i end
+    local function slots(u, f, max, token)
+        local out, list = {}, auraList(u)
+        if max and max <= 0 then return out end
+        -- The next matching fixture slot is our opaque continuation token.
+        if token ~= nil and (type(token) ~= "number" or token < 1 or token % 1 ~= 0) then return out end
+        for i = token or 1, #list do
+            if accepts(list[i], f) then
+                if max and #out >= max then return out, i end
+                out[#out + 1] = i
+            end
         end
         return out
     end
@@ -1918,7 +1924,10 @@ return function(env)
             if st.onEmpty then st.onEmpty("WantsAlteredForm", ...) end
         end
     end
-    d.UnitAuraSlots = function(u, f, max) local s = slots(u, f, max); return nil, unpack(s) end
+    d.UnitAuraSlots = function(u, f, max, token)
+        local page, continuation = slots(u, f, max, token)
+        return continuation, unpack(page)
+    end
     d["C_UnitAuras.GetAuraSlots"] = d.UnitAuraSlots
     d.UnitAuraBySlot = function(u, slot) return tuple(auraList(u)[slot]) end
     d["C_UnitAuras.GetAuraDataBySlot"] = function(u, slot) return auraData(u, auraList(u)[slot]) end

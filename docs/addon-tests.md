@@ -811,6 +811,8 @@ On both pinned clients, create `ModelSceneControlFrameTemplate` and let the pare
 
 At level 9, `hooksecurefunc` raises an error before it replaces a client function marked `SecureHooksAllowed=false` on the matching build. For example, both clients forbid hooks on `Mixin`. An addon's own table can still define and hook a method with that name. A successful offline hook does not establish live permission.
 
+For paged aura tests, put more matching entries in `ctx.character({auras={player=...}})` than the batch size. Pass the first result from `C_UnitAuras.GetAuraSlots` back as the fourth argument until it returns nil. Process the slots on that last page too. Treat tokens as opaque and keep the fixture stable between pages. Changing a returned aura's `points` list leaves the fixture intact.
+
 With Forever UI source, `CustomAuraContainerTemplate` runs Blizzard's aura group priority and frame assignment code. Supply distinct numeric `instanceID` values in `ctx.character({auras={player=...}})`. After a change, fire `UNIT_AURA` and advance a frame. A retained aura keeps its button when its priority changes. Without local UI source, the simulator assigns frames. Use a live check for placement or secret aura data.
 
 At level 9, `ct verify-addon` fails on blocked combat or protected actions, retained frozen table changes and disallowed secret keys. It checks before each reload and at test completion, even with `failOnError=false`. Ordinary `ct test` keeps the assertion result, names the test in a warning and reports LOW confidence for that client. Call `ctx.assertClean()` to fail at the point of detection.

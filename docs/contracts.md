@@ -891,6 +891,8 @@ Both pinned UnitDocumentation files specify one synchronous direction string for
 two censuses. Era models explicit direction changes without loading that UI. Forever accepts an incoming string only. The contract does not establish which values occur on Forever or what causes them.
 Neither callback has a live timing sample.
 
+Era 71313 and Forever 71427 `UnitAuraDocumentation.lua` specify an optional numeric continuation token followed by slot numbers for `C_UnitAuras.GetAuraSlots`. Both pinned `Blizzard_FrameXMLUtil/AuraUtil.lua` iterators pass that token back as argument four until nil or a successful callback. The simulator resumes at the next matching fixture slot and copies each result's `points` array. CTProbe recorded empty slot queries on both clients. Native token values, changes between pages and table identity remain unmeasured (#961).
+
 Era UnitDocumentation and the loaded BuffFrame and AuraUtil support the
 player token for specialization changes. SharedTalentFrame handles tree,
 entry, node, currency and configuration changes. Snapshot differences model
