@@ -114,6 +114,32 @@ test("run.lua falls back to getconf when nproc and sysctl are unavailable", func
     end
 end)
 
+test("level 9 batches prepare fresh client data and preserve isolated surfaces", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for i = 1, 5 do
+        local file = assert(io.open(dir .. "/test_level9_surface_" .. i .. ".lua", "w"))
+        file:write([[
+local _, _, _, _, H = dofile("tests/harness.lua")()
+local prepared = pcall(require, "string.buffer")
+for _, client in ipairs({"era", "forever"}) do
+    local key = ".\0" .. client
+    assert((H.surfaceCache().entries[key] ~= nil) == prepared, "unexpected surface preparation")
+    local s = H.clientSurface(client)
+    assert(s.widgets.Frame and s.widgetsByLower.frame == s.widgets.Frame)
+    s.game.frames.LeakedFrame = {}
+    assert(not H.clientSurface(client).game.frames.LeakedFrame)
+    assert(not pcall(H.clientSurface, client, os.getenv("CT_TEST_DIR")))
+end
+print("1 passed")
+]])
+        file:close()
+    end
+    local out, code = run("-j 2", "CT_TEST_DIR='" .. dir .. "' CT_TEST_SURFACES=stale ")
+    T.eq(code, 0, out)
+    T.ok(out:find("5 test file(s), 0 failed", 1, true), out)
+end)
+
 test("calibration jobs use fresh inputs and keep worker changes isolated", function()
     local dir = io.popen("mktemp -d"):read("*l")
     T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)

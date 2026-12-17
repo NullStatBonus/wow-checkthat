@@ -100,8 +100,10 @@ end)
 -- short "file exit-code" line when it ends. Output is read from the temp files, so blocks never interleave.
 local tmp = readCmd("mktemp -d"):gsub("%s+$", "")
 local function shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
-local calibrationFiles = 0
+assert(tmp ~= "", "missing temporary directory")
+local calibrationFiles, level9Files = 0, 0
 for _, file in ipairs(files) do
+    if file:match("/test_level9_") then level9Files = level9Files + 1 end
     if file:match("_calibration%.lua$") then calibrationFiles = calibrationFiles + 1 end
 end
 -- A single wave can read the source concurrently without waiting for preparation.
@@ -109,6 +111,14 @@ local prepare = calibrationFiles > jobs
 if prepare and os.execute("luajit tests/calibration_data.lua " .. shq(tmp)) ~= 0 then
     os.execute("rm -rf " .. shq(tmp))
     os.exit(1)
+end
+local surfaces = level9Files > 2 * jobs and pcall(require, "string.buffer")
+if surfaces then
+    local ok, err = pcall(function() dofile("tests/surface_data.lua").prepare(tmp) end)
+    if not ok then
+        os.execute("rm -rf " .. shq(tmp))
+        error(err)
+    end
 end
 local script = tmp .. "/job.sh"
 local sf = assert(io.open(script, "w"))
@@ -122,10 +132,16 @@ out="$2/$(basename "$f").out"
 if [ "$CT_UI_SOURCE_ALLOW_TESTS" != 1 ]; then
     unset CT_UI_SOURCE_ERA CT_UI_SOURCE_FOREVER
 fi
+case "$f:$4" in
+    */test_level9_*.lua:true)
+        export CT_TEST_SURFACES="$2"
+        set -- -e 'dofile("tests/surface_data.lua").install(os.getenv("CT_TEST_SURFACES"))' ;;
+    *) set -- ;;
+esac
 if [ -n "${CT_RUN_TESTNAME+x}" ]; then
-    luajit "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
+    luajit "$@" "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
 else
-    luajit "$f" >"$out" 2>&1
+    luajit "$@" "$f" >"$out" 2>&1
 fi
 echo "$f $?"
 ]])
@@ -137,7 +153,7 @@ list:close()
 local env = testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or "unset CT_RUN_TESTNAME; "
 -- -I{} runs one file for each line (it implies one argument at a time). The last line is xargs' own exit code: it stops early
 -- (125 and up) when a job is killed by a signal, and io.popen's close does not give the code in LuaJIT.
-local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
+local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " " .. tostring(surfaces) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
 
 local failed, skipped, ran = {}, 0, 0
 local reported, xargsExit = {}, nil
