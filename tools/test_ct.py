@@ -7087,7 +7087,8 @@ class Drift(unittest.TestCase):
         for verdict in ("partial", "skip", "fail"):
             with unittest.mock.patch.dict(rec, verdict=verdict), unittest.mock.patch.dict(attempt, claimed=verdict, verdict=verdict):
                 self.assertFalse(report()["complete"])
-        rec["attempts"].insert(0, {"n": 0, "verdict": "fail", "claimed": "fail"})
+        attempt["n"] = 2
+        rec["attempts"].insert(0, {"n": 1, "verdict": "fail", "claimed": "fail"})
         self.assertTrue(report()["complete"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
@@ -7282,6 +7283,7 @@ class Drift(unittest.TestCase):
         for result in ("partial", "skip", "pending", "fail", "unverified"):
             with unittest.mock.patch.dict(run["steps"]["a"], verdict=result):
                 self.assertFalse(check()["complete"])
+        attempt["n"] = 2
         run["steps"]["a"]["attempts"].insert(0, {"verdict": "fail", "outcomes": [{"result": "fail"}]})
         self.assertTrue(check()["complete"])
         with unittest.mock.patch.dict(attempt, claimed="pass", verdict="fail", evidence="contradicts", outcomes=[{"result": "fail"}]), \

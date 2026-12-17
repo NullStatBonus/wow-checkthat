@@ -1248,6 +1248,23 @@ end)
                 self.assertEqual(result["completeRunWriters"], [])
                 self.assertEqual(result["unresolved"], ["row.select"])
 
+    def test_only_ordered_retries_can_supply_a_complete_run(self):
+        rec = self.runs["era-private"]["steps"]["row.select"]
+        passed = rec["attempts"][0]
+        failed = dict(n=1, verdict="fail")
+        for attempts in ([dict(failed, n=2), passed], [failed, passed], [dict(passed, n=True)],
+                         [dict(passed, n="1")], [{"n": 1}, dict(passed, n=2)]):
+            with self.subTest(attempts=attempts), patch.dict(rec, attempts=attempts):
+                report = self.report()
+                era = report["clients"]["era"]
+                self.assertEqual(era["evidence"]["row.select"], ["unverified"])
+                self.assertFalse(era["verified"])
+                self.assertEqual(era["completeRunWriters"], [])
+                self.assertTrue(report["clients"]["forever"]["verified"])
+        for attempts in ([failed, dict(passed, n=2)], [dict(verdict="fail"), dict(passed, n=2)]):
+            with patch.dict(rec, attempts=attempts):
+                self.assertTrue(self.report()["verified"])
+
     def test_selection_conflicts_block_credit_and_request_export_review(self):
         self.assertTrue(self.report()["verified"])  # Legacy export with no selection fields.
         for client in ("era", "forever"):

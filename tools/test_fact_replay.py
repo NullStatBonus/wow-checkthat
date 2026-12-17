@@ -41,6 +41,13 @@ class FactReplay(unittest.TestCase):
             with self.subTest(change=change), patch.dict(self.run, change), self.assertRaisesRegex(ValueError, "selection"):
                 self.extract()
 
+    def test_reordered_failure_cannot_supply_a_regression(self):
+        later_pass = dict(n=2, verdict="pass")
+        with patch.dict(self.record, attempts=[later_pass, self.attempt]), self.assertRaises(ValueError):
+            self.extract()
+        self.record["attempts"] = [dict(later_pass, n=1), dict(self.attempt, n=2)]
+        self.assertEqual(self.extract(), "[RowCheck] offset=190")
+
     def test_refuse_unrelated_private_or_incomplete_evidence(self):
         self.assertEqual(self.extract(), "[RowCheck] offset=190")
         for obj, change in [

@@ -1396,6 +1396,13 @@ def attempt_on_build(attempt, run, build):
     return attempt.get("build", run.get("build")) == build and attempt.get("finishedBuild", build) == build
 
 
+def settled_attempts(attempts):
+    """Run.lua numbers attempts from one. Older exports can omit the number."""
+    return all(a.get("verdict") in ("pass", "partial", "fail", "skip", "unverified")
+               and ("n" not in a or (_pos(a["n"]) and a["n"] == i))
+               for i, a in enumerate(attempts, 1))
+
+
 def failed_fact(plan, dest, rid, version, selector):
     """Read the final attempt, never a later entry in the session log."""
     step, index, check = replay_fact(plan, selector)
@@ -1417,7 +1424,10 @@ def failed_fact(plan, dest, rid, version, selector):
     if selection_conflict(run, step["id"], categories[step["id"]], saved_order_conflicts(run, positions)):
         raise ValueError("step conflicts with the saved selection or order")
     record = run["steps"].get(step["id"], {})
-    attempt = (record.get("attempts") or [{}])[-1]
+    attempts = record.get("attempts") or []
+    if not attempts or not settled_attempts(attempts):
+        raise ValueError("need a complete ordered attempt history")
+    attempt = attempts[-1]
     outcomes = attempt.get("outcomes", [])
     if (not attempt_on_build(attempt, run, build) or record.get("verdict") != "fail"
             or attempt.get("verdict") != "fail" or len(outcomes) != len(step["assertions"])):
@@ -3195,10 +3205,11 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                         row["status"] = "contradicted"
                     elif result not in ("pass", "fail"):
                         row["status"] = result
+                    elif not settled_attempts(attempts):
+                        row["status"] = "unverified"
                     elif result == "pass" and (attempt.get("claimed", "pass") != "pass"
                             or attempt.get("evidence", "matched") != "matched"
-                            or rec.get("evidence", "matched") != "matched"
-                            or not rec.get("attempts") or rec["attempts"][-1] is not attempt):
+                            or rec.get("evidence", "matched") != "matched"):
                         row["status"] = "unverified"
                     elif step.get("auto") and attempt.get("by") != "auto":
                         row["status"] = "unverified"
