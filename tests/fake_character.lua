@@ -12384,6 +12384,18 @@ return function(env)
         d["C_PvP.CanSurrenderArena"] = function() return active() and arena() and match().canSurrender == true end
         -- WorldStateFrame and PVPMatchResults convert the instance timers from milliseconds.
         d.GetBattlefieldWinner = d["C_PvP.GetActiveMatchWinner"]
+        if client == "era" then
+            -- #982: the addon reads opposing team IDs. Neither score nor the limit follows from the winner.
+            d.GetBattlegroundPoints = function(team)
+                local points = complete() and match().teamPoints
+                if points and (team == 0 or team == 1) then
+                    if st.onChosen then st.onChosen("GetBattlegroundPoints", "inferred") end
+                    return points[team], points.maxPoints
+                end
+                if st.onDefault then st.onDefault("GetBattlegroundPoints", team) end
+                return 0, 0
+            end
+        end
         d.GetBattlefieldInstanceRunTime = function() return d["C_PvP.GetActiveMatchDuration"]() * 1000 end
         d.GetBattlefieldInstanceExpiration = function()
             local m = match()
@@ -21095,6 +21107,18 @@ return function(env)
             need(m.duration == nil or type(m.duration) == "number" and m.duration >= 0, "invalid pvp.match duration")
             need(m.state ~= _G.Enum.PvPMatchState.Complete or type(m.winner) == "number" and m.duration ~= nil,
                 "a complete pvp.match needs a winner and duration")
+            local points = m.teamPoints
+            if points ~= nil then
+                need(client == "era" and m.kind == "battleground" and m.state == _G.Enum.PvPMatchState.Complete
+                    and type(points) == "table" and isID(points.maxPoints),
+                    "pvp.match.teamPoints needs a completed Era battleground and positive maxPoints")
+                -- A missing opponent must never turn into a shutout.
+                for team = 0, 1 do
+                    local n = points[team]
+                    need((n == 0 or isID(n)) and n <= points.maxPoints,
+                        "pvp.match.teamPoints needs scores for teams 0 and 1 between zero and maxPoints")
+                end
+            end
             need(m.brawl == nil or type(m.brawl) == "table" and not m.rated, "a brawl needs an unrated match and a brawl info table")
         end
         return out

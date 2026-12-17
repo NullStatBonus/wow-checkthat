@@ -1,4 +1,5 @@
 [
+  ["era", "character-state", "api", "inferred", "GetBattlegroundPoints"],
   ["both", "character-state", "api", "request-only", "SetPOIIconOverlapDistance SetPOIIconOverlapPushDistance ChannelSetAllSilent ChannelSetPartyMemberSilent GMSurveyAnswerSubmit GMSurveyCommentSubmit GMSurveySubmit GetGMTicket DeleteGMTicket GMResponseResolve GMReportLag ReportBug ReportSuggestion UnlearnSpecialization SetSpellbookPetAction TurnInGuildCharter OfferPetition JoinArena JoinSkirmish JoinRatedBattlefield StartWarGame StartWarGameByName StartSpectatorWarGame UpdateWarGamesList RequestBattlegroundInstanceInfo RequestRandomBattlegroundInstanceInfo RequestRatedInfo"],
   ["both", "capi-state", "api", "request-only", "TargetToggle OutageDetected ClearOutage"],
   ["both", "capi-state", "cApi", "request-only", "C_ArrowCalloutManager.AcknowledgeCallout C_Debug.TeleportToMapLocation C_Debug.TeleportToMapDebugObject"],

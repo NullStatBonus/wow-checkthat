@@ -1570,6 +1570,32 @@ end)
                 self.assertIn("table.freeze", evidence["chosenDefaults"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_inferred_team_points_limit_only_the_era_scenario(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.points(team)
+    return GetBattlegroundPoints(team)
+end
+""",
+            "tests/test_scores.lua": """
+local ct = ...
+ct.test("scores", {scenario="scores"}, function(ctx)
+    ctx.character({pvp={match={kind="battleground", state=Enum.PvPMatchState.Complete, winner=0, duration=72,
+                               teamPoints={[0]=1750,[1]=900,maxPoints=1800}}}})
+    ctx.same({ctx.ns.points(0)}, {1750,1800}, "first")
+    ctx.same({ctx.ns.points(1)}, {900,1800}, "second")
+end)
+""",
+        }, bare=True)
+        cases = {"era": {"scores": ["first", "second"]}}
+        got = ct.addon_tests(folder, client="era", check_scenarios=cases, gap_trace={"era": {"GetBattlegroundPoints": True}})
+        row, = ct.scenario_report(got, cases)
+        self.assertEqual(row["status"], "verified", got["results"])
+        self.assertEqual(row["fidelity"], {"chosenDefaults": ["inferred.GetBattlegroundPoints"]})
+        self.assertEqual(ct.confidence_report(got)["era"]["level"], "PARTIAL")
+        self.assertEqual(got["gapTrace"]["era"][0]["name"], "GetBattlegroundPoints")
+
     def test_unknown_frame_templates_lower_only_the_calling_addons_confidence(self):
         folder = self.folder({
             "Core.lua": """

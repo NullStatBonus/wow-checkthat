@@ -3724,7 +3724,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     st.onDefault = function(name, ...) return hear(name, true, ...) end
     if mocks then st.onMock = function(name, result) return hear(name, "mock", result) end end
     if chosen then
-        st.onChosen = function(name) return hear(name, "chosen") end
+        st.onChosen = function(name, source) return hear(name, "chosen", source) end
         st.onRequest = st.onChosen
     end
     st.peekEmptyCalls = function()
@@ -3892,7 +3892,10 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             counts[result] = (counts[result] or 0) + 1
             return
         end
-        if defaulted == "chosen" then chosen[name] = true; return end
+        if defaulted == "chosen" then
+            chosen[(...) == "inferred" and "inferred." .. name or name] = true
+            return
+        end
         if type(defaulted) == "string" then
             local counts = measured[name] or {}
             measured[name] = counts

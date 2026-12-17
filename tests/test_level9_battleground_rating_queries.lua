@@ -69,11 +69,9 @@ test("Era scoreboard consumer distinguishes close wins and shutouts with explici
         st.onDefault = function(path, team)
             if path == "GetBattlegroundPoints" then defaults[#defaults + 1] = team end
         end
-        local fallback, scores = GetBattlegroundPoints
-        GetBattlegroundPoints = function(team)
-            reads[#reads + 1] = team
-            if scores then return scores[team], 2000 end
-            return fallback(team)
+        local scores
+        st.onChosen = function(name, source)
+            if name == "GetBattlegroundPoints" then reads[#reads + 1] = source end
         end
         local frame = CreateFrame("Frame")
         frame:RegisterEvent("UPDATE_BATTLEFIELD_SCORE")
@@ -90,7 +88,7 @@ test("Era scoreboard consumer distinguishes close wins and shutouts with explici
             end
         end)
         local function update(state, winner)
-            st.character.set({ pvp = { match = { kind = "battleground", state = state, winner = winner, duration = 72 } } })
+            st.character.set({ pvp = { match = { kind = "battleground", state = state, winner = winner, duration = 72, teamPoints = scores } } })
             RequestBattlefieldScoreData()
         end
         local complete = Enum.PvPMatchState.Complete
@@ -102,15 +100,19 @@ test("Era scoreboard consumer distinguishes close wins and shutouts with explici
         T.same(observed, {})
 
         for winner = 0, 1 do
-            scores = { [winner] = 2000, [1 - winner] = 1990 }
+            scores = { [winner] = 2000, [1 - winner] = 1990, maxPoints = 2000 }
             update(complete, winner)
             scores[1 - winner] = nil
-            update(complete, winner)
+            T.raises(function() update(complete, winner) end, "teamPoints")
             scores[1 - winner] = 0
             update(complete, winner)
         end
         T.same(defaults, { 0, 1 })
-        T.same(reads, { 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1 })
+        T.eq(#reads, 8)
+        for _, source in ipairs(reads) do T.eq(source, "inferred") end
+        scores = nil
+        update(complete, 1)
+        T.same(defaults, { 0, 1, 0, 1 })
         T.same(observed, { "close", "shutout", "close", "shutout" })
         frame:UnregisterAllEvents()
     end, W.ERA, nil, H.uiSourceDir("era"))

@@ -1491,6 +1491,19 @@ On both clients, add `playerName`, `displayTime` in seconds and `enableBossEmote
 For informational text, use `ctx.state({incomingInfo={id=LE_GAME_ERR_QUEST_ACCEPTED_S,args={"Errand"}}})`. The harness resolves the message in the selected client's strings.
 
 To test a timed spell prompt, set a `player.spellConfirmations` row with `live=true`, `spellID`, `confirmType`, `text`, a positive `duration` and numeric `currencyID`, `currencyCost`, `difficultyID`, `displayItemID`, `itemContext` and `treasureContextLevel`. Advance the clock to time out an unanswered prompt. Forever also accepts `journalInstanceID` and `journalEncounterID`.
+For a completed Era battleground, supply both team totals and the maximum. The existing `UPDATE_BATTLEFIELD_SCORE` callback can then read `GetBattlegroundPoints(0)` and `GetBattlegroundPoints(1)`.
+
+```lua
+ctx.character({ pvp = { match = {
+    kind = "battleground", state = Enum.PvPMatchState.Complete, winner = 0, duration = 72,
+    teamPoints = { [0] = 2000, [1] = 1990, maxPoints = 2000 },
+} } })
+```
+
+Team 0 is Horde and team 1 is Alliance. The example supplies the totals. Set a score to zero for a shutout. An incomplete pair fails fixture validation. Omit `teamPoints` to keep the original two numeric defaults. The simulator never derives scores from the winner. Forever keeps its defaults.
+
+An addon read of these supplied scores records `inferred.GetBattlegroundPoints` under `chosenDefaults`. This limits confidence to PARTIAL and keeps the required scenario conditional. The caller establishes how the addon uses scores. The client’s actual response remains unknown.
+
 For a war game, set `pvp.warGameInvite={challenger="Rival",mapName="Gulch",timeout=20,tournamentRules=false}`. The reply records a decision. Supply match state separately.
 
 Forever supports these additional fixtures.

@@ -82,6 +82,13 @@ def candidates(directory, client, build, *, allow_empty=False):
             names[name] = True
     if active != set(summary["eventGaps"]["active"]):
         raise ValueError(f"incomplete {client} event evidence")
+    # Inferred calls have a model but still need corroboration. Keep them outside the stub count.
+    for (category, name), row in inventory.items():
+        if row.get("modelScope") == "inferred" and not row["deferredBy"]:
+            symbol = f"widgetMethods.{name}" if category == "widgetMethods" else name
+            if row["class"] != "modeled" or not SYMBOL.fullmatch(symbol) or symbol in names:
+                raise ValueError(f"invalid {client} inferred model")
+            names[symbol] = True
     if not names and not allow_empty:
         raise ValueError(f"empty {client} trace targets")
     return dict(sorted(names.items()))

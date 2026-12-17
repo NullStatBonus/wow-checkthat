@@ -56,6 +56,14 @@ class TraceGaps(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty era trace targets"):
             trace_gaps.candidates(self.inventory, "era", self.build)
 
+    def test_inferred_models_remain_visible_without_counting_them_as_stubs(self):
+        file = self.inventory / "era-inventory.csv"
+        rows = file.read_text().splitlines()
+        rows[0] += ",modelScope"
+        self.write("inventory", "\n".join([rows[0], *(r + "," for r in rows[1:]),
+                   f"era,{self.build},api,GetBattlegroundPoints,modeled,character-state,,inferred"]))
+        self.assertIn("GetBattlegroundPoints", trace_gaps.candidates(self.inventory, "era", self.build))
+
     def run_report(self):
         with patch.object(trace_gaps.ct, "addon_tests", return_value=self.got) as run:
             report = trace_gaps.report("Addon", self.inventory, "era", tests="custom", jobs=2, name="focus")
