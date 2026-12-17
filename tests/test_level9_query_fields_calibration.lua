@@ -63,6 +63,45 @@ for _, client in ipairs(W.BOTH) do
             for _, id in ipairs({ 25, 2589, 6948 }) do
                 T.eq(C_Item.IsEquippableItem("item:" .. id), id == 25)
             end
+            -- Match the inventory, pet commands and stance independently of the timer samples.
+            local slots = { 6948 }
+            if name == "era" then
+                slots[2] = { id = 2589, count = 12 }
+                ctx.character({ pet = { name = "Wolf", actions = {
+                    { name = "PET_ACTION_ATTACK", texture = "PET_ATTACK_TEXTURE", isToken = true },
+                    { name = "PET_ACTION_FOLLOW", texture = "PET_FOLLOW_TEXTURE", isToken = true, active = true },
+                } } })
+            else
+                ctx.character({ player = { forms = { { name = "Stealth", icon = 132320, spellID = 1784 } } } })
+            end
+            ctx.character({ bags = { [0] = { size = 2, slots = slots } } })
+            compare("GetShapeshiftFormInfo", true)
+            compare("GetPetActionInfo", true)
+            compare("GetPetActionCooldown", true)
+            compare("GetShapeshiftFormCooldown", true)
+            compare("C_Container.GetItemCooldown", true)
+            if name == "forever" then compare("C_Item.GetItemCooldown", true) end
+            ctx.character({ bags = { [0] = { size = 2, slots = {} } } })
+            T.eq(W.J(C_Container.GetItemCooldown(6948)), "0|0|0")
+            ctx.character({ cooldowns = { items = { [6948] = { start = 4, duration = 60 } },
+                petactions = { [3] = { start = 5, duration = 6 } } } })
+            T.eq(W.J(C_Container.GetItemCooldown(6948)), "4|60|1")
+            T.eq(W.J(GetPetActionCooldown(3)), "5|6|1")
+            if name == "forever" then
+                T.eq(W.J(C_Item.GetItemCooldown("item:6948")), "4|60|true")
+                ctx.character({ bags = { [0] = { size = 1, slots = { { id = 6948, name = "Stone" } } } } })
+                T.eq(W.J(C_Item.GetItemCooldown("Stone")), "4|60|true")
+            end
+            ctx.character({ pet = { name = "Wolf", actions = {
+                { name = "Bite", spellID = 17253, inRange = false },
+                { name = "Claw", spellID = 16827, inRange = true },
+            } } })
+            T.eq(W.J(select(8, GetPetActionInfo(1))), "true|false")
+            T.eq(W.J(select(8, GetPetActionInfo(2))), "true|true")
+            T.eq(W.J(GetPetActionCooldown(1)), "0|0|1")
+            T.raises(function()
+                ctx.character({ pet = { name = "Wolf", actions = { { name = "Bite", inRange = "no" } } } })
+            end, "inRange")
             compare("GetMaxLevelForExpansionLevel", true)
             for _, path in ipairs({ "GetCVarBool", "C_CVar.GetCVarBool" }) do
                 local row = measurements[path].player

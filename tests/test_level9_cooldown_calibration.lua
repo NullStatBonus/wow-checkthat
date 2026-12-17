@@ -13,7 +13,8 @@ end
 
 for _, client in ipairs(W.BOTH) do
     test("level 9 S1 " .. client[1] .. ": cooldown availability, arity and enabled flags", function()
-        W.final(function(_, st)
+        W.final(function(ctx, st)
+            ctx.character({ bags = { [0] = { size = 1, slots = { 6948 } } } })
             sample(st, "S1", function(row)
                 T.ok(not HasAction(120))
                 check(row.actionOld, GetActionCooldown, 120)

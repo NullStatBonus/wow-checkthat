@@ -2251,16 +2251,16 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             } }, cooldowns = { spells = { [768] = { duration = 10, remaining = 10 } } } })
             local updates = watch("UPDATE_SHAPESHIFT_FORM")
             CastShapeshiftForm(4)
-            assert(GetShapeshiftFormID() == 10 and select(3, GetShapeshiftFormInfo(1)))
+            assert(GetShapeshiftFormID() == 10 and select(2, GetShapeshiftFormInfo(1)))
             CastShapeshiftForm(3)
             assert(GetShapeshiftForm() == 1 and #updates == 0)
             CastShapeshiftForm(2)
             assert(GetShapeshiftForm() == 2 and GetShapeshiftFormID() == 20)
-            assert(not select(3, GetShapeshiftFormInfo(1)) and select(3, GetShapeshiftFormInfo(2)))
+            assert(not select(2, GetShapeshiftFormInfo(1)) and select(2, GetShapeshiftFormInfo(2)))
             CancelShapeshiftForm()
             CancelShapeshiftForm()
             assert(GetShapeshiftForm() == 0 and GetShapeshiftFormID() == nil)
-            assert(not select(3, GetShapeshiftFormInfo(2)))
+            assert(not select(2, GetShapeshiftFormInfo(2)))
             return #updates
         end, toc), "returned [2]")
     end)
@@ -2887,7 +2887,7 @@ test("pet action snapshots notify bar listeners when a continuing pet changes ac
             pet.actions = {}
             ctx.character({ pet = pet })
             return table.concat(changes, ",")
-        end, client), "returned [0|Claw|134400|false|false|false|false|17253,0]")
+        end, client), "returned [0|Claw|134400|false|false|false|false|17253|false|false,0]")
     end
 end)
 
@@ -3360,7 +3360,7 @@ test("level 9 bar-api: forms, runes and totems answer from the player's lists", 
             cooldowns = { spells = { [768] = { start = 100, duration = 1.5 } } } })
         return idle .. "#" .. J(GetNumShapeshiftForms(), GetShapeshiftForm(), GetShapeshiftFormID(), GetShapeshiftFormInfo(2)) .. "#" .. J(GetShapeshiftFormCooldown(2)) ..
             "#" .. J(GetRuneCooldown(1), GetRuneType(1), GetRuneCooldown(2)) .. "#" .. J(GetTotemInfo(1)) .. "#" .. J(GetTotemInfo(2))
-    end, ERA), "returned [0|0|nil|false||0|0|nil|0|0#2|2|1|134400|Cat Form|true|true|768#100|1.5|1#10|1#true|Searing Totem|5|60|134400|nil|nil#false||0|0|nil|0|0]")
+    end, ERA), "returned [0|0|nil|false||0|0|nil|0|0#2|2|1|134400|true|true|768#100|1.5|1#10|1#true|Searing Totem|5|60|134400|nil|nil#false||0|0|nil|0|0]")
 end)
 
 test("level 9 bar-api: the quest giver, the quest log and a turn in answer from the state", function()

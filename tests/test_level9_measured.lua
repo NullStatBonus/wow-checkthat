@@ -459,7 +459,8 @@ test("gap U11/U14: idle difficulty and loot method answers differ by client; sol
 end)
 
 test("gap S1: an empty action slot is not enabled, an id past the game's data has no spell cooldown and an item answers 0, 0, 0", function()
-    local f = function()
+    local f = function(ctx)
+        ctx.character({ bags = { [0] = { size = 1, slots = { 6948 } } } })
         local a = C_ActionBar.GetActionCooldown(120)
         return J(J(GetActionCooldown(120)), a.isEnabled, a.isActive, a.startTime, a.duration, a.modRate, select("#", C_Spell.GetSpellCooldown(999999999)),
             J(C_Container.GetItemCooldown(999999999)), J(C_Container.GetItemCooldown(6948)))

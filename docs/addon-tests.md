@@ -424,6 +424,8 @@ At level 9, use `ctx.state` with these fields. Keep other rows you need when rep
 
 ## Character and activity changes
 
+Use `pet.actions[slot].inRange` to set the last two results of `GetPetActionInfo`. Omit it for no range check. Set it to `false` for out of range or `true` for in range. A token command such as Follow has no idle cooldown timer. An explicit `cooldowns.petactions[slot]` overrides this default.
+
 Set `pet.spellbook[slot]={spellID=201,name="Claw",texture=132140}` independently of `pet.actions` and the player book. Optional fields are `rank` and `passive`. Use `BOOKTYPE_PET` on Era and `Enum.SpellBookSpellBank.Pet` on Forever.
 
 Use `ctx.state({challenge={active={mapID=375}}})` for a start event. The legacy `challengeMode` flag only sets activity. Equipment snapshots report changed slots only. The simulator passes true for an emptied slot and false for an occupied slot.

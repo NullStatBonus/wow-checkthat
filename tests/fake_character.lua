@@ -1735,8 +1735,32 @@ return function(env)
         return { startTime = a, duration = b, isEnabled = c == 1, modRate = m }
     end
     d.GetItemCooldown = function(i) if i == nil then return end; local a, b = cdOf("items", tonumber(i)); return a, b, pastData(tonumber(i)) and 0 or 1 end
-    d["C_Item.GetItemCooldown"] = d.GetItemCooldown
-    d["C_Container.GetItemCooldown"] = d.GetItemCooldown
+    function env.findCarriedItem(token)
+        local id = tonumber(token:match("item:(%d+)") or token)
+        local function find(slots)
+            for _, it in pairs(slots) do if it.name == token or it.id == id or it.link == token then return it end end
+        end
+        local it = find(S.equipment)
+        for bag = 0, 4 do if not it and S.bags[bag] then it = find(S.bags[bag].slots) end end
+        return it
+    end
+    d["C_Container.GetItemCooldown"] = function(id)
+        if id == nil then return end
+        id = tonumber(id)
+        local start, duration = cdOf("items", id)
+        local enabled = id and (S.cooldowns.items and S.cooldowns.items[id] or count(id) > 0)
+        return start, duration, enabled and 1 or 0
+    end
+    d["C_Item.GetItemCooldown"] = function(item)
+        local id = tonumber(item) or type(item) == "string" and tonumber(item:match("item:(%d+)"))
+        if not id and type(item) == "string" then
+            local it = env.findCarriedItem(item)
+            id = it and it.id
+        end
+        if not id then return 0, 0, false end
+        local start, duration, enabled = d["C_Container.GetItemCooldown"](id)
+        return start, duration, enabled == 1
+    end
     -- An empty action slot is not enabled: 0, 0, false, 1 (measured, CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap S1).
     d.GetActionCooldown = function(slot)
         if slot == nil then return end
@@ -7816,12 +7840,7 @@ return function(env)
         local token = m.feedbackItem or m.item or (m.body or ""):match("/use%s+([^\n;]+)")
         if not token then return end
         token = tostring(token):gsub("^%b[]%s*", ""):gsub("%s+$", "")
-        local id = tonumber(token:match("item:(%d+)") or token)
-        local function find(slots)
-            for _, it in pairs(slots) do if it.name == token or it.id == id or it.link == token then return it end end
-        end
-        local it = find(S.equipment)
-        for bag = 0, 4 do if not it and S.bags[bag] then it = find(S.bags[bag].slots) end end
+        local it = env.findCarriedItem(token)
         if it then return it.name, it.link end
         local name, link = _G.C_Item.GetItemInfo(token)
         if name then return name, link end
@@ -8656,7 +8675,7 @@ return function(env)
     end
 
     -- ===== shapeshift forms, runes, totems (the player's forms, runes, totems lists) =====
-    -- forms = { { name =, icon =, spellID =, formID =, active = true, castable = true } }; wiki: API GetShapeshiftFormInfo (Classic: icon, name, active, castable, spellID)
+    -- forms = { { name =, icon =, spellID =, formID =, active = true, castable = true } }; wiki: API GetShapeshiftFormInfo
     -- ONE set of form fields: forms is the list, or a number (the count only); form (the index, 0 for none) wins over a list's active flag.
     local function forms() local f = S.player.forms; return type(f) == "table" and f or {} end
     tipSource.SetShapeshift = function(i) return tipSource.title(forms()[i]) end
@@ -8668,7 +8687,7 @@ return function(env)
     end
     d.GetShapeshiftFormInfo = function(i)
         local f = forms()[tonumber(i) or 0]
-        if f then return f.icon or QM, f.name, d.GetShapeshiftForm() == tonumber(i), f.castable ~= false, f.spellID end
+        if f then return f.icon or QM, d.GetShapeshiftForm() == tonumber(i), f.castable ~= false, f.spellID end
     end
     d.GetShapeshiftFormID = function()
         local form = forms()[d.GetShapeshiftForm()]
@@ -8676,7 +8695,7 @@ return function(env)
     end
     d.GetShapeshiftFormCooldown = function(i)
         local f = forms()[tonumber(i) or 0]
-        if not f then return 0, 0, 0 end
+        if not f then return 0, 0, (tonumber(i) or 0) > 0 and 1 or 0 end
         local a, b = cdOf("spells", f.spellID)
         return a, b, 1
     end
@@ -9084,9 +9103,17 @@ return function(env)
     tipSource.SetPetAction = function(i) return tipSource.title(S.pet and S.pet.actions and S.pet.actions[i]) end
     d.GetPetActionInfo = function(i)
         local a = S.pet and S.pet.actions and S.pet.actions[tonumber(i) or 0]
-        if a then return a.name, a.texture or QM, a.isToken and true or false, a.active and true or false, a.autoCastAllowed and true or false, a.autoCastEnabled and true or false, a.spellID end
+        if a then return a.name, a.texture or QM, a.isToken and 1 or false, a.active and true or false,
+            a.autoCastAllowed and true or false, a.autoCastEnabled and true or false, a.spellID,
+            a.inRange ~= nil, a.inRange == true end
     end
-    d.GetPetActionCooldown = function(i) local a, b = cdOf("petactions", tonumber(i) or 0); return a, b, 1 end
+    d.GetPetActionCooldown = function(i)
+        local slot = tonumber(i) or 0
+        local action = S.pet and S.pet.actions and S.pet.actions[slot]
+        local start, duration = cdOf("petactions", slot)
+        local enabled = S.cooldowns.petactions and S.cooldowns.petactions[slot] or action and not action.isToken
+        return start, duration, enabled and 1 or 0
+    end
     d.GetPetActionsUsable = function() return d.PetHasActionBar() and S.pet.actionsUsable ~= false and not S.pet.dead end
     d.IsPetAssistAvailable = function()
         if d.GetPetActionsUsable() then
@@ -21104,6 +21131,7 @@ return function(env)
             "pet.dismissDelay needs nonnegative seconds")
         for _, a in pairs(pet.actions or {}) do
             need(type(a) == "table", "pet.actions needs action records")
+            need(a.inRange == nil or type(a.inRange) == "boolean", "pet action inRange needs a boolean")
             validateNames("spell.specializationNames", a.specializationNames)
             validateSpellExclusivity(a)
             need(a.castTime == nil or (type(a.castTime) == "number" and a.castTime >= 0 and a.castTime < math.huge),
