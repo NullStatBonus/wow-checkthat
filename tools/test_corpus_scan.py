@@ -2162,6 +2162,7 @@ return function() return nil, nil, nil, nil, H end
             self.assertEqual(report["interface"], 11509 if client == "era" else 16001)
 
     @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_packaged_high_use_names_have_substantive_answers(self):
         with open(cov.USAGE, encoding="utf-8") as f:
             usage = json.load(f)["usage"]
@@ -2266,6 +2267,7 @@ return function() return nil, nil, nil, nil, H end
                 self.assertIn(action, catalog["triggers"].get(event, []), (client, event))
                 self.assertEqual(event in catalog["inboundOnly"], action.startswith("incoming-"), event)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_event_catalog_is_separate_from_modeled_delivery(self):
         for client in ("era", "forever"):
             names = ["PLAYER_LOGIN", "PLAYER_LOGOUT", "BAG_UPDATE", "NO_SUCH_EVENT", "ACTIVE_COMBAT_CONFIG_CHANGED"]
@@ -2369,16 +2371,18 @@ class TargetTest(unittest.TestCase):
 
 
 class SeededTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_seeded_report_requires_providers_for_the_control_and_each_fault(self):
         from unittest.mock import patch
         import ct
 
         original = ct.addon_tests
+        configured = os.path.realpath("/configured-era")
 
         for missing_control in (True, False):
             with self.subTest(missing_control=missing_control):
                 def run(folder, *, name=None, client=None, **kwargs):
-                    self.assertEqual(os.environ.get("CT_UI_SOURCE_ERA"), "/configured-era")
+                    self.assertEqual(os.environ.get("CT_UI_SOURCE_ERA"), configured)
                     self.assertTrue("CT_UI_SOURCE_FOREVER" not in os.environ, "unselected source was inherited")
                     self.assertEqual(kwargs["require_ui_source"], {"era"})
                     if name is None:
@@ -2410,6 +2414,7 @@ class SeededTest(unittest.TestCase):
                 self.assertEqual(report["clients"]["forever"]["source"], "skipped")
                 self.assertTrue(cs.complete_seeds(report["clients"]["forever"]))
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_both_clients_detect_every_defect_at_one_and_two_workers(self):
         def run(jobs):
             cmd = [sys.executable, cs.__file__, "seeded", "--jobs", str(jobs), "--local", "examples/HelloCT"]
@@ -2432,6 +2437,7 @@ class SeededTest(unittest.TestCase):
             self.assertIn("SeedDB", client["confidence"]["nilReads"])
             self.assertEqual(client["confidence"]["freshSavedReads"], ["SeedDB"])
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_seed_snapshots_match_static_providers_and_are_required_when_supplied(self):
         import ct
         from pathlib import Path
@@ -2456,6 +2462,7 @@ class SeededTest(unittest.TestCase):
                 self.assertFalse(result["results"][0]["ok"])
                 self.assertIn("static snapshot", result["results"][0]["detail"])
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_seed_workers_overlap_distinct_faults_and_keep_one_process_per_slot(self):
         import threading
         from pathlib import Path
@@ -2503,6 +2510,7 @@ class SeededTest(unittest.TestCase):
         for stats in report["clients"].values():
             self.assertEqual(list(stats["cases"]), list(cs.SEEDS))
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_an_addon_error_copying_the_diagnostic_is_not_a_detected_fault(self):
         import ct
         from pathlib import Path

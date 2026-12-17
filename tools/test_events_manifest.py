@@ -1,12 +1,14 @@
 """The Forever event dispatcher registers handlers from three specific tables."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 
 
 class EventManifest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_routes_keep_documented_payloads_and_exclude_other_tracks(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:

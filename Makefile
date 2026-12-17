@@ -1,6 +1,11 @@
 .PHONY: test test-fast test-lua test-uisource test-py test-py-fast test-rego gates hooks verify build builtin check install-skill build-plugin build-toolkit toolkit-inputs mutate
 
 PY := .venv/bin/python
+ifeq ($(OS),Windows_NT)
+PYTHON3 ?= python
+else
+PYTHON3 ?= python3
+endif
 # JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
 JOBS ?=
 AGENT ?= claude
@@ -98,11 +103,14 @@ BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/mutat
 # are never bundled. tools/ctprobe is the development addon that records what the game answers (/ctp record <call>). examples/HelloCT is the starter addon (its README has the commands).
 BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tools/ctprobe tests/fixtures/Seeded examples/HelloCT examples/RowCheck
 
+# Keep bundle lists out of recipe command lines, which can exceed Windows shell limits.
+export BUNDLE BUNDLE_DIR PYTHON3
+
 toolkit-inputs:
-	@printf '%s\n' $(BUNDLE) $(BUNDLE_DIR)
+	@printf '%s\n' $$BUNDLE $$BUNDLE_DIR
 
 install-skill:
-	@AGENT="$(AGENT)" SKILL_DIR="$(SKILL_DIR)" BIN_DIR="$(BIN_DIR)" SKILL_NO_VENV="$$SKILL_NO_VENV" sh tools/install-skill.sh "$(BUNDLE)" "$(BUNDLE_DIR)"
+	@AGENT="$(AGENT)" SKILL_DIR="$(SKILL_DIR)" BIN_DIR="$(BIN_DIR)" SKILL_NO_VENV="$$SKILL_NO_VENV" sh tools/install-skill.sh "$$BUNDLE" "$$BUNDLE_DIR"
 
 # Build the Claude Code plugin (skills + tools bundle) into build/plugin. Skills are named plan and verify there, so the
 # commands read /checkthat:plan and /checkthat:verify. Load it with: claude --plugin-dir build/plugin
@@ -116,7 +124,7 @@ build-plugin:
 	    sed -e 's/ct-test-plan/plan/g' -e 's/ct-verify/verify/g' "$$md" > "$(PLUGIN_DIR)/skills/$$dst/$$(basename "$$md")" || exit 1; \
 	  done; \
 	done; \
-	sh tools/bundle.sh "$(PLUGIN_DIR)/skills/plan/ct" "$(BUNDLE)" "$(BUNDLE_DIR)" || exit 1; \
+	sh tools/bundle.sh "$(PLUGIN_DIR)/skills/plan/ct" "$$BUNDLE" "$$BUNDLE_DIR" || exit 1; \
 	ver=$$(cat "$(PLUGIN_DIR)/skills/plan/ct/VERSION"); sha=$$(git rev-parse --short=12 HEAD 2>/dev/null); ver="$$ver$${sha:++$$sha}"; \
 	printf '{\n  "name": "checkthat",\n  "version": "%s",\n  "description": "Draft CheckThat test plans and read finished runs back against them.",\n  "license": "MIT"\n}\n' "$$ver" > "$(PLUGIN_DIR)/.claude-plugin/plugin.json"; \
 	echo "built $(PLUGIN_DIR)"
@@ -129,9 +137,9 @@ build-toolkit:
 	@case "$(CURDIR)/" in "$(patsubst %/,%,$(abspath $(TOOLKIT_DIR)))/"*) echo "TOOLKIT_DIR must not be this checkout or a folder above it" >&2; exit 1;; esac; \
 	rm -rf "$(TOOLKIT_DIR)" && mkdir -p "$(TOOLKIT_DIR)" || exit 1; \
 	cp -R skills/ct-test-plan "$(TOOLKIT_DIR)/ct-test-plan" && cp -R skills/ct-verify "$(TOOLKIT_DIR)/ct-verify" || { echo "build-toolkit: copying the skills failed" >&2; exit 1; }; \
-	sh tools/bundle.sh "$(TOOLKIT_DIR)/ct-test-plan/ct" "$(BUNDLE)" "$(BUNDLE_DIR)" || exit 1; \
+	sh tools/bundle.sh "$(TOOLKIT_DIR)/ct-test-plan/ct" "$$BUNDLE" "$$BUNDLE_DIR" || exit 1; \
 	ver=$$(cat "$(TOOLKIT_DIR)/ct-test-plan/ct/VERSION"); zip="$(dir $(patsubst %/,%,$(TOOLKIT_DIR)))CheckThat-toolkit-$$ver"; rm -f "$$zip.zip"; \
-	python3 -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2])' "$$zip" "$(TOOLKIT_DIR)" || { echo "build-toolkit: zipping failed" >&2; exit 1; }; \
+	"$$PYTHON3" -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2])' "$$zip" "$(TOOLKIT_DIR)" || { echo "build-toolkit: zipping failed" >&2; exit 1; }; \
 	echo "built $$zip.zip"
 
 # The same checks the release workflow runs.

@@ -24,7 +24,7 @@ class Mutate(unittest.TestCase):
         d = tempfile.mkdtemp(); self.addCleanup(_rmtree, d)
         def put(name, text):
             p = os.path.join(d, name); os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w") as f: f.write(text)
+            with open(p, "w", newline="\n") as f: f.write(text)
         put("CheckThat/Core/A.lua", '-- a == b is a comment, true too\nlocal s = "x == y and true"\nfunction F(x)\n  if x == 1 then return true end\n  return false\nend\nfunction G() return 5 end\n')
         put("CheckThat/Libs/Skipped.lua", "x = true\n")
         put("CheckThat/Core/B.lua", 'function T()\n  return {\n    a = 1,\n  }\nend\nlocal reg = {}\nreg:RegisterEvent("X")\nif reg then H = 1 end\n')

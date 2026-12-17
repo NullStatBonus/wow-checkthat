@@ -49,11 +49,15 @@ install_one() {
     }
     sh tools/bundle.sh "$tmp/ct" "$bundle_files" "$bundle_dirs" || exit 1
     if [ -z "$SKILL_NO_VENV" ]; then
-        python3 -m venv "$tmp/.venv" || {
+        "${PYTHON3:-python3}" -m venv "$tmp/.venv" || {
             echo "install-skill: creating the Python environment failed (need python3 with venv)" >&2
             exit 1
         }
-        "$tmp/.venv/bin/python" -m pip install -q --disable-pip-version-check -r "$tmp/ct/requirements.txt" || {
+        venv_python="$tmp/.venv/bin/python"
+        if [ ! -x "$venv_python" ]; then
+            venv_python="$tmp/.venv/Scripts/python.exe"
+        fi
+        "$venv_python" -m pip install -q --disable-pip-version-check -r "$tmp/ct/requirements.txt" || {
             echo "install-skill: installing PyYAML and jsonschema failed (need network access)" >&2
             exit 1
         }

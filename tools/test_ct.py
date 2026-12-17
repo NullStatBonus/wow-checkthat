@@ -371,6 +371,7 @@ class Plans(unittest.TestCase):
 
 class TemplateSlice(unittest.TestCase):
     """tools/template_slice.py reads templates from Blizzard-style XML and Lua; here a tiny fake source tree."""
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_era_template_uses_vanilla_group_finder_and_bar_atlas(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -387,6 +388,7 @@ class TemplateSlice(unittest.TestCase):
             self.assertEqual(frame["mixin"], ["VanillaMixin"])
             self.assertEqual(frame["children"][0]["atlas"], "TestBar")
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ingame_template_wins_over_character_selection(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1698,6 +1700,7 @@ end)
             calls = {row["name"] for row in got["gapTrace"][client] if row["owner"] == "addon"}
             self.assertEqual(calls, expected)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_unknown_frame_templates_lower_only_the_calling_addons_confidence(self):
         folder = self.folder({
             "Core.lua": """
@@ -7746,7 +7749,7 @@ class ReleaseWorkflow(unittest.TestCase):
                     self.add_guides(z)
                     z.writestr("ct-test-plan/ct/" + name, "stale")
                 with self.subTest(name=name), unittest.mock.patch.object(subprocess, "call", return_value=1) as run:
-                    with self.assertRaisesRegex(SystemExit, re.escape(name)):
+                    with self.assertRaisesRegex(SystemExit, re.escape(str(Path(name)))):
                         verify_toolkit.main([archive])
                     run.assert_not_called()
 

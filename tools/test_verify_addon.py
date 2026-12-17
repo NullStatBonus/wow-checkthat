@@ -491,6 +491,7 @@ class Verification(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(set(log.read_text().splitlines()), {"forever " + gid for gid in groups})
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_error_handler_replay_checks_the_startup_observation(self):
         bundle = aligned_gaps()["forever"]
         row = next(iter(bundle["gaps"]["H10"].values()))
@@ -569,6 +570,7 @@ class Verification(unittest.TestCase):
                 with patch.dict(events["UNIT_HEALTH"], bad):
                     self.assertNotEqual(replay().returncode, 0)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_idle_profile_replays_without_binding_credit_and_checks_level_cost(self):
         bundle = aligned_gaps()["forever"]
         row = next(iter(bundle["gaps"]["M15"].values()))
@@ -1001,6 +1003,7 @@ class Verification(unittest.TestCase):
                 self.assertFalse(data["clients"]["era"]["verified"])
                 self.assertTrue(data["clients"]["forever"]["offlinePassed"])
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_required_scenario_cannot_run_without_providers_in_pin_mode(self):
         addon = Path(ct.ROOT) / "examples/RowCheck"
         with patch.dict(os.environ, {name: "" for name, _ in ct.UI_SOURCE_VARS}):
@@ -1236,6 +1239,7 @@ end)
             self.assertTrue(row["offlinePassed"])
             self.assertFalse(row["verified"])
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_declared_counter_fault_checks_the_actual_addon_not_just_the_toolkit(self):
         with tempfile.TemporaryDirectory() as d:
             addon = Path(d) / "HelloCT"
@@ -1974,6 +1978,7 @@ end)
                     self.assertIn("Continue ·", guide)
                 self.assertNotIn("/ct import", guide)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_finished_disagreement_keeps_independent_client_available(self):
         run = self.runs["era-private"]
         self.runs["other"] = dict(run, steps={"row.restore": dict(verdict="skip", attempts=[dict(verdict="skip")])})
@@ -1985,6 +1990,7 @@ end)
             self.assertNotIn("/ct focus RowCheck era", guide)
             self.assertIn("/ct focus RowCheck forever", guide)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_review_holds_dependent_categories_but_keeps_independent_checks(self):
         steps = self.plan["sections"][0]["steps"]
         for step, category in zip(steps, ("select", "reload", "saved", "visual")):
@@ -2006,6 +2012,7 @@ end)
             self.assertNotIn("Needed · Background", guide)
             self.assertNotIn("Setup · Automatic", guide)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_stale_pass_cannot_suppress_first_current_retry(self):
         run = self.runs["era-private"]
         self.probes["era"]["build"] = "2"
@@ -2178,6 +2185,7 @@ end)
             run["build"] = "2"
             self.assertIn("row.restore is awaiting a retry", guide())
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_older_probe_cannot_divert_current_handoff(self):
         for client, prefix in (("era", "1.15.9."), ("forever", "1.60.1.")):
             current, old = prefix + "10000", prefix + "9999"
@@ -2335,6 +2343,7 @@ end)
         self.got["results"][0]["fidelity"] = {"chosenDefaults": self.got["chosenDefaults"]["era"],
                                                "typedDefaults": ["GetExample"]}
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_diagnostic_handoff_cli_replays_without_credit(self):
         with tempfile.TemporaryDirectory() as d:
             addon = Path(d) / "RowCheck"
@@ -2365,6 +2374,7 @@ end)
             self.assertEqual(guide.count("/ct focus"), 2)
             self.assertEqual(guide.count("eventPayloads.PLAYER_SOFT_INTERACT_CHANGED"), 2)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_diagnostic_handoff_preserves_failed_gate_and_limits_scope(self):
         completed = self.runs.copy()
         self.diagnostic_fixture()

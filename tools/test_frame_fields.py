@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from pathlib import Path
 
 
 class FrameParents(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_complete_wins_and_partial_only_requires_agreement(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

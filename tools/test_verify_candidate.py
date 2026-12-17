@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import shutil
 from pathlib import Path
 import sys
 import contextlib
@@ -293,6 +294,7 @@ class Candidate(unittest.TestCase):
                 row[key] = value
                 live.summary(data, "a" * 40)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_calibration_requires_both_clients_and_successful_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -322,6 +324,7 @@ f:close()
                 runner.write_text(runner.read_text().replace("forever W24", "forever W24\\nforever M3"))
                 live.calibrate(root)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_calibration_ignores_caller_runner_settings(self):
         inherited = dict(CT_TEST_DIR="stale-tests", CT_CALIBRATION_DIR="stale-snapshot",
                          CT_RUN_TESTNAME="stale-filter", CT_JOBS="1",
@@ -344,6 +347,7 @@ assert(f:close())
 ''')
             live.calibrate(root)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_calibration_credits_only_current_default_source(self):
         build, previous = "1.60.1.71346", "1.60.1.71309"
         historical = dict(v="historical", sourceBuild=previous)

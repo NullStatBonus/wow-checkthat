@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ import preview_calibration as preview
 
 
 class Preview(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_batch_explains_current_evidence_without_printing_profiles(self):
         from test_verify_addon import aligned_gaps
         data = aligned_gaps()["forever"]
@@ -33,6 +35,7 @@ class Preview(unittest.TestCase):
         self.assertIn("no current reading: H4", output.getvalue())
         self.assertNotIn("Private", output.getvalue())
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_private_replay(self):
         build = "1.60.1.71427"
         row = {"sourceBuild": build, "v": {"n": 2, "1": {"type": "string", "len": 6},
@@ -51,6 +54,7 @@ class Preview(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no current"):
                 preview.replay(data, "U7", "selection", "forever U7")
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_friendly_samples_are_independent(self):
         build = "1.60.1.71427"
 
@@ -84,6 +88,7 @@ class Preview(unittest.TestCase):
                 self.assertIn("Reverse reaction", output.getvalue())
                 self.assertNotIn("MAGE", output.getvalue())
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_session_dependent_addon_and_clock(self):
         data = json.loads((Path(preview.ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]["forever"]
         build = data["build"] = "1.60.1.71427"
@@ -106,6 +111,7 @@ class Preview(unittest.TestCase):
             with patch.dict(clock, change):
                 self.assertFalse(preview.replay(data, "M1", "calendar", "forever M1"))
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_static_replay_requires_explicit_opt_in(self):
         from test_verify_addon import aligned_gaps
         data = aligned_gaps()["forever"]
@@ -123,6 +129,7 @@ class Preview(unittest.TestCase):
         self.assertTrue(preview.replay(data, "S4", "tree", "Forever S4", static=True))
         self.assertTrue(preview.replay(data, "S13", "tree", "Forever S13", static=True))
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_forever_71427_recorded_items_and_rogue_tree(self):
         root = Path(preview.ct.ROOT)
         fixture = json.loads((root / "tests/fixtures/CTProbe/forever-71427-static.json").read_text())
@@ -172,6 +179,7 @@ class Preview(unittest.TestCase):
             result = preview.batch(data, ["tree", "item_fields"])
             self.assertTrue({"I6", "S4", "S13"} <= result["unresolved"])
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_static_mapping_only_constrains_recorded_class_and_tree(self):
         fixture = json.loads((Path(preview.ct.ROOT) / "tests/fixtures/CTProbe/forever-71427-static.json").read_text())
         build = fixture["build"]
@@ -199,6 +207,7 @@ class Preview(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "profile"):
             preview.replay(data, "T4", "tooltip", "forever CTProbe T4")
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_batch_separates_comparisons_from_static_and_missing(self):
         from test_verify_addon import aligned_gaps
         data = aligned_gaps()["forever"]
@@ -226,6 +235,7 @@ class Preview(unittest.TestCase):
         self.assertEqual(result, {"matched": {"U7", "W16", "H1", "H2", "H7"}, "static": set(),
                                   "unresolved": {"U6", "H4", "T2", "I6"}})
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_era_auto_detection_and_build_isolation(self):
         build = "1.15.9.71313"
         raw = {"U7": {"v": {"n": 2, "1": {"type": "string", "len": 8}, "2": {"type": "nil"}}}}
@@ -240,6 +250,7 @@ class Preview(unittest.TestCase):
         data["build"] = data["gaps"]["U7"]["WARRIOR-Human-1"]["sourceBuild"] = "1.15.9.99999"
         self.assertFalse(preview.replay(data, "U7", "selection", "era U7", client="era"))
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_era_batch_uses_era_groups_and_vanilla_reload_cases(self):
         from test_verify_addon import aligned_gaps
         data = aligned_gaps()["era"]
@@ -263,6 +274,7 @@ class Preview(unittest.TestCase):
         self.assertIn("exactly one client", output.getvalue())
         compare.assert_not_called()
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_quick_replays_both_clients_without_granting_credit(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "credit"
@@ -291,6 +303,7 @@ class Preview(unittest.TestCase):
                 self.assertIn("htmlHeight", text)
                 self.assertNotIn("88", text)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_quick_recordings_isolate_the_bare_html_discrepancy(self):
         models = preview.quick_models()
         # Numeric readings only. Do not use the model as the expected result.
@@ -308,6 +321,7 @@ class Preview(unittest.TestCase):
                 self.assertEqual(len(lines), 2, lines)
                 self.assertTrue(lines[1].startswith("htmlHeight observed" if height else "All quick widget readings matched"), lines)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_quick_rejects_invalid_readings_without_disclosing_them(self):
         models = preview.quick_models()
         row = models["era"]["row"]
@@ -321,6 +335,7 @@ class Preview(unittest.TestCase):
                 preview.quick({"quickWidgets": {"1.15.9.71313": bad}})
             self.assertNotIn("secret", str(error.exception))
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_missing_readings_cannot_veto_independent_comparisons(self):
         from test_verify_addon import aligned_gaps
         keys = ("M6", "M7", "M8", "I19", "I20", "U9", "U13", "U14")
