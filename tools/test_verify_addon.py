@@ -2223,6 +2223,32 @@ end)
             self.assertNotIn("/ct focus", guide)
             self.assertIn("No new player checks requested.", guide)
 
+    def test_completed_diagnostic_target_does_not_reopen_unrelated_work(self):
+        run = self.runs["era-private"]
+        self.diagnostic_fixture()
+        self.got["results"][0]["predicts"] = ["row.select"]
+        self.required["era"]["other"] = ["checked"]
+        self.got["results"].append(dict(client="era", name="other", scenario="other", ok=True,
+                                        predicts=["row.reload", "row.saved", "row.restore"], checks=["checked"]))
+        self.runs["finished"] = dict(run, steps={"row.select": run["steps"]["row.select"]})
+        self.runs["open"] = run
+        run["endedAt"] = None
+        run["steps"]["row.saved"].update(verdict="pending", attempts=[])
+        for status in ("pending", "partial"):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as d:
+                attempts = [] if status == "pending" else [dict(n=1, verdict=status, claimed=status)]
+                run["steps"]["row.restore"] = dict(verdict=status, attempts=attempts)
+                diagnostic = {}
+                report = self.report(diagnostic=diagnostic)
+                result = report["clients"]["era"]
+                self.assertNotIn("row.select", result["unresolved"])
+                self.assertIn("row.restore", result["pendingSteps" if status == "pending" else "openConflicts"])
+                v.write_handoff(d, self.plan, report, self.got, diagnostic=diagnostic)
+                guide = (Path(d) / "guide.txt").read_text()
+                self.assertIn("No new player checks requested.", guide)
+                self.assertNotIn("Open run", guide)
+                self.assertNotIn("/ct focus", guide)
+
     def test_diagnostic_handoff_rejects_unrelated_failures(self):
         for cause in ("replay", "controls", "strict", "unlinked", "guessed", "other", "failed", "unattributed"):
             with self.subTest(cause=cause), tempfile.TemporaryDirectory() as d:

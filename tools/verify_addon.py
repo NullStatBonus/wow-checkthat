@@ -1058,6 +1058,11 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
                 lines.append("The saved results conflict with the run's category selection or step order. "
                              "Check the original export and collect the latest saved revision before requesting player checks.")
                 continue
+            if (diagnostic is not None and diagnostic[client].isdisjoint(result["unresolved"])
+                    and diagnostic[client].isdisjoint(probe_conflicts)):
+                lines.append("No new player checks requested.")
+                continue
+
             def find_run():
                 lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
                 lines.append("If needed, use /ct settings home. Past runs lists the character for each run.")
