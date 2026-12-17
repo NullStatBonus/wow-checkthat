@@ -87,7 +87,7 @@ local function fnClass(path)
     end
     local src = from[path]
     local fn = lookup(path)
-    local original = generatedName[fn]
+    local original = generatedName[fn] or (st.generated[path] == fn and path)
     if original and original ~= path then return "stub", "census name via " .. original end
     if not src and original then
         -- Explicit recording mocks do not install a provider in this environment.
@@ -129,7 +129,13 @@ function classify.cApi(name)
     if type(lookup(name)) ~= "function" then return "missing", "" end
     return fnClass(name)
 end
-classify.tableMethods = classify.cApi
+function classify.tableMethods(name)
+    local owner = name:match("^(.+)%.[^.]+$")
+    if surface.playerChoice and surface.playerChoice[owner] and st.loadPlayerChoiceUI then
+        st.loadPlayerChoiceUI()
+    end
+    return classify.cApi(name)
+end
 -- A hooksecurefunc target needs the global function to exist; what it answers does not matter to the hook.
 function classify.hooks(name)
     if st.forbiddenHooks and st.forbiddenHooks[name] then return "missing", "SecureHooksAllowed=false" end

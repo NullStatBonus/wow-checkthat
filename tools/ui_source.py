@@ -381,8 +381,13 @@ def main():
                      {("api", name): result for name, result in scope["verifiedAfterLoad"].items()},
                      catalog_scope=scope["catalogEventGaps"])
         if base:
-            before = cov.standalone_inventory(client, base)
-            after = cov.standalone_inventory(client, ROOT)
+            # Compare the same optional methods on both pins, including a
+            # baseline where the panel was absent from the login census.
+            choices = cov.choice_inventory(client, base) | cov.choice_inventory(client, ROOT)
+            before = cov.standalone_inventory(client, base, choices=choices)
+            after = cov.standalone_inventory(client, ROOT, choices=choices)
+            if choices:
+                rows.update(cov.probe(client, sorted(choices)))
             if before.keys() != after.keys():
                 raise ValueError(f"{client}: baseline inventory differs")
             source = cov.probe(client, sorted(before), root=base, env=os.environ)

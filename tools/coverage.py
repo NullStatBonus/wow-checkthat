@@ -90,11 +90,22 @@ def inventory_names(surface):
     return names
 
 
-def standalone_inventory(client, root):
+def choice_inventory(client, root):
+    # Older Forever captures included Blizzard_PlayerChoice at login.
+    choice = os.path.join(root, "tools", "clients", "player-choice.json")
+    if client != "forever" or not os.path.isfile(choice):
+        return set()
+    with open(choice, encoding="utf-8") as f:
+        return {("tableMethods", owner + "." + method)
+                for owner, methods in json.load(f).items() for method in methods}
+
+
+def standalone_inventory(client, root, *, choices=None):
     with open(os.path.join(root, "tools", "clients", client + ".json"), encoding="utf-8") as f:
         names = inventory_names(json.load(f))
     if not names:
         raise ValueError(f"{client}: empty API inventory in {root}")
+    names.update(choice_inventory(client, root) if choices is None else choices)
     classes = probe(client, sorted(names), root=root, env=dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""))
     for key in names:
         if key not in classes:

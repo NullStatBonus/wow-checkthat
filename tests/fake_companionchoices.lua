@@ -500,11 +500,28 @@ end
 bind("DelvesCompanionRoleDropdownMixin",dropdown)
 
 -- Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua and the owning frame.
+local choices = {}
+local function choiceMethods(name, methods)
+    choices[name] = methods
+    if rawget(_G, name) then bind(name, methods) end
+end
 -- Blizzard_PlayerChoice.xml creates the hidden root before ADDON_LOADED.
 function st.loadPlayerChoiceUI()
     if rawget(_G, "PlayerChoiceFrame") then return end
     local frame = CreateFrame("Frame", "PlayerChoiceFrame", UIParent)
     if st.publishPlayerChoiceMixin then st.publishPlayerChoiceMixin() end
+    for name, methods in pairs(st.surface.playerChoice or {}) do
+        local dialog = name:match("^StaticPopupDialogs%.(.+)$")
+        local parent, key = dialog and StaticPopupDialogs or _G, dialog or name
+        local target = rawget(parent, key)
+        if target == nil then target = {}; rawset(parent, key, target) end
+        if type(target) == "table" then
+            for _, method in ipairs(methods) do
+                if target[method] == nil then target[method] = st.choiceStub(name .. "." .. method) end
+            end
+            if choices[name] then bind(name, choices[name]) end
+        end
+    end
     if type(rawget(_G, "PlayerChoiceFrameMixin")) == "table" then Mixin(frame, PlayerChoiceFrameMixin) end
     frame:Hide()
     frame:SetFrameStrata("HIGH")
@@ -538,7 +555,7 @@ function owner:AlignOptionHeights(skip)
     self.optionsAligned=true
     self:Layout()
 end
-bind("PlayerChoiceFrameMixin",owner)
+choiceMethods("PlayerChoiceFrameMixin",owner)
 local option={OnShow=hook,SetupHeader=hook,SetupSubHeader=hook,SetupRewards=hook,SetupTextFonts=hook,GetOptionFontInfo=hook}
 function option:OnLoad()
     if self.Layout then self:Layout() end
@@ -652,8 +669,8 @@ function option:SetupWidgets()
     PlayerChoice_SetupWidgets(self.optionInfo,self.WidgetContainer,GenerateClosure(self.WidgetsLayout,self),GenerateClosure(self.WidgetInit,self))
 end
 function option:SetupButtons() self.OptionButtonsContainer:Setup(self.optionInfo,self.playerChoiceLayout,self) end
-bind("PlayerChoiceBaseOptionTemplateMixin",option)
-bind("PlayerChoiceBaseOptionAlignedSectionMixin",{SetPaddedHeight=function(self,height) self:SetHeight(height) end})
+choiceMethods("PlayerChoiceBaseOptionTemplateMixin",option)
+choiceMethods("PlayerChoiceBaseOptionAlignedSectionMixin",{SetPaddedHeight=function(self,height) self:SetHeight(height) end})
 local text={}
 function text:OnLoad()
     self:SetUseHTML(true)
@@ -683,4 +700,4 @@ for _,key in ipairs({"SetFontObject","SetTextColor","SetJustifyH"}) do
 end
 function text:SetStringHeight(h) self.String:SetHeight(h); self:SetHeight(h) end
 function text:IsTruncated() return not self.useHTML and self.String:IsTruncated() end
-bind("PlayerChoiceBaseOptionTextTemplateMixin",text)
+choiceMethods("PlayerChoiceBaseOptionTextTemplateMixin",text)

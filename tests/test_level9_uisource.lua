@@ -7,12 +7,11 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 -- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
 local UIS = "tests/fixtures/UISource"
 local uisRestore
-local function uisClient(client, source, clock, inspect, choices)
+local function uisClient(client, source, clock, inspect)
     if uisRestore then uisRestore() end -- a client leaves its globals behind: each starts from the state before the first
     uisRestore = H.snapshot()
     T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
     local surface = assert(H.clientSurface(client, "."))
-    if choices then assert(loadfile("tests/fixtures/player_choice.lua"))(surface) end
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
@@ -6612,7 +6611,8 @@ end)
 for _,client in ipairs({"era","forever"}) do
     local function helper(label,fn,choices)
         test("panel helper gaps: "..client.." "..label,function()
-            local st=uisClient(client,H.uiSourceDir(client),nil,nil,choices)
+            local st=uisClient(client,H.uiSourceDir(client))
+            if choices then st.loadPlayerChoiceUI() end
             st.onUIFailure=function(path) error(path) end
             fn()
         end)

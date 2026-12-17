@@ -5754,33 +5754,44 @@ end)
 test("player choice panel exists only after the Forever addon loads", function()
     local source = H.uiSourceDir("forever")
     T.eq(W.withState(9, function(ctx)
-        assert(not PlayerChoiceFrame and not PlayerChoiceFrameMixin)
+        assert(not PlayerChoiceFrame and not PlayerChoiceFrameMixin and not PlayerChoiceBaseOptionTemplateMixin)
+        assert(not StaticPopupDialogs.CONFIRM_PLAYER_CHOICE)
         assert(not ctx.uiSourceInstalled("PlayerChoiceFrameMixin.TryShow"))
         local name = "Blizzard_PlayerChoice"
         local observed
         local listener = CreateFrame("Frame")
         listener:RegisterEvent("ADDON_LOADED")
         listener:SetScript("OnEvent", function(_, _, addon)
-            if addon == name then observed = PlayerChoiceFrame end
+            if addon == name then
+                observed = PlayerChoiceFrame
+                assert(type(PlayerChoiceBaseOptionTemplateMixin.Setup) == "function")
+                assert(type(StaticPopupDialogs.CONFIRM_PLAYER_CHOICE.OnAccept) == "function")
+            end
         end)
         C_AddOns.DisableAddOn(name)
         local loaded, reason = C_AddOns.LoadAddOn(name)
         assert(not loaded and reason == "DISABLED" and not PlayerChoiceFrame and not observed)
+        assert(not PlayerChoiceBaseOptionTemplateMixin and not StaticPopupDialogs.CONFIRM_PLAYER_CHOICE)
         C_AddOns.EnableAddOn(name)
         assert(C_AddOns.LoadAddOn(name))
         local panel = assert(PlayerChoiceFrame)
         assert(observed == panel and panel:GetParent() == UIParent)
+        local setup = PlayerChoiceBaseOptionTemplateMixin.Setup
+        assert(type(setup) == "function" and type(StaticPopupDialogs.CONFIRM_PLAYER_CHOICE.OnAccept) == "function")
         if source then
+            assert(ctx.uiSourceInstalled("PlayerChoiceBaseOptionTemplateMixin.Setup"))
             assert(PlayerChoiceFrameMixin and type(panel.TryShow) == "function" and panel.TryShow == PlayerChoiceFrameMixin.TryShow, "stock TryShow missing")
             assert(ctx.uiSourceInstalled("PlayerChoiceFrameMixin.TryShow"), "stock method attribution missing")
             panel:TryShow()
             assert(not panel:IsShown())
         end
         assert(C_AddOns.LoadAddOn(name) and PlayerChoiceFrame == panel)
+        assert(PlayerChoiceBaseOptionTemplateMixin.Setup == setup)
         return panel:IsShown(), panel:GetWidth(), panel:GetHeight(), panel:GetFrameStrata(), panel:IsToplevel()
     end, FOREVER, nil, source), "returned [false, 600, 544, HIGH, true]")
     T.eq(ok(9, function()
         local loaded = C_AddOns.LoadAddOn("Blizzard_PlayerChoice")
+        assert(not PlayerChoiceBaseOptionTemplateMixin and not StaticPopupDialogs.CONFIRM_PLAYER_CHOICE)
         return loaded, PlayerChoiceFrame
     end, ERA), "returned [false, nil]")
 end)

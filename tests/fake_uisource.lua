@@ -2138,14 +2138,22 @@ function M.load(st, folder, client, env, late)
             end
         end
     end
-    -- Keep the demand-loaded mixin private until the stock addon publishes its frame.
+    -- Keep choice mixins and confirmation callbacks private until their addon loads.
     local choice = rawget(E, "PlayerChoiceFrameMixin")
     if client == "forever" and type(choice) == "table" and type(choice.TryShow) == "function" then
         function st.publishPlayerChoiceMixin()
-            if rawget(_G, "PlayerChoiceFrameMixin") then return end
-            rawset(_G, "PlayerChoiceFrameMixin", choice)
-            for key, fn in pairs(choice) do
-                if type(fn) == "function" then installedPath("PlayerChoiceFrameMixin." .. key) end
+            for name in pairs(st.surface.playerChoice or { PlayerChoiceFrameMixin = true }) do
+                local dialog = name:match("^StaticPopupDialogs%.(.+)$")
+                local parent, key = dialog and StaticPopupDialogs or _G, dialog or name
+                local value = rawget(dialog and dialogs or E, key)
+                if not rawget(parent, key) and type(value) == "table" and not containsInert(value) then
+                    rawset(parent, key, value)
+                    for method, fn in pairs(value) do
+                        if type(fn) == "function" and not isStub[fn] and fn ~= inertCall then
+                            installedPath(name .. "." .. method)
+                        end
+                    end
+                end
             end
         end
     end

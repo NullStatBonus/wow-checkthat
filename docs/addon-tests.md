@@ -718,6 +718,8 @@ Set `sounds.entryCounts[kitID]` in `ctx.character` to supply the number of entri
 
 ### Gear, flyouts and player choices
 
+To test the Forever choice panel at level 9, first call `C_AddOns.LoadAddOn("Blizzard_PlayerChoice")` and check its return value. A successful load publishes the frame, mixins and confirmation callbacks before `ADDON_LOADED`. Use the pinned UI source to test stock methods. Without it, many methods are stubs. An available method alone cannot verify a choice or its visual result.
+
 At level 9, change equipped item levels to test average item level callbacks. Change `instance.groupSize` with the same explicit `instanceID` to test a group resize. To simulate learning a flyout spell, change `isKnown` from false to true on a slot with the same `spellID` under the same flyout ID.
 
 On Forever, set `interaction.numRerolls` beside an active `interaction.choice`. A request with a positive allowance sets `interaction.rerollRequested`. Supply the next choice and remaining count in another snapshot. Set `splashScreen.canView` for menu eligibility. Acknowledging the splash sets `splashScreen.acknowledged` and preserves eligibility.

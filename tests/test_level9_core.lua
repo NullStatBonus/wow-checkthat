@@ -206,14 +206,10 @@ test("Era legacy auction sorting toggles per column within the selected list", f
     end, ERA)
 end)
 
-local function choiceSurface()
-    return assert(loadfile("tests/fixtures/player_choice.lua"))(assert(H.clientSurface("forever", ".")))
-end
-
 for _, client in ipairs({ "era", "forever" }) do
-    local function utilityClient(inspect, surface)
+    local function utilityClient(inspect)
         T.finally(H.snapshot())
-        return H.stubClient({ client = surface or assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+        return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
     test("cast updates preserve the active bar and emit changes once on " .. client, function()
@@ -6869,7 +6865,7 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(c.heightPadding,nil)
         end)
         test("companion choice gaps: player option setup, widget attachment and aligned heights",function()
-            utilityClient(nil,choiceSurface())
+            utilityClient().loadPlayerChoiceUI()
             local parent=Mixin(CreateFrame("Frame"),PlayerChoiceFrameMixin)
             H.stub(_G,"PlayerChoiceFrame",parent)
             parent:ResetPlayerChoiceOptionHeightData()
@@ -14543,8 +14539,9 @@ if H.uiSourceDir("forever") then
 
     test("choice templates source: variant artwork and background reuse",function()
         T.finally(H.snapshot())
-        local st=H.stubClient({client=choiceSurface(),widgets=true,gameData=true,
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
             level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        st.loadPlayerChoiceUI()
         st.onUIFailure=function(path) error(path) end
         local frame=CreateFrame("Frame")
         for _,key in ipairs({"CircleBorder","RarityGlow","ArtworkGlow1","ArtworkGlow2","SwirlBG","GlowBG"}) do
@@ -14575,8 +14572,9 @@ if H.uiSourceDir("forever") then
     test("choice templates source: power selection and covenant preview",function()
         T.finally(H.snapshot())
         local source
-        local st=H.stubClient({client=choiceSurface(),widgets=true,gameData=true,
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
             level8=true,level9=true,uiSource=H.uiSourceDir("forever"),inspectUISource=function(_,env) source=env end})
+        st.loadPlayerChoiceUI()
         st.onUIFailure=function(path) error(path) end
         T.eq(st.installedFrom["PlayerChoicePowerChoiceTemplateMixin.OnSelected"],"blizzard-ui")
         T.eq(st.installedFrom["PlayerChoiceCovenantChoiceOptionTemplateMixin.SetupButtons"],"blizzard-ui")

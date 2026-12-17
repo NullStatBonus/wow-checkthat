@@ -8290,3 +8290,16 @@ The public level 9 GetLFGMode SHALL expose a role check by category and, for a s
 #### Scenario: Role check between queue states
 - **WHEN** a role check overlaps a queue fixture for the same category
 - **THEN** a matching proposal or active queue takes precedence, and the role check precedes suspended or listed status
+
+### Requirement: Demand-loaded player choice method inventory
+
+Level 9 SHALL expose Forever player choice methods only after the panel loads, prefer pinned implementations and distinguish declarations from behavior in the standalone comparison.
+
+#### Scenario: Panel loads
+- **WHEN** Blizzard_PlayerChoice loads on Forever
+- **THEN** the reviewed mixin and popup callbacks exist before ADDON_LOADED
+- **AND** coverage checks each method and reports unimplemented callbacks as stubs
+
+#### Scenario: Panel unavailable
+- **WHEN** the panel is absent or a load fails
+- **THEN** the load publishes no method declarations

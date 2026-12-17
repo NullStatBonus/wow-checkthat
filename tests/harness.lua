@@ -4057,6 +4057,14 @@ decodeSurface = function(client, root)
     -- beyond C_ (member types, fields one level down, number keys as "#n"), named frames, scripts and template names.
     s.game = {}
     for _, k in ipairs({ "values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames" }) do s.game[k] = m[k] end
+    -- The Forever login census excludes the demand-loaded player choice panel.
+    if client == "forever" then
+        local choice = io.open(root .. "/tools/clients/player-choice.json", "r")
+        if choice then
+            s.playerChoice = assert(jns.Json.Decode(choice:read("*a")))
+            choice:close()
+        end
+    end
     -- Census rev 3 (#369): the measured fixed values offline level 8 answers with.
     s.cvars, s.returns, s.fonts, s.qualityColors = m.cvars, m.returns, m.fonts, m.qualityColors
     s.widgetsByLower = {}
@@ -4530,6 +4538,7 @@ function H.applySurface(st, surface)
         enum.GameRule = enum.GameRule or { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 }
     end
     if game then H.applyGameData(st, game, generic) end
+    if game and surface.playerChoice then st.choiceStub = generic end
     -- Populate ITEM_QUALITY_COLORS[q].color (ColorMixin) when r/g/b are present (matches Blizzard's Color.lua / RareScanner).
     local iqc = rawget(_G, "ITEM_QUALITY_COLORS")
     local mkColor = rawget(_G, "CreateColor")

@@ -736,6 +736,17 @@ class CoverageTest(unittest.TestCase):
         self.assertFalse(cov.inventory_losses(before, {**before, ("api", "A"): "measured",
                                                        ("api", "New"): "stub"}))
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_standalone_player_choice_checks_methods_after_load(self):
+        self.assertFalse(cov.choice_inventory("era", cov.ROOT))
+        choices = cov.choice_inventory("forever", cov.ROOT)
+        self.assertEqual(len(choices), 262)
+        rows = cov.standalone_inventory("forever", cov.ROOT)
+        self.assertEqual(rows["tableMethods", "PlayerChoiceBaseOptionTemplateMixin.Setup"], "modeled")
+        self.assertEqual(rows["tableMethods", "StaticPopupDialogs.CONFIRM_PLAYER_CHOICE.OnAccept"], "stub")
+        self.assertEqual(rows["tableMethods", "PlayerChoiceFrameMixin.TryShow"], "stub")
+        self.assertFalse(cov.inventory_losses(dict.fromkeys(choices, "stub"), rows))
+
     def test_inventory_guard_rejects_incomplete_probe(self):
         with mock.patch.object(cov, "probe", return_value={}), mock.patch.object(
                 cov, "inventory_names", return_value={("api", "GetTime")}):
