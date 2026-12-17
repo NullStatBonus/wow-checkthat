@@ -1048,6 +1048,26 @@ def write_handoff(folder, plan, report, got, hooks=None):
                              ", ".join(result["pendingCalibration"]) + ".")
             remaining = [sid for sid in result["unresolved"]
                          if sid not in result["pendingEnd"] and sid not in result["pendingCalibration"]]
+            # Another pass cannot settle a disagreement between finished runs.
+            # Probe-build passes are advice only. They cannot supply release credit.
+            review = {sid for sid, states in result["evidence"].items()
+                      if "matched" in states and any(ct.evidence_conflict(s) for s in states)}
+            probe = result["probe"]
+            observed = probe.get("sessionBuild") or probe.get("build")
+            for sid in probe_conflicts:
+                if any(r["finished"] and r["samePlan"] and r["sameVersion"] and r["build"] == observed
+                       and r["verdict"] == "pass" for r in result.get("observations", {}).get(sid, [])):
+                    review.add(sid)
+            if review:
+                lines.append("Review the conflicting finished results for " + ", ".join(sorted(review)) +
+                             ". Another pass cannot resolve the disagreement.")
+                categories = ct.step_categories(plan)
+                blocked = {categories[sid] for sid in review}
+                # A focus command includes the full category and all of its capture providers.
+                for category, sid in {categories[s]: s for s in remaining}.items():
+                    if category not in blocked and not blocked.isdisjoint(focus_categories(plan, client, [sid])):
+                        blocked.add(category)
+                remaining = [sid for sid in remaining if categories[sid] not in blocked]
             if result["pendingEnd"]:
                 find_run()
                 close_run("use /ct end")

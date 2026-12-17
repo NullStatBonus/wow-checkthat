@@ -1570,6 +1570,65 @@ end)
             self.assertIn("row.restore", guide)
             self.assertNotIn("row.select", guide)
 
+    def test_finished_disagreement_needs_review_instead_of_another_pass(self):
+        run = self.runs["era-private"]
+        rec = dict(verdict="partial", attempts=[dict(n=1, verdict="partial", claimed="partial", note="private")])
+        for build in ("1", "2"):
+            run["build"] = self.probes["era"]["build"] = build
+            self.runs["other"] = dict(run, steps={"row.restore": rec})
+            with self.subTest(build=build), tempfile.TemporaryDirectory() as d:
+                report = self.report()
+                self.assertFalse(report["verified"])
+                self.assertIn("row.restore", report["clients"]["era"]["unresolved"])
+                v.write_handoff(d, self.plan, report, self.got)
+                guide = (Path(d) / "guide.txt").read_text()
+                self.assertIn("Review", guide)
+                self.assertIn("row.restore", guide)
+                self.assertNotIn("/ct focus", guide)
+                self.assertNotIn("/ct import", guide)
+                self.assertNotIn("private", guide)
+
+    def test_finished_disagreement_keeps_independent_client_available(self):
+        run = self.runs["era-private"]
+        self.runs["other"] = dict(run, steps={"row.restore": dict(verdict="skip", attempts=[dict(verdict="skip")])})
+        del run["steps"]["row.reload"]  # Same category as the disputed check.
+        del self.runs["forever-private"]["steps"]["row.restore"]
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, self.report(), self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertNotIn("/ct focus RowCheck era", guide)
+            self.assertIn("/ct focus RowCheck forever", guide)
+
+    def test_review_holds_dependent_categories_but_keeps_independent_checks(self):
+        steps = self.plan["sections"][0]["steps"]
+        for step, category in zip(steps, ("select", "reload", "saved", "visual")):
+            step["category"] = category
+        self.plan["categories"] = [dict(id=st["category"], title=st["category"]) for st in steps]
+        steps[0]["assertions"][1] = dict(kind="log", source="facts", pattern="selected=(%d+)", capture="picked")
+        steps[2]["assertions"][0]["value"] = "{picked}"
+        self.plan["needs"] = ct.plan_needs(self.plan)[0]
+        for run in self.runs.values():
+            run["planDigest"] = ct.encode(self.plan).split("!")[2]
+        run = self.runs["era-private"]
+        self.runs["other"] = dict(run, steps={"row.select": dict(verdict="skip", attempts=[dict(verdict="skip")])})
+        del run["steps"]["row.saved"], run["steps"]["row.restore"]
+        with tempfile.TemporaryDirectory() as d:
+            report = self.report()
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("/ct focus RowCheck era 0.1.0 visual " + report["planDigest"], guide)
+            self.assertNotIn("Needed · Background", guide)
+            self.assertNotIn("Setup · Automatic", guide)
+
+    def test_stale_pass_cannot_suppress_first_current_retry(self):
+        run = self.runs["era-private"]
+        self.probes["era"]["build"] = "2"
+        self.runs["other"] = dict(run, build="2", steps={"row.restore": dict(verdict="skip", attempts=[dict(verdict="skip")])})
+        run.update(build="2", targetVersion="old")
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, self.report(), self.got)
+            self.assertIn("/ct focus RowCheck era", (Path(d) / "guide.txt").read_text())
+
     def test_handoff_prioritizes_open_conflict_before_ending_a_run(self):
         run = self.runs["era-private"]
         run["endedAt"] = None
