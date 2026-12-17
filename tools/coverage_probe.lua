@@ -143,7 +143,7 @@ function classify.hooks(name)
 end
 function classify.widgetMethods(name)
     local class = H.memberClass(st.frames, name)
-    if H.state9.idleClass(st.frames, name) then return class, "CTProbe W23 idle widget" end
+    if H.state9 and H.state9.idleClass and H.state9.idleClass(st.frames, name) then return class, "CTProbe W23 idle widget" end
     local spec = st.frames.state9 and st.frames.state9[name]
     -- Older harnesses count every generic action. Check for an independent implementation.
     if class == "modeled" and spec and spec[1] == "a" and name ~= "Clear" then
@@ -164,6 +164,10 @@ function classify.frames(name)
     if name == "LAST_ACTIVE_CHAT_EDIT_BOX" and from["ChatFrameUtil.SetLastActiveWindow"] == "fake_chat.lua"
         and from["ChatFrameUtil.GetLastActiveWindow"] == "fake_chat.lua" then return "modeled", "fake_chat.lua" end
     if lookup(name) ~= nil then return "measured", "census frame" end
+    if name == "PlayerChoiceFrame" and st.loadPlayerChoiceUI then
+        st.loadPlayerChoiceUI()
+        if rawget(_G, name) then return "modeled", "after Blizzard_PlayerChoice loads" end
+    end
     return "missing", ""
 end
 -- Tables the fake client models as addons use them (an addon adds its own entries; the harness runs them).

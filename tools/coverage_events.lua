@@ -1184,7 +1184,12 @@ local function exercise(ctx)
     change("possess", { player = { actionBar = { possess = true, bottomLeftRequestAccepted = true } } })
     if RequestBottomLeftActionBar then action("request-bar", RequestBottomLeftActionBar) end
     action("cancel-possession", CancelPetPossess)
-    if C_Spell.RequestLoadSpellData then action("spell-load", C_Spell.RequestLoadSpellData, 1459) end
+    if C_Spell.RequestLoadSpellData then
+        C_Spell.RequestLoadSpellData(1459)
+        ctx.advance(0)
+        if interface == 11509 then ctx.advance(0) end -- M16: Era responds after one intervening OnUpdate.
+        collect("spell-load", ctx.ns)
+    end
     action("open-stable", ctx.state, { stable = { atMaster = true, [2] = { name = "Howl" } } })
     action("swap-stable-pet", C_StableInfo.SetPetSlot or SetPetSlot, 2, 1)
     action("close-stable", C_StableInfo.ClosePetStables or ClosePetStables)

@@ -5751,6 +5751,40 @@ test("trait dispatch: Forever reports a failed class talent commit with the acti
     end, FOREVER), "returned [CONFIG_COMMIT_FAILED|4]")
 end)
 
+test("player choice panel exists only after the Forever addon loads", function()
+    local source = H.uiSourceDir("forever")
+    T.eq(W.withState(9, function(ctx)
+        assert(not PlayerChoiceFrame and not PlayerChoiceFrameMixin)
+        assert(not ctx.uiSourceInstalled("PlayerChoiceFrameMixin.TryShow"))
+        local name = "Blizzard_PlayerChoice"
+        local observed
+        local listener = CreateFrame("Frame")
+        listener:RegisterEvent("ADDON_LOADED")
+        listener:SetScript("OnEvent", function(_, _, addon)
+            if addon == name then observed = PlayerChoiceFrame end
+        end)
+        C_AddOns.DisableAddOn(name)
+        local loaded, reason = C_AddOns.LoadAddOn(name)
+        assert(not loaded and reason == "DISABLED" and not PlayerChoiceFrame and not observed)
+        C_AddOns.EnableAddOn(name)
+        assert(C_AddOns.LoadAddOn(name))
+        local panel = assert(PlayerChoiceFrame)
+        assert(observed == panel and panel:GetParent() == UIParent)
+        if source then
+            assert(PlayerChoiceFrameMixin and type(panel.TryShow) == "function" and panel.TryShow == PlayerChoiceFrameMixin.TryShow, "stock TryShow missing")
+            assert(ctx.uiSourceInstalled("PlayerChoiceFrameMixin.TryShow"), "stock method attribution missing")
+            panel:TryShow()
+            assert(not panel:IsShown())
+        end
+        assert(C_AddOns.LoadAddOn(name) and PlayerChoiceFrame == panel)
+        return panel:IsShown(), panel:GetWidth(), panel:GetHeight(), panel:GetFrameStrata(), panel:IsToplevel()
+    end, FOREVER, nil, source), "returned [false, 600, 544, HIGH, true]")
+    T.eq(ok(9, function()
+        local loaded = C_AddOns.LoadAddOn("Blizzard_PlayerChoice")
+        return loaded, PlayerChoiceFrame
+    end, ERA), "returned [false, nil]")
+end)
+
 test("trait dispatch: Era talent panel loads lazily, reports loaded and toggles in place",function()
     T.eq(ok(9,function(ctx)
         ctx.character({talents={canUseUI=false}})

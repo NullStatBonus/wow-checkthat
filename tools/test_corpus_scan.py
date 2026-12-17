@@ -1000,7 +1000,8 @@ return function() return nil, nil, nil, nil, {
                    "PLAYER_DIFFICULTY_CHANGED": ["difficulty"], "CURSOR_CHANGED": ["cancel-delete", "clear-pet", "drag-action", "drag-pet", "drop-action", "mail-confirm", "mail-pickup", "pickup", "pickup-bank", "pickup-for-delete", "pickup-gem", "preview-gem", "return-item", "transfer", "withdraw-bank"],
                    "UNIT_AURA": ["incoming-power-timer", "power-timer-expiry", "units"], "UNIT_SPELLCAST_CHANNEL_STOP": ["channel"],
                    "GUILD_ROSTER_UPDATE": ["add-rank", "guild", "guild-leader", "incoming-guild-catalog", "incoming-guild-reset", "leave-guild"], "GOSSIP_CLOSED": ["gossip"],
-                   "UNIT_POWER_UPDATE": ["bind-setup", "character", "death", "expansion-before", "expansion-unlocked", "forget-companion", "form-locked", "halt", "incoming-self-resurrection", "incoming-spell-confirmation", "learn-companion", "move", "place-totem", "possess", "questgiver", "units"],
+                   # Initial player snapshot, energy change and restoration of the default power type.
+                   "UNIT_POWER_UPDATE": ["expansion-before", "questgiver", "units"],
                    "START_AUTOREPEAT_SPELL": ["auto-start"], "STOP_AUTOREPEAT_SPELL": ["auto-stop"],
                    "CINEMATIC_START": ["cinematic-start"], "CINEMATIC_STOP": ["cinematic-stop"],
                    "UPDATE_INSTANCE_INFO": ["raid-info"], "CALENDAR_UPDATE_PENDING_INVITES": ["calendar-response"],
@@ -1275,7 +1276,6 @@ return function() return nil, nil, nil, nil, {
             if client == "era":
                 expected["COMPACT_UNIT_FRAME_PROFILES_LOADED"] = ["profiles-loaded"]
                 expected["HONOR_XP_UPDATE"] = ["honor-change"]
-                expected["UNIT_POWER_UPDATE"] = sorted(expected["UNIT_POWER_UPDATE"] + ["choose-faction", "honor-change"])
             expected.update(NEUTRAL_FACTION_SELECT_RESULT=["choose-faction"],
                             PLAYER_CAN_GLIDE_CHANGED=["glide", "land"], PLAYER_IS_GLIDING_CHANGED=["glide", "land"])
             expected["SOCIAL_QUEUE_UPDATE"] = ["account-friends", "incoming-social-catalog", "incoming-social-reset"]
@@ -1294,7 +1294,7 @@ return function() return nil, nil, nil, nil, {
                                 SHOW_SUBSCRIPTION_INTERSTITIAL=["subscription"],
                                 COVENANT_CHOSEN=["calling-board"], SOULBIND_ACTIVATED=["soulbind"],
                                 CHALLENGE_MODE_KEYSTONE_RECEPTABLE_OPEN=["keystone-frame"],
-                                CHALLENGE_MODE_KEYSTONE_SLOTTED=["slot-key"], CHALLENGE_MODE_START=["start-challenge"],
+                                CHALLENGE_MODE_KEYSTONE_SLOTTED=["slot-key"], CHALLENGE_MODE_START=["challenge-retry", "start-challenge"],
                                 CHALLENGE_MODE_DEATH_COUNT_UPDATED=["challenge-death"], CHALLENGE_MODE_RESET=["reset-challenge"],
                                 CHALLENGE_MODE_COMPLETED=["complete-challenge"], COVENANT_CALLINGS_UPDATED=["callings"],
                                 TRACKED_ACHIEVEMENT_LIST_CHANGED=["tracked-list"],
@@ -1319,7 +1319,6 @@ return function() return nil, nil, nil, nil, {
                 expected.update(NAVIGATION_FRAME_CREATED=["navigation-start"], NAVIGATION_DESTINATION_REACHED=["arrival"],
                                 NAVIGATION_FRAME_DESTROYED=["vignette"])
                 expected["BAG_CONTAINER_UPDATE"] = sorted(["auction-stock", "bank-tabs"] + expected["BAG_CONTAINER_UPDATE"])
-                expected["UNIT_POWER_UPDATE"] = sorted(expected["UNIT_POWER_UPDATE"] + ["tutorial-setup"])
                 expected.update(PLAYER_PVP_RANK_CHANGED=["questgiver", "units"], ACTIVE_PLAYER_SPECIALIZATION_CHANGED=["specialization"],
                                 WAYPOINT_UPDATE=["quest-progress"], PING_SYSTEM_ERROR=["ping-retry"],
                                 PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED=["bank-tabs"],
@@ -1429,7 +1428,6 @@ return function() return nil, nil, nil, nil, {
                 also("NEW_AUCTION_UPDATE", "post-auction-stacks", "select-auction-stack")
             also("QUEST_DETAIL", "select-quest-for-item-refresh")
             also("GOSSIP_CLOSED", "incoming-gossip-code-withdrawn")
-            also("UNIT_POWER_UPDATE", "incoming-native-language", "incoming-download")
             if client == "era":
                 also("TRAIT_NODE_ENTRY_UPDATED", "incoming-seed-trait-config", "incoming-update-trait-config")
             also("AUCTION_HOUSE_SHOW", "incoming-auction-delivery-delay")
@@ -1441,8 +1439,6 @@ return function() return nil, nil, nil, nil, {
             also("MAIL_CLOSED", "incoming-inbox-removal-close")
             also("BAG_CONTAINER_UPDATE", "incoming-held-bag-open-request")
             also("INCOMING_SUMMON_CHANGED", "incoming-summon-offer", "incoming-summon-withdrawn")
-            also("UNIT_POWER_UPDATE", "incoming-corpse-instance", "incoming-corpse-reset", "incoming-corpse-skinned",
-                 "incoming-summon-offer", "incoming-summon-withdrawn")
             also("PLAYER_UNGHOST", "incoming-summon-offer")
             if client == "forever":
                 also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-covenant-preview", "close-island-queue",
@@ -1451,8 +1447,6 @@ return function() return nil, nil, nil, nil, {
                 also("GARRISON_BUILDING_ACTIVATABLE", "garrison-construction-finished")
                 also("CONTENT_TRACKING_LIST_UPDATE", "incoming-tracking-disabled", "incoming-tracking-catalogs", "incoming-tracking-metadata")
                 also("GARRISON_MISSION_LIST_UPDATE", "garrison-open-mission-chest")
-            also("UNIT_POWER_UPDATE", "incoming-banked-trial-experience", "incoming-player-transition-reset",
-                 "incoming-trial-and-soft-target-setup")
             also("PLAYER_SOFT_INTERACT_CHANGED", "incoming-player-transition-reset", "incoming-trial-and-soft-target-setup")
             also("PLAYER_HOUSE_LIST_UPDATED", "housing-purchase-plot")
             also("HOUSE_PLOT_ENTERED", "housing-finder-reserve")
@@ -1467,7 +1461,6 @@ return function() return nil, nil, nil, nil, {
             also("MERCHANT_UPDATE", "item-merchant-remove-trade-timer-confirm")
             also("MERCHANT_CLOSED", "incoming-item-merchant-close")
             also("CURSOR_CHANGED", "item-merchant-remove-trade-timer", "item-merchant-remove-trade-timer-confirm")
-            also("UNIT_POWER_UPDATE", "incoming-player-report-submitted", "incoming-toy-learned", "incoming-vehicle-pitch-change")
             also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-tabard-vendor")
             also("SOCIAL_QUEUE_UPDATE", "incoming-who-directory")
             also("LFG_LIST_ACTIVE_ENTRY_UPDATE", "list-premade")
@@ -1478,9 +1471,6 @@ return function() return nil, nil, nil, nil, {
                 also("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "close-scrapping-machine")
                 also("GOSSIP_CLOSED", "restore-gossip-after-refresh")
                 also("LFG_ROLE_CHECK_SHOW", "incoming-dungeon-reward", "incoming-dungeon-role-check")
-            also("UNIT_POWER_UPDATE", "enter-spirit-healer-range", "incoming-alternative-language",
-                 "incoming-support-status", "incoming-support-status-reset", "incoming-travel-reset",
-                 "incoming-travel-summon", "incoming-vehicle-indicator")
             also("CURSOR_CHANGED", "socket-bind-gem", "socket-bind-preview", "socket-refund-gem", "socket-refund-preview")
             also("SOCKET_INFO_UPDATE", "socket-bind-open", "socket-bind-preview", "socket-refund-open", "socket-refund-preview")
             also("SOCKET_INFO_CLOSE", "socket-close-bind", "socket-close-refund")
@@ -1991,6 +1981,8 @@ return function() return nil, nil, nil, nil, {
                      for name, row in usage[client].get(cat, {}).items() if row[0] >= 3]
             self.assertTrue(names)
             classes = cov.probe(client, names)
+            if client == "forever":
+                self.assertEqual(classes["frames", "PlayerChoiceFrame"], ("modeled", "after Blizzard_PlayerChoice loads"))
             target = cov.target(usage[client], classes, 3)
             self.assertFalse(target["gaps"], (client, target["gaps"][:5]))
 

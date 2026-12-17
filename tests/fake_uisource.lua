@@ -2141,6 +2141,17 @@ function M.load(st, folder, client, env, late)
             end
         end
     end
+    -- Keep the demand-loaded mixin private until the stock addon publishes its frame.
+    local choice = rawget(E, "PlayerChoiceFrameMixin")
+    if client == "forever" and type(choice) == "table" and type(choice.TryShow) == "function" then
+        function st.publishPlayerChoiceMixin()
+            if rawget(_G, "PlayerChoiceFrameMixin") then return end
+            rawset(_G, "PlayerChoiceFrameMixin", choice)
+            for key, fn in pairs(choice) do
+                if type(fn) == "function" then installedPath("PlayerChoiceFrameMixin." .. key) end
+            end
+        end
+    end
     if type(rawget(E, "GetLFGMode")) == "function" then st.stockLFGMode = E.GetLFGMode end
     if late then
         st.uiSource = st.uiSource or { folder = folder, client = client, installed = {} }

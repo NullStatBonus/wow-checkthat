@@ -2028,6 +2028,7 @@ local function run(spec, opts)
             curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
             lodSeen[n:lower()] = true
             if n == "Blizzard_TalentUI" and cur.st.loadTalentUI then cur.st.loadTalentUI() end
+            if n == "Blizzard_PlayerChoice" and cur.st.loadPlayerChoiceUI then cur.st.loadPlayerChoiceUI() end
             if lifecycle then
                 local fn, ferr = asAddon(fire, "ADDON_LOADED", n, false)
                 if not fn then

@@ -500,6 +500,18 @@ end
 bind("DelvesCompanionRoleDropdownMixin",dropdown)
 
 -- Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua and the owning frame.
+-- Blizzard_PlayerChoice.xml creates the hidden root before ADDON_LOADED.
+function st.loadPlayerChoiceUI()
+    if rawget(_G, "PlayerChoiceFrame") then return end
+    local frame = CreateFrame("Frame", "PlayerChoiceFrame", UIParent)
+    if st.publishPlayerChoiceMixin then st.publishPlayerChoiceMixin() end
+    if type(rawget(_G, "PlayerChoiceFrameMixin")) == "table" then Mixin(frame, PlayerChoiceFrameMixin) end
+    frame:Hide()
+    frame:SetFrameStrata("HIGH")
+    frame:SetToplevel(true)
+    frame:SetSize(600, 544)
+    frame:SetPoint("CENTER")
+end
 local owner={}
 function owner:GetObjectGUID() return self.choiceInfo and self.choiceInfo.objectGUID end
 function owner:ResetPlayerChoiceOptionHeightData() self.alignedSectionMaxHeights={} end
