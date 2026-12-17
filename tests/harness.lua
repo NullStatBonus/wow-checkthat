@@ -3651,6 +3651,30 @@ function H.tocFiles(toc, opts)
     return out
 end
 
+-- Keep the protected target visible when LuaJIT drops its tail-calling frame.
+-- Only the test callback sees this binding. Addon code keeps native pcall.
+local nativePcall, getEnv, setEnv = pcall, getfenv, setfenv
+local function results(...) return ... end
+local function testPcall(...)
+    local target = ... -- first local, read by the recorder only while pcall is active
+    return results(nativePcall(...))
+end
+function H.protectedTestCalls(fn, file)
+    if debug.getinfo(fn, "S").source ~= "@" .. file or getEnv(fn) ~= _G then return end
+    for i = 1, jitutil.funcinfo(fn).gcconsts do
+        if jitutil.funck(fn, -i) == "pcall" then
+            local env = getEnv(fn)
+            local proxy = setmetatable({}, { __newindex = env, __index = function(_, key)
+                local value = env[key]
+                if key == "pcall" and value == nativePcall then return testPcall end
+                return value
+            end })
+            setEnv(fn, proxy)
+            return function() if getEnv(fn) == proxy then setEnv(fn, env) end end
+        end
+    end
+end
+
 -- Records the calls to the client's stubs that answer nothing (H.applySurface) made by code under prefixes (sources
 -- "@<folder>/"), less the paths that contain an exclude. The returned function stops it and gives a list of
 -- { name, count, args } sorted by name; args are the first call's arguments when all are numbers, strings or booleans (at most 4).
@@ -3698,6 +3722,12 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             local info = debug.getinfo(level, "S")
             if not info then break end
             local file = info.source or ""
+            if file == modelPrefix .. "harness.lua" and debug.getinfo(level, "f").func == testPcall then
+                local _, target = debug.getlocal(level, 1)
+                src = type(target) == "function" and debug.getinfo(target, "S").source
+                if not addonSource(src) then return end
+                break
+            end
             -- Shared helpers can sit between a price fallback and the addon.
             local model = (measurement or defaulted == "chosen") and file:sub(1, #modelPrefix) == modelPrefix
                 and file:sub(#modelPrefix + 1):match("^fake_[%w_]+%.lua$")

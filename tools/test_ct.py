@@ -2124,6 +2124,47 @@ end)
                     self.assertEqual(calls["C_DateAndTime.GetSecondsUntilDailyReset"]["derived"], 1)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_protected_addon_callbacks_keep_tail_call_evidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+ns.original = pcall
+function ns.reward() return GetAchievementReward(1, 1) end
+function ns.power() return UnitHasPowerType("party3", 1) end
+function ns.echo(...) assert(pcall == ns.original) return ... end
+""",
+            "tests/test_protected.lua": """
+local ct = ...
+ct.test("protected", function(ctx)
+    assert(select("#", pcall(ctx.ns.echo, false, nil, nil)) == 4)
+    assert(not pcall(error, "expected"))
+    assert(not pcall(pcall))
+    assert(pcall(ctx.ns.reward))
+    assert(pcall(ctx.ns.power))
+end)
+ct.test("setup", function(ctx)
+    assert(pcall(GetWarGameQueueStatus))
+    assert(pcall(UnitHasPowerType, "party3", 1))
+end)
+""",
+        }, bare=True)
+        for name in ("setup", "protected"):
+            code, out, err = self.run_test(folder, "--name", name, "--format", "json",
+                                           "--confidence-min", "HIGH", "--require-current-measurements")
+            result = json.loads(out)
+            self.assertEqual(result["failed"], 0, err + out)
+            self.assertEqual(code, int(name == "protected"), out)
+            for client in ct.CLIENT_ALIAS:
+                evidence = result["confidence"][client]
+                calls = result["measuredCalls"][client]
+                if name == "setup":
+                    self.assertEqual(evidence["level"], "HIGH")
+                    self.assertEqual(calls, {})
+                else:
+                    self.assertEqual(evidence["unmodeledStubs"], ["GetAchievementReward"])
+                    self.assertEqual(calls["UnitHasPowerType"]["nearest"], 1)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_measurement_gate_tracks_namespace_tail_calls_through_client_helpers(self):
         folder = self.folder({
             "Core.lua": """
