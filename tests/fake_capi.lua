@@ -430,12 +430,14 @@ return function(env)
     -- Doc: GetSpellIDForSpellIdentifier(spellIdentifier) takes an id, a name or a link; a name or id the data lacks answers nothing.
     def("C_Spell.GetSpellIDForSpellIdentifier", function(x)
         local id = spellId(x)
-        if id and (type(x) == "number" or spells[id]) then return id end
+        if id and (type(x) == "number" or spells[id]) and not st.missingSpell(id) then return id end
     end, "census-data")
     def("C_Spell.IsSpellDataCached", function(x) local id = spellId(x); return id ~= nil and spells[id] ~= nil end, "census-data")
     -- Wiki: API GetSpellLink: |cff71d5ff|Hspell:id:0|h[name]|h|r.
-    def("C_Spell.GetSpellLink", function(x)
+    def("C_Spell.GetSpellLink", function(x, glyphID)
         local id = spellId(x)
+        -- CTProbe measured these two glyph combinations only. Era accepts both.
+        if client == "forever" and id == 1 and (glyphID == 1 or glyphID == 2) then return end
         local s = id and spells[id]
         if s and s.name then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(id, s.name) end
     end, "census-data")

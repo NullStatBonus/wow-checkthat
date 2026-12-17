@@ -214,7 +214,10 @@ return function(env)
     d["C_Map.GetFallbackWorldMapID"] = function() return 947 end
     d["C_Map.GetMapInfo"] = function(id)
         local m = MAPS[id]
-        if not m then return nil end
+        if not m then
+            if env.level9 then return end
+            return nil
+        end
         -- Level 9 (feat/l9-v17-consumers): a client whose map info carries an areaID (the harvest records it only then) answers it.
         local info = { mapID = id, name = m.name, mapType = m.mapType, parentMapID = m.parentMapID, areaID = m.areaID }
         if not env.level9 then info.flags = 0
@@ -225,6 +228,7 @@ return function(env)
         return info
     end
     d["C_Map.GetMapChildrenInfo"] = function(id, mapType, allDescendants)
+        if env.level9 and not MAPS[id] then return end
         local out = {}
         local function walk(parent)
             for cid, m in pairs(MAPS) do
@@ -256,6 +260,7 @@ return function(env)
     d["C_Map.GetMapWorldSize"] = function(id) local m = MAPS[id]; if m and m.rect then return m.rect[3], m.rect[4] end; return 0, 0 end
     d["C_Map.GetMapRectOnMap"] = function(id, parentID)
         local m, p = MAPS[id], MAPS[parentID]
+        if env.level9 and not (m and p) then return end
         if not (m and p and m.rect and p.rect) then return nil end
         local minX = (p.rect[2] - m.rect[2]) / p.rect[3]
         local minY = (p.rect[1] - m.rect[1]) / p.rect[4]
@@ -706,7 +711,7 @@ return function(env)
     -- An atlas the client has answers its size; without a recording the fake client knows no texture, so every atlas is 16 by 16 (chosen, gap M17: the real
     -- ones are, e.g., 128 by 128, and the recording of CTProbe v17 holds them). Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M17): the
     -- table has no `filename`, a nil name raises the usage error, and a number or "" answers nothing.
-    d["C_Texture.GetAtlasInfo"] = function(atlas)
+    d["C_Texture.GetAtlasInfo"] = function(atlas, ...)
         if atlas == nil and env.level9 then error("bad argument #1 to '?' (Usage: local info = C_Texture.GetAtlasInfo(atlas))", 2) end
         if type(atlas) ~= "string" or atlas == "" then
             if env.level9 then return end
@@ -718,6 +723,8 @@ return function(env)
             row.rawSize = row.rawSize or (row.width and { x = row.width, y = row.height })
             return row
         end
+        -- A measured miss takes precedence over the generic 16x16 placeholder.
+        if st.measuredMiss and st.measuredMiss("C_Texture.GetAtlasInfo", atlas, ...) then return end
         return { width = 16, height = 16, rawSize = { x = 16, y = 16 }, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0,
             bottomTexCoord = 1, tilesHorizontally = false, tilesVertically = false, file = 0,
             filename = not env.level9 and "" or nil } -- levels 8 and lower keep the empty filename (#424)

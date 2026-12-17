@@ -761,6 +761,7 @@ return function(env)
         if not i then return nil end
         local tab = tabs()[i]
         if tab and tab.role then return tab.role end
+        if client == "forever" and not tab and i > call("GetNumSpecializations") then return end
         local class = select(2, call("UnitClass", "player"))
         local list = (client == "era" and ERA_ROLES[class]) or ROLES[class]
         return list and list[i] or nil
@@ -1320,11 +1321,13 @@ return function(env)
         def("FindFlyoutSlotBySpellID", function(id) return call("C_SpellBook.FindFlyoutSlotBySpellID", id) end)
         def("GetFlyoutInfo", function(id)
             local r = info(id)
+            if not r and client == "forever" then return end
             if not r then return nil, nil, 0, false end
             return r.name, r.description, r.numSlots, r.isKnown
         end)
         def("GetFlyoutSlotInfo", function(id, index)
             local r = slotData(id, index)
+            if not r and client == "forever" and not row(id) then return end
             if not r then return nil, nil, false, nil end
             return r.spellID, r.overrideSpellID, r.isKnown, r.name, r.specID
         end)
@@ -1838,16 +1841,19 @@ return function(env)
     -- wiki: API C_ActionBar.GetActionCooldownDuration(slot), GetActionChargeDuration(slot), GetActionLossOfControlCooldownDuration(slot): the span of the
     -- slot's cooldown, of its charge recharge and of its loss-of-control lock, nothing for an empty slot.
     def("C_ActionBar.GetActionCooldownDuration", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local info = call("C_ActionBar.GetActionCooldown", slot)
         if type(info) ~= "table" or not call("C_ActionBar.HasAction", slot) then return nil end -- an empty slot answers a table (gap S1), but no span
         return newDuration(info.startTime, info.duration, info.modRate)
     end)
     def("C_ActionBar.GetActionChargeDuration", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local info = call("C_ActionBar.GetActionCharges", slot)
-        if type(info) ~= "table" then return nil end
+        if type(info) ~= "table" or info.maxCharges == 0 then return nil end
         return newDuration(info.cooldownStartTime, info.cooldownDuration, info.chargeModRate)
     end)
     def("C_ActionBar.GetActionLossOfControlCooldownDuration", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local info = call("C_ActionBar.GetActionLossOfControlCooldown", slot)
         if type(info) == "table" then return newDuration(info.startTime, info.duration) end
         local start, duration = call("GetActionLossOfControlCooldown", slot)
@@ -1863,7 +1869,8 @@ return function(env)
     -- wiki: API C_UnitAuras.GetAuraDuration(unit, auraInstanceID): the span of the aura's data (expirationTime - duration to expirationTime).
     def("C_UnitAuras.GetAuraDuration", function(unit, auraInstanceID)
         local data = call("C_UnitAuras.GetAuraDataByAuraInstanceID", unit, auraInstanceID)
-        if type(data) ~= "table" or not data.duration or data.duration <= 0 or not data.expirationTime then return nil end
+        if type(data) ~= "table" then return end
+        if not data.duration or data.duration <= 0 or not data.expirationTime then return nil end
         return newDuration(data.expirationTime - data.duration, data.duration)
     end, true)
     -- wiki: API C_UnitAuras.GetAuraDispelTypeColor(unit, auraInstanceID, curve): the color the curve gives the aura's dispel type; without a curve the

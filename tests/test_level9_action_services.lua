@@ -58,4 +58,36 @@ test("Forever accepts a configured bottom-left action bar request once", functio
     end, W.FOREVER)
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " action queries distinguish rejected, empty and occupied slots", function()
+        W.ok(9, function(ctx)
+            local bar = C_ActionBar
+            for _, slot in ipairs({ 0, 1459, 6603 }) do
+                assert(select("#", GetActionInfo(slot)) == 0)
+                for _, name in ipairs({ "HasAction", "GetActionTexture", "GetActionCooldown", "GetActionDisplayCount",
+                    "GetActionCharges", "GetActionLossOfControlCooldownInfo", "IsActionInRange",
+                    "GetActionChargeDuration", "GetActionCooldownDuration", "GetActionLossOfControlCooldownDuration" }) do
+                    assert(select("#", bar[name](slot)) == 0, name)
+                end
+                assert(bar.IsAssistedCombatAction(slot) == false)
+            end
+            assert(select("#", GetActionInfo(133)) == 0)
+            assert(bar.HasAction(133) == false and bar.GetActionDisplayCount(133) == "")
+            assert(bar.GetActionCooldown(133).isEnabled == false and bar.GetActionCharges(133).maxCharges == 0)
+            assert(bar.GetActionLossOfControlCooldownInfo(133).isActive == false)
+            for _, f in ipairs({ bar.GetActionTexture, bar.IsActionInRange, bar.GetActionChargeDuration,
+                bar.GetActionCooldownDuration, bar.GetActionLossOfControlCooldownDuration }) do
+                assert(select("#", f(133)) == 1 and f(133) == nil)
+            end
+            ctx.character({ actionbars = {
+                [133] = { type = "item", id = 159, texture = 132794 },
+                [1459] = { type = "spell", id = 133 },
+            } })
+            assert(select("#", GetActionInfo(133)) == 2 and select(2, GetActionInfo(133)) == 159)
+            assert(bar.HasAction(1459) and select("#", GetActionInfo(1459)) == 3)
+            assert(bar.HasAction(133) and bar.GetActionTexture(133) == 132794)
+        end, client == "forever" and W.FOREVER or W.ERA)
+    end)
+end
+
 W.finish()

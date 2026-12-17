@@ -191,6 +191,19 @@ local CAPI_AREA = { ["C_CooldownViewer.GetCooldownViewerCooldownInfo"] = "cooldo
 local SPECIAL_OVER = { ["fake_blizzard.lua"] = true, ["capi-state"] = true }
 
 return function(st, data)
+    -- Model fallbacks may use a measured miss, never a neighboring template.
+    function st.measuredMiss(path, ...)
+        local rows = data and data[path]
+        if not rows or not st.surface then return end
+        local parts = keyParts(...)
+        if parts.approximate then return end
+        local row = rows[table.concat(parts, ",")]
+        if not row or row.build ~= st.surface.build then return end
+        if row.n ~= 0 and not (path == "GetInventoryItemID" and row.n == 1 and row.v["1"] == 0) then return end
+        if st.onMeasured then st.onMeasured(path, "exact", row.build, false) end
+        return row
+    end
+
     -- Index only the stable ID, name and role. Do not synthesize a name
     -- from a redacted string or borrow a specialization from another build.
     st.specByID = {}

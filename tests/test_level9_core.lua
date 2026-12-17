@@ -12539,9 +12539,9 @@ end)
 test("level 9: the spellbook has one empty General tab", function()
     local function f()
         local name, _, offset, num = GetSpellTabInfo(1)
-        return GetNumSpellTabs(), name, offset, num, GetSpellTabInfo(2), GetSpellBookItemName(1, "spell")
+        return GetNumSpellTabs(), name, offset, num, GetSpellTabInfo(2), select("#", GetSpellBookItemName(1, "spell"))
     end
-    T.eq(ok(9, f, ERA), "returned [1, General, 0, 0, nil, nil]")
+    T.eq(ok(9, f, ERA), "returned [1, General, 0, 0, nil, 0]")
     T.eq(ok(8, function() return select("#", GetNumSpellTabs()) end, ERA), "returned [0]")
 end)
 

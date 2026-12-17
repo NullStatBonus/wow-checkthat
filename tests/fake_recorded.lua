@@ -89,9 +89,9 @@ return function(st, rec, ctx)
     end
     if next(atlases) then
         install("C_Texture.GetAtlasInfo", function(before)
-            return function(name)
+            return function(name, ...)
                 local e, key = atlas(name)
-                if not e then return before(name) end
+                if not e then return before(name, ...) end
                 local out = copy(e)
                 out.elementName = out.elementName or key
                 out.rawSize = out.rawSize or (out.width and { x = out.width, y = out.height }) or nil
@@ -461,10 +461,13 @@ return function(st, rec, ctx)
         field({ "GetItemSetInfo", "C_Item.GetItemSetInfo" }, function(e) if e.set ~= nil then return e.set end end)
         field({ "IsItemKeystoneByID", "C_Item.IsItemKeystoneByID" }, function(e) if e.isKeystone ~= nil then return e.isKeystone end end)
         each({ "GetItemStats", "C_Item.GetItemStats" }, function(before)
-            return function(x, into, ...)
+            return function(x, ...)
+                -- CTProbe harvests stats by item link. Numeric IDs have separate measured answers.
+                if type(x) == "number" then return before(x, ...) end
                 local id = idOf(x)
                 local e = id and items[id]
-                if not (e and type(e.stats) == "table") then return before(x, into, ...) end
+                if not (e and type(e.stats) == "table") then return before(x, ...) end
+                local into = ...
                 local out = type(into) == "table" and into or {}
                 for k, v in pairs(e.stats) do out[k] = v end
                 return out

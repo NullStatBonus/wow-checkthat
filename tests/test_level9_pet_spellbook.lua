@@ -10,13 +10,17 @@ for _, client in ipairs(W.BOTH) do
             local playerBank = era and BOOKTYPE_SPELL or Enum.SpellBookSpellBank.Player
             local petBank = era and BOOKTYPE_PET or Enum.SpellBookSpellBank.Pet
             local function checkEmpty(slot)
-                T.eq(api.GetSpellBookItemName(slot, petBank), nil)
-                T.eq(api.GetSpellBookItemTexture(slot, petBank), nil)
-                T.eq(api.GetSpellBookItemInfo(slot, petBank), nil)
+                T.eq(select("#", api.GetSpellBookItemName(slot, petBank)), 0, "Name")
+                T.eq(select("#", api.GetSpellBookItemTexture(slot, petBank)), 0, "Texture")
+                T.eq(select("#", api.GetSpellBookItemInfo(slot, petBank)), 0, "Info")
             end
 
             ctx.character({ spellbook = { tabs = { { spells = { { id = 133, name = "Fireball", icon = 135812 } } } } } })
             checkEmpty(1)
+            for _, query in ipairs({ api.GetSpellBookItemInfo, api.GetSpellBookItemName, api.GetSpellBookItemTexture }) do
+                T.eq(select("#", query(2589, playerBank)), 0)
+                if era then T.eq(select("#", query(1)), 0) end
+            end
             local pet = { guid = "Pet-0-1-2-3-4", name = "Cat", spells = 1, actions = { { name = "Bite", spellID = 17253 } } }
             ctx.character({ pet = pet })
             checkEmpty(1)

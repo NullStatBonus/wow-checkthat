@@ -2099,6 +2099,16 @@ On Era 71313 and Forever 71427, `/ctp finish` observed the following in a single
 - Both reported default transmog filters and all source filters checked. The collection filter query returned true on Era and false on Forever. Neither was loading search data. The Forever model uses this distinction for the default state. Explicit collection choices still drive the query (#928).
 - Both returned the original scratch table as the sole result of `table.freeze`. The frozen flag changed from false to true. No write was attempted. Write enforcement remains outside the verified contract.
 
+## Query result counts (#932)
+
+Era 71313 and Forever 71427 distinguish no results from one nil. Use `select("#", ...)` to test the count. Ungrouped maps, absent spellbook entries and idle casting queries can return no results. A known map with no children still has an empty list. Empty action slots and rejected slot arguments have separate tests. Sampled invalid IDs do not establish a maximum ID.
+
+Both clients returned `false, "", 0, 0, nil, 0, 0` for an empty first totem slot. The last two positions follow TotemDocumentation for configured active totems. The player GUID query returned seven fields on Era and eight on Forever, with level last on Forever. These observations do not establish active totem values or unknown player data.
+
+Both clients returned three item levels and three expertise percentages. Camelot PaperDollFrame reads the third item level as PvP. The model uses the equipment average unless the fixture specifies a PvP value. Era returned one ranged haste value, six attack values for both hands and two attack speeds. Forever returned two ranged haste values and three attack speeds. Missing offhand speed stays nil. Idle inventory cooldowns returned three zeroes on Era. Forever appended false. CooldownViewer identifies the fourth field as the global cooldown flag. Active cooldowns use fixtures.
+
+Level 9 uses exact current samples for an absent atlas after fixture lookup, numeric unit comparisons that returned nothing and equipment queries with the slot omitted. For example, `GetInventoryItemID("player")` returned no results on Era and one zero on Forever. An explicit nil slot is a different call. These exceptions do not use neighboring samples.
+
 ## CTProbe argument matching
 
 CTProbe `valueArgs` converts decimal digits to numbers and resolves `guid:` tokens with `UnitGUID`. Both pinned value bundles record `UnitHasPowerType` at `player,1`. This is evidence for two arguments. The offline matcher preserves the earlier return for colliding keys but reports `nearest` when it loses argument type, boundaries or GUID identity. The same limit applies when measured wrappers ignore extra arguments. These cases provide no evidence that the game accepts the other input.

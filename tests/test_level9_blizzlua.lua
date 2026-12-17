@@ -10721,8 +10721,8 @@ end)
 test("level 9: unit queries answer for the player and for a unit that is not there (docobj)", function()
     local function f()
         return UnitHealthPercent("player"), UnitHealthPercent("target"), UnitPowerPercent("player"), UnitReaction("player", "player"),
-            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player"):IsZero(),
-            UnitChannelDuration("player"):IsZero(), GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
+            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player") == nil,
+            UnitChannelDuration("player") == nil, GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
             UnitTokenFromGUID("Creature-0") == nil, GetPlayerFacing(), GetXPExhaustion() == nil
     end
     T.eq(ok(9, f, FOREVER), "returned [1, 0, 0, 5, true, true, true, true, true, player, true, 0, true]") -- gap U4: a fresh Warrior has no rage

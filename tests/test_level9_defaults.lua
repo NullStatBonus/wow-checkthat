@@ -2947,7 +2947,7 @@ test("level 9 bar-api: UnitCastingInfo and UnitChannelInfo answer from the casti
             UnitSpellTargetName("target"), UnitSpellTargetClass("target"))
         ctx.character({ casting = false })
         return idle .. "#" .. mid .. "#" .. J(UnitCastingInfo("target"), UnitChannelInfo("player")) .. "#" .. table.concat(got, ",")
-    end, FOREVER), "returned [nil|nil#Fireball|3000|1000|false|true|true|133|nil|Arcane Missiles|5000|false|5143|nil|Tester|WARRIOR#nil|nil#UNIT_SPELLCAST_CHANNEL_START|player|nil|5143,UNIT_SPELLCAST_START|target|Cast-3-0-0-0-133-0000000000|133,UNIT_SPELLCAST_STOP|target|Cast-3-0-0-0-133-0000000000|133]")
+    end, FOREVER), "returned [nil#Fireball|3000|1000|false|true|true|133|nil|Arcane Missiles|5000|false|5143|nil|Tester|WARRIOR#nil#UNIT_SPELLCAST_CHANNEL_START|player|nil|5143,UNIT_SPELLCAST_START|target|Cast-3-0-0-0-133-0000000000|133,UNIT_SPELLCAST_STOP|target|Cast-3-0-0-0-133-0000000000|133]")
 end)
 
 test("level 9 bar-api: an empowered cast answers its stages and hold time", function()
@@ -2974,7 +2974,7 @@ test("level 9 bar-api: the cursor keeps what is picked up, an action swap goes t
         PickupAction(3)
         ClearCursor()
         return table.concat({ a, b, c, d, J(GetCursorInfo(), HasAction(3)), table.concat(got, ",") }, "#")
-    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118::::::::60::::::::::|h[Minor Healing Potion]|h|r#false|19|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|3|0|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|1|3|0,BAG_UPDATE|0,CURSOR_CHANGED|true|0|1|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|3|0|0,CURSOR_CHANGED|true|0|3|0]")
+    end, ERA), "returned [false#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118::::::::60::::::::::|h[Minor Healing Potion]|h|r#false|19|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|3|0|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|1|3|0,BAG_UPDATE|0,CURSOR_CHANGED|true|0|1|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED|false|3|0|0,CURSOR_CHANGED|true|0|3|0]")
 end)
 
 test("bag transfer cursor events carry the item-to-default payload", function()
@@ -3360,7 +3360,7 @@ test("level 9 bar-api: forms, runes and totems answer from the player's lists", 
             cooldowns = { spells = { [768] = { start = 100, duration = 1.5 } } } })
         return idle .. "#" .. J(GetNumShapeshiftForms(), GetShapeshiftForm(), GetShapeshiftFormID(), GetShapeshiftFormInfo(2)) .. "#" .. J(GetShapeshiftFormCooldown(2)) ..
             "#" .. J(GetRuneCooldown(1), GetRuneType(1), GetRuneCooldown(2)) .. "#" .. J(GetTotemInfo(1)) .. "#" .. J(GetTotemInfo(2))
-    end, ERA), "returned [0|0|nil|false||0|0|nil#2|2|1|134400|Cat Form|true|true|768#100|1.5|1#10|1#true|Searing Totem|5|60|134400#false||0|0|nil]")
+    end, ERA), "returned [0|0|nil|false||0|0|nil|0|0#2|2|1|134400|Cat Form|true|true|768#100|1.5|1#10|1#true|Searing Totem|5|60|134400|nil|nil#false||0|0|nil|0|0]")
 end)
 
 test("level 9 bar-api: the quest giver, the quest log and a turn in answer from the state", function()
@@ -5225,7 +5225,7 @@ test("level 9 bar-api: a clean state gives the old idle answers and a bad area r
         ctx.character({ casting = { player = { name = "X", spellID = 1 } }, questgiver = { available = { { title = "A" } } }, cursor = { type = "item", id = 2589 } })
         ctx.character({ reset = true })
         return J(UnitCastingInfo("player"), GetNumAvailableQuests(), CursorHasItem(), GetCursorInfo())
-    end, ERA), "returned [nil|0|false|nil]")
+    end, ERA), "returned [nil|0|false]")
 end)
 test("level 9 bar-api: abandoning a quest, weapon enchants, inspect range and the guild invite setting answer from the state", function()
     T.eq(ok(9, function(ctx)
@@ -5258,7 +5258,7 @@ do
 
     test("level 9 bar2: a unit's cast answers the cast and channel info and the duration objects, and nothing without a cast", function()
         T.eq(ok(9, function(ctx)
-            local idle = J(nz(UnitCastingInfo("target")), nz(UnitChannelInfo("player")), UnitCastingDuration("player"):IsZero(), UnitChannelDuration("player"):GetTotalDuration())
+            local idle = J(nz(UnitCastingInfo("target")), nz(UnitChannelInfo("player")), select("#", UnitCastingDuration("player")), select("#", UnitChannelDuration("player")))
             ctx.character({ target = { name = "Boar", cast = { name = "Fireball", spellID = 133, duration = 2.5, elapsed = 0.5, notInterruptible = true } },
                 player = { cast = { name = "Fire Breath", spellID = 357208, channel = true, duration = 3, stages = { 1, 1, 1 }, hold = 1 } } })
             local name, text, _, startMs, endMs, trade, castID, noInt, spellID = UnitCastingInfo("target")
@@ -5269,7 +5269,7 @@ do
                 J(d:GetTotalDuration(), r1(d:GetRemainingDuration()), cname, cNoInt, cSpell, empowered, nStages, UnitChannelDuration("player"):GetTotalDuration(),
                 UnitEmpoweredChannelDuration("player"):GetTotalDuration(), UnitEmpoweredChannelDuration("player", true):GetTotalDuration(), #p, r1(p[1] * 3), p[3],
                 r1(ph[1] * 4), ph[3], J(unpack(UnitEmpoweredStageDurations("player"))))
-        end, FOREVER), "returned [nil|nil|true|0#Fireball|Fireball|2500|false|true|133|nil|nil#2.5|2.0|Fire Breath|false|357208|true|3|3|3|4|3|1.0|1|1.0|0.75|1|1|1]")
+        end, FOREVER), "returned [nil|nil|0|0#Fireball|Fireball|2500|false|true|133|nil|nil#2.5|2.0|Fire Breath|false|357208|true|3|3|3|4|3|1.0|1|1.0|0.75|1|1|1]")
     end)
 
     test("level 9 bar2: a bad cast raises with its shape", function()

@@ -7875,7 +7875,7 @@ return function(env)
     end)
     def("C_Item.GetItemGem", function(link, index)
         local gem = gemID(link, index)
-        if not gem then return nil end
+        if not gem then return end
         local info = capi.item(gem)
         return info and info[1] or nil, ("item:%d"):format(gem)
     end)
@@ -8215,6 +8215,12 @@ return function(env)
 
     -- ===== action bars: the slots of ctx.character({ actionbars = ... }) =====
     local function action(slot) local c = C(); return c and c.actionbars[tonumber(slot)] or nil end
+    -- RequiresValidActionSlot (both ActionBarFrame pins). CTProbe rejected these inputs.
+    -- No measured upper bound. Keep explicitly configured slots available.
+    function st.rejectedActionSlot(slot)
+        local n = tonumber(slot)
+        return (n == 0 or n == 1459 or n == 6603) and not action(n)
+    end
     -- SecureTemplates supplies an already resolved action slot.
     def("UseAction", function(slot, unit, button, isKeyPress)
         if action(slot) then
@@ -8229,14 +8235,19 @@ return function(env)
             end
         end)
     end
-    def("C_ActionBar.HasAction", function(slot) return action(slot) ~= nil end)
+    def("C_ActionBar.HasAction", function(slot)
+        if st.rejectedActionSlot(slot) then return end
+        return action(slot) ~= nil
+    end)
     def("C_ActionBar.GetActionTexture", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local f = global("GetActionTexture")
         if f then return f(slot) end
     end)
     -- An empty slot answers a table with isEnabled and isActive false, and isActive is false while no cooldown runs (measured, CTProbe v19, Era 1.15.9
     -- and Forever 1.60.1, gap S1; the rest is chosen).
     def("C_ActionBar.GetActionCooldown", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local a = action(slot)
         if not a then return { startTime = 0, duration = 0, isEnabled = false, isActive = false, modRate = 1 } end
         local s, dur, en = 0, 0, true
@@ -8255,11 +8266,14 @@ return function(env)
         return { startTime = s, duration = dur, isEnabled = en, isActive = dur > 0, modRate = 1 }
     end)
     def("C_ActionBar.GetActionCharges", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local a = action(slot)
-        if a and a.charges then return { currentCharges = a.charges, maxCharges = a.maxCharges or a.charges, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1 } end
+        if not a then return { currentCharges = 0, maxCharges = 0, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1, isActive = false } end
+        if a.charges then return { currentCharges = a.charges, maxCharges = a.maxCharges or a.charges, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1 } end
     end)
     -- A count above the maximum shows the replacement ("*"), a count of 2 or more shows the number, other counts show nothing.
     def("C_ActionBar.GetActionDisplayCount", function(slot, max, replacement)
+        if st.rejectedActionSlot(slot) then return end
         local f = global("GetActionCount")
         local n = f and f(slot) or 0
         if n > (tonumber(max) or 9999) then return replacement or "*" end
@@ -8268,13 +8282,18 @@ return function(env)
     end)
     def("C_ActionBar.EnableActionRangeCheck", function(slot, on) S.rangeChecks[tonumber(slot)] = on and true or nil end)
     def("C_ActionBar.IsActionInRange", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local a = action(slot)
         if a and S.rangeChecks[tonumber(slot)] and a.inRange ~= nil then return a.inRange end
+        return nil
     end)
     def("C_ActionBar.IsAssistedCombatAction", function(slot) local a = action(slot); return a ~= nil and a.assisted == true end)
     def("C_ActionBar.GetActionLossOfControlCooldownInfo", function(slot)
+        if st.rejectedActionSlot(slot) then return end
         local a = action(slot)
-        if a then local l = a.lossOfControl or {}; return { startTime = l.startTime or 0, duration = l.duration or 0, modRate = l.modRate or 1, displayText = l.displayText or "", displayType = l.displayType or 0 } end
+        if not a then return { startTime = 0, duration = 0, modRate = 1, isActive = false, shouldReplaceNormalCooldown = false } end
+        local l = a.lossOfControl or {}
+        return { startTime = l.startTime or 0, duration = l.duration or 0, modRate = l.modRate or 1, displayText = l.displayText or "", displayType = l.displayType or 0 }
     end)
 
     -- ===== the quest log =====
@@ -8284,7 +8303,11 @@ return function(env)
         local n = rawget(_G, "MAX_QUESTLOG_QUESTS")
         return type(n) == "number" and n or (client == "era" and 20 or 40)
     end)
-    def("C_QuestLog.GetQuestInfo", function(id) local q = questById(id); return q and q.title or nil end)
+    def("C_QuestLog.GetQuestInfo", function(id)
+        if client == "era" and id == 0 then return end
+        local q = questById(id)
+        return q and q.title or nil
+    end)
     def("C_QuestLog.IsFailed", function(id) local q = questById(id); return q ~= nil and q.failed == true end)
     def("C_QuestLog.IsPushableQuest", function(id) local q = questById(id); return q ~= nil and q.pushable == true end)
     local function watch(id, on)
@@ -8339,7 +8362,7 @@ return function(env)
         if q and q.worldWatchType ~= nil then return q.worldWatchType end
         if q and q.watched then local e = rawget(_G, "Enum"); return type(e) == "table" and type(e.QuestWatchType) == "table" and e.QuestWatchType.Manual or 1 end
     end)
-    def("C_QuestLog.GetNextWaypointText", function(id) local q = questById(id); return q and q.waypointText or nil end)
+    def("C_QuestLog.GetNextWaypointText", function(id) local q = questById(id); if q and q.waypointText then return q.waypointText end end)
     def("C_QuestLog.GetSelectedQuest", function() local qs = quests(); return qs.selectedQuestID or 0 end)
     def("C_QuestLog.SetSelectedQuest", function(id)
         local qs = quests()
@@ -8518,7 +8541,7 @@ return function(env)
     end)
     def("C_EquipmentSet.GetEquipmentSetInfo", function(id)
         local s = setById(id)
-        if not s then return nil end
+        if not s then return end
         local _, _, n, eq, inv, ignored = resolve(s)
         return s.name, s.icon or 134400, s.id, n > 0 and eq == n, n, eq, inv, n - eq - inv, ignored
     end)
@@ -8638,7 +8661,7 @@ return function(env)
     def("C_MountJournal.GetNumMounts", function() return #S.mounts end)
     def("C_MountJournal.GetMountInfoByID", function(id)
         local m = mount(id)
-        if not m then return nil end
+        if not m then return end
         return m.name, m.spellID, m.icon or 134400, m.isActive == true, m.isUsable ~= false and m.isCollected ~= false, m.sourceType or 0, m.isFavorite == true,
             m.isFactionSpecific == true, m.faction, m.shouldHideOnChar == true, m.isCollected ~= false, m.mountID, m.isSteadyFlight == true
     end)
@@ -9245,8 +9268,8 @@ return function(env)
     end
 
     -- ===== Mythic+ and challenge mode =====
-    def("C_MythicPlus.GetOwnedKeystoneChallengeMapID", function() return S.keystone and S.keystone.mapID or 0 end)
-    def("C_MythicPlus.GetOwnedKeystoneLevel", function() return S.keystone and S.keystone.level or 0 end)
+    def("C_MythicPlus.GetOwnedKeystoneChallengeMapID", function() if S.keystone then return S.keystone.mapID end end)
+    def("C_MythicPlus.GetOwnedKeystoneLevel", function() if S.keystone then return S.keystone.level end end)
     local CM = function() return S.challenge end
     def("C_ChallengeMode.IsChallengeModeActive", function() return S.challengeMode == true or CM().active ~= nil end)
     def("C_ChallengeMode.GetActiveChallengeMapID", function() local a = CM().active; return a and a.mapID or nil end)
@@ -9542,7 +9565,7 @@ return function(env)
 
     -- ===== Azerite, scenarios, Battle.net =====
     local function azeriteLocation(a) return a and (a.location or { bagID = a.bagID or 0, slotIndex = a.slotIndex or 1 }) or nil end
-    def("C_AzeriteItem.FindActiveAzeriteItem", function() return azeriteLocation(S.azerite) end)
+    def("C_AzeriteItem.FindActiveAzeriteItem", function() if S.azerite then return azeriteLocation(S.azerite) end end)
     def("C_AzeriteItem.IsAzeriteItemAtMaxLevel", function() local a = S.azerite; return a and (a.level or 0) >= (a.maxLevel or 50) or false end)
     def("C_AzeriteItem.GetAzeriteItemXPInfo", function() local a = S.azerite; if a then return a.xp or 0, a.totalLevelXP or 0 end end)
     def("C_AzeriteItem.GetPowerLevel", function() local a = S.azerite; if a then return a.level or 0 end end)
@@ -12566,7 +12589,7 @@ return function(env)
             if row then return copy(row) end
         end
         def("C_ScenarioInfo.GetCriteriaInfoByStep", criterion)
-        def("C_ScenarioInfo.GetCriteriaInfo", function(i) return criterion(nil, i) or nil end)
+        def("C_ScenarioInfo.GetCriteriaInfo", function(i) return criterion(nil, i) end)
         def("C_ScenarioInfo.GetUnitCriteriaProgressValues", function(unit)
             local s = S.scenario
             local p = s and s.unitProgress and s.unitProgress[unit]
@@ -12863,7 +12886,11 @@ return function(env)
         end)
     end
     def("C_Map.GetAreaInfo", function(id) return S.areas[id] end)
-    def("C_Map.GetMapGroupID", function(mapID) local m = maps[mapID]; return S.mapGroups[mapID] or (m and m.group) or nil end)
+    def("C_Map.GetMapGroupID", function(mapID)
+        local m = maps[mapID]
+        local group = S.mapGroups[mapID] or (m and m.group)
+        if group then return group end
+    end)
     def("C_Map.GetMapGroupMembersInfo", function(group)
         local out = {}
         for id, m in pairs(maps) do

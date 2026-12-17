@@ -406,7 +406,7 @@ test("level 9 character: action bar slots answer type, id, texture and count", f
         local got = watch("ACTIONBAR_SLOT_CHANGED")
         ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 4 } } } }, actionbars = { [1] = { type = "spell", id = 78 }, [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, text = "Sap" } } })
         return J(J(GetActionInfo(1)), J(GetActionInfo(2)), GetActionInfo(9), HasAction(1), HasAction(9), GetActionTexture(1), GetActionCount(2), GetActionText(3), table.concat(got, ","))
-    end, ERA), "returned [spell|78||item|118||nil|true|false|132282|4|Sap|ACTIONBAR_SLOT_CHANGED|1,ACTIONBAR_SLOT_CHANGED|2,ACTIONBAR_SLOT_CHANGED|3]")
+    end, ERA), "returned [spell|78||item|118|nil|true|false|132282|4|Sap|ACTIONBAR_SLOT_CHANGED|1,ACTIONBAR_SLOT_CHANGED|2,ACTIONBAR_SLOT_CHANGED|3]")
 end)
 
 test("group fixture: a ready check needs authority, ignores duplicates and expires on the clock", function()
@@ -3592,7 +3592,7 @@ test("bar-capi state: C_Item.PickupItem fills the cursor, GetItemGem reads the l
         local got = watch("CURSOR_CHANGED")
         C_Item.PickupItem(12640)
         local link = "|cffa335ee|Hitem:12784:0:12640:0:0:0:0:0:60|h[x]|h|r"
-        local r = J(C_Item.IsCurrentItem(12640), C_Item.IsCurrentItem(12784), (C_Item.GetItemGem(link, 1)), C_Item.GetItemGem(link, 2))
+        local r = J(C_Item.IsCurrentItem(12640), C_Item.IsCurrentItem(12784), (C_Item.GetItemGem(link, 1)), (C_Item.GetItemGem(link, 2)))
         C_Item.PickupItem(12784) -- the cursor already holds an item: the old cursor type is 1
         ctx.advance(0)
         return r .. "#" .. table.concat(got, ",")
@@ -3642,7 +3642,7 @@ end)
 test("bar-capi state: the action bar functions answer from the slots of the character", function()
     T.eq(ok(9, function(ctx)
         local empty = C_ActionBar.GetActionCooldown(1) -- gap S1: an empty slot answers a table, not enabled and not active (measured)
-        local idle = J(C_ActionBar.HasAction(1), C_ActionBar.GetActionTexture(1), empty.isEnabled, C_ActionBar.GetActionCharges(1), (C_ActionBar.IsActionInRange(1)))
+        local idle = J(C_ActionBar.HasAction(1), C_ActionBar.GetActionTexture(1), empty.isEnabled, C_ActionBar.GetActionCharges(1).maxCharges, (C_ActionBar.IsActionInRange(1)))
         ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 12 } } } }, actionbars = { [1] = { type = "spell", id = 78, charges = 2, maxCharges = 3, inRange = false, assisted = true },
             [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, lossOfControl = { startTime = 5, duration = 3, displayText = "Stun", displayType = 2 } } } })
         local range1 = C_ActionBar.IsActionInRange(1)
@@ -3652,10 +3652,10 @@ test("bar-capi state: the action bar functions answer from the slots of the char
         local loc = C_ActionBar.GetActionLossOfControlCooldownInfo(3)
         local out = J(C_ActionBar.HasAction(1), C_ActionBar.HasAction(9), range1, C_ActionBar.IsActionInRange(1), ch.currentCharges, ch.maxCharges, cd.duration, cd.isEnabled,
             C_ActionBar.IsAssistedCombatAction(1), C_ActionBar.IsAssistedCombatAction(2), C_ActionBar.GetActionDisplayCount(2, 9, "*"), C_ActionBar.GetActionDisplayCount(2, 99, "*"),
-            C_ActionBar.GetActionDisplayCount(1, 9, "*"), loc.displayText, loc.duration, C_ActionBar.GetActionLossOfControlCooldownInfo(9))
+            C_ActionBar.GetActionDisplayCount(1, 9, "*"), loc.displayText, loc.duration, C_ActionBar.GetActionLossOfControlCooldownInfo(9).isActive)
         C_ActionBar.EnableActionRangeCheck(1, false)
         return idle .. "#" .. out .. "#" .. tostring((C_ActionBar.IsActionInRange(1)))
-    end), "returned [false|nil|false|nil|nil#true|false|nil|false|2|3|0|true|true|false|*|12||Stun|3#nil]")
+    end), "returned [false|nil|false|0|nil#true|false|nil|false|2|3|0|true|true|false|*|12||Stun|3|false#nil]")
 end)
 
 test("quest payout survives reload before login callbacks and cannot be collected twice", function()
@@ -4995,7 +4995,7 @@ test("bar-capi state: loss of control, loot history, engraving, keystone, azerit
     T.eq(ok(9, function(ctx)
         local idle = J(C_LossOfControl.GetActiveLossOfControlDataCount(), C_LossOfControl.GetActiveLossOfControlData(1), C_LootHistory.GetNumItems(), C_LootHistory.GetItem(1),
             C_Engraving.GetRuneForEquipmentSlot(5), C_MythicPlus.GetOwnedKeystoneLevel(), C_MythicPlus.GetOwnedKeystoneChallengeMapID(), C_AzeriteItem.FindActiveAzeriteItem(),
-            C_AzeriteItem.IsAzeriteItemAtMaxLevel(), C_Scenario.GetStepInfo(), C_ScenarioInfo.GetCriteriaInfo(1))
+            C_AzeriteItem.IsAzeriteItemAtMaxLevel(), C_Scenario.GetStepInfo(), (C_ScenarioInfo.GetCriteriaInfo(1)))
         ctx.state({ lossOfControl = { { locType = "STUN", displayText = "Stunned", duration = 4 } },
             lootHistory = { { rollID = 5, itemLink = "[Sword]", players = { { name = "Ann", class = "MAGE", rollType = 1, roll = 90, isWinner = true }, { name = "Me", isMe = true } }, winnerIdx = 1, isDone = true } },
             engravings = { enabled = true, [5] = { name = "Rune", equipmentSlot = 5 } }, keystone = { mapID = 375, level = 12 },
@@ -5005,8 +5005,8 @@ test("bar-capi state: loss of control, loot history, engraving, keystone, azerit
         return idle .. "#" .. J(C_LossOfControl.GetActiveLossOfControlDataCount(), loc.locType, C_LootHistory.GetNumItems(), loot, J(C_LootHistory.GetPlayerInfo(1, 1)), J(C_LootHistory.GetPlayerInfo(1, 2)),
             C_Engraving.IsEngravingEnabled(), C_Engraving.GetRuneForEquipmentSlot(5).name, C_MythicPlus.GetOwnedKeystoneLevel(), C_MythicPlus.GetOwnedKeystoneChallengeMapID(),
             type(C_AzeriteItem.FindActiveAzeriteItem()), C_AzeriteItem.IsAzeriteItemAtMaxLevel(), J(C_AzeriteItem.GetAzeriteItemXPInfo()), C_AzeriteItem.GetPowerLevel(), C_AzeriteItem.IsAzeriteItemEnabled(),
-            J(C_Scenario.GetStepInfo()), C_ScenarioInfo.GetCriteriaInfo(1).totalQuantity, C_ScenarioInfo.GetCriteriaInfo(2))
-    end, ERA), "returned [0|nil|0|nil|nil|0|0|nil|false|nil|nil#1|STUN|1|5|[Sword]|2|true|1|false|Ann|MAGE|1|90|true|false|Me|nil|nil|nil|false|true|true|Rune|12|375|table|true|10|100|50|true|Brawl|2|3|0|false|false|false|0|0|5|nil]")
+            J(C_Scenario.GetStepInfo()), C_ScenarioInfo.GetCriteriaInfo(1).totalQuantity, (C_ScenarioInfo.GetCriteriaInfo(2)))
+    end, ERA), "returned [0|nil|0|nil|nil|nil|nil|nil|false|nil|nil#1|STUN|1|5|[Sword]|2|true|1|false|Ann|MAGE|1|90|true|false|Me|nil|nil|nil|false|true|true|Rune|12|375|table|true|10|100|50|true|Brawl|2|3|0|false|false|false|0|0|5|nil]")
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do

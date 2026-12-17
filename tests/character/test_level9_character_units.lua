@@ -6036,7 +6036,7 @@ test("paper doll: cursor moves real copies, rejects wrong slots and releases equ
         EquipCursorItem(5)
         local x = J(fits(11), fits(5), p.CanAutoEquipCursorItem(), CursorHasItem(), b.GetContainerItemID(0, 1))
         AutoEquipCursorItem()
-        local y = J(GetInventoryItemID("player", 11), GetInventoryItemLink("player", 12), CursorHasItem(), b.GetContainerItemID(0, 1))
+        local y = J(GetInventoryItemID("player", 11), GetInventoryItemLink("player", 12), CursorHasItem(), (b.GetContainerItemID(0, 1)))
         local loc = ItemLocation:CreateFromEquipmentSlot(12)
         PickupInventoryItem(12)
         local z = J(IsInventoryItemLocked(12), C_Item.IsLocked(loc), select(3, GetCursorInfo()))

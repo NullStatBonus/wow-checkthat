@@ -792,7 +792,9 @@ return function(env)
     onUnit("UnitGUID", function(r) return r.guid end)
     onUnit("UnitIsPlayer", function(r) return r.player and true or false end, false)
     local function realm(name) return (lower(name) or ""):gsub("[%s%-']", "") end
-    d.UnitIsUnit = function(a, b)
+    d.UnitIsUnit = function(a, b, ...)
+        if type(a) == "number" and type(b) == "number" and select("#", ...) == 0
+            and st.measuredMiss and st.measuredMiss("UnitIsUnit", a, b) then return end
         if same(a, b) then return true end
         -- READY_CHECK carries the initiator's group name instead of a unit
         -- token. Preserve token resolution and reject a different realm.
@@ -973,7 +975,11 @@ return function(env)
         if curve then return curve:Evaluate(ratio) end
         return ratio
     end, 0)
-    onUnit("UnitPowerType", function(r) local id, token = powerOf(r); return id, token, nil, nil, nil end)
+    onUnit("UnitPowerType", function(r, _, index)
+        if index and index ~= 0 then return end
+        local id, token = powerOf(r)
+        return id, token, nil, nil, nil
+    end)
     onUnit("UnitIsDead", function(r) return r.dead and true or false end, false)
     onUnit("UnitIsGhost", function(r) return r.ghost and true or false end, false)
     onUnit("UnitIsDeadOrGhost", function(r) return (r.dead or r.ghost) and true or false end, false)
@@ -1011,8 +1017,14 @@ return function(env)
     onUnit("UnitIsCorpse", function(r) return r.dead and r.corpse and true or false end, false)
     for path, flag in pairs({ UnitIsBossMob = "boss", UnitIsBattlePetCompanion = "battlePetCompanion",
         UnitIsWildBattlePet = "wildBattlePet", UnitIsMercenary = "mercenary", UnitIsLieutenant = "lieutenant", UnitIsPVPSanctuary = "sanctuary",
-        UnitHasVehiclePlayerFrameUI = "vehicle", UnitHasLFGDeserter = "deserter", UnitHasLFGRandomCooldown = "randomCooldown" }) do
+        UnitHasVehiclePlayerFrameUI = "vehicle" }) do
         onUnit(path, function(r) return r[flag] and true or false end, false)
+    end
+    for path, flag in pairs({ UnitHasLFGDeserter = "deserter", UnitHasLFGRandomCooldown = "randomCooldown" }) do
+        def(path, function(_, u)
+            local r = unitRec(u)
+            if r then return r[flag] == true end
+        end)
     end
     -- UnitIsBattlePet answers one nil for a unit that is no battle pet (measured: CTProbe v16, Era 1.15.9, gap U5), true for one the state marks.
     onUnit("UnitIsBattlePet", function(r) return r.battlePet and true or nil end)
@@ -1233,7 +1245,7 @@ return function(env)
     d.GetXPExhaustion = function() return S.rest and S.rest.exhaustion or nil end
     local function stat(name, default) return function() local s = S.stats or {}; local v = s[name]; if v == nil then return default end; return v end end
     d.GetMeleeHaste = stat("meleeHaste", 0)
-    d.GetExpertisePercent = function() local s = S.stats or {}; return s.expertise or 0, s.offhandExpertise or s.expertise or 0 end
+    d.GetExpertisePercent = function() local s = S.stats or {}; return s.expertise or 0, s.offhandExpertise or s.expertise or 0, s.rangedExpertise or 0 end
     -- EssenceFramePlayer.lua queries both rates for a specific resource.
     -- The older regenBase/regenCombat fields describe the current power.
     d.GetPowerRegenForPowerType = function(kind)
@@ -1309,12 +1321,22 @@ return function(env)
             slot = tonumber(slot)
             return lower(u) == "player" and slot and slot >= 1 and slot <= 19 and slot % 1 == 0
         end
-        d.GetInventoryItemLink = function(u, slot)
+        d.GetInventoryItemLink = function(u, ...)
+            if select("#", ...) == 0 and st.measuredMiss and st.measuredMiss("GetInventoryItemLink", u) then return end
+            local slot = ...
             local item = worn(u, slot)
             if not item and playerGear(u, slot) then return end
             return item and item.link
         end
-        d.GetInventoryItemID = function(u, slot)
+        d.GetInventoryItemID = function(u, ...)
+            if select("#", ...) == 0 and st.measuredMiss then
+                local miss = st.measuredMiss("GetInventoryItemID", u)
+                if miss then
+                    if miss.n == 0 then return end
+                    return 0
+                end
+            end
+            local slot = ...
             local item = worn(u, slot)
             if playerGear(u, slot) then
                 if not item then return end
@@ -1370,12 +1392,17 @@ return function(env)
         return start, dur, 1, r.modRate or 1
     end
     d.GetInventoryItemCooldown = function(u, slot)
-        if lower(u) ~= "player" then return nil end
-        local a, b = cdOf("inventory", tonumber(slot))
-        return a, b, 1
+        local key = lower(u) == "player" and tonumber(slot) or nil
+        local row = S.cooldowns.inventory and S.cooldowns.inventory[key]
+        local a, b = cdOf("inventory", key)
+        local enabled = row and 1 or 0
+        if client == "forever" then return a, b, enabled, row and row.isOnGCD == true or false end
+        return a, b, enabled
     end
     d.GetInventorySlotInfo = function(name)
         local id = SLOT_NAMES[type(name) == "string" and name:upper() or ""]
+        -- Forever 71427 accepts string and numeric names even when no slot matches.
+        if not id and client == "forever" and (type(name) == "string" or type(name) == "number") then return end
         if not id then error("Usage: GetInventorySlotInfo(\"slot\"): unknown slot " .. tostring(name), 2) end
         return id, "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. SLOT_ART[id], false
     end
@@ -1684,9 +1711,14 @@ return function(env)
     -- it does not have answers 0, 0, 0. An id past the game's data (more than 9999999, such as the probe's 999999999) stands for such an id here.
     local function pastData(k) return type(k) == "number" and k > 9999999 end
     st.pastData = pastData
-    d.GetSpellCooldown = function(s) local k = spellKey(s); if k == nil then return end; return cdOf("spells", k) end
+    d.GetSpellCooldown = function(s, bank)
+        local k = spellKey(s)
+        if k == nil or bank == "player" or bank == "target" then return end
+        if type(k) == "string" and st.missingSpell(k) then return end
+        return cdOf("spells", k)
+    end
     d["C_Spell.GetSpellCooldown"] = function(s)
-        local k = spellKey(s); if k == nil or pastData(k) then return end
+        local k = spellKey(s); if k == nil or pastData(k) or st.missingSpell(k) then return end
         local a, b, c, m = cdOf("spells", k)
         return { startTime = a, duration = b, isEnabled = c == 1, modRate = m }
     end
@@ -2143,7 +2175,11 @@ return function(env)
         end
         return out
     end
-    d["C_QuestLog.GetQuestObjectives"] = function(id) local _, q = byId(id); return q and objectives(q) or {} end
+    d["C_QuestLog.GetQuestObjectives"] = function(id)
+        if client == "era" and id == 0 then return end
+        local _, q = byId(id)
+        return q and objectives(q) or {}
+    end
     -- Blizzard_GameTooltip/Mainline/GameTooltip.lua uses the quest ID and one-based objective index.
     d.GetQuestObjectiveInfo = function(id, index)
         local _, q = byId(id)
@@ -2343,7 +2379,7 @@ return function(env)
             flags[1] == true, flags[2] == true, flags[3] == true
     end
     d.GetQuestIndexForWatch = function(n) return questRow(watched()[n]) end
-    d.IsQuestWatched = function(i) local q = logEntry(i); return q ~= nil and not q.header and q.watched and true or false end
+    d.IsQuestWatched = function(i) local q = logEntry(i); if q then return not q.header and q.watched and true or false end end
     if client == "era" then
         d.IsQuestHardWatched = function(i)
             local q = logEntry(i)
@@ -2379,6 +2415,15 @@ return function(env)
         for _, s in ipairs((book())) do if s.id == id then return true end end
         return false
     end
+    -- CTProbe values on both tracks. Preserve uncatalogued IDs and explicit fixture spells.
+    function st.missingSpell(k)
+        if k ~= 0 and k ~= 2 and k ~= "player" and k ~= "target" then return false end
+        if S.cooldowns.spells and S.cooldowns.spells[k] or S.player.spellCosts and S.player.spellCosts[k] or knows(k) then return false end
+        if type(k) == "string" then
+            for _, s in ipairs((book())) do if s.name == k then return false end end
+        end
+        return true
+    end
     d.GetNumSpellTabs = function() local _, t = book(); return #t end
     -- Eight returns: name, texture, offset, numSpells, isGuild false, offSpecID 0, shouldHide false and a nil (measured, Era 1.15.9, CTProbe v19, gap S2).
     d.GetSpellTabInfo = function(i) local _, t = book(); t = t[i]; if t then return t.name, t.texture, t.offset, t.n, false, 0, false, nil end end
@@ -2389,6 +2434,7 @@ return function(env)
             return entries and entries[i]
         end
         local function legacyBookItem(i, kind)
+            if kind == nil then return end
             if kind == "pet" then return petBookItem(i) end
             return (book())[i]
         end
@@ -2399,16 +2445,14 @@ return function(env)
         d.GetSpellBookItemName = function(i, kind)
             local s = legacyBookItem(i, kind)
             if s then return s.name, s.rank or "", kind == "pet" and s.spellID or s.id end
-            return nil
         end
         d.GetSpellBookItemTexture = function(i, kind)
             local s = legacyBookItem(i, kind)
-            return s and (kind == "pet" and s.texture or s.icon)
+            if s then return kind == "pet" and s.texture or s.icon end
         end
         d.GetSpellBookItemInfo = function(i, kind)
             local s = legacyBookItem(i, kind)
             if s then return "SPELL", kind == "pet" and s.spellID or s.id end
-            return nil
         end
         d["C_SpellBook.GetSpellBookItemName"] = function(i, bank)
             if bank ~= nil and type(bank) ~= "number" then
@@ -2416,21 +2460,20 @@ return function(env)
             end
             local s = spellBookItem(i, bank)
             if s then return s.name, s.rank or "" end
-            return nil
         end
         d["C_SpellBook.GetSpellBookItemTexture"] = function(i, bank)
             local s = spellBookItem(i, bank)
-            return s and (bank == Enum.SpellBookSpellBank.Pet and s.texture or s.icon)
+            if s then return bank == Enum.SpellBookSpellBank.Pet and s.texture or s.icon end
         end
         d["C_SpellBook.GetSpellBookItemInfo"] = function(i, bank)
             if bank == Enum.SpellBookSpellBank.Pet then
                 local s = petBookItem(i)
-                if not s then return nil end
+                if not s then return end
                 return { actionID = s.spellID, spellID = s.spellID, itemType = Enum.SpellBookItemType.Spell,
                     name = s.name, subName = s.rank or "", iconID = s.texture, isPassive = s.passive == true, isOffSpec = false }
             end
             local f, t = book(); local s = f[i]
-            if not s then return nil end
+            if not s then return end
             local line = 1
             for ti, tab in ipairs(t) do if i > tab.offset and i <= tab.offset + tab.n then line = ti end end
             return { actionID = s.id, spellID = s.id, itemType = 1, name = s.name, subName = s.rank or "", iconID = s.icon, isPassive = s.passive and true or false,
@@ -2737,7 +2780,8 @@ return function(env)
     local function action(slot) return S.actionbars[tonumber(slot)] end
     d.GetActionInfo = function(slot)
         local a = action(slot)
-        if not a then return nil end
+        if not a then return end
+        if a.type == "item" and not a.subType then return a.type, a.id end
         return a.type, a.id, a.subType or ""
     end
     d.HasAction = function(slot) return action(slot) ~= nil end
@@ -2817,6 +2861,7 @@ return function(env)
             return findSlots(S.pet and S.pet.actions, set, function(a) return a.actionID == id end)
         end)
         d["C_ActionBar.GetActionLossOfControlCooldown"] = function(slot)
+            if not action(slot) then return end
             local info = _G.C_ActionBar.GetActionLossOfControlCooldownInfo(slot)
             if info then return info.startTime, info.duration end
         end
@@ -3194,6 +3239,8 @@ return function(env)
         local function curById(id) for _, c in ipairs(curList()) do if id and c.id == id then return c end end end
         def("C_CurrencyInfo.GetCurrencyInfo", function(before, id)
             local c = curById(id); if c then return curInfo(c) end
+            -- CTProbe: these IDs have no row, unlike a known currency with zero earned.
+            if id == 1 or id == 2 or (id == 0 and client == "era") then return end
             if before then return before(id) end
         end)
         local function at(i) local rows = curList(); return rows[visibleRows(rows)[i]] end
@@ -3533,6 +3580,7 @@ return function(env)
     local PROF_KEYS = { "prof1", "prof2", "archaeology", "fishing", "cooking" }
     d.GetNumPrimaryProfessions = function() return (S.professions.prof1 and 1 or 0) + (S.professions.prof2 and 1 or 0) end
     d.GetProfessions = function()
+        if client == "era" and not next(S.professions) then return end
         local out = {}
         for i, k in ipairs(PROF_KEYS) do out[i] = S.professions[k] and i or nil end
         return out[1], out[2], out[3], out[4], out[5]
@@ -4336,7 +4384,8 @@ return function(env)
     d.GetCursorInfo = function()
         local c = st.cursorAtEvent
         if c == nil then c = S.cursor end
-        if not c or c.virtualCursorType then return nil end
+        if not c then return end
+        if c.virtualCursorType then return nil end
         if c.type == "item" then local it = itemOf(c.id); return "item", it.id, c.link or it.link end
         if c.type == "spell" then return "spell", c.index or 1, c.bookType or "spell", c.id end
         if c.type == "petaction" and c.spellBookIndex then return c.type, c.id, c.spellBookIndex end
@@ -4378,7 +4427,7 @@ return function(env)
     d.LootSlotHasItem = function(slot) local x = lootAt(slot); return x ~= nil and not x.money and true or false end
     d.GetLootSlotInfo = function(slot)
         local x = lootAt(slot)
-        if not x then return nil end
+        if not x then return end
         if x.money then return x.texture or QM, "Money", x.money, 0, 1, false end
         local it = itemOf(x)
         -- Measured (CTProbe gap I9, Era 1.15.9.71313 and Forever 1.60.1.71309): icon, name, quantity, nil (currencyID), quality, locked, isQuestItem false, then nil, nil;
@@ -6077,7 +6126,8 @@ return function(env)
     end
     onUnit("GetReadyCheckStatus", function(r)
         local answers = S.group and S.group.answers
-        return answers and answers[r.guid] or r.readyCheck
+        local status = answers and answers[r.guid] or r.readyCheck
+        if status ~= nil then return status end
     end)
     d.DoReadyCheck = function()
         if d.UnitIsGroupLeader("player") or d.UnitIsGroupAssistant("player") then startReady(playerRec().name, fire) end
@@ -6985,12 +7035,15 @@ return function(env)
     -- wiki: API GetPlayerInfoByGUID: localizedClass, englishClass, localizedRace, englishRace, sex, name, realm (nothing for a creature)
     d.GetPlayerInfoByGUID = function(g)
         local r, t = byGuid(g)
-        if not r or not r.player then return nil end
+        if not r or not r.player then return end
         local file = r.class or "WARRIOR"
         local raceName, raceFile = r.raceName or r.race, r.race
         if t == "player" and not raceFile then
             local ur = rawget(_G, "UnitRace")
             if type(ur) == "function" then raceName, raceFile = ur("player") end
+        end
+        if client == "forever" then
+            return classLocal(file), file, raceName, raceFile, r.sex or 2, r.name, r.realm or "", r.level
         end
         return classLocal(file), file, raceName, raceFile, r.sex or 2, r.name, r.realm or ""
     end
@@ -7014,6 +7067,7 @@ return function(env)
     end
     -- SpellDocumentation includes queued spells. Only an explicit fixture seeds the queue.
     d.IsCurrentSpell = function(s)
+        if client == "era" and s == nil then return end
         local k, cast = spellKey(s), castingNow("player")
         return k ~= nil and (S.active[k] == true or cast ~= nil and (cast.spellID == k or cast.queuedSpellID == k))
     end
@@ -7044,7 +7098,7 @@ return function(env)
     end
     d.UnitChannelInfo = function(u)
         local c = castOf(u, true)
-        if not c then return nil end
+        if not c then return end
         local a, b = castTimes(c)
         local n = castStages(c) and #castStages(c) or 0
         return c.name, c.text or c.name, c.texture or QM, a, b, (c.tradeskill or c.tradeSkill) and true or false, c.notInterruptible and true or false,
@@ -8563,7 +8617,11 @@ return function(env)
     end
     -- runes = { { start =, duration =, ready = true, type = 1 } }; wiki: API GetRuneCooldown: start, duration, runeReady; GetRuneType
     d.GetRuneCooldown = function(i) local r = (S.player.runes or {})[tonumber(i) or 0]; if r then return r.start or 0, r.duration or 0, r.ready ~= false end end
-    d.GetRuneType = function(i) local r = (S.player.runes or {})[tonumber(i) or 0]; return r and r.type end
+    d.GetRuneType = function(i)
+        if i == 0 then return end
+        local r = (S.player.runes or {})[tonumber(i) or 0]
+        return r and r.type
+    end
     d.GetRuneCount = function(i)
         local r = (S.player.runes or {})[i]
         if r and r.count ~= nil then return r.count end
@@ -8594,14 +8652,12 @@ return function(env)
         S.actionbars[slot] = id ~= 0 and { type = "spell", id = id } or nil
         fire("ACTIONBAR_SLOT_CHANGED", slot)
     end
-    -- totems = { [slot] = { name =, start =, duration =, icon = } }; wiki: API GetTotemInfo: haveTotem, name, startTime, duration, icon
+    -- TotemDocumentation includes modRate and spellID after the icon.
     d.GetTotemInfo = function(slot)
+        if slot == 0 then return end
         local t = (S.player.totems or {})[tonumber(slot) or 0]
-        if client == "forever" and t and (t.modRate ~= nil or t.spellID ~= nil) then
-            return true, t.name, t.start or 0, t.duration or 0, t.icon or QM, t.modRate, t.spellID
-        end
-        if t then return true, t.name, t.start or 0, t.duration or 0, t.icon or QM end
-        return false, "", 0, 0, nil
+        if not t then return false, "", 0, 0, nil, 0, 0 end
+        return true, t.name, t.start or 0, t.duration or 0, t.icon or QM, t.modRate, t.spellID
     end
 
     d.GetEclipseDirection = function() return S.player.eclipseDirection end
@@ -8731,6 +8787,11 @@ return function(env)
             end
             local v = src[key]
             if type(v) == "table" and perUnit == "school" then v = v[b] end
+            if key == "attackSpeed" then
+                if type(v) ~= "table" then v = { v } end
+                if client == "forever" then return v[1] or 0, v[2], v[3] end
+                return v[1] or 0, v[2]
+            end
             local out = {}
             for i = 1, n do out[i] = type(v) == "table" and v[i] or (i == 1 and type(v) == "number" and v) or 0 end
             return unpack(out, 1, n)
@@ -8778,7 +8839,7 @@ return function(env)
         end
         d.GetPetCritChance = function() return restricted(petStat("crit"), petStat("spellCrit")) end
     end
-    listStat("GetRangedHaste", "rangedHasteList", 2)
+    listStat("GetRangedHaste", "rangedHasteList", client == "era" and 1 or 2)
     listStat("GetMasteryEffect", "masteryEffect", 2)
     -- UnitArmor answers five values on Era and four on Forever (measured, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15).
     listStat("UnitArmor", "armorList", client == "forever" and 4 or 5, true)
@@ -8787,13 +8848,13 @@ return function(env)
     listStat("UnitAttackSpeed", "attackSpeed", 2, true)
     listStat("UnitRangedDamage", "rangedDamage", 6, true)
     listStat("UnitDamage", "damage", 7, true)
-    listStat("UnitAttackBothHands", "attackBothHands", 4, true)
+    listStat("UnitAttackBothHands", "attackBothHands", 6, true)
     listStat("UnitRangedAttack", "rangedAttack", 2, true)
     listStat("UnitDefenseSkill", "defenseSkill", 2, true)
     listStat("UnitResistance", "resistance", 4, "school")
     d.GetAverageItemLevel = function()
         local avg = averageItemLevel(S.equipment)
-        return avg, avg
+        return avg, avg, (S.stats or {}).pvpItemLevel or avg
     end
 
     -- PaperDollFrame uses the RGB tuple for the equipped level. Icon IDs and color cutoffs
@@ -9133,13 +9194,23 @@ return function(env)
         local s = bookSpell(spell)
         if s then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(s.id, s.name), s.id end
     end
-    d.GetSpellSubtext = function(spell) local s = bookSpell(spell); return s and s.rank end
+    d.GetSpellSubtext = function(spell)
+        if spell == nil then return end
+        local s = bookSpell(spell)
+        return s and s.rank
+    end
     -- The passive flag a test gave a spell; nil when no state has it (the recorded spell flags answer then, tests/fake_recorded.lua).
-    d.IsPassiveSpell = function(spell) local s = bookSpell(spell); if s and s.passive ~= nil then return s.passive and true or false end; return nil end
+    d.IsPassiveSpell = function(spell)
+        if spell == nil then return end
+        local s = bookSpell(spell)
+        if s and s.passive ~= nil then return s.passive and true or false end
+        return nil
+    end
     function st.spellUsability(s)
         return not (s and (s.passive or s.disabled or s.noMana)), s ~= nil and s.noMana and true or false
     end
     d.IsUsableSpell = function(spell)
+        if spell == nil then return end
         local id = spellFrom(spell)
         if not id or not knows(id) then return false, false end
         return st.spellUsability(bookSpell(id))
@@ -10228,7 +10299,7 @@ return function(env)
         end
         d.GetQuestItemInfo = function(kind, i) local it = rewardItem(current(), kind, i); if it then return it.name, it.texture, it.count, it.quality, true, it.id end end
         d.GetQuestItemLink = function(kind, i) local it = rewardItem(current(), kind, i); return it and it.link end
-        d.GetQuestLogItemLink = function(kind, i, id) local it = rewardItem(rewardQuest(id), kind, i); return it and it.link end
+        d.GetQuestLogItemLink = function(kind, i, id) local it = rewardItem(rewardQuest(id), kind, i); if it then return it.link end end
         d.GetNumQuestLogChoices = function(id) return #rewardList(rewardQuest(id), "choice") end
         d.GetNumQuestLogRewards = function(id) return #rewardList(rewardQuest(id), "reward") end
         d.GetQuestLogChoiceInfo = function(i, id)
@@ -10830,12 +10901,12 @@ return function(env)
     local function roll(id) return S.lootRolls and S.lootRolls[tonumber(id) or 0] end
     d.GetLootRollItemInfo = function(id)
         local r = roll(id)
-        if not r then return nil end
+        if not r then return end
         local it = itemOf(r.item)
         return it.texture, it.name, it.count, it.quality, r.bop and true or false, r.canNeed ~= false, r.canGreed ~= false, r.canDisenchant and true or false
     end
     function tipSource.SetLootRollItem(id) local r = roll(id); return tipSource.item(r and r.item) end
-    d.GetLootRollItemLink = function(id) local r = roll(id); return r and itemOf(r.item).link end
+    d.GetLootRollItemLink = function(id) local r = roll(id); if r then return itemOf(r.item).link end end
     d.GetLootRollTimeLeft = function(id) local r = roll(id); return r and r.timeLeft or 0 end
     d["C_Loot.IsLegacyLootModeEnabled"] = function() return S.player.legacyLoot == true end
     -- GroupLootFrame requests a roll without assigning the item. The fixture
@@ -11002,7 +11073,7 @@ return function(env)
         if it then return it.name, it.texture, it.count, count(it.id) end
     end
     d.GetCraftReagentItemLink = function(i, n) local it = reagent(crafts()[tonumber(i) or 0], n); return it and it.link end
-    d.GetCraftItemLink = function(i) local r = crafts()[tonumber(i) or 0]; return r and r.item and itemOf(r.item).link end
+    d.GetCraftItemLink = function(i) local r = crafts()[tonumber(i) or 0]; if r and r.item then return itemOf(r.item).link end end
     do
         d.GetFirstTradeSkill = function()
             for i, r in ipairs(recipes()) do if not r.header then return i end end
@@ -11532,7 +11603,7 @@ return function(env)
         end
         installTrade()
     end
-    d.GetTradeSkillItemLink = function(i) local r = recipes()[tonumber(i) or 0]; return r and r.item and itemOf(r.item).link end
+    d.GetTradeSkillItemLink = function(i) local r = recipes()[tonumber(i) or 0]; if r and r.item then return itemOf(r.item).link end end
     d.GetTradeSkillReagentItemLink = function(i, n) local it = reagent(recipes()[tonumber(i) or 0], n); return it and it.link end
     d.CloseTradeSkill = function() if S.tradeskill.open or S.tradeskill.name ~= nil or #(S.tradeskill.recipes or {}) > 0 then S.tradeskill = {}; fire("TRADE_SKILL_CLOSE") end end
 
@@ -13877,14 +13948,13 @@ return function(env)
     -- The duration objects of the one cast model above (wiki: API UnitCastingDuration, UnitChannelDuration, UnitEmpoweredChannelDuration,
     -- UnitEmpoweredStagePercentages, UnitEmpoweredStageDurations); the hold counts only when the caller asks for it.
     local function castTotal(c, withHold) return c.duration + (withHold and castHold(c) or 0) end
-    def("UnitCastingDuration", function(_, u) local c = castOf(u, false); return newDuration(c and c.startTime, c and c.duration) end)
-    def("UnitChannelDuration", function(_, u) local c = castOf(u, true); return newDuration(c and c.startTime, c and c.duration) end)
+    def("UnitCastingDuration", function(_, u) local c = castOf(u, false); if c then return newDuration(c.startTime, c.duration) end end)
+    def("UnitChannelDuration", function(_, u) local c = castOf(u, true); if c then return newDuration(c.startTime, c.duration) end end)
     def("UnitEmpoweredChannelDuration", function(_, u, hold)
         local c = castOf(u, true)
-        return newDuration(c and c.startTime, c and castTotal(c, hold))
+        if c then return newDuration(c.startTime, castTotal(c, hold)) end
     end)
-    local function stages(u, hold)
-        local c = castOf(u, true)
+    local function stages(c, hold)
         local out = {}
         if c and castStages(c) then
             local total = castTotal(c, hold)
@@ -13893,8 +13963,14 @@ return function(env)
         end
         return out
     end
-    def("UnitEmpoweredStagePercentages", function(_, u, hold) local out = {}; for i, s in ipairs(stages(u, hold)) do out[i] = s.percent end; return out end)
-    def("UnitEmpoweredStageDurations", function(_, u, hold) local out = {}; for i, s in ipairs(stages(u, hold)) do out[i] = s.duration end; return out end)
+    def("UnitEmpoweredStagePercentages", function(_, u, hold)
+        local c = castOf(u, true)
+        if not c then return end
+        local out = {}
+        for i, s in ipairs(stages(c, hold)) do out[i] = s.percent end
+        return out
+    end)
+    def("UnitEmpoweredStageDurations", function(_, u, hold) local out = {}; for i, s in ipairs(stages(castOf(u, true), hold)) do out[i] = s.duration end; return out end)
 
     -- Nameplates (wiki: API C_NamePlate.GetNamePlateForUnit, GetNamePlates; Events NAME_PLATE_UNIT_ADDED): the nameplates area lists the
     -- units with a plate; plate n is the frame of unit token "nameplate<n>" (namePlateUnitToken, UnitFrame.unit).
@@ -13996,6 +14072,7 @@ return function(env)
                 end
             end
         end
+        if not data and client == "era" and id == 0 then return end
         return fill(data or {}, { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "",
             reactionThreshold = 0, reversedColor = false })
     end)
@@ -14511,7 +14588,7 @@ return function(env)
         end)
         def("C_EncounterTimeline.GetEventInfo", function(_, id)
             local e = timeline(id)
-            if not e then return nil end
+            if not e then return end
             local out = fill(e, { source = 0, spellName = "", spellID = 0, iconFileID = 0, duration = 0, maxQueueDuration = 0, icons = 0, severity = 0,
                 isApproximate = false })
             out.state, out.elapsed, out.startTime = nil, nil, nil
@@ -16919,7 +16996,10 @@ return function(env)
             if isID(id) then return covenantPreview(S.traits, id) end
         end
     end
-    def("C_Traits.GetConfigInfo", function(_, id) return copy(list(traits().configs)[id]) end)
+    def("C_Traits.GetConfigInfo", function(_, id)
+        local row = list(traits().configs)[id]
+        if row ~= nil then return copy(row) end
+    end)
     -- SharedTraitsDocumentation.lua: tree currencies and subtrees belong
     -- to a config. A staged build overlays the active config until commit.
     do
@@ -16931,7 +17011,8 @@ return function(env)
         end
         d["C_Traits.GetNodeInfo"] = function(id, node)
             local c = config(id)
-            return copy(list(c and c.nodes or traits().nodes)[node or id])
+            local row = list(c and c.nodes or traits().nodes)[node or id]
+            if row ~= nil then return copy(row) end
         end
         d["C_Traits.GetConfigIDBySystemID"] = function(system)
             if system then for id, c in pairs(list(traits().configs)) do if c.systemID == system then return id end end end
@@ -17576,7 +17657,10 @@ return function(env)
         installTraits()
     end
     def("C_Traits.GetEntryInfo", byId("entries"))
-    def("C_Traits.GetDefinitionInfo", function(_, id) return copy(list(traits().definitions)[id]) end)
+    def("C_Traits.GetDefinitionInfo", function(_, id)
+        local row = list(traits().definitions)[id]
+        if row ~= nil then return copy(row) end
+    end)
     def("C_Traits.GetTreeNodes", function(_, id)
         local tree = list(traits().trees)[id]
         local recordedTraits = env.recorded and env.recorded.traitCalibration
@@ -17854,23 +17938,28 @@ return function(env)
         return nil
     end)
     def("RegionalUniqueNamesEnabled", function() return S.player.regionalNames and true or false end)
-    local function costs(_, spell)
+    local function costs(spell, legacy)
         local k = spellKey(spell)
+        if k == nil or st.missingSpell(k) then return end
+        -- Attack has no cost. The Era global returns an empty list in this case.
+        local rows = list(S.player.spellCosts)[k]
+        if not legacy and k == 6603 and not rows then return end
         local out = {}
-        for i, c in ipairs(k ~= nil and list(S.player.spellCosts)[k] or {}) do
+        for i, c in ipairs(rows or {}) do
             out[i] = fill(c, { type = 0, name = "", cost = 0, minCost = c.cost or 0, costPercent = 0, costPerSec = 0, requiredAuraID = 0, hasRequiredAura = true })
         end
         return out
     end
-    def("C_Spell.GetSpellPowerCost", costs)
-    def("GetSpellPowerCost", costs)
+    def("C_Spell.GetSpellPowerCost", function(_, spell) return costs(spell) end)
+    def("GetSpellPowerCost", function(_, spell) return costs(spell, true) end)
     def("C_Spell.GetSpellChargeDuration", function(_, s)
         local k = spellKey(s)
         local c = k ~= nil and S.cooldowns.spells and S.cooldowns.spells[k] and S.cooldowns.spells[k].charges
-        return newDuration(c and c.start, c and c.duration)
+        if c then return newDuration(c.start, c.duration) end
     end)
     def("C_Spell.GetSpellLossOfControlCooldownInfo", function(_, s)
         local k = spellKey(s)
+        if st.missingSpell(k) then return end
         local l = k ~= nil and S.cooldowns.spells and S.cooldowns.spells[k] and S.cooldowns.spells[k].lossOfControl
         return { startTime = l and l.start or 0, duration = l and l.duration or 0 }
     end)
@@ -18229,7 +18318,7 @@ return function(env)
             return r.summonStatus or 0
         end, 0)
     end
-    onUnit("GetUnitChargedPowerPoints", function(r) return r.chargedPowerPoints end)
+    onUnit("GetUnitChargedPowerPoints", function(r) if r.chargedPowerPoints then return r.chargedPowerPoints end end)
     onUnit("UnitPvpClassification", function(r)
         local e = rawget(_G, "Enum")
         local m = type(e) == "table" and e.PvPUnitClassification
@@ -18500,14 +18589,13 @@ return function(env)
     -- Tooltip data (wiki: API C_TooltipInfo.GetUnit, GetHyperlink): a unit gives its name and level lines, an item link the item's name line.
     def("C_TooltipInfo.GetUnit", function(_, u)
         local r = unitRec(u)
-        if not r then return nil end
+        if not r then return end
         return { type = 2, guid = r.guid, lines = { { type = 2, leftText = r.name }, { type = 0, leftText = "Level " .. tostring(r.level) } } }
     end)
     def("C_TooltipInfo.GetHyperlink", function(_, link)
         local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
         local it = id and knownItem(id)
         if it then return { type = 0, id = id, hyperlink = link, lines = { { type = 0, leftText = it.name } } } end
-        return nil
     end)
 
     -- ===== functions with no state to read =====

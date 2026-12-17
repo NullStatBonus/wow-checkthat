@@ -95,4 +95,26 @@ test("Forever unlearned spells return no slot or bank", function()
     end, W.FOREVER)
 end)
 
+test("Forever invalid inventory slot names return no values for all current readings", function()
+    W.withRealData()
+    local rows = H.measuredValues("forever").GetInventorySlotInfo
+    W.final(function(_, st)
+        local checked = 0
+        for key, row in pairs(rows) do
+            if row.build == st.surface.build and row.n == 0 then
+                local args = {}
+                for word in key:gmatch("[^,]+") do args[#args + 1] = tonumber(word) or word end
+                T.eq(select("#", GetInventorySlotInfo(unpack(args))), 0, key)
+                checked = checked + 1
+            end
+        end
+        T.ok(checked >= 42)
+        T.eq(GetInventorySlotInfo("HeadSlot"), 1)
+        T.eq(select("#", GetInventorySlotInfo("HEADSLOT")), 3)
+    end, W.FOREVER)
+    W.ok(9, function()
+        T.raises(function() GetInventorySlotInfo("player") end, "unknown slot")
+    end, W.ERA)
+end)
+
 W.finish()
