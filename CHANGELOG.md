@@ -3,6 +3,7 @@
 ## 1.5.0
 
 - New: **Focused runs.** Use the focus command from your guide to run the selected categories.
+- Changed: **Run results.** A run is complete when each selected check has a result. You can still review it.
 - Changed: **Census warnings.** CheckThat tells you when other addons can affect the results.
 - Fixed: **Background checks.** The tracker did not always show completed checks while you played.
 - Fixed: **Background checks.** Checks could stop when you viewed past results or the Start screen.

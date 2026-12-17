@@ -39,6 +39,7 @@ def step_observations(runs, plan, digest, version, flavor, steps, unresolved):
     for _, run in sorted(runs.items()):
         if (run.get("client"), run.get("addon"), run.get("planTitle")) != (flavor, plan["addon"], plan["title"]):
             continue
+        complete = ct.finished(run, plan)
         for sid, rows in observations.items():
             rec = run.get("steps", {}).get(sid)
             if not rec:
@@ -54,7 +55,7 @@ def step_observations(runs, plan, digest, version, flavor, steps, unresolved):
             elif run.get("cat", {}).get(sid) == category and "selected" in run:
                 selected = run["selected"].get(category) is True
             rows.append(dict(
-                category=category, selected=selected, finished=ct._pos(run.get("endedAt")),
+                category=category, selected=selected, finished=complete,
                 revision=revision if type(revision) is int and revision >= 0 else None,
                 build=build if isinstance(build, str) and re.fullmatch(r"[0-9]+(?:[.][0-9]+){0,3}", build) else None,
                 verdict=verdict if verdict in ("pending", "pass", "partial", "fail", "skip", "unverified",
@@ -1039,7 +1040,7 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("Let automatic checks finish. For player decisions, use Pass only if the result matches.")
                 lines.append("Use Partial for a small problem, Fail for a wrong result or Skip if you cannot check it.")
                 lines.append("Use Undo to retry the last result.")
-                close_run("select End run in the card menu")
+                lines.append("When every selected card has a result, use /reload and collect the saved results.")
 
             previous = []
             linked = verified_results(got, result["scenarios"])

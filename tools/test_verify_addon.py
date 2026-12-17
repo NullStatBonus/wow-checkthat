@@ -1312,7 +1312,7 @@ end)
                             self.assertNotIn("/ct focus", guide)
                             self.assertNotIn("/ct end", guide)
 
-    def test_complete_run_writers_exclude_open_stale_and_split_attempts(self):
+    def test_complete_run_writers_exclude_incomplete_stale_and_split_attempts(self):
         run = self.runs["era-private"]
         def writers():
             return self.report()["clients"]["era"]["completeRunWriters"]
@@ -1321,7 +1321,7 @@ end)
         self.assertEqual(writers(), ["unknown"])
         run["writerVersion"] = "1.4.0"
         self.runs["old"] = dict(run, targetVersion="0", writerVersion="1.3.0")
-        self.runs["open"] = dict(run, endedAt=None, writerVersion="1.5.0")
+        self.runs["open"] = dict(run, endedAt=None, writerVersion="1.5.0", steps={"row.select": run["steps"]["row.select"]})
         self.assertEqual(writers(), ["1.4.0"])
         steps = run["steps"]
         self.runs["second"] = dict(run, steps={"row.restore": steps["row.restore"]})
@@ -1393,10 +1393,39 @@ end)
             self.assertIn("ct status", guide)
             self.assertNotIn("/ct focus", guide)
 
+    def test_all_selected_verdicts_count_as_finished_without_an_end_time(self):
+        run = self.runs["era-private"]
+        run.update(order=list(run["steps"]), selected={"rows": True}, cat=dict.fromkeys(run["steps"], "rows"))
+        rec = run["steps"]["row.restore"]
+        for verdict in ("pass", "partial", "fail", "skip"):
+            rec["verdict"] = verdict
+            rec["attempts"][0].update(verdict=verdict, claimed=verdict)
+            ended = self.report()["clients"]["era"]
+            with self.subTest(verdict=verdict), patch.dict(run, endedAt=None):
+                client = self.report()["clients"]["era"]
+                self.assertEqual(client["pendingEnd"], [])
+                self.assertEqual(client["verified"], verdict == "pass")
+                self.assertEqual(client["unresolved"], [] if verdict == "pass" else ["row.restore"])
+                self.assertEqual(client, ended)
+
+    def test_missing_or_reopened_card_blocks_implicit_completion(self):
+        run = self.runs["era-private"]
+        del run["endedAt"]
+        steps = run["steps"]
+        rec = steps.pop("row.restore")
+        for state in ("missing", "reopened"):
+            if state == "reopened":
+                steps["row.restore"] = dict(rec, verdict="pending", reopened=True)
+            with self.subTest(state=state):
+                client = self.report()["clients"]["era"]
+                self.assertFalse(client["verified"])
+                self.assertIn("open-matched", client["evidence"]["row.select"])
+                self.assertEqual(client["completeRunWriters"], [])
+
     def test_live_gaps_never_inherit_offline_success(self):
         run = self.runs["era-private"]
         for obj, change in [(self.probes["era"], dict(status="missing")), (self.probes["era"], dict(build="2")),
-                            (self.builds["forever"], dict(gaps="2")), (run, dict(endedAt=None)),
+                            (self.builds["forever"], dict(gaps="2")),
                             (run, dict(planDigest="old")), (run, dict(build="2")), (run, dict(targetVersion="2"))]:
             with self.subTest(change=change), patch.dict(obj, change):
                 result = self.report()
@@ -1582,17 +1611,18 @@ end)
         self.assertNotIn("probeConflicts", report["clients"]["era"])
         self.assertNotIn("private", json.dumps(report))
 
-    def test_newer_probe_does_not_erase_open_matches_on_the_simulator_build(self):
+    def test_newer_probe_does_not_erase_complete_matches_on_the_simulator_build(self):
         run = self.runs["era-private"]
         run["endedAt"] = None
         self.probes["era"] = dict(status="incompatible", build="2")
         report = self.report()
         self.assertFalse(report["verified"])
-        self.assertEqual(report["clients"]["era"]["pendingEnd"], list(run["steps"]))
+        self.assertEqual(report["clients"]["era"]["pendingEnd"], [])
+        self.assertEqual(report["clients"]["era"]["unresolved"], [])
         with tempfile.TemporaryDirectory() as d:
             v.write_handoff(d, self.plan, report, self.got)
             guide = (Path(d) / "guide.txt").read_text()
-            self.assertIn("collect", guide)
+            self.assertIn("calibration", guide)
             self.assertNotIn("/ct focus", guide)
             self.assertNotIn("/ct import", guide)
 
@@ -1688,10 +1718,11 @@ end)
             v.write_handoff(d, self.plan, self.report(), self.got)
             self.assertNotIn("as skipped", (Path(d) / "guide.txt").read_text())
 
-    def test_handoff_prioritizes_open_conflict_before_ending_a_run(self):
+    def test_handoff_prioritizes_open_conflict_before_resuming_a_run(self):
         run = self.runs["era-private"]
         run["endedAt"] = None
         rec = run["steps"]["row.restore"]
+        run["steps"]["row.saved"].update(verdict="pending", attempts=[])
         rec["verdict"] = "partial"
         rec["attempts"][0].update(verdict="partial", claimed="partial")
         for build in ("1", "2"):
@@ -1737,7 +1768,10 @@ end)
                 self.assertEqual(client["pendingSteps"], ["row.restore"])
                 self.assertEqual(client["openConflicts"], [])
                 self.assertTrue(report["clients"]["forever"]["verified"])
-            self.assertEqual(self.report()["clients"]["era"]["pendingEnd"], list(run["steps"]))
+            complete = self.report()["clients"]["era"]
+            self.assertEqual(complete["pendingEnd"], [])
+            self.assertEqual(complete["verified"], build == "1")
+            self.assertEqual(complete["pendingCalibration"], [] if build == "1" else list(run["steps"]))
 
     def test_resumed_guide_uses_plain_plan_text_and_omits_diagnostics(self):
         run = self.runs["forever-private"]
@@ -1762,8 +1796,8 @@ end)
             self.assertIn("/ct settings home", guide)
             self.assertIn("Past runs", guide)
             self.assertIn("Open run", guide)
-            self.assertIn("End run in the card menu and choose Yes", guide)
-            self.assertLess(guide.index("Run ended."), guide.index("/reload"))
+            self.assertNotIn("End run", guide)
+            self.assertIn("/reload", guide)
             self.assertIn("Skip", guide)
 
     def test_only_current_selected_open_steps_need_continuation(self):
@@ -1802,6 +1836,7 @@ end)
     def test_retry_guidance_uses_only_the_current_run(self):
         run = self.runs["forever-private"]
         run.update(endedAt=None, revision=9)
+        run["steps"]["row.restore"] = dict(verdict="pending", attempts=[])
         retry = dict(verdict="pending", reopened=True, attempts=[])
         self.runs["old"] = dict(run, build="0", steps={"row.restore": retry})
         with tempfile.TemporaryDirectory() as d:
@@ -1819,32 +1854,6 @@ end)
             self.probes["forever"].update(status="incompatible", sessionBuild="2")
             run["build"] = "2"
             self.assertIn("row.restore is awaiting a retry", guide())
-
-    def test_open_run_prompts_for_collection_without_certifying_or_repeating_it(self):
-        run = self.runs["forever-private"]
-        run["endedAt"] = None
-        run["build"] = "2"
-        self.probes["forever"] = dict(status="incompatible", build="2")
-        report = self.report()
-        self.assertFalse(report["verified"])
-        self.assertEqual(report["clients"]["forever"]["pendingEnd"], list(run["steps"]))
-        with tempfile.TemporaryDirectory() as d:
-            v.write_handoff(d, self.plan, report, self.got)
-            guide = (Path(d) / "guide.txt").read_text()
-            self.assertNotIn("/ct focus", guide)
-            self.assertNotIn("/ct import", guide)
-            self.assertNotIn("/ct tracker", guide)
-            self.assertIn("collect", guide)
-            self.assertIn("calibration", guide)
-            self.assertIn("already ended", guide)
-            self.assertIn("/ct settings home", guide)
-            self.assertIn("Past runs", guide)
-            self.assertIn("Open run", guide)
-            self.assertIn("/ct end and choose Yes", guide)
-            self.assertLess(guide.index("Run ended."), guide.index("/reload"))
-            self.assertIn("/ct status run", guide)
-        run["targetVersion"] = "old"
-        self.assertEqual(self.report()["clients"]["forever"]["pendingEnd"], [])
 
     def test_older_probe_cannot_divert_current_handoff(self):
         for client, prefix in (("era", "1.15.9."), ("forever", "1.60.1.")):
@@ -1875,8 +1884,11 @@ end)
         run = self.runs["forever-private"]
         run["build"] = "2"
         self.probes["forever"] = dict(status="incompatible", build="2")
+        ended = self.report()["clients"]["forever"]
+        del run["endedAt"]
         report = self.report()
         client = report["clients"]["forever"]
+        self.assertEqual(client, ended)
         self.assertFalse(report["verified"])
         self.assertEqual(client["unresolved"], list(run["steps"]))
         self.assertEqual(client["pendingEnd"], [])
@@ -1885,12 +1897,16 @@ end)
             guide = (Path(d) / "guide.txt").read_text()
             self.assertNotIn("/ct import", guide)
             self.assertNotIn("/ct end", guide)
+            self.assertNotIn("/ct focus", guide)
+            self.assertNotIn("/ct tracker", guide)
             self.assertIn("Recheck", guide)
         self.assertEqual(client["pendingCalibration"], list(run["steps"]))
         self.assertEqual(report["clients"]["era"]["pendingCalibration"], [])
         for change in (dict(build="3"), dict(targetVersion="old"), dict(planDigest="old")):
             with self.subTest(change=change), patch.dict(run, change):
-                self.assertEqual(self.report()["clients"]["forever"]["pendingCalibration"], [])
+                stale = self.report()["clients"]["forever"]
+                self.assertEqual(stale["pendingCalibration"], [])
+                self.assertEqual(stale["pendingEnd"], [])
 
     def test_conflicting_probe_build_results_do_not_defer_failed_steps(self):
         run = self.runs["era-private"]

@@ -54,7 +54,9 @@ Debug log: `plan cleared <addon>`.
 
 ## End run
 
-Choose End run in the card menu, or type `/ct end`. CheckThat asks first, also when no step has a result yet.
+Once every selected card that applies has a Pass, Partial, Fail or Skip result, the run is complete. Type `/reload` or log out to save. You can still review or rerun cards.
+
+To close the run, choose End run in the card menu or type `/ct end`. CheckThat asks first, also when no step has a result yet.
 
 - An ended run keeps every result, note and attempt. Steps without a result stay as they were.
 - The card shows "Run ended" with Export results and Start screen, and takes no verdict, Undo or Resume. Its text reads "Type /reload or log out to save this run. Select Export results to copy a results string to share."

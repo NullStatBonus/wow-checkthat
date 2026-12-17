@@ -606,7 +606,7 @@ On Forever 71427 use CheckThat and the updated CTProbe. Start the Forever select
    Check: The card passes automatically when the selection qualifies. Skip it if no such NPC is available.
    Log: CTProbeDB.foreverPlan.yellow contains both reactions, selection types and colors.
 
-The final error check runs automatically. End the run and reload to save.
+The final error check runs automatically. After it finishes, reload to save.
 
 ## 25. Forever friendly target recapture
 

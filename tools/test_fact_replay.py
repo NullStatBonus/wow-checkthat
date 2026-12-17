@@ -53,6 +53,15 @@ class FactReplay(unittest.TestCase):
         self.record["attempts"] = [dict(later_pass, n=1), dict(self.attempt, n=2)]
         self.assertEqual(self.extract(), "[RowCheck] offset=190")
 
+    def test_complete_failure_is_replayable_before_manual_closure(self):
+        del self.run["endedAt"]
+        for sid, verdict in zip(("row.select", "row.reload", "row.saved"), ("pass", "partial", "skip")):
+            self.run["steps"][sid] = dict(verdict=verdict, attempts=[dict(n=1, verdict=verdict)])
+        self.assertEqual(self.extract(), "[RowCheck] offset=190")
+        self.run["steps"]["row.saved"] = dict(verdict="pending", attempts=[])
+        with self.assertRaisesRegex(ValueError, "finished run"):
+            self.extract()
+
     def test_refuse_unrelated_private_or_incomplete_evidence(self):
         self.assertEqual(self.extract(), "[RowCheck] offset=190")
         for obj, change in [

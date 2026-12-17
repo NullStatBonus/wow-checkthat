@@ -494,8 +494,8 @@ Verification SHALL distinguish a missing record from a recorded verdict and cate
 - **THEN** the guide identifies the card and withholds end instructions
 
 #### Scenario: Saved run may predate closure
-- **WHEN** all cards match but the export shows an open run
-- **THEN** the guide directs the player to confirm the active run or collect the newer closed copy without replaying the checks
+- **WHEN** every selected card has a matching pass without an end time
+- **THEN** the guide requires no closure or replay of these cards
 
 ### Requirement: Reconcile pending cards with independent observations
 
@@ -506,8 +506,8 @@ The handoff SHALL limit continuation to unresolved checks without an unopposed m
 - **THEN** the guide lists only the second check for continuation
 
 #### Scenario: A new probe arrives before a run closes
-- **WHEN** all checks match in an open run on the simulator build and the probe reports a newer build
-- **THEN** the guide requests the saved completion and withholds verification and repeat checks
+- **WHEN** all checks match in a complete run without an end time on the simulator build and the probe reports a newer build
+- **THEN** the guide reports the calibration gap and withholds verification and repeat checks
 
 ### Requirement: Verify the toolkit runtime before replay
 
@@ -1228,13 +1228,19 @@ Level 9 SHALL distinguish account and character enablement and replay calendar o
 
 ### Requirement: Confirm run completion before collection
 
-A handoff for an open run SHALL identify the in-game route to the original character and tell the player to confirm closure and wait for the chat acknowledgement before reloading.
+A nonempty run SHALL count as complete when every selected applicable card has Pass, Partial, Fail or Skip. Explicit closure SHALL remain supported. Verification SHALL check evidence independently. The addon SHALL show completion without requiring closure.
 
 #### Scenario: The original character is unknown
-
-- **WHEN** a completed open run awaits collection
+- **WHEN** an incomplete run needs another result
 - **THEN** the guide points to Past runs and Open run without printing a character name
-- **AND** it requests confirmation before saving without asking to repeat the checks
+
+#### Scenario: A selected card is reopened
+- **WHEN** a tester reopens a completed card
+- **THEN** its earlier result cannot complete the run until the tester records another result
+
+#### Scenario: A completed run includes a skip
+- **WHEN** a selected card has Skip and the other cards have Pass
+- **THEN** the run is complete and the skip supplies no pass credit
 
 ### Requirement: Unambiguous RowCheck selection
 

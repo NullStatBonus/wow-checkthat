@@ -1422,7 +1422,7 @@ def failed_fact(plan, dest, rid, version, selector):
     run = latest_runs(dest, skipped, verify_identity=True).get(safe_name(rid))
     if skipped or revision_conflicts(dest):
         raise ValueError("resolve unreadable or conflicting evidence first")
-    if not run or run.get("runId") != rid or not _pos(run.get("endedAt")):
+    if not run or run.get("runId") != rid or not finished(run, plan):
         raise ValueError("select a finished run by exact ID")
     client = FLAVOR.get(run.get("client"))
     if (not client or (step.get("clients") and run["client"] not in step["clients"])
@@ -3183,6 +3183,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
     positions = {sid: i for i, sid in enumerate(steps)}
     order_conflicts = {rid: saved_order_conflicts(run, positions) for rid, run in runs.items()
                        if run.get("planDigest") == digest}
+    complete_runs = {rid for rid, run in runs.items() if finished(run, plan)}
     rows = []
     for fl, predictions_for_client in preds.items():
         client = CLIENT_ALIAS.get(fl, fl)
@@ -3195,10 +3196,10 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                 rec = (run.get("steps") or {}).get(sid)
                 if not rec or (rec.get("verdict") == "deselected" and not rec.get("attempts")):
                     continue
-                finished = _pos(run.get("endedAt"))
+                is_finished = rid in complete_runs
                 disputed = selection_conflict(run, sid, categories.get(sid), order_conflicts.get(rid, ()))
                 attempts = rec.get("attempts") or []
-                if not finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
+                if not is_finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
                     # Only a current, consistently selected card can be resumed.
                     attempt = attempts[-1] if attempts else {}
                     if (run.get("targetVersion") != version or run.get("planDigest") != digest
@@ -3219,7 +3220,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                 elif not attempt_on_build(attempt, run, build):
                     row["status"] = "stale-build"
                 else:
-                    compared = compared or finished
+                    compared = compared or is_finished
                     result, _ = classify(rec)
                     step = steps.get(sid, {})
                     player = "player" in (step.get("verify") or []) and not step.get("auto")
@@ -3251,7 +3252,7 @@ def drift_evidence(preds, runs, plan, version, builds, *, pending_steps=None):
                         row["status"] = "contradicted"
                     else:
                         row["status"] = "matched" if result == prediction["predicted"] else "mismatch"
-                    if not finished:
+                    if not is_finished:
                         row["status"] = "open-" + row["status"]
             if not compared:
                 rows.append({"client": fl, "step": sid, "status": "missing"})
@@ -6334,7 +6335,7 @@ def status_data(dest, now=None):
                      "resolved": resolved, "eligible": len(eligible), "pass": c.get("pass", 0) + c.get("partial", 0), "fail": c.get("fail", 0),
                      "unverified": c.get("unverified", 0), "open": sum(1 for s in eligible if s["verdict"] in ("pending", "unverified")),
                      "ageSeconds": (now - (r.get("updated") or r.get("started"))) if isinstance(r.get("updated") or r.get("started"), (int, float)) else None,
-                     "sizeEstimate": size, "sizeLimit": MAX_INFLATED, "finished": bool(r.get("endedAt")), "unreadableRevisions": [b for b, _ in bad],
+                     "sizeEstimate": size, "sizeLimit": MAX_INFLATED, "finished": finished(r), "unreadableRevisions": [b for b, _ in bad],
                      "formatRev": r.get("formatRev"), "writerVersion": r.get("writerVersion")})
         if size > MAX_INFLATED * 0.8:
             problems.append("run %s: about %d of %d bytes: close to the export limit" % (rid, size, MAX_INFLATED))
@@ -6490,8 +6491,31 @@ def diff_text(d):
         lines += ["", "## stale macro presses"] + ["- %s: %d -> %d" % (r["id"], *r["macroStale"]) for r in stale]
     return "\n".join(lines)
 
-def finished(r):
-    return bool(r.get("endedAt"))
+def finished(r, plan=None):
+    """Explicit closure or a result on every selected card. Outcomes still need verification."""
+    if r.get("endedAt") is not None:
+        return _pos(r["endedAt"])
+    steps = r.get("steps") or {}
+    active = {sid for sid, rec in steps.items() if rec.get("verdict") not in ("deselected", "inapplicable")}
+    if not active or any(steps[sid].get("verdict") not in ("pass", "partial", "fail", "skip") for sid in active):
+        return False
+    if "order" in r and (len(active) != len(r["order"]) or active != set(r["order"])):
+        return False
+    if plan:
+        categories = step_categories(plan)
+        conflicts = saved_order_conflicts(r, {sid: i for i, sid in enumerate(categories)})
+        if any(selection_conflict(r, sid, categories.get(sid), conflicts) for sid in active):
+            return False
+        for sec in plan["sections"]:
+            for step in sec["steps"]:
+                if step.get("clients") and r.get("client") not in step["clients"]:
+                    continue
+                sid = step["id"]
+                if "selected" in r and not r["selected"].get(categories[sid]):
+                    continue
+                if sid not in active:
+                    return False
+    return True
 
 CELL = {"pass": "P", "partial": "p", "fail": "F", "unverified": "U", "skipped": "-"}
 

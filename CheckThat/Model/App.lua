@@ -298,11 +298,16 @@ local function shownId()
 end
 App.ShownId = shownId
 
+local function withCompletion(run, counts, line)
+    if not run.endedAt and counts.open == 0 and counts.pass + counts.partial + counts.fail + counts.skip > 0 then return L["%s (run complete)"]:format(line) end
+    return line
+end
+
 local function runText(run)
     local c = ns.Run.Counts(run)
     local when = run.started and App.env.date and App.env.date("%Y-%m-%d %H:%M", run.started) or tostring(run.started or "?")
     local fmt = run.endedAt and L["%s  %s (%s): %d pass, %d fail, %d open, ended"] or L["%s  %s (%s): %d pass, %d fail, %d open"]
-    return fmt:format(when, tostring(run.planTitle or run.addon), tostring(run.character), c.pass, c.fail, c.open)
+    return withCompletion(run, c, fmt:format(when, tostring(run.planTitle or run.addon), tostring(run.character), c.pass, c.fail, c.open))
 end
 
 -- A short row for the Runs dropdown: the pull-out grows with its longest row, so the text stays narrow.
@@ -312,7 +317,7 @@ local function rowText(run)
     local title = tostring(run.planTitle or run.addon)
     if #title > 24 then title = title:sub(1, 24):gsub("[\192-\255][\128-\191]*$", "") .. "..." end
     local fmt = run.endedAt and L["%s  %s (%s): %d/%d/%d, ended"] or L["%s  %s (%s): %d/%d/%d"]
-    return fmt:format(when, title, tostring(run.character):match("^[^-]+") or "?", c.pass, c.fail, c.open)
+    return withCompletion(run, c, fmt:format(when, title, tostring(run.character):match("^[^-]+") or "?", c.pass, c.fail, c.open))
 end
 
 function App.RunText(id)
@@ -1255,5 +1260,5 @@ function App.Status(run)
     local line = L["%s: %d pass, %d partial, %d fail, %d unverified, %d skipped, %d left, %d not for this client or character (revision %d, saved on reload)"]:format(
         run.runId, c.pass, c.partial, c.fail, c.unverified, c.skip, c.pending, c.inapplicable, run.revision)
     if c.deselected > 0 then line = L["%s, %d not picked"]:format(line, c.deselected) end
-    return run.endedAt and L["%s (run ended)"]:format(line) or line
+    return run.endedAt and L["%s (run ended)"]:format(line) or withCompletion(run, c, line)
 end

@@ -7335,6 +7335,18 @@ class Drift(unittest.TestCase):
                 result = ct.drift_evidence(self.preds(a="fail"), runs, plan, "2", {"era": "1"})
                 self.assertEqual(result["complete"], expected, (scope, recorded))
 
+    def test_selected_results_complete_without_closing(self):
+        steps = {v: {"verdict": v} for v in ("pass", "partial", "fail", "skip")}
+        run = dict(steps=steps, order=list(steps))
+        steps.update(other={"verdict": "inapplicable"}, omitted={"verdict": "deselected"})
+        self.assertTrue(ct.finished(run))
+        for v in ("pending", "unverified", "unknown"):
+            with unittest.mock.patch.dict(steps["fail"], verdict=v):
+                self.assertFalse(ct.finished(run))
+        self.assertFalse(ct.finished(dict(run, order=run["order"] + ["missing"])))
+        self.assertFalse(ct.finished(dict(run, steps={})))
+        self.assertFalse(ct.finished(dict(steps={"a": {"verdict": "deselected"}})))
+
     def test_required_evidence(self):
         preds = self.preds(a="pass")
         runs = self.runs({"a": "pass"})
@@ -7347,7 +7359,9 @@ class Drift(unittest.TestCase):
         def check():
             return ct.drift_evidence(preds, runs, plan, "2", {"era": "2"})
 
-        for end in (None, 0, False, "123"):
+        with unittest.mock.patch.dict(run, endedAt=None):
+            self.assertTrue(check()["complete"])
+        for end in (0, False, "123"):
             with self.subTest(end=end), unittest.mock.patch.dict(run, endedAt=end):
                 result = check()
                 self.assertFalse(result["complete"])
@@ -9379,6 +9393,8 @@ class CompareRuns(unittest.TestCase):
 
     def test_an_unfinished_run_needs_include_open(self):
         a = self.mk({"s1": self.st("pass")}); b = self.mk({"s1": self.st("fail")}, ended=False)
+        self.assertEqual(self.diff(a, b)[0], 0)
+        b = self.mk({"s1": self.st("pending")}, ended=False)
         code, d, err = self.diff(a, b)
         self.assertEqual(code, 2)
         self.assertIn("not finished", err)
@@ -9398,6 +9414,8 @@ class CompareRuns(unittest.TestCase):
 
     def test_trend_marks_flaky_steps_and_skips_open_runs(self):
         runs = {"R-%d" % i: self.mk({"s1": self.st(v), "s2": self.st("pass")}, started=100 * i, ended=i != 4) for i, v in ((1, "pass"), (2, "fail"), (3, "pass"), (4, "fail"))}
+        runs["R-4"]["steps"]["s2"] = self.st("pending")
+        runs["R-3"].pop("endedAt")
         d = self.dest(runs)
         code, out, err = self.cli("trend", "--dest", d, "--format", "json", "--by", "build")
         t = json.loads(out)

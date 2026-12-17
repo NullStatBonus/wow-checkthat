@@ -20,7 +20,7 @@
 | `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
 | `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
 | `/ct focus <addon> <client> <version> <categories> <checksum>` | Paste the command from `guide.txt` after importing its plan. It starts just the listed categories. The client is `era` or `forever`. Separate category IDs with spaces. A different plan, client or loaded version, an open run, or an unavailable category blocks the start. |
-| `/ct end` | End the current run after confirmation. The card also has **End run** in its Menu. |
+| `/ct end` | Close the current run after confirmation. Completed results count without this command. The card also has **End run** in its Menu. |
 | `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
 | `/ct undo` | Undo the last result. |
 | `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
