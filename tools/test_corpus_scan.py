@@ -159,6 +159,34 @@ class RankTest(unittest.TestCase):
         self.assertEqual(usage["era"]["cApi"]["C_Timer.After"], [2, 0, 1])
         self.assertNotIn("GetItemInfo", usage["era"]["api"])
 
+    def test_scan_keeps_forever_player_choice_names_before_demand_loading(self):
+        for client in cs.CLIENTS:
+            surface = cs.load_census(client)
+            found = {}
+            cs.scan_lua("local p = {PlayerChoiceFrame, GenericPlayerChoiceToggleButton, "
+                        "TorghastPlayerChoiceToggleButton, CypherPlayerChoiceToggleButton, "
+                        "PlayerChoiceBaseOptionTemplateMixin}", surface, found)
+            frames = {"PlayerChoiceFrame", "GenericPlayerChoiceToggleButton",
+                      "TorghastPlayerChoiceToggleButton", "CypherPlayerChoiceToggleButton"}
+            self.assertEqual(found.get("frames", set()), frames if client == "forever" else set())
+            self.assertEqual("PlayerChoiceBaseOptionTemplateMixin" in found.get("tables", set()), client == "forever")
+
+    def test_an_embedded_toc_does_not_add_a_host_client(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "Host/Host.toc", "## Interface: 16001\nCore.lua\n")
+            write(d, "Host/Core.lua", "CreateFrame('Frame')")
+            write(d, "Host/Libs/Common/Common.toc", "## Interface: 11509, 16001\nCommon.lua\n")
+            write(d, "Host/Libs/Common/Common.lua", "C_Timer.After(1, f)")
+            write(d, "Shared/Shared.toc", "## Interface: 11509, 16001\n")
+            census = {"era": CENSUS, "forever": CENSUS}
+            host = cs.scan_family(os.path.join(d, "Host"), census)
+            self.assertEqual(host["clients"], {"forever"})
+            fams, libs = cs.collect([(d, False)], census)
+            usage, counts = cs.rank(fams, libs, census)
+            self.assertEqual(counts, {"era": 1, "forever": 1})
+            self.assertEqual(usage["forever"]["cApi"]["C_Timer.After"], [1, 0, 1])
+            self.assertEqual(cs.scan_family(os.path.join(d, "Host/Libs/Common"), census)["clients"], set(census))
+
     def test_toc_clients(self):
         self.assertEqual(cs.toc_clients([("X.toc", "## Interface: 11509, 16001")]), {"era", "forever"})
         self.assertEqual(cs.toc_clients([("X_Camelot.toc", "## Interface: 1")]), {"forever"})

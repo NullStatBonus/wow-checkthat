@@ -112,6 +112,13 @@ def load_census(client):
             templates.update((json.load(f).get("clients", {}).get(client) or {}).keys())
     except OSError:
         pass
+    # H4 confirms the Forever module loads on demand. Its XML and option Lua
+    # define these previously censused names even when the login snapshot lacks them.
+    frames, tables = set(d.get("frames") or {}), set(d.get("tables") or {})
+    if client == "forever":
+        frames.update(("PlayerChoiceFrame", "GenericPlayerChoiceToggleButton",
+                       "TorghastPlayerChoiceToggleButton", "CypherPlayerChoiceToggleButton"))
+        tables.add("PlayerChoiceBaseOptionTemplateMixin")
     methods = set()
     for ms in (d.get("widgets") or {}).values():
         methods.update(ms)
@@ -121,8 +128,8 @@ def load_census(client):
     return {
         "functions": set(d.get("functions") or []),
         "namespaces": {k: set(v) for k, v in (d.get("namespaces") or {}).items()},
-        "frames": set(d.get("frames") or {}),
-        "tables": set(d.get("tables") or {}),
+        "frames": frames,
+        "tables": tables,
         "table_methods": {name: {key for key, value in row.items() if value == "function"}
                           for name, row in d.get("tables", {}).items() if isinstance(row, dict)},
         "values": set(d.get("values") or {}),
@@ -388,8 +395,10 @@ def scan_family(folder, census_by_client, library=False):
     for rel, p in walk(folder):
         low = rel.lower()
         if low.endswith(".toc"):
-            tocs.append((rel, read(p)))
-            refs.update(lib_key(m) for m in LIBDIR.findall(read(p)))
+            src = read(p)
+            if not LIBDIR.search(rel):  # an embedded library can support more clients than its host
+                tocs.append((rel, src))
+            refs.update(lib_key(m) for m in LIBDIR.findall(src))
             continue
         if low.endswith(".pkgmeta") or low.endswith("embeds.xml"):
             refs.update(lib_key(m) for m in LIBDIR.findall(read(p)))
