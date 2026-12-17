@@ -38,6 +38,23 @@ return function(env)
     -- LuaJIT only intercepts additions. Audit shallow contents for other changes.
     do
         local frozen = setmetatable({}, { __mode = "k" })
+        -- Both LuaTable documentation files restrict addon callers to their own tables.
+        -- Keep identities from before addon load, even if a global is later replaced.
+        local shared = setmetatable({ [_G] = true }, { __mode = "k" })
+        local function remember(name, children)
+            local value = rawget(_G, name)
+            if type(value) ~= "table" then return end
+            shared[value] = true
+            if children then
+                for _, child in next, value do
+                    if type(child) == "table" then shared[child] = true end
+                end
+            end
+        end
+        for _, name in ipairs({ "table", "string", "math", "bit", "coroutine" }) do remember(name) end
+        for name in pairs(st.surface.namespaces) do remember(name) end
+        remember("Enum", true)
+        remember("Constants", true)
         local meta, next, rawget, rawequal = debug.getmetatable, next, rawget, rawequal
         local function isFrozen(t)
             if type(t) ~= "table" then error("table expected, got " .. type(t), 3) end
@@ -45,6 +62,7 @@ return function(env)
         end
         function env.markFrozen(t)
             if isFrozen(t) then return end
+            if shared[t] then error("cannot freeze a client-owned table", 2) end
             local mt = meta(t)
             if mt == nil then
                 env.guardPlain(t)

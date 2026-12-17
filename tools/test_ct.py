@@ -3113,6 +3113,42 @@ end)
                     self.assertIn(reason, rows[name]["detail"])
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_freezing_client_tables_cannot_poison_reload_or_the_next_test(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local globals, spells = _G, C_Spell
+ns.ioType = type(io)
+function ns.tryFreeze(t) return pcall(table.freeze, t) end
+ns.shared = {globals, table, string, math, Enum, Enum.ItemQuality, spells, C_AddOns}
+""", "tests/test_ownership.lua": """
+local ct = ...
+ct.test("owner", function(ctx)
+    for i = 1, 8 do
+        local t = ctx.ns.shared[i]
+        local ok = ctx.ns.tryFreeze(t)
+        ctx.eq(ok, false)
+        ctx.eq(table.isfrozen(t), false)
+    end
+    local original = C_Spell
+    C_Spell = {}
+    ctx.eq(ctx.ns.tryFreeze(original), false)
+    ctx.eq(ctx.ns.tryFreeze(C_Spell), true)
+    C_Spell = original
+    ctx.reload()
+    ctx.eq(table.isfrozen(C_Spell), false)
+    ctx.eq(table.isfrozen(_G), false)
+end)
+ct.test("next", function(ctx)
+    ctx.eq(table.isfrozen(_G), false)
+    ctx.eq(type(C_Spell.GetSpellInfo), "function")
+    ctx.eq(ctx.ns.ioType, "nil")
+end)
+"""}, bare=True)
+        got = ct.addon_tests(folder, jobs=1)
+        self.assertEqual(len(got["results"]), 4)
+        self.assertTrue(all(row["ok"] for row in got["results"]), got["results"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_verification_checks_table_integrity_across_loads(self):
         folder = self.folder({"tests/test_integrity.lua": """
 local ct = ...
