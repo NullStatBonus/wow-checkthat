@@ -595,10 +595,26 @@ SEEDS = {
 }
 
 
+def counts_match(row, **expected):
+    return all(type(row.get(key)) is int and row[key] == count for key, count in expected.items())
+
+
+def clean_controls(summary, cases):
+    """Recheck a controlled suite's HIGH rating against its underlying results."""
+    import ct
+    return (isinstance(summary, dict) and summary.get("level") == "HIGH" and counts_match(summary, passed=len(cases), failed=0, handledErrors=0)
+            and summary.get("scenarios") == sorted(cases) and ct._pos(summary.get("interactions"))
+            and all(summary.get(k) == [] for k in ("unmodeledStubs", "typedDefaults", "guessedKeys"))
+            and not summary.get("chosenDefaults") and not summary.get("uiSourceErrors")
+            and not summary.get("mockAnswers")
+            and isinstance(summary.get("nilReads"), list) and isinstance(summary.get("freshSavedReads"), list)
+            and set(summary["nilReads"]) <= set(summary["freshSavedReads"]))
+
+
 def complete_seeds(stats):
-    return bool(SEEDS and stats.get("confidence", {}).get("level") == "HIGH"
+    return bool(SEEDS and clean_controls(stats.get("confidence"), SEEDS)
                 and stats.get("cases") == dict.fromkeys(SEEDS, "detected") and stats.get("missed") == []
-                and all(type(stats.get(k)) is int and stats[k] == len(SEEDS) for k in ("expected", "executed", "detected")))
+                and counts_match(stats, expected=len(SEEDS), executed=len(SEEDS), detected=len(SEEDS)))
 
 
 def verdict(control, rows, case, diagnostic):

@@ -10,6 +10,7 @@ import tempfile
 import zipfile
 
 import corpus_scan
+from corpus_scan import counts_match
 import ct
 import verify_addon
 
@@ -51,21 +52,6 @@ def check_widgets(outputs, builds):
             sys.exit(f"{client}: widget regression in " + ", ".join(fields))
         if "build" in provenance:
             print(f"{client}: historical widget match across builds, no live credit", file=sys.stderr)
-
-
-def counts_match(row, **expected):
-    return all(type(row.get(key)) is int and row[key] == count for key, count in expected.items())
-
-
-def clean_controls(summary, cases):
-    """Recheck the pilot's reported HIGH rating against its underlying counts."""
-    return (summary.get("level") == "HIGH" and counts_match(summary, passed=len(cases), failed=0, handledErrors=0)
-            and summary.get("scenarios") == sorted(cases) and ct._pos(summary.get("interactions"))
-            and all(summary.get(k) == [] for k in ("unmodeledStubs", "typedDefaults", "guessedKeys"))
-            and not summary.get("chosenDefaults") and not summary.get("uiSourceErrors")
-            and not summary.get("mockAnswers")
-            and isinstance(summary.get("nilReads"), list) and isinstance(summary.get("freshSavedReads"), list)
-            and set(summary["nilReads"]) <= set(summary["freshSavedReads"]))
 
 
 def check_pilot(data, plan, *, live=False, pins=None):
@@ -134,7 +120,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
             sys.exit(f"Unexpected RowCheck {client} live evidence in offline report")
         rows = result.get("scenarios", [])
         cases = required[client]
-        if (not clean_controls(result.get("confidence", {}), cases)
+        if (not corpus_scan.clean_controls(result.get("confidence", {}), cases)
                 or not counts_match(result, required=len(cases), exercised=len(cases))
                 or len(rows) != len(cases) or {r.get("scenario") for r in rows} != set(cases)):
             sys.exit(f"Incomplete RowCheck {client} scenario coverage")
@@ -145,7 +131,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
                     or "failedCheck" in row or row.get("missingEvents", None if sequence else []) != []
                     or row.get("matchedEvents", []) != sequence):
                 sys.exit(f"Invalid RowCheck {client} scenario evidence")
-        if not corpus_scan.complete_seeds(seeds) or not clean_controls(seeds["confidence"], corpus_scan.SEEDS):
+        if not corpus_scan.complete_seeds(seeds):
             sys.exit(f"Incomplete RowCheck {client} seeded controls")
 
 

@@ -949,7 +949,10 @@ class Verification(unittest.TestCase):
             self.required[cl] = {"row.restore": ["offset"]}
             cases = dict.fromkeys(v.corpus_scan.SEEDS, "detected")
             self.seeds[cl] = dict(executed=len(cases), expected=len(cases), detected=len(cases), cases=cases,
-                                  missed=[], build="1", confidence={"level": "HIGH"})
+                                  missed=[], build="1", source="skipped",
+                                  confidence=dict(level="HIGH", passed=len(cases), failed=0, handledErrors=0,
+                                                  interactions=12, scenarios=sorted(cases), unmodeledStubs=[],
+                                                  typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[]))
             self.builds[cl] = dict(census="1", values="1", gaps="1")
             self.probes[cl] = {"status": "matched", "build": "1"}
             self.got["builds"][cl] = "1"
@@ -1290,6 +1293,19 @@ end)
                 patch.object(ct, "revision_conflicts", return_value=0):
             with self.assertRaisesRegex(ValueError, "step conflicts with the saved selection or order"):
                 ct.failed_fact(self.plan, "unused", "case", "0.1.0", ("row.restore", "offset"))
+
+    def test_seed_rating_cannot_hide_missing_or_failed_controls(self):
+        self.assertTrue(self.report()["verified"])
+        seed = self.seeds["era"]
+        for change in (dict(scenarios=sorted(seed["cases"])[1:]), dict(failed=1), dict(handledErrors=True),
+                       dict(passed=len(seed["cases"]) - 1), dict(guessedKeys=["Frame.Missing"]),
+                       dict(nilReads=["Unknown"]), dict(mockAnswers={"placeholder": {}}), dict(interactions=0)):
+            with self.subTest(change=change), patch.dict(seed["confidence"], change):
+                report = self.report()
+                self.assertFalse(report["seededControlsPassed"])
+                self.assertFalse(report["clients"]["era"]["offlinePassed"])
+                self.assertFalse(report["verified"])
+                self.assertTrue(report["clients"]["forever"]["offlinePassed"])
 
     def test_complete_requires_independent_evidence(self):
         good = self.report()

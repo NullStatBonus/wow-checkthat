@@ -72,9 +72,10 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
     checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
     predictions = ct.test_predictions({"results": [r for r in got["results"]
                                                     if (r["client"], r.get("scenario")) in checked]})
+    seed_checks = {cl: corpus_scan.complete_seeds(seeds[cl]) for cl in ct.CLIENT_ALIAS}
     report = dict(format=REPORT_FORMAT, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
-                  strictFailures=len(strict), seededControlsPassed=seed_ok, clients={})
+                  strictFailures=len(strict), seededControlsPassed=seed_ok and all(seed_checks.values()), clients={})
     for cl, flavor in ct.CLIENT_ALIAS.items():
         steps = {s["id"]: s.get("category", section["id"]) for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]}
@@ -96,7 +97,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         strict_count = sum(f.startswith(cl + ":") for f in strict)
         offline = bool(replay and seed_ok and not strict_count and verified == len(scenarios) > 0
                        and checks["level"] == "HIGH" and not approximate_calls(measured)
-                       and corpus_scan.complete_seeds(seed)
+                       and seed_checks[cl]
                        and build and seed["build"] == got["builds"].get(cl) == build
                        and steps and not missing and not extra and all(p["predicted"] == "pass" for p in predicted.values())
                        and (block is None or (block["passed"] == block["total"] > 0
