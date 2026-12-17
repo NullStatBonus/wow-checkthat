@@ -1,4 +1,5 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
 for _, client in ipairs({ "era", "forever" }) do
     test("Battleground points retain two numeric defaults on " .. client, function()
@@ -61,6 +62,57 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(updates, 0)
     end)
 end
+
+test("Era scoreboard consumer distinguishes close wins and shutouts with explicit scores", function()
+    W.withState(9, function(_, st)
+        local defaults, reads, observed = {}, {}, {}
+        st.onDefault = function(path, team)
+            if path == "GetBattlegroundPoints" then defaults[#defaults + 1] = team end
+        end
+        local fallback, scores = GetBattlegroundPoints
+        GetBattlegroundPoints = function(team)
+            reads[#reads + 1] = team
+            if scores then return scores[team], 2000 end
+            return fallback(team)
+        end
+        local frame = CreateFrame("Frame")
+        frame:RegisterEvent("UPDATE_BATTLEFIELD_SCORE")
+        frame:SetScript("OnEvent", function()
+            local winner = GetBattlefieldWinner()
+            if winner == nil then return end
+            local horde = GetBattlegroundPoints(0)
+            local alliance = GetBattlegroundPoints(1)
+            local winningScore, losingScore = horde, alliance
+            if winner == 1 then winningScore, losingScore = alliance, horde end
+            if winningScore == 2000 then
+                if losingScore == 1990 then observed[#observed + 1] = "close" end
+                if losingScore == 0 then observed[#observed + 1] = "shutout" end
+            end
+        end)
+        local function update(state, winner)
+            st.character.set({ pvp = { match = { kind = "battleground", state = state, winner = winner, duration = 72 } } })
+            RequestBattlefieldScoreData()
+        end
+        local complete = Enum.PvPMatchState.Complete
+        update(Enum.PvPMatchState.Engaged)
+        T.same(reads, {})
+
+        update(complete, 0)
+        T.same(defaults, { 0, 1 })
+        T.same(observed, {})
+
+        for winner = 0, 1 do
+            scores = { [winner] = 2000, [1 - winner] = 1990 }
+            update(complete, winner)
+            scores[1 - winner] = 0
+            update(complete, winner)
+        end
+        T.same(defaults, { 0, 1 })
+        T.same(reads, { 0, 1, 0, 1, 0, 1, 0, 1, 0, 1 })
+        T.same(observed, { "close", "shutout", "close", "shutout" })
+        frame:UnregisterAllEvents()
+    end, W.ERA, nil, H.uiSourceDir("era"))
+end)
 
 test("Forever sorts ranked battlegrounds without switching the battlemaster", function()
     T.finally(H.snapshot())
