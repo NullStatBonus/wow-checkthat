@@ -27,7 +27,7 @@ class Candidate(unittest.TestCase):
         mocked = patch.object(verify_addon, "calibration_sources", return_value=(self.builds, self.inventories))
         mocked.start()
         self.addCleanup(mocked.stop)
-        self.data = dict(format=17, verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
+        self.data = dict(format=18, verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
                          strictFailures=0, seededControlsPassed=True, conflictingRevisions=0, unreadableRevisions=0,
                          planDigest=ct.encode(self.plan).split("!")[2], clients={}, private="sensitive")
         for client, builds in self.builds.items():
@@ -234,16 +234,16 @@ class Candidate(unittest.TestCase):
     def test_pilot_refuses_stale_formats_conflicts_and_missing_event_results(self):
         for pinned in (False, True):
             for change in ("missing", "previous", "float", "conflict", "session", "missingEvents", "failedCheck",
-                           "unexpectedBlock", "wrongCategory"):
+                           "unexpectedBlock", "wrongCategory", "unexpectedFault"):
                 with self.subTest(pinned=pinned, change=change), self.assertRaises(SystemExit):
                     data = self.pinned_report() if pinned else copy.deepcopy(self.data)
                     row = data["clients"]["forever"]
                     if change == "missing":
                         del data["format"]
                     elif change == "previous":
-                        data["format"] = 16
+                        data["format"] = 17
                     elif change == "float":
-                        data["format"] = 17.0
+                        data["format"] = 18.0
                     elif change == "conflict":
                         row["probeConflicts"] = {"row.restore": ["open-fail"]}
                     elif change == "session":
@@ -252,6 +252,8 @@ class Candidate(unittest.TestCase):
                         del row["scenarios"][0]["missingEvents"]
                     elif change == "unexpectedBlock":
                         row["offlineBlock"] = {"passed": 0, "total": 1}
+                    elif change == "unexpectedFault":
+                        row["workflow"]["authorFaults"] = {"missed": "survived"}
                     elif change == "wrongCategory":
                         row["categories"] = [] if pinned else ["rows"]
                     else:

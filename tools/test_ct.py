@@ -7843,7 +7843,7 @@ class ReleaseWorkflow(unittest.TestCase):
             return dict(level="HIGH", passed=len(names), failed=0, scenarios=sorted(names), interactions=2,
                         unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
         seeds = dict(source="skipped", expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence=clean(cases))
-        data = dict(format=17, addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
+        data = dict(format=18, addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
                     seededControlsPassed=True, strictFailures=0, unreadableRevisions=0, conflictingRevisions=0, clients={})
         for client in ct.CLIENT_ALIAS:
             scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],

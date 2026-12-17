@@ -1,11 +1,21 @@
 """Check that the packaged pilot hands off every live step."""
 from pathlib import Path
+import subprocess
 import unittest
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import verify_toolkit as gate
+
+
+class PackagedMutation(unittest.TestCase):
+    def test_shared_bundle_supports_listing_mutations(self):
+        root = Path(gate.ct.ROOT)
+        inputs = subprocess.check_output(["make", "--no-print-directory", "-s", "toolkit-inputs"],
+                                         cwd=root, text=True).splitlines()
+        self.assertIn("tools/mutate.py", inputs)
+        gate.check_mutation(root)
 
 
 class PackagedGuide(unittest.TestCase):

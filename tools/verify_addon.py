@@ -10,7 +10,7 @@ import tempfile
 import corpus_scan
 import ct
 
-REPORT_FORMAT = 17
+REPORT_FORMAT = 18
 
 
 def writer_version(value):
@@ -109,7 +109,8 @@ def diagnostic_steps(checks, linked):
 
 
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
-           strict=(), blocks=None, seed_ok=True, pins=None, diagnostic=None, controls=None):
+           strict=(), blocks=None, seed_ok=True, pins=None, diagnostic=None, controls=None,
+           faults=None, fault_results=None):
     cases = ct.scenario_report(got, required)
     defaults_only = set()
     confidence = ct.confidence_report(got, defaults_only=defaults_only)
@@ -158,6 +159,10 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and ct._pos(seed["confidence"].get("uiSourceProviders"))
                        and (block is None or ct._pos(block["confidence"].get("uiSourceProviders"))))
         offline = offline and not (block and block["confidence"].get("mockAnswers"))
+        if faults is not None:
+            expected = {name: fault["scenario"] for name, fault in faults.items() if cl in fault["clients"]}
+            observed_faults = (fault_results or {}).get(cl, {})
+            offline = offline and observed_faults == dict.fromkeys(expected, "detected")
         if (diagnostic is not None and offline and cl in defaults_only
                 and (controls is None or corpus_scan.complete_row_controls(controls.get(cl), diagnostic=True))):
             targets = diagnostic_steps(checks, verified_results(got, scenarios))
@@ -227,6 +232,9 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                         corroboratedSteps=len(steps) if offline and live else 0)
         if controls is not None:
             workflow["controls"] = controls.get(cl, {})
+        if faults is not None:
+            workflow["authorFaults"] = {k: observed_faults.get(k, "missing") for k in expected}
+            workflow["scenariosWithoutAuthorFaults"] = sorted(set(required[cl]) - set(expected.values()))
         report["clients"][cl] = dict(workflow=workflow, observations=observations, scenarios=scenarios, required=len(scenarios), exercised=verified,
                                      confidence=checks, strictFailures=strict_count, measuredCalls=measured, seeds=seed, builds=provenance,
                                      alignedBuilds=current, attributedCalls=attributed, probe=probe, evidence=states, unresolved=unresolved,
@@ -1088,17 +1096,43 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
                 lines.append("No new player checks requested.")
                 continue
 
+            # Another pass cannot settle a disagreement between finished runs.
+            # Probe-build passes are advice only. They cannot supply release credit.
+            review = {sid for sid, states in result["evidence"].items()
+                      if "matched" in states and any(ct.evidence_conflict(s) and not s.startswith("open-")
+                                                    for s in states)}
+            for sid in (() if older else probe_conflicts):
+                if all(status.startswith("open-") for status in probe_conflicts[sid]):
+                    continue
+                if any(r["finished"] and r["samePlan"] and r["sameVersion"] and r["build"] == observed
+                       and r["verdict"] == "pass" for r in result.get("observations", {}).get(sid, [])):
+                    review.add(sid)
+            if review:
+                lines.append("Review the conflicting finished results for " + ", ".join(sorted(review)) +
+                             ". Another pass cannot resolve the disagreement.")
+
+            def independent_cards(cards):
+                if not review:
+                    return cards
+                categories = ct.step_categories(plan)
+                blocked = {categories[sid] for sid in review}
+                # A category can also depend on a disputed capture provider.
+                return [sid for sid in cards if blocked.isdisjoint(focus_categories(plan, client, [sid]))]
+
             def find_run():
                 lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
                 lines.append("If needed, use /ct settings home. Past runs lists the character for each run.")
                 lines.append("On that character, select the matching run and choose Open run.")
 
-            if result["openConflicts"]:
-                lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
+            open_conflicts = independent_cards(result["openConflicts"])
+            if len(open_conflicts) < len(result["openConflicts"]):
+                lines.append("Keep the disputed cards and their recorded results while reviewing the disagreement.")
+            if open_conflicts:
+                lines.append("Review " + ", ".join(open_conflicts) + " in the original open run before ending it.")
                 find_run()
                 builds = (census,) if older else (census, observed)
                 skipped = set()
-                for sid in result["openConflicts"]:
+                for sid in open_conflicts:
                     states = result["evidence"].get(sid, [])
                     if ("open-skipped" in states and ("matched" in states or "open-matched" in states)
                             and any(r["verdict"] == "skip" and not r["finished"] and r["samePlan"]
@@ -1124,11 +1158,15 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
                     if value:
                         lines.append(f"    {label}  {value}")
 
-            def finish_instructions():
+            def finish_instructions(*, held=False):
                 lines.append("Let automatic checks finish. For player decisions, use Pass only if the result matches.")
                 lines.append("Use Partial for a small problem, Fail for a wrong result or Skip if you cannot check it.")
                 lines.append("Use Undo to retry the last result.")
-                lines.append("When every selected card has a result, use /reload and collect the saved results.")
+                if held:
+                    lines.append("Keep the remaining cards open while reviewing the disagreement.")
+                    lines.append("When the listed cards have results, use /reload and collect the saved results.")
+                else:
+                    lines.append("When every selected card has a result, use /reload and collect the saved results.")
 
             previous = []
             linked = verified_results(got, result["scenarios"])
@@ -1179,14 +1217,18 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
                     instruction("After the result", "Copy the run from the export window.")
 
             if result.get("pendingSteps"):
+                pending = independent_cards(result["pendingSteps"])
+                if not pending:
+                    lines.append("Keep the open run and its recorded results while reviewing the disagreement.")
+                    continue
                 find_run()
                 lines.append("Use /ct tracker to continue the open cards. Let background checks finish.")
                 lines.append("If several runs match, choose the one where the listed cards are still pending.")
                 for sec in plan["sections"]:
                     for step in sec["steps"]:
-                        if step["id"] in result["pendingSteps"]:
+                        if step["id"] in pending:
                             write_card(step, "Continue")
-                finish_instructions()
+                finish_instructions(held=len(pending) < len(result["pendingSteps"]))
                 continue
             if result["pendingCalibration"]:
                 lines.append("Recheck saved results after updating the simulator to the probe build for " +
@@ -1194,24 +1236,7 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
             remaining = [sid for sid in result["unresolved"]
                          if diagnostic is None or sid in diagnostic[client]
                          if sid not in result["pendingEnd"] and sid not in result["pendingCalibration"]]
-            # Another pass cannot settle a disagreement between finished runs.
-            # Probe-build passes are advice only. They cannot supply release credit.
-            review = {sid for sid, states in result["evidence"].items()
-                      if "matched" in states and any(ct.evidence_conflict(s) for s in states)}
-            for sid in (() if older else probe_conflicts):
-                if any(r["finished"] and r["samePlan"] and r["sameVersion"] and r["build"] == observed
-                       and r["verdict"] == "pass" for r in result.get("observations", {}).get(sid, [])):
-                    review.add(sid)
-            if review:
-                lines.append("Review the conflicting finished results for " + ", ".join(sorted(review)) +
-                             ". Another pass cannot resolve the disagreement.")
-                categories = ct.step_categories(plan)
-                blocked = {categories[sid] for sid in review}
-                # A focus command includes the full category and all of its capture providers.
-                for category, sid in {categories[s]: s for s in remaining}.items():
-                    if category not in blocked and not blocked.isdisjoint(focus_categories(plan, client, [sid])):
-                        blocked.add(category)
-                remaining = [sid for sid in remaining if categories[sid] not in blocked]
+            remaining = independent_cards(remaining)
             if result["pendingEnd"]:
                 find_run()
                 lines.append("Check /ct tracker for unfinished cards in the original run. Keep recorded results.")
@@ -1304,6 +1329,7 @@ def run(a, pins=None):
         raise ValueError("; ".join(issues))
     if a.offline_only and a.probe:
         raise ValueError("--offline-only cannot compare --probe")
+    faults = corpus_scan.author_faults(a.faults, a.addon, required) if getattr(a, "faults", None) is not None else None
     readings = {} if a.offline_only else probes(a.probe)
     skipped = []
     runs = {} if a.offline_only else ct.latest_runs(a.dest, skipped, verify_identity=True)
@@ -1322,8 +1348,12 @@ def run(a, pins=None):
     controls = None
     if row_pilot(a.addon, compiled):
         controls = corpus_scan.row_controls(required, got, a.jobs, pins or (), folder=a.addon)
+    fault_results = None
+    if faults is not None:
+        fault_results = corpus_scan.author_controls(a.addon, faults, required, got, a.jobs, pins or ())
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
-                    readings, runs, controls=controls, diagnostic=diagnostic, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
+                    readings, runs, faults=faults, fault_results=fault_results, controls=controls,
+                    diagnostic=diagnostic, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
                     conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
     for client, row in report["clients"].items():
         row["measurementInventory"] = inventories[client]

@@ -257,6 +257,8 @@ Add an `offline:` block to a plan only when the plan's steps need the fake clien
 
 ## Verify
 
+To check a known regression, use [author-selected faults](addon-tests.md#check-that-a-test-catches-a-known-defect) with `ct verify-addon --faults FILE`. Inspect `workflow.authorFaults` and `workflow.scenariosWithoutAuthorFaults` separately for each client. The shared toolkit seed count alone says nothing about which defects the addon's assertions catch.
+
 For `ct verify-addon`, give each card at least one required assertion. Check `workflow.conditional` and `workflow.blocked` on each client. A mock can prove how the addon handles a supplied answer. Keep it out of required verification scenarios and offline blocks. Remove a critical listener or supply a wrong value in a temporary copy and confirm that the intended check fails. Keep player judgment for visual checks. For example, check the saved row and scroll offset before asking whether the label is clipped. Use a separate exploratory plan for observations with no independent evidence.
 
 When verified scenarios depend on typed or chosen defaults and all other offline criteria pass, use `ct verify-addon --diagnostic-handoff DIR` for a focused investigation. Collect current runs first. The guide identifies the defaults and replays the selected categories. Exit 1 keeps verification open. Never use the diagnostic guide as release evidence.

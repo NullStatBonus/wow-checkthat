@@ -131,6 +131,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
         workflow = result.get("workflow")
         matched = len(steps) if live else 0
         if (not isinstance(workflow, dict) or workflow.get("blocked") != [] or workflow.get("conditional") != []
+                or "authorFaults" in workflow or "scenariosWithoutAuthorFaults" in workflow
                 or not counts_match(workflow, executed=len(cases), checked=len(cases),
                                     matchedSteps=matched, corroboratedSteps=matched)
                 or not corpus_scan.complete_row_controls(workflow.get("controls"))):
@@ -223,6 +224,14 @@ def check_bundle(root, *, installed=False):
         sys.exit("Missing packaged files: " + ", ".join(map(str, sorted(expected - packed))))
 
 
+def check_mutation(root):
+    result = subprocess.run([sys.executable, "-Es", "tools/ct.py", "mutate", "examples/HelloCT", "--list"],
+                            cwd=root, env=packaged_env(), text=True, stdout=subprocess.PIPE)
+    if result.returncode or not any(line.startswith("Core.lua:") and " -> " in line
+                                    for line in result.stdout.splitlines()):
+        sys.exit("Packaged ct mutate must list at least one HelloCT mutant")
+
+
 def main(archives, *, ui_source=False):
     out = Path.cwd() / "build" / ("row-pinned" if ui_source else "row-offline")
     # Never pair a failed run with an earlier guide or report.
@@ -242,6 +251,7 @@ def main(archives, *, ui_source=False):
         root = Path(tmp) / "ct-test-plan" / "ct"
         addon = root / "examples" / "RowCheck"
         check_bundle(root)
+        check_mutation(root)
         # Ignore Python environment overrides and user site packages.
         report = Path(tmp) / "report.json"
         guide = Path(tmp) / "guide.txt"

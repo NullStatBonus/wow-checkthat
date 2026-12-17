@@ -1978,6 +1978,23 @@ With local client source, restart the test process after you change source files
 - **Visual checks.** The [RowCheck example](../examples/RowCheck/README.md) verifies selection, scroll state and vertical row bounds offline and asks the player to check text clipping after a reload.
 - **What unit tests do not replace.** Keep a short in-game plan ([Write a plan](authoring-plans.md)) for UI layout, protected buttons, combat interactions, and live server behavior.
 
+## Check that a test catches a known defect
+
+Use `ct verify-addon --faults FILE` to require a particular assertion to catch a broken version of your addon. The shared seed suite tests the toolkit. This option tests the submitted addon in separate temporary copies. Run it only on code you trust.
+
+```sh
+ct verify-addon examples/HelloCT examples/HelloCT/plans/hello.yaml --expect-version 0.1.0 --offline-only --faults examples/HelloCT/tests/faults.json
+```
+
+The [starter fault file](../examples/HelloCT/tests/faults.json) checks two defects. The first makes the counter stay at one. The second reverses the reset condition. The counter test must observe 1 when it expects 2 after the second event. Replacing its assertion with `ctx.eq(2, 2, "bag updates after a second one")` leaves the original test green but reports a surviving defect.
+
+1. Use `ct mutate ADDON --list` to find an operator and its location. Copy the full original Lua line into `source`. Leading and trailing whitespace are ignored. The line must occur once and the operator must match once on that line.
+2. In a JSON object with `"format": 1`, put each fault under a unique name in `faults`. Use letters or digits first. Dots, underscores and hyphens are also allowed after the first character.
+3. Give each fault a relative addon Lua `file`, `source`, `operator`, required `scenario`, required `check` label and exact `diagnostic` after the file and line number. Use forward slashes. The selector rejects links, paths outside the addon, tests, libraries and executable replacements. Optionally set `clients` to `["era"]` or `["forever"]`. Both run by default.
+4. Pass the file to every verification that depends on it. Use the same option with `--ui-source` or with live evidence. Missing or stale instructions stop the command. A survivor, a different failure, or an unsupported simulator answer prevents a pass on the affected client.
+
+In report format 18, read `clients.<client>.workflow.authorFaults` for each fault's result. `detected` requires the clean scenario and the expected failure at the named check. Review `scenariosWithoutAuthorFaults` for required scenarios with no fault selected. When the option is omitted both fields are absent. Older reports also lack these fields. Neither an empty list nor a perfect score establishes coverage of defects you did not select.
+
 ## Verify both clients
 
 The maintainer command `ct verify-addon` uses the packaged simulator by default. It ignores local UI source settings unless you pass `--ui-source`. Use trusted addon folders. This command runs Lua tests with local file access.
@@ -2049,7 +2066,7 @@ Format 15 adds `clients.<client>.probeConflicts` when the probe and simulator bu
 
 If `evidence` or `probeConflicts` lists `selection-conflict` or `open-selection-conflict`, compare the latest export with the compiled plan. A recorded result must belong to the expected category and agree with the saved selection and step list when present. When the export includes a step list, its known steps must keep their relative plan order. Background attempts can finish in any order. The guide asks for export review before requesting more player actions.
 
-If a finished pass conflicts with another result on the same build, review the saved runs before requesting another test. Another pass cannot clear an earlier conflict. The guide withholds new focus commands for that category and any category that needs a captured value from it. Independent categories and the other client remain available. The report keeps the unresolved steps until verification succeeds.
+If a finished pass conflicts with another finished result on the same build, review the saved runs before requesting another test. Another pass cannot clear an earlier conflict. The guide identifies the disagreement before any continuation instructions. It holds pending cards and new focus commands for that category and any category that needs a captured value from it. Keep open progress. Independent categories and the other client remain available. The report keeps the unresolved steps until verification succeeds.
 
 A player decision covers what remains after the automatic readings. Background steps can finish while the player works on another card. Report format 3 lists conflicting open attempts in `openConflicts`. Review those steps in the original run before ending it. If a different run passed the same card, use **Past runs** to find the original character. Expand the category in `/ct tracker` and check which run shows the card as skipped. Repeating the passing run leaves the skip unresolved. The guide holds import instructions for that client until the conflict is resolved. Format 11 also lists unfinished selected cards in `pendingSteps`. Continue these in the original run. The guide lists the cards in plan order and withholds new import commands. If two characters have complementary results, finish the run with the listed cards still pending. The guide prefers the shortest list that can finish the outstanding checks on one build. If `pendingEnd` lists cards but the save lacks enough information to resume, check the tracker and collect again. Closing the run cannot supply missing results. Run verification again with the latest save before asking the player to repeat anything.
 

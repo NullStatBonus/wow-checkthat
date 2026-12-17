@@ -168,7 +168,7 @@ Before running the pilot, the gate reads the build inputs with `make -s toolkit-
 
 For the bundled RowCheck pilot, each client must also catch 11 faults in temporary copies of the submitted addon. This includes a RowCheck folder outside the toolkit with the same compiled plan. The verifier needs a regular `Core.lua` with the expected mutation sites. These faults cover all nine required check labels. Three place the selected label outside the viewport. Check `workflow.controls` for the outcome of each fault. A surviving fault, a different diagnostic or an unsupported answer fails the gate. The pinned run also requires working UI providers for every copy. The player still judges rendered text.
 
-`seededControlsPassed` covers the toolkit's shared defect tests. If `workflow.controls` is absent, the verifier did not inject defects into the submitted addon. An author can still run and check its declared scenarios.
+`seededControlsPassed` covers the toolkit's shared defect tests. `workflow.controls` reports the bundled RowCheck faults. [Author-selected faults](addon-tests.md#check-that-a-test-catches-a-known-defect) appear under `workflow.authorFaults`. If both fields are absent, the verifier did not inject defects into the submitted addon.
 
 A `default-dependent` fault failed at the intended check, but the clean test relied on a simulator default. It earns no detection credit. A diagnostic guide can still identify that assumption if all faults fail as expected and none introduces another unsupported answer. A surviving fault or wrong diagnostic blocks the guide.
 

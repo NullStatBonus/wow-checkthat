@@ -704,6 +704,97 @@ def row_verdict(control, rows, diagnostic, label):
     return "default-dependent"
 
 
+def author_faults(path, folder, required):
+    """Select built-in mutations. No executable replacement comes from the file."""
+    import mutate
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate key in addon fault file")
+        return obj
+
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f, object_pairs_hook=unique)
+    if (not isinstance(data, dict) or set(data) != {"format", "faults"}
+            or type(data["format"]) is not int or data["format"] != 1
+            or not isinstance(data["faults"], dict) or not data["faults"]):
+        raise ValueError("expected format 1 and a nonempty faults object")
+    selected = {}
+    fields = {"file", "source", "operator", "scenario", "check", "diagnostic"}
+    for name, fault in data["faults"].items():
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or not isinstance(fault, dict)
+                or set(fault) - {"clients"} != fields
+                or not all(isinstance(fault[k], str) and fault[k].strip() for k in fields)):
+            raise ValueError(f"invalid fields for addon fault {name!r}")
+        clients = fault.get("clients", list(CLIENTS))
+        if (not isinstance(clients, list) or not clients or any(c not in CLIENTS for c in clients)
+                or len(set(clients)) != len(clients)):
+            raise ValueError(f"{name} needs one or both clients without duplicates")
+        for client in clients:
+            case = required[client].get(fault["scenario"], [])
+            if fault["check"] not in (case["checks"] if isinstance(case, dict) else case):
+                raise ValueError(f"{name} needs a required scenario and check on {client}")
+        try:
+            mutation = mutate.selected_mutant(folder, fault["file"], fault["operator"], fault["source"])
+        except ValueError as e:
+            raise ValueError(f"addon fault {name}: {e}") from e
+        selected[name] = dict(fault, clients=clients, mutation=mutation)
+    return selected
+
+
+def exercise_control(folder, client, required, clean, snapshot, sources):
+    import ct
+    run = ct.addon_tests(folder, client=client, jobs=1, force_errors=True, check_scenarios=required,
+                         static_snapshot=snapshot, require_ui_source=sources)
+    if not clean["builds"].get(client) or run["builds"].get(client) != clean["builds"][client]:
+        return "wrong build", []
+    if client in sources and not ct._pos(run["uiSourceProviders"].get(client)):
+        return "missing UI source", []
+    if run["handledErrors"].get(client):
+        return "handled error", []
+    return None, run["results"]
+
+
+def author_controls(folder, faults, required, clean, jobs, sources=()):
+    import ct
+    from verify_addon import supported_trace
+    controls = {(r["client"], r["scenario"]): r for r in ct.scenario_report(clean, required)}
+    tests = {(r["client"], r.get("scenario")): (r["file"], r["name"]) for r in clean["results"]}
+    tasks = [(client, key) for key, fault in faults.items() for client in fault["clients"]]
+    results = {client: {} for client in CLIENTS}
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshots = ct.addon_snapshots(tmp, CLIENTS)
+
+        def exercise(task):
+            client, key = task
+            fault = faults[key]
+            scenario = fault["scenario"]
+            control = controls[client, scenario]
+            if control["status"] != "verified" or not supported_trace(control.get("fidelity", {})):
+                return "invalid control"
+            with tempfile.TemporaryDirectory(dir=tmp) as work:
+                copy = shutil.copytree(folder, Path(work) / Path(folder).resolve().name, symlinks=True,
+                                       ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
+                mu = fault["mutation"]
+                (copy / mu["file"]).write_bytes(mu["text"].encode("utf-8", errors="surrogateescape"))
+                # Run the same suite as the baseline. Filtering can remove setup or hide a loader failure.
+                error, rows = exercise_control(copy, client, required, clean, snapshots[client], sources)
+                if error:
+                    return error
+                if any(not row["ok"] and not row.get("failedCheck") for row in rows):
+                    return "test error"
+                target = [r for r in rows if r.get("scenario") == scenario]
+                if len(target) != 1 or (target[0]["file"], target[0]["name"]) != tests[client, scenario]:
+                    return "missing or ambiguous"
+                return verdict("verified", target, scenario, fault["diagnostic"], label=fault["check"])
+
+        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
+            for (client, key), status in zip(tasks, pool.map(exercise, tasks)):
+                results[client][key] = status
+    return results
+
+
 def row_controls(required, clean, jobs, sources=(), *, folder=None):
     """Exercise the submitted pilot in temporary copies without player records."""
     import ct
@@ -730,15 +821,8 @@ def row_controls(required, clean, jobs, sources=(), *, folder=None):
             label = diagnostic.split(":", 1)[0].split(".", 1)[0]
             if not isinstance(case, dict) or label not in case["checks"]:
                 return "missing check"
-            run = ct.addon_tests(mutant, client=client, jobs=1, force_errors=True, check_scenarios=required,
-                                 static_snapshot=snapshots[client], require_ui_source=sources)
-            if run["builds"].get(client) != clean["builds"].get(client):
-                return "wrong build"
-            if client in sources and not ct._pos(run["uiSourceProviders"].get(client)):
-                return "missing UI source"
-            if run["handledErrors"].get(client):
-                return "handled error"
-            return row_verdict(controls.get(client, {}), run["results"], diagnostic, label)
+            error, rows = exercise_control(mutant, client, required, clean, snapshots[client], sources)
+            return error or row_verdict(controls.get(client, {}), rows, diagnostic, label)
 
         with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
             for (client, name, _, _), status in zip(tasks, pool.map(exercise, tasks)):

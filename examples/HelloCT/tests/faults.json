@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "faults": {
+    "stuck-count": {
+      "scenario": "bags",
+      "check": "bag updates after a second one",
+      "file": "Core.lua",
+      "source": "HelloCTDB.bags = HelloCTDB.bags + 1",
+      "operator": "reset-count",
+      "diagnostic": "bag updates after a second one: expected 2, got 1"
+    },
+    "wrong-reset": {
+      "scenario": "report",
+      "check": "facts",
+      "file": "Core.lua",
+      "source": "if msg == \"reset\" and HelloCTDB then HelloCTDB.bags = 0 end",
+      "operator": "eq",
+      "diagnostic": "facts.2: expected [HelloCT] bags=0, got [HelloCT] bags=1"
+    }
+  }
+}

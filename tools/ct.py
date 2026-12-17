@@ -7002,6 +7002,7 @@ def main(argv=None):
     p.add_argument("plan")
     p.add_argument("--expect-version", required=True)
     p.add_argument("--scenarios", help="default: ADDON/tests/scenarios.json")
+    p.add_argument("--faults", metavar="FILE", help="require named checks to catch the selected addon mutations")
     p.add_argument("--hooks", help="trusted Lua replay hooks for full and focused replay")
     p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--probe", action="append", default=[], help="saved CTProbe.lua after /ctp behavior, once per client")

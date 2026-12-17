@@ -1236,6 +1236,75 @@ end)
             self.assertTrue(row["offlinePassed"])
             self.assertFalse(row["verified"])
 
+    def test_declared_counter_fault_checks_the_actual_addon_not_just_the_toolkit(self):
+        with tempfile.TemporaryDirectory() as d:
+            addon = Path(d) / "HelloCT"
+            shutil.copytree(Path(ct.ROOT) / "examples/HelloCT", addon)
+            original = (addon / "Core.lua").read_bytes()
+            manifest = addon / "tests/faults.json"
+            out = Path(d) / "report.json"
+            cmd = ["verify-addon", str(addon), str(addon / "plans/hello.yaml"), "--expect-version", "0.1.0",
+                   "--offline-only", "--out", str(out), "--faults", str(manifest)]
+            builds = v.provenance()
+            seeds = {c: dict(self.seeds[c], build=builds[c]["census"]) for c in ct.CLIENT_ALIAS}
+            with patch.object(v.corpus_scan, "seeded_report", return_value=dict(ok=True, clients=seeds)):
+                self.assertEqual(ct.main(cmd), 0)
+                report = json.loads(out.read_text())
+                for row in report["clients"].values():
+                    self.assertEqual(row["workflow"]["authorFaults"],
+                                     {"stuck-count": "detected", "wrong-reset": "detected"})
+                    self.assertEqual(row["workflow"]["scenariosWithoutAuthorFaults"], [])
+                test = addon / "tests/test_bags.lua"
+                test.write_text(test.read_text().replace("ctx.eq(HelloCTDB.bags, 2,", "ctx.eq(2, 2,"))
+                spec = json.loads(manifest.read_text())
+                spec["faults"]["stuck-count"]["clients"] = ["era"]
+                manifest.write_text(json.dumps(spec))
+                self.assertEqual(ct.main(cmd), 1)
+                report = json.loads(out.read_text())
+                self.assertTrue(report["seededControlsPassed"])
+                era, forever = (report["clients"][key] for key in ("era", "forever"))
+                self.assertEqual(era["workflow"]["authorFaults"]["stuck-count"], "survived")
+                self.assertFalse(era["offlinePassed"])
+                self.assertTrue(forever["offlinePassed"])
+                self.assertEqual(forever["workflow"]["scenariosWithoutAuthorFaults"], ["bags"])
+                self.assertNotIn("HelloCTDB", json.dumps(era["workflow"]))
+                self.assertEqual((addon / "Core.lua").read_bytes(), original)
+                self.assertEqual(ct.main(cmd[:-2]), 0)
+                self.assertNotIn("authorFaults", json.loads(out.read_text())["clients"]["era"]["workflow"])
+
+    def test_author_fault_manifest_rejects_unknown_or_untrusted_instructions(self):
+        addon = Path(ct.ROOT) / "examples/HelloCT"
+        required = ct.scenario_requirements(addon / "tests/scenarios.json")
+        original = (addon / "tests/faults.json").read_text()
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "bad.json"
+            for change in (dict(scenario="absent"), dict(check="not required"), dict(clients=[]),
+                           dict(clients=["era", "era"]), dict(clients=["retail"]), dict(after="error()"),
+                           dict(file="../Core.lua"), dict(operator="script"), dict(source="absent"), dict(diagnostic="")):
+                data = json.loads(original)
+                data["faults"]["stuck-count"].update(change)
+                path.write_text(json.dumps(data))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    v.corpus_scan.author_faults(path, addon, required)
+            for text in ('{"format":1,"faults":{}}', original.replace('"format": 1', '"format": true'),
+                         original.replace('"wrong-reset"', '"stuck-count"')):
+                path.write_text(text)
+                with self.assertRaises(ValueError):
+                    v.corpus_scan.author_faults(path, addon, required)
+
+    def test_author_faults_fail_closed_in_live_verification(self):
+        faults = {"edge": dict(scenario="row.restore", clients=["era"])}
+        for outcome in (None, "invalid control", "missing or ambiguous", "test error", "wrong diagnostic",
+                        "unsupported evidence", "handled error", "wrong build", "missing UI source", "detected"):
+            with self.subTest(outcome=outcome):
+                results = {"era": {"edge": outcome}} if outcome is not None else {}
+                report = self.report(faults=faults, fault_results=results)
+                self.assertEqual(report["verified"], outcome == "detected")
+                self.assertTrue(report["clients"]["forever"]["verified"])
+                era = report["clients"]["era"]
+                self.assertEqual(era["workflow"]["authorFaults"]["edge"], outcome or "missing")
+                self.assertEqual(era["workflow"]["corroboratedSteps"], 4 if outcome == "detected" else 0)
+
     def test_missing_or_surviving_workflow_fault_blocks_only_its_client(self):
         good = dict.fromkeys(v.corpus_scan.ROW_FAULTS, "detected")
         for faults in ({}, dict(good, **{"right-clip": "survived"}), dict(good, extra="detected")):
@@ -1248,7 +1317,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 17)
+        self.assertEqual(result["format"], 18)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])
@@ -1865,6 +1934,45 @@ end)
                 self.assertNotIn("/ct focus", guide)
                 self.assertNotIn("/ct import", guide)
                 self.assertNotIn("private", guide)
+
+    def test_finished_disagreement_is_reviewed_before_open_cards(self):
+        for relation in ("same category", "dependent", "independent", "old version"):
+            with self.subTest(relation=relation):
+                self.setUp()
+                run = self.runs["era-private"]
+                if relation in ("independent", "dependent"):
+                    steps = self.plan["sections"][0]["steps"]
+                    steps[1]["category"] = "reload"
+                    if relation == "dependent":
+                        steps[0]["assertions"][0] = dict(kind="log", source="facts", pattern="version=(%d+)", capture="version")
+                        steps[1]["assertions"][0]["pattern"] = "resumed {version}"
+                    digest = ct.encode(self.plan).split("!")[2]
+                    for record in self.runs.values():
+                        record["planDigest"] = digest
+                partial = dict(verdict="partial", attempts=[dict(n=1, verdict="partial", claimed="partial")])
+                self.runs["other"] = dict(run, steps={"row.restore": partial})
+                if relation == "old version":
+                    self.runs["other"]["targetVersion"] = "old"
+                del run["steps"]["row.reload"]
+                self.runs["open"] = dict(run, endedAt=None, steps={
+                    "row.reload": dict(verdict="pending", attempts=[])})
+                report = self.report()
+                self.assertEqual(report["clients"]["era"]["pendingSteps"], ["row.reload"])
+                with tempfile.TemporaryDirectory() as d:
+                    v.write_handoff(d, self.plan, report, self.got)
+                    guide = (Path(d) / "guide.txt").read_text()
+                review = "Review the conflicting finished results for row.restore"
+                if relation in ("same category", "dependent"):
+                    self.assertIn(review, guide)
+                    self.assertIn("Keep the open run and its recorded results", guide)
+                    self.assertNotIn("Continue ·", guide)
+                elif relation == "independent":
+                    self.assertLess(guide.index(review), guide.index("Continue ·"))
+                    self.assertIn("row.reload", guide)
+                else:
+                    self.assertNotIn(review, guide)
+                    self.assertIn("Continue ·", guide)
+                self.assertNotIn("/ct import", guide)
 
     def test_finished_disagreement_keeps_independent_client_available(self):
         run = self.runs["era-private"]
