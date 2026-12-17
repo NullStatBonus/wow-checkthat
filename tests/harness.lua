@@ -3742,13 +3742,27 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         if src and not missingAlertSetup and not eventGap and not owner
             and (clientFrame or not (src:find("tests/harness.lua", 1, true) or src:find("tools/entry_runner.lua", 1, true))) then
             -- LuaJIT may drop an addon helper's frame for "return SomeAPI()".
-            -- Recover a named ctx.ns helper, never a direct API call with the same field name.
-            if not namespace then return end
-            local call = debug.getinfo(clientFrame or 2, "nf")
-            if call.namewhat ~= "field" and call.namewhat ~= "method" or call.name == name:match("[^.]+$") then return end
-            local fn = rawget(namespace, call.name)
+            local level = clientFrame or 2
+            local call = debug.getinfo(level, "nf")
+            local fn
+            if owner == false and (call.namewhat == "local" or call.namewhat == "upvalue") then
+                -- The caller still holds the function even when the addon frame is gone.
+                -- The last visible local wins when an inner scope shadows a name.
+                local caller = debug.getinfo(level + 1, "f")
+                if not caller then return end
+                for i = 1, 200 do
+                    local key, value
+                    if call.namewhat == "local" then key, value = debug.getlocal(level + 1, i)
+                    else key, value = upvalue(caller.func, i) end
+                    if not key then break end
+                    if key == call.name then fn = value end
+                end
+            elseif namespace and (call.namewhat == "field" or call.namewhat == "method")
+                and call.name ~= name:match("[^.]+$") then
+                fn = rawget(namespace, call.name)
+            end
             if type(fn) ~= "function" or fn == call.func or not addonSource(debug.getinfo(fn, "S").source) then return end
-            if clientFrame then
+            if clientFrame and (call.namewhat == "field" or call.namewhat == "method") then
                 -- The test may have called a stock API with the same field name as an addon helper.
                 for _, holder in next, _G do
                     if type(holder) == "table" and rawget(holder, call.name) == call.func then return end

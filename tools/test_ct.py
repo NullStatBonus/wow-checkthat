@@ -1408,19 +1408,23 @@ end)
             calls.append(defaults[client][0] + "({}, Enum.TableSecurityOption.DisallowSecretKeys)")
             calls += ['CreateFrame("%s"):%s()' % pair for pair in methods.items()]
             calls.append("table.freeze({})")
+            wrappers = [f"function ns.f{i}() return {call} end" for i, call in enumerate(calls)]
+            aliases = [f"local f{i} = ctx.ns.f{i}; f{i}()" for i in range(len(calls))]
             folder = self.folder({
-                "Core.lua": "local _, ns = ...\nfunction ns.check()\n" + "\n".join(calls) + "\nend\n",
-                "tests/test_contracts.lua": 'local ct = ...\nct.test("calls", function(ctx) ctx.ns.check() end)\n',
+                "Core.lua": "\n".join(["local _, ns = ...", "function ns.check()", *calls, "end", *wrappers]),
+                "tests/test_contracts.lua": '\n'.join(['local ct = ...', 'ct.test("direct", function(ctx) ctx.ns.check() end)',
+                                                      'ct.test("aliases", function(ctx)', *aliases, 'end)']),
             }, bare=True)
-            code, out, err = self.run_test(folder, "--client", client, "--format", "json", "--confidence-min", "HIGH")
-            self.assertEqual(code, 1, err + out)
-            report = json.loads(out)
-            self.assertEqual(report["failed"], 0, out)
-            evidence = report["confidence"][client]
-            self.assertEqual(evidence["level"], "PARTIAL")
-            self.assertEqual(evidence["unmodeledStubs"], sorted(names))
-            self.assertEqual(evidence["typedDefaults"], sorted(defaults[client] + ["widgetMethods." + n for n in methods.values()]))
-            self.assertIn("table.freeze", evidence["chosenDefaults"])
+            for case in ("direct", "aliases"):
+                code, out, err = self.run_test(folder, "--name", case, "--client", client, "--format", "json", "--confidence-min", "HIGH")
+                self.assertEqual(code, 1, err + out)
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, out)
+                evidence = report["confidence"][client]
+                self.assertEqual(evidence["level"], "PARTIAL")
+                self.assertEqual(evidence["unmodeledStubs"], sorted(names))
+                self.assertEqual(evidence["typedDefaults"], sorted(defaults[client] + ["widgetMethods." + n for n in methods.values()]))
+                self.assertIn("table.freeze", evidence["chosenDefaults"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_unknown_frame_templates_lower_only_the_calling_addons_confidence(self):
@@ -2059,6 +2063,65 @@ UnitHasPowerType("player", "1")
         self.assertEqual(code, 1, err)
         self.assertEqual(report["failed"], 0)
         self.assertEqual(len(report["gateFailures"]), 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_saved_addon_callbacks_keep_tail_call_evidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.reward() return GetAchievementReward(1, 1) end
+function ns.queue() return GetWarGameQueueStatus() end
+function ns.power() return UnitHasPowerType("party3", 1) end
+function ns.weekly() return C_DateAndTime.GetSecondsUntilWeeklyReset() end
+""",
+            "tests/test_alias.lua": """
+local ct = ...
+ct.test("saved", function(ctx)
+    local read = ctx.ns.reward
+    local queue = ctx.ns.queue
+    local power = ctx.ns.power
+    local weekly = ctx.ns.weekly
+    read()
+    power()
+    local function callback()
+        queue()
+        weekly()
+    end
+    callback()
+end)
+ct.test("setup", function(ctx)
+    local read = ctx.ns.reward
+    local queue = GetWarGameQueueStatus
+    local power = UnitHasPowerType
+    do
+        local read = GetAchievementReward
+        read(1, 1)
+    end
+    local function callback()
+        queue()
+        power("party3", 1)
+    end
+    callback()
+end)
+""",
+        }, bare=True)
+        for name in ("setup", "saved"):
+            code, out, err = self.run_test(folder, "--name", name, "--format", "json",
+                                           "--confidence-min", "HIGH", "--require-current-measurements")
+            result = json.loads(out)
+            self.assertEqual(result["failed"], 0, err + out)
+            self.assertEqual(code, int(name == "saved"), out)
+            for client in ct.CLIENT_ALIAS:
+                evidence = result["confidence"][client]
+                calls = result["measuredCalls"][client]
+                if name == "setup":
+                    self.assertEqual(evidence["level"], "HIGH")
+                    self.assertEqual(calls, {})
+                else:
+                    self.assertEqual(evidence["level"], "PARTIAL")
+                    self.assertEqual(sorted(evidence["unmodeledStubs"]), ["GetAchievementReward", "GetWarGameQueueStatus"])
+                    self.assertEqual(calls["UnitHasPowerType"]["nearest"], 1)
+                    self.assertEqual(calls["C_DateAndTime.GetSecondsUntilDailyReset"]["derived"], 1)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_measurement_gate_tracks_namespace_tail_calls_through_client_helpers(self):
