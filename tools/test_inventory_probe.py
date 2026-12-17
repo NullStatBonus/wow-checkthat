@@ -125,6 +125,13 @@ class CompareInventory(unittest.TestCase):
             build = fixture.pop("build")
             live = {name: value for group in fixture.values() for name, value in group.items()}
             self.assertEqual(len(live), sum(map(len, fixture.values())), "duplicate fixture query")
+            self.assertEqual(live.keys(), snapshot["calls"].keys())
+            markers = {marker.decode() for marker in report.MARKERS}
+            for name, values in live.items():
+                if values not in ("missing", "error"):
+                    self.assertIsInstance(values, list, name)
+                    for value in values:
+                        self.assertTrue(isinstance(value, (bool, int, float)) or value in markers, name)
             result = report.compare(build, live, snapshot)
             self.assertTrue(result["sameBuild"], f"{client} needs a reviewed capture for {snapshot['build']}")
             for group, entries in fixture.items():

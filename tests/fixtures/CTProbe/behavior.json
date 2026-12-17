@@ -17,7 +17,7 @@
     }
   },
   "forever": {
-    "build": "1.60.1.71346",
+    "build": "1.60.1.71427",
     "interface": 16001,
     "complete": true,
     "clickOrder": [
@@ -29,7 +29,7 @@
     "editOrder": [],
     "insertedText": true,
     "timers": {
-      "afterInAfter": {"frame1": 0, "frame2": 1, "sameFrame": false},
+      "afterInAfter": {"frame1": 1, "frame2": 2, "sameFrame": false},
       "afterInOnUpdate": {"frame1": 0, "frame2": 1, "sameFrame": false}
     }
   }

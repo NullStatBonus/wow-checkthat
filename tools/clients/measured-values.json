@@ -53088,7 +53088,7 @@
 },
 "C_AzeriteItem.IsAzeriteItemAtMaxLevel": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -53999,7 +53999,7 @@
 },
 "C_ChallengeMode.HasSlottedKeystone": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -54057,7 +54057,7 @@
 },
 "C_ChallengeMode.IsChallengeModeActive": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -56011,7 +56011,7 @@
 },
 "C_EncounterTimeline.HasActiveEvents": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -58642,7 +58642,7 @@
 },
 "C_GameRules.IsHardcoreActive": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -59230,7 +59230,7 @@
 },
 "C_InstanceEncounter.IsEncounterInProgress": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -59288,7 +59288,7 @@
 },
 "C_InstanceEncounter.IsEncounterSuppressingRelease": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -64193,7 +64193,7 @@
 },
 "C_PvP.IsWarModeDesired": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": false
@@ -64956,7 +64956,7 @@
 },
 "C_QuestLog.GetMaxNumQuestsCanAccept": {
 "": {
-"build": "1.60.1.71346",
+"build": "1.60.1.71427",
 "n": 1,
 "v": {
 "1": 40
