@@ -1668,6 +1668,26 @@ end)
             v.write_handoff(d, self.plan, self.report(), self.got)
             self.assertIn("/ct focus RowCheck era", (Path(d) / "guide.txt").read_text())
 
+    def test_handoff_distinguishes_a_skipped_run_from_a_passing_run(self):
+        run = self.runs["era-private"]
+        rec = {"verdict": "skip", "attempts": [{"n": 1, "verdict": "skip", "claimed": "skip"}]}
+        self.runs["private-skipped"] = dict(run, endedAt=None, steps={"row.restore": rec})
+        for ended in (None, run["endedAt"]):
+            with patch.dict(run, endedAt=ended), tempfile.TemporaryDirectory() as d:
+                report = self.report()
+                self.assertFalse(report["verified"])
+                v.write_handoff(d, self.plan, report, self.got)
+                guide = (Path(d) / "guide.txt").read_text()
+                self.assertIn("Past runs", guide)
+                self.assertIn("as skipped", guide)
+                self.assertIn("Check the last row after reload", guide)
+                self.assertIn("Leave the passing run unchanged", guide)
+                self.assertNotIn("private-skipped", guide)
+                self.assertNotIn("/ct end", guide)
+        with patch.dict(rec, verdict="pending", reopened=True), tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, self.report(), self.got)
+            self.assertNotIn("as skipped", (Path(d) / "guide.txt").read_text())
+
     def test_handoff_prioritizes_open_conflict_before_ending_a_run(self):
         run = self.runs["era-private"]
         run["endedAt"] = None

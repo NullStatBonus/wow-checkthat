@@ -995,13 +995,33 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("The saved results conflict with the run's category selection or step order. "
                              "Check the original export and collect the latest saved revision before requesting player checks.")
                 continue
+            def find_run():
+                lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
+                lines.append("If needed, use /ct settings home. Past runs lists the character for each run.")
+                lines.append("On that character, select the matching run and choose Open run.")
+
             if result["openConflicts"]:
                 lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
+                find_run()
                 builds = (census,) if older else (census, observed)
+                skipped = set()
                 for sid in result["openConflicts"]:
+                    states = result["evidence"].get(sid, [])
+                    if ("open-skipped" in states and ("matched" in states or "open-matched" in states)
+                            and any(r["verdict"] == "skip" and not r["finished"] and r["samePlan"]
+                                    and r["sameVersion"] and r["build"] == census
+                                    for r in result["observations"].get(sid, []))):
+                        skipped.add(sid)
                     if any(r["retry"] and not r["finished"] and r["samePlan"] and r["sameVersion"]
                            and r["build"] and r["build"] in builds for r in result.get("observations", {}).get(sid, [])):
                         lines.append(f"{sid} is awaiting a retry. Open its card in /ct tracker.")
+                if skipped:
+                    lines.append("In /ct tracker, expand the category and find the run that marks these cards as skipped.")
+                    for section in plan["sections"]:
+                        for step in section["steps"]:
+                            if step["id"] in skipped:
+                                lines.append("  " + " ".join(step["title"].split()))
+                    lines.append("Leave the passing run unchanged for these cards.")
                 lines.append("Investigate the result. If a retry is needed, use the card or rerun the category. Reload and collect again.")
                 continue
 
@@ -1010,11 +1030,6 @@ def write_handoff(folder, plan, report, got, hooks=None):
                     value = " ".join(ct._strip_color(item).split())
                     if value:
                         lines.append(f"    {label}  {value}")
-
-            def find_run():
-                lines.append(f"On the original character, use /ct status run to confirm {plan['addon']} is active.")
-                lines.append("If needed, use /ct settings home. Past runs lists the character for each run.")
-                lines.append("On that character, select the matching run and choose Open run.")
 
             def close_run(action):
                 lines.append(f"When complete, {action} and choose Yes in the confirmation window.")
