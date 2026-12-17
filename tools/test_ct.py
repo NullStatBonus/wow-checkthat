@@ -7997,6 +7997,24 @@ class ReleaseWorkflow(unittest.TestCase):
                 self.assertRaisesRegex(SystemExit, message):
             verify_toolkit.main([archive])
 
+    def add_report_writer(self, archive, script):
+        self.add_guides(archive)
+        archive.writestr("ct-test-plan/ct/tools/ct.py", """
+import sys
+if sys.argv[1:] == ["mutate", "examples/HelloCT", "--list"]:
+    print("Core.lua:15  [reset-count]  counter = counter + 1  ->  counter = 1")
+    sys.exit(0)
+""" + script)
+
+    def test_archive_missing_mutation_output_stops_before_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "no-mutations.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z)
+                z.writestr("ct-test-plan/ct/tools/ct.py", 'print("0 mutants")')
+            self.check_synthetic_report(archive, "ct mutate")
+            self.assertFalse((Path(d) / "build/row-offline/report.json").exists())
+
     def test_toolkit_gate_requires_fresh_results_from_both_clients(self):
         with tempfile.TemporaryDirectory() as d:
             archive = Path(d) / "silent.zip"
@@ -8009,8 +8027,7 @@ class ReleaseWorkflow(unittest.TestCase):
                 for name in ("guide.txt", "plan.ct"):
                     (old.parent / name).write_text("stale", encoding="utf-8")
                 with zipfile.ZipFile(archive, "w") as z:
-                    self.add_guides(z)
-                    z.writestr("ct-test-plan/ct/tools/ct.py", script)
+                    self.add_report_writer(z, script)
                 self.check_synthetic_report(archive, "two-client")
                 self.assertEqual(old.exists(), bool(script))
                 self.assertFalse((old.parent / "guide.txt").exists())
@@ -8022,8 +8039,7 @@ class ReleaseWorkflow(unittest.TestCase):
             report = json.dumps(dict(offlinePassed=True, planDigest="bad",
                                      clients={cl: dict(offlinePassed=True) for cl in ct.CLIENT_ALIAS}))
             with zipfile.ZipFile(archive, "w") as z:
-                self.add_guides(z)
-                z.writestr("ct-test-plan/ct/tools/ct.py", f"""
+                self.add_report_writer(z, f"""
 import pathlib, sys
 pathlib.Path(sys.argv[sys.argv.index("--out")+1]).write_text({report!r})
 pathlib.Path("guide.txt").write_text("RowCheck 0.1.0   bad")
