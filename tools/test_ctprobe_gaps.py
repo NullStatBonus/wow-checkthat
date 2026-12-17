@@ -177,6 +177,43 @@ class Importer(unittest.TestCase):
         with open(self.src, "w", encoding="utf-8") as fh:
             fh.write(self.SV)
 
+    def test_selection_pair_requires_new_complete_consistent_inputs(self):
+        import verify_addon
+        build = "1.60.1.71427"
+        def sample(reverse, kind):
+            color = dict(n=4, v=[1 if kind == 2 else 0, 1, 0, 1])
+            return dict(isPlayer=False, reaction=dict(n=1, v=[5]), targetReaction=dict(n=1, v=[reverse]),
+                        selectionType=dict(n=1, v=[kind]), selectionTypeExtended=dict(n=1, v=[kind]),
+                        color=color, colorExtended=color)
+        pair = {"4": sample(4, 2), "5": sample(5, 3)}
+        old = dict(pair["4"])
+        del old["targetReaction"]
+        green = dict(pair["5"])
+        del green["targetReaction"]
+        profiles = {"MAGE-Human-10": {"U6": {"v": {"friendly": old, "hostile": sample(3, 0)}}},
+                    "PRIEST-Human-1": {"U6": {"v": {"friendly": green}}}}
+        db = dict(gaps={build: profiles}, gapsInfo={build: dict(toc=16001)}, friendlySelection={build: pair})
+        def rows(fresh):
+            return self.ct.probe_db_gaps(db, "test", selection_pair=fresh)["forever"]["gaps"]["U6"]
+        self.assertEqual(verify_addon.selection_gap(rows(False), "forever", build), "mismatch")
+        for bad in (None, {}, {"4": pair["4"]}, dict(pair, conflict=True), {"4": pair["5"], "5": pair["4"]},
+                    {"4": old, "5": green}, {"4": sample(4, 3), "5": pair["5"]}):
+            db["selectionCalibration"] = {"1.60.1.71346": pair, build: bad}
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "selection"):
+                rows(True)
+        db["selectionCalibration"][build] = pair
+        current = rows(True)
+        self.assertEqual(verify_addon.selection_gap(current, "forever", build), None)
+        self.assertEqual(len(current), 3)
+        self.assertIn("hostile", current["MAGE-Human-10"]["v"])
+        self.assertEqual(verify_addon.selection_gap(rows(False), "forever", build), "mismatch")
+        prior = {"selection-4": {"sourceBuild": build, "v": {"friendly": sample(4, 3)}}}
+        with self.assertRaisesRegex(ValueError, "selection"):
+            self.ct._store_gap(prior, "U6", "selection-4", current["selection-4"])
+        profiles["PRIEST-Human-1"]["U6"]["v"]["friendly"] = sample(4, 3)
+        with self.assertRaisesRegex(ValueError, "selection"):
+            rows(True)
+
     def test_a_reading_is_kept_with_private_fields_dropped_and_ids_masked(self):
         found = self.ct.probe_gaps(self.src)
         u3 = found["era"]["gaps"]["U3"]["WARRIOR-Human-60"]["v"]

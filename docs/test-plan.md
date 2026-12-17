@@ -607,3 +607,14 @@ On Forever 71427 use CheckThat and the updated CTProbe. Start the Forever select
    Log: CTProbeDB.foreverPlan.yellow contains both reactions, selection types and colors.
 
 The final error check runs automatically. End the run and reload to save.
+
+## 25. Forever friendly target recapture
+
+On Forever 71427 use CTProbe with the earlier target save. Clear your target and type `/ctp gaps selection`.
+
+1. Target a friendly NPC with a yellow circle that you cannot attack.
+   Check: CTProbe reports one reading saved.
+   Log: CTProbeDB.selectionCalibration holds the first pair for this build.
+2. Target a friendly NPC with a green circle.
+   Check: CTProbe reports both readings complete.
+   Log: After reload, the build has keys 4 and 5 with both reaction directions and no conflict flag.

@@ -453,17 +453,6 @@ local function lootSlots()
     out.method = G.ret("GetLootMethod")
     return out, n
 end
-local function sameLootValue(a, b)
-    if a == b then return true end
-    if type(a) ~= "table" or type(b) ~= "table" then return false end
-    for key, value in pairs(a) do
-        if not sameLootValue(value, b[key]) then return false end
-    end
-    for key in pairs(b) do
-        if a[key] == nil then return false end
-    end
-    return true
-end
 -- Keep this shape in step with complete_loot_window in verify_addon.py.
 local function completeLootWindow(window)
     local order = type(window) == "table" and window.order
@@ -472,7 +461,7 @@ local function completeLootWindow(window)
         local row = order[index]
         return type(row) == "table" and row.event == event
             and type(snapshot) == "table" and snapshot.args ~= nil and snapshot.num ~= nil
-            and sameLootValue(row.args, snapshot.args) and sameLootValue(row.numLoot, snapshot.num)
+            and G.sameValue(row.args, snapshot.args) and G.sameValue(row.numLoot, snapshot.num)
     end
     if not matches(1, "LOOT_READY", window.ready) or not matches(2, "LOOT_OPENED", window.opened) then return false end
     local last = order[#order]

@@ -8,6 +8,12 @@ Build 71427 uses the 71346 item ID list. Each build needs its own readings. Star
 
 On these builds, `/ctp gaps`, `ct gaps --check` and `ct gaps --preview` group step 12 by command. U1 and S3 use the main character. S4 uses the shallow node check on that character. Only starter and default binding checks need level 1. A collected reading can still fail calibration.
 
+## Two friendly targets on Forever 71427
+
+Use the same save as the earlier target checks. Run `/ctp gaps selection`. Target a friendly NPC with a yellow selection circle and another with a green circle in either order. The current target counts. A yellow enemy you can attack does not count. Try another friendly NPC if the second reading does not appear. After “both readings complete”, type `/reload`. If CTProbe reports a conflict or invalid reading, save and report it. Use `/ctp gaps off` to stop. Repeating the command resumes the saved pair.
+
+This command listens only for target changes. It keeps the first nonplayer friendly observation for each measured reaction pair (5, 4) and (5, 5) in `CTProbeDB.selectionCalibration`. A differing repeat before completion marks the set as conflicting. It does not change the original U6 readings or copy watch diagnostics.
+
 ## Two actions on Forever 71427
 
 Enable CheckThat and the updated CTProbe. Import `build/ctprobe-forever.ct`. Start with Macros closed. Open Macros from the game menu and target a friendly NPC with a yellow selection circle that you cannot attack. Either action can come first. Clear an existing target before selecting it again. Skip the selection if no NPC qualifies. The last card checks for Lua errors automatically. End the run before reloading to save. No watch command is needed.

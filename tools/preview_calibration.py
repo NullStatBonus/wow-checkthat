@@ -228,7 +228,10 @@ def main():
     parser.add_argument("area", nargs="?")
     parser.add_argument("name", nargs="?")
     parser.add_argument("--static", action="store_true", help="test ingestion of captured item or trait data")
+    parser.add_argument("--selection-pair", action="store_true", help="use the explicit Forever 71427 selection capture")
     args = parser.parse_args()
+    if args.selection_pair and args.group not in ("all", "U6"):
+        parser.error("--selection-pair requires all or U6")
     if args.group in ("all", "quick"):
         if args.area or args.name or args.static:
             parser.error(args.group + " takes only the saved file")
@@ -238,7 +241,7 @@ def main():
         db = ct.sv_json(args.source).get("CTProbeDB")
         if args.group == "quick":
             return quick(db)
-        captures = ct.probe_db_gaps(db, args.source)
+        captures = ct.probe_db_gaps(db, args.source, selection_pair=args.selection_pair)
         if len(captures) != 1:
             raise ValueError("supply observations from exactly one client")
         client, data = next(iter(captures.items()))

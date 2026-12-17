@@ -280,6 +280,83 @@ local function logged(text)
     end
 end
 
+local function selectionTarget()
+    local _, G, fire = session()
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
+    local t = { forward = 5, reverse = 4, kind = 3, red = 0 }
+    for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsDead = false,
+        UnitIsTapDenied = false, UnitCanAttack = false, UnitIsFriend = true }) do
+        H.stub(_G, k, function() return v end)
+    end
+    H.stub(_G, "UnitIsPlayer", function() return t.player or false end)
+    H.stub(_G, "UnitReaction", function(unit) return unit == "target" and t.reverse or t.forward end)
+    H.stub(_G, "UnitSelectionType", function() return t.kind end)
+    H.stub(_G, "UnitSelectionColor", function(_, extended) return extended and t.red or 0, 1, 0, 1 end)
+    return G, t, function() fire("PLAYER_TARGET_CHANGED") end
+end
+
+test("selection captures current and later NPCs by reaction alone and stops after both", function()
+    local G, t, change = selectionTarget()
+    local prior = { ["4-2"] = {} }
+    CTProbeDB.friendlySelection = { [G.build()] = prior }
+    change()
+    T.eq(CTProbeDB.selectionCalibration, nil)
+    SlashCmdList.CTPROBE("gaps selection")
+    local pair = CTProbeDB.selectionCalibration[G.build()]
+    T.same(pair["4"].selectionTypeExtended.v, { 3 })
+    change()
+    T.eq(pair.conflict, nil)
+    SlashCmdList.CTPROBE("gaps off")
+    t.reverse, t.kind = 5, 7
+    change()
+    T.eq(pair["5"], nil)
+    SlashCmdList.CTPROBE("gaps selection")
+    T.same(pair["5"].selectionType.v, { 7 })
+    T.eq(G.watching, nil)
+    T.ok(logged("selection: both") and logged("/reload"))
+    t.kind = 2
+    change()
+    SlashCmdList.CTPROBE("gaps selection")
+    T.eq(pair.conflict, nil)
+    T.eq(G.db().U6, nil)
+    T.same(prior, { ["4-2"] = {} })
+end)
+
+test("selection reports bad returns and flags conflicting repeats without replacing evidence", function()
+    local G, t, change = selectionTarget()
+    t.player = true
+    SlashCmdList.CTPROBE("gaps selection")
+    t.player, t.forward = false, 6
+    change()
+    t.forward, t.reverse = 5, 6
+    change()
+    t.reverse, t.kind = 4, nil
+    change()
+    T.ok(logged("selection: invalid"))
+    t.kind = 3
+    change()
+    local pair = CTProbeDB.selectionCalibration[G.build()]
+    T.eq(pair.conflict, nil)
+    T.same(pair["4"].selectionType.v, { 3 })
+    t.red = 1
+    change()
+    T.eq(pair.conflict, true)
+    T.ok(logged("selection: conflict"))
+    T.same(pair["4"].colorExtended.v, { 0, 1, 0, 1 })
+    t.reverse = 5
+    change()
+    T.ok(pair["5"])
+    T.eq(G.watching, nil)
+end)
+
+test("selection requires Forever 71427", function()
+    local _, G = session()
+    SlashCmdList.CTPROBE("gaps selection")
+    T.ok(logged("selection requires Forever"))
+    T.eq(G.watching, nil)
+    T.eq(CTProbeDB.selectionCalibration, nil)
+end)
+
 test("refresh readiness separates character and node checks from the starter", function()
     local _, G = session()
     G.db()

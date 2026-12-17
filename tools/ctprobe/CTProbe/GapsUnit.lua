@@ -147,6 +147,52 @@ local function selectionReading(variant)
     }
 end
 
+-- Separate from U6 and watch diagnostics. Only the two reactions choose the slot.
+local function selectionCandidate()
+    if targetVariant() ~= "friendly" then return end
+    local row = selectionReading("friendly")
+    if row.isPlayer or row.reaction.n ~= 1 or row.reaction.v[1] ~= 5 then return end
+    local reverse = row.targetReaction.n == 1 and row.targetReaction.v[1]
+    if reverse ~= 4 and reverse ~= 5 then return end
+    return tostring(reverse), row
+end
+
+function G.readSelection()
+    local build = G.refreshBuild()
+    if build ~= "1.60.1.71427" then return end
+    CTProbeDB.selectionCalibration = CTProbeDB.selectionCalibration or {}
+    local pair = CTProbeDB.selectionCalibration[build] or {}
+    if not (pair["4"] and pair["5"]) then
+        local ok, key, row = pcall(selectionCandidate)
+        if not ok then return ns.say("selection: target reader failed. Try another friendly NPC.") end
+        if not key then return end
+        for field, count in pairs({ selectionType = 1, selectionTypeExtended = 1, color = 4, colorExtended = 4 }) do
+            local result = row[field]
+            for i = 1, count do
+                if result.n ~= count or type(result.v[i]) ~= "number" then
+                    return ns.say("selection: invalid " .. field .. " for reaction " .. key .. ". Report this reading.")
+                end
+            end
+        end
+        if pair[key] then
+            if not G.sameValue(pair[key], row) then
+                pair.conflict = true
+                ns.say("selection: conflict for reaction " .. key .. ". Kept the first reading.")
+            end
+            return
+        end
+        pair[key] = row
+        CTProbeDB.selectionCalibration[build] = pair
+    end
+    if pair["4"] and pair["5"] then
+        G.watching = nil
+        ns.say(pair.conflict and "selection: conflict in readings. /reload to save and report it."
+            or "selection: both readings complete. /reload to save.")
+    else
+        ns.say("selection: one reading saved. Target another friendly NPC with a different selection circle color.")
+    end
+end
+
 function G.planYellow(build)
     if targetVariant() ~= "friendly" then return end
     local row = selectionReading("friendly")

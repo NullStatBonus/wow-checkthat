@@ -92,6 +92,18 @@ function G.resolve(name) -- a dotted name, read table by table; nil when missing
     for part in name:gmatch("[^%.]+") do if type(t) ~= "table" then return nil end t = t[part] end
     return t
 end
+function G.sameValue(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for key, value in pairs(a) do
+        if not G.sameValue(value, b[key]) then return false end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then return false end
+    end
+    return true
+end
+
 -- { n = count, v = { [i] = kept value } } of a call, or { err = text } when it is missing or raises. kept: G.keep unless given.
 function G.ret(name, ...)
     local fn = G.resolve(name)
@@ -338,11 +350,17 @@ local publicChat = { CHAT_MSG_SAY = true, CHAT_MSG_YELL = true, CHAT_MSG_CHANNEL
 local sceneFrame, narrow
 local installed = {}
 function G.scenesOn(focused)
-    G.watching = focused and { selected = focused == "play" and play or watched } or nil
+    G.watching = focused and { selected = focused == "selection" and {} or focused == "play" and play or watched } or nil
     if G.hoverUpdate then G.hoverUpdate() end
     if sceneFrame and narrow == focused and focused ~= "play" then return end
     narrow = focused
     if sceneFrame then sceneFrame:UnregisterAllEvents() else sceneFrame = CreateFrame("Frame") end
+    if focused == "selection" then
+        G.sceneEvents = {}
+        sceneFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+        sceneFrame:SetScript("OnEvent", function() if G.watching then G.readSelection() end end)
+        return
+    end
     local by = {}
     for _, id in ipairs(order) do
         local r = readers[id]

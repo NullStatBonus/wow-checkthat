@@ -4577,6 +4577,9 @@ def _store_gap(rows, gid, key, reading):
     if old is not None:
         if _gap_build(reading["sourceBuild"]) < _gap_build(old["sourceBuild"]):
             return
+        if (gid == "U6" and key in ("selection-4", "selection-5")
+                and old["sourceBuild"] == reading["sourceBuild"] and old["v"] != reading["v"]):
+            raise ValueError("conflicting selection pair across imports")
         if gid == "W13" and GAP_DONE[gid](old) and not GAP_DONE[gid](reading):
             return  # Partial scans can fill holes but cannot replace a complete frame map.
         # Like the probe, keep independent scene observations for this profile and build.
@@ -4622,7 +4625,45 @@ def probe_gaps(sv_path):
     return probe_db_gaps(sv_json(sv_path).get("CTProbeDB"), sv_path)
 
 
-def probe_db_gaps(db, sv_path):
+def _selection_pair(db, bundle):
+    """Build a separate U6 set from the explicit two-direction capture. Never infer a missing input."""
+    import verify_addon
+    build = bundle.get("build")
+    history = db.get("selectionCalibration")
+    pair = history.get(build) if isinstance(history, dict) else None
+    if build != "1.60.1.71427" or not isinstance(pair, dict) or set(pair) != {"4", "5"}:
+        raise ValueError("need a complete conflict-free Forever selection pair on 71427")
+    rows = bundle["gaps"].setdefault("U6", {})
+    fresh = {}
+    for key, sample in pair.items():
+        scene = _gap_value(sample)
+        row = dict(sourceBuild=build, v={"friendly": scene})
+        if (verify_addon.selection_gap({key: row}, "forever", build) or scene["isPlayer"]
+                or scene["reaction"]["v"] != [5] or scene.get("targetReaction", {}).get("v") != [int(key)]):
+            raise ValueError("invalid selection pair inputs")
+        fresh["selection-" + key] = row
+    # A legacy row can retire only when all its recorded fields are reproduced.
+    # Never assign it to either direction. Keep other scenes and fully observed rows.
+    projections = [{k: v for k, v in r["v"]["friendly"].items() if k != "targetReaction"} for r in fresh.values()]
+    for profile, row in list(rows.items()):
+        if row["sourceBuild"] != build:
+            continue
+        scenes = row.get("v")
+        if not isinstance(scenes, dict) or "friendly" not in scenes:
+            continue
+        scene = scenes["friendly"]
+        if isinstance(scene, dict) and "targetReaction" not in scene:
+            if scene not in projections or verify_addon.selection_gap({profile: row}, "forever", build):
+                raise ValueError("unresolved legacy selection observation")
+            del scenes["friendly"]
+            if not scenes:
+                del rows[profile]
+    rows.update(fresh)
+    if verify_addon.selection_gap({k: r for k, r in rows.items() if r["sourceBuild"] == build}, "forever", build):
+        raise ValueError("conflicting selection observations")
+
+
+def probe_db_gaps(db, sv_path, *, selection_pair=False):
     saved = db.get("gaps") if isinstance(db, dict) else None
     if not isinstance(saved, dict):
         return {}
@@ -4664,6 +4705,8 @@ def probe_db_gaps(db, sv_path):
                         raise ValueError("I6 item IDs do not match the bundled recording for " + build)
                 reading["sourceBuild"] = build
                 _store_gap(got["gaps"].setdefault(gid, {}), gid, char, reading)
+    if selection_pair:
+        _selection_pair(db, out.get("forever", {}))
     return out
 
 
@@ -4879,7 +4922,10 @@ def cmd_behavior(a):
 
 def cmd_gaps(a):
     try:
-        found = probe_gaps(a.src)
+        if getattr(a, "selection_pair", False):
+            found = probe_db_gaps(sv_json(a.src).get("CTProbeDB"), a.src, selection_pair=True)
+        else:
+            found = probe_gaps(a.src)
     except (OSError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr); return 2
     if not found:
@@ -6853,6 +6899,7 @@ def main(argv=None):
     p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior or /ctp tablekeys")
     p.add_argument("--table-keys", action="store_true", help="compare the manual /ctp tablekeys reading instead")
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
+    p.add_argument("--selection-pair", action="store_true", help="use the explicit Forever 71427 two-direction selection capture")
     p.add_argument("--preview", action="store_true", help="check calibration after merging with existing readings in memory; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
