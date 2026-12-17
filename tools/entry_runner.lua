@@ -1257,6 +1257,13 @@ local function run(spec, opts)
     end
     local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
     local failedCheck, rejectedChecks
+    -- Metamethods can throw before failCheck runs. Each nested attempt must finish.
+    local pendingChecks = opts.checks and {}
+    local function beginCheck(label)
+        if pendingChecks and type(label) == "string" then
+            pendingChecks[label] = (pendingChecks[label] or 0) + 1
+        end
+    end
     local function rejectCheck(label)
         if opts.checks and type(label) == "string" then
             -- Repeating the label cannot turn a rejected assertion into evidence.
@@ -1285,7 +1292,10 @@ local function run(spec, opts)
         end
     end
     local function checked(label)
-        if opts.checks and type(label) == "string" then opts.checks[#opts.checks + 1] = label end
+        if pendingChecks and type(label) == "string" then
+            pendingChecks[label] = pendingChecks[label] - 1
+            opts.checks[#opts.checks + 1] = label
+        end
     end
     local function ctxFor(counts, mocks)
         local function differ(a, b, path, seen, label)
@@ -1892,6 +1902,7 @@ local function run(spec, opts)
                 if not n then error(("MODIFIER_STATE_CHANGED handler threw %s"):format(tostring(ferr)), 2) end
             end,
             eq = function(got, want, what)
+                beginCheck(what)
                 if got ~= want then
                     local detail = ("%s: expected %s, got %s"):format(what or "value", tostring(want), tostring(got))
                     failCheck(what, detail)
@@ -1899,16 +1910,19 @@ local function run(spec, opts)
                 checked(what)
             end,
             same = function(got, want, what)
+                beginCheck(what)
                 local p, x, y = differ(got, want, what or "value", {}, what)
                 if p then failCheck(what, ("%s: expected %s, got %s"):format(p, tostring(y), tostring(x))) end
                 checked(what)
             end,
             ok = function(v, what)
+                beginCheck(what)
                 if not v then failCheck(what, ("%s: expected a true value, got %s"):format(what or "value", tostring(v))) end
                 checked(what)
             end,
             -- fn must raise, with the plain text in its error when text is given. Returns the error.
             raises = function(fn, text, what)
+                beginCheck(what)
                 if opts.checks and type(fn) ~= "function" then
                     -- An invalid call fails before the callback can run. __metatable can mask __call.
                     local mt = realMetatable(fn)
@@ -2460,10 +2474,13 @@ local function run(spec, opts)
         ok = false
         results[#results + 1] = { step = 0, kind = "source", ok = false, detail = table.concat(missing, ", ") }
     end
-    if rejectedChecks then
+    if pendingChecks then
         local checks, kept = opts.checks, 0
         for _, label in ipairs(checks) do
-            if not rejectedChecks[label] then kept = kept + 1; checks[kept] = label end
+            if pendingChecks[label] == 0 and not (rejectedChecks and rejectedChecks[label]) then
+                kept = kept + 1
+                checks[kept] = label
+            end
         end
         for i = kept + 1, #checks do checks[i] = nil end
     end

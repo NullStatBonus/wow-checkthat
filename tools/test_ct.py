@@ -2151,6 +2151,46 @@ end)
             self.assertEqual(row["missingChecks"], labels[:-1])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_checks_reject_interrupted_comparisons(self):
+        labels = ["compare", "diagnostic", "field", "errorText", "nested", "valid"]
+        folder = self.folder({
+            "checks.json": json.dumps({cl: {"proof": labels} for cl in ct.CLIENT_ALIAS}),
+            "tests/test_interrupt.lua": """
+local ct = ...
+ct.test("proof", { scenario = "proof" }, function(ctx)
+    local function interrupt() error("interrupted") end
+    local mt = { __eq = interrupt, __tostring = interrupt }
+    local a, b = setmetatable({}, mt), setmetatable({}, mt)
+    ctx.ok(true, "compare")
+    ctx.ok(true, "field")
+    assert(not pcall(ctx.eq, a, b, "compare"))
+    assert(not pcall(ctx.eq, a, false, "diagnostic"))
+    assert(not pcall(ctx.same, {a}, {false}, "field"))
+    assert(not pcall(ctx.raises, function() error(a) end, "expected", "errorText"))
+    local nested = setmetatable({}, { __tostring = function()
+        ctx.ok(true, "nested")
+        interrupt()
+    end })
+    assert(not pcall(ctx.eq, nested, false, "nested"))
+    ctx.reload()
+    ctx.ok(true, "diagnostic")
+    ctx.ok(true, "errorText")
+    ctx.raises(function()
+        ctx.eq(3, 3, "valid")
+        error("expected")
+    end, "expected", "valid")
+end)
+"""}, bare=True)
+        args = (folder, "--format", "json")
+        self.assertEqual(self.run_test(*args)[0], 0)
+        code, out, err = self.run_test(*args, "--require-scenarios", os.path.join(folder, "checks.json"))
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, err + out)
+        self.assertEqual([(r["status"], r["missingChecks"]) for r in report["scenarios"]],
+                         [("unverified", labels[:-1])] * 2)
+        self.assertEqual(code, 1)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_required_scenarios_attribute_calls_to_the_right_test(self):
         cases = {key: ["result"] for key in ("assumed", "mocked", "clean")}
         folder = self.folder({
