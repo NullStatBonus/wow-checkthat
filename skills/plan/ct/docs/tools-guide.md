@@ -1,12 +1,23 @@
-# Which command proves what
+# CheckThat — Which command proves what
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 CheckThat combines fast fake-client tests with real in-game plans and evidence reports. Pick the fastest command that can prove what you need, and reserve live WoW runs for what only the real game client can show.
+
+For a working example, [verify a behavior, test a deliberate defect and hand off a visual check](verification.md).
 
 ## Decision table
 
 | What you want to prove | Command | Needs WoW? | Needs LuaJIT? |
 | --- | --- | --- | --- |
 | Your addon's Lua logic, events, frames, saved variables, mocks, and CheckThat integration work on Era and Forever, against each client's measured enums, constants and frames | `ct test` | No | Yes |
+| Every required scenario and named assertion ran on each selected client | [`ct test` with required scenarios](verification.md#name-the-expected-outcomes) | No | Yes |
+| The expected assertion caught a known regression | [Author-selected faults](verification.md#break-the-counter-in-a-copy) | No | Yes |
+| Pinned stock UI providers loaded for the selected builds | [UI source verification](verification.md#use-blizzard-ui-code) | No | Yes |
 | Your YAML plan is valid and its version step matches your TOC | `ct validate` | No | No |
 | Your plan's scripted offline checks, mocks, and recordings pass in the fake client | `ct offline` | No | Yes |
 | Your plan's steps flow cleanly on both clients without dead ends | `ct replay-flow` | No | Yes |
@@ -21,6 +32,8 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 | Re-judge a plan's log and fact checks against a saved-variables fixture or collected run | `ct replay` | No (uses saved data) | Yes |
 | Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
 | Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
+| Verify both clients with [offline and live evidence](addon-tests.md#verify-both-clients) (maintainers) | `ct verify-addon ADDON PLAN --expect-version VERSION` | Full check only | Yes |
+| Compare programmatic widget observations and available timer frame counts with the same offline build (maintainers) | `ct behavior --src <CTProbe.lua>` | Yes (once to collect) | Yes |
 | Check and merge one collection session's gap readings (maintainers) | `ct gaps --src <CTProbe.lua> [--check]` | Yes (once to collect) | No |
 | List the `/ctp record` lines for the calls your tests saw answer nothing | `ct recordings --suggest` | No | No |
 | Check Python, LuaJIT, and where `ct collect` looks for saved variables | `ct doctor --tools`, `ct doctor` | Only without `--tools` | No |
@@ -98,4 +111,4 @@ From 1.0 these `tools/ct.py` commands keep their arguments and output: a change 
 - `test`
 - `mutate`
 
-`census`, `shapes` and `values` are maintainer tools. Their help starts with "maintainer tool, output may change". The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.
+`census`, `census-diff`, `shapes`, `values`, `gaps`, `behavior` and `verify-addon` are maintainer tools. Their help starts with "maintainer tool, output may change". The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.

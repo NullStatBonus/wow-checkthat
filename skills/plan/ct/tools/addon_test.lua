@@ -18,6 +18,8 @@ local Runner = dofile(here .. "/tools/entry_runner.lua")
 local f = assert(io.open(arg[1], "r"))
 local job = assert(Json.Decode(f:read("*a")))
 f:close()
+package.loaded["checkthat.staticSnapshot"] = job.staticSnapshot
+package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
     level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true }
@@ -26,7 +28,7 @@ local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckTh
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 7, client = job.client, interface = job.interface } -- 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 8, client = job.client, interface = job.interface } -- 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
@@ -86,7 +88,44 @@ function ct.test(name, options, fn)
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+if job.checkScenarios or job.trackMeasurements then out.measuredCalls = {} end
+local trace
+if job.gapTrace then
+    out.gapTrace = {}
+    trace = { wanted = job.gapTrace, rows = out.gapTrace, seen = {} }
+end
+-- Keep the existing file totals, including calls from tests with no scenario.
+local function scenarioCalls(calls, run)
+    local evidence = {}
+    for _, key in ipairs({ "mockAnswers", "measuredCalls" }) do
+        for api, counts in pairs(calls[key]) do
+            local totals = out[key][api] or {}
+            out[key][api] = totals
+            for kind, count in pairs(counts) do totals[kind] = (totals[kind] or 0) + count end
+            evidence[key] = calls[key]
+        end
+    end
+    local function add(key, name)
+        local names = evidence[key] or {}
+        evidence[key] = names
+        names[#names + 1] = name
+    end
+    for api in pairs(calls.chosenDefaults) do
+        out.chosenDefaults[api] = true
+        add("chosenDefaults", api)
+    end
+    if run then
+        for _, e in ipairs(run.emptyCalls or {}) do
+            add(e.uiSourceError and "uiSourceErrors" or e.defaulted and "typedDefaults" or "unmodeledStubs", e.name)
+        end
+        for _, name in ipairs(run.guessedKeys or {}) do add("guessedKeys", name) end
+        for _, name in ipairs(run.nilReads or {}) do
+            if not run.freshSavedReads[name] then add("nilReads", name) end
+        end
+    end
+    if next(evidence) then return evidence end
+end
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")
@@ -98,6 +137,21 @@ if job.testDir then package.path = job.testDir .. "/?.lua;" .. package.path end
 
 local chunk, lerr = loadfile(job.file)
 if not chunk then out.error = "the test file cannot be loaded: " .. tostring(lerr); finish(1) end
+-- Bind the observer only during a test. Keep the native chunk as a fallback.
+local callbacks = {}
+local source = assert(io.open(job.file, "rb"))
+local text = source:read("*a")
+source:close()
+local factory = dofile(here .. "/tools/lua51_check.lua").guardTestCalls(text, "@" .. job.file)
+if factory then
+    chunk = factory(function(fn, field, kind)
+        local receiver = fn
+        if kind == "method" then fn = receiver[field] end
+        if callbacks.observe then fn = callbacks.observe(fn, field, kind) end
+        if kind == "method" then return function(...) return fn(receiver, ...) end end
+        return fn
+    end)
+end
 local ok, err = pcall(chunk, ct)
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
@@ -109,30 +163,52 @@ for _, t in ipairs(tests) do
         forClient = false
         for i = 1, #t.options.clients do if t.options.clients[i] == job.client then forClient = true end end
     end
-    local named = not job.name or t.name:find(job.name, 1, true)
+    local named = not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true))
     if named and not forClient then out.leftOut = out.leftOut + 1 end
+    if job.checkScenarios and t.options.scenario and not (forClient and named) then
+        out.skippedScenarios[#out.skippedScenarios + 1] = t.options.scenario
+        if forClient then
+            -- A name filter skips execution, not this client's scenario registration.
+            out.format = math.max(out.format, 2)
+            out.filteredScenarios = out.filteredScenarios or {}
+            out.filteredScenarios[#out.filteredScenarios + 1] = t.options.scenario
+        end
+    end
     if forClient and named then
-        local spec = { toc = job.toc, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
+        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
-        if foe == nil then foe = job.failOnError end
+        if job.forceErrors then foe = true elseif foe == nil then foe = job.failOnError end
         foe = foe and true or false
         local optDeps = t.options.optionalDeps
         if optDeps == nil then optDeps = job.optionalDeps end
         if optDeps == nil then optDeps = true end
-        local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local checks = job.checkScenarios and t.options.scenario and {}
+        local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
+        local matched = sequence and {}
+        local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
+        local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            failOnError = foe, optionalDeps = optDeps, cacheToc = true })
-        local res = { name = t.name, ok = false }
+            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
+        local res = { name = t.name, ok = false, matchedEvents = matched }
+        if checks then
+            res.fidelity = scenarioCalls(calls, rok and r)
+            if res.fidelity then out.format = 3 end
+        end
         if t.options.predicts then res.predicts = t.options.predicts end
-        if t.options.scenario then res.scenario = t.options.scenario end
+        if t.options.scenario then res.scenario, res.checks = t.options.scenario, checks end
         if not rok then
             res.detail = "the runner failed: " .. tostring(r)
         else
             out.interface = out.interface or r.interface
             out.build = out.build or r.build
-            for _, n in ipairs(r.nilReads or {}) do seen[n] = true end
+            if (job.uiSource or (job.sourceScenarios and job.sourceScenarios[t.options.scenario])) and not r.uiSourceProviders then
+                out.uiSourceProviders = 0
+            elseif r.uiSourceProviders then
+                out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
+            end
+            for _, n in ipairs(r.nilReads or {}) do seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true end
             for _, e in ipairs(r.emptyCalls or {}) do
                 if empty[e.name] then
                     empty[e.name].count = empty[e.name].count + e.count
@@ -140,8 +216,12 @@ for _, t in ipairs(tests) do
                 else
                     empty[e.name] = { name = e.name, count = e.count, args = e.args, defaulted = e.defaulted }
                 end
+                if e.uiSourceError then
+                    local row = empty[e.name]
+                    row.uiSourceError, row.args, row.defaulted = true, nil, nil
+                end
             end
-            if t.options.failOnError ~= false then
+            if job.forceErrors or t.options.failOnError ~= false then
                 for _, e in ipairs(r.handledErrors or {}) do
                     local key = tostring(e.message) .. "\0" .. tostring(e.stack)
                     if not seenHandled[key] then
@@ -161,13 +241,18 @@ for _, t in ipairs(tests) do
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok
             for _, s in ipairs(r.steps) do
-                if not s.ok then res.detail = (s.kind == "load" and "the addon did not load: " or "") .. tostring(s.detail); break end
+                if not s.ok then
+                    res.failedCheck = s.failedCheck
+                    res.detail = (s.kind == "load" and "the addon did not load: " or "") .. tostring(s.detail)
+                    break
+                end
             end
         end
         if not res.ok then failed = true end
         out.tests[#out.tests + 1] = res
     end
 end
+out.freshSavedReads = seen
 for n in pairs(seen) do out.nilReads[#out.nilReads + 1] = n end
 table.sort(out.nilReads)
 for _, e in pairs(empty) do out.emptyCalls[#out.emptyCalls + 1] = e end

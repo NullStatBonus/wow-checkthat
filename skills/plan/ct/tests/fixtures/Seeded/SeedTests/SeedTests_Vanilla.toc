@@ -1,0 +1,4 @@
+## Interface: 11509
+## Dependencies: SeedLib
+## SavedVariables: SeedDB
+Core.lua

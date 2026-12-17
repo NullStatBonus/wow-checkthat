@@ -159,6 +159,14 @@ local function fixedStep()
     return false
 end
 
+-- Same allowed companions as tools/client_slice.py.
+local function addonWarning(names)
+    if not names or not names[1] then return "unknown" end
+    for _, name in ipairs(names) do
+        if name ~= "CheckThat" and name ~= "CTProbe" and name ~= "!CTEarly" then return "extra" end
+    end
+end
+
 local function finish()
     local s = state
     local nTables, nWidgets = 0, 0
@@ -200,7 +208,9 @@ local function finish()
     log(("returns %d cvars %d fonts %d"):format(nReturns, nCVars, nFonts))
     log(("done %s %d globals %d tables %d widget types %d addon%s"):format(s.build, s.nGlobals, nTables, nWidgets, s.nAddon,
         s.unfiltered and " unfiltered" or ""))
-    if s.onDone then s.onDone() end
+    local warning = addonWarning(db.census.addons)
+    if warning then log("addons " .. warning) end
+    if s.onDone then s.onDone(warning) end
 end
 
 local function closeTable(cur)
@@ -425,7 +435,7 @@ local function privateWords()
     return words
 end
 
--- Returns "started", "busy" or "combat". onDone() runs when the walk completes; onFail() when it cannot go on.
+-- Returns "started", "busy" or "combat". onDone(warning) runs when the walk completes; onFail() when it cannot go on.
 function Census.Start(onDone, onFail)
     if state then return "busy" end
     if env.InCombatLockdown() then return "combat" end
@@ -436,7 +446,8 @@ function Census.Start(onDone, onFail)
         nested = {}, nestedQueue = {}, insecureMembers = {}, proxies = {}, frameNames = {}, frames = {}, objTypes = {}, scripts = {}, skipped = {},
         private = privateWords(),
         kinds = env.CensusWidgetKinds() or {} } -- a type CreateFrame refuses goes to "unavailable"
+    local warning = addonWarning(env.LoadedAddons and env.LoadedAddons())
     log("started " .. build)
     if not schedule(0) then state.sync = true; Census.Tick() end
-    return "started"
+    return "started", warning
 end

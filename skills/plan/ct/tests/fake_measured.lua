@@ -52,6 +52,19 @@ local function copy(v)
     return out
 end
 
+-- Only inspect templates actually used during an audit. Never pass the payload to the recorder.
+local function containsPlaceholder(v)
+    if type(v) ~= "table" then return v == "Player-0-00000000" end
+    if v.redacted == true then return true end
+    for _, x in pairs(v) do if containsPlaceholder(x) then return true end end
+    return false
+end
+
+local function redacted(rec)
+    if rec.redacted == nil then rec.redacted = containsPlaceholder(rec.vals) end
+    return rec.redacted
+end
+
 local function split(key)
     local out = {}
     if key ~= "" then for part in (key .. ","):gmatch("([^,]*),") do out[#out + 1] = part end end
@@ -63,7 +76,13 @@ local function keyParts(...)
     for i = 1, select("#", ...) do
         local a = select(i, ...)
         if type(a) == "number" then out[i] = a % 1 == 0 and ("%d"):format(a) or tostring(a)
-        elseif type(a) == "string" then out[i] = a:find("^%a+%-%d+%-[%x%-]+$") and "guid:player" or a
+        elseif type(a) == "string" then
+            out[i] = a:find("^%a+%-%d+%-[%x%-]+$") and "guid:player" or a
+            -- CTProbe.valueArgs splits commas, converts digits and resolves GUID tokens.
+            -- Keep legacy answers but never certify a lossy key as the observed arguments.
+            if a == "" or a:find(",", 1, true) or a:match("^%d+$") or out[i]:match("^guid:") then
+                out.approximate = true
+            end
         else out[i] = "?" end
     end
     return out
@@ -102,39 +121,46 @@ local function number(x) return type(x) == "number" and x or nil end
 local SPECIAL = {
     -- SecondsFormatterMixin:Format(seconds, abbreviation): the template is the seconds and the abbreviation (the formatter's own default when
     -- the call gives none), and a third part when the formatter has a max interval set. Another input keeps the model's answer.
-    ["SecondsFormatterMixin.Format"] = function(prepared, before, parts)
+    ["SecondsFormatterMixin.Format"] = function(prepared, before, parts, st, path)
         return function(self, seconds, abbreviation, ...)
             local abbr = abbreviation
             if abbr == nil and type(self) == "table" then abbr = self.defaultAbbreviation end
             local max = type(self) == "table" and self.maxInterval or nil
             local key = max ~= nil and parts(seconds, abbr, max) or parts(seconds, abbr)
             local rec = prepared[table.concat(key, ",")]
-            if rec and rec.n >= 1 then return rec.vals[1] end
+            if rec and rec.n >= 1 then
+                if st.onMeasured then st.onMeasured(path, (key.approximate or select("#", ...) > 0) and "nearest" or "exact", rec.build, redacted(rec)) end
+                return rec.vals[1]
+            end
             return before(self, seconds, abbreviation, ...)
         end
     end,
     -- C_DateAndTime.GetSecondsUntilDailyReset: recorded as (seconds left, server time of the reading). The reset moment is the sum; the answer is
     -- the time left to the next one, a day apart, from the fake server time.
     -- A reset hour a test set (ctx.state({ flags = { dailyResetHour = h } }), tests/fake_capi_state.lua) is state and keeps the model's answer.
-    ["C_DateAndTime.GetSecondsUntilDailyReset"] = function(prepared, before, _, st)
+    ["C_DateAndTime.GetSecondsUntilDailyReset"] = function(prepared, before, _, st, path)
         local rec = prepared[""]
         if not (rec and number(rec.vals[1]) and number(rec.vals[2])) then return nil end
         local resetAt = rec.vals[2] + rec.vals[1]
-        return function()
+        return function(...)
             local s = st and st.capi and st.capi.get and st.capi.get()
             if s and type(s.flags) == "table" and s.flags.dailyResetHour ~= nil then return before() end
             local now = rawget(_G, "GetServerTime") and _G.GetServerTime() or nil
+            if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "derived", rec.build, redacted(rec)) end
             if not number(now) then return rec.vals[1] end
             return (resetAt - now) % 86400
         end
     end,
     -- C_Minimap.GetViewRadius: recorded for each zoom 0 to 5; the answer is the one of the minimap's zoom (0 for a client that has none).
-    ["C_Minimap.GetViewRadius"] = function(prepared, before)
+    ["C_Minimap.GetViewRadius"] = function(prepared, before, _, st, path)
         return function(...)
             local m = rawget(_G, "Minimap")
             local zoom = type(m) == "table" and type(m.GetZoom) == "function" and m:GetZoom() or 0
             local rec = prepared[("%d"):format(tonumber(zoom) or 0)]
-            if rec and rec.n >= 1 then return rec.vals[1] end
+            if rec and rec.n >= 1 then
+                if st.onMeasured then st.onMeasured(path, select("#", ...) > 0 and "nearest" or "exact", rec.build, redacted(rec)) end
+                return rec.vals[1]
+            end
             return before(...)
         end
     end,
@@ -145,13 +171,59 @@ local REPLACES = { ["fake_typed.lua"] = true, ["fake_typed.lua (nothing)"] = tru
 -- Static game data the harvest or the item database answers (measured too): it keeps its answer, and the measured value of the exact template
 -- fills an answer of nothing (an item id the database lacks).
 local FILLS = { ["fake_final.lua"] = true, ["item-database"] = true, harvest = true }
+-- A measured idle answer overrides the chosen default only until that fixture is supplied. (gap M14)
+local IDLE_FIXTURE = {
+    GetNumDisplayChannels = function(s) return s.channels end,
+    ["C_PetInfo.GetPetFoodTypes"] = function(s) return s.pet end,
+    GetNumTitles = function(s) return s.titles end,
+    GetNumLanguages = function(s) return s.player.languages end,
+    GetLanguageByIndex = function(s) return s.player.languages end,
+    UnitCharacterPoints = function(s) return s.talents end,
+    ["C_SpecializationInfo.GetPvpTalentSlotInfo"] = function(s) return s.traits and s.traits.pvpTalentSlots end,
+    GetPvpTalentInfoByID = function(s) return s.traits and s.traits.pvpTalentInfo end,
+}
 -- C_* state models (tests/fake_capi.lua, tests/fake_capi_state.lua) whose idle answer is game data: the value a test set in the area named here
 -- (ctx.state) wins, then the measured exact template, then the model's own answer.
-local CAPI_AREA = { ["C_Map.GetAreaInfo"] = "areas", ["C_GameRules.IsGameRuleActive"] = "gameRules", ["C_GameRules.GetGameRuleAsFloat"] = "gameRules" }
+local CAPI_AREA = { ["C_CooldownViewer.GetCooldownViewerCooldownInfo"] = "cooldownViewer",
+    ["C_Map.GetAreaInfo"] = "areas", ["C_GameRules.IsGameRuleActive"] = "gameRules", ["C_GameRules.GetGameRuleAsFloat"] = "gameRules",
+    ["C_GameRules.GetGameRuleAsFrameStrata"] = "gameRules" }
 -- A special call (SPECIAL below) also feeds these models: the reading's own rule answers for the inputs it recorded.
 local SPECIAL_OVER = { ["fake_blizzard.lua"] = true, ["capi-state"] = true }
 
 return function(st, data)
+    -- Model fallbacks may use a measured miss, never a neighboring template.
+    function st.measuredMiss(path, ...)
+        local rows = data and data[path]
+        if not rows or not st.surface then return end
+        local parts = keyParts(...)
+        if parts.approximate then return end
+        local row = rows[table.concat(parts, ",")]
+        if not row or row.build ~= st.surface.build then return end
+        if row.n ~= 0 and not (path == "GetInventoryItemID" and row.n == 1 and row.v["1"] == 0) then return end
+        if st.onMeasured then st.onMeasured(path, "exact", row.build, false) end
+        return row
+    end
+
+    -- Index only the stable ID, name, role and primary stat. Do not synthesize a name
+    -- from a redacted string or borrow a specialization from another build.
+    st.specByID = {}
+    for _, path in ipairs({"C_SpecializationInfo.GetSpecializationInfo", "GetSpecializationInfoForClassID"}) do
+        local pattern = path == "GetSpecializationInfoForClassID" and "^%d+,%d+$" or "^%d+$"
+        for key, row in pairs(data and data[path] or {}) do
+            local v = row.v or {}
+            local id = v["1"]
+            if st.surface and row.build == st.surface.build and type(id) == "number" and id > 0
+                and key:match(pattern) then
+                local spec = st.specByID[id] or {}
+                if type(v["2"]) == "string" then spec.name = v["2"] end
+                if type(v["5"]) == "string" then spec.role = v["5"] end
+                if path == "C_SpecializationInfo.GetSpecializationInfo" and type(v["6"]) == "number" then
+                    spec.primaryStat = v["6"]
+                end
+                st.specByID[id] = spec
+            end
+        end
+    end
     local installed = {}
     for path, templates in pairs(data or {}) do
         local ns, member = path:match("^([^.]+)%.(.+)$")
@@ -164,48 +236,75 @@ return function(st, data)
         local special = SPECIAL[path]
         -- A special call also replaces a model that answers it from a fixed table (the formatter of tests/fake_blizzard.lua): only for the
         -- inputs the tester's client recorded.
-        local fills = FILLS[from] and not special
+        -- A local channel fixture overrides its zone ID. Keep exact client shortcuts for all other IDs.
+        local channel = from == "character-state" and path == "C_ChatInfo.GetChannelShortcutForChannelID"
+        local fixture = (from == "character-state" or from == "fake_final.lua") and IDLE_FIXTURE[path]
+        local bar = from == "character-state" and (path == "GetUnitPowerBarInfo" or path == "GetUnitPowerBarInfoByID")
+        local fills = (FILLS[from] or channel or fixture or bar) and not special
         local area = from == "capi-state" and CAPI_AREA[path] or nil
         -- v18: a recorded answer always replaces the stub of the census names and a typed default (tests/fake_typed.lua): neither is a state model. Only a
         -- picked answer (fake_defaults.lua) of a state or model family stays. A recorded "returned nothing" (n = 0) is an answer too.
         local typedOrStub = isStub or from == "fake_typed.lua" or from == "fake_typed.lua (nothing)" or from == "fake_defaults.lua (nothing)" or (from == "fake_defaults.lua" and CHOSEN_FALSE[path])
-        local replaceable = fills or area or (typedOrStub or REPLACES[from] or (special and SPECIAL_OVER[from])) and (special or typedOrStub or not isState(path, from))
+        -- These zero-argument queries used the normal template matcher before location fixtures existed.
+        local indoor = from == "character-state" and (path == "IsIndoors" or path == "IsOutdoors")
+        local replaceable = indoor or fills or area or (typedOrStub or REPLACES[from] or (special and SPECIAL_OVER[from])) and (special or typedOrStub or not isState(path, from))
         if type(current) == "function" and type(templates) == "table" and replaceable then
             local before = current
             local prepared = {}
             for k, rec in pairs(templates) do
                 local vals, n = {}, tonumber(rec.n) or 0
                 for pos, x in pairs(rec.v or {}) do if tonumber(pos) then vals[tonumber(pos)] = x end end
-                prepared[k] = { n = n, vals = vals }
+                prepared[k] = { n = n, vals = vals, build = rec.build }
             end
             -- A picked answer this replaces (CHOSEN_FALSE) is the answer for every id nobody measured: only a recorded template answers, never a nearest one.
             local exact = isExact(path) or (from == "fake_defaults.lua" and CHOSEN_FALSE[path] == true)
             local replacement
             if special then
-                replacement = special(prepared, before, keyParts, st)
+                replacement = special(prepared, before, keyParts, st, path)
             elseif area then
                 replacement = function(a, ...)
                     local s = st.capi and st.capi.get and st.capi.get()
                     local set = s and s[area]
                     if type(set) == "table" and set[a] ~= nil then return before(a, ...) end
-                    local rec = prepared[table.concat(keyParts(a, ...), ",")]
+                    local parts = keyParts(a, ...)
+                    local rec = prepared[table.concat(parts, ",")]
                     if not rec then return before(a, ...) end
+                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build, redacted(rec)) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)
                 end
             elseif fills then
                 replacement = function(...)
-                    local got = (function(...) return { n = select("#", ...), ... } end)(before(...))
-                    for i = 1, got.n do if got[i] ~= nil then return unpack(got, 1, got.n) end end -- nothing, or nil only: not known
-                    local rec = prepared[table.concat(keyParts(...), ",")]
-                    if not rec then return end
+                    -- Empty fixtures and explicit zeroes are answers too. Avoid reporting
+                    -- a chosen fallback when the exact idle recording supplies the result. (gap M14)
+                    local rec, parts
+                    if fixture then
+                        if fixture(st.character.state()) then return before(...) end
+                        parts = keyParts(...)
+                        rec = prepared[table.concat(parts, ",")]
+                        if not rec then return before(...) end
+                    else
+                        local got = (function(...) return { n = select("#", ...), ... } end)(before(...))
+                        for i = 1, got.n do if got[i] ~= nil then return unpack(got, 1, got.n) end end
+                        parts = keyParts(...)
+                        rec = prepared[table.concat(parts, ",")]
+                        if not rec then
+                            if channel then return unpack(got, 1, got.n) end
+                            return
+                        end
+                    end
+                    if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build, redacted(rec)) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)
                 end
             else
                 replacement = function(...)
+                    if indoor then
+                        local location = st.character.state().location
+                        if location and location.indoors ~= nil then return before(...) end
+                    end
                     local parts = keyParts(...)
                     local key = table.concat(parts, ",")
                     -- Nearest only for unit tokens: a numeric argument is an id, and another id is another thing (a difficulty, a map, an item).
@@ -216,6 +315,7 @@ return function(st, data)
                         for i = 1, rec.n do if type(rec.vals[i]) == "table" and rec.vals[i].redacted == true then rec = nil; break end end
                     end
                     if not rec then return before(...) end
+                    if st.onMeasured then st.onMeasured(path, not parts.approximate and prepared[key] and "exact" or "nearest", rec.build, redacted(rec)) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
                     return unpack(out, 1, rec.n)

@@ -19,7 +19,8 @@
 | `/ct get <key>`, `/ct set <key> <value>` | Read or change a card setting (see [Settings keys](#settings-keys-ct-get--ct-set) below). |
 | `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
 | `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
-| `/ct end` | End the current run after confirmation. The card also has **End run** in its Menu. |
+| `/ct focus <addon> <client> <version> <categories> <checksum>` | Paste the command from `guide.txt` after importing its plan. It starts just the listed categories. The client is `era` or `forever`. Separate category IDs with spaces. A different plan, client or loaded version, a pending or unverified card, or an unavailable category blocks the start. Completed cards need no `/ct end`. |
+| `/ct end` | Close the current run after confirmation. Completed results count without this command. The card also has **End run** in its Menu. |
 | `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
 | `/ct undo` | Undo the last result. |
 | `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
@@ -67,7 +68,7 @@ The self-test and the tools use these commands. They work, but they are not stab
 | `/ct selftest facts`, `/ct selftest error` | Report typed test facts, or raise a test error, for the self-test plan. |
 | `/ct fact` | Report a test fact during a run. Used by the self-test. |
 | `/ct sound <name>` | Play one result sound: `tick`, `chime-up`, `chime-down`, `attention`, or `finish`. Plays even with **Play result sounds** off. |
-| `/ct census` | Record what this game client provides (globals and their values, the game's text, API tables, enums, named frames, widget methods and scripts, templates) in saved variables for `ct census`. Refuses in combat and waits while you fight. |
+| `/ct census` | Record what this game client provides (globals and their values, the game's text, API tables, enums, named frames, widget methods and scripts, templates) in saved variables for `ct census`. Refuses in combat and waits while you fight. Warns at start and completion if other addons can affect the results or the loaded list is unavailable. |
 
 ## Command-line (`ct`) tools
 

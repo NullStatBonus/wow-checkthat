@@ -1,0 +1,6 @@
+## Interface: 11509
+## Title: RowCheck
+## Version: 0.1.0
+## Dependencies: CheckThat
+## SavedVariables: RowCheckDB
+Core.lua

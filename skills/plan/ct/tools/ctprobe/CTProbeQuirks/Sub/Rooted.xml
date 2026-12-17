@@ -1,5 +1,0 @@
-<Ui xmlns="http://www.blizzard.com/wow/ui/">
-  <Script file="RootFile.lua"/>
-  <Script file="Sub\FromRoot.lua"/>
-  <Script file="BesideXml.lua"/>
-</Ui>

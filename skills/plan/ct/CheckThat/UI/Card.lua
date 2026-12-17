@@ -1244,14 +1244,16 @@ function Card.AutoSettle()
     if card:IsShown() then if not card:IsVisible() then return nil end
     elseif not UIParent:IsShown() then return nil end
     local pending = App.db.ui.pendingStart
-    if pending and App.db.plans[pending] then return nil end -- the Start screen is showing, not the run
-    if hold then return nil end -- the next step opens when the hold ends, so its timer starts when the player sees it
-    local note = card.note and card.note:GetText()
+    -- The start screen and result hold pause only the foreground step.
+    local backgroundOnly = hold ~= nil or (pending and App.db.plans[pending] ~= nil)
+    local note = not backgroundOnly and card.note and card.note:GetText() or nil
     if note == "" then note = nil end
-    local run, _, cur = App.Current()
-    local rec = run and cur and run.steps[cur.id]
-    if note and not (rec and card.noteKey == noteKeyOf(run, cur, rec)) then note = nil end -- the box may still hold another step's note
-    local ok, a, step = pcall(App.AutoSettle, note)
+    if note then
+        local run, _, cur = App.Current()
+        local rec = run and cur and run.steps[cur.id]
+        if not (rec and card.noteKey == noteKeyOf(run, cur, rec)) then note = nil end
+    end
+    local ok, a, step, background = pcall(App.AutoSettle, note, backgroundOnly)
     if not ok then
         if ns.Log then ns.Log.Failure("card", "auto settle: " .. tostring(a)) end
         return nil
@@ -1261,16 +1263,29 @@ function Card.AutoSettle()
         Card.Settled(step, a.verdict, "auto")
         local ok2, err = pcall(function() Card.AfterVerdict(step); Card.Refresh() end)
         if not ok2 and ns.Log then ns.Log.Failure("card", "after auto: " .. tostring(err)) end
+    elseif background then
+        if card:IsShown() and not (pending and App.db.plans[pending]) then
+            local refreshed, err = pcall(function()
+                local focused = card.note:HasFocus()
+                refreshCard()
+                if focused and card.note:IsShown() then card.note:SetFocus() end
+            end)
+            if not refreshed and ns.Log then ns.Log.Failure("card", "background card: " .. tostring(err)) end
+        end
+        if ns.Tracker then
+            local refreshed, err = pcall(ns.Tracker.Refresh)
+            if not refreshed and ns.Log then ns.Log.Failure("card", "background tracker: " .. tostring(err)) end
+        end
     end
     return a
 end
 
 local function openAuto()
-    local run, _, step = App.Current()
-    return run and step and step.auto
+    local _, _, step = App.Current()
+    return (step and step.auto) or App.PendingBackground() ~= nil
 end
 
--- Runs while the card is shown or an auto step is current. Stops itself otherwise; Card.Show and Card.Refresh restart it.
+-- Runs while the card is shown or an automatic check is active. Stops itself otherwise; Card.Show and Card.Refresh restart it.
 local function tick()
     if not (card and (card:IsShown() or openAuto())) then if card then card.ticking = false end return end
     Card.AutoSettle()

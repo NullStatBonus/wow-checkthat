@@ -50,7 +50,6 @@ local function empty(got)
     end
     return true
 end
-local QUALITY_HEX = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "e6cc80", "00ccff" }
 
 return function(st, rec, ctx)
     local installed = {}
@@ -82,14 +81,19 @@ return function(st, rec, ctx)
 
     ---------------------------------------------------------------- atlases (C_Texture.GetAtlasInfo, GetAtlasInfo, SetAtlas, CreateAtlasMarkupWithAtlasSize)
     local atlases, lowered = rec.atlases or {}, {}
-    for name, e in pairs(atlases) do lowered[name:lower()] = e end
-    local function atlas(name) return type(name) == "string" and (atlases[name] or lowered[name:lower()]) or nil end
+    for name in pairs(atlases) do lowered[name:lower()] = name end
+    local function atlas(name)
+        if type(name) ~= "string" then return nil end
+        local key = atlases[name] and name or lowered[name:lower()]
+        return atlases[key], key
+    end
     if next(atlases) then
         install("C_Texture.GetAtlasInfo", function(before)
-            return function(name)
-                local e = atlas(name)
-                if not e then return before(name) end
+            return function(name, ...)
+                local e, key = atlas(name)
+                if not e then return before(name, ...) end
                 local out = copy(e)
+                out.elementName = out.elementName or key
                 out.rawSize = out.rawSize or (out.width and { x = out.width, y = out.height }) or nil
                 return out
             end
@@ -127,12 +131,17 @@ return function(st, rec, ctx)
         return rawget(t, k)
     end })
     if has(rec, "spellflags") then
+        local function flagID(x)
+            if type(x) == "number" then return x end
+            if type(x) == "string" then return st.lookupSpell(x) end
+        end
         local function boolFn(field, paths)
             each(paths, function(before)
-                return function(x, book, ...)
-                    local e = type(x) == "number" and book == nil and flags[x] -- IsPassiveSpell(index, bookType) names a spell book slot
+                return function(...)
+                    local x, book = ...
+                    local e = book == nil and flags[flagID(x)] -- IsPassiveSpell(index, bookType) names a spell book slot
                     if e and e[field] ~= nil then return e[field] end
-                    return before(x, book, ...)
+                    return before(...) -- a synthetic nil would change the measured lookup key
                 end
             end)
         end
@@ -145,7 +154,7 @@ return function(st, rec, ctx)
         local function valueFn(field, paths)
             each(paths, function(before)
                 return function(x, ...)
-                    local e = type(x) == "number" and flags[x]
+                    local e = flags[flagID(x)]
                     if e and e[field] ~= nil then return e[field] end
                     return before(x, ...)
                 end
@@ -156,21 +165,24 @@ return function(st, rec, ctx)
         valueFn("maxStacks", { "GetSpellMaxCumulativeAuraApplications", "C_Spell.GetSpellMaxCumulativeAuraApplications" })
         each({ "GetSpellBaseCooldown", "C_Spell.GetSpellBaseCooldown" }, function(before)
             return function(x, ...)
-                local e = type(x) == "number" and flags[x]
+                local e = flags[flagID(x)]
                 if e and (e.baseCooldown ~= nil or e.baseGcd ~= nil) then return e.baseCooldown, e.baseGcd end
                 return before(x, ...)
             end
         end)
         each({ "IsUsableSpell", "C_Spell.IsSpellUsable" }, function(before)
             return function(x, ...)
-                local e = type(x) == "number" and flags[x]
+                local e = flags[flagID(x)]
                 if e and e.usable ~= nil then return e.usable, e.noMana end
                 return before(x, ...)
             end
         end)
         each({ "GetSpellPowerCost", "C_Spell.GetSpellPowerCost" }, function(before)
             return function(x, ...)
-                local e = type(x) == "number" and flags[x]
+                local id = flagID(x)
+                local costs = st.character.state().player.spellCosts
+                if costs and costs[id] ~= nil then return before(x, ...) end
+                local e = flags[id]
                 if e and type(e.powerCost) == "table" then return copy(e.powerCost) end
                 return before(x, ...)
             end
@@ -209,8 +221,12 @@ return function(st, rec, ctx)
         end, true)
         install("GetTalentTabInfo", function(before)
             return function(t, ...)
-                local x = not own() and tab(t)
+                local inspect, pet, group = ...
+                local x = not inspect and not pet and not group and not own() and tab(t)
                 if not x then return before(t, ...) end
+                if ctx.client == "era" then
+                    return x.id or t, x.name, x.description or "", x.icon, spent(t), x.background, 0, x.isUnlocked ~= false
+                end
                 return x.name, x.icon, spent(t), x.background, 0
             end
         end, true)
@@ -219,9 +235,14 @@ return function(st, rec, ctx)
         end, true)
         install("GetTalentInfo", function(before)
             return function(t, i, ...)
-                local x = not own() and talent(t, i)
+                local inspect, pet, group = ...
+                local x = not inspect and not pet and not group and not own() and talent(t, i)
                 if not x then return before(t, i, ...) end
                 local rank = ranks(t, i)
+                if ctx.client == "era" then
+                    return x.name, x.icon, x.tier, x.column, rank, x.maxRank, true, rank, true,
+                        x.exceptional == true, x.hasGoldBorder == true, x.id
+                end
                 -- name, icon, tier, column, rank, maxRank, isExceptional, available. Measured (CTProbe v19, Era 1.15.9, gap S5): every talent of a
                 -- fresh level 1 and a level 10 character answers available true, at any tier.
                 return x.name, x.icon, x.tier, x.column, rank, x.maxRank, x.exceptional or false, true, rank, true
@@ -238,8 +259,9 @@ return function(st, rec, ctx)
         end, true)
     end
     local specs, entries, defs = traits.specs or {}, traits.entries or {}, traits.definitions or {}
+    local byClass = {}
     if next(specs) then -- Forever: the talent trees of every specialization
-        local byTree, byClass = {}, {}
+        local byTree = {}
         for specID, s in pairs(specs) do
             if s.treeID then byTree[s.treeID] = s end
             if s.classID then byClass[s.classID] = byClass[s.classID] or {}; byClass[s.classID][s.index or 0] = specID end
@@ -250,6 +272,9 @@ return function(st, rec, ctx)
         end)
         install("C_Traits.GetTreeNodes", function(before)
             return function(treeID, ...)
+                local state = st.character and st.character.state()
+                local trees = state and state.traits and state.traits.trees
+                if trees and trees[treeID] and trees[treeID].nodes then return before(treeID, ...) end
                 local s = byTree[treeID]
                 if not s then return before(treeID, ...) end
                 local out = {}
@@ -289,14 +314,89 @@ return function(st, rec, ctx)
                 return before(classID, ...)
             end
         end)
+    end
+    -- S3 measures class catalogs on both clients, and Warrior and Hunter trees on Era.
+    local calibration = rec.talentCalibration
+    if calibration or next(byClass) then
         each({ "GetSpecializationInfoForClassID", "C_SpecializationInfo.GetSpecializationInfoForClassID" }, function(before)
-            return function(classID, index, ...)
+            return function(classID, index, gender)
                 local specID = byClass[classID] and byClass[classID][index]
                 local s = specID and specs[specID]
-                if not s then return before(classID, index, ...) end
-                return specID, s.name or ("Spec " .. tostring(specID)), "", s.icon or 134400, s.role or "DAMAGER"
+                local catalog = gender == nil and calibration and calibration.specs[classID]
+                if catalog and type(index) == "number" and index % 1 == 0 and index >= 1 and index <= 3 then
+                    local spec = catalog[index]
+                    if not spec then return end
+                    return spec.id, spec.name, "", spec.icon, (s and s.role) or "", false, false, nil, nil
+                end
+                if s then return specID, s.name or ("Spec " .. tostring(specID)), "", s.icon or 134400, s.role or "DAMAGER" end
+                return before(classID, index, gender)
             end
-        end)
+        end, calibration ~= nil)
+    end
+    if calibration and not next(tabs) then
+        local function measuredTab(index, inspect, pet, group)
+            if inspect or pet or group then return end
+            local state = st.character.state()
+            if state.talents and state.talents.tabs then return end
+            local _, _, classID = UnitClass("player")
+            local tree = calibration.trees[classID]
+            return tree and tree[index], classID
+        end
+        install("C_SpecializationInfo.GetSpecializationInfo", function(before)
+            return function(index, inspect, pet, target, sex, group, class)
+                local tab, classID = measuredTab(index, inspect, pet, group)
+                local spec = calibration.specs[classID] and calibration.specs[classID][index]
+                if spec and target == nil and sex == nil and class == nil then
+                    if tab then return spec.id, tab.name, "", tab.icon, nil, nil, 0, tab.background, 0, true end
+                    if ctx.client == "forever" then
+                        local details = st.specByID and st.specByID[spec.id] or {}
+                        return spec.id, spec.name, "", spec.icon, details.role, details.primaryStat, 0, nil, 0, true
+                    end
+                end
+                return before(index, inspect, pet, target, sex, group, class)
+            end
+        end, true)
+        if next(calibration.trees) then
+            install("GetNumTalents", function(before)
+                return function(index, ...)
+                    local tab = measuredTab(index, ...)
+                    if tab then return #tab.talents end
+                    return before(index, ...)
+                end
+            end, true)
+            install("C_SpecializationInfo.GetTalentInfo", function(before)
+                return function(query)
+                    if type(query) == "table" and query.specializationIndex and query.talentIndex and not query.target then
+                        local tab, classID = measuredTab(query.specializationIndex, query.isInspect, query.isPet, query.groupIndex)
+                        local talent = tab and tab.talents[query.talentIndex]
+                        local availability = calibration.availability[classID]
+                        local flags
+                        if availability and availability.level == UnitLevel("player") and availability.tabs then
+                            local row = availability.tabs[query.specializationIndex]
+                            flags = row and row[query.talentIndex]
+                        end
+                        if talent then
+                            return { name = talent.name, icon = talent.icon, tier = talent.tier, column = talent.column, rank = 0,
+                                maxRank = talent.maxRank, meetsPrereq = flags and flags.available, previewRank = 0,
+                                isExceptional = flags and flags.exceptional }
+                        end
+                    end
+                    return before(query)
+                end
+            end, true)
+            install("GetTalentPrereqs", function(before)
+                return function(index, talentIndex, ...)
+                    local tab = measuredTab(index, ...)
+                    local talent = tab and tab.talents[talentIndex]
+                    if not talent then return before(index, talentIndex, ...) end
+                    local out = {}
+                    for _, req in ipairs(talent.prereqs) do
+                        out[#out + 1], out[#out + 2], out[#out + 3] = req.tier, req.column, false
+                    end
+                    return unpack(out)
+                end
+            end, true)
+        end
     end
 
     ---------------------------------------------------------------- item classes
@@ -327,15 +427,9 @@ return function(st, rec, ctx)
     if has(data, "items") or has(rec, "instant") then
         local function className(c) local x = classes[c]; return x and x.name or nil end
         local function subName(c, s) local x = classes[c]; x = x and x.sub and x.sub[s]; return x and x.name or nil end
-        local function link(id, e)
-            local q = tonumber(e.quality) or 1
-            local hex = rawget(_G, "ITEM_QUALITY_COLORS") and _G.ITEM_QUALITY_COLORS[q] and _G.ITEM_QUALITY_COLORS[q].hex
-            hex = hex and hex:gsub("^|c", "") or ("ff" .. (QUALITY_HEX[q] or "ffffff"))
-            return ("|c%s|Hitem:%d::::::::::::|h[%s]|h|r"):format(hex, id, e.name)
-        end
         -- GetItemInfo: nReturns values, with the positions in nilReturns nil. A value the model answered stays; what it lacks is filled.
         local function pack(...) return { n = select("#", ...), ... } end
-        local function info(before)
+        local function info(before, path)
             return function(x, ...)
                 local id = idOf(x)
                 local e = id and items[id]
@@ -344,17 +438,36 @@ return function(st, rec, ctx)
                 -- mark the item uncached (tests/fake_capi.lua asks the client for an item it lacks).
                 local db = st.capi and st.capi.item
                 local r = (not db or db(x) ~= nil) and pack(before(x, ...)) or { n = 0 }
-                local fill = { [1] = e.name, [2] = link(id, e), [3] = e.quality, [4] = e.level, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID }
+                -- The collector blanks character fields in recorded links. Preserve populated links.
+                if type(r[2]) == "string" and r[2]:match("|Hitem:%d+:+|h") then r[2] = nil end
+                local fill = { [1] = e.name, [2] = st.character.itemLink(id, e.name, tonumber(e.quality) or 1), [3] = e.quality, [4] = e.level,
+                    [5] = e.minLevel, [8] = e.maxStack, [9] = e.equipLoc, [10] = e.icon, [11] = e.sellPrice,
+                    [12] = e.classID, [13] = e.subClassID, [14] = e.bindType, [15] = e.expansionID,
+                    [16] = e.setID, [17] = e.isCraftingReagent, [18] = e.itemDescription }
                 if e.classID then fill[6] = className(e.classID) end
                 if e.classID and e.subClassID then fill[7] = subName(e.classID, e.subClassID) end
                 for _, p in ipairs(e.nilReturns or {}) do fill[p] = nil end -- a recorded nil fills nothing; it never clears a value the model gave
                 for p, v in pairs(fill) do if r[p] == nil then r[p] = v end end
                 local n = math.max(tonumber(e.nReturns) or r.n, r.n) -- recorded counts never cut a value the model gave
                 for p in pairs(fill) do if p > n then n = p end end
+                -- A recorded arity alone cannot supply the values absent from a partial harvest.
+                if st.onChosen and e.nReturns then
+                    for p = 1, tonumber(e.nReturns) or 0 do
+                        if r[p] == nil then
+                            local recordedNil = false
+                            for _, pos in ipairs(e.nilReturns or {}) do
+                                if pos == p then recordedNil = true; break end
+                            end
+                            if not recordedNil then st.onChosen(path); break end
+                        end
+                    end
+                end
                 return unpack(r, 1, math.max(n, 1))
             end
         end
-        each({ "GetItemInfo", "C_Item.GetItemInfo" }, info, true) -- info merges with the model's answer itself
+        for _, path in ipairs({ "GetItemInfo", "C_Item.GetItemInfo" }) do
+            install(path, function(before) return info(before, path) end, true)
+        end
         local function field(names, get)
             each(names, function(before)
                 return function(x, ...)
@@ -371,10 +484,13 @@ return function(st, rec, ctx)
         field({ "GetItemSetInfo", "C_Item.GetItemSetInfo" }, function(e) if e.set ~= nil then return e.set end end)
         field({ "IsItemKeystoneByID", "C_Item.IsItemKeystoneByID" }, function(e) if e.isKeystone ~= nil then return e.isKeystone end end)
         each({ "GetItemStats", "C_Item.GetItemStats" }, function(before)
-            return function(x, into, ...)
+            return function(x, ...)
+                -- CTProbe harvests stats by item link. Numeric IDs have separate measured answers.
+                if type(x) == "number" then return before(x, ...) end
                 local id = idOf(x)
                 local e = id and items[id]
-                if not (e and type(e.stats) == "table") then return before(x, into, ...) end
+                if not (e and type(e.stats) == "table") then return before(x, ...) end
+                local into = ...
                 local out = type(into) == "table" and into or {}
                 for k, v in pairs(e.stats) do out[k] = v end
                 return out
@@ -426,11 +542,10 @@ return function(st, rec, ctx)
         local REGION = { texture = true, fontstring = true, line = true, masktexture = true, animationgroup = true, animation = true }
         local function kindOf(self) return tostring(rawget(self, "kind") or "Frame") end
         local function frameLike(self) return not REGION[kindOf(self):lower()] end
-        local function typeRow(section, self) -- the recorded row of this frame's widget type (Frame for a type the probe did not measure)
+        local function typeRow(section, self) -- A Frame sample cannot override a different widget type.
             local rows = type(section) == "table" and section or {}
             local k = kindOf(self):lower()
             for name, row in pairs(rows) do if name:lower() == k then return row end end
-            return rows.Frame
         end
         local levels = w.levels
         local lv = type(levels) == "table" and levels or nil
@@ -545,53 +660,16 @@ return function(st, rec, ctx)
         end
         -- Texture getters: nil until the button has a texture of that kind (set), or an object where the game makes one at once.
         if type(w.textures) == "table" then
-            local SET = { GetNormalTexture = "SetNormalTexture", GetHighlightTexture = "SetHighlightTexture", GetPushedTexture = "SetPushedTexture",
-                GetDisabledTexture = "SetDisabledTexture", GetCheckedTexture = "SetCheckedTexture", GetDisabledCheckedTexture = "SetDisabledCheckedTexture",
-                GetThumbTexture = "SetThumbTexture", GetStatusBarTexture = "SetStatusBarTexture" }
-            local function region(self, getter)
-                local s = state(self)
-                s.tex = s.tex or {}
-                if not s.tex[getter] then s.tex[getter] = self:CreateTexture() end
-                return s.tex[getter]
-            end
-            for getter, setter in pairs(SET) do
+            -- Only supply the initial presence. Setters, atlas changes, named XML parts and
+            -- clears share the widget model so a read cannot replace an addon-supplied region.
+            for _, part in ipairs({ "Normal", "Highlight", "Pushed", "Disabled", "Checked", "DisabledChecked", "Thumb", "StatusBar" }) do
+                local getter = "Get" .. part .. "Texture"
                 M[getter] = function(self)
                     local row = typeRow(w.textures, self)
                     local r = row and row[getter]
                     if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
-                    local s = state(self)
-                    -- The texture the frame's XML made under its tag (UICheckButtonTemplate's CheckedTexture) is the one the getter returns.
-                    local named = rawget(self, (getter:gsub("^Get", ""))) or (ctx.part and ctx.part(self, getter:match("^Get(.*)Texture$")))
-                    if type(named) == "table" and not (s.tex and s.tex[getter]) then return named end
-                    if r.isNil == false or (s.tex and s.tex[getter]) or (ctx.blizzard and ctx.blizzard[self] and (getter == "GetNormalTexture" or getter == "GetPushedTexture" or getter == "GetHighlightTexture")) then return region(self, getter) end
-                    return nil
-                end
-                M[setter] = function(self, tex, blend)
-                    local row = typeRow(w.textures, self)
-                    local r = row and row[getter]
-                    if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
-                    local t = region(self, getter)
-                    if type(tex) == "string" or type(tex) == "number" then t:SetTexture(tex) end
-                    if blend then t:SetBlendMode(blend) end -- Set<Part>Texture(texture, blendMode): the part keeps the blend mode
-                end
-                -- Clear<Part>Texture drops the part: its getter answers nil again, as the widget state model does
-                local clear = getter:gsub("^Get", "Clear")
-                M[clear] = function(self)
-                    local s = S[self]
-                    if s and s.tex then s.tex[getter] = nil end
-                    return NO
-                end
-                -- Button:SetNormalAtlas (and the Pushed, Highlight, Disabled and Checked ones) make the same texture region and set its
-                -- atlas (wiki: API Button SetNormalAtlas; Blizzard_GroupFinder LFDFrame.xml calls self:SetNormalAtlas then reads the texture).
-                local atlasSetter = setter:gsub("Texture$", "Atlas")
-                if atlasSetter ~= setter and not M[atlasSetter] then
-                    M[atlasSetter] = function(self, atlas, ...)
-                        local row = typeRow(w.textures, self)
-                        local r = row and row[getter]
-                        if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
-                        local t = region(self, getter)
-                        if type(t.SetAtlas) == "function" then t:SetAtlas(atlas, ...) end
-                    end
+                    local stock = ctx.blizzard and ctx.blizzard[self] and (part == "Normal" or part == "Pushed" or part == "Highlight")
+                    return ctx.part(self, part, r.isNil == false or stock)
                 end
             end
         end
@@ -624,7 +702,7 @@ return function(st, rec, ctx)
                 else return nil end
                 if text == "" then m.lines = 0 end
                 -- a width limit: wrapped text takes as many lines as the width needs; unwrapped text is cut (the recorded 60 point row for the long text)
-                local limit = tonumber(self:GetWidth()) or 0
+                local limit = ctx.width(self) -- the fresh 1 px readback is not a wrapping constraint
                 if limit > 0 and m.unbounded > limit then
                     local wrap = state(self).wordWrap
                     if wrap == nil then wrap = true end
@@ -676,19 +754,20 @@ return function(st, rec, ctx)
             M.GetDisplayInfo = function(self) if not isModel(self) or not pm.before then return NO end return snapshot(self, "displayInfo") end
             M.GetModelFileID = function(self) if not isModel(self) or not pm.before then return NO end return snapshot(self, "fileID") end
             M.GetModelUnitGUID = function(self) if not isModel(self) or not pm.before then return NO end return snapshot(self, "unitGUIDType") end
-            M.SetDisplayInfo = function(self, id) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterDisplayInfo5", id end
+            M.SetDisplayInfo = function(self, id) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterDisplayInfo5", id; return NO end
             M.SetModel = function(self, m)
                 if not isModel(self) then return NO end
                 local s = state(self)
                 s.model, s.modelArg = type(m) == "number" and "afterModel123" or "afterModelPath", type(m) == "number" and m or nil
+                return NO -- also update the geometry state without replacing recorded getter answers
             end
-            M.ClearModel = function(self) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterClear", nil end
+            M.ClearModel = function(self) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterClear", nil; return NO end
         end
         -- SimpleHTML:GetContentHeight: the recorded heights of 1, 2 and 5 paragraphs, by line.
         local html = w.simplehtml
         if type(html) == "table" and not html.missing then
             M.GetContentHeight = function(self)
-                if kindOf(self):lower() ~= "simplehtml" then return NO end
+                if kindOf(self):lower() ~= "simplehtml" or rawget(self, "text") == nil then return NO end
                 local row = html[(tonumber(self:GetWidth()) or 0) > 0 and "fixedWidth" or "noWidth"]
                 if type(row) ~= "table" then return NO end
                 local _, n = tostring(rawget(self, "text") or ""):gsub("<[pP]>", "")

@@ -1,0 +1,66 @@
+ct: 1
+kind: plan
+addon: RowCheck
+title: Row selection
+purpose: feature
+preamble: Install RowCheck beside CheckThat. Start out of combat. Keep the list on the left clear of other windows.
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 100
+  debug:
+    global: CheckThatDB
+    path: global.log.entries
+    format: entries
+    cap: 300
+requirements:
+  loaded:
+    text: RowCheck is loaded
+    probe: addon-loaded
+    name: RowCheck
+sections:
+- id: rows
+  title: Restore a selection
+  requires: [loaded]
+  steps:
+  - id: row.select
+    title: Select the last row
+    action: { kind: manual, text: Click Select row 12 above the list. }
+    expect: The card records the selection and advances automatically.
+    verify: [assertions]
+    auto: true
+    timeout: 120
+    assertions:
+    - { kind: fact, source: facts, addon: RowCheck, key: version, op: eq, value: 100, label: RowCheck 0.1.0 }
+    - { kind: fact, source: facts, addon: RowCheck, key: selected, op: eq, value: 12, label: Row 12 selected }
+  - id: row.reload
+    title: Reload with the last row selected
+    action: { kind: reload, text: Press Run to reload the game. }
+    expect: The card returns and advances automatically.
+    reload: after_action
+    verify: [assertions]
+    auto: true
+    timeout: 60
+    assertions:
+    - { kind: log, source: debug, pattern: '^%[ct%] resumed run ', label: Run resumed }
+  - id: row.saved
+    title: Saved selection loaded
+    background: true
+    auto: true
+    action: { kind: wait-event, text: Wait for the list to load. }
+    expect: The saved selection is row 12.
+    verify: [assertions]
+    assertions:
+    - { kind: fact, source: facts, addon: RowCheck, key: restored, op: eq, value: 12, label: Row 12 loaded from saved data }
+  - id: row.restore
+    title: Check the last row after reload
+    call: { addon: RowCheck, entry: position }
+    action: { kind: manual, text: Look at the bottom row without scrolling. }
+    expect: The full label Row 12 (selected) is visible at the bottom. Press Pass.
+    verify: [player, assertions]
+    notes: The reported row and scroll position cannot show whether the label is clipped. Judge the visible text.
+    assertions:
+    - { kind: fact, source: facts, addon: RowCheck, key: selected, op: eq, value: 12, label: Saved row is 12 }
+    - { kind: fact, source: facts, addon: RowCheck, key: offset, op: between, value: [191, 192], label: List scrolled to the last four rows }

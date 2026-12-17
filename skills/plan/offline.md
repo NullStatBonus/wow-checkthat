@@ -2,6 +2,28 @@
 
 Read this file only when the scope has logic that can run in the fake client (`offline:` block) or needs recorded game calls (`CTProbe`). For full details see `$CT/docs/offline-and-recordings.md` and `$CT/docs/addon-tests.md`.
 
+## Check Blizzard UI Lua before level 9 tests
+
+Use the CheckThat tools Python for pin preparation. If you have existing pinned trees, set `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` to their paths. With no path set, preparation checks out the pin under `$CT/build/`, which may be replaced when an installed skill updates. See `$CT/docs/verification.md` for setup.
+
+For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accumulate` or use `--prepare forever`. Replace the example helper with the exact census name each test depends on. Repeat `--helper` as needed. Run from the addon folder so the command reads its `.ct.env`. Reuse the configured local checkout for each client. A missing or incorrect configured checkout blocks preparation. Correct the path or clear that variable to use the toolkit cache. Git downloads missing pinned UI files once. The probe checks the client build and loads providers through the harness.
+
+Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to both `ct test` and `ct offline` in the same environment. Set both for a combined run. Quote paths and never evaluate command output. See `$CT/docs/offline-and-recordings.md` for setup and recovery.
+
+For a level 9 plan with both TOCs, run `ct offline PLAN --addons ROOT --ui-source --client both` for the source comparison. With only `offline.toc`, omit `--client`. Require a passing JUnit suite and check `uiSourcePin` and `uiSourceProviders` for each client. A missing pin, wrong TOC, provider fallback or reported source error blocks the comparison.
+
+For evidence-sensitive runs, add `--require-current-measurements` to `ct test`. Review `measuredCalls` per client. Zero attributed answers provide no measured behavior evidence. Keep required scenario and confidence checks in place.
+
+For the source comparison, use `ct test --ui-source --client era --format json` from the addon folder. Use `--client forever` for Forever or omit the client to check all supported TOCs. The flag verifies each selected checkout and requires providers on every test load. Keep legacy tests in the packaged run or select a separate level 9 test directory with `--tests`. Record the `uiSourcePin` in each client’s confidence result. Check `uiSourceProviders` per client in the JSON and the `ct offline` JUnit properties. Zero means a configured load installed no providers. An absent count gives no source coverage evidence. Investigate `uiSourceErrors` before relying on a result. A positive count alone cannot verify the pin or the behavior of a particular helper.
+
+When both local pins are available, use `ct verify-addon --ui-source` for a second two-client verification. Require `uiSourcePin`, positive provider counts on each client and `seeds.source` equal to `enabled`. The default verification ignores local source paths. Flow replay uses the plain harness in both modes.
+
+For each required helper, add `--ui-helper Accumulate` (replace the name) to `ct test` or `ct offline`. This implies `--ui-source` and checks every load, including reloads. Select clients separately when their helpers differ. Report a missing provider by client and load. Mark installed helpers untested until an assertion exercises their behavior.
+
+For a test that requires Blizzard Lua, use a separate source-dependent hook or test directory (`ct test --tests DIR`). Assert `ctx.uiSourceInstalled("Accumulate")` with the exact helper name, then assert its effect through the addon. Check again after reload. Keep these assertions out of packaged-only runs and hermetic verification.
+
+If setup fails, report the affected client and reason. For packaged checks set its variable to an empty string so settings cannot silently select another tree. Label those results packaged only. Report each required helper's provider, fallback or unknown status and any runtime UI source failures. Count behavior as exercised only with a test that asserts it. A provider count cannot prove live behavior.
+
 ## What the fake client can prove
 
 A plan's `offline:` block calls the addon's `CheckThat.Entry` functions in the fake client (`$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`) and is cheaper than a player step. Draft offline steps first, then ask for player steps only for what a fake game cannot prove.
@@ -37,3 +59,11 @@ When no recording exists for a call:
 3. Merge into the addon's repo:
    `$CT/tools/ct recordings --src <CTProbe.lua> -o <addon>/recordings --merge`
 4. Add `recordings: <addon>/recordings` to the plan's `offline:` block.
+
+## Optional verification and player handoff
+
+For declared per-client coverage, run `ct test ADDON --require-scenarios FILE`. Add `--confidence` to inspect grades and their evidence, or `--confidence-min HIGH` if the project requires that threshold. See `$CT/docs/support-rubric.md` for what inferred answers and injected events can establish.
+
+With tests under `ADDON/tests/`, run `ct verify-addon ADDON PLAN --expect-version VERSION --offline-only --faults FILE` to check that named assertions detect author-selected mutations. Supply `--faults` when the author has declared a fault file.
+
+Use `ct verify-addon ADDON PLAN --expect-version VERSION --handoff DIR` to generate the original plan import and a replayed guide for remaining client checks. If eligible scenario defaults still block offline verification, `--diagnostic-handoff DIR` can produce a guide for diagnosis. It leaves the failed gate in place. Send the matching guide and import together. See `$CT/docs/verification.md` for both paths.
