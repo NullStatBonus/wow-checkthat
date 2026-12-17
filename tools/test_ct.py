@@ -7323,6 +7323,20 @@ class ReleaseWorkflow(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "RowCheck"):
             verify_toolkit.check_pilot(data, good())
 
+    def test_release_requires_pinned_toolkit_before_publication(self):
+        steps = self.workflow()["jobs"]["release"]["steps"]
+        validation = next(step for step in steps if step.get("id") == "validate")
+        commands = validation["run"].splitlines()
+        default = commands.index(".venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip")
+        prepare = commands.index("make ui-source")
+        pinned = commands.index("CT_ENV=build/ui-source.env .venv/bin/python tools/verify_toolkit.py --ui-source build/CheckThat-toolkit-*.zip")
+        self.assertLess(default, prepare)
+        self.assertLess(prepare, pinned)
+        artifact = next(step for step in steps[steps.index(validation)+1:] if step.get("with", {}).get("name") == "row-pinned")
+        self.assertEqual(artifact["uses"], "actions/upload-artifact@v4")
+        self.assertEqual(artifact["with"]["path"], "build/row-pinned/report.json")
+        self.assertIn("always()", artifact["if"])
+
     def test_ci_and_release_run_the_extracted_archive_and_retain_the_report(self):
         import yaml
         ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
