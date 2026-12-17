@@ -438,6 +438,8 @@ For an open export taken before the visual decision, check that the handoff list
 
 ## 14. Focused review
 
+For a diagnostic guide, run `ct verify-addon` with `--diagnostic-handoff DIR` on a plan with a scenario-linked default as its only offline blocker. Check that the guide lists the assumption, the command exits 1 and the report keeps `verified` false. Use the same focus checks below if player evidence is missing.
+
 Use a handoff from `ct verify-addon --handoff` with one unresolved category and one unrelated category. Import its plan and leave no run open.
 
 1. Paste the command for the other client.

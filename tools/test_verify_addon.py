@@ -2161,6 +2161,90 @@ end)
             self.assertNotIn("/ct focus", guide)
             self.assertFalse(report["clients"]["era"]["attributedCalls"])
 
+    def diagnostic_fixture(self):
+        self.runs.clear()
+        self.got["chosenDefaults"] = {"era": ["eventPayloads.PLAYER_SOFT_INTERACT_CHANGED"]}
+        self.got["emptyCalls"] = {"era": [{"name": "GetExample", "defaulted": True}]}
+        self.got["results"][0]["fidelity"] = {"chosenDefaults": self.got["chosenDefaults"]["era"],
+                                               "typedDefaults": ["GetExample"]}
+
+    def test_diagnostic_handoff_cli_replays_without_credit(self):
+        with tempfile.TemporaryDirectory() as d:
+            addon = Path(d) / "RowCheck"
+            shutil.copytree(Path(ct.ROOT) / "examples/RowCheck", addon)
+            with (addon / "Core.lua").open("a") as f:
+                f.write('\nlocal listener = CreateFrame("Frame")\nlistener:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")\n'
+                        'listener:SetScript("OnEvent", function() ns.acquired = true end)\n')
+            test = addon / "tests/test_selection.lua"
+            test.write_text(test.read_text().replace('    ctx.run("start"', '''
+    ctx.character({softinteract={name="Guard", guid="Creature-1"}})
+    ctx.eq(ctx.ns.acquired, true)
+    ctx.run("start"'''))
+            builds = v.provenance()
+            seeds = {cl: dict(self.seeds[cl], build=builds[cl]["census"]) for cl in ct.CLIENT_ALIAS}
+            out, folder = Path(d) / "report.json", Path(d) / "review"
+            with patch.object(v.corpus_scan, "seeded_report", return_value={"ok": True, "clients": seeds}):
+                code = ct.main(["verify-addon", str(addon), str(addon / "plans/row.yaml"), "--expect-version", "0.1.0",
+                                "--offline-only", "--diagnostic-handoff", str(folder), "--out", str(out)])
+            self.assertEqual(code, 1)
+            report = json.loads(out.read_text())
+            self.assertTrue(report["replayPassed"])
+            self.assertFalse(report["offlinePassed"])
+            guide = (folder / "guide.txt").read_text()
+            self.assertEqual(guide.count("/ct focus"), 2)
+            self.assertEqual(guide.count("eventPayloads.PLAYER_SOFT_INTERACT_CHANGED"), 2)
+
+    def test_diagnostic_handoff_preserves_failed_gate_and_limits_scope(self):
+        completed = self.runs.copy()
+        self.diagnostic_fixture()
+        diagnostic = {}
+        report = self.report(diagnostic=diagnostic)
+        self.assertEqual(report, self.report())
+        self.assertFalse(report["offlinePassed"])
+        self.assertFalse(report["verified"])
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(ValueError, "offline"):
+                v.write_handoff(d, self.plan, report, self.got)
+            v.write_handoff(d, self.plan, report, self.got, diagnostic=diagnostic)
+            self.assertEqual((Path(d) / "plan.ct").read_text().strip(), ct.encode(self.plan))
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("Diagnostic only", guide)
+            self.assertIn("row.restore", guide)
+            self.assertIn("eventPayloads.PLAYER_SOFT_INTERACT_CHANGED", guide)
+            self.assertIn("GetExample", guide)
+            self.assertEqual(guide.count("/ct focus"), 1)
+            self.assertIn(ct.CLIENT_ALIAS["forever"] + "\nNo diagnostic checks requested.", guide)
+        self.runs.update(completed)
+        report = self.report(diagnostic=diagnostic)
+        self.assertFalse(report["verified"])
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got, diagnostic=diagnostic)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertNotIn("/ct focus", guide)
+            self.assertIn("No new player checks requested.", guide)
+
+    def test_diagnostic_handoff_rejects_unrelated_failures(self):
+        for cause in ("replay", "controls", "strict", "unlinked", "guessed", "other", "failed", "unattributed"):
+            with self.subTest(cause=cause), tempfile.TemporaryDirectory() as d:
+                self.setUp()
+                self.diagnostic_fixture()
+                if cause == "unlinked":
+                    self.got["results"][0]["predicts"] = []
+                if cause == "guessed":
+                    self.got["guessedKeys"] = {"era": ["UnknownKey"]}
+                if cause == "failed":
+                    self.got["results"][0]["ok"] = False
+                if cause == "other":
+                    self.got["results"][1]["ok"] = False
+                if cause == "unattributed":
+                    del self.got["results"][0]["fidelity"]["typedDefaults"]
+                diagnostic = {}
+                report = self.report(diagnostic=diagnostic, replay=cause != "replay", seed_ok=cause != "controls",
+                                     strict=["era: failure"] if cause == "strict" else [])
+                with self.assertRaisesRegex(ValueError, "offline"):
+                    v.write_handoff(d, self.plan, report, self.got, diagnostic=diagnostic)
+                self.assertFalse(os.listdir(d))
+
     def test_failed_offline_checks_cannot_produce_a_handoff(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaisesRegex(ValueError, "offline"):

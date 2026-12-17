@@ -2747,7 +2747,7 @@ def scenario_report(got, required):
 
 CONFIDENCE_RANK = {"UNTESTED": 0, "LOW": 1, "LOAD_ONLY": 2, "PARTIAL": 3, "HIGH": 4}
 
-def confidence_report(got):
+def confidence_report(got, *, defaults_only=None):
     """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/defaults/nil reads/guessed keys), or HIGH."""
     out = {}
     for cl in got.get("clients") or []:
@@ -2775,8 +2775,12 @@ def confidence_report(got):
             level = "UNTESTED"
         elif failed > 0 or errs or any(w.startswith("Level 9 state violation: ") for w in (got.get("warnings") or {}).get(cl, [])):
             level = "LOW"
-        elif providers == 0 or ui_errors or stubs or set(nils).difference(fresh) or defaults or chosen or guessed or any(c.get("unmatched") for c in mocks.values()):
+        elif providers == 0 or ui_errors or stubs or set(nils).difference(fresh) or guessed or any(c.get("unmatched") for c in mocks.values()):
             level = "PARTIAL"
+        elif defaults or chosen:
+            level = "PARTIAL"
+            if defaults_only is not None:
+                defaults_only.add(cl)
         else:
             level = "HIGH"
         out[cl] = {
@@ -6957,7 +6961,9 @@ def main(argv=None):
     p.add_argument("--jobs", type=int, help="parallel test processes (default: available CPUs up to 8)")
     p.add_argument("--ui-source", action="store_true", help="require both pinned local Blizzard UI trees for level 9 scenarios and seeded controls")
     p.add_argument("--offline-only", action="store_true", help="check only the offline criteria in CI")
-    p.add_argument("--handoff", metavar="DIR", help="write plan.ct and a replayed guide.txt for remaining client checks")
+    guides = p.add_mutually_exclusive_group()
+    guides.add_argument("--handoff", metavar="DIR", help="write plan.ct and a replayed guide.txt for remaining client checks")
+    guides.add_argument("--diagnostic-handoff", metavar="DIR", help="replay cards linked to scenario defaults without granting verification")
     p.add_argument("--out", help="write the report to this file instead of stdout")
     p = sub.add_parser("behavior", help=MAINTAINER_NOTE + "compare /ctp behavior with the same client build offline")
     p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior or /ctp tablekeys")

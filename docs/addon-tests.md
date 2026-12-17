@@ -1941,6 +1941,10 @@ For failed item loads (I4), verification checks each lookup form, the request re
 
 Add `--handoff build/review` to either verification command. After the offline checks pass, the tool writes `build/review/plan.ct` and `build/review/guide.txt`. The full verification command can still exit 1 when live evidence is incomplete. Inspect the report before sending a guide. Use a new output folder for each handoff.
 
+If typed or chosen defaults are the only offline blockers, replace `--handoff build/review` with `--diagnostic-handoff build/diagnostic`. Each default must appear in a required scenario that passed its checks and predicted a card. The guide names the assumptions for each affected client. It uses the same plan, prerequisites and focused replay as a normal handoff. New runs target only unresolved cards linked to those scenarios and their required categories. Finish an existing open run first.
+
+A successful diagnostic export exits 1. The report keeps `offlinePassed` and `verified` false. Use the guide to check what the player sees. A visual pass cannot establish a native event payload or API return. Resolve the underlying assumption before claiming verification. If no eligible diagnostic guide can be made, the command reports an error. Use the ordinary handoff when offline checks pass.
+
 The guide groups cards by client. Each card names the step, its role and the required offline scenarios that verified their checks and predicted that step on this client. Read the prerequisites, action and expected result under the card title. Each Card command line shows one command from the card. If Run already executed a command, skip its copy box. Follow reload and screenshot prompts when the card shows them. After the result, follow any cleanup, log save or export instructions.
 
 The automatic checks line lists labeled required assertions. It omits optional diagnostics and raw logs. These labels describe what the game will check. They do not indicate a pass. A resumed run shows only unfinished cards and skips the initial setup instructions.

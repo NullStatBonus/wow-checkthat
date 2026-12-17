@@ -81,10 +81,28 @@ def cards_without_evidence(plan):
             if not ct.required_assertion_indices(step)]
 
 
+def diagnostic_steps(checks, linked):
+    """Only request checks when each assumption has a verified scenario and a card."""
+    steps = set()
+    for kind in ("chosenDefaults", "typedDefaults"):
+        missing = set(checks.get(kind, []))
+        for row in linked:
+            values = row.get("fidelity", {}).get(kind, [])
+            if values and row.get("predicts"):
+                missing.difference_update(values)
+                steps.update(row["predicts"])
+        if missing:
+            return set()
+    return steps
+
+
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
-           strict=(), blocks=None, seed_ok=True, pins=None):
+           strict=(), blocks=None, seed_ok=True, pins=None, diagnostic=None):
     cases = ct.scenario_report(got, required)
-    confidence = ct.confidence_report(got)
+    defaults_only = set()
+    confidence = ct.confidence_report(got, defaults_only=defaults_only)
+    if diagnostic is not None:
+        diagnostic.clear()
     predictions = ct.test_predictions({"results": verified_results(got, cases)})
     unsupported = set(cards_without_evidence(plan))
     seed_checks = {cl: corpus_scan.complete_seeds(seeds[cl]) for cl in ct.CLIENT_ALIAS}
@@ -111,7 +129,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         extra = sorted(set(predicted) - set(steps))
         strict_count = sum(f.startswith(cl + ":") for f in strict)
         offline = bool(replay and seed_ok and not strict_count and verified == len(scenarios) > 0
-                       and checks["level"] == "HIGH" and not approximate_calls(measured)
+                       and not approximate_calls(measured)
                        and seed_checks[cl]
                        and build and seed["build"] == got["builds"].get(cl) == build
                        and steps and unsupported.isdisjoint(steps) and not missing and not extra
@@ -124,6 +142,11 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and ct._pos(checks.get("uiSourceProviders"))
                        and ct._pos(seed["confidence"].get("uiSourceProviders"))
                        and (block is None or ct._pos(block["confidence"].get("uiSourceProviders"))))
+        if diagnostic is not None and offline and cl in defaults_only:
+            targets = diagnostic_steps(checks, verified_results(got, scenarios))
+            if targets:
+                diagnostic[cl] = targets
+        offline = offline and checks["level"] == "HIGH"
         pending_by_run = {}
         evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_by_run=pending_by_run)
         states = {sid: [] for sid in steps}
@@ -980,14 +1003,20 @@ def focus_categories(plan, client, unresolved):
     return list(dict.fromkeys(cat for cat, _ in steps if cat in wanted))
 
 
-def write_handoff(folder, plan, report, got, hooks=None):
+def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
     """Replay the guarded selection before giving a player the full, unchanged import."""
-    if not report["offlinePassed"]:
+    if diagnostic is not None:
+        blocked = {cl for cl, row in report["clients"].items() if not row["offlinePassed"]}
+        if not blocked or set(diagnostic) != blocked:
+            raise ValueError("diagnostic review requires scenario defaults as the only offline blocker")
+    elif not report["offlinePassed"]:
         raise ValueError("resolve offline failures before preparing a handoff")
     encoded = ct.encode(plan)
     if len(encoded) > ct.MAX_ENCODED or encoded.split("!")[2] != report["planDigest"]:
         raise ValueError("the import is too large or does not match the verification report")
     lines = [f'{plan["addon"]} {report["version"]}   {report["planDigest"]}']
+    if diagnostic is not None:
+        lines.append("Diagnostic only. Offline verification failed. A visual pass cannot verify simulator assumptions.")
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "plan.ct")
         ct.write_out(path, encoded + "\n")
@@ -995,6 +1024,15 @@ def write_handoff(folder, plan, report, got, hooks=None):
             client = ct.FLAVOR[flavor]
             result = report["clients"][client]
             lines.extend(["", flavor])
+            if diagnostic is not None:
+                if client not in diagnostic:
+                    lines.append("No diagnostic checks requested.")
+                    continue
+                for row in result["scenarios"]:
+                    for kind in ("chosenDefaults", "typedDefaults"):
+                        for name in row.get("fidelity", {}).get(kind, []):
+                            detail = " ".join(f"{row['scenario']} · {kind} · {name}".split())
+                            lines.append(f"  {detail}")
             if report["conflictingRevisions"] or report["unreadableRevisions"]:
                 lines.append("Inspect ct status and resolve evidence folder problems before requesting player checks.")
                 continue
@@ -1124,6 +1162,7 @@ def write_handoff(folder, plan, report, got, hooks=None):
                 lines.append("Recheck saved results after updating the simulator to the probe build for " +
                              ", ".join(result["pendingCalibration"]) + ".")
             remaining = [sid for sid in result["unresolved"]
+                         if diagnostic is None or sid in diagnostic[client]
                          if sid not in result["pendingEnd"] and sid not in result["pendingCalibration"]]
             # Another pass cannot settle a disagreement between finished runs.
             # Probe-build passes are advice only. They cannot supply release credit.
@@ -1235,8 +1274,9 @@ def run(a, pins=None):
     seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
     failures = ct.strict_test_failures(got, ct.census_manifests())
     builds, inventories = calibration_sources(diagnose=True)
+    diagnostic = {} if getattr(a, "diagnostic_handoff", None) else None
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
-                    readings, runs, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
+                    readings, runs, diagnostic=diagnostic, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
                     conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
     for client, row in report["clients"].items():
         row["measurementInventory"] = inventories[client]
@@ -1247,6 +1287,8 @@ def run(a, pins=None):
         sys.stdout.write(text)
     if a.handoff:
         write_handoff(a.handoff, compiled, report, got, hooks=a.hooks)
+    elif diagnostic is not None:
+        write_handoff(a.diagnostic_handoff, compiled, report, got, hooks=a.hooks, diagnostic=diagnostic)
     return 0 if report["offlinePassed" if a.offline_only else "verified"] else 1
 
 
