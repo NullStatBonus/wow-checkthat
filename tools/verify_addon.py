@@ -91,8 +91,12 @@ def cards_without_evidence(plan):
 
 def diagnostic_steps(checks, linked):
     """Only request checks when each assumption has a verified scenario and a card."""
+    defaults = ("chosenDefaults", "typedDefaults")
+    if any(not supported_trace({k: v for k, v in row.get("fidelity", {}).items() if k not in defaults})
+           for row in linked):
+        return set()
     steps = set()
-    for kind in ("chosenDefaults", "typedDefaults"):
+    for kind in defaults:
         missing = set(checks.get(kind, []))
         for row in linked:
             values = row.get("fidelity", {}).get(kind, [])
@@ -105,7 +109,7 @@ def diagnostic_steps(checks, linked):
 
 
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
-           strict=(), blocks=None, seed_ok=True, pins=None, diagnostic=None):
+           strict=(), blocks=None, seed_ok=True, pins=None, diagnostic=None, controls=None):
     cases = ct.scenario_report(got, required)
     defaults_only = set()
     confidence = ct.confidence_report(got, defaults_only=defaults_only)
@@ -121,7 +125,10 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         steps = {s["id"]: s.get("category", section["id"]) for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]}
         scenarios = [c for c in cases if c["client"] == cl]
-        verified = sum(c["status"] == "verified" for c in scenarios)
+        blocked = [c["scenario"] for c in scenarios if c["status"] != "verified"]
+        verified = len(scenarios) - len(blocked)
+        conditional = [c["scenario"] for c in scenarios if c["status"] == "verified"
+                       and not supported_trace(c.get("fidelity", {}))]
         block = (blocks or {}).get(cl)
         measured = {api: Counter(counts) for api, counts in got["measuredCalls"][cl].items()}
         if block:
@@ -150,11 +157,14 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                        and ct._pos(checks.get("uiSourceProviders"))
                        and ct._pos(seed["confidence"].get("uiSourceProviders"))
                        and (block is None or ct._pos(block["confidence"].get("uiSourceProviders"))))
+        offline = (offline and not (block and block["confidence"].get("mockAnswers"))
+                   and (controls is None or corpus_scan.complete_row_controls(controls.get(cl))))
         if diagnostic is not None and offline and cl in defaults_only:
             targets = diagnostic_steps(checks, verified_results(got, scenarios))
             if targets:
                 diagnostic[cl] = targets
-        offline = offline and checks["level"] == "HIGH"
+        # A matched author mock can test addon logic. It cannot establish a client answer.
+        offline = offline and checks["level"] == "HIGH" and not conditional
         pending_by_run = {}
         evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_by_run=pending_by_run)
         states = {sid: [] for sid in steps}
@@ -210,7 +220,13 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                 and "sessionBuild" not in probe and probe.get("build") == build
                 and evidence["complete"] and not unresolved)
         observations = step_observations(runs, plan, report["planDigest"], version, flavor, steps, unresolved)
-        report["clients"][cl] = dict(observations=observations, scenarios=scenarios, required=len(scenarios), exercised=verified,
+        workflow = dict(executed=sum(c["status"] in ("failed", "unverified", "verified") for c in scenarios),
+                        checked=verified, conditional=conditional, blocked=blocked,
+                        matchedSteps=len(steps) - len(unresolved),
+                        corroboratedSteps=len(steps) if offline and live else 0)
+        if controls is not None:
+            workflow["controls"] = controls.get(cl, {})
+        report["clients"][cl] = dict(workflow=workflow, observations=observations, scenarios=scenarios, required=len(scenarios), exercised=verified,
                                      confidence=checks, strictFailures=strict_count, measuredCalls=measured, seeds=seed, builds=provenance,
                                      alignedBuilds=current, attributedCalls=attributed, probe=probe, evidence=states, unresolved=unresolved,
                                      completeRunWriters=writers, categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
@@ -1294,8 +1310,11 @@ def run(a, pins=None):
     failures = ct.strict_test_failures(got, ct.census_manifests())
     builds, inventories = calibration_sources(diagnose=True)
     diagnostic = {} if getattr(a, "diagnostic_handoff", None) else None
+    controls = None
+    if os.path.realpath(a.addon) == os.path.realpath(os.path.join(ct.ROOT, "examples", "RowCheck")):
+        controls = corpus_scan.row_controls(required, got, a.jobs, pins or ())
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
-                    readings, runs, diagnostic=diagnostic, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
+                    readings, runs, controls=controls, diagnostic=diagnostic, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
                     conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
     for client, row in report["clients"].items():
         row["measurementInventory"] = inventories[client]

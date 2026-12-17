@@ -1202,6 +1202,48 @@ end)
         self.assertNotIn("failedCheck", report["clients"]["forever"]["scenarios"][0])
         self.assertNotIn("private", json.dumps(report))
 
+    def test_required_mock_keeps_outcomes_without_certifying_client(self):
+        calls = {"GetName": {"matched": 1}}
+        self.got["mockAnswers"] = {"era": calls, "forever": calls}
+        self.got["results"][0]["fidelity"] = {"mockAnswers": calls}
+        report = self.report()
+        era = report["clients"]["era"]
+        self.assertFalse(era["verified"])
+        self.assertFalse(era["offlinePassed"])
+        self.assertEqual(era["workflow"], dict(executed=1, checked=1, conditional=["row.restore"],
+                                               blocked=[], matchedSteps=4, corroboratedSteps=0))
+        self.assertTrue(report["clients"]["forever"]["verified"])
+        self.assertEqual(report["clients"]["forever"]["workflow"]["corroboratedSteps"], 4)
+
+    def test_missing_assertion_failed_execution_and_absence_are_distinct(self):
+        self.required["era"]["never-ran"] = ["required"]
+        self.got["skippedScenarios"] = []
+        self.got["results"][0]["checks"] = []
+        self.got["results"][1]["ok"] = False
+        clients = self.report()["clients"]
+        self.assertEqual(clients["era"]["workflow"]["executed"], 1)
+        self.assertEqual(clients["era"]["workflow"]["blocked"], ["row.restore", "never-ran"])
+        self.assertEqual(clients["forever"]["workflow"]["blocked"], ["row.restore"])
+        self.assertEqual(clients["forever"]["workflow"]["checked"], 0)
+        self.assertFalse(clients["era"]["verified"])
+
+    def test_live_corroboration_requires_current_independent_inputs(self):
+        self.probes["forever"]["status"] = "missing"
+        self.builds["era"]["values"] = "older"
+        for row in self.report()["clients"].values():
+            self.assertEqual(row["workflow"]["matchedSteps"], 4)
+            self.assertEqual(row["workflow"]["corroboratedSteps"], 0)
+            self.assertTrue(row["offlinePassed"])
+            self.assertFalse(row["verified"])
+
+    def test_missing_or_surviving_workflow_fault_blocks_only_its_client(self):
+        good = dict.fromkeys(v.corpus_scan.ROW_FAULTS, "detected")
+        for faults in ({}, dict(good, **{"right-clip": "survived"}), dict(good, extra="detected")):
+            clients = self.report(controls={"era": faults, "forever": good})["clients"]
+            self.assertFalse(clients["era"]["offlinePassed"])
+            self.assertFalse(clients["era"]["verified"])
+            self.assertTrue(clients["forever"]["verified"])
+
     def test_unmatched_mock_blocks_only_its_client(self):
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
@@ -1223,6 +1265,7 @@ end)
     def test_offline_block_cannot_hide_simulator_gaps(self):
         block = dict(total=1, passed=1, interface=11509, build="1", confidence=dict(level="HIGH"), measuredCalls={})
         for change in (dict(interface=16001), dict(build="old"), dict(confidence=dict(level="PARTIAL")),
+                       dict(confidence=dict(level="HIGH", mockAnswers={"Example": {"matched": 1}})),
                        dict(measuredCalls={"Read": {"nearest": 1, "current": 1}})):
             with self.subTest(change=change), patch.dict(block, change):
                 report = self.report(blocks={"era": block})
@@ -2266,7 +2309,7 @@ end)
                 self.assertNotIn("/ct focus", guide)
 
     def test_diagnostic_handoff_rejects_unrelated_failures(self):
-        for cause in ("replay", "controls", "strict", "unlinked", "guessed", "other", "failed", "unattributed"):
+        for cause in ("replay", "controls", "strict", "unlinked", "guessed", "other", "failed", "unattributed", "mock"):
             with self.subTest(cause=cause), tempfile.TemporaryDirectory() as d:
                 self.setUp()
                 self.diagnostic_fixture()
@@ -2278,6 +2321,8 @@ end)
                     self.got["results"][0]["ok"] = False
                 if cause == "other":
                     self.got["results"][1]["ok"] = False
+                if cause == "mock":
+                    self.got["results"][0]["fidelity"]["mockAnswers"] = {"Example": {"matched": 1}}
                 if cause == "unattributed":
                     del self.got["results"][0]["fidelity"]["typedDefaults"]
                 diagnostic = {}

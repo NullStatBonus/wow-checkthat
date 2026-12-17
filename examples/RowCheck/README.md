@@ -14,6 +14,8 @@ ct replay-flow examples/RowCheck/plans/row.yaml
 ct compile examples/RowCheck/plans/row.yaml -o build/row.ct
 ```
 
+The offline test checks the selected label against both edges and the top and bottom of the scroll area. The bundled verifier runs 11 faults per client and requires each to fail at its intended assertion. Font width is modeled. The in-game check confirms that the text actually fits.
+
 Both clients must verify the named scenario. Replay supplies synthetic facts. Its warning about waiting for a press is intentional. After reload, the offline test checks that the selected row is visible and fits vertically inside the list. For this fixed layout, subtract the scroll offset from the distance below the content’s top edge, then add the row height to find the bottom. Only the player can confirm that the game renders every letter without clipping.
 
 ## Check in game

@@ -244,3 +244,18 @@ function ns.watchPagedBuff(spellID)
         end
     end)
 end
+
+function ns.watchMana()
+    local frame = CreateFrame("Frame", nil, UIParent)
+    local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local function refresh()
+        label:SetText(("%d/%d"):format(UnitPower("player", 0), UnitPowerMax("player", 0)))
+    end
+    frame:RegisterEvent("UNIT_POWER_UPDATE")
+    frame:RegisterEvent("UNIT_MAXPOWER")
+    frame:SetScript("OnEvent", function(_, _, unit, token)
+        if unit == "player" and token == "MANA" then refresh() end
+    end)
+    refresh()
+    return label
+end

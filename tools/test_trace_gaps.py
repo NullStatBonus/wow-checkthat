@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import sys
 import tempfile
@@ -80,6 +82,46 @@ class TraceGaps(unittest.TestCase):
         self.assertEqual(report["observed"][0]["line"], 1)
         self.assertNotIn("private", json.dumps(report))
 
+    def test_scope_feedback_uses_distinct_attributable_evidence(self):
+        targets = {name: True for name in (
+            "C_Debug.ToggleWindDebugMenu", "GetAchievementReward", "ACCOUNT_MONEY",
+            "HONOR_LEVEL_UPDATE", "SUPER_TRACKING_CHANGED", "Kiosk.ShutdownSession",
+        )}
+        def hit(name, phase="call", **fields):
+            return {"name": name, "owner": "addon", "phase": phase} | fields
+
+        self.got["gapTrace"]["era"] = [
+            hit("C_Debug.ToggleWindDebugMenu", file="Addon/Private.lua"),
+            hit("C_Debug.ToggleWindDebugMenu", owner="stock", via="addon"),
+            hit("GetAchievementReward", owner="stock"),
+            hit("ACCOUNT_MONEY", "registration"),
+            hit("ACCOUNT_MONEY", "injected"),
+            hit("HONOR_LEVEL_UPDATE", "injected"),
+            hit("SUPER_TRACKING_CHANGED", "simulator", event="SUPER_TRACKING_CHANGED"),
+            hit("SUPER_TRACKING_CHANGED", "registration", owner="stock", via="test"),
+            hit("GetAchievementReward", mock="unmatched"),
+            hit("Kiosk.ShutdownSession", mock="matched"),
+        ]
+        with patch.object(trace_gaps, "candidates", return_value=targets), patch.object(
+            trace_gaps.ct, "addon_tests", return_value=self.got
+        ):
+            report = trace_gaps.report("Addon", self.inventory, "era")["clients"]["era"]
+        self.assertEqual(report["scopeFeedback"], [
+            {"name": "ACCOUNT_MONEY", "scope": "deferred", "evidence": ["listenerRegistration"]},
+            {"name": "C_Debug.ToggleWindDebugMenu", "scope": "excluded", "evidence": ["operationReached"]},
+            {"name": "GetAchievementReward", "scope": "deferred", "evidence": ["operationReached"]},
+            {"name": "SUPER_TRACKING_CHANGED", "scope": "deferred", "evidence": ["simulatedDelivery"]},
+        ])
+        self.assertIn("ACCOUNT_MONEY", report["missed"])
+
+    def test_scope_feedback_does_not_apply_another_build_or_clients_policy(self):
+        hit = {"name": "C_Debug.ToggleWindDebugMenu", "owner": "addon", "phase": "call"}
+        for client, build in (("era", "old"), ("forever", trace_gaps.client_build("forever"))):
+            with self.subTest(client=client, build=build):
+                self.assertEqual(trace_gaps.scope_feedback(client, build, [hit]), [
+                    {"name": hit["name"], "scope": "unreviewed", "evidence": ["operationReached"]},
+                ])
+
     def test_rejects_stale_and_mismatched_input_before_running(self):
         for name, value in (
             ("event-gap-evidence", "build,name,scope\n0,TARGET_EVENT,active\n"),
@@ -128,6 +170,49 @@ class TraceGaps(unittest.TestCase):
                 ]
                 with self.assertRaisesRegex(ValueError, "invalid mock status"):
                     self.run_report()
+
+    def test_include_failed_keeps_diagnostics_and_exits_nonzero(self):
+        gap = "C_Debug.ToggleWindDebugMenu"
+        self.got["results"][0].update(ok=False, detail="/private/raw failure")
+        self.got["handledErrors"] = {"era": [{"message": "raw secret"}]}
+        self.got["gapTrace"]["era"] = [
+            {"name": gap, "owner": "addon", "phase": "call"},
+            {"name": "Example", "owner": "addon", "phase": "call", "mock": "matched"},
+            {"name": "TARGET_EVENT", "owner": "addon", "phase": "injected"},
+        ]
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(trace_gaps, "candidates", return_value=dict.fromkeys(
+            (gap, "Example", "TARGET_EVENT"), True
+        )), patch.object(trace_gaps.ct, "addon_tests", return_value=self.got) as run, patch.object(
+            trace_gaps.ct, "load_env"
+        ), redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(trace_gaps.main(["Addon", "--client", "era"]), 1)
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(trace_gaps.main(["Addon", "--client", "era", "--include-failed"]), 1)
+        self.assertTrue(run.call_args.kwargs["fail_on_error"])
+        report = json.loads(out.getvalue())["clients"]["era"]
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["failures"], {"tests": 1, "runner": 0, "handledErrors": 1})
+        self.assertEqual(len(report["observed"]), 3)
+        self.assertEqual(report["missed"], [gap, "Example", "TARGET_EVENT"])
+        self.assertEqual(report["scopeFeedback"], [
+            {"name": gap, "scope": "excluded", "evidence": ["operationReached"]},
+        ])
+        self.assertNotIn("raw", out.getvalue() + err.getvalue())
+
+    def test_include_failed_still_requires_pins_and_a_named_test(self):
+        self.got["results"][0]["ok"] = False
+        for changes in (
+            {"builds": {"era": "old"}},
+            {"results": [{"client": "era", "name": None, "ok": False}]},
+            {"uiSourceProviders": {"era": 0}},
+            {"gapTrace": {}},
+        ):
+            with self.subTest(changes=changes), patch.object(
+                trace_gaps.ct, "addon_tests", return_value=self.got | changes
+            ):
+                with self.assertRaisesRegex(ValueError, "missing or mismatched pinned test results"):
+                    trace_gaps.report("Addon", self.inventory, "era", include_failed=True)
 
     def test_rejects_unusable_runner_output(self):
         for changes in (

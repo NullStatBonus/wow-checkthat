@@ -104,11 +104,13 @@ test("Era scoreboard consumer distinguishes close wins and shutouts with explici
         for winner = 0, 1 do
             scores = { [winner] = 2000, [1 - winner] = 1990 }
             update(complete, winner)
+            scores[1 - winner] = nil
+            update(complete, winner)
             scores[1 - winner] = 0
             update(complete, winner)
         end
         T.same(defaults, { 0, 1 })
-        T.same(reads, { 0, 1, 0, 1, 0, 1, 0, 1, 0, 1 })
+        T.same(reads, { 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1 })
         T.same(observed, { "close", "shutout", "close", "shutout" })
         frame:UnregisterAllEvents()
     end, W.ERA, nil, H.uiSourceDir("era"))

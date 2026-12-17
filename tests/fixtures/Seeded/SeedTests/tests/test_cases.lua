@@ -339,3 +339,16 @@ ct.test("aura-page", { scenario = "aura-page" }, function(ctx)
     ctx.character({ auras = {} })
     ctx.eq(label:GetText(), "Missing", "paged buff cleared")
 end)
+
+ct.test("power-cap", { scenario = "power-cap" }, function(ctx)
+    local player = { class = "MAGE", power = 60, maxPower = 100 }
+    ctx.character({ player = player })
+    local label = ctx.ns.watchMana()
+    ctx.eq(label:GetText(), "60/100", "initial power and capacity")
+    player.power = 30
+    ctx.character({ player = player })
+    ctx.eq(label:GetText(), "30/100", "power after spending")
+    player.maxPower = 80
+    ctx.character({ player = player })
+    ctx.eq(label:GetText(), "30/80", "power after capacity change")
+end)

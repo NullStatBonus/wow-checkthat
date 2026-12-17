@@ -29,6 +29,7 @@ def check_report(report, *, pins=None):
 def pinned_summary(report, pins):
     check_report(report, pins=pins)
     return {client: dict(commit=pins[client], providers=row["confidence"]["uiSourceProviders"],
+                         workflowFaults=len(row["workflow"]["controls"]),
                          controlProviders=row["seeds"]["confidence"]["uiSourceProviders"],
                          detected=row["seeds"]["detected"], expected=row["seeds"]["expected"])
             for client, row in report["clients"].items()}
@@ -55,6 +56,9 @@ def summary(report, tree):
         totals = {key: sum(c.get(key, 0) for c in calls.values()) for key in ("exact", "derived")}
         clients[client] = dict(completeRunWriters=writers, build=result["builds"]["census"], steps=len(result["evidence"]),
                                required=result["required"], scenarios=result["exercised"],
+                               checked=result["workflow"]["checked"], conditional=len(result["workflow"]["conditional"]),
+                               corroboratedSteps=result["workflow"]["corroboratedSteps"],
+                               workflowFaults=len(result["workflow"]["controls"]),
                                measurementInventory=result["measurementInventory"],
                                measuredCalls=dict(apis=len(calls), **totals), unresolved=len(result["unresolved"]),
                                unmodeledStubs=len(result["confidence"]["unmodeledStubs"]),

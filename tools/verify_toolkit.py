@@ -128,6 +128,13 @@ def check_pilot(data, plan, *, live=False, pins=None):
                 or not counts_match(result, required=len(cases), exercised=len(cases))
                 or len(rows) != len(cases) or {r.get("scenario") for r in rows} != set(cases)):
             sys.exit(f"Incomplete RowCheck {client} scenario coverage")
+        workflow = result.get("workflow")
+        matched = len(steps) if live else 0
+        if (not isinstance(workflow, dict) or workflow.get("blocked") != [] or workflow.get("conditional") != []
+                or not counts_match(workflow, executed=len(cases), checked=len(cases),
+                                    matchedSteps=matched, corroboratedSteps=matched)
+                or not corpus_scan.complete_row_controls(workflow.get("controls"))):
+            sys.exit(f"Incomplete RowCheck {client} workflow evidence")
         # The pilot has only required tests and no offline block. Every measured
         # answer must come from one of these scenarios.
         observed = {}

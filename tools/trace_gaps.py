@@ -122,22 +122,65 @@ def observations(rows, names):
     return {"observed": [first[key] for key in sorted(first)], "missed": sorted(names.keys() - reached)}
 
 
-def report(addon, inventory, client=None, *, tests=None, jobs=None, name=None):
+def scope_feedback(client, build, observed):
+    from ui_source import support_scope
+
+    evidence = {}
+    for item in observed:
+        if item.get("mock") or (item.get("via") or item["owner"]) not in {"addon", "stock"}:
+            continue
+        name, phase = item["name"], item["phase"]
+        if phase == "injected":
+            continue
+        if phase == "registration":
+            kind = "listenerRegistration"
+        elif phase == "simulator" and item.get("event") == name:
+            kind = "simulatedDelivery"
+        else:
+            kind = "operationReached"
+        evidence.setdefault(name, set()).add(kind)
+    scope = support_scope(client, build, evidence)
+    return sorted(
+        ({"name": name, "scope": group, "evidence": sorted(evidence[name])}
+         for group in ("required", "deferred", "excluded", "limited", "unreviewed")
+         for name in scope[group]),
+        key=lambda item: item["name"],
+    )
+
+
+def report(addon, inventory, client=None, *, tests=None, jobs=None, name=None, include_failed=False):
     clients = (client,) if client else CLIENTS
     builds = {cl: client_build(cl) for cl in clients}
     trace = {cl: candidates(inventory, cl, builds[cl]) for cl in clients}
     got = ct.addon_tests(addon, client=client, tests=tests, jobs=jobs, name=name, pin_ui_source=True,
                          fail_on_error=True, gap_trace=trace)
     results = got["results"]
-    if any(not row["ok"] for row in results) or any(got.get("handledErrors", {}).values()):
+    handled = got.get("handledErrors", {})
+    if not include_failed and (any(not row["ok"] for row in results) or any(handled.values())):
         raise ValueError("addon tests failed")
     if ({row["client"] for row in results if row["name"]} != set(clients)
+            or any(row["client"] not in builds for row in results)
+            or any(errors and cl not in builds for cl, errors in handled.items())
             or got["builds"] != builds
             or any(got["uiSourceProviders"].get(cl, 0) <= 0 for cl in clients)
             or got["gapTrace"].keys() != builds.keys()):
         raise ValueError("missing or mismatched pinned test results")
-    return {"clients": {cl: {"build": builds[cl], **observations(got["gapTrace"][cl], trace[cl])}
-                        for cl in clients}}
+    reports = {}
+    for cl in clients:
+        result = observations(got["gapTrace"][cl], trace[cl])
+        reports[cl] = {"build": builds[cl], **result,
+                       "scopeFeedback": scope_feedback(cl, builds[cl], result["observed"])}
+        if include_failed:
+            failed = [row for row in results if row["client"] == cl and not row["ok"]]
+            failures = {"tests": sum(bool(row["name"]) for row in failed),
+                        "runner": sum(not row["name"] for row in failed),
+                        "handledErrors": len(handled.get(cl, []))}
+            passed = not any(failures.values())
+            reports[cl].update(passed=passed, failures=failures)
+            if not passed:
+                # Aggregated rows cannot establish which observations came from passing tests.
+                reports[cl]["missed"] = sorted(trace[cl])
+    return {"clients": reports}
 
 
 def main(argv=None):
@@ -148,15 +191,18 @@ def main(argv=None):
     parser.add_argument("--client", choices=CLIENTS)
     parser.add_argument("--inventory", type=Path, default=Path("build/coverage-ui"))
     parser.add_argument("--jobs", type=int)
+    parser.add_argument("--include-failed", action="store_true",
+                        help="emit diagnostics for failed pinned tests and still exit nonzero")
     args = parser.parse_args(argv)
     try:
         ct.load_env()
-        result = report(args.addon, args.inventory, args.client, tests=args.tests, jobs=args.jobs, name=args.name)
+        result = report(args.addon, args.inventory, args.client, tests=args.tests, jobs=args.jobs, name=args.name,
+                        include_failed=args.include_failed)
     except (OSError, ValueError, KeyError, TypeError, csv.Error):
         print("Trace failed. Check pinned UI sources, coverage inventory, and addon tests.", file=sys.stderr)
         return 1
     print(json.dumps(result, separators=(",", ":"), sort_keys=True))
-    return 0
+    return int(any(not row.get("passed", True) for row in result["clients"].values()))
 
 
 if __name__ == "__main__":

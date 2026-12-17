@@ -7726,6 +7726,9 @@ class ReleaseWorkflow(unittest.TestCase):
                                            pendingSteps=[], pendingCalibration=[], completeRunWriters=[], probe={"status": "missing"},
                                            evidence={sid: ["missing"] for sid in steps}, observations={sid: [] for sid in steps},
                                            measurementInventory=inventories[client], builds=builds[client], alignedBuilds=True, attributedCalls=True, measuredCalls={},
+                                           workflow=dict(executed=1, checked=1, conditional=[], blocked=[],
+                                                         matchedSteps=0, corroboratedSteps=0,
+                                                         controls=dict.fromkeys(corpus_scan.ROW_FAULTS, "detected")),
                                            required=1, exercised=1, scenarios=[scenario],
                                            seeds=dict(copy.deepcopy(seeds), build=builds[client]["census"]),
                                            unresolved=steps, categories=["rows"], offlineBlock=None)

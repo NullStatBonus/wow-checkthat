@@ -44,8 +44,21 @@ class Candidate(unittest.TestCase):
             self.data["clients"][client] = dict(verified=True, offlinePassed=True, strictFailures=0, unresolved=[], categories=[], offlineBlock=None,
                 completeRunWriters=["1.4.0"], pendingSteps=[], openConflicts=[], pendingEnd=[], pendingCalibration=[], unlinked=[], unknownSteps=[],
                 alignedBuilds=True, attributedCalls=True, measuredCalls={}, measurementInventory=dict(self.inventories[client]), builds=dict(builds), evidence=evidence, observations={},
+                workflow=dict(executed=1, checked=1, conditional=[], blocked=[], matchedSteps=len(steps),
+                              corroboratedSteps=len(steps), controls=dict.fromkeys(corpus_scan.ROW_FAULTS, "detected")),
                 required=1, exercised=1, scenarios=[scenario], confidence=clean(["row.restore"]), seeds=seeds,
                 probe=dict(build=builds["census"], status="matched", differences=[], provenanceDifferences=[], note="sensitive"))
+
+    def test_release_requires_critical_controls_and_consistent_outcomes(self):
+        for pinned in (False, True):
+            for change in ({"controls": {}}, {"executed": True}, {"checked": 0},
+                           {"conditional": ["row.restore"]}, {"blocked": ["row.restore"]},
+                           {"matchedSteps": 1}, {"corroboratedSteps": 1},
+                           {"controls": dict.fromkeys(corpus_scan.ROW_FAULTS, "survived")}):
+                with self.subTest(pinned=pinned, change=change), self.assertRaises(SystemExit):
+                    data = self.pinned_report() if pinned else copy.deepcopy(self.data)
+                    data["clients"]["era"]["workflow"].update(change)
+                    live.check_report(data, pins=self.pins if pinned else None)
 
     def test_claim_includes_tree_and_only_reviewed_fields(self):
         self.data["clients"]["era"]["measuredCalls"] = {
@@ -64,6 +77,9 @@ class Candidate(unittest.TestCase):
         for row in result["clients"].values():
             self.assertEqual(row["completeRunWriters"], ["1.4.0"])
             self.assertEqual(row["steps"], 4)
+            self.assertEqual(row["corroboratedSteps"], 4)
+            self.assertEqual(row["workflowFaults"], 11)
+            self.assertEqual(row["conditional"], 0)
             self.assertEqual(row["required"], row["scenarios"])
             self.assertEqual(row["unmodeledStubs"], 0)
             self.assertEqual(row["typedDefaults"], 0)
@@ -75,6 +91,7 @@ class Candidate(unittest.TestCase):
         data["verified"] = False
         self.pins = {"era": "a" * 40, "forever": "b" * 40}
         for client, row in data["clients"].items():
+            row["workflow"].update(matchedSteps=0, corroboratedSteps=0)
             row.update(verified=False, uiSourcePin=self.pins[client], unresolved=list(row["evidence"]), categories=["rows"])
             row.update(probe={"status": "missing"}, completeRunWriters=[],
                        evidence={sid: ["missing"] for sid in row["unresolved"]},
@@ -91,6 +108,7 @@ class Candidate(unittest.TestCase):
         for client, row in proof.items():
             self.assertEqual(row["commit"], self.pins[client])
             self.assertEqual(row["providers"], 42)
+            self.assertEqual(row["workflowFaults"], 11)
             self.assertEqual(row["controlProviders"], 40)
             self.assertEqual(row["detected"], len(corpus_scan.SEEDS))
         for path, value in (("planDigest", "old"), ("offlinePassed", False),

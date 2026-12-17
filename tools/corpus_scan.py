@@ -568,6 +568,8 @@ def dumps(doc):
 
 # Each change must match once and produce this exact assertion diagnostic.
 SEEDS = {
+    "power-cap": ('frame:RegisterEvent("UNIT_MAXPOWER")', 'frame:UnregisterEvent("UNIT_MAXPOWER")',
+                  "power after capacity change: expected 30/80, got 30/100"),
     "load": ("SeedLib.revision", "0", "dependency revision: expected 4, got 0"),
     "migration": ("SeedDB.count = SeedDB.old", "SeedDB.count = 0", "migrated count: expected 17, got 0"),
     "events": ('button:RegisterEvent("BAG_UPDATE")', "", "bag event: expected true, got nil"),
@@ -646,7 +648,7 @@ def complete_seeds(stats):
                 and counts_match(stats, expected=len(SEEDS), executed=len(SEEDS), detected=len(SEEDS)))
 
 
-def verdict(control, rows, case, diagnostic):
+def verdict(control, rows, case, diagnostic, *, label=None):
     from verify_addon import supported_trace
     if control != "verified":
         return "invalid control"
@@ -654,11 +656,72 @@ def verdict(control, rows, case, diagnostic):
         return "missing or ambiguous"
     if rows[0]["ok"]:
         return "survived"
-    if rows[0].get("failedCheck") != diagnostic.split(":", 1)[0]:
+    if rows[0].get("failedCheck") != (label or diagnostic.split(":", 1)[0]):
         return "wrong diagnostic"
     if not rows[0]["detail"].endswith(": " + diagnostic):
         return "wrong diagnostic"
     return "detected" if supported_trace(rows[0].get("fidelity", {})) else "unsupported evidence"
+
+
+ROW_FAULTS = {
+    "wrong-row": ("RowCheckDB.selected = 12", "RowCheckDB.selected = 11", "last row selected: expected 12, got 11"),
+    "missing-report": ('CheckThat.Report(addon, "version", 100)', '', "selection before reload.1: expected [RowCheck] version=100, got [RowCheck] selected=12"),
+    "lost-save": ("RowCheckDB = RowCheckDB or {}", "RowCheckDB = {}", "stored selection: expected 12, got nil"),
+    "lost-restore": ('CheckThat.Report(addon, "restored", RowCheckDB.selected or 0)', '', "background restore.1: expected [RowCheck] restored=12, got nil"),
+    "wrong-scroll": ("selected and 192", "selected and 191", "restored offset: expected 192, got 191"),
+    "wrong-label": ('L["Row 12 (selected)"]', 'L["Row 11 (selected)"]', "selection label: expected Row 12 (selected), got Row 11 (selected)"),
+    "left-clip": ('content, "TOPLEFT", 4,', 'content, "TOPLEFT", i == 12 and -1 or 4,', "selected row inside viewport: expected true, got false"),
+    "right-clip": ('content, "TOPLEFT", 4,', 'content, "TOPLEFT", i == 12 and 175 or 4,', "selected row inside viewport: expected true, got false"),
+    "below-view": ("-(i - 1) * 24", "-i * 24", "selected row inside viewport: expected true, got false"),
+    "stale-offset": ('"offset", math.floor(scroll:GetVerticalScroll() + 0.5)', '"offset", 0', "selection facts.3: expected [RowCheck] offset=192, got [RowCheck] offset=0"),
+    "still-open": ("            panel:Hide()", "            panel:Show()", "view closed: expected false, got true"),
+}
+
+
+def complete_row_controls(results):
+    return bool(ROW_FAULTS and results == dict.fromkeys(ROW_FAULTS, "detected"))
+
+
+def row_controls(required, clean, jobs, sources=()):
+    """Exercise only the bundled pilot, in temporary copies without player records."""
+    import ct
+    from verify_addon import supported_trace
+    folder = Path(ROOT) / "examples" / "RowCheck"
+    scenario = "row.restore"
+    controls = {r["client"]: r["status"] if supported_trace(r.get("fidelity", {})) else "unsupported"
+                for r in ct.scenario_report(clean, required) if r["scenario"] == scenario}
+    results = {client: {} for client in CLIENTS}
+    original = (folder / "Core.lua").read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshots = ct.addon_snapshots(tmp, CLIENTS)
+        tasks = []
+        for name, (before, after, diagnostic) in ROW_FAULTS.items():
+            if original.count(before) != 1:
+                raise ValueError("stale pilot fault for " + name)
+            mutant = shutil.copytree(folder, Path(tmp) / name / "RowCheck")
+            (mutant / "Core.lua").write_text(original.replace(before, after), encoding="utf-8")
+            tasks.extend((client, name, mutant, diagnostic) for client in CLIENTS)
+
+        def exercise(task):
+            client, _, mutant, diagnostic = task
+            case = required[client].get(scenario)
+            label = diagnostic.split(":", 1)[0].split(".", 1)[0]
+            if not isinstance(case, dict) or label not in case["checks"]:
+                return "missing check"
+            run = ct.addon_tests(mutant, client=client, jobs=1, force_errors=True, check_scenarios=required,
+                                 static_snapshot=snapshots[client], require_ui_source=sources)
+            if run["builds"].get(client) != clean["builds"].get(client):
+                return "wrong build"
+            if client in sources and not ct._pos(run["uiSourceProviders"].get(client)):
+                return "missing UI source"
+            if run["handledErrors"].get(client):
+                return "handled error"
+            return verdict(controls.get(client), run["results"], scenario, diagnostic, label=label)
+
+        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
+            for (client, name, _, _), status in zip(tasks, pool.map(exercise, tasks)):
+                results[client][name] = status
+    return results
 
 
 def seeded_report(jobs, sources=(), local=()):
@@ -691,7 +754,8 @@ def _seeded_report(jobs, sources, local):
     money = {"event": "PLAYER_MONEY", "source": "simulator"}
     item = {"event": "ITEM_DATA_LOAD_RESULT", "source": "simulator"}
     regen = {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}
-    sequences = {"item-cache": [item], "item-switch": [item, item], "combat-switch": [regen, regen],
+    sequences = {"power-cap": [{"event": event, "source": "simulator"} for event in ("UNIT_POWER_UPDATE", "UNIT_MAXPOWER")],
+                 "item-cache": [item], "item-switch": [item, item], "combat-switch": [regen, regen],
                  "migration": [load, load], "viewport": [load, load], "events": [bag],
                  "combat": [bag, regen],
                  "server": [money, money], "settled-report": [money, bag, money],
@@ -703,6 +767,7 @@ def _seeded_report(jobs, sources, local):
     for key, (_, _, diagnostic) in SEEDS.items():
         checks = [diagnostic.split(":")[0]]
         cases[key] = {"checks": checks, "eventSequence": sequences[key]} if key in sequences else checks
+    cases["power-cap"]["checks"].extend(["initial power and capacity", "power after spending"])
     cases["search-result"].extend(["typed query", "fast search result"])
     cases["search-enter"].extend(["previous search result", "no implicit submission", "search focus released"])
     cases["item-switch"]["checks"].extend(["new item selected", "new item pending", "new item settled"])
