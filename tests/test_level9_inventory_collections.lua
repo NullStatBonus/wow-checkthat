@@ -11,7 +11,7 @@ local function setup(client)
     return st, function(path)
         local namespace, method = path:match("^(.+)%.(.+)$")
         local function check(...)
-            local expected = assert(data.value[path], path)
+            local expected = assert(data.value[path] or data.match[path], path)
             T.eq(select("#", ...), #expected, path)
             T.same({...}, expected, path)
         end

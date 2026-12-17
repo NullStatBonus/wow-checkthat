@@ -50,7 +50,7 @@ test("Era inventory sell cursor uses the occupied merchant slot and preserves an
         local selling = ctx.character().cursorShape
         SetCursor("INSPECT_CURSOR")
         ShowInventorySellCursor(5)
-        return W.J(closed, empty, selling, ctx.character().cursorShape, GetInventoryItemID("player", 5))
+        return W.J(closed, empty, selling, ctx.character().cursorShape, (GetInventoryItemID("player", 5)))
     end, W.ERA), "returned [nil|nil|BUY_CURSOR|INSPECT_CURSOR|2589]")
 end)
 

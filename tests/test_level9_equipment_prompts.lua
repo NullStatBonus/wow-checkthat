@@ -57,7 +57,7 @@ W.both("only a live refund window requires acceptance", function(ctx)
     assert(item.id == 9103 and item.bound and not item.purchase)
     C_Item.EquipItemByName(9104, 5)
     ctx.advance(0)
-    return W.J(#seen, GetInventoryItemID("player", 5))
+    return W.J(#seen, (GetInventoryItemID("player", 5)))
 end, "returned [1|9104]")
 
 W.finish()

@@ -6570,7 +6570,12 @@ return function(env)
             api("SetAllSourceTypeFilters", function(on) for i = 1, count() do set(i, on) end end)
             api("AreAllSourceTypeFiltersChecked", allSources)
             api("SetAllCollectionTypeFilters", function(on) filters().collected, filters().uncollected = on, on end)
-            api("AreAllCollectionTypeFiltersChecked", both)
+            api("AreAllCollectionTypeFiltersChecked", function()
+                -- Forever 71427 reports default filters and an unchecked collection group together.
+                local f = filters()
+                if st.surface and st.surface.build == "1.60.1.71427" and f.collected == nil and f.uncollected == nil then return false end
+                return both()
+            end)
             for part, key in pairs({ AllFactions = "allFactions", AllRaces = "allRaces", Collected = "collected", Uncollected = "uncollected" }) do
                 api("Get" .. part .. "Shown", function() return filters()[key] ~= false end)
                 api("Set" .. part .. "Shown", function(on) filters()[key] = on end)
@@ -7728,7 +7733,12 @@ return function(env)
         end
         def("CursorCanGoInSlot", function(slot) return cursorTarget(slot) ~= nil end)
         def("C_PaperDollInfo.CursorCanGoInSlot", d.CursorCanGoInSlot)
-        def("C_PaperDollInfo.CanAutoEquipCursorItem", function() return cursorTarget() ~= nil end)
+        def("C_PaperDollInfo.CanAutoEquipCursorItem", function()
+            -- CharacterModelFrame checks CursorHasItem separately. An idle true never supplies a drop target.
+            local build = st.surface and st.surface.build
+            if not C().cursor and (build == "1.15.9.71313" or build == "1.60.1.71427") then return true end
+            return cursorTarget() ~= nil
+        end)
         local function drop(dst)
             local c, target = C(), cursorTarget(dst)
             if not target then return end

@@ -1304,7 +1304,16 @@ return function(env)
         return bag and bag.item or S.equipment[tonumber(slot)]
     end
     d.GetInventoryItemLink = function(u, slot) local i = worn(u, slot); return i and i.link end
-    d.GetInventoryItemID = function(u, slot) local i = worn(u, slot); return i and i.id end
+    d.GetInventoryItemID = function(u, slot)
+        local item = worn(u, slot)
+        slot = tonumber(slot)
+        -- CTProbe measured only the player's worn slots.
+        if lower(u) == "player" and slot and slot >= 1 and slot <= 19 and slot % 1 == 0 then
+            if not item then return end
+            if client == "era" then return item.id, 0 end
+        end
+        return item and item.id
+    end
     d.GetInventoryItemTexture = function(u, slot) local i = worn(u, slot); return i and i.texture end
     if client == "era" then
         -- Legacy SetInventoryPortraitTexture(texture, unit, slot) uses the equipped icon.

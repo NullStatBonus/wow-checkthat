@@ -1,0 +1,45 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+-- /ctp finish, Era 71313 and Forever 71427. Each cluster was read in one frame.
+for _, toc in ipairs({ W.ERA, W.FOREVER }) do
+    test(toc .. " default collection filters and explicit choices are distinct", function()
+        W.ok(9, function()
+            local t = C_TransmogCollection
+            T.same({ t.IsUsingDefaultFilters(), t.AreAllSourceTypeFiltersChecked(),
+                t.AreAllCollectionTypeFiltersChecked() }, { true, true, toc == W.ERA })
+            t.SetAllCollectionTypeFilters(true)
+            T.eq(t.AreAllCollectionTypeFiltersChecked(), true)
+            t.SetCollectedShown(false)
+            T.eq(t.AreAllCollectionTypeFiltersChecked(), false)
+            T.eq(t.IsUsingDefaultFilters(), false)
+            t.SetDefaultFilters()
+            T.eq(t.IsUsingDefaultFilters(), true)
+            T.eq(t.AreAllCollectionTypeFiltersChecked(), toc == W.ERA)
+        end, toc)
+    end)
+    test(toc .. " empty cursor eligibility does not equip an item", function()
+        W.ok(9, function(ctx)
+            ctx.character({ equipment = { [18] = { id = toc == W.ERA and 8182 or 3111 } } })
+            T.eq(GetCursorInfo(), nil)
+            T.eq(CursorHasItem(), false)
+            T.same({ C_PaperDollInfo.CanAutoEquipCursorItem() }, { true })
+            T.eq(C_PaperDollInfo.IsRangedSlotShown(), true)
+            AutoEquipCursorItem()
+            T.eq(GetInventoryItemID("player", 18), toc == W.ERA and 8182 or 3111)
+            ctx.character({ cursor = { type = "spell", id = 133 } })
+            T.eq(C_PaperDollInfo.CanAutoEquipCursorItem(), false)
+        end, toc)
+    end)
+    test(toc .. " freezing a scratch table preserves identity and returns one value", function()
+        W.ok(9, function()
+            local scratch = {}
+            T.eq(table.isfrozen(scratch), false)
+            T.eq(select("#", table.freeze(scratch)), 1)
+            T.eq(table.isfrozen(scratch), true)
+            local other = {}
+            T.eq(rawequal(table.freeze(other), other), true)
+        end, toc)
+    end)
+end
+W.finish()
