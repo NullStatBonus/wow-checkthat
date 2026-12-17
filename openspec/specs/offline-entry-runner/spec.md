@@ -7951,3 +7951,11 @@ Addon verification SHALL identify every expanded step without a required asserti
 #### Scenario: Visual check has only diagnostics
 - **WHEN** a visual check has a player verdict and only diagnostic assertions
 - **THEN** verification names the step before replay and ordinary plan validation still accepts the card
+
+### Requirement: Expose scenario coverage and confidence separately in JUnit
+
+JUnit output SHALL include suite properties for required scenario statuses and audited confidence levels per client without adding tests.
+
+#### Scenario: Both clients verify the same scenario
+- **WHEN** a required scenario passes for Era and Forever
+- **THEN** each client has its own scenario status and its own confidence property

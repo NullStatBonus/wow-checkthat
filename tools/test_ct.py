@@ -2241,9 +2241,23 @@ ct.test("only", { scenario = "solo", clients = {"era"} }, function() end)
         report = json.loads(out)
         self.assertFalse(report["ok"])
         self.assertEqual([r["status"] for r in report["scenarios"]], ["unverified", "unverified", "duplicate", "skipped"])
+        from xml.etree import ElementTree as ET
+        with open(path) as f:
+            cases = json.load(f)
+        cases["era"] = required["era"]
+        with open(path, "w") as f:
+            json.dump(cases, f)
         code, out, err = self.run_test(*args, "--format", "junit")
         self.assertEqual(code, 1, err + out)
         self.assertIn('failures="4"', out)
+        suite = ET.fromstring(out)
+        props = {row.get("name"): row.get("value") for row in suite.findall("properties/property")}
+        self.assertEqual(props["scenario.era.sum"], "verified")
+        for row in report["scenarios"]:
+            self.assertEqual(props["scenario.forever." + row["scenario"]], row["status"])
+        for client in ("era", "forever"):
+            self.assertEqual(props["confidence." + client], report["confidence"][client]["level"])
+        self.assertEqual(int(suite.get("tests")), len(suite.findall("testcase")))
         for bad in ('{}', '{"era":{"a":[]}}', '{"era":{"a":["x"],"a":["y"]}}', '{"era":{"a":["x","x"]}}', '{"bad":{"a":["ok"]}}'):
             with open(path, "w") as f:
                 f.write(bad)
@@ -2477,6 +2491,7 @@ end)
                 self.assertFalse(json.loads(out)["ok"])
             if fmt == "junit":
                 self.assertIn('failures="1"', out)
+                self.assertIn('name="confidence.era" value="LOW"', out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_example_scenarios_detect_a_broken_counter(self):

@@ -2901,7 +2901,7 @@ def scenario_fidelity_lines(row):
             yield f"{row['client']} {row['scenario']} {kind} {name}{detail}"
 
 
-def test_junit(got, strict_failures=None):
+def test_junit(got, strict_failures=None, *, scenarios=(), confidence=None):
     """JUnit XML report for ct test --format junit (#474)."""
     from xml.etree import ElementTree as ET
     res = got["results"]
@@ -2911,8 +2911,13 @@ def test_junit(got, strict_failures=None):
     suite = ET.Element("testsuite", name="ct test", tests=str(total), failures=str(failed), skipped="0")
     builds = got.get("builds") or {}
     measured = got.get("measuredCalls") or {}
-    if builds or any(measured.values()) or got.get("uiSourcePins"):
+    if builds or any(measured.values()) or got.get("uiSourcePins") or scenarios or confidence:
         props = ET.SubElement(suite, "properties")
+        for client, result in sorted((confidence or {}).items()):
+            ET.SubElement(props, "property", name="confidence." + client, value=result["level"])
+        for row in scenarios:
+            key = _xml_safe(f"scenario.{row['client']}.{row['scenario']}")
+            ET.SubElement(props, "property", name=key, value=row["status"])
         for cl, pin in sorted(got.get("uiSourcePins", {}).items()):
             ET.SubElement(props, "property", name="uiSourcePin." + cl, value=pin)
         for cl, b in sorted(builds.items()):
@@ -7265,7 +7270,7 @@ def main(argv=None):
                     print(out_text, end="")
                 return 1 if failed else 0
             if a.format == "junit":
-                out_text = test_junit(got, strict_failures=strict_failures + gates)
+                out_text = test_junit(got, strict_failures=strict_failures + gates, scenarios=scenarios, confidence=conf)
                 if a.out:
                     write_out(a.out, out_text)
                 else:
