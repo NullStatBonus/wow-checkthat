@@ -49,4 +49,50 @@ W.both("equipment cursor moves report post-change empty flags", function(ctx)
     return table.concat(rows, "#")
 end, "returned [11|true|nil#12|false|991008#12|true|nil]", nil, true)
 
+-- CTProbe values, Era 71313 and Forever 71427. Keep the latter's 17 empty
+-- observations independent of the longer populated templates from 71309.
+for _, toc in ipairs({ W.ERA, W.FOREVER }) do
+    test(toc .. " empty bag slots return no item results", function()
+        W.ok(9, function(ctx)
+            ctx.character({ bags = { [1] = { size = 2, slots = {} }, [4] = { size = 1, slots = {} } } })
+            local c = C_Container
+            for _, slot in ipairs({ {1, 1}, {1, 2}, {4, 1} }) do
+                T.eq(select("#", c.GetContainerItemID(unpack(slot))), 0, "item ID")
+                T.eq(select("#", c.GetContainerItemInfo(unpack(slot))), 0, "item info")
+            end
+            ctx.character({ bags = { [1] = { size = 2, slots = { 2589 } } } })
+            T.same({ c.GetContainerItemID(1, 1) }, { 2589 })
+            T.eq(c.GetContainerItemInfo(1, 1).itemID, 2589)
+        end, toc)
+    end)
+    test(toc .. " empty player equipment returns no link", function()
+        W.ok(9, function(ctx)
+            ctx.character({ equipment = {} })
+            for _, slot in ipairs({ 9, 11 }) do
+                T.eq(select("#", GetInventoryItemLink("player", slot)), 0)
+                T.eq(select("#", GetInventoryItemID("player", slot)), 0)
+            end
+            T.eq(select("#", GetInventoryItemDurability(9)), 0)
+            ctx.character({ equipment = { [9] = { id = 123, link = "item:123" } } })
+            T.same({ GetInventoryItemLink("player", 9) }, { "item:123" })
+            T.eq(select("#", GetInventoryItemLink("target", 9)), 1)
+            T.eq(select("#", GetInventoryItemLink("player", 20)), 1)
+        end, toc)
+    end)
+end
+
+test("Forever unlearned spells return no slot or bank", function()
+    W.ok(9, function(ctx)
+        local find = C_SpellBook.FindSpellBookSlotForSpell
+        ctx.character({ spellbook = { tabs = {} } })
+        for _, id in ipairs({ 133, 1459 }) do
+            T.eq(select("#", find(id)), 0)
+            T.eq(select("#", find(id, "player")), 0)
+            T.eq(select("#", find(id, "target")), 0)
+        end
+        ctx.character({ spellbook = { tabs = { { spells = { { id = 133, name = "Fireball" } } } } } })
+        T.same({ find(133) }, { 1, Enum.SpellBookSpellBank.Player })
+    end, W.FOREVER)
+end)
+
 W.finish()

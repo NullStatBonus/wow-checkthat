@@ -1303,16 +1303,25 @@ return function(env)
         local bag = tonumber(slot) and tonumber(slot) > 19 and S.bags[tonumber(slot) - 19]
         return bag and bag.item or S.equipment[tonumber(slot)]
     end
-    d.GetInventoryItemLink = function(u, slot) local i = worn(u, slot); return i and i.link end
-    d.GetInventoryItemID = function(u, slot)
-        local item = worn(u, slot)
-        slot = tonumber(slot)
+    do
         -- CTProbe measured only the player's worn slots.
-        if lower(u) == "player" and slot and slot >= 1 and slot <= 19 and slot % 1 == 0 then
-            if not item then return end
-            if client == "era" then return item.id, 0 end
+        local function playerGear(u, slot)
+            slot = tonumber(slot)
+            return lower(u) == "player" and slot and slot >= 1 and slot <= 19 and slot % 1 == 0
         end
-        return item and item.id
+        d.GetInventoryItemLink = function(u, slot)
+            local item = worn(u, slot)
+            if not item and playerGear(u, slot) then return end
+            return item and item.link
+        end
+        d.GetInventoryItemID = function(u, slot)
+            local item = worn(u, slot)
+            if playerGear(u, slot) then
+                if not item then return end
+                if client == "era" then return item.id, 0 end
+            end
+            return item and item.id
+        end
     end
     d.GetInventoryItemTexture = function(u, slot) local i = worn(u, slot); return i and i.texture end
     if client == "era" then
@@ -1621,7 +1630,7 @@ return function(env)
         end
         d["C_Container.GetContainerItemInfo"] = function(bag, slot)
             local i = slotItem(bag, slot)
-            if not i then return nil end
+            if not i then return end
             return { iconFileID = i.texture, stackCount = i.count, isLocked = i.locked and true or false, quality = i.quality, isReadable = i.readable and true or false,
                 hasLoot = i.lootable and true or false, hyperlink = i.link, isFiltered = filtered(i), hasNoValue = i.noValue and true or false, itemID = i.id,
                 isBound = i.bound and true or false }
@@ -1634,7 +1643,11 @@ return function(env)
         end
     end
     for _, path in ipairs({ "GetContainerItemLink", "C_Container.GetContainerItemLink" }) do d[path] = function(b, s) local i = slotItem(b, s); return i and i.link end end
-    for _, path in ipairs({ "GetContainerItemID", "C_Container.GetContainerItemID" }) do d[path] = function(b, s) local i = slotItem(b, s); return i and i.id end end
+    d.GetContainerItemID = function(b, s) local i = slotItem(b, s); return i and i.id end
+    d["C_Container.GetContainerItemID"] = function(b, s)
+        local i = slotItem(b, s)
+        if i then return i.id end
+    end
     for _, path in ipairs({ "GetContainerItemCooldown", "C_Container.GetContainerItemCooldown" }) do
         d[path] = function(b, s) local i = slotItem(b, s); if not i then return 0, 0, 0 end; local a, c = cdOf("items", i.id); return a, c, 1 end
     end

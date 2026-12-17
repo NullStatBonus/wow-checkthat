@@ -2450,7 +2450,7 @@ test("bank state: auto deposit checks item location, ownership, free space and o
         b.AutoDepositItemsIntoBank(2)
         b.CloseBankFrame()
         b.AutoDepositItemsIntoBank(0)
-        return J(before, get(0, 1), get(0, 2), get(0, 3), get(0, 4), get(15, 1), C_Container.GetContainerItemInfo(15, 1).stackCount, get(6, 1))
+        return J(before, get(0, 1), get(0, 2), get(0, 3), get(0, 4), get(15, 1), C_Container.GetContainerItemInfo(15, 1).stackCount, (get(6, 1)))
     end, FOREVER), "returned [false|true|true|101|nil|103|104|102|3|nil]")
 end)
 
@@ -4308,7 +4308,7 @@ test("sorting and loot: bag sort conserves copies and skips locked, held and exc
         end
         local before = J(row(0), row(1), row(2), row(3), b.GetContainerItemLink(0, 4), b.GetContainerItemLink(1, 1), table.concat(got, ","))
         b.PickupContainerItem(1, 3)
-        return J(before, b.GetContainerItemLink(1, 3), b.GetContainerItemID(0, 2))
+        return J(before, b.GetContainerItemLink(1, 3), (b.GetContainerItemID(0, 2)))
     end, FOREVER), "returned [2:1,8:3,7:1,5:2|5:4,-,-|-,1:1|-,4:1|first|second|BAG_UPDATE|0,BAG_UPDATE|1,BAG_UPDATE_DELAYED|held|nil]")
 end)
 
