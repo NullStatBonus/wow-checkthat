@@ -7624,13 +7624,13 @@ class BuildToolkit(unittest.TestCase):
                     else:
                         path.write_text(change)
                     result = check()
-                    self.assertEqual(result.returncode, 1, result.stderr)
-                    self.assertIn(rel, result.stderr)
-                    self.assertNotIn("ran installed code", result.stderr)
                     if before is None:
                         path.unlink()
                     else:
                         path.write_bytes(before)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn(str(Path(rel)), result.stderr)
+                    self.assertNotIn("ran installed code", result.stderr)
             for arg in ("--ui-source", "ignored.zip"):
                 self.assertEqual(check(arg).returncode, 2)
             self.assertEqual(sentinel.read_text(), "keep")
