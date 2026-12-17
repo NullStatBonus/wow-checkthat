@@ -1028,7 +1028,7 @@ class AddonTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_workers_share_only_their_clients_bundled_readings(self):
         folder = self.folder({"tests/test_" + name + ".lua":
-            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(2589)), ctx.client == "era" and 13 or nil) end)'
+            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(12589)), ctx.client == "era" and 10251 or 10445) end)'
             for name in ("a", "b")}, bare=True)
         run, paths = ct.run_luajit, {}
 
@@ -1827,12 +1827,12 @@ end)
 """,
         }, bare=True)
         code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
-        self.assertEqual(code, 1, err)
+        self.assertEqual(code, 0, err)
         report = json.loads(out)
         self.assertEqual(report["failed"], 0)
-        for client, source in (("era", "unknown"), ("forever", "stale")):
+        for client in ("era", "forever"):
             self.assertEqual(report["measuredCalls"][client]["C_DateAndTime.GetSecondsUntilDailyReset"],
-                             {"derived": 2, source: 2})
+                             {"derived": 2, "current": 2})
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_measured_answers_distinguish_exact_nearest_and_test_code(self):

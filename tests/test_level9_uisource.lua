@@ -7,11 +7,12 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 -- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
 local UIS = "tests/fixtures/UISource"
 local uisRestore
-local function uisClient(client, source, clock, inspect)
+local function uisClient(client, source, clock, inspect, choices)
     if uisRestore then uisRestore() end -- a client leaves its globals behind: each starts from the state before the first
     uisRestore = H.snapshot()
     T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
     local surface = assert(H.clientSurface(client, "."))
+    if choices then assert(loadfile("tests/fixtures/player_choice.lua"))(surface) end
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
@@ -6539,9 +6540,9 @@ test("interface control gaps: partial source leaves fixture panels and mail regi
 end)
 
 for _,client in ipairs({"era","forever"}) do
-    local function helper(label,fn)
+    local function helper(label,fn,choices)
         test("panel helper gaps: "..client.." "..label,function()
-            local st=uisClient(client,H.uiSourceDir(client))
+            local st=uisClient(client,H.uiSourceDir(client),nil,nil,choices)
             st.onUIFailure=function(path) error(path) end
             fn()
         end)
@@ -6689,7 +6690,7 @@ for _,client in ipairs({"era","forever"}) do
             b.parentOption={OnSelected=function() order[#order+1]="selected" end}
             b:OnConfirm()
             T.same(order,{45,"selected"})
-        end)
+        end,true)
     end
 end
 
@@ -8042,17 +8043,20 @@ test("widget coverage: slider XML orientation inherits and inline overrides win"
         local xml = H.xmlModule()
         local tree = xml.parse([[
             <Ui>
-                <Slider name="CTHorizontal" virtual="true" orientation="HORIZONTAL"/>
-                <Slider name="CTVertical" inherits="CTHorizontal" orientation="VERTICAL"/>
+                <Slider name="CTHorizontal" virtual="true" minValue="-1" maxValue="50" orientation="HORIZONTAL"/>
+                <Slider name="CTVertical" inherits="CTHorizontal" minValue="0" orientation="VERTICAL"/>
                 <Frame name="CTSliderParent"><Frames>
-                    <Slider parentKey="Bar" orientation="HORIZONTAL"/>
+                    <Slider parentKey="Bar" minValue="-1" maxValue="75" orientation="HORIZONTAL"/>
                 </Frames></Frame>
             </Ui>]])
         T.eq(xml.items(tree, nil, false)[1].def.orientation, nil)
+        T.eq(xml.items(tree, nil, false)[1].def.maxValue, nil)
         for _, item in ipairs(xml.items(tree, nil, true)) do H.xmlWidget(item.def) end
         T.eq(CreateFrame("Slider", nil, UIParent):GetOrientation(), "VERTICAL")
         T.eq(CreateFrame("Slider", nil, UIParent, "CTHorizontal"):GetOrientation(), "HORIZONTAL")
         T.eq(CTVertical:GetOrientation(), "VERTICAL")
+        T.same({CTVertical:GetMinMaxValues()}, {0, 50})
+        T.same({CTSliderParent.Bar:GetMinMaxValues()}, {-1, 75})
         T.eq(CTSliderParent.Bar:GetOrientation(), "HORIZONTAL")
         CTSliderParent.Bar:SetOrientation("VERTICAL")
         T.eq(CTSliderParent.Bar:GetOrientation(), "VERTICAL")
@@ -10492,7 +10496,7 @@ for _, client in ipairs({"era", "forever"}) do
     test("empty stock table methods: " .. client .. " preserves the remaining reviewed callbacks", function()
         local source = H.uiSourceDir(client)
         if not source then return end
-        local st = uisClient(client, source)
+        local st = uisClient(client, source, nil, nil, client == "forever")
         local hooks = {
             ClubFinderApplicantListMixin = "OnHide",
             SettingsColorSwatchControlMixin = "SetButtonState",
@@ -13050,6 +13054,8 @@ for _,client in ipairs({"era","forever"}) do
         C_VoiceChat.SetOutputVolume(36)
         C_VoiceChat.SetDeafened(false)
         f:OnAttach()
+        T.same({f.Slider:GetMinMaxValues()},{0,100})
+        T.eq(C_VoiceChat.GetOutputVolume(),36)
         T.eq(f.Slider:GetValue(),36)
         T.eq(f.Text.Text:GetText(),"36%")
         f.Toggle:Click()

@@ -15,7 +15,8 @@ for _, client in ipairs(W.BOTH) do
                 ctx.character({ auras = { player = { {
                     name = syntheticName, spellId = aura.spellId, icon = aura.icon, count = aura.applications,
                     dispelName = aura.dispelName, duration = aura.duration, expires = aura.expirationTime,
-                    points = aura.points, source = "player", canApply = aura.canApplyAura,
+                    points = aura.points, instanceID = expected.auraInstanceID, canApply = aura.canApplyAura,
+                    source = aura.isFromPlayerOrPlayerPet and "player" or nil,
                 } } } })
                 -- Snapshot replacement emits a full update. Calibrate the API reads independently of live event deltas.
                 local variant, actual = read("U10", "UNIT_AURA", "player")

@@ -9380,7 +9380,7 @@ return function(env)
                 _G.StaticPopup_ForEachShownDialog(function(d) if d.which == "GENERIC_CONFIRMATION" and d.data and d.data.referenceKey == key then found = true end end)
                 return found
             end
-            env.st.genericConfirmation = function()
+            local function genericConfirmation()
                 return {
                     text = "", button1 = "", button2 = "", timeout = 0, multiple = 1, hideOnEscape = 1, whileDead = 1, wide = 1,
                     OnShow = function(d, row)
@@ -9393,13 +9393,14 @@ return function(env)
                     OnCancel = function(_, row) if row and row.cancelCallback then row.cancelCallback() end end,
                 }
             end
+            if env.st then env.st.genericConfirmation = genericConfirmation end
             defs.StaticPopup_ShowCustomGenericConfirmation = function(data, inserted)
                 local dialogs = _G.StaticPopupDialogs
                 -- Replace only the census callback placeholders. Keep a real definition.
                 local existing = dialogs.GENERIC_CONFIRMATION
                 local placeholder = env.st.generated["StaticPopupDialogs.GENERIC_CONFIRMATION.OnShow"]
                 if not existing or existing.OnShow == placeholder then
-                    dialogs.GENERIC_CONFIRMATION = env.st.genericConfirmation()
+                    dialogs.GENERIC_CONFIRMATION = genericConfirmation()
                 end
                 _G.StaticPopup_Show("GENERIC_CONFIRMATION", nil, nil, data, inserted)
             end

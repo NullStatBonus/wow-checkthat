@@ -3555,7 +3555,7 @@ for _,client in ipairs({"era","forever"}) do
     end)
     test(label.."midnight warning, alarm and dismissal restore the clock",function()
         local st=start()
-        st.character.state().time={hour=23,minute=59}
+        st.now=86400 -- 23:59:59, virtual midnight at GetTime 1
         SetCVar("timeMgrAlarmTime","0")
         SetCVar("timeMgrAlarmEnabled","0")
         SetCVar("timeMgrUseLocalTime","0")
@@ -3567,7 +3567,6 @@ for _,client in ipairs({"era","forever"}) do
         TimeManager_CheckAlarm(58)
         TimeManager_CheckAlarm(1)
         T.eq(clock.checkAlarmWarning,false)
-        st.character.state().time={hour=0,minute=0}
         T.eq(select(2,st.advance(1)),nil)
         T.eq(TimeManager_IsAlarmFiring(),true)
         T.eq(TimeManager_ShouldCheckAlarm(),false)
@@ -10690,7 +10689,7 @@ test("level 9: hooksecurefunc on a mixin method the child-frame guess took for a
 end)
 
 -- === loop until nil (fix/l9-regress-timeouts) ===
-test("level 9: a loop that reads an index-taking function until it answers nil ends at the first call", function()
+test("level 9: an index-taking function returns nil after the third Era Warrior specialization", function()
     withRealData()
     local _, r = ok(9, function()
         if not GetSpecializationInfoForClassID then return "missing" end
@@ -10699,7 +10698,7 @@ test("level 9: a loop that reads an index-taking function until it answers nil e
         return n
     end)
     local detail = r.steps[#r.steps].detail
-    T.eq(detail, "returned [2]") -- the measured Era values answer (1, 1) and (1, 2) and nothing after: the loop ends
+    T.eq(detail, "returned [3]") -- S3 records all three Era Warrior specializations.
 end)
 -- === end of loop until nil ===
 

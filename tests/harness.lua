@@ -4326,7 +4326,11 @@ function H.applySurface(st, surface)
         if type(k) == "string" and type(v) == "table" and k:match("^C_") and not surface.namespaces[k] then rawset(_G, k, nil) end
     end
     for name in pairs(surface.functions) do
-        if rawget(_G, name) == nil then rawset(_G, name, luaAlias(name, st.frames.real and HELPERS or LEVEL6_HELPERS) or generic(name)) end
+        if rawget(_G, name) == nil then
+            local helpers = st.frames.real and HELPERS or LEVEL6_HELPERS
+            if name == "GetClassColorObj" and not st.level9 then helpers = LEVEL6_HELPERS end
+            rawset(_G, name, luaAlias(name, helpers) or generic(name))
+        end
     end
     -- Level 9 (#389) answers debugstack in the game's line form; below it the traceback text stays, as on main.
     if surface.functions.debugstack then
@@ -4703,6 +4707,10 @@ local function runOnLoads(onLoads, onError, childrenFirst)
 end
 function H.xmlSize(f, def)
     if def.orientation then f:SetOrientation(def.orientation) end
+    if def.minValue or def.maxValue then
+        local lo, hi = f:GetMinMaxValues()
+        f:SetMinMaxValues(def.minValue or lo, def.maxValue or hi)
+    end
     if def.pushedTextOffset then f:SetPushedTextOffset(unpack(def.pushedTextOffset)) end
     local size = def.size
     if size then

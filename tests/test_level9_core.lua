@@ -206,10 +206,14 @@ test("Era legacy auction sorting toggles per column within the selected list", f
     end, ERA)
 end)
 
+local function choiceSurface()
+    return assert(loadfile("tests/fixtures/player_choice.lua"))(assert(H.clientSurface("forever", ".")))
+end
+
 for _, client in ipairs({ "era", "forever" }) do
-    local function utilityClient(inspect)
+    local function utilityClient(inspect, surface)
         T.finally(H.snapshot())
-        return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+        return H.stubClient({ client = surface or assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
     test("cast updates preserve the active bar and emit changes once on " .. client, function()
@@ -6865,7 +6869,7 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(c.heightPadding,nil)
         end)
         test("companion choice gaps: player option setup, widget attachment and aligned heights",function()
-            utilityClient()
+            utilityClient(nil,choiceSurface())
             local parent=Mixin(CreateFrame("Frame"),PlayerChoiceFrameMixin)
             H.stub(_G,"PlayerChoiceFrame",parent)
             parent:ResetPlayerChoiceOptionHeightData()
@@ -11781,7 +11785,7 @@ test("RegisterEvent, RegisterUnitEvent and UnregisterEvent raise the game's text
         .. "Frame:RegisterUnitEvent(): Attempt to register unknown event \"NOT_AN_EVENT\", "
         .. "Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"NOT_AN_EVENT\", "
         .. "bad argument #2 to '?' (Usage: local registered = self:RegisterEvent(eventName)), "
-        .. "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"5\", true, true, false]")
+        .. "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"5\", true, true, false, nil]")
 end)
 -- gap M5: the game's bit library answers unsigned 32-bit numbers and has no bit.tohex (Era 1.15.9.71313 and Forever 1.60.1.71309).
 test("the bit library keeps the dividend sign for bit.mod", function()
@@ -14539,7 +14543,7 @@ if H.uiSourceDir("forever") then
 
     test("choice templates source: variant artwork and background reuse",function()
         T.finally(H.snapshot())
-        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+        local st=H.stubClient({client=choiceSurface(),widgets=true,gameData=true,
             level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
         st.onUIFailure=function(path) error(path) end
         local frame=CreateFrame("Frame")
@@ -14571,7 +14575,7 @@ if H.uiSourceDir("forever") then
     test("choice templates source: power selection and covenant preview",function()
         T.finally(H.snapshot())
         local source
-        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+        local st=H.stubClient({client=choiceSurface(),widgets=true,gameData=true,
             level8=true,level9=true,uiSource=H.uiSourceDir("forever"),inspectUISource=function(_,env) source=env end})
         st.onUIFailure=function(path) error(path) end
         T.eq(st.installedFrom["PlayerChoicePowerChoiceTemplateMixin.OnSelected"],"blizzard-ui")

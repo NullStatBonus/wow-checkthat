@@ -126,6 +126,10 @@ function api.QuestFrame_OnLoad(f)
     else QuestFrame_RegisterForTransitions(f) end
 end
 local panels = {QuestFrameGreetingPanel,QuestFrameDetailPanel,QuestFrameProgressPanel,QuestFrameRewardPanel}
+-- The census retains the constructor but omits the Mainline OnLoad arguments.
+if not era and st.installedFrom.QuestFrameGreetingPanel_OnShow == "fake_blizzard.lua" then
+    QuestFrameGreetingPanel.titleButtonPool = CreateFramePool("BUTTON", QuestFrameGreetingPanel, "QuestTitleButtonTemplate")
+end
 local function hidePanels()
     for _,panel in ipairs(panels) do panel:Hide() end
 end

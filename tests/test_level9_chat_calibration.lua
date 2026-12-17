@@ -18,8 +18,7 @@ for _, client in ipairs(W.BOTH) do
             gaps("CTProbe", ns)
             system("CTProbe", ns)
             local probe = ns.gaps
-            CTProbeDB = { gapsScenes = client[1] == "era" }
-            probe.scenesOn(client[1] == "forever" and "play" or nil)
+            CTProbeDB = {}
 
             local lineID = 700
             local function replay(kind, text, class, reference)
@@ -61,11 +60,15 @@ for _, client in ipairs(W.BOTH) do
                 end
             end
             local seen = {}
-            sample(st, "C7", function(reading)
+            sample(st, "C7", function(reading, build)
+                -- Historical scenes include LOOT, which focused play intentionally excludes.
+                CTProbeDB.gapsScenes = client[1] == "era" or build ~= st.surface.build
+                probe.scenesOn(CTProbeDB.gapsScenes == false and "play" or nil)
                 for kind, reference in pairs(reading) do
                     seen[kind] = true
                     local text = "Synthetic"
                     if kind == "SYSTEM" then text = "This is sample text: Synthetic"
+                    elseif kind == "LOOT" then text = "You receive loot: |cnIQ2:|Hitem:42|h[Sample Test Item]|h|r"
                     elseif reference.linkTypes[2] == "item" then
                         text = "Synthetic |cnIQ2:|Hitem:42|h[Sample Item]|h|r"
                     end
@@ -78,7 +81,7 @@ for _, client in ipairs(W.BOTH) do
                     T.eq(actual.timestampFormat, reference.timestampFormat)
                     -- Compare the full prefix through the sender delimiter.
                     -- Message text and hyperlink labels vary with the input.
-                    if kind == "SYSTEM" then
+                    if kind == "SYSTEM" or kind == "LOOT" then
                         T.eq(actual.shape, reference.shape)
                     else
                         T.eq(layout(actual.shape), assert(layout(reference.shape)))
