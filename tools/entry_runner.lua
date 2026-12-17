@@ -2169,9 +2169,9 @@ local function run(spec, opts)
     end
     local function runHook(name, args, counts, mocks)
         lend()
-        local restore = l9 and opts.hooksFile and H.protectedTestCalls(hooks[name], opts.hooksFile)
+        if opts.testCallbacks then opts.testCallbacks.observe = cur.st.observeTestCall end
         local r = pack(cur.st.pathCall(pcall, hooks[name], ctxFor(counts, mocks), unpack(args, 1, #args)))
-        if restore then restore() end
+        if opts.testCallbacks then opts.testCallbacks.observe = nil end
         giveBack()
         return r
     end

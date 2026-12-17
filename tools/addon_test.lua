@@ -137,6 +137,21 @@ if job.testDir then package.path = job.testDir .. "/?.lua;" .. package.path end
 
 local chunk, lerr = loadfile(job.file)
 if not chunk then out.error = "the test file cannot be loaded: " .. tostring(lerr); finish(1) end
+-- Bind the observer only during a test. Keep the native chunk as a fallback.
+local callbacks = {}
+local source = assert(io.open(job.file, "rb"))
+local text = source:read("*a")
+source:close()
+local factory = dofile(here .. "/tools/lua51_check.lua").guardTestCalls(text, "@" .. job.file)
+if factory then
+    chunk = factory(function(fn, field, kind)
+        local receiver = fn
+        if kind == "method" then fn = receiver[field] end
+        if callbacks.observe then fn = callbacks.observe(fn, field, kind) end
+        if kind == "method" then return function(...) return fn(receiver, ...) end end
+        return fn
+    end)
+end
 local ok, err = pcall(chunk, ct)
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
@@ -175,7 +190,7 @@ for _, t in ipairs(tests) do
         local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
         local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
+            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
         if checks then
             res.fidelity = scenarioCalls(calls, rok and r)

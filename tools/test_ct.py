@@ -2196,6 +2196,88 @@ end)
                     self.assertEqual(calls["C_DateAndTime.GetSecondsUntilDailyReset"]["derived"], 1)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_legacy_tail_call_evidence_stays_distinct_in_a_mixed_level_file(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.find() return C_Calendar.GetNumDayEvents(0, 1) end
+function LegacyPublicQuery() return GetAchievementReward(1) end
+ns.list = {ns.find, other = ns.find}
+""",
+            "tests/test_levels.lua": """local ct = ...
+ct.test("legacy", {level=8}, function(ctx)
+    local saved = ctx.ns.find
+    ctx.ns.find()
+    ctx.ns["find"]()
+    LegacyPublicQuery()
+    saved()
+    ctx.ns.list[1]()
+    ctx.ns.list.other()
+    pcall(ctx.ns.find)
+end)
+ct.test("latest", function(ctx) end)
+""",
+        }, bare=True)
+        report = ct.addon_tests(folder)
+        self.assertTrue(all(r["ok"] for r in report["results"]), report["results"])
+        for client in ct.CLIENT_ALIAS:
+            self.assertEqual([(r["name"], r["count"]) for r in report["emptyCalls"][client]],
+                             [("C_Calendar.GetNumDayEvents", 3)])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_table_and_protected_callbacks_share_their_actual_origin_with_tracing(self):
+        folder = self.folder({
+            "Core.lua": """local _, ns = ...
+function ns.reward() return GetAchievementReward(1, "private-value") end
+function ns.queue() return GetWarGameQueueStatus() end
+function ns.echo(...) return ... end
+ns.handlers = { ns.reward, read = ns.queue, echo = ns.echo }
+""",
+            "tests/test_origin.lua": """local ct = ...
+local function attempt(fn) return pcall(fn) end
+ct.test("addon", function(ctx)
+    local handlers = ctx.ns.handlers
+    local function index() return 1 end
+    handlers[index()]()
+    handlers.read()
+    handlers:read()
+    assert(handlers:echo() == handlers)
+    attempt(ctx.ns.reward)
+    assert(xpcall(ctx.ns.queue, error))
+    local saved = ctx.ns.reward
+    saved()
+    assert(select("#", handlers.echo(false, nil, nil)) == 3)
+    assert(select("#", xpcall(ctx.ns.echo, error, false, nil, nil)) == 4)
+end)
+ct.test("setup", function(ctx)
+    local handlers = { reward = GetAchievementReward, GetWarGameQueueStatus }
+    handlers.reward(1, 1)
+    handlers:reward()
+    handlers[1]()
+    assert(xpcall(GetWarGameQueueStatus, error))
+    attempt(GetAchievementReward)
+    local ok, msg = xpcall(error, function() return "caught" end, "stop")
+    assert(not ok and msg == "caught")
+end)
+""",
+        }, bare=True)
+        targets = {"GetAchievementReward": True, "GetWarGameQueueStatus": True}
+        for case in ("addon", "setup"):
+            normal = ct.addon_tests(folder, name=case)
+            traced = ct.addon_tests(folder, name=case, gap_trace=dict.fromkeys(ct.CLIENT_ALIAS, targets))
+            hits = traced.pop("gapTrace")
+            self.assertEqual(normal, traced)
+            self.assertNotIn("private-value", json.dumps(hits))
+            self.assertTrue(all(r["ok"] for r in normal["results"]), normal["results"])
+            for client in ct.CLIENT_ALIAS:
+                with self.subTest(case=case, client=client):
+                    calls = {r["name"]: r["count"] for r in normal["emptyCalls"][client]}
+                    self.assertEqual(calls, {"GetAchievementReward": 3, "GetWarGameQueueStatus": 3} if case == "addon" else {})
+                    self.assertEqual({r["name"] for r in hits[client]}, set(targets))
+                    self.assertEqual({r["owner"] for r in hits[client]}, {"addon" if case == "addon" else "test"})
+                    if case == "addon":
+                        self.assertEqual({(r["file"], r["line"]) for r in hits[client]}, {("Core.lua", 2), ("Core.lua", 3)})
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_protected_addon_callbacks_keep_tail_call_evidence(self):
         folder = self.folder({
             "Core.lua": """

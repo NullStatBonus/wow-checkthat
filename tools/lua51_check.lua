@@ -154,12 +154,10 @@ end
 -- M5: dynamic text chunks follow the same syntax and escape rules as TOC files.
 local compile = loadstring
 
--- LuaJIT bypasses __newindex for existing keys. In level 9 addon files that
--- use freeze, wrap only assignment receivers: a.b[k] = v becomes
--- guard(a.b)[k] = v. Leave the key, RHS, read paths and line numbers alone.
-function M.guardWrites(text, name)
+-- Both guards wrap a receiver without duplicating its evaluation or moving lines.
+local function guardReceivers(text, name, calls)
     if text:byte(1) == 27 or text:sub(1, 1) == "#" then return end
-    text = text:gsub("^\239\187\191", "")
+    text = text:gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\n\r", "\n"):gsub("\r", "\n")
     local tokens, at, open, stack, edits = {}, {}, {}, {}, {}
     local function identifier(i)
         local s = tokens[i]
@@ -205,27 +203,66 @@ function M.guardWrites(text, name)
         tokens[i], at[i] = text:sub(start, after-1), start
         if c == "{" then braces = braces + 1
         elseif c == "}" then braces = braces - 1
-        elseif c == "(" or c == "[" and after == start+1 then stack[#stack+1] = i
+        elseif c == "(" or c == "[" and after == start+1 then
+            if calls and c == "(" then
+                -- Walk a named or indexed path, leaving definitions and calls
+                -- on computed return values alone.
+                local method = tokens[i-2] == ":" and identifier(i-1)
+                local first = method and i-3 or i-1
+                while suffix(first) do first = suffix(first)-1 end
+                if identifier(first) and tokens[first-1] ~= "function" and tokens[first-1] ~= ":" then
+                    edits[at[first]] = true
+                    if method then
+                        -- Keep comments and line breaks between ':' and the key.
+                        edits[at[i-2]], edits[at[i-1]] = ",", '"' .. tokens[i-1] .. '"'
+                        edits[start] = ',"method")'
+                    elseif tokens[i-1] == "]" then
+                        -- LuaJIT reports a literal string key as a field.
+                        local key = open[i-1] == i-3 and tokens[i-2]
+                        edits[start] = key and key:match("^[\"'][%a_][%w_]*[\"']$") and "," .. key .. ")" or ",false)"
+                    elseif first < i-1 then
+                        edits[start] = ',"' .. tokens[i-1] .. '")'
+                    else
+                        edits[start] = ',"' .. tokens[first] .. '","name")'
+                    end
+                end
+            end
+            stack[#stack+1] = i
         elseif c == "]" or c == ")" then
             open[i] = stack[#stack]
             stack[#stack] = nil
-        elseif c == "=" and text:sub(after, after) ~= "=" and not (tokens[i-1] or ""):match("^[=<>~]$") then
+        elseif not calls and c == "=" and text:sub(after, after) ~= "=" and not (tokens[i-1] or ""):match("^[=<>~]$") then
             assignment(i-1)
         end
     end)
     if not next(edits) then return end
-    local var = "__ctWrite"
+    local var = calls and "__ctCall" or "__ctWrite"
     while text:find(var, 1, true) do var = var .. "_" end
     local parts, from = { "local " .. var .. " = ...; return function(...) " }, 1
-    for _, pos in ipairs(at) do
-        if edits[pos] ~= nil then
+    for i, pos in ipairs(at) do
+        local edit = edits[pos]
+        if type(edit) == "string" then
+            parts[#parts+1] = text:sub(from, pos-1) .. edit
+            from = tokens[i] == "(" and pos or pos + #tokens[i]
+        elseif edit ~= nil then
             parts[#parts+1] = text:sub(from, pos-1) .. (edits[pos] and var .. "(" or ")")
             from = pos
         end
     end
-    -- A wrapper can exceed Lua's upvalue limit. Keep the validated original
-    -- and its snapshot audit if the guarded form cannot be compiled.
+    -- A wrapper can exceed Lua's upvalue limit. Fall back to the original chunk.
     return compile(table.concat(parts) .. text:sub(from) .. "\nend", name)
+end
+
+-- LuaJIT bypasses __newindex for existing keys. In addon files using freeze,
+-- a.b[k] = v becomes guard(a.b)[k] = v.
+function M.guardWrites(text, name)
+    return guardReceivers(text, name, false)
+end
+
+-- Pass the field name for legacy attribution, false for an indexed call.
+-- obj:read(...) becomes guard(obj, "read", "method")(...), evaluating obj once.
+function M.guardTestCalls(text, name)
+    return guardReceivers(text, name, true)
 end
 
 function M.loadstring(text, name, mode)

@@ -3,6 +3,35 @@ local _, test, T, finish = dofile("tests/harness.lua")()
 local L = dofile("tools/lua51_check.lua")
 
 local function find(text) return L.checkText(text, "t.lua") end
+test("test dispatch keeps keys, receivers, definitions, lines and multireturn", function()
+    local text = [==[
+local t, key = ...
+function t:read(...) return self, ... end
+function t.direct(...) return ... end
+-- t.ignore()
+local example = "t.ignore()"
+local __ctCall = [=[t:ignore()]=]
+local a, b, c = t[key()]: -- receiver
+    read(false, nil)
+return a, b, c, t.direct(1, nil, 3)
+]==]
+    local t, calls, lines = {}, 0, {}
+    t[1] = t
+    local run = assert(L.guardTestCalls(text:gsub("\n", "\r\n"), "@calls.lua"))(function(fn, field, kind)
+        lines[#lines+1] = debug.getinfo(2, "l").currentline
+        if kind == "method" then
+            local f = fn[field]
+            return function(...) return f(fn, ...) end
+        end
+        return fn
+    end)
+    local a, b, c, d, e, f = run(t, function() calls = calls + 1; return 1 end)
+    T.eq(a, t); T.eq(b, false); T.eq(c, nil)
+    T.eq(d, 1); T.eq(e, nil); T.eq(f, 3)
+    T.eq(calls, 1)
+    T.same(lines, {7, 7, 9})
+end)
+
 test("write guards avoid comparisons, constructors, comments and strings", function()
     T.eq(L.guardWrites([==[
         local x = {t.a, t.b, k = 2, [t.k] = 4}

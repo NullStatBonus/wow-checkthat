@@ -214,7 +214,7 @@ CT_ENV="$PWD/build/ui-source.env" python3 tools/trace_gaps.py examples/RowCheck
 
 Use `--tests DIR` for external tests, `--name TEXT` for a test name substring, `--client era` or `--client forever` for one build and `--jobs N` for parallel files. The default inventory directory is `build/coverage-ui`. Pass `--inventory DIR` to use another complete export. A missing pin, a build or inventory mismatch, a failed test or an empty selection stops the report.
 
-The JSON groups the first observed call per name, owner, phase and event. For stock code, `via` distinguishes the initiating addon, test or dependency when visible. Locations are relative to the owning root. Lua lines identify the call or the event handler definition. An XML script has no reliable line number. Dynamic code can hide the caller. The trace omits arguments and stack dumps.
+The JSON groups the first observed call per name, owner, phase and event. For stock code, `via` distinguishes the initiating addon, test or dependency when visible. Locations are relative to the owning root. Lua lines identify the call or the event handler definition. When LuaJIT drops a tail caller, the trace uses the recovered addon callback’s definition line. An XML script has no reliable line number. Dynamic code can hide the caller. The trace omits arguments and stack dumps.
 
 `missed` lists names without an observed addon or stock execution in these tests. Registration, injected delivery and calls from tests, dependencies or unknown sources cannot remove a name. A hit prioritizes review. It does not establish native behavior, and a miss cannot establish that a feature is unavailable. Static coverage is unchanged (#972).
 

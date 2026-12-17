@@ -3652,28 +3652,20 @@ function H.tocFiles(toc, opts)
     return out
 end
 
--- Keep the protected target visible when LuaJIT drops its tail-calling frame.
--- Only the test callback sees this binding. Addon code keeps native pcall.
-local nativePcall, getEnv, setEnv = pcall, getfenv, setfenv
+-- Keep the test's actual target in the first local even when LuaJIT drops
+-- its frame on a tail call. Preserve every result, including trailing nils.
+local nativePcall, nativeXpcall = pcall, xpcall
 local function results(...) return ... end
 local function testPcall(...)
-    local target = ... -- first local, read by the recorder only while pcall is active
+    local target = ...
     return results(nativePcall(...))
 end
-function H.protectedTestCalls(fn, file)
-    if debug.getinfo(fn, "S").source ~= "@" .. file or getEnv(fn) ~= _G then return end
-    for i = 1, jitutil.funcinfo(fn).gcconsts do
-        if jitutil.funck(fn, -i) == "pcall" then
-            local env = getEnv(fn)
-            local proxy = setmetatable({}, { __newindex = env, __index = function(_, key)
-                local value = env[key]
-                if key == "pcall" and value == nativePcall then return testPcall end
-                return value
-            end })
-            setEnv(fn, proxy)
-            return function() if getEnv(fn) == proxy then setEnv(fn, env) end end
-        end
-    end
+local function testXpcall(...)
+    local target = ...
+    return results(nativeXpcall(...))
+end
+local function testDispatch(target, ...)
+    return results(target(...))
 end
 
 -- Records the calls to the client's stubs that answer nothing (H.applySurface) made by code under prefixes (sources
@@ -3711,8 +3703,28 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         end
         if file and st.testPrefix and file:sub(1, #st.testPrefix) == st.testPrefix then return false end
     end
+    local observed = setmetatable({}, { __mode = "kv" })
+    st.observeTestCall = function(fn, field, kind)
+        if type(fn) ~= "function" then return fn end
+        -- Earlier levels tracked named namespace functions and local aliases.
+        if not st.level9 then
+            if kind == "name" then
+                if rawget(_G, field) == fn then return fn end
+            elseif not field or not namespace or rawget(namespace, field) ~= fn then return fn end
+        end
+        if fn == nativePcall then return st.level9 and testPcall or fn end
+        if fn == nativeXpcall then return st.level9 and testXpcall or fn end
+        if not observed[fn] then
+            if addonSource(debug.getinfo(fn, "S").source) then
+                observed[fn] = function(...) return testDispatch(fn, ...) end
+            else
+                observed[fn] = fn
+            end
+        end
+        return observed[fn]
+    end
     hear = function(name, defaulted, ...)
-        if st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen") then st.traceGap(name) end
+        local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen")
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
         -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
         local src
@@ -3726,11 +3738,16 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             local info = debug.getinfo(level, "S")
             if not info then break end
             local file = info.source or ""
-            if file == modelPrefix .. "harness.lua" and debug.getinfo(level, "f").func == testPcall then
-                local _, target = debug.getlocal(level, 1)
-                src = type(target) == "function" and debug.getinfo(target, "S").source
-                if not addonSource(src) then return end
-                break
+            if file == modelPrefix .. "harness.lua" then
+                local caller = debug.getinfo(level, "f").func
+                if caller == testDispatch or caller == testPcall or caller == testXpcall then
+                    local _, target = debug.getlocal(level, 1)
+                    src = type(target) == "function" and debug.getinfo(target, "S").source
+                    local addon = addonSource(src)
+                    if trace then st.traceGap(name, nil, addon and target or nil); trace = false end
+                    if not addon then return end
+                    break
+                end
             end
             -- Shared helpers can sit between a price fallback and the addon.
             local model = (measurement or defaulted == "chosen" or auraMap) and file:sub(1, #modelPrefix) == modelPrefix
@@ -3746,6 +3763,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
                 break
             end
         end
+        if trace then st.traceGap(name) end
         -- Template OnLoad runs synchronously inside CreateFrame. Follow only harness frames
         -- to its caller, keeping addon callbacks and uncertain origins in the report.
         if st.frameFactory and src == modelPrefix .. "harness.lua" then
@@ -3840,7 +3858,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     end
     if measured then st.onMeasured = hear end
     return function()
-        st.onRequest = nil
+        st.onRequest, st.observeTestCall = nil, nil
         st.onEmpty, st.onDefault, st.onMeasured, st.onChosen, st.onUIFailure = nil, nil, nil, nil, nil
         local list = {}
         for _, e in pairs(seen) do list[#list + 1] = e end
