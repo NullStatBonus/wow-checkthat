@@ -2655,7 +2655,7 @@ do
         end, ERA), "returned [true|F13|X|true|1#2]")
     end)
 
-    -- gap M12, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): "" and a folder are not known files, a TOC file is not, an id above 0 is, 0 is not, no argument raises
+    -- gap M12, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): "" and a folder are not known files, a TOC file is not, 134400 is known, 0 is not, no argument raises
     test("level 9: C_UIFileAsset.IsKnownFile answers a folder, a TOC file, an id and no argument as the game does", function()
         local f = function()
             local K = C_UIFileAsset.IsKnownFile
@@ -5238,7 +5238,7 @@ test("level 9 bar-api: abandoning a quest, weapon enchants, inspect range and th
         SetAutoDeclineGuildInvites(true)
         return J((GetNumQuestLogEntries()), (GetQuestLogTitle(1))) .. "#" .. before .. "#" .. J(GetWeaponEnchantInfo()) .. "#" ..
             J(CanInspect("target"), CanInspect("focus"), CanInspect("mouseover"), CanInspect("nobody")) .. "#" .. J(GetAutoDeclineGuildInvites and GetAutoDeclineGuildInvites())
-    end, ERA), "returned [1|B#true|600000|0|1|false|0|0|0|false|0|0|0#false|0|0|0|false|0|0|0|false|0|0|0#true|false|false|false#true]")
+    end, ERA), "returned [1|B#true|600000|0|1|false|nil|nil|nil|false|nil|nil|nil#false|nil|nil|nil|false|nil|nil|nil|false|nil|nil|nil#true|false|false|false#true]")
 end)
 -- === end of feat/bar-api ===
 

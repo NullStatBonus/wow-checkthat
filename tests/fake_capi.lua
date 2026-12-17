@@ -197,8 +197,8 @@ return function(env)
     def("C_Item.GetItemIDForItemInfo", function(x) return itemId(x) end, "item-database")
     def("C_Item.IsEquippableItem", function(x)
         local id = itemId(x)
-        local eq = id and select(4, instant(id))
-        return eq ~= nil and eq ~= "" and eq ~= "INVTYPE_NON_EQUIP"
+        local eq = id and select(4, _G.C_Item.GetItemInfoInstant(id))
+        return eq ~= nil and eq ~= "" and eq ~= "INVTYPE_NON_EQUIP" and eq ~= "INVTYPE_NON_EQUIP_IGNORE"
     end, "item-database")
     -- Enum.ItemClass.Consumable is 0.
     def("C_Item.IsConsumableItem", function(x) local id = itemId(x); return id ~= nil and select(6, instant(id)) == 0 end, "item-database")

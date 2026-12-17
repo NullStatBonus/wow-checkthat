@@ -6165,7 +6165,7 @@ return function(env)
         onUnit(path, function(r) return r[key] and true or false end, false)
     end
     onUnit("UnitInPhase", function(r) return not r.outOfPhase end, false)
-    onUnit("UnitIsSameServer", function(r) return r.otherRealm ~= true end, false)
+    onUnit("UnitIsSameServer", function(r) return r.otherRealm ~= true end, true)
     d.UnitPlayerOrPetInRaid = function(u) return S.group ~= nil and S.group.type == "raid" and entryOf(u) ~= nil end
     onUnit("UnitPVPName", function(r) return r.pvpName or r.name end)
     onUnit("UnitCreatureFamily", function(r) if r.family then return r.family, r.familyID end end)
@@ -12316,7 +12316,8 @@ return function(env)
         end
         d.IsActiveBattlefieldArena = function()
             if match() then return arena(), rated() end
-            return arena(), nil
+            if arena() then return true, nil end
+            return false, false
         end
         d.SurrenderArena = function()
             local m = match()
@@ -13676,9 +13677,13 @@ return function(env)
     end
     d.GetWeaponEnchantInfo = function()
         local e = S.player.weaponEnchants or {}
-        local m, o, t = e.main, e.off, e.thrown
-        return m ~= nil, m and m.expires or 0, m and m.charges or 0, m and m.id or 0, o ~= nil, o and o.expires or 0, o and o.charges or 0, o and o.id or 0,
-            t ~= nil, t and t.expires or 0, t and t.charges or 0, t and t.id or 0
+        local function fields(entry)
+            if not entry then return false, nil, nil, nil end
+            return true, entry.expires or 0, entry.charges or 0, entry.id or 0
+        end
+        local main, mainTime, mainCharges, mainID = fields(e.main)
+        local off, offTime, offCharges, offID = fields(e.off)
+        return main, mainTime, mainCharges, mainID, off, offTime, offCharges, offID, fields(e.thrown)
     end
     -- wiki: API CanInspect: a player unit within inspect range (CheckInteractDistance index 1, 28 yards)
     d.CanInspect = function(u)

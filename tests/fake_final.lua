@@ -798,10 +798,12 @@ return function(env)
         local healAbsorb = call("UnitGetTotalHealAbsorbs", unit) or 0
         return mine, math.max(0, total - mine), absorb, healAbsorb, 1
     end)
-    -- wiki: API UnitBattlePetLevel(unit): the level of a battle pet unit; a unit outside a pet battle has none (0).
+    -- CTProbe: absent units return nil. The idle player returned 0 on Era and 1 on Forever.
     def("UnitBattlePetLevel", function(unit)
+        if not call("UnitExists", unit) then return nil end
         local battle = call("C_PetBattles.IsInBattle")
         if battle then return call("UnitLevel", unit) or 0 end
+        if client == "forever" and unit == "player" then return 1 end
         return 0
     end, true)
     -- wiki: API UnitSelectionType(unit [, useExtendedColors]): 0 hostile, 1 unfriendly, 2 neutral, 3 friendly, 4 player (5 with extended colors), 6 party,

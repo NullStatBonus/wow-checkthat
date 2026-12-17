@@ -22,9 +22,9 @@ for _, client in ipairs(W.BOTH) do
         local measurements = H.measuredValues(name)
         W.withMeasured(old)
         T.eq(H.measuredValues(name), nil, "recordings must not supply the answer")
-        W.final(function(_, st)
+        W.final(function(ctx, st)
             local total = 0
-            local function compare(path)
+            local function compare(path, values)
                 local ns, member = path:match("^([^.]+)%.(.+)$")
                 local fn = ns and _G[ns][member] or _G[path]
                 local checked = 0
@@ -32,7 +32,16 @@ for _, client in ipairs(W.BOTH) do
                     if row.build == st.surface.build and not key:find("guid:", 1, true) then
                         local args = {}
                         for token in key:gmatch("[^,]+") do args[#args + 1] = tonumber(token) or token end
-                        T.eq(select("#", fn(unpack(args))), row.n, path .. "(" .. key .. ")")
+                        local function check(...)
+                            local label = path .. "(" .. key .. ")"
+                            T.eq(select("#", ...), row.n, label)
+                            if values then
+                                for i = 1, row.n do
+                                    T.eq(select(i, ...), row.v[tostring(i)], label .. " field " .. i)
+                                end
+                            end
+                        end
+                        check(fn(unpack(args)))
                         checked = checked + 1
                     end
                 end
@@ -42,6 +51,24 @@ for _, client in ipairs(W.BOTH) do
             for _, path in ipairs(queries) do compare(path) end
             for _, path in ipairs(specific[name]) do compare(path) end
             T.ok(total >= (name == "era" and 348 or 328), "current query field samples")
+
+            -- Era recorded a pet. Forever recorded no pet.
+            if name == "era" then ctx.character({ pet = { name = "Wolf" } }) end
+            total = 0
+            for _, path in ipairs({ "GetWeaponEnchantInfo", "IsActiveBattlefieldArena", "UnitIsSameServer",
+                    "UnitBattlePetLevel", "C_UIFileAsset.IsKnownFile", "C_Item.IsEquippableItem" }) do
+                compare(path, true)
+            end
+            T.ok(total >= (name == "era" and 80 or 74), "current idle answer samples")
+            for _, id in ipairs({ 25, 2589, 6948 }) do
+                T.eq(C_Item.IsEquippableItem("item:" .. id), id == 25)
+            end
+            ctx.character({ player = { weaponEnchants = { off = { id = 7, charges = 3, expires = 800 } } },
+                target = { name = "Scout", otherRealm = true }, pvp = { match = { kind = "arena", state = 2, rated = true } } })
+            T.eq(W.J(GetWeaponEnchantInfo()), "false|nil|nil|nil|true|800|3|7|false|nil|nil|nil")
+            T.eq(W.J(IsActiveBattlefieldArena()), "true|true")
+            T.eq(UnitIsSameServer("target"), false)
+            T.eq(C_UIFileAsset.IsKnownFile(134400), true)
         end, toc)
         local log = os.getenv("CT_CALIBRATION_LOG")
         if log then

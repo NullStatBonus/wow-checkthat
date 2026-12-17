@@ -1847,7 +1847,7 @@ test("enchant cancellation: Era legacy indices affect only the requested slot",f
     CancelItemTempEnchantment(0)
     CancelItemTempEnchantment(2)
     CancelItemTempEnchantment(2)
-    T.same({GetWeaponEnchantInfo()},{true,0,0,4,false,0,0,0,true,0,0,6})
+    T.same({GetWeaponEnchantInfo()},{true,0,0,4,false,nil,nil,nil,true,0,0,6})
     CancelItemTempEnchantment(3)
     CancelItemTempEnchantment(1)
     T.eq(GetWeaponEnchantInfo(),false)
@@ -1886,6 +1886,8 @@ if H.uiSourceDir("forever") then
         local st=uisClient("forever",H.uiSourceDir("forever"))
         T.eq(st.installedFrom.CancelItemTempEnchantment,"blizzard-ui")
         T.eq(st.installedFrom.GetWeaponEnchantInfo,"blizzard-ui")
+        T.eq(select("#",GetWeaponEnchantInfo()),12)
+        T.same({GetWeaponEnchantInfo()},{[1]=false,[5]=false,[9]=false})
         local t=Enum.ItemEnchantType
         st.character.set({player={weaponEnchants={main={enchants={
             {hasEnchant=true,enchantType=t.Temporary,enchantID=7},

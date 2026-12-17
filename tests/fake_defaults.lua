@@ -340,6 +340,7 @@ return function(env)
             end
             return true
         end
+        if l9 and (path == 1 or path == 2) then return false end -- CTProbe values, both builds
         return type(path) == "number" and (not l9 or path > 0)
     end
     d["C_UIFileAsset.IsKnownFile"] = known
