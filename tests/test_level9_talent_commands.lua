@@ -60,4 +60,29 @@ test("Forever legacy PvP removal records one previously selected ID", function()
     W.withState(9, function() T.eq(RemovePvpTalent, nil) end, W.ERA)
 end)
 
+test("Forever legacy PvP batches record ordered IDs without selecting slots", function()
+    W.withState(9, function(ctx, st)
+        local missing, requests = {}, {}
+        st.onEmpty = function(name) missing[#missing + 1] = name end
+        st.onRequest = function(name) requests[#requests + 1] = name end
+        LearnPvpTalents(33, 22)
+        ctx.character({ talents = { legacyActions = { learnResult = true }, unspentPvp = 2 } })
+        LearnPvpTalents()
+        LearnPvpTalents(11, nil, 33)
+        LearnPvpTalents(22, 0)
+        T.eq(ctx.character().talents.legacyActions.requests, nil)
+        local events = W.watch("PLAYER_PVP_TALENT_UPDATE", "PLAYER_TALENT_UPDATE")
+        T.eq(select("#", LearnPvpTalents(33, 22)), 0)
+        LearnPvpTalents(11)
+        T.same(ctx.character().talents.legacyActions.requests,
+            { { "LearnPvpTalents", 33, 22 }, { "LearnPvpTalents", 11 } })
+        T.eq(ctx.character().talents.unspentPvp, 2)
+        T.same(events, {})
+        T.eq(st.character.forReload().talents.legacyActions.requests, nil)
+        T.eq(#missing, 4)
+        T.eq(requests[#requests], "LearnPvpTalents")
+    end, W.FOREVER)
+    W.withState(9, function() T.eq(LearnPvpTalents, nil) end, W.ERA)
+end)
+
 W.finish()

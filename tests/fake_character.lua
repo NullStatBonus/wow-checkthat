@@ -4626,12 +4626,14 @@ return function(env)
     -- TalentUI 6.2.4 passes one ID for drag/removal and unpacks tier
     -- selections into LearnTalents. Record intent without changing ranks.
     for _, name in ipairs({ "PickupTalent", "RemoveTalent", "LearnTalents",
-        client == "forever" and "RemovePvpTalent" or nil }) do
+        client == "forever" and "RemovePvpTalent" or nil, client == "forever" and "LearnPvpTalents" or nil }) do
         d[name] = function(...)
             local actions = S.talents and S.talents.legacyActions
             local count = select("#", ...)
             local learn = name == "LearnTalents"
-            local valid = actions and (learn and actions.learnResult ~= nil and count > 0 or not learn and count == 1)
+            local batch = learn or name == "LearnPvpTalents"
+            local valid = actions and (not learn or actions.learnResult ~= nil)
+                and (batch and count > 0 or count == 1)
             for i = 1, count do
                 if not isID(select(i, ...)) then valid = false; break end
             end

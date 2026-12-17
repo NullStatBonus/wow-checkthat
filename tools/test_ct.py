@@ -1937,6 +1937,7 @@ function ns.request()
     DeleteGMTicket()
     GMResponseResolve()
     GMReportLag(1)
+    if rawget(_G, "LearnPvpTalents") then LearnPvpTalents(33, 22) end
     ReportBug("private report")
     ReportSuggestion("private suggestion")
     if rawget(_G, "GMSubmitBug") then
@@ -1967,7 +1968,7 @@ ct.test("outbound", function(ctx)
     })
     if rawget(_G, "C_Discord") then
         ctx.character({discord={enabled=true},guild={name="Guild",isOfficer=true},
-            talents={tabs={{id=62,name="Arcane"}}}})
+            talents={legacyActions={},tabs={{id=62,name="Arcane"}}}})
     else
         ctx.character({lfg={traceJoinRequests=true,selected={[1]={11}},dungeons={[11]={category=1}}}})
     end
@@ -2006,7 +2007,7 @@ end)
                 expected.extend(["GMSubmitBug", "GMSubmitSuggestion", "JoinLFG", "JoinSingleLFG", "NeutralPlayerSelectFaction"])
             if client == "forever":
                 expected.extend(["C_Discord.Authorize", "C_Discord.UpdateGuildLobby", "C_Discord.RefreshAuth",
-                                 "C_Debug.ToggleWindDebugMenu"])
+                                 "C_Debug.ToggleWindDebugMenu", "LearnPvpTalents"])
             confidence = report["confidence"][client]
             self.assertEqual(confidence["level"], "PARTIAL")
             self.assertEqual(confidence.get("chosenDefaults"), sorted(expected), confidence)

@@ -5,7 +5,7 @@
   ["both", "capi-state", "tableMethods", "request-only", "Kiosk.StartSession"],
   ["era", "character-state", "api", "request-only", "JoinLFG JoinSingleLFG SearchLFGJoin SearchLFGLeave SearchLFGSort RefreshLFGList SetLFGComment NeutralPlayerSelectFaction GMSubmitBug GMSubmitSuggestion BuyArenaCharter TurnInArenaPetition JoinWorldPVPQueue ArenaTeamRoster CloseArenaTeamRoster SortArenaTeamRoster ArenaTeamInviteByName ArenaTeamUninviteByName ArenaTeamSetLeaderByName ArenaTeamDisband ArenaTeamLeave AcceptArenaTeam DeclineArenaTeam"],
   ["forever", "character-state", "api", "simulated-outcome", "JoinLFG JoinSingleLFG SearchLFGJoin SearchLFGLeave SearchLFGSort RefreshLFGList SetLFGComment NeutralPlayerSelectFaction"],
-  ["forever", "character-state", "api", "request-only", "SetTradeCurrency JoinRatedSoloShuffle BattlefieldMgrQueueRequest StartSoloShuffleWarGameByName StartSpectatorSoloShuffleWarGame"],
+  ["forever", "character-state", "api", "request-only", "LearnPvpTalents SetTradeCurrency JoinRatedSoloShuffle BattlefieldMgrQueueRequest StartSoloShuffleWarGameByName StartSpectatorSoloShuffleWarGame"],
   ["forever", "character-state", "cApi", "request-only", "C_Discord.Authorize C_Discord.UpdateGuildLobby C_Discord.RefreshAuth C_PvP.StartSoloRBGWarGameByName C_PvP.StartSpectatorSoloRBGWarGame"],
   ["forever", "capi-state", "api", "request-only", "SolveArtifact"],
   ["forever", "capi-state", "cApi", "request-only", "C_PrototypeDialog.SelectOption C_PrototypeDialog.EnsureRemoved C_Debug.ToggleWindDebugMenu"],

@@ -8173,3 +8173,14 @@ Level 9 SHALL reject freezing preexisting client frames and shared widget metata
 #### Scenario: An addon copies methods
 - **WHEN** the addon copies methods into a new local table
 - **THEN** the addon can freeze its own copy
+
+### Requirement: Trace legacy Forever PvP talent batches
+Level 9 SHALL record ordered LearnPvpTalents requests only for Forever with an explicit legacy action fixture. Calls SHALL limit confidence.
+
+#### Scenario: Record a batch
+- **WHEN** an addon passes a nonempty sequence of positive integer talent IDs
+- **THEN** the fixture records those IDs in order without applying a selection, spending points or emitting talent events
+
+#### Scenario: Invalid sequence
+- **WHEN** a batch contains an absent or invalid ID
+- **THEN** the entire call remains unsupported and records no request
