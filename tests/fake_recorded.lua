@@ -133,10 +133,11 @@ return function(st, rec, ctx)
     if has(rec, "spellflags") then
         local function boolFn(field, paths)
             each(paths, function(before)
-                return function(x, book, ...)
+                return function(...)
+                    local x, book = ...
                     local e = type(x) == "number" and book == nil and flags[x] -- IsPassiveSpell(index, bookType) names a spell book slot
                     if e and e[field] ~= nil then return e[field] end
-                    return before(x, book, ...)
+                    return before(...) -- a synthetic nil would change the measured lookup key
                 end
             end)
         end

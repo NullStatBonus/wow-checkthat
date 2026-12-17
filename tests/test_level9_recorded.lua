@@ -33,6 +33,69 @@ test("feat/l9-v17-consumers: SetAtlas with useAtlasSize takes the recorded atlas
     T.eq(ok(9, function() return CreateAtlasMarkupWithAtlasSize("Fixture-Icon", 1, 2, nil, nil, nil, 2) end, FOREVER, REC), "returned [|A:Fixture-Icon:64:48:1:2|a]")
 end)
 
+for _, client in ipairs({ ERA, FOREVER }) do
+    for _, recorded in ipairs({ false, true }) do
+        test(client .. " configured spell flags override idle answers, recordings=" .. tostring(recorded), function()
+            if recorded then withRealData() end
+            final(function(ctx, st)
+                local function usable(id, expected, mana)
+                    local function check(...)
+                        T.eq(select("#", ...), 2)
+                        T.eq(select(1, ...), expected, "usable")
+                        T.eq(select(2, ...), mana, "insufficient power")
+                    end
+                    check(C_Spell.IsSpellUsable(id))
+                end
+                local idle, power = C_Spell.IsSpellUsable(133)
+                local previous, match = st.onMeasured
+                st.onMeasured = function(path, kind)
+                    if path == "C_Spell.IsSpellHarmful" then match = kind end
+                end
+                for _, id in ipairs({ 2, "player", "target" }) do
+                    usable(id, false, false)
+                    T.eq(C_Spell.IsSpellPassive(id), false)
+                    T.eq(C_Spell.IsSpellHelpful(id), false)
+                    T.eq(C_Spell.IsSpellHarmful(id), false)
+                end
+                st.onMeasured = previous
+                if recorded then T.eq(match, "exact", "single target argument") end
+                local spell = { id = 133, name = "Fixture", noMana = true, harmful = false, helpful = true }
+                local function update()
+                    ctx.character({ spellbook = { tabs = { { spells = { spell } } } } })
+                end
+                update()
+                usable(133, false, true)
+                usable("Fixture", false, true)
+                T.eq(C_Spell.IsSpellHarmful(133), false)
+                T.eq(C_Spell.IsSpellHelpful("Fixture"), true)
+                spell.noMana, spell.passive = false, true
+                update()
+                usable(133, false, false)
+                T.eq(C_Spell.IsSpellPassive(133), true)
+                spell.passive, spell.disabled = false, true
+                update()
+                T.eq(C_Spell.IsSpellPassive(133), false)
+                usable(133, false, false)
+                local frame, seen = CreateFrame("Frame"), {}
+                frame:RegisterEvent("SPELL_UPDATE_USABLE")
+                frame:SetScript("OnEvent", function() seen[#seen + 1] = J(C_Spell.IsSpellUsable(133)) end)
+                spell.disabled = false
+                update()
+                update()
+                spell.noMana = true
+                update()
+                T.eq(table.concat(seen, ","), "true|false,false|true")
+                usable(133, false, true)
+                ctx.character({ spellbook = { tabs = {} } })
+                if recorded then
+                    usable(133, idle, power)
+                    T.eq(C_Spell.IsSpellHarmful(133), true)
+                end
+            end, client)
+        end)
+    end
+end
+
 test("feat/l9-v17-consumers: spell flags and text come from the recording; an unrecorded spell keeps the old answer", function()
     local function f()
         return IsPassiveSpell(1001), IsHarmfulSpell(1002), IsHelpfulSpell(1001), SpellHasRange(1001), IsAutoRepeatSpell(1002), GetSpellSubtext(1001),

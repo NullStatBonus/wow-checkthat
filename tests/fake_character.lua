@@ -9188,11 +9188,13 @@ return function(env)
     d.GetPetExperience = function() local p = S.pet or {}; return p.xp or 0, p.xpMax or 0 end
 
     -- ===== spells (wiki: API GetSpellLink, GetSpellSubtext, IsPassiveSpell, IsUsableSpell, IsSpellKnownOrOverridesKnown, GetSpellCharges) =====
-    local function bookSpell(spell)
+    local function bookSpell(spell, onlyBook)
         local id = spellFrom(spell)
         if not id then return nil end
-        for _, s in ipairs((book())) do if s.id == id then return s end end
-        return spellOf(id)
+        for _, tab in ipairs(S.spellbook.tabs) do
+            for _, s in ipairs(tab.spells or {}) do if s.id == id then return s end end
+        end
+        if not onlyBook then return spellOf(id) end
     end
     function tipSource.SetSpellByID(id)
         local spell = bookSpell(id)
@@ -9333,6 +9335,29 @@ return function(env)
     end
     function st.spellUsability(s)
         return not (s and (s.passive or s.disabled or s.noMana)), s ~= nil and s.noMana and true or false
+    end
+    -- Keep the idle recording (or tracked typed default) for fields the fixture omits.
+    function st.installSpellFlags()
+        local function wrap(member, field)
+            local source = st.installedFrom["C_Spell." .. member]
+            if source ~= "fake_recorded.lua" and source ~= "fake_typed.lua" then return end
+            local before = C_Spell[member]
+            st.installedFrom["C_Spell." .. member] = "character-state"
+            C_Spell[member] = function(...)
+                local s = bookSpell((...), true)
+                if s then
+                    if field and s[field] ~= nil then return not not s[field] end
+                    if not field and (s.noMana ~= nil or s.passive ~= nil or s.disabled ~= nil) then
+                        return st.spellUsability(s)
+                    end
+                end
+                return before(...)
+            end
+        end
+        wrap("IsSpellUsable")
+        wrap("IsSpellPassive", "passive")
+        wrap("IsSpellHelpful", "helpful")
+        wrap("IsSpellHarmful", "harmful")
     end
     d.IsUsableSpell = function(spell)
         if spell == nil then return end

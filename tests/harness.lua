@@ -6161,6 +6161,7 @@ function H.level8(st, env)
             for _, path in ipairs(fn()(st, env.recorded or {}, ctx)) do installed[#installed + 1] = path end
         end
     end
+    if st.installSpellFlags then st.installSpellFlags() end
     if st.installFallbacks then
         st.installFallbacks(installed)
         st.installFallbacks = nil
