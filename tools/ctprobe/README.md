@@ -164,3 +164,9 @@ for retry. The probe stores only numeric readings. It uses its own text and
 does not read player input. This short sequence omits layout changes and the
 full method sweep. It cannot replace W23 or establish the cause of a historical
 difference by itself.
+
+From the CheckThat checkout, run
+`python3 tools/preview_calibration.py /path/to/CTProbe.lua quick`.
+The comparison reads the newest quick sample for one client. It shows both
+builds and lists differences in cursor readings in setter order. It writes
+no fixtures. A difference across builds needs review before changing the model.

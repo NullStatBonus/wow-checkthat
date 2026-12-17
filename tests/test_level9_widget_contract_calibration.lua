@@ -25,11 +25,8 @@ local function compare(actual, expected, path)
     end
 end
 
--- Locations, generated names and scale depend on the host. HTML height still needs matching context (#899).
+-- Locations, generated names and scale depend on the host. Era HTML height still needs matching context (#899).
 local contextual = { GetSourceLocation = true, GetDebugName = true }
-local unresolved = {
-    SimpleHTML = { GetContentHeight = true },
-}
 
 W.both("bare Lua font strings reject text only at level 9", function()
     local label = UIParent:CreateFontString()
@@ -152,7 +149,7 @@ for _, client in ipairs(W.BOTH) do
                 end
                 for name, value in pairs(row.getters) do
                     if not contextual[name] and not (kind == "Frame" and name == "GetEffectiveScale")
-                            and not (unresolved[kind] and unresolved[kind][name]) then
+                            and not (client[1] == "era" and kind == "SimpleHTML" and name == "GetContentHeight") then
                         compare(actual[name], value, kind .. "." .. name)
                         checks = checks + 1
                     end
@@ -162,7 +159,7 @@ for _, client in ipairs(W.BOTH) do
             if recorded > 0 or expected.Frame.methodCount then
                 T.eq(recorded, 266)
                 T.eq(verified, 265)
-                T.eq(checks, client[1] == "era" and 1338 or 1508)
+                T.eq(checks, client[1] == "era" and 1338 or 1509)
             else
                 T.eq(checks, client[1] == "era" and 201 or 215)
             end

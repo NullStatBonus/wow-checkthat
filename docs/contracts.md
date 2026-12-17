@@ -1874,15 +1874,18 @@ at idle. The W19 secure handler reports two true values. These observations
 do not establish behavior during combat.
 
 Historical W23 replay uses the bundled widget recordings. It compares 1,338 of
-1,368 fresh getter values on Era and 1,508 of 1,538 on Forever. W23 recorded
+1,368 fresh getter values on Era and 1,509 of 1,538 on Forever. W23 recorded
 the same effective scale for 14 widget types on each build (about 0.90 on Era
 and 0.99 on Forever). Replay uses the plain frame as the reference for the
 other 13 widgets. This checks scale inheritance only.
 
-Of the remaining 30 readings per client, 14 creation locations have a separate
+Of the remaining 30 Era and 29 Forever readings, 14 creation locations per client have a separate
 check for the probe filename and a positive line number. Exact line numbers
 vary by source revision. The other readings are the scale reference, 14
-generated debug names and one SimpleHTML height result.
+generated debug names and one Era SimpleHTML height result. Fresh SimpleHTML
+content height was zero on Forever 71309. Replay checks that result. Era
+71313 recorded about 71.97 with no assigned text. The simulator returns
+zero in that case. The reason for the difference is unknown (#899).
 
 On Era 71313 and Forever 71309, fresh buttons and check buttons both reported
 pushed text offsets of approximately (2.83661, -2.83661). XML and later setter

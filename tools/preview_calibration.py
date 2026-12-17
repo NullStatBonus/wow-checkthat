@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -137,6 +138,51 @@ def friendly_results(samples, build):
     return results
 
 
+def quick_models():
+    env = verify_toolkit.packaged_env()
+    for key in ("CT_CALIBRATION_LOG", "CT_CALIBRATION_DIR", "CT_RUN_TESTNAME"):
+        env.pop(key, None)
+    result = ct.run_luajit(["tools/preview_widgets.lua"], cwd=ct.ROOT, env=env)
+    if result.returncode or not result.stdout:
+        raise ValueError("quick widget simulation failed")
+    return json.loads(result.stdout.splitlines()[0])
+
+
+def quick(db):
+    samples = db.get("quickWidgets") if isinstance(db, dict) else None
+    if not isinstance(samples, dict) or not samples:
+        raise ValueError("missing /ctp quick readings")
+    versions = {ct._gap_build(build)[:2] for build in samples}
+    models = quick_models()
+    clients = [c for c, m in models.items() if versions == {ct._gap_build(m["build"])[:2]}]
+    if len(clients) != 1:
+        raise ValueError("supply quick readings from one supported client")
+    client = clients[0]
+    model = models[client]
+    build = max(samples, key=ct._gap_build)
+    differences = []
+
+    def compare(saved, simulated, path):
+        if isinstance(simulated, dict) and isinstance(saved, dict) and saved.keys() == simulated.keys():
+            keys = ("SetText", "SetMaxLetters", "SetNumeric", "SetMultiLine", "SetEnabled",
+                    "SetCursorPosition") if path == "cursor" else simulated
+            for key in keys:
+                compare(saved[key], simulated[key], f"{path}.{key}" if path else key)
+        elif isinstance(simulated, list) and isinstance(saved, list) and len(saved) == len(simulated):
+            for i, value in enumerate(simulated):
+                compare(saved[i], value, f"{path}[{i+1}]")
+        elif type(simulated) in (int, float) and type(saved) in (int, float) and math.isfinite(saved):
+            if not math.isclose(saved, simulated, rel_tol=2**-23):
+                differences.append(f"{path} observed {saved} simulated {simulated}")
+        else:
+            raise ValueError("invalid quick widget readings")
+
+    compare(samples[build], model["row"], "")
+    print("Diagnostic only, no credit.", client, "observed", build, "simulated", model["build"])
+    print("\n".join(differences) or "All quick widget readings matched.")
+    return int(bool(differences))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
@@ -145,13 +191,15 @@ def main():
     parser.add_argument("name", nargs="?")
     parser.add_argument("--static", action="store_true", help="test ingestion of captured item or trait data")
     args = parser.parse_args()
-    if args.group == "all":
+    if args.group in ("all", "quick"):
         if args.area or args.name or args.static:
-            parser.error("all takes only the saved file")
+            parser.error(args.group + " takes only the saved file")
     elif not args.area or not args.name:
-        parser.error("supply a group, area and test name or all")
+        parser.error("supply a group, area and test name, all or quick")
     try:
         db = ct.sv_json(args.source).get("CTProbeDB")
+        if args.group == "quick":
+            return quick(db)
         captures = ct.probe_db_gaps(db, args.source)
         if len(captures) != 1:
             raise ValueError("supply observations from exactly one client")

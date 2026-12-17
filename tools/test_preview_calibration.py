@@ -215,3 +215,44 @@ class Preview(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         self.assertIn("exactly one client", output.getvalue())
         compare.assert_not_called()
+
+    def test_quick_replays_both_clients_without_granting_credit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "credit"
+            with patch.dict(os.environ, CT_CALIBRATION_LOG=str(log), CT_RUN_TESTNAME="unrelated"):
+                models = preview.quick_models()
+            self.assertFalse(log.exists())
+        for client, build in (("era", "1.15.9.71313"), ("forever", "1.60.1.71427")):
+            row = models[client]["row"]
+            self.assertEqual(row["cursor"]["SetText"], 5)
+            self.assertEqual(row["cursor"]["SetCursorPosition"], 0)
+            earlier = build.rsplit(".", 1)[0] + ".9999"
+            saved = {"quickWidgets": {earlier: dict(row, htmlHeight=88), build: row}}
+            with patch.object(preview.ct, "sv_json", return_value={"CTProbeDB": saved}), \
+                    patch.object(preview, "quick_models", return_value=models), \
+                    patch.object(sys, "argv", ["preview", "file", "quick"]), \
+                    patch.object(sys, "stdout", io.StringIO()) as out:
+                self.assertEqual(preview.main(), 0)
+                self.assertIn("no credit", out.getvalue())
+                self.assertIn(build, out.getvalue())
+                self.assertIn(models[client]["build"], out.getvalue())
+                saved["quickWidgets"][build] = dict(row, htmlHeight=72,
+                    cursor=dict(row["cursor"], SetNumeric=0, SetEnabled=0))
+                self.assertEqual(preview.main(), 1)
+                text = out.getvalue()
+                self.assertLess(text.index("SetNumeric"), text.index("SetEnabled"))
+                self.assertIn("htmlHeight", text)
+                self.assertNotIn("88", text)
+
+    def test_quick_rejects_invalid_readings_without_disclosing_them(self):
+        models = preview.quick_models()
+        row = models["era"]["row"]
+        with patch.object(preview, "quick_models", return_value=models):
+            for saved in ({}, {"1.15.9.71313": row, "1.60.1.71427": row}, {"12.0.0.12345": row}):
+                with self.assertRaises(ValueError):
+                    preview.quick({"quickWidgets": saved})
+        for bad in (dict(row, cursor={}), dict(row, Button=[1]), dict(row, private="secret"),
+                    dict(row, lineHeight=False), dict(row, height=float("inf")), dict(row, htmlHeight="secret")):
+            with self.assertRaises(ValueError) as error, patch.object(preview, "quick_models", return_value=models):
+                preview.quick({"quickWidgets": {"1.15.9.71313": bad}})
+            self.assertNotIn("secret", str(error.exception))
