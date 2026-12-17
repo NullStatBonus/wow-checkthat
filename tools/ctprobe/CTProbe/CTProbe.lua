@@ -1300,6 +1300,10 @@ local function itemInfo(id, instantOnly)
     local nils = {}
     for p = 2, r.n do if r[p] == nil then nils[#nils + 1] = p - 1 end end
     if type(r[9]) == "number" and r[9] > 0 and r[9] % 1 == 0 then e.maxStack = r[9] end -- GetItemInfo return 8 after pcall
+    -- The pcall status precedes the static item returns. Keep zero, false and empty text.
+    e.minLevel, e.sellPrice, e.expansionID, e.setID = r[6], r[12], r[16], r[17]
+    if type(r[18]) == "boolean" then e.isCraftingReagent = r[18] end
+    if type(r[19]) == "string" then e.itemDescription = r[19] end
     e.nReturns = r.n - 1 -- v17: how many values the client returns, and which of them are nil
     if #nils > 0 then e.nilReturns = nils end
     if inst then

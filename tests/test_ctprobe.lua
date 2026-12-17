@@ -1230,7 +1230,7 @@ test("/ctp harvest items keeps game data only, asks for uncached items and reads
     local h = CTProbeDB.harvest
     T.same(h.items[6948], nil, "the first batch has not reached 6948")
     st.advance(0.1); st.advance(0.1)
-    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, maxStack = 1, nReturns = 13 })
+    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, maxStack = 1, minLevel = 1, sellPrice = 0, nReturns = 13 })
     T.ok(#requested >= 1, "an uncached id the client knows locally is requested")
     for _, id in ipairs(requested) do T.ok(id == 2092, "only an id GetItemInfoInstant knows is asked for, not " .. id) end
     T.eq(h.items[2092], nil, "an item that has not loaded is not stored yet")
@@ -1647,9 +1647,9 @@ end)
 
 test("v17: /ctp harvest items records the return count and nils, the static item fields and the instant row of an uncached id, and nothing about an owner", function()
     local st, fire = probe({ client = "forever", widgets = true })
-    local full = { "Sword", "|Hitem:25|h", 2, 10, 1, "Weapon", "Sword", 1, "INVTYPE_WEAPON", 135000, nil, 2, 7 }
+    local full = { "Sword", "|Hitem:25|h", 2, 10, 1, "Weapon", "Sword", 1, "INVTYPE_WEAPON", 135000, nil, 2, 7, 0, 1, 451, false, "" }
     _G.C_Item = {
-        GetItemInfo = function(id) if id == 25 then return unpack(full, 1, 13) end end,
+        GetItemInfo = function(id) if id == 25 then return unpack(full, 1, 18) end end,
         GetItemInfoInstant = function(id) if id == 26 then return 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 end if id == 25 then return 25, "Weapon", "Sword", "INVTYPE_WEAPON", 135000, 2, 7 end end,
         RequestLoadItemDataByID = function() end,
         GetItemFamily = function() return 0 end,
@@ -1663,14 +1663,16 @@ test("v17: /ctp harvest items records the return count and nils, the static item
     SlashCmdList.CTPROBE("harvest items 25 26")
     st.advance(0.1)
     local e = row(CTProbeDB.harvest.items[25])
-    T.eq(e.nReturns, 13); T.same(e.nilReturns, { 11 }, "the 11th return is nil")
+    T.eq(e.nReturns, 18)
+    T.same({ e.minLevel, e.bindType, e.expansionID, e.setID, e.isCraftingReagent, e.itemDescription }, { 1, 0, 1, 451, false, "" })
+    T.same(e.nilReturns, { 11 }, "the 11th return is nil")
     T.eq(e.family, 0); T.same(e.stats, { ITEM_MOD_STRENGTH_SHORT = 5 }, "uppercase keys with numbers only")
     T.eq(e.spellName, "Spell Name"); T.eq(e.spellID, 4242); T.eq(e.usable, true); T.eq(e.noMana, false); T.eq(e.set, "Set Name"); T.eq(e.isKeystone, false)
     T.same(row(CTProbeDB.harvest.itemsInstant[26]), { n = 7, v = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } }, "an id with no info keeps its instant row")
     T.eq(CTProbeDB.harvest.itemsInstant[25], nil, "an id with info needs no instant row")
     walk(CTProbeDB.harvest.items, function(v) T.ok(v ~= "Item-1-2-3", "a GUID leaked") end)
     for k in pairs(e) do
-        T.ok(({ name = 1, quality = 1, level = 1, equipLoc = 1, icon = 1, classID = 1, subClassID = 1, maxStack = 1, nReturns = 1, nilReturns = 1, family = 1, stats = 1, spellName = 1, spellID = 1,
+        T.ok(({ name = 1, quality = 1, level = 1, equipLoc = 1, icon = 1, classID = 1, subClassID = 1, maxStack = 1, minLevel = 1, sellPrice = 1, bindType = 1, expansionID = 1, setID = 1, isCraftingReagent = 1, itemDescription = 1, nReturns = 1, nilReturns = 1, family = 1, stats = 1, spellName = 1, spellID = 1,
             usable = 1, noMana = 1, set = 1, isKeystone = 1 })[k], "an unexpected item field: " .. k)
     end
 end)

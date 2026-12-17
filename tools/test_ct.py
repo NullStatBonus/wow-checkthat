@@ -1429,6 +1429,46 @@ end)
                              {c: expected for c in events})
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_item_confidence_distinguishes_recorded_nil_from_missing_returns(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.read(id)
+    if rawget(_G, "GetItemInfo") then GetItemInfo(id) end
+    return C_Item.GetItemInfo(id)
+end
+""", "tests/test_info.lua": """
+local ct = ...
+ct.test("missing", function(ctx)
+    ctx.eq(ctx.ns.read(2589), "Linen Cloth")
+end)
+ct.test("complete", function(ctx)
+    C_Item.GetItemInfo(2589) -- test setup alone does not lower confidence
+    local info = {ctx.ns.read(9000001)}
+    ctx.eq(info[1], "Sample")
+    ctx.eq(info[11], 0)
+    ctx.eq(info[17], false)
+    ctx.eq(info[18], "")
+end)
+""", **{client + "-items.json": json.dumps({"items": {"9000001": {
+            "name": "Sample", "quality": 0, "nReturns": 18, "sellPrice": 0,
+            "isCraftingReagent": False, "itemDescription": "",
+            "nilReturns": [4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16]}}})
+            for client in ct.CLIENT_ALIAS}}, bare=True)
+        for case in ("missing", "complete"):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--recordings", folder, "--name", case,
+                                               "--confidence-min", "HIGH", "--format", "json")
+                report = json.loads(out)
+                self.assertEqual(report["failed"], 0, err + out)
+                self.assertEqual(code, int(case == "missing"), err + out)
+                for client in ct.CLIENT_ALIAS:
+                    expected = ["C_Item.GetItemInfo"] if case == "missing" else []
+                    if case == "missing" and client == "era":
+                        expected.append("GetItemInfo")
+                    self.assertEqual(report["confidence"][client].get("chosenDefaults", []), expected)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_merchant_confidence_tracks_only_price_dependent_calls(self):
         folder = self.folder({
             "Core.lua": """
@@ -7667,6 +7707,20 @@ class HarvestV17(unittest.TestCase):
   ["cursor"] = { ["cursorPosition"] = { ["numbers"] = true }, ["leak"] = "a player name", ["x"] = 123.5 } } },
 }
 '''
+
+    def test_static_item_fields_preserve_zero_false_and_empty_description(self):
+        fields = {"minLevel": 0, "sellPrice": 0, "expansionID": 1, "setID": 451,
+                  "isCraftingReagent": False, "itemDescription": ""}
+        self.assertEqual(ct._shape(fields, ct.ITEM_SPEC), fields)
+        self.assertFalse(ct._shape({"setID": 0}, ct.ITEM_SPEC))
+        text = self.SV.replace('["maxStack"] = 5', '["sellPrice"] = 0, ["itemDescription"] = "", ["isCraftingReagent"] = false')
+        text = text.replace('["nReturns"] = 13, ["nilReturns"] = { 11 }', '["nReturns"] = 18, ["nilReturns"] = { 16 }')
+        data = self.read(self.run_recordings(text), "forever-items.json")
+        self.assertEqual(data["rev"], 2)
+        for key in ("sellPrice", "itemDescription", "isCraftingReagent"):
+            self.assertEqual(data["items"]["25"][key], fields[key])
+        self.assertFalse(ct._shape({"sellPrice": -1, "minLevel": 2.5, "expansionID": True,
+                                    "setID": "451", "itemDescription": {}, "isCraftingReagent": 0}, ct.ITEM_SPEC))
 
     def test_stack_limit_is_a_positive_whole_number(self):
         for bad in [0, -1, 1.5, True, "5"]:

@@ -406,7 +406,7 @@ return function(st, rec, ctx)
         local function subName(c, s) local x = classes[c]; x = x and x.sub and x.sub[s]; return x and x.name or nil end
         -- GetItemInfo: nReturns values, with the positions in nilReturns nil. A value the model answered stays; what it lacks is filled.
         local function pack(...) return { n = select("#", ...), ... } end
-        local function info(before)
+        local function info(before, path)
             return function(x, ...)
                 local id = idOf(x)
                 local e = id and items[id]
@@ -420,17 +420,31 @@ return function(st, rec, ctx)
                 local fill = { [1] = e.name, [2] = st.character.itemLink(id, e.name, tonumber(e.quality) or 1), [3] = e.quality, [4] = e.level,
                     [5] = e.minLevel, [8] = e.maxStack, [9] = e.equipLoc, [10] = e.icon, [11] = e.sellPrice,
                     [12] = e.classID, [13] = e.subClassID, [14] = e.bindType, [15] = e.expansionID,
-                    [16] = e.setID, [17] = e.isCraftingReagent }
+                    [16] = e.setID, [17] = e.isCraftingReagent, [18] = e.itemDescription }
                 if e.classID then fill[6] = className(e.classID) end
                 if e.classID and e.subClassID then fill[7] = subName(e.classID, e.subClassID) end
                 for _, p in ipairs(e.nilReturns or {}) do fill[p] = nil end -- a recorded nil fills nothing; it never clears a value the model gave
                 for p, v in pairs(fill) do if r[p] == nil then r[p] = v end end
                 local n = math.max(tonumber(e.nReturns) or r.n, r.n) -- recorded counts never cut a value the model gave
                 for p in pairs(fill) do if p > n then n = p end end
+                -- A recorded arity alone cannot supply the values absent from a partial harvest.
+                if st.onChosen and e.nReturns then
+                    for p = 1, tonumber(e.nReturns) or 0 do
+                        if r[p] == nil then
+                            local recordedNil = false
+                            for _, pos in ipairs(e.nilReturns or {}) do
+                                if pos == p then recordedNil = true; break end
+                            end
+                            if not recordedNil then st.onChosen(path); break end
+                        end
+                    end
+                end
                 return unpack(r, 1, math.max(n, 1))
             end
         end
-        each({ "GetItemInfo", "C_Item.GetItemInfo" }, info, true) -- info merges with the model's answer itself
+        for _, path in ipairs({ "GetItemInfo", "C_Item.GetItemInfo" }) do
+            install(path, function(before) return info(before, path) end, true)
+        end
         local function field(names, get)
             each(names, function(before)
                 return function(x, ...)

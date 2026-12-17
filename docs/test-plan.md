@@ -458,7 +458,7 @@ Use the development probe with a cached Hearthstone on either client.
 
 1. Type `/ctp harvest items 6948 6948`.
    Check: the probe reports that it finished reading items.
-   Log: after the next save, the decoded item row for 6948 contains a positive integer `maxStack` from `GetItemInfo`.
+   Log: after the next save, the decoded item row for 6948 contains a positive integer `maxStack`, numeric `sellPrice` and string `itemDescription` from `GetItemInfo`.
 
 ## 17. Focused Forever readings (CTProbe)
 

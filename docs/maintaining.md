@@ -125,7 +125,7 @@ In a CheckThat checkout, `.venv/bin/python tools/ct.py recordings --src <CTProbe
 CTProbe harvests static game data that is identical for every player:
 
 - `/ctp harvest maps` and `/ctp harvest spells <first> <last>` (v13, #373) record the map tree and spell names and icons.
-- `/ctp harvest items <first> <last>` (v15, expanded in v17) requests uncached items, waits up to 3 seconds for pending responses, and records static item fields (return count, nil positions, family, stats, spell, usability, set, keystone flag, and `GetItemInfoInstant` fallback rows).
+- `/ctp harvest items <first> <last>` (v15, expanded in v17) requests uncached items, waits up to 3 seconds for pending responses, and records static item fields (return count, nil positions, minimum level, stack limit, sell price, expansion, set ID, reagent flag, description, family, stats, spell, usability, set, keystone flag, and `GetItemInfoInstant` fallback rows).
 - `/ctp harvest atlases`, `traits`, `itemclasses`, `spellflags <first> <last>`, and `/ctp measure widgets` (v17) record atlases, static talent trees, item class names, spell flags, and widget defaults.
 - `/ctp collect` (v17, partitioned in v18) runs the full session in bounded parts that each stop for `/reload`. Forever item scans pace to 20 requests per frame. Since v18, harvested rows pack into JSON strings; `ct recordings` reads both v18 strings and v17 tables.
 

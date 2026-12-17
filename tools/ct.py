@@ -3805,10 +3805,11 @@ def _is_text(v, limit=1000):
     return isinstance(v, str) and len(v) <= limit and not re.search(r"[\x00-\x08\x0b-\x1f]", v)
 
 def _shape(v, spec):
-    """Copy of v kept to spec, or None. spec: 'n' number, 'positiveInt' positive integer, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
+    """Copy of v kept to spec, or None. spec: 'n' number, 'positiveInt' positive integer, 'nonnegativeInt' also allows zero, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
     {field: spec} fixed fields, ('map', spec) id-keyed table, ('list', spec). Any key or value the spec does not name is dropped: a rank, a loadout or
     a config name that a probe left in a table never reaches a file."""
     if spec == "n": return v if _is_num(v) else None
+    if spec == "nonnegativeInt": return int(v) if _is_num(v) and v >= 0 and v % 1 == 0 else None
     if spec == "positiveInt": return int(v) if _is_num(v) and v > 0 and v % 1 == 0 else None
     if spec == "s": return v if _is_text(v) else None
     if spec == "b": return v if isinstance(v, bool) else None
@@ -3846,7 +3847,9 @@ def _shape(v, spec):
         return out
     return None
 
-ITEM_SPEC = {"name": "s", "maxStack": "positiveInt", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "bindType": "n", "nReturns": "n", "nilReturns": "nl",
+ITEM_REV2 = {"maxStack": "positiveInt", "minLevel": "nonnegativeInt", "sellPrice": "nonnegativeInt",
+             "expansionID": "nonnegativeInt", "setID": "positiveInt", "isCraftingReagent": "b", "itemDescription": "s"}
+ITEM_SPEC = {**ITEM_REV2, "name": "s", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "bindType": "n", "nReturns": "n", "nilReturns": "nl",
              "family": "n", "spellName": "s", "spellID": "n", "usable": "b", "noMana": "b", "set": "sn", "isKeystone": "b"}
 ATLAS_SPEC = {"width": "n", "height": "n", "leftTexCoord": "n", "rightTexCoord": "n", "topTexCoord": "n", "bottomTexCoord": "n", "tilesHorizontally": "b",
               "tilesVertically": "b", "rawSize": {"x": "n", "y": "n"}, "file": "p", "filename": "p"}
@@ -3988,7 +3991,7 @@ def write_harvest(sv_path, out):
         if not data[kind] and not (kind == "items" and data.get("instant")):
             continue
         body = {kind: data[kind]}
-        if kind == "items" and any("maxStack" in item for item in data[kind].values()):
+        if kind == "items" and any(not ITEM_REV2.keys().isdisjoint(item) for item in data[kind].values()):
             body["rev"] = 2
         if kind == "items" and data.get("instant"):
             body["instant"] = data["instant"]

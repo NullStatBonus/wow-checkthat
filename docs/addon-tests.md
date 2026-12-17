@@ -1328,6 +1328,8 @@ Forever supports additional state in `ctx.character`.
 
 ### Tooltip and collection updates
 
+When an addon calls `C_Item.GetItemInfo` or its Era alias, Level 9 checks the entire result against the recorded return count and nil positions. If a recorded value is missing after replay, the call appears under `chosenDefaults` and confidence cannot exceed PARTIAL. This applies even if the addon reads only the name. Lua cannot identify which results the caller uses. Recorded nils, zero, false and empty text are valid.
+
 Level 9 uses the recorded stack limit and unit sell price when available. To test resale on both clients independently of recording coverage, use `ctx.character({merchant={}, money=0, bags={[0]={slots={{id=2589, count=3, sellPrice=13}}}}})`. Selling this stack pays 39 copper. Set `sellPrice=0` to make an item unsellable.
 
 A merchant row’s `price` is the purchase cost. Supply `sellPrice` for the resale value per unit. Without a supplied or recorded resale value, the simulator treats an existing bag item as unsellable and estimates a newly purchased item’s value at one quarter of the listed price, rounded down. When addon code relies on either assumption, the report lists the call under `chosenDefaults` and limits confidence to PARTIAL. Buying alone does not use the estimate.
