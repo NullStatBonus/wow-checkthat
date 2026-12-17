@@ -618,6 +618,23 @@ end)
 
 -- #273's first slice: offline hook steps run the developer's Lua with a small ctx API.
 local HOOK_TOC, HOOKS = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/hooks/offline_hooks.lua"
+
+test("level 9 reports a missing simulator argument even when the addon ignores it", function()
+    local state, chosen = nil, {}
+    local result = Runner.run({ toc = HOOK_TOC, level = 9, steps = { { hook = "bag" } } }, {
+        loaded = function(_, st) state = st end,
+        chosenDefaults = chosen,
+        hooks = { bag = function(ctx)
+            state.fireEvent("BAG_UPDATE", 0)
+            T.eq(ctx.ns.count, 1)
+            T.eq(chosen["eventPayloads.BAG_UPDATE"], nil)
+            state.fireEvent("BAG_UPDATE")
+            T.eq(ctx.ns.count, 2)
+        end },
+    })
+    T.ok(result.steps[1].ok, result.steps[1].detail)
+    T.eq(chosen["eventPayloads.BAG_UPDATE"], true)
+end)
 local function hk(name, extra) local s = { hook = name }; for k, v in pairs(extra or {}) do s[k] = v end; return s end
 test("hook steps reach the addon's namespace, fire events and are judged like calls", function()
     local r = run({ toc = HOOK_TOC, level = 5, hooks = HOOKS, mocks = { GetItemInfo = { returns = { "x" } } }, steps = {

@@ -404,9 +404,15 @@ local function eventKinds(manifest, surface)
     return kinds
 end
 
+local function wrongEventArity(event, count)
+    return event.payload and (count < event.required or count > event.payload)
+end
+
 local function uncheckedPayload(name, event, kinds, ...)
     if not event or event.documented == false then return true end
-    for i = 1, select("#", ...) do
+    local count = select("#", ...)
+    if wrongEventArity(event, count) then return true end
+    for i = 1, count do
         local field = event.types and event.types[i]
         if not field then return true end
         local alias, optional = field:gsub("%?$", "")
@@ -538,7 +544,7 @@ local function run(spec, opts)
     local function eventProblem(evName, nargs, who)
         local e = events and events[evName]
         if not e then return ("the client has no event %s"):format(tostring(evName)) end
-        if e.payload and (nargs > e.payload or nargs < e.required) then
+        if wrongEventArity(e, nargs) then
             return ("%s carries %d value(s), %d of them always, and %s gives %d"):format(evName, e.payload, e.required, who, nargs)
         end
     end
@@ -880,8 +886,8 @@ local function run(spec, opts)
     -- Fires an event at each frame that registered it. Returns the number of frames, or nil and the error.
     local function deliverEvent(source, ev, ...)
         local fired, observed = 0, false
-        -- An injected fixture can exercise a listener even with an unsupported payload.
-        local unchecked = l9 and source == "injected" and opts.chosenDefaults and events
+        -- Both simulator transitions and explicit injections can supply unsupported arguments.
+        local unchecked = l9 and opts.chosenDefaults and events
             and uncheckedPayload(ev, events[ev], fieldKinds, ...) and ev
         local track = opts.eventSequence or unchecked
         if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then

@@ -1519,6 +1519,44 @@ end)
                 self.assertEqual(row["fidelity"]["chosenDefaults"], gaps)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_simulator_payload_confidence_preserves_delivery_evidence(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local f = CreateFrame("Frame")
+function ns.listen()
+    f:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
+    f:SetScript("OnEvent", function(_, _, previous, current) ns.current = current end)
+end
+""", "tests/test_targets.lua": """
+local ct = ...
+ct.test("target", {scenario="target"}, function(ctx)
+    if ctx.client == "forever" then
+        ctx.character({softinteract={name="Guard", guid="Creature-1"}})
+    end
+    ctx.ns.listen()
+    ctx.character({softinteract={name="Scout", guid="Creature-2"}})
+    ctx.eq(ctx.ns.current, "Creature-2", "acquired")
+end)
+"""}, bare=True)
+        event = "PLAYER_SOFT_INTERACT_CHANGED"
+        order = [{"event": event, "source": "simulator"}]
+        path = Path(folder) / "events.json"
+        path.write_text(json.dumps({c: {"target": {"checks": ["acquired"], "eventSequence": order}}
+                                    for c in ct.CLIENT_ALIAS}))
+        code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--confidence", "--format", "json")
+        self.assertEqual(code, 0, err + out)
+        report = json.loads(out)
+        self.assertEqual(len(report["scenarios"]), 2)
+        for row in report["scenarios"]:
+            self.assertEqual(row["status"], "verified")
+            self.assertEqual(row["matchedEvents"], order)
+            evidence = report["confidence"][row["client"]]
+            missing = row["client"] == "era"
+            self.assertEqual(evidence["level"], "PARTIAL" if missing else "HIGH")
+            for source in (evidence, row.get("fidelity", {})):
+                self.assertEqual(source.get("chosenDefaults", []), ["eventPayloads." + event] if missing else [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_event_confidence_only_counts_unchecked_deliveries_to_the_addon(self):
         folder = self.folder({"Core.lua": """
 local _, ns = ...
