@@ -2385,6 +2385,44 @@ test("/ctp values drops the name of a player-named record, even in capitals", fu
     T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].name, nil); T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].type, 1)
 end)
 
+test("Era finish captures context once outside combat without starting values", function()
+    probe({ client = "era", widgets = true })
+    local combat = true
+    H.stub(_G, "InCombatLockdown", function() return combat end)
+    SlashCmdList.CTPROBE("finish")
+    T.eq(CTProbeDB.inventoryContext, nil)
+    combat = false
+    SlashCmdList.CTPROBE("finish")
+    T.ok(CTProbeDB.inventoryContext[PNS.gaps.build()].calls.UnitLevel)
+    T.eq(CTProbeDB.values, nil)
+    T.ok(has("finish: done"))
+end)
+
+test("Forever finish refreshes only bounded inputs and keeps unrelated or longer answers", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
+    local key = PNS.gaps.build()
+    local old = { n = 2, v = { 1, 2 } }
+    CTProbeDB.values = { [key] = { ["C_Map.GetMapGroupID"] = { ["42"] = old }, GetInventoryItemDurability = { ["9"] = old } } }
+    local maps, count = {}, 0
+    _G.C_Map = { GetMapGroupID = function(id) maps[id] = true; count = count + 1; return nil end }
+    _G.C_GameRules = { GetGameRuleAsFrameStrata = function(id) if id == 100 then return nil end; error("wrong argument") end }
+    _G.GetInventoryItemDurability = function() return nil end
+    _G.C_Spell = { GetSpellDescription = function(id) return id end }
+    SlashCmdList.CTPROBE("finish")
+    for _ = 1, 100 do st.advance(1 / 32) end
+    T.eq(count, 54)
+    T.ok(maps[947] and maps[2652] and maps[1411] and not maps[0])
+    local v = CTProbeDB.values[key]
+    T.eq(v["C_Map.GetMapGroupID"]["42"], old)
+    T.eq(v["C_Map.GetMapGroupID"]["947"].n, 1)
+    T.same(CTProbeDB.inventoryContext[key].calls.frameStrata100, { n = 1, "nil" })
+    T.eq(v.GetInventoryItemDurability["9"], old)
+    T.eq(v["C_Spell.GetSpellDescription"]["133,player"].v[1], 133)
+    T.eq(v["C_Spell.GetSpellDescription"]["0"], nil)
+    T.ok(has("finish: done"))
+end)
+
 test("Forever values refresh merges only previously answered names and resumes after combat", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
     local key = PNS.gaps.build()

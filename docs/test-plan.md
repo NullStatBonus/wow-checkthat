@@ -352,6 +352,9 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
    On Forever with a prior build saved, use `/ctp values refresh` after the four numbered parts.
    Check: The scan shows its progress and asks for a reload when done.
    Log: `values refresh: done` and existing current-build readings remain in `CTProbeDB.values`.
+   On each client, follow the [final collection checklist](../tools/ctprobe/finish.md) and type `/ctp finish`.
+   Check: Chat asks for a reload when the readings are ready.
+   Log: `finish: done; /reload to save` and `CTProbeDB.inventoryContext[build].calls`.
 16. **Collect everything in parts (CTProbe v18).** Stand still in a city, out of combat, with only CTProbe loaded. Type `/ctp collect`. After each reload prompt (at most 10 parts on Forever, 5 on Era), type `/reload` and then `/ctp collect`. Run `/ctp collect status` once mid-run.
    Check: each part stops and prompts you to reload; `/ctp collect status` shows saved parts; a reload never restarts the run automatically; if Forever prompts you to open the talent window, press N once and close it; the final part announces completion; entering combat pauses collection and resumes after combat; no freeze, crash, or script error occurs.
    Log: `CTProbeDB.collect.running` is `false` and `part` equals `M`; `CTProbeDB.harvest.items`, `spells`, `spellflags` and `atlases` hold string-packed rows; `traits` and `itemclasses` are present; `CTProbeDB.measure.widgets.sections` lists nine sections; `shapes` and `values` hold their functions; no personal names, loadouts, ranks, or cursor coordinates appear; `ct recordings --src <CTProbe.lua> -o <scratch folder>` writes `<client>-items.json`, `-spells.json`, `-atlases.json`, `-spellflags.json`, `-traits.json`, `-itemclasses.json`, and `-widgets.json`.

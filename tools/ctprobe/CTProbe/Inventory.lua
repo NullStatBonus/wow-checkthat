@@ -171,3 +171,45 @@ function ns.inventory(arg)
     frame:SetScript("OnUpdate", step)
     ns.say(("inventory: checking %d queries. Combat pauses the scan."):format(#jobs))
 end
+
+-- Same-frame context for readings that the paced inventory samples separately.
+function ns.inventoryContext()
+    if not CTProbeDB or InCombatLockdown() then return end
+    local calls = {}
+    local function capture(fn, ...)
+        return observe(fn(...))
+    end
+    local function sample(key, fn, ...)
+        if type(fn) ~= "function" then calls[key] = { missing = true }; return end
+        local ok, row = pcall(capture, fn, ...)
+        calls[key] = ok and row or { error = true }
+    end
+    local function group(owner, names)
+        local api = _G[owner]
+        for name in names:gmatch("%S+") do sample(owner .. "." .. name, api and api[name]) end
+    end
+    group("C_TransmogCollection", "IsUsingDefaultFilters AreAllCollectionTypeFiltersChecked AreAllSourceTypeFiltersChecked IsSearchDBLoading HasAnyAppearance")
+    group("C_TransmogOutfitInfo", "IsEquippedGearOutfitDisplayed")
+    group("C_ChatInfo", "GetNumActiveChannels GetGeneralChannelID GetGeneralChannelLocalID")
+    group("C_PaperDollInfo", "IsRangedSlotShown CanAutoEquipCursorItem")
+    sample("rangedItemID", GetInventoryItemID, "player", 18)
+    sample("cursorKindType", GetCursorInfo and function() return (GetCursorInfo()) end)
+    sample("UnitClass", UnitClass, "player")
+    sample("UnitLevel", UnitLevel, "player")
+    group("C_QuestLog", "GetNumQuestLogEntries GetNumQuestWatches GetTrivialRange")
+    group("C_MountJournal", "GetNumMounts GetNumDisplayedMounts HasDisplayableMount IsUsingDefaultFilters")
+
+    if ns.gaps.build() == "1.60.1.71427" then sample("frameStrata100", C_GameRules and C_GameRules.GetGameRuleAsFrameStrata, 100) end
+    local scratch = {}
+    sample("table.isfrozen.before", table.isfrozen, scratch)
+    local function result(...)
+        local first = ...
+        if not (issecretvalue and issecretvalue(first)) then calls.freezeIdentity = observe(first == scratch) end
+        return ...
+    end
+    sample("table.freeze", table.freeze and function() return result(table.freeze(scratch)) end)
+    sample("table.isfrozen.after", table.isfrozen, scratch)
+
+    CTProbeDB.inventoryContext = CTProbeDB.inventoryContext or {}
+    CTProbeDB.inventoryContext[ns.gaps.build()] = { calls = calls }
+end
