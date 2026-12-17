@@ -18,6 +18,28 @@ return function(env)
         def("C_FrameManager.GetFrameVisibilityState", function(kind) return st.frameVisibility[kind] == true end)
     end
     local function copy(t) if type(t) ~= "table" then return t end; local c = {}; for k, v in pairs(t) do c[k] = copy(v) end; return c end
+    -- Explicit assumptions for named widgets only. Never retain a widget reference.
+    capi.areas.widgetEffects = function(rows)
+        if rows == false then S.widgetEffects = nil; return end
+        local function finite(n) return type(n) == "number" and math.abs(n) < math.huge end
+        assert(type(rows) == "table", "widgetEffects needs a map of frame names")
+        local effects = {}
+        for name, row in pairs(rows) do
+            assert(type(name) == "string" and name ~= "" and type(row) == "table", "widgetEffects needs named rows")
+            local step, index = row.stepSeconds, row.takeActorIndex
+            assert(step == nil or finite(step) and step > 0, "widgetEffects needs positive stepSeconds")
+            assert(row.centerX == nil and row.centerY == nil or finite(row.centerX) and finite(row.centerY),
+                "widgetEffects needs both centerX and centerY")
+            assert(index == nil or finite(index) and index > 0 and index % 1 == 0, "widgetEffects needs a positive takeActorIndex")
+            assert(row.resetComposition == nil or row.resetComposition == true, "widgetEffects.resetComposition needs true")
+            local effect = { stepSeconds = step, takeActorIndex = index, centerX = row.centerX, centerY = row.centerY,
+                resetComposition = row.resetComposition }
+            for k in pairs(row) do assert(effect[k] ~= nil, "widgetEffects has an unknown input") end
+            if step then effect.elapsedSeconds = 0 end
+            effects[name] = effect
+        end
+        S.widgetEffects = effects
+    end
     local function nonnegativeInteger(n) return type(n) == "number" and n >= 0 and n % 1 == 0 end
     local function checkedList(rows, check, message)
         if type(rows) ~= "table" then error(message, 0) end
@@ -1071,6 +1093,9 @@ return function(env)
         capi.areas.auctions = function(v)
             local old, events = S.auctions, {}
             local a = copy(v or {})
+            assert(a.captureStartAuction == nil or (client == "era" and type(a.captureStartAuction) == "boolean"),
+                "auctions.captureStartAuction needs an Era boolean")
+            if client == "era" then a.startAuctionRequest = nil end
             for _, key in ipairs({ "dropNextQuery", "failNextBrowse" }) do
                 assert(a[key] == nil or (client == "forever" and type(a[key]) == "boolean"),
                     "auctions." .. key .. " needs a Forever boolean")
@@ -1370,7 +1395,7 @@ return function(env)
                 if not a.open then return end
                 a.open = false
                 a.pending, a.requests, a.query, a.sell, a.selection, a.browse = nil, nil, nil, nil, nil, nil
-                a.post, a.postWarning, a.bidRequest = nil, nil, nil
+                a.post, a.postWarning, a.bidRequest, a.startAuctionRequest = nil, nil, nil, nil
                 fire("AUCTION_HOUSE_CLOSED")
             end)
             local function cancelCost(r)
@@ -1417,6 +1442,24 @@ return function(env)
                 local item = bag and bag.slots[from.slot]
                 if item == (sell and sell.item) then return item, bag end
             end
+            -- The legacy five-argument shape is historical. Only trace the
+            -- request from an opted-in sell slot. PostAuction handles sales.
+            def("StartAuction", function(...)
+                local a, path = S.auctions, "StartAuction"
+                local bid, buyout, duration, size, stacks = ...
+                local sell = a.sell
+                local item = a.open == true and a.captureStartAuction == true and sellSource(sell)
+                if item and not a.post and select("#", ...) == 5 and auctionQuantity(bid)
+                    and (buyout == 0 or (auctionQuantity(buyout) and buyout >= bid))
+                    and auctionQuantity(duration) and duration <= 3
+                    and auctionQuantity(size) and size <= sell.stackCount
+                    and auctionQuantity(stacks) and size * stacks <= item.count then
+                    a.startAuctionRequest = {
+                        minBid = bid, buyoutPrice = buyout, runTime = duration, stackSize = size, numStacks = stacks,
+                    }
+                    if st.onChosen then st.onChosen(path, "inferred") end
+                elseif st.onDefault then st.onDefault(path, ...) end
+            end)
             def("ClickAuctionSellItemButton", function()
                 local a, c = S.auctions, C()
                 if a.open ~= true or a.post then return end
@@ -2637,6 +2680,17 @@ return function(env)
         local function kioskSession()
             return (S.account.kioskEnabled == true and S.account.kioskSession) or {}
         end
+        -- These queries only expose supplied fixture booleans.
+        local function inferredBoolean(path, read)
+            def(path, function(...)
+                local value = read()
+                if type(value) == "boolean" and select("#", ...) == 0 then
+                    if st.onChosen then st.onChosen(path, "inferred") end
+                    return value
+                elseif st.onEmpty then st.onEmpty(path, ...) end
+            end)
+        end
+        inferredBoolean("C_Debug.DashboardIsEnabled", function() return S.account.debugDashboardEnabled end)
         -- Both AccountLogin files unpack three fields. Only a boolean enters
         -- the fixture. Never read login details from the host or account.
         def("Kiosk.GetKioskLoginInfo", function(...)
@@ -2676,6 +2730,10 @@ return function(env)
             -- Housing Glue and CharacterCreate use the optional template index.
             def("Kiosk.GetCharacterTemplateSetIndex", function() return kioskSession().templateSetIndex end)
         elseif client == "forever" then
+            inferredBoolean("Kiosk.ShouldDeleteAllCharacters", function() return kioskSession().shouldDeleteAllCharacters end)
+            inferredBoolean("C_WoWLabsMatchmaking.IsWowLabsMatchmakingMember", function()
+                return S.account.wowLabsMatchmakingMember
+            end)
             -- Gamescom2025 Game.lua reads these flags before updating its splash.
             def("Kiosk.IsInLobby", function() return kioskSession().isInLobby end)
             def("Kiosk.IsHousingResetPending", function() return kioskSession().isHousingResetPending end)
@@ -2737,6 +2795,12 @@ return function(env)
             end
             assert(not v or v.kioskEnabled == nil or type(v.kioskEnabled) == "boolean",
                 "account.kioskEnabled needs a boolean")
+            assert(not v or v.debugDashboardEnabled == nil or type(v.debugDashboardEnabled) == "boolean",
+                "account.debugDashboardEnabled needs a boolean")
+            if client == "forever" then
+                assert(not v or v.wowLabsMatchmakingMember == nil or type(v.wowLabsMatchmakingMember) == "boolean",
+                    "account.wowLabsMatchmakingMember needs a boolean")
+            end
             local kiosk = v and v.kioskSession
             if kiosk ~= nil and kiosk ~= false then
                 assert(type(kiosk) == "table", "account.kioskSession needs a table")
@@ -2747,6 +2811,8 @@ return function(env)
                     assert(kiosk.templateSetIndex == nil or nonnegativeInteger(kiosk.templateSetIndex),
                         "account.kioskSession.templateSetIndex needs a nonnegative integer")
                 elseif client == "forever" then
+                    assert(kiosk.shouldDeleteAllCharacters == nil or type(kiosk.shouldDeleteAllCharacters) == "boolean",
+                        "account.kioskSession.shouldDeleteAllCharacters needs a boolean")
                     local kinds = Enum.KioskExperience
                     assert(kiosk.isHousingResetPending == nil or type(kiosk.isHousingResetPending) == "boolean",
                         "account.kioskSession.isHousingResetPending needs a boolean")
@@ -3236,6 +3302,24 @@ return function(env)
     do
         local set = capi.areas.lootHistory
         local function finite(n) return type(n) == "number" and n > -math.huge and n < math.huge end
+        if client == "era" then
+            -- Expiration is an opaque fixture option. The clock and roll
+            -- history do not depend on this value.
+            def("C_LootHistory.GetExpiration", function(...)
+                local path = "C_LootHistory.GetExpiration"
+                if S.lootHistory.expiration ~= nil and select("#", ...) == 0 then
+                    if st.onChosen then st.onChosen(path, "inferred") end
+                    return S.lootHistory.expiration
+                elseif st.onEmpty then st.onEmpty(path, ...) end
+            end)
+            def("C_LootHistory.SetExpiration", function(...)
+                local path, value = "C_LootHistory.SetExpiration", ...
+                if S.lootHistory.expiration ~= nil and select("#", ...) == 1 and finite(value) and value >= 0 then
+                    S.lootHistory.expiration = value
+                    if st.onChosen then st.onChosen(path, "inferred") end
+                elseif st.onEmpty then st.onEmpty(path, ...) end
+            end)
+        end
         local function update(v)
             local old = S.lootHistory
             local out = set(v)
@@ -3285,6 +3369,9 @@ return function(env)
             return out
         end
         capi.areas.lootHistory = function(v)
+            if type(v) == "table" and v.expiration ~= nil and client == "era" then
+                assert(finite(v.expiration) and v.expiration >= 0, "lootHistory.expiration needs a nonnegative finite number")
+            end
             if type(v) ~= "table" or v.encounterInfos == nil then return update(v) end
             assert(type(v.encounterInfos) == "table", "lootHistory.encounterInfos needs a list")
             local seen, count = {}, 0
@@ -4022,7 +4109,7 @@ return function(env)
                 for _, key in ipairs({ "selectedID", "previewID" }) do
                     assert(m[key] == nil or ids[m[key]], "garrison.monument needs a known " .. key)
                 end
-                for _, key in ipairs({ "listResult", "selectionResult", "saveResult" }) do
+                for _, key in ipairs({ "listResult", "selectionResult", "saveResult", "open" }) do
                     assert(m[key] == nil or type(m[key]) == "boolean", "garrison.monument needs a boolean " .. key)
                 end
             end
@@ -4053,6 +4140,17 @@ return function(env)
                 if byID(m, id) then m.previewID = id end
             end)
             trophy("RevertAppearanceToSaved", function(m) m.previewID = m.selectedID end)
+            -- The close event is documented. An explicitly open fixture
+            -- lets the call exercise its consumer without loading the panel.
+            def("C_Trophy.MonumentCloseMonumentUI", function(...)
+                local path = "C_Trophy.MonumentCloseMonumentUI"
+                local m = S.garrison.monument
+                if m and m.open == true and select("#", ...) == 0 then
+                    m.open = false
+                    if st.onChosen then st.onChosen(path, "inferred") end
+                    event("GARRISON_MONUMENT_CLOSE_UI")
+                elseif st.onEmpty then st.onEmpty(path, ...) end
+            end)
             trophy("SaveSelection", function(m, id)
                 local row = byID(m, id)
                 if not row or row.lockCode ~= global("MATCH_CONDITION_SUCCESS") then return end
@@ -12650,9 +12748,19 @@ return function(env)
         local achievements = (C() or {}).achievements or {}
         local row = type(id) == "number" and achievements[id]
         if type(row) ~= "table" then return 0 end
+        if row.rewardResults then
+            if st.onChosen then st.onChosen("GetAchievementNumRewards", "inferred") end
+            return #row.rewardResults
+        end
         local count = row.numRewards
         if type(count) == "number" and count >= 0 and count % 1 == 0 then return count end
         return type(row.rewardItemID) == "number" and row.rewardItemID > 0 and 1 or 0
+    end)
+    def("GetAchievementReward", function(...)
+        local id, index = ...
+        local row = select("#", ...) == 2 and type(id) == "number" and ((C() or {}).achievements or {})[id]
+        local rewards = type(row) == "table" and row.rewardResults
+        return env.inferredTuple("GetAchievementReward", rewards and rewards[index], ...)
     end)
 
     -- Blizzard_UIWidgetManager.lua: a snapshot refresh enumerates the set, while a single
@@ -17755,6 +17863,7 @@ return function(env)
                 error("archaeology needs a races list or false", 0)
             end
             if value.canScan ~= nil and type(value.canScan) ~= "boolean" then error("archaeology.canScan needs a boolean", 0) end
+            if value.iconResults ~= nil then env.validateInferredList("archaeology.iconResults", value.iconResults) end
             local function checkArtifact(a)
                 if type(a) ~= "table" or type(a.name) ~= "string"
                     or (a.cost ~= nil and type(a.cost) ~= "number") or (a.bonus ~= nil and type(a.bonus) ~= "number")
@@ -17812,6 +17921,10 @@ return function(env)
             return p and p.name or _G.ARCHAEOLOGY
         end)
         def("GetNumArchaeologyRaces", function() return #research.races end)
+        def("ArchaeologyGetIconInfo", function(...)
+            local results = select("#", ...) == 1 and research.iconResults
+            return env.inferredTuple("ArchaeologyGetIconInfo", results and results[(...)], ...)
+        end)
         def("CanScanResearchSite", function() return research.canScan == true end)
         def("GetArchaeologyRaceInfo", function(index)
             local r = race(index)
@@ -17943,10 +18056,16 @@ return function(env)
         capi.areas.arrowCallouts = function(ids)
             if ids == false then S.arrowCallouts = nil; return end
             assert(type(ids) == "table", "arrowCallouts needs an ID set")
+            local hide = ids.hide
+            if ids.ids ~= nil then
+                assert(type(ids.ids) == "table" and type(hide) == "boolean",
+                    "arrowCallouts needs an ID set and a hide boolean")
+                ids = ids.ids
+            end
             for id, enabled in pairs(ids) do
                 assert(nonnegativeInteger(id) and enabled == true, "invalid arrowCallouts ID")
             end
-            S.arrowCallouts = { ids = copy(ids), requests = {} }
+            S.arrowCallouts = { ids = copy(ids), requests = {}, hide = hide }
         end
         def(path, function(...)
             local id = ...
@@ -17954,6 +18073,17 @@ return function(env)
             if calls and select("#", ...) == 1 and calls.ids[id] then
                 calls.requests[#calls.requests + 1] = id
                 if st.onChosen then st.onChosen(path) end
+            elseif st.onEmpty then st.onEmpty(path, ...) end
+        end)
+        -- ArrowCalloutFrame identifies callouts by ID. A local fixture can
+        -- remove an ID without assuming which client event the API fires.
+        def("C_ArrowCalloutManager.HideCallout", function(...)
+            local path = "C_ArrowCalloutManager.HideCallout"
+            local id = ...
+            local calls = S.arrowCallouts
+            if calls and calls.hide == true and select("#", ...) == 1 and calls.ids[id] then
+                calls.ids[id] = nil
+                if st.onChosen then st.onChosen(path, "inferred") end
             elseif st.onEmpty then st.onEmpty(path, ...) end
         end)
     end

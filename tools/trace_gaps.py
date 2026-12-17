@@ -11,7 +11,7 @@ import ct
 
 CLIENTS = ("era", "forever")
 OWNERS = {"addon", "stock", "dependency", "test", "unknown"}
-PHASES = {"load", "call", "simulator", "registration", "injected"}
+PHASES = {"load", "call", "simulator", "registration", "registration-refused", "injected"}
 SYMBOL = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 CODE_PATH = re.compile(r"(?:[A-Za-z0-9_ .-]+/)*[A-Za-z0-9_ .-]+\.(?:lua|xml)", re.IGNORECASE)
 
@@ -124,7 +124,7 @@ def observations(rows, names):
             if type(line) is int and line > 0:
                 item["line"] = line
         first.setdefault((name, owner, phase, event, via, mock), item)
-        if not mock and (via or owner) in {"addon", "stock"} and phase not in {"registration", "injected"}:
+        if not mock and (via or owner) in {"addon", "stock"} and phase not in {"registration", "registration-refused", "injected"}:
             reached.add(name)
     return {"observed": [first[key] for key in sorted(first)], "missed": sorted(names.keys() - reached)}
 
@@ -137,7 +137,7 @@ def scope_feedback(client, build, observed):
         if item.get("mock") or (item.get("via") or item["owner"]) not in {"addon", "stock"}:
             continue
         name, phase = item["name"], item["phase"]
-        if phase == "injected":
+        if phase in {"injected", "registration-refused"}:
             continue
         if phase == "registration":
             kind = "listenerRegistration"

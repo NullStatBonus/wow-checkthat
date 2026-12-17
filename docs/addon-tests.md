@@ -411,6 +411,68 @@ For a failure, replace the final update with `ctx.state({voicePlayback={utteranc
 
 Changes to `voice.pttPressed`, `voice.silenced`, `voice.speakForMeAllowed` and `voice.speakForMe` update their respective listeners. Provider selection affects speech availability and activity. Set `pushToTalkSetting` on an existing channel for its separate string callback.
 
+## Conditional compatibility fixtures
+
+Use these level 9 options when a test depends on an assumption in the [support rubric](support-rubric.md). A supplied result that the addon uses records `inferred.<name>` in `chosenDefaults`. Confidence stays PARTIAL. Omit the assumption in a separate test to check the fallback. These options do not activate unavailable features.
+
+### Exercise unavailable subscriptions
+
+In a test that depends on registration at startup, supply the character snapshot before the addon loads.
+
+```lua
+ct.test("falls back to the current bank event", {
+    clients = { "forever" },
+    state = { unavailableEvents = { PLAYERBANKBAGSLOTS_CHANGED = true } },
+}, function(ctx)
+    ctx.ok(ctx.ns.bankFrame:IsEventRegistered("BANK_TABS_CHANGED"))
+    ctx.ok(not ctx.ns.bankFrame:IsEventRegistered("PLAYERBANKBAGSLOTS_CHANGED"))
+end)
+```
+
+Replace `ctx.ns.bankFrame` with the frame under test. For a later registration, set `ctx.character({ unavailableEvents = { ACCOUNT_MONEY = true } })` on Era. Era also accepts `HONOR_LEVEL_UPDATE` and `SUPER_TRACKING_CHANGED`. Use `unavailableEvents = false` to allow future registrations again. Existing subscriptions remain intact. The frame does not register the selected event. The test does not assume a particular native error, change event validity or send the event. A refused attempt is traceable as `registration-refused` and the addon records `inferred.eventRegistration.<event>`.
+
+### Supply unknown result fields
+
+Use a tuple such as `{ n = 3, [1] = 42, [3] = false }` for three results with a nil in the middle. Set `n` from 0 through 64, including trailing nils. Each read returns a fresh copy. Only the supplied field layout is tested. The numbers below are test inputs.
+
+```lua
+local result = { n = 3, [1] = 42, [3] = false }
+ctx.character({
+    achievements = { [5] = { rewardResults = { result } } },
+    lfg = { roleCheck = { members = { { roleResult = result } } } },
+})
+```
+
+| Read | Input and selection rule |
+|---|---|
+| Achievement | `GetAchievementReward(5, 1)` selects the first result. `GetAchievementNumRewards(5)` uses the list length. An explicit count must match. |
+| Group finder | `GetLFGRoleUpdateMember(1)` selects the first member of the active role check. `GetNumScenarios()` counts `lfg.scenarioChoiceOrder` when supplied. |
+| Inspection | Put `inspectResult` on `target.specializations[i].talents[j]`. After inspection is ready, `GetInspectTalent(i,j)` uses only the same target GUID. |
+| PvP | Set `pvp.warGameQueueStatus` for the zero-argument read. On Era, `pvp.arenaSeasonUsesTeams=true` and `pvp.arenaTeams[i].gdfInfo` supply the team query. |
+| Forever talent | Map `traits.pvpTalentIDsBySpecialization[specID][index]` to a known `traits.pvpTalentInfo` ID. The getter uses the existing ID result. |
+| Forever trade | Put separate tuples in `trade.playerCurrency` and `trade.targetCurrency` for an open trade. A request alone has no offer. |
+| Forever archaeology | Use `ctx.state({ archaeology = { races = {}, iconResults = { result } } })`. The getter uses a one-based index. |
+| Forever treasure picker | Supply `quests.treasurePicker={questID=71, items={result}}`. Read the count or an item by index and optional matching quest ID. |
+| Forever task map | Supply `quests.taskPOIOrder[mapID]` with an ordered list of IDs. Select that map. Pass a fresh table to `GetTaskPOIs` for eligible task IDs. The no-argument form has no inferred result. |
+
+### Choose a local effect
+
+- In `ctx.character`, set `guild.masterAbsent` on a named guild. This does not confer permissions. For loot, supply `loot.portraitTexture` and a loot row. `SetLootPortrait(frame)` updates the existing `frame.PortraitContainer.portrait` texture.
+- In `ctx.state`, set `account.debugDashboardEnabled`. On Forever, set `account.wowLabsMatchmakingMember`, or set `account.kioskEnabled=true` with `account.kioskSession.shouldDeleteAllCharacters`. All are booleans. No session starts or ends. Level 7 or later also accepts an explicit startup or runtime mock of `Kiosk.ShouldDeleteAllCharacters` when the selected client lists that function. A mock remains separate from a fixture.
+- Use `ctx.state({arrowCallouts={ids={[42]=true}, hide=true}})` to let a hide call remove ID 42. On Forever, `garrison.monument={trophies={}, open=true}` permits a local close and its callback once.
+- On Era, `ctx.state({lootHistory={expiration=0}})` lets the setter and getter share a nonnegative number. No roll expires. With `auctions={open=true, captureStartAuction=true}`, fill a sell slot. Inspect `ctx.state().auctions.startAuctionRequest` for the legacy five-argument request. No item moves and no listing posts through this call.
+- For a named widget, provide only the effects you intend to test. The sample values specify assumptions. The offline clock, rendered image and native actor ownership stay outside the test.
+
+```lua
+ctx.state({ widgetEffects = {
+    Preview = { stepSeconds = 0.25, centerX = -13, centerY = 8 },
+    InputBox = { resetComposition = true },
+    Scene = { takeActorIndex = 2 },
+} })
+```
+
+Inspect `ctx.state().widgetEffects.Preview` for `elapsedSeconds` after `AdvanceTime()` or the two coordinates after `ZeroCachedCenterXY()`. With `input.composing=true`, only the focused edit box can reset composition. The first successful `TakeActor()` removes the specified index from the scene list once. Clear all assumptions with `ctx.state({widgetEffects=false})`. Other named widgets and anonymous widgets keep their ordinary defaults.
+
 ## Instance, map and service callbacks
 
 At level 9, call `SetTaxiBenchmarkMode` or `SetAllowLowLevelRaid` with a boolean. Each change sends one enable or disable event. Repeating the value sends none.
@@ -1491,7 +1553,7 @@ On both clients, add `playerName`, `displayTime` in seconds and `enableBossEmote
 For informational text, use `ctx.state({incomingInfo={id=LE_GAME_ERR_QUEST_ACCEPTED_S,args={"Errand"}}})`. The harness resolves the message in the selected client's strings.
 
 To test a timed spell prompt, set a `player.spellConfirmations` row with `live=true`, `spellID`, `confirmType`, `text`, a positive `duration` and numeric `currencyID`, `currencyCost`, `difficultyID`, `displayItemID`, `itemContext` and `treasureContextLevel`. Advance the clock to time out an unanswered prompt. Forever also accepts `journalInstanceID` and `journalEncounterID`.
-For a completed Era battleground, supply both team totals and the maximum. The existing `UPDATE_BATTLEFIELD_SCORE` callback can then read `GetBattlegroundPoints(0)` and `GetBattlegroundPoints(1)`.
+For a completed battleground on either client, supply both team totals and the maximum. The existing `UPDATE_BATTLEFIELD_SCORE` callback can then read `GetBattlegroundPoints(0)` and `GetBattlegroundPoints(1)`.
 
 ```lua
 ctx.character({ pvp = { match = {
@@ -1500,9 +1562,9 @@ ctx.character({ pvp = { match = {
 } } })
 ```
 
-Team 0 is Horde and team 1 is Alliance. The example supplies the totals. Set a score to zero for a shutout. An incomplete pair fails fixture validation. Omit `teamPoints` to keep the original two numeric defaults. The simulator never derives scores from the winner. Forever keeps its defaults.
+Team 0 is Horde and team 1 is Alliance. The example supplies the totals. Set a score to zero for a shutout. An incomplete pair fails fixture validation. Omit `teamPoints` to keep the original two numeric defaults. The simulator never derives scores from the winner.
 
-An addon read of these supplied scores records `inferred.GetBattlegroundPoints` under `chosenDefaults`. This limits confidence to PARTIAL and keeps the required scenario conditional. The caller establishes how the addon uses scores. The client’s actual response remains unknown.
+An addon read of these supplied scores records `inferred.GetBattlegroundPoints` under `chosenDefaults`. This limits confidence to PARTIAL and keeps the required scenario conditional. The caller establishes how the addon uses scores. The scored match response remains unknown.
 
 For a war game, set `pvp.warGameInvite={challenger="Rival",mapName="Gulch",timeout=20,tournamentRules=false}`. The reply records a decision. Supply match state separately.
 

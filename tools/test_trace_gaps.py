@@ -105,6 +105,7 @@ class TraceGaps(unittest.TestCase):
             hit("ACCOUNT_MONEY", "registration"),
             hit("ACCOUNT_MONEY", "injected"),
             hit("HONOR_LEVEL_UPDATE", "injected"),
+            hit("HONOR_LEVEL_UPDATE", "registration-refused"),
             hit("SUPER_TRACKING_CHANGED", "simulator", event="SUPER_TRACKING_CHANGED"),
             hit("SUPER_TRACKING_CHANGED", "registration", owner="stock", via="test"),
             hit("GetAchievementReward", mock="unmatched"),
@@ -121,6 +122,7 @@ class TraceGaps(unittest.TestCase):
             {"name": "SUPER_TRACKING_CHANGED", "scope": "deferred", "evidence": ["simulatedDelivery"]},
         ])
         self.assertIn("ACCOUNT_MONEY", report["missed"])
+        self.assertIn("HONOR_LEVEL_UPDATE", report["missed"])
 
     def test_scope_feedback_does_not_apply_another_build_or_clients_policy(self):
         hit = {"name": "C_Debug.ToggleWindDebugMenu", "owner": "addon", "phase": "call"}

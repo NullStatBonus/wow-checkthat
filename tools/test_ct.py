@@ -1570,7 +1570,7 @@ end)
                 self.assertIn("table.freeze", evidence["chosenDefaults"])
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
-    def test_inferred_team_points_limit_only_the_era_scenario(self):
+    def test_inferred_team_points_limit_the_supplied_scenario(self):
         folder = self.folder({
             "Core.lua": """
 local _, ns = ...
@@ -1588,13 +1588,115 @@ ct.test("scores", {scenario="scores"}, function(ctx)
 end)
 """,
         }, bare=True)
-        cases = {"era": {"scores": ["first", "second"]}}
-        got = ct.addon_tests(folder, client="era", check_scenarios=cases, gap_trace={"era": {"GetBattlegroundPoints": True}})
-        row, = ct.scenario_report(got, cases)
-        self.assertEqual(row["status"], "verified", got["results"])
-        self.assertEqual(row["fidelity"], {"chosenDefaults": ["inferred.GetBattlegroundPoints"]})
-        self.assertEqual(ct.confidence_report(got)["era"]["level"], "PARTIAL")
-        self.assertEqual(got["gapTrace"]["era"][0]["name"], "GetBattlegroundPoints")
+        for client in ("era", "forever"):
+            cases = {client: {"scores": ["first", "second"]}}
+            got = ct.addon_tests(folder, client=client, check_scenarios=cases, gap_trace={client: {"GetBattlegroundPoints": True}})
+            row, = ct.scenario_report(got, cases)
+            self.assertEqual(row["status"], "verified", got["results"])
+            self.assertEqual(row["fidelity"], {"chosenDefaults": ["inferred.GetBattlegroundPoints"]})
+            self.assertEqual(ct.confidence_report(got)[client]["level"], "PARTIAL")
+            self.assertEqual(got["gapTrace"][client][0]["name"], "GetBattlegroundPoints")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_reviewed_inferences_are_attributed_to_real_addon_calls(self):
+        # The addon owns the calls. Supplying fixtures from a test must never earn native agreement.
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.sample(era, events)
+    local f = CreateFrame("Frame")
+    for event in pairs(events) do f:RegisterEvent(event) end
+    f.PortraitContainer = {portrait = f:CreateTexture()}
+    SetLootPortrait(f)
+    GetAchievementReward(5, 1)
+    GetInspectTalent(1, 1)
+    GetLFGRoleUpdateMember(1)
+    GetNumScenarios()
+    GetWarGameQueueStatus()
+    GetBattlegroundPoints(1)
+    GuildMasterAbsent()
+    C_ArrowCalloutManager.HideCallout(42)
+    C_Debug.DashboardIsEnabled()
+    local model = CreateFrame("PlayerModel", "ProbePreview", UIParent)
+    model:AdvanceTime()
+    model:ZeroCachedCenterXY()
+    local box = CreateFrame("EditBox", "ProbeBox", UIParent)
+    box:SetFocus()
+    box:ResetInputMode()
+    local scene = CreateFrame("ModelScene", "ProbeScene", UIParent)
+    scene:CreateActor()
+    scene:TakeActor()
+    if era then
+        C_LootHistory.SetExpiration(2)
+        C_LootHistory.GetExpiration()
+        GetArenaTeamGdfInfo(1)
+        StartAuction(10, 30, 1, 2, 3)
+    else
+        ArchaeologyGetIconInfo(1)
+        GetNumTreasurePickerItems()
+        GetTreasurePickerItemInfo(1)
+        GetPvpTalentInfoBySpecialization(71, 2)
+        GetPlayerTradeCurrency()
+        GetTargetTradeCurrency()
+        GetTaskPOIs({})
+        C_Trophy.MonumentCloseMonumentUI()
+        C_WoWLabsMatchmaking.IsWowLabsMatchmakingMember()
+        Kiosk.ShouldDeleteAllCharacters()
+    end
+end
+""",
+            "tests/test_inference.lua": """
+local ct = ...
+ct.test("conditional", function(ctx)
+    local era = ctx.client == "era"
+    local events = era and {ACCOUNT_MONEY=true, SUPER_TRACKING_CHANGED=true, HONOR_LEVEL_UPDATE=true}
+        or {PLAYERBANKBAGSLOTS_CHANGED=true}
+    local row = {n=2, [2]=7}
+    ctx.character({unavailableEvents=events, achievements={[5]={rewardResults={row}}},
+        target={name="Inspectee", class="WARRIOR", guid="Player-1-00000001",
+            specializations={{talents={{id=10, inspectResult=row}}}}},
+        loot={portraitTexture=42,{money=1}}, guild={name="Order", masterAbsent=false},
+        lfg={roleCheck={members={{roleResult=row}}}, scenarioChoiceOrder={}},
+        pvp={warGameQueueStatus=row, arenaSeasonUsesTeams=era or nil,
+            arenaTeams=era and {{name="Order", size=2, gdfInfo=row}} or nil,
+            match={kind="battleground", state=Enum.PvPMatchState.Complete, winner=0, duration=72,
+                teamPoints={[0]=1750,[1]=900,maxPoints=1800}}}})
+    ctx.state({arrowCallouts={ids={[42]=true},hide=true},
+        widgetEffects={ProbePreview={stepSeconds=1,centerX=1,centerY=2},ProbeScene={takeActorIndex=1},
+                       ProbeBox={resetComposition=true}}})
+    if era then
+        ctx.character({bags={[0]={slots={{id=81,name="Cloth",count=6}}}}})
+        ctx.state({lootHistory={expiration=0}, auctions={open=true,captureStartAuction=true},
+                   account={debugDashboardEnabled=false}})
+        C_Container.PickupContainerItem(0,1)
+        ClickAuctionSellItemButton(nil,"LeftButton")
+    else
+        ctx.state({archaeology={races={},iconResults={row}}, garrison={monument={open=true,trophies={}}},
+            account={debugDashboardEnabled=false,kioskEnabled=true,kioskSession={shouldDeleteAllCharacters=false},
+                     wowLabsMatchmakingMember=false}})
+        ctx.character({quests={treasurePicker={questID=71,items={row}}, taskPOIOrder={[1411]={}}},
+            trade={playerCurrency=row,targetCurrency=row}, traits={pvpTalentInfo={[17]={name="Guard",spellID=52}},
+                pvpTalentIDsBySpecialization={[71]={[2]=17}}}})
+        C_QuestLog.SetMapForQuestPOIs(1411)
+    end
+    NotifyInspect("target")
+    ctx.advance(0.01)
+    ctx.ns.sample(era,events)
+end)
+""",
+        }, bare=True)
+        scopes = json.loads((Path(ROOT) / "tools/gap-scope.json").read_text())
+        for client, policy in scopes.items():
+            expected = set(policy["required"] + policy["deferred"])
+            got = ct.addon_tests(folder, client=client, gap_trace={client: dict.fromkeys(expected, True)})
+            self.assertEqual([r["ok"] for r in got["results"]], [True], got["results"])
+            confidence = ct.confidence_report(got)[client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            choices = {name[len("inferred."):].removeprefix("eventRegistration.")
+                       for name in confidence["chosenDefaults"] if name.startswith("inferred.")}
+            self.assertEqual(choices, expected)
+            calls = {row["name"] for row in got["gapTrace"][client] if row["owner"] == "addon"}
+            self.assertEqual(calls, expected)
 
     def test_unknown_frame_templates_lower_only_the_calling_addons_confidence(self):
         folder = self.folder({

@@ -9,6 +9,42 @@ import ui_source as ui
 
 
 class UISourceTest(unittest.TestCase):
+    def test_support_rubric_matches_pinned_decisions_and_provider_scopes(self):
+        policy = json.loads((ui.ROOT / "tools/gap-scope.json").read_text())
+        models = json.loads((ui.ROOT / "tools/model-scopes.json").read_text())
+        rubric = (ui.ROOT / "docs/support-rubric.md").read_text()
+        expected, inferred, recorded = {}, set(), {}
+        for client, decisions in policy.items():
+            self.assertIn(decisions["build"], rubric)
+            for group in ("required", "deferred", "excluded"):
+                for name in decisions[group]:
+                    expected[client, name] = group
+            for target, _, category, scope, names in models:
+                if target in ("both", client) and scope == "inferred":
+                    for name in names.split():
+                        inferred.add((client, "widgetMethods." + name if category == "widgetMethods" else name))
+        for line in rubric.splitlines():
+            if not line.startswith(("| Era |", "| Forever |")):
+                continue
+            client, api, scope, result, behavior, upgrade = (c.strip() for c in line.strip("|").split("|"))
+            key = client.lower(), api.strip("`")
+            self.assertNotIn(key, recorded)
+            recorded[key] = scope.lower()
+            self.assertTrue(behavior and upgrade, key)
+            if scope == "Excluded":
+                self.assertEqual(result, "Excluded", key)
+                self.assertNotIn(key, inferred)
+            elif result == "Subscription":
+                self.assertTrue(key[1].isupper(), key)
+                self.assertNotIn(key, inferred)
+            else:
+                self.assertIn(result, {"Lookup", "State", "Request", "Widget"}, key)
+                self.assertIn(key, inferred)
+        self.assertEqual(recorded, expected)
+        self.assertEqual(len(recorded), 51)
+        self.assertEqual(len(inferred.intersection(expected)), 42)
+        self.assertEqual(sum(group == "excluded" for group in recorded.values()), 5)
+
     def test_support_scope_separates_operator_effects_from_queries(self):
         era = {"C_Debug.ToggleDebugCharInfo", "C_Debug.ToggleWindDebugMenu", "Kiosk.ShutdownSession"}
         for client, build, required, excluded in (

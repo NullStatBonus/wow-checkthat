@@ -228,7 +228,7 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
     targettarget = "UNIT_TARGET", softenemy = "PLAYER_SOFT_ENEMY_CHANGED", softfriend = "PLAYER_SOFT_FRIEND_CHANGED",
     softinteract = "PLAYER_SOFT_INTERACT_CHANGED" }
 -- Apply restrictions before any unit builds event payloads for this snapshot.
-local AREAS = { "secrets", "player", "buildOptions", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
+local AREAS = { "secrets", "player", "buildOptions", "unavailableEvents", "equipment", "bags", "auras", "quests", "spellbook", "flyouts", "talents", "actionbars", "group", "invitation", "lockouts", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "guildInvitation", "discord", "currencies", "cooldowns", "cursor",
     "instance", "stats", "rest", "known", "active", "merchant", "trade", "loot", "screen", "location", "input", "cinematic", "markers", "casting", "questgiver", "craft", "trainer",
     "lootRolls", "lootNotifications", "itemNotifications", "eclipseDirectionNotice", "pvp", "bindings", "channels", "bnet", "mirror", "macros",
@@ -490,6 +490,28 @@ return function(env)
         if S.buildOptions then return S.buildOptions[name] end
     end
     local pending -- the events a set() collects
+    -- A caller can establish the lookup without establishing the native result
+    -- layout. Keep holes and trailing nils explicit, and never lend a fixture.
+    function env.validateInferredTuple(name, row)
+        need(type(row) == "table" and (row.n == 0 or isID(row.n)) and row.n <= 64,
+            name .. " needs a tuple with n between 0 and 64")
+        for key in pairs(row) do
+            need(key == "n" or (isID(key) and key <= row.n), name .. " has a field outside its tuple")
+        end
+    end
+    function env.inferredTuple(name, row, ...)
+        if row == nil or row == false then
+            if st.onEmpty then st.onEmpty(name, ...) end
+            return
+        end
+        env.validateInferredTuple(name, row)
+        if st.onChosen then st.onChosen(name, "inferred") end
+        return unpack(copy(row), 1, row.n)
+    end
+    function env.validateInferredList(name, rows)
+        recordList(rows, name)
+        for _, row in ipairs(rows) do env.validateInferredTuple(name, row) end
+    end
     local function ev(name, ...) pending[#pending + 1] = { name, n = select("#", ...) + 1, ... } end
     local function prior(path) -- what an earlier fake file installed under this name (the idle answer)
         local ns, member = path:match("^([^%.]+)%.(.+)$")
@@ -625,6 +647,17 @@ return function(env)
         end
         need(spec.targetBearing == nil or type(spec.targetBearing) == "number" and math.abs(spec.targetBearing) < math.huge,
             who .. ".targetBearing needs a finite angle")
+        if type(spec.specializations) == "table" then
+            for _, specialization in pairs(spec.specializations) do
+                if type(specialization) == "table" and type(specialization.talents) == "table" then
+                    for _, talent in pairs(specialization.talents) do
+                        if type(talent) == "table" and talent.inspectResult ~= nil then
+                            env.validateInferredTuple(who .. ".specializations.talents.inspectResult", talent.inspectResult)
+                        end
+                    end
+                end
+            end
+        end
         validatePowerByType(spec.powerByType)
         validateMobThreat(spec.threatByMob)
         validateHealthAdjustment(spec.percentMaxHealthAdjusted)
@@ -2171,6 +2204,45 @@ return function(env)
                 out[i] = poi.questID
             end
         end
+        if client == "forever" then
+            -- The historical optional-table signature does not establish output shape or ordering.
+            -- The fixture names the IDs to fill, in order, from the current task map.
+            d.GetTaskPOIs = function(...)
+                local out = ...
+                local map = d["C_QuestLog.GetMapForQuestPOIs"]()
+                local order = S.quests.taskPOIOrder and S.quests.taskPOIOrder[map]
+                if select("#", ...) == 1 and type(out) == "table" and order then
+                    local eligible = {}
+                    for _, poi in ipairs(pois(map, true)) do
+                        if poi.questID then eligible[poi.questID] = true end
+                    end
+                    local i = 0
+                    for _, id in ipairs(order) do
+                        if eligible[id] then
+                            i = i + 1
+                            out[i] = id
+                        end
+                    end
+                    if st.onChosen then st.onChosen("GetTaskPOIs", "inferred") end
+                elseif st.onEmpty then st.onEmpty("GetTaskPOIs", ...) end
+            end
+            -- Picker responses are fixture tuples. Ordinary quest rewards do not populate them.
+            d.GetNumTreasurePickerItems = function(...)
+                local picker = S.quests.treasurePicker
+                if select("#", ...) == 0 and picker then
+                    if st.onChosen then st.onChosen("GetNumTreasurePickerItems", "inferred") end
+                    return #picker.items
+                end
+                if st.onEmpty then st.onEmpty("GetNumTreasurePickerItems", ...) end
+            end
+            d.GetTreasurePickerItemInfo = function(...)
+                local index, questID = ...
+                local picker = S.quests.treasurePicker
+                local row = select("#", ...) <= 2 and picker and isID(index)
+                    and (questID == nil or questID == picker.questID) and picker.items[index]
+                return env.inferredTuple("GetTreasurePickerItemInfo", row, ...)
+            end
+        end
         if client == "era" then
             -- Use the fixture list before visibility filtering. Native ordering is unmeasured. (gap R13)
             d.QuestPOIGetQuestIDByIndex = function(...)
@@ -2725,6 +2797,13 @@ return function(env)
         if inspect then return end
         local t = tab(i, pet, group); local x = t and t.talents and t.talents[j]
         if x then return talentName(x), x.icon or QM, x.tier or 1, x.column or 1, x.rank or 0, x.maxRank or 1, false, eligible(t, x), (x.rank or 0) + (x.preview or 0), eligible(t, x, true) end
+    end
+    -- No native tuple is established for this legacy read. Expose only an explicitly supplied talent result.
+    d.GetInspectTalent = function(...)
+        local specIndex, talentIndex = ...
+        local spec = select("#", ...) == 2 and isID(specIndex) and isID(talentIndex) and tab(specIndex, false, nil, true)
+        local talent = spec and spec.talents and spec.talents[talentIndex]
+        return env.inferredTuple("GetInspectTalent", talent and talent.inspectResult, ...)
     end
     d.GetTalentLink = function(i, j) local t = tab(i); local x = t and t.talents and t.talents[j]; if x and x.id then return ("|cff4e96f7|Htalent:%d:%d|h[%s]|h|r"):format(x.id, x.rank or 0, talentName(x)) end end
     d.GetUnspentTalentPoints = function(inspect, pet, group)
@@ -4016,6 +4095,15 @@ return function(env)
                 CanGuildPromote = "canPromote", CanGuildDemote = "canDemote", CanGuildRemove = "canRemove", CanViewGuildRecipes = "canViewRecipes" }) do
                 d[name] = function() return can(key) end
             end
+            -- The absence flag is explicit. Replacement eligibility also depends on guild permissions.
+            d.GuildMasterAbsent = function(...)
+                local absent = guild().masterAbsent
+                if absent ~= nil and select("#", ...) == 0 then
+                    if st.onChosen then st.onChosen("GuildMasterAbsent", "inferred") end
+                    return absent
+                end
+                if st.onEmpty then st.onEmpty("GuildMasterAbsent", ...) end
+            end
             d.CanReplaceGuildMaster = function() return not leader() and guild().canReplaceMaster == true end
             for name, key in pairs({ AreGuildEventsEnabled = "eventsEnabled", IsEncounterGuildNewsEnabled = "encounterNewsEnabled",
                 IsGuildReputationEnabled = "reputationEnabled", IsDiscordStreamSeparate = "discordStreamSeparate" }) do
@@ -4540,6 +4628,24 @@ return function(env)
     -- ===== loot window, trainer, inspect, platform, movement =====
     local function lootSlots() return S.loot or {} end
     local function lootAt(slot) local x = lootSlots()[slot]; if x and x.looted then return nil end; return x end -- a taken slot stays empty
+    -- The hand signature supplies a frame. Reuse its existing PortraitFrame texture
+    -- with the explicit loot asset, without guessing what was looted.
+    d.SetLootPortrait = function(...)
+        local frame = ...
+        local asset = lootSlots().portraitTexture
+        if asset and select("#", ...) == 1 and type(frame) == "table"
+            and rawget(frame, "_frames8") == st.frames and frame:IsObjectType("Frame") then
+            local container = rawget(frame, "PortraitContainer")
+            local portrait = type(container) == "table" and rawget(container, "portrait")
+            if type(portrait) == "table" and rawget(portrait, "_frames8") == st.frames
+                and portrait:IsObjectType("Texture") then
+                portrait:SetTexture(asset)
+                if st.onChosen then st.onChosen("SetLootPortrait", "inferred") end
+                return
+            end
+        end
+        if st.onDefault then st.onDefault("SetLootPortrait", ...) end
+    end
     if client == "forever" then
         -- GamepadActionBars sets the override before interacting and expects it to reset after autoloot.
         d["C_AutoLoot.SetUseAutoLootToggle"] = function(enabled)
@@ -7380,6 +7486,11 @@ return function(env)
         -- TradeFrame and the TRADE popup. An incoming request does not expose an open offer.
         local function openTrade() return S.trade and not S.trade.request end
         if client == "forever" then
+            for name, side in pairs({ GetPlayerTradeCurrency = "playerCurrency", GetTargetTradeCurrency = "targetCurrency" }) do
+                d[name] = function(...)
+                    return env.inferredTuple(name, openTrade() and select("#", ...) == 0 and S.trade[side], ...)
+                end
+            end
             d.SetTradeCurrency = function(...)
                 local kind, amount = ...
                 if openTrade() and S.trade.traceCurrency and select("#", ...) == 2
@@ -12229,6 +12340,10 @@ return function(env)
                     S.pvp.arenaTeamRosterShowOffline = enabled
                 elseif st.onEmpty then st.onEmpty("SetArenaTeamRosterShowOffline", ...) end
             end
+            d.GetArenaTeamGdfInfo = function(...)
+                local team = select("#", ...) == 1 and arenaTeam(...)
+                return env.inferredTuple("GetArenaTeamGdfInfo", team and team.gdfInfo, ...)
+            end
             d.GetArenaTeam = function(index)
                 local team = arenaTeam(index)
                 if team then
@@ -12383,18 +12498,22 @@ return function(env)
         d["C_PvP.IsInRatedMatchWithDeserterPenalty"] = function() return active() and rated() and match().deserterPenalty == true end
         d["C_PvP.CanSurrenderArena"] = function() return active() and arena() and match().canSurrender == true end
         -- WorldStateFrame and PVPMatchResults convert the instance timers from milliseconds.
-        d.GetBattlefieldWinner = d["C_PvP.GetActiveMatchWinner"]
-        if client == "era" then
-            -- #982: the addon reads opposing team IDs. Neither score nor the limit follows from the winner.
-            d.GetBattlegroundPoints = function(team)
-                local points = complete() and match().teamPoints
-                if points and (team == 0 or team == 1) then
-                    if st.onChosen then st.onChosen("GetBattlegroundPoints", "inferred") end
-                    return points[team], points.maxPoints
-                end
-                if st.onDefault then st.onDefault("GetBattlegroundPoints", team) end
-                return 0, 0
+        d.GetBattlefieldWinner = function()
+            -- #990: each open-world capture had one nil result. The namespaced
+            -- API and in-progress match continue to use their own contracts.
+            if not match() and (not S.instance or S.instance.type == "none") then return nil end
+            return d["C_PvP.GetActiveMatchWinner"]()
+        end
+        -- The two pins share a team argument and two numeric results at idle.
+        -- Scored matches require both explicit values. No winner or widget conversion.
+        d.GetBattlegroundPoints = function(team, ...)
+            local points = complete() and match().teamPoints
+            if points and (team == 0 or team == 1) and select("#", ...) == 0 then
+                if st.onChosen then st.onChosen("GetBattlegroundPoints", "inferred") end
+                return points[team], points.maxPoints
             end
+            if st.onDefault then st.onDefault("GetBattlegroundPoints", team, ...) end
+            return 0, 0
         end
         d.GetBattlefieldInstanceRunTime = function() return d["C_PvP.GetActiveMatchDuration"]() * 1000 end
         d.GetBattlefieldInstanceExpiration = function()
@@ -12474,6 +12593,10 @@ return function(env)
         -- PvpInfoDocumentation, BattlefieldFrame, Blizzard_PVPUI and QueueStatusFrame.
         -- Catalog, lock list, live queues and active matches have independent indices.
         local function installBattlefields()
+            d.GetWarGameQueueStatus = function(...)
+                return env.inferredTuple("GetWarGameQueueStatus",
+                    S.pvp and select("#", ...) == 0 and S.pvp.warGameQueueStatus, ...)
+            end
             local function p() return S.pvp or {} end
             local function api(k, fn) d["C_PvP." .. k] = fn end
             local function zone() return st.capi.get().zonePvP or {} end
@@ -16054,6 +16177,12 @@ return function(env)
             local r = dungeon(id)
             if r then return id, r.typeID, r.subtypeID end
         end
+        d.GetLFGRoleUpdateMember = function(...)
+            local i = ...
+            local members = list((lfg().roleCheck or {}).members)
+            local member = select("#", ...) == 1 and isID(i) and i <= #members and members[i]
+            return env.inferredTuple("GetLFGRoleUpdateMember", type(member) == "table" and member.roleResult, ...)
+        end
         d.GetLFGRoleUpdateBattlegroundInfo = function()
             return (lfg().roleCheck or {}).battlegroundName
         end
@@ -16325,6 +16454,14 @@ return function(env)
                         if ids then return read(ids, ...) end
                         if st.onEmpty then st.onEmpty(name, ...) end
                     end
+                end
+                d.GetNumScenarios = function(...)
+                    local choices = lfg().scenarioChoiceOrder
+                    if select("#", ...) == 0 and choices then
+                        if st.onChosen then st.onChosen("GetNumScenarios", "inferred") end
+                        return #choices
+                    end
+                    if st.onEmpty then st.onEmpty("GetNumScenarios", ...) end
                 end
                 catalog("GetScenariosChoiceOrder", "scenarioChoiceOrder", function(ids, out) return refill(out, ids) end)
                 catalog("GetNumRandomScenarios", "randomScenarios", function(ids) return #ids end)
@@ -18036,6 +18173,16 @@ return function(env)
                         row.row, row.column, row.known, row.grantedByAura
                 end
             end
+            d.GetPvpTalentInfoBySpecialization = function(...)
+                local specID, index = ...
+                local bySpec = list(traits().pvpTalentIDsBySpecialization)
+                local id = select("#", ...) == 2 and isID(specID) and isID(index) and bySpec[specID] and bySpec[specID][index]
+                if id and list(traits().pvpTalentInfo)[id] then
+                    if st.onChosen then st.onChosen("GetPvpTalentInfoBySpecialization", "inferred") end
+                    return d.GetPvpTalentInfoByID(id)
+                end
+                if st.onEmpty then st.onEmpty("GetPvpTalentInfoBySpecialization", ...) end
+            end
             -- TalentFrameBase uses the return value to accept or reject a predicted selection.
             d.LearnPvpTalent = function(id, index)
                 if not d["C_SpecializationInfo.CanPlayerUsePVPTalentUI"]() or _G.InCombatLockdown() then return false end
@@ -18845,6 +18992,22 @@ return function(env)
         end
         return copy(v)
     end
+    -- An inferred no-subscription branch. An omitted or cleared area preserves
+    -- ordinary registration, and neither setting changes validity or event delivery.
+    local unconfirmedEventRegistrations = {
+        ["1.15.9.71313"] = { ACCOUNT_MONEY = true, SUPER_TRACKING_CHANGED = true, HONOR_LEVEL_UPDATE = true },
+        ["1.60.1.71427"] = { PLAYERBANKBAGSLOTS_CHANGED = true },
+    }
+    function build.unavailableEvents(v)
+        need(type(v) == "table", "unavailableEvents maps unconfirmed events to true")
+        local allowed = st.surface and unconfirmedEventRegistrations[st.surface.build]
+        for name, unavailable in pairs(v) do
+            local row = env.events and env.events[name]
+            need(unavailable == true and allowed and allowed[name] and row and row.documented == false,
+                "unavailableEvents maps unconfirmed events for this build to true")
+        end
+        return copy(v)
+    end
     function build.player(v)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
         for _, key in ipairs({ "realmOffsetMinutes", "serverLocalOffsetSeconds" }) do
@@ -19289,6 +19452,21 @@ return function(env)
             need(v.treasurePickerCacheFlush == nil or type(v.treasurePickerCacheFlush) == "boolean",
                 "quests.treasurePickerCacheFlush must be boolean")
             out.treasurePickerCacheFlush = v.treasurePickerCacheFlush
+            local picker = v.treasurePicker
+            if picker ~= nil then
+                need(type(picker) == "table" and isID(picker.questID), "quests.treasurePicker needs a questID")
+                env.validateInferredList("quests.treasurePicker.items", picker.items)
+                out.treasurePicker = copy(picker)
+            end
+            local order = v.taskPOIOrder
+            if order ~= nil then
+                need(type(order) == "table", "quests.taskPOIOrder needs lists by map ID")
+                for map, ids in pairs(order) do
+                    need(isID(map), "quests.taskPOIOrder needs a map ID")
+                    validateIDs("quests.taskPOIOrder", ids)
+                end
+                out.taskPOIOrder = copy(order)
+            end
         end
         if v.mapActionSpell ~= nil then
             local row = v.mapActionSpell
@@ -20285,6 +20463,11 @@ return function(env)
         if out.roleCheck then
             need(type(out.roleCheck) == "table", "lfg.roleCheck needs a record")
             references(out.roleCheck.slots, "lfg.roleCheck.slots")
+            for _, member in ipairs(list(out.roleCheck.members)) do
+                if type(member) == "table" and member.roleResult ~= nil then
+                    env.validateInferredTuple("lfg.roleCheck.members[].roleResult", member.roleResult)
+                end
+            end
         end
         if out.partyID then references({out.partyID}, "lfg.partyID") end
         local backfill = out.backfill
@@ -20383,6 +20566,17 @@ return function(env)
             end
             need(v.glyphUseSpellID == nil or isID(v.glyphUseSpellID), "traits.glyphUseSpellID needs a spell ID")
         end
+        if v.pvpTalentIDsBySpecialization ~= nil then
+            need(client == "forever" and type(v.pvpTalentIDsBySpecialization) == "table",
+                "traits.pvpTalentIDsBySpecialization needs a Forever map")
+            for specID, indexes in pairs(v.pvpTalentIDsBySpecialization) do
+                need(isID(specID) and type(indexes) == "table", "traits.pvpTalentIDsBySpecialization needs positive specialization IDs")
+                for index, id in pairs(indexes) do
+                    need(isID(index) and isID(id) and type(v.pvpTalentInfo) == "table" and type(v.pvpTalentInfo[id]) == "table",
+                        "traits.pvpTalentIDsBySpecialization needs a known talent ID for each positive index")
+                end
+            end
+        end
         local garden = v.ardenwealdGarden
         if garden ~= nil then
             need(client == "forever" and type(garden) == "table", "traits.ardenwealdGarden needs a Forever garden record")
@@ -20405,6 +20599,14 @@ return function(env)
     build.raidProfiles = tableArea("raidProfiles is a list of named profiles")
     function build.achievements(v)
         need(type(v) == "table", "achievements is keyed by achievement ID")
+        for id, row in pairs(v) do
+            if type(row) == "table" and row.rewardResults ~= nil then
+                need(isID(id), "achievements.rewardResults needs an achievement ID")
+                env.validateInferredList("achievements.rewardResults", row.rewardResults)
+                need(row.numRewards == nil or row.numRewards == #row.rewardResults,
+                    "achievements.rewardResults must match numRewards")
+            end
+        end
         validateIDs("achievements.latestUpdatedStats", v.latestUpdatedStats)
         for _, rows in pairs(list(v.comparisons)) do
             validateIDs("achievements.comparisons.latestUpdatedStats", list(rows).latestUpdatedStats)
@@ -20577,6 +20779,7 @@ return function(env)
     end
     function build.guild(v)
         need(type(v) == "table" and v.name, "guild is { name =, rank =, rankIndex =, ranks = {}, members = {}, bank = { tabs = {}, money = n } }")
+        need(v.masterAbsent == nil or type(v.masterAbsent) == "boolean", "guild.masterAbsent needs a boolean")
         if v.creationDate ~= nil then
             local date = v.creationDate
             need(type(date) == "table" and isID(date[1]) and date[1] <= 12 and isID(date[2]) and date[2] <= 31
@@ -20729,7 +20932,10 @@ return function(env)
     function build.loot(v)
         need(type(v) == "table", "loot is a list of items, or { money = copper }")
         need(v.handle == nil or isID(v.handle), "loot.handle needs a positive window ID")
-        local out = { fishing = v.fishing, handle = v.handle }
+        local portrait = v.portraitTexture
+        need(portrait == nil or isID(portrait) or (type(portrait) == "string" and portrait ~= ""),
+            "loot.portraitTexture needs a texture file ID or path")
+        local out = { fishing = v.fishing, handle = v.handle, portraitTexture = portrait }
         for i, x in ipairs(v) do out[i] = type(x) == "table" and x.money and copy(x) or itemOf(x) end
         return out
     end
@@ -20881,6 +21087,7 @@ return function(env)
     end
     function build.pvp(v)
         need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }")
+        if v.warGameQueueStatus ~= nil then env.validateInferredTuple("pvp.warGameQueueStatus", v.warGameQueueStatus) end
         need(v.arenaSeasonActive == nil or (client == "era" and type(v.arenaSeasonActive) == "boolean"),
             "pvp.arenaSeasonActive needs an Era boolean")
         need(v.arenaSeasonUsesTeams == nil or (client == "era" and type(v.arenaSeasonUsesTeams) == "boolean"),
@@ -20903,6 +21110,7 @@ return function(env)
                     local n = team[key]
                     need(n == nil or (type(n) == "number" and n >= 0 and n <= 1), field .. "." .. key .. " must be between 0 and 1")
                 end
+                if team.gdfInfo ~= nil then env.validateInferredTuple(field .. ".gdfInfo", team.gdfInfo) end
                 need(team.captain == nil or type(team.captain) == "boolean", field .. ".captain needs a boolean")
                 need(team.rosterSelection == nil or (type(team.roster) == "table"
                     and isID(team.rosterSelection) and team.roster[team.rosterSelection] ~= nil),
@@ -21109,9 +21317,9 @@ return function(env)
                 "a complete pvp.match needs a winner and duration")
             local points = m.teamPoints
             if points ~= nil then
-                need(client == "era" and m.kind == "battleground" and m.state == _G.Enum.PvPMatchState.Complete
+                need(m.kind == "battleground" and m.state == _G.Enum.PvPMatchState.Complete
                     and type(points) == "table" and isID(points.maxPoints),
-                    "pvp.match.teamPoints needs a completed Era battleground and positive maxPoints")
+                    "pvp.match.teamPoints needs a completed battleground and positive maxPoints")
                 -- A missing opponent must never turn into a shutout.
                 for team = 0, 1 do
                     local n = points[team]
@@ -21187,6 +21395,10 @@ return function(env)
     end
     function build.trade(v)
         need(type(v) == "table" and copper(v.playerMoney or 0) and copper(v.targetMoney or 0), "trade holds playerMoney and targetMoney in copper")
+        for _, side in ipairs({ "playerCurrency", "targetCurrency" }) do
+            need(v[side] == nil or client == "forever", "trade." .. side .. " needs Forever")
+            if v[side] ~= nil then env.validateInferredTuple("trade." .. side, v[side]) end
+        end
         need(v.traceCurrency == nil or (client == "forever" and type(v.traceCurrency) == "boolean"),
             "trade.traceCurrency needs a Forever boolean")
         need(v.canBecomeBoundForTrade == nil or type(v.canBecomeBoundForTrade) == "boolean",

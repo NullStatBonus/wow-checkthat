@@ -429,6 +429,44 @@ function X.ToggleInputLanguage(self)
     runScript(self, "OnInputLanguageChanged", nextLanguage)
 end
 function X.IsInIMECompositionMode(self) return focused == self and input(self).composing == true end
+
+-- The pinned methods take and return no values. Effects are opt-in hypotheses
+-- for a specific named frame, never a native clock, renderer or ownership claim.
+local function inferredEffect(method, apply)
+    local name = "widgetMethods." .. method
+    return function(self, ...)
+        record(self, method, ...)
+        local frames = rawget(self, "_frames8")
+        local st = frames and frames.st
+        local effects = st and st.capi and st.capi.get().widgetEffects
+        local row = effects and effects[H.widgetName(self)]
+        if row and select("#", ...) == 0 and apply(self, row) then
+            if st.onChosen then st.onChosen(name, "inferred") end
+        elseif st and st.onDefault then st.onDefault(name) end
+    end
+end
+X.AdvanceTime = inferredEffect("AdvanceTime", function(_, row)
+    if not row.stepSeconds then return end
+    row.elapsedSeconds = row.elapsedSeconds + row.stepSeconds
+    return true
+end)
+X.ZeroCachedCenterXY = inferredEffect("ZeroCachedCenterXY", function(_, row)
+    if not row.centerX then return end
+    row.centerX, row.centerY = 0, 0
+    return true
+end)
+X.ResetInputMode = inferredEffect("ResetInputMode", function(self, row)
+    if not row.resetComposition or self ~= focused then return end
+    input(self).composing = false
+    return true
+end)
+X.TakeActor = inferredEffect("TakeActor", function(self, row)
+    local actors, index = slots(self).actors, row.takeActorIndex
+    if not index or not actors or not actors[index] then return end
+    table.remove(actors, index)
+    row.takeActorIndex = nil
+    return true
+end)
 function X.IsDraggingThumb(self)
     local thumb = input(self).draggingThumb
     return thumb == self or (type(thumb) == "string" and thumb == H.widgetName(self))

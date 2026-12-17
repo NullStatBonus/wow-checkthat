@@ -28,7 +28,8 @@ function Runner.declareCommands(Plan, addon, list)
 end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 local hostPackage = package
-local getinfo, realMetatable = debug.getinfo, debug.getmetatable
+local getinfo, getlocal, realMetatable = debug.getinfo, debug.getlocal, debug.getmetatable
+local nativePcall, nativeXpcall = pcall, xpcall
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 9
@@ -917,6 +918,12 @@ local function run(spec, opts)
     end
     fillMocks(spec.mocks); for _, g in ipairs(groups) do fillMocks(g.mocks) end
     local function clientHas(api) -- whether the level 5 surface lists api
+        -- Level 7 installs the named game-data tables. Admit this reviewed read
+        -- without treating every census table (including UI mixins) as an API.
+        if real and api == "Kiosk.ShouldDeleteAllCharacters" then
+            local tables = surface.game and surface.game.tables
+            return tables and tables.Kiosk and tables.Kiosk.ShouldDeleteAllCharacters == "function"
+        end
         local ns, member = api:match("^([^%.]+)%.(.+)$")
         return ns and surface.namespaces[ns] and surface.namespaces[ns][member] or (not ns and surface.functions[api])
     end
@@ -1226,18 +1233,47 @@ local function run(spec, opts)
                         local name = unit and "Frame:RegisterUnitEvent(): " or "Frame:RegisterEvent(): Frame:RegisterEvent(): "
                         error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
                     end
+                    local unavailable = l9 and st.character.state().unavailableEvents
+                    if unavailable and unavailable[ev] then
+                        local level, caller = 3, getinfo(3, "f")
+                        -- Skip the API's protected call and the harness's protected dispatch.
+                        for _ = 1, 2 do
+                            if not caller or (caller.func ~= nativePcall and caller.func ~= nativeXpcall) then break end
+                            level = level + 1
+                            caller = getinfo(level, "f")
+                        end
+                        local target = caller and caller.func
+                        local tailTarget
+                        if target == st.pathCall then
+                            local _, protect = getlocal(level, 1)
+                            local slot = protect == H.budgeted and -2 or -1
+                            -- LuaJIT can remove a tail-returning chunk or callback.
+                            -- pathCall retains that target in its dispatch arguments.
+                            local _, dispatched = getlocal(level, slot)
+                            if type(dispatched) == "function" then
+                                target, tailTarget = dispatched, dispatched
+                            end
+                        end
+                        if opts.chosenDefaults and target and addonHandler(target) then
+                            opts.chosenDefaults["inferred.eventRegistration." .. ev] = true
+                        end
+                        if st.traceGap then st.traceGap(ev, "registration-refused", tailTarget) end
+                        return
+                    end
                     self.events[ev] = true
                     if st.traceGap then st.traceGap(ev, "registration") end
                     return ev
                 end
                 rawset(f, "RegisterEvent", function(self, ev)
                     ev = register(self, ev)
+                    if not ev then return end
                     local u = rawget(self, "units"); if u then u[ev] = nil end
                     if unitOrder[self] then unitOrder[self][ev] = nil end
                 end)
                 -- A unit event reaches the frame only for its units: the first value of the event names the unit.
                 rawset(f, "RegisterUnitEvent", function(self, ev, ...)
                     ev = register(self, ev, true)
+                    if not ev then return end
                     local units, order = {}, {}
                     for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
                     if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end

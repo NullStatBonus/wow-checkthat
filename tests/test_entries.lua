@@ -1039,6 +1039,68 @@ test("ctx.mock changes a mock's answers from the next call, for a capture too, a
     same(seen, { before = 5, after = 990000, captured = 990000, calls = 3, list = { 1, 2 }, reloaded = 2, calls2 = 6 })
 end)
 
+test("named table mocks support startup and runtime Kiosk reads and preserve attribution", function()
+    local api = "Kiosk.ShouldDeleteAllCharacters"
+    local trace, answers, measurements = { wanted = { [api] = true }, rows = {}, seen = {} }, {}, {}
+    local readInTest = assert(loadstring([[
+        local answer = Kiosk.ShouldDeleteAllCharacters()
+        return answer
+    ]], "@tests/fixtures/MockAddon/tests/kiosk-fixture.lua"))
+    local r = Runner.run({ toc = REC_FOREVER, level = 9, mocks = { [api] = { returns = { false } } },
+        steps = { { hook = "t" } } }, {
+        testDir = "tests/fixtures/MockAddon/tests", gapTrace = trace, mockAnswers = answers, measuredCalls = measurements,
+        loaded = function(ns)
+            ns.readKiosk = assert(loadstring([[
+                local read = Kiosk.ShouldDeleteAllCharacters
+                return function()
+                    local answer = read()
+                    return answer
+                end
+            ]], "@tests/fixtures/MockAddon/kiosk-fixture.lua"))()
+        end,
+        hooks = { t = function(ctx)
+            ctx.eq(ctx.ns.readKiosk(), false)
+            ctx.mock(api, { returns = { true } })
+            ctx.eq(ctx.ns.readKiosk(), true)
+            ctx.eq(readInTest(), true) -- test-only call must not count as addon use
+            ctx.eq(ctx.mockCalls(api), 3)
+        end },
+    })
+    T.ok(r.ok, tostring(r.steps[1].detail))
+    T.same(answers, { [api] = { matched = 2 } })
+    T.same(measurements, {})
+    local byOwner = {}
+    for _, row in ipairs(trace.rows) do byOwner[row.owner] = row.mock end
+    T.same(byOwner, { addon = "matched", test = "matched" })
+
+    r = tested(function(ctx)
+        ctx.mock(api, { returns = { true } })
+        ctx.eq(Kiosk.ShouldDeleteAllCharacters(), true)
+    end, { toc = REC_FOREVER })
+    T.ok(r.ok, tostring(r.steps[1].detail))
+end)
+
+test("named table mocks reject missing members, other clients and protected roots", function()
+    local api = "Kiosk.ShouldDeleteAllCharacters"
+    for _, case in ipairs({
+        { REC_ERA, 9, api, "the era client has no such function" },
+        { REC_FOREVER, 9, "Kiosk.MissingMethod", "the forever client has no such function" },
+        { REC_FOREVER, 9, "Kiosk.ShutdownSession", "the forever client has no such function" },
+        { REC_FOREVER, 9, "Kiosk..ShouldDeleteAllCharacters", "the forever client has no such function" },
+        { REC_FOREVER, 9, "table.freeze", "not on the allow list" },
+        { REC_FOREVER, 9, "C_Timer.After", "not on the allow list" },
+    }) do
+        local toc, level, name, reason = unpack(case)
+        local r = run({ toc = toc, level = level, mocks = { [name] = { returns = {} } }, steps = {} })
+        T.eq(r.ok, false)
+        T.ok(r.steps[1].detail:find(reason, 1, true), r.steps[1].detail)
+        r = tested(function(ctx)
+            ctx.raises(function() ctx.mock(name, { returns = {} }) end, reason)
+        end, { toc = toc, level = level })
+        T.ok(r.ok, tostring(r.steps[1].detail))
+    end
+end)
+
 test("ctx.mock mocks a name not mocked before and reads a recording", function()
     local seen = {}
     local r = tested(function(ctx)

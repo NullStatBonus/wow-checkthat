@@ -17,6 +17,8 @@ for _, client in ipairs({ "era", "forever" }) do
         check(GetBattlegroundPoints(0))
         check(GetBattlegroundPoints(1))
         T.same(defaults, { 0, 1 })
+        T.eq(select("#", GetBattlefieldWinner()), 1)
+        T.eq(GetBattlefieldWinner(), nil)
     end)
 
     test("Rated battleground metadata comes from an explicit fixture on " .. client, function()
@@ -63,7 +65,7 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
 end
 
-test("Era scoreboard consumer distinguishes close wins and shutouts with explicit scores", function()
+local function scoreboard(client)
     W.withState(9, function(_, st)
         local defaults, reads, observed = {}, {}, {}
         st.onDefault = function(path, team)
@@ -115,8 +117,14 @@ test("Era scoreboard consumer distinguishes close wins and shutouts with explici
         T.same(defaults, { 0, 1, 0, 1 })
         T.same(observed, { "close", "shutout", "close", "shutout" })
         frame:UnregisterAllEvents()
-    end, W.ERA, nil, H.uiSourceDir("era"))
-end)
+    end, client == "era" and W.ERA or W.FOREVER, nil, H.uiSourceDir(client))
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " scoreboard distinguishes close wins and shutouts with explicit scores", function()
+        scoreboard(client)
+    end)
+end
 
 test("Forever sorts ranked battlegrounds without switching the battlemaster", function()
     T.finally(H.snapshot())
