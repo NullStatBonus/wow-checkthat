@@ -1,6 +1,34 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " ordinary quest choices keep their own return shape", function()
+        W.withState(9, function(ctx)
+            local item = { id = 2589, name = "Cloth", texture = 8, count = 3, quality = 1 }
+            local quest = { id = 100, title = "Task", completable = true,
+                choices = { item, 2592 }, rewards = { item }, required = { item } }
+            ctx.character({ quests = { quest }, questgiver = { current = quest } })
+            local function check(withID, ...)
+                T.eq(select("#", ...), withID and 6 or 5)
+                T.same({ ... }, { "Cloth", 8, 3, 1, true, withID and 2589 or nil })
+            end
+            T.eq(GetNumQuestChoices(), 2)
+            check(client == "forever", GetQuestItemInfo("choice", 1))
+            T.eq(select("#", GetQuestItemInfo("choice", 2)), client == "era" and 5 or 6)
+            T.eq(select("#", GetQuestItemInfo("choice", 3)), 0)
+            check(true, GetQuestItemInfo("reward", 1))
+            check(true, GetQuestItemInfo("required", 1))
+            check(true, GetQuestLogChoiceInfo(1, 100))
+        end, client == "era" and W.ERA or W.FOREVER, nil, H.uiSourceDir(client))
+        if client == "era" then
+            local returns = H.undocumentedReturns(client).returns.GetQuestItemInfo
+            T.eq(#returns, 5)
+            T.eq(returns[4][1], "number")
+            T.eq(returns[5][1], "bool")
+        end
+    end)
+end
+
 test("Forever quest skill queries read the open quest and inherit logged rewards", function()
     T.eq(W.ok(9, function(ctx)
         ctx.character({

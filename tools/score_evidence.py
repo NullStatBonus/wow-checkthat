@@ -86,8 +86,9 @@ def compare(database, client, build):
     if not isinstance(samples, dict):
         return dict(report, status="invalid-window")
     # Only compare against shapes the simulator already supplies.
-    shapes = {"questChoice": "6:string,number,number,number,boolean,number", "achievementReward": None}
+    shapes = {"questChoice": "5:string,number,number,number,boolean", "achievementReward": None}
     if client == "forever":
+        shapes["questChoice"] = "6:string,number,number,number,boolean,number"
         shapes.update(TRADE_SHOW=None, PLAYER_TRADE_CURRENCY="0:", TRADE_CURRENCY_CHANGED="0:", TRADE_CLOSED=None)
     context = {key: context_status(samples[key], expected) for key, expected in shapes.items() if key in samples}
     if context:

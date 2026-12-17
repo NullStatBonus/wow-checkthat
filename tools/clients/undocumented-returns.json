@@ -366,7 +366,7 @@
 "GetQuestGreenRange":{"returns":[["range","number",false]],"args":[],"source":"hand","blizzard":"classic_era:Blizzard_UIParent/Cata/UIParent.lua:1621","wiki":"API GetQuestGreenRange"},
 "GetQuestID":{"returns":[["questID","number",false]],"args":[],"wiki":"API GetQuestID"},
 "GetQuestIndexForWatch":{"returns":[["questIndex","number",false]],"args":[["watchIndex","number"]],"wiki":"API GetQuestIndexForWatch"},
-"GetQuestItemInfo":{"returns":[["name","string",false],["texture","number",true],["count","number",false],["isUsable","bool",false],["itemID","number",true]],"args":[["type","string"],["index","number"]],"wiki":"API GetQuestItemInfo"},
+"GetQuestItemInfo":{"returns":[["name","string",false],["texture","number",true],["count","number",false],["quality","number",false],["isUsable","bool",false]],"args":[["type","string"],["index","number"]],"source":"hand","blizzard":"Era 71313 QUEST_COMPLETE choice, CTProbe #991"},
 "GetQuestItemLink":{"returns":[["itemLink","string",true]],"args":[["type","string"],["index","number"]],"wiki":"API GetQuestItemLink"},
 "GetQuestLink":{"returns":[["questLink","string",true]],"args":[["questID","number"]],"wiki":"API GetQuestLink","lookup":true},
 "GetQuestLogChoiceInfo":{"returns":[["itemName","string",false],["itemTexture","number",true],["quantity","number",false],["isUsable","bool",false],["itemID","number",true]],"args":[["index","number"],["questID","number"]],"wiki":"API GetQuestLogChoiceInfo","lookup":true},

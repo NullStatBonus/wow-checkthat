@@ -9,6 +9,21 @@ import score_evidence as score
 
 
 class ScoreEvidence(unittest.TestCase):
+    def test_ordinary_choice_keeps_the_era_quality_and_boolean_positions(self):
+        five = "5:string,number,number,number,boolean"
+        six = "6:string,number,number,number,boolean,number"
+        for client, observed, expected in (
+            ("era", five, "same-shape"), ("era", six, "different"),
+            ("era", "5:string,number,number,boolean,number", "different"),
+            ("forever", five, "different"), ("forever", six, "same-shape"),
+            ("forever", None, "no-signature"),
+        ):
+            choice = {"count": 2, "signature": observed} if observed else {"count": 0}
+            db = {"observations": {"current": {"revision": 1, "samples": {"questChoice": choice}}}}
+            report = score.compare(db, client, "current")
+            self.assertEqual(report["context"]["questChoice"], expected, (client, observed))
+            self.assertFalse(report["nativeCredit"])
+
     def test_compares_only_paired_numeric_observations(self):
         def tuple_of(points, maximum):
             return {"n": 2, 1: points, 2: maximum}

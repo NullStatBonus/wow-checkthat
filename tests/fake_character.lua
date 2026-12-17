@@ -10540,7 +10540,8 @@ return function(env)
         d.GetQuestLogRequiredMoney = function() local q = questTextEntry(); return q and q.requiredMoney or 0 end
         d.GetQuestLogPushable = function() local q = questTextEntry(); return q and q.pushable == true end
         d.GetQuestLogRewardMoney = function(id) local q = rewardQuest(id); return q and q.rewardMoney or 0 end
-        -- type "choice", "reward" or "required"; wiki: API GetQuestItemInfo: name, texture, numItems, quality, isUsable, itemID
+        -- The Era 71313 QUEST_COMPLETE sample has no sixth result for a choice (#991).
+        -- Keep the other item kinds and the separate quest log contracts independent.
         local function rewardList(q, kind) return q and ({ choice = q.choices, reward = q.rewards, required = q.required })[tostring(kind)] or {} end
         if client == "forever" then
             d.GetQuestItemInfoLootType = function(kind, i)
@@ -10572,7 +10573,12 @@ return function(env)
             local item = rewardList(current(), "required")[i]
             return type(item) == "table" and item.hidden == true
         end
-        d.GetQuestItemInfo = function(kind, i) local it = rewardItem(current(), kind, i); if it then return it.name, it.texture, it.count, it.quality, true, it.id end end
+        d.GetQuestItemInfo = function(kind, i)
+            local it = rewardItem(current(), kind, i)
+            if not it then return end
+            if client == "era" and kind == "choice" then return it.name, it.texture, it.count, it.quality, true end
+            return it.name, it.texture, it.count, it.quality, true, it.id
+        end
         d.GetQuestItemLink = function(kind, i) local it = rewardItem(current(), kind, i); return it and it.link end
         d.GetQuestLogItemLink = function(kind, i, id) local it = rewardItem(rewardQuest(id), kind, i); if it then return it.link end end
         d.GetNumQuestLogChoices = function(id) return #rewardList(rewardQuest(id), "choice") end
