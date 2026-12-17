@@ -1863,7 +1863,7 @@ end
 
 -- W23 measured these getters before any setters. Inventory.lua independently
 -- checks the two Frame results without a parent. No raised-stack value is inferred.
-local idleBuild = { era = "1.15.9.71313", forever = "1.60.1.71346" }
+local idleBuild = { era = "1.15.9.71313", forever = "1.60.1.71427" }
 local idleKinds = { frame=true, button=true, checkbutton=true, colorselect=true, cooldown=true, editbox=true,
     messageframe=true, scrollframe=true, simplehtml=true, slider=true, statusbar=true }
 local idleRegions = { texture=true, fontstring=true, line=true }
@@ -1871,7 +1871,7 @@ function M.idleClass(frames, k)
     if k ~= "GetRaisedFrameLevel" and k ~= "IsPreventingSecretValues" then return false end
     local surface = frames.surface
     if surface and surface.build and idleBuild[surface.client] == surface.build then
-        -- W23 originally ran on Forever 71309. Only plain Frame has a separate 71346 check.
+        -- W23 originally ran on Forever 71309. The 71427 focused reader omits these two getters.
         return surface.client == "era" and "measured" or "modeled"
     end
 end

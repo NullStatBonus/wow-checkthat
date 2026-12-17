@@ -3,13 +3,14 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local sample = W.calibration()
 local validateScan = dofile("tests/frame_parent_scan.lua")
 
-local function representativeParents(recorded, client)
+local function representativeParents(recorded, client, build)
     local action, events = recorded.ActionButton1, recorded.ActionBarActionEventsFrame
     T.ok(action and action.parent == "MainActionBarButtonContainer1"
         and events and events.root == true, "no comparable W13 action bar parents")
     if client == "forever" then
         local token = recorded.BackpackTokenFrame
-        T.ok(token and token.parent == "ContainerFrame1", "no comparable W13 backpack token parent")
+        local expected = build == "1.60.1.71427" and "UIParent" or "ContainerFrame1"
+        T.ok(token and token.parent == expected, "no comparable W13 backpack token parent")
     end
 end
 
@@ -37,6 +38,12 @@ test("W13 rejects a capture without comparable frame parents", function()
     recorded.ActionButton1 = { parent = "MainActionBarButtonContainer1" }
     recorded.ActionBarActionEventsFrame = { root = true }
     representativeParents(recorded, "era")
+    recorded.BackpackTokenFrame = { parent = "UIParent" }
+    representativeParents(recorded, "forever", "1.60.1.71427")
+    recorded.BackpackTokenFrame.parent = "ContainerFrame1"
+    T.raises(function() representativeParents(recorded, "forever", "1.60.1.71427") end, "backpack token parent")
+    representativeParents(recorded, "forever", "1.60.1.71346")
+    recorded.BackpackTokenFrame = nil
     T.raises(function() representativeParents(recorded, "forever") end, "no comparable W13 backpack token parent")
 end)
 
@@ -51,7 +58,7 @@ for _, client in ipairs(W.BOTH) do
                     assert(not complete, "ambiguous W13 capture")
                     complete = assert(row.frames, "missing W13 frame observations")
                     validateScan(row, name, source)
-                    representativeParents(complete, name)
+                    representativeParents(complete, name, source)
                     T.ok(complete.MainActionBarButtonContainer1 and (name ~= "forever" or complete.ContainerFrame1),
                         "W13 missing observed parent frame")
                     compareParents(frames, parents, complete)

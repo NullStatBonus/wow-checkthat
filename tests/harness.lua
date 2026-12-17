@@ -3368,7 +3368,7 @@ end
         for _, def in ipairs(st.managedFrames or {}) do
             local frame = not def.virtual and _G[def.name]
             if def.virtual or (frame and st.installedFrom[def.mixin[1] .. ".OnLoad"] == "blizzard-ui") then
-                -- CallbackRegistry creates this table on first use. A guessed child would take its place.
+                -- CallbackRegistry creates this table on first use. A generated child would take its place.
                 if frame and def.inherits == "MainMenuBarMicroButton" then
                     frame.Event = rawget(frame, "Event") or {}
                 end
@@ -3692,7 +3692,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             local info = debug.getinfo(level, "S")
             if not info then break end
             local file = info.source or ""
-            -- Shared price and other helpers can sit between a chosen answer and the addon.
+            -- Shared helpers can sit between a price fallback and the addon.
             local model = (measurement or defaulted == "chosen") and file:sub(1, #modelPrefix) == modelPrefix
                 and file:sub(#modelPrefix + 1):match("^fake_[%w_]+%.lua$")
             local stock = measurement and stockPrefix and file:sub(1, #stockPrefix) == stockPrefix

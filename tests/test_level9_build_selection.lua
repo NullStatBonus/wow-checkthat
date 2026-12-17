@@ -42,7 +42,7 @@ test("candidate calibration only credits the current Forever build", function()
     local values = {}
     sample(st, "W24", function(value, source) values[#values + 1] = { value, source } end)
     T.same(values, { { "current", current } })
-    T.same({ sample(st, "W25") }, { "previous", previous })
+    T.same({ sample(st, "W25") }, { "previous", previous, "second" })
     local function unexpected() error("replay must not start") end
     T.raises(function() sample(st, "W26", unexpected) end, "observation build mismatch")
     T.raises(function() sample(st, "W27", unexpected) end, "observation build mismatch")

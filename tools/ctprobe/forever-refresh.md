@@ -1,6 +1,6 @@
 # Forever calibration on 1.60.1 builds 71346 and 71427
 
-This is the collection guide for [#900](https://github.com/NullStatBonus/wow-checkthat/issues/900). The development probe passed offline tests. Native behavior remains unverified. Keep the saved file private. Skip any group already captured on this build. No RowCheck repeat is needed.
+This is the collection guide for [#900](https://github.com/NullStatBonus/wow-checkthat/issues/900). The 71427 calibration set is complete. Keep the saved file private. Skip any group already captured on this build. RowCheck, the behavior trace and the inventory check are separate from the 89 calibration groups.
 
 Build 71427 uses the 71346 item ID list. Each build needs its own readings. Starting an item scan on a different build replaces unfinished progress. Completed readings stay separate.
 

@@ -18,6 +18,8 @@ class Preview(unittest.TestCase):
         from test_verify_addon import aligned_gaps
         data = aligned_gaps()["forever"]
         build = data["build"] = "1.60.1.71427"
+        for row in data["gaps"]["H4"].values():
+            row["sourceBuild"] = "1.60.1.71309"
         friendly = next(r["v"]["friendly"] for r in data["gaps"]["U6"].values() if "friendly" in r["v"])
         data["gaps"]["U6"] = {"Private": dict(sourceBuild=build, v={"friendly": friendly})}
         data["gaps"]["U7"] = {name: dict(sourceBuild=build, v={}) for name in ("Private", "Other")}
@@ -115,7 +117,7 @@ class Preview(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "static"):
             preview.replay(data, "W16", "dialog", "forever W16", static=True)
         items = next(iter(data["gaps"]["I6"].values()))["v"]["items"]
-        items["15741"] = '{"b":1,"l":0,"p":4000,"r":0,"s":1,"x":0}'
+        items["15741"] = '{"b":1,"l":0,"p":4001,"r":0,"s":1,"x":0}'
         self.assertFalse(preview.replay(data, "I6", "item_fields", "forever I6 all"))
         self.assertTrue(preview.replay(data, "I6", "item_fields", "forever I6 all", static=True))
         self.assertTrue(preview.replay(data, "S4", "tree", "Forever S4", static=True))
@@ -145,7 +147,20 @@ class Preview(unittest.TestCase):
 
         groups = {k: preview.verify_addon.CALIBRATION_FIELDS[k] for k in readings}
         with patch.dict(preview.verify_addon.CALIBRATION_FIELDS, groups, clear=True):
-            result = preview.batch(data, ["tree", "item_fields"])
+            # Replay against the archive before the Rogue tree and item changes shipped.
+            source["gaps"] = {gid: {k: row for k, row in source["gaps"][gid].items()
+                                     if row["sourceBuild"] == delta["base"]} for gid in readings}
+            run = preview.ct.run_luajit
+
+            def archived(cmd, **kwargs):
+                setup = 'package.loaded["checkthat.bundledSnapshot"] = os.getenv("CT_TEST_ARCHIVE"); '
+                kwargs["env"] = dict(kwargs["env"], CT_TEST_ARCHIVE=str(archive))
+                return run([cmd[0], setup + cmd[1], *cmd[2:]], **kwargs)
+
+            with tempfile.TemporaryDirectory() as tmp, patch.object(preview.ct, "run_luajit", archived):
+                archive = Path(tmp) / "archive.json"
+                archive.write_text(json.dumps({"clients": {"forever": source}}))
+                result = preview.batch(data, ["tree", "item_fields"])
             self.assertEqual(result["static"], {"I6", "S4", "S13"})
             self.assertFalse(result["matched"])
             items["15741"] = json.dumps(dict(reversed(delta["changed"]["15741"].items())))
@@ -191,6 +206,8 @@ class Preview(unittest.TestCase):
         for key in ("U6", "U7", "W16", "I6", "H1", "H2", "H7", "T2"):
             for row in data["gaps"][key].values():
                 row["sourceBuild"] = data["build"]
+        for row in data["gaps"]["H4"].values():
+            row["sourceBuild"] = "1.60.1.71309"
         # A failed U6 case must not suppress U7 in the same process.
         for row in data["gaps"]["U6"].values():
             for scene in row["v"].values():

@@ -664,7 +664,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False, iss
                     return "missing"
                 expected = {"ActionButton1": "MainActionBarButtonContainer1", "ActionBarActionEventsFrame": None}
                 if client == "forever":
-                    expected["BackpackTokenFrame"] = "ContainerFrame1"
+                    expected["BackpackTokenFrame"] = ("UIParent" if capture.get("sourceBuild", build) == "1.60.1.71427"
+                                                       else "ContainerFrame1")
                 for key, parent in expected.items():
                     frame = frames.get(key)
                     if (not frame or frame.get("parent") != parent

@@ -57,11 +57,15 @@ end
 test("Forever C3 71427 metadata leaves current overrides and older profiles intact", function()
     W.withState(9, function(_, st)
         local api = C_CVar
+        local cache = "CACHE-WQST-QuestV2RecordCount"
+        local census = api.GetCVarDefault(cache)
+        if st.surface.build == "1.60.1.71427" then T.eq(census, "") end
         api.SetCVar("PraiseTheSun", "1")
         st.cvarBuild = "1.60.1.71309"
         T.eq(select(6, api.GetCVarInfo("autoRangedCombat")), false)
         T.eq(api.GetCVarDefault("PraiseTheSun"), "0")
         st.cvarBuild = "1.60.1.71427"
+        T.eq((api.GetCVarDefault(cache:lower())), nil)
         T.eq(select(6, api.GetCVarInfo("AUTORANGEDCOMBAT")), true)
         T.eq(select("#", api.GetCVarInfo("PraiseTheSun")), 7)
         local current, default = api.GetCVarInfo("praisethesun")
@@ -71,6 +75,8 @@ test("Forever C3 71427 metadata leaves current overrides and older profiles inta
         st.cvarBuild = "1.60.1.71346"
         T.eq(select(6, api.GetCVarInfo("autoRangedCombat")), false)
         T.eq(api.GetCVarDefault("PraiseTheSun"), "0")
+        st.cvarBuild = nil
+        T.eq((api.GetCVarDefault(cache)), census)
     end, W.FOREVER, nil, H.uiSourceDir("forever"))
 end)
 W.finish()

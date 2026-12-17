@@ -94,9 +94,16 @@ class CompareInventory(unittest.TestCase):
         frames = set("Frame Button CheckButton ColorSelect Cooldown EditBox MessageFrame ScrollFrame SimpleHTML Slider StatusBar".split())
         for client in ("era", "forever"):
             readings = clients[client]["gaps"]["W23"]
-            self.assertTrue(readings)
+            full_build = "1.15.9.71313" if client == "era" else "1.60.1.71309"
+            self.assertIn(full_build, {row["sourceBuild"] for row in readings.values()})
             for capture in readings.values():
                 types = capture["v"]["types"]
+                if capture["sourceBuild"] == "1.60.1.71427":
+                    # Focused W23 did not call either idle getter.
+                    for kind in frames | {"Texture", "Line", "FontString"}:
+                        self.assertNotIn("IsPreventingSecretValues", types[kind]["getters"])
+                        self.assertNotIn("GetRaisedFrameLevel", types[kind]["getters"])
+                    continue
                 for kind in frames | {"Texture", "Line", "FontString"}:
                     row = types[kind]["getters"]
                     self.assertIs(row["IsPreventingSecretValues"], False)

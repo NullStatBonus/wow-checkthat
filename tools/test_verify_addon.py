@@ -28,23 +28,29 @@ def synthetic_flags(m4):
 def aligned_gaps():
     """Isolate behavior mutations from the separate build provenance check."""
     bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
+    # Use the same starter and main inputs regardless of later captures.
+    forever = bundles["forever"]
+    for gid, rows in forever["gaps"].items():
+        forever["gaps"][gid] = {key: row for key, row in rows.items()
+                                if key in ("MAGE-Gnome-10", "PRIEST-NightElf-1")
+                                or (gid in ("C7", "I10", "W13") and key == "ROGUE-Dwarf-10")}
+    # The public chat fixture exercises sender colors, rolls and channel layout.
+    forever["gaps"]["C7"]["MAGE-Gnome-10"]["v"].pop("LOOT", None)
     for bundle in bundles.values():
         for rows in bundle["gaps"].values():
             for row in rows.values():
                 row["sourceBuild"] = bundle["build"]
-    forever = bundles["forever"]
-    if forever["build"] == "1.60.1.71346":
-        synthetic_flags(next(iter(forever["gaps"]["M4"].values()))["v"])
-        forever["gaps"]["S13"]["MAGE-Gnome-10"]["v"]["classID"] = 8
-        items = next(iter(forever["gaps"]["I6"].values()))["v"]["items"]
-        # Synthetic values for the 14 IDs omitted by the archived 71309 scan.
-        for key in I6_SYNTHETIC_IDS:
-            items.setdefault(key, items["100"])
-        # Legacy I9 retained only the close event. Build a complete synthetic window.
-        loot = next(iter(forever["gaps"]["I9"].values()))["v"]
-        if len(loot["order"]) == 1:
-            loot["order"][:0] = [dict(event="LOOT_" + phase.upper(), args=loot[phase]["args"],
-                                       numLoot=loot[phase]["num"]) for phase in ("ready", "opened")]
+    synthetic_flags(next(iter(forever["gaps"]["M4"].values()))["v"])
+    forever["gaps"]["S13"]["MAGE-Gnome-10"]["v"]["classID"] = 8
+    items = next(iter(forever["gaps"]["I6"].values()))["v"]["items"]
+    # Synthetic values for the 14 IDs omitted by the archived 71309 scan.
+    for key in I6_SYNTHETIC_IDS:
+        items.setdefault(key, items["100"])
+    # Legacy I9 retained only the close event. Build a complete synthetic window.
+    loot = next(iter(forever["gaps"]["I9"].values()))["v"]
+    if len(loot["order"]) == 1:
+        loot["order"][:0] = [dict(event="LOOT_" + phase.upper(), args=loot[phase]["args"],
+                                   numLoot=loot[phase]["num"]) for phase in ("ready", "opened")]
     return bundles
 
 
@@ -506,8 +512,8 @@ class Verification(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_item_replay_checks_both_moves_without_requiring_historical_count(self):
         bundle = aligned_gaps()["forever"]
-        source = next(r["v"] for r in bundle["gaps"]["I10"].values() if "putdownSame" in r["v"])
-        same, empty = source["pickup1"][:6], source["pickup2"]
+        trace = bundle["gaps"]["I10"]["ROGUE-Dwarf-10"]["v"]["pickup1"]
+        same, empty = trace[:6], trace[6:]
         # Synthetic second move uses the same item and slot number in a different bag.
         bag, slot = same[2]["args"]
         for row in empty:
@@ -779,7 +785,7 @@ class Verification(unittest.TestCase):
                           v=dict(complete=True, items={key: row for key, row in items.items() if key not in I6_SYNTHETIC_IDS}))
         rows = {"current": current, "historical": historical}
         with patch.dict(v.CALIBRATION_FIELDS, {"I6": ("items",)}, clear=True), patch.dict(bundle["gaps"], I6=rows):
-            self.assertEqual(v.gap_build(bundle, "forever"), "1.60.1.71346")
+            self.assertEqual(v.gap_build(bundle, "forever"), bundle["build"])
             with patch.dict(items):
                 removed = items.pop("18813")
                 self.assertEqual(v.gap_build(bundle, "forever"), "missing")
@@ -791,7 +797,7 @@ class Verification(unittest.TestCase):
 
     def test_calibration_bundles_need_actual_observations_for_live_credit(self):
         source = Path(ct.ROOT) / "tools/clients"
-        gaps = json.loads((source / "measured-gaps.json").read_text())["clients"]
+        gaps = aligned_gaps()
         with tempfile.TemporaryDirectory() as tmp, patch.object(ct, "ROOT", tmp):
             root = Path(tmp) / "tools/clients"
             root.mkdir(parents=True)
@@ -804,9 +810,9 @@ class Verification(unittest.TestCase):
                     for row in rows.values():
                         row.pop("sourceBuild", None)
                 gaps[cl]["build"] = "1"
-                for row in gaps[cl]["gaps"]["W13"].values():
-                    if row["v"].get("complete"):
-                        row["v"]["total"] = len(row["v"]["frames"])
+            # Synthetic build 1 uses the legacy backpack parent.
+            frames = gaps["forever"]["gaps"]["W13"]["ROGUE-Dwarf-10"]["v"]["frames"]
+            frames["BackpackTokenFrame"]["parent"] = "ContainerFrame1"
 
             def read_builds():
                 for filename, data in (("values", clients), ("gaps", gaps)):
@@ -827,7 +833,6 @@ class Verification(unittest.TestCase):
 
             with patch.dict(m4, rules={"Other": {"float": 0, "active": True}}, n=1):
                 self.assertEqual(read_builds()["forever"]["gaps"], "missing")
-            synthetic_flags(m4)
             with patch.dict(m4, preservesFalse=False):
                 self.assertEqual(v.rule_gap(m4, "1", rules, {}), "missing")
             with patch.dict(m4, invalid={"active": {"err": "usage"}}):

@@ -369,7 +369,15 @@ return function(env)
     function st.has71427CVarMetadata()
         return env.level9 and client == "forever" and (st.cvarBuild or st.surface and st.surface.build) == "1.60.1.71427"
     end
+    -- The 71427 census read empty strings for these six names. Both Forever C3
+    -- captures saw no info and no default. Select that state only during C3 replay.
+    local cacheWithoutDefault = {
+        ["cache-wqst-questobjectivehotfixcount"] = true, ["cache-wqst-questobjectiverecordcount"] = true,
+        ["cache-wqst-questobjectivexeffecthotfixcount"] = true, ["cache-wqst-questobjectivexeffectrecordcount"] = true,
+        ["cache-wqst-questv2hotfixcount"] = true, ["cache-wqst-questv2recordcount"] = true,
+    }
     local function default(k)
+        if (st.cvarBuild == "1.60.1.71309" or st.cvarBuild == "1.60.1.71427") and cacheWithoutDefault[k] then return nil end
         if k == "praisethesun" and st.has71427CVarMetadata() then return nil end
         return loweredMap()[k]
     end
