@@ -3898,7 +3898,7 @@ end
 decodeSurface = function(client, root)
     surfaceCache().decodes = surfaceCache().decodes + 1
     local jns = {}
-    assert(loadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
+    assert(loadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns, "snapshot")
     local f = io.open(root .. "/tools/clients/" .. client .. ".json", "r")
     if not f then return nil, "no client surface for " .. client .. " (tools/clients/" .. client .. ".json)" end
     local m, err = jns.Json.Decode(f:read("*a")); f:close()
@@ -5491,7 +5491,7 @@ function H.harvestData(client, dirs, build)
     local jns = {}
     local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
     if not chunk then return nil end
-    chunk("CheckThat", jns)
+    chunk("CheckThat", jns, "snapshot")
     local folders = { normPath(here .. "/../tools/recordings") }
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = normPath(d) end
     local mergedKey = client .. "\0" .. (build or "") .. "\0" .. table.concat(folders, "\0")
@@ -5627,7 +5627,7 @@ function H.eventList(client)
         local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
         local f = chunk and io.open(here .. "/../tools/events/" .. client .. ".json", "r")
         if f then
-            chunk("CheckThat", jns)
+            chunk("CheckThat", jns, "snapshot")
             local data = jns.Json.Decode(f:read("*a")); f:close()
             if type(data) == "table" and type(data.events) == "table" then cache[client] = data.events end
         end
@@ -5644,7 +5644,7 @@ function H.recordedData(client, dirs, build)
     local jns = {}
     local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
     if not chunk then return nil end
-    chunk("CheckThat", jns)
+    chunk("CheckThat", jns, "snapshot")
     -- A test sets package.loaded["checkthat.recordedBundled"] = false to leave the committed recordings out and read its fixtures only.
     local folders = package.loaded["checkthat.recordedBundled"] == false and {} or { normPath(here .. "/../tools/recordings") }
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = normPath(d) end
@@ -5731,7 +5731,7 @@ function H.functionReturns(client, build)
         local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
         local f = io.open(here .. "/../tools/clients/function-returns.json", "r")
         if chunk and f then
-            chunk("CheckThat", jns)
+            chunk("CheckThat", jns, "snapshot")
             local data = jns.Json.Decode(f:read("*a"))
             cache = type(data) == "table" and data.clients or {}
             package.loaded["checkthat.functionArgs"] = type(data) == "table" and data.args or {} -- optional key: older files have none
@@ -5762,7 +5762,7 @@ function H.undocumentedReturns(client)
         local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
         local f = io.open(here .. "/../tools/clients/undocumented-returns.json", "r")
         if chunk and f then
-            chunk("CheckThat", jns)
+            chunk("CheckThat", jns, "snapshot")
             local data = jns.Json.Decode(f:read("*a"))
             cache = type(data) == "table" and type(data.clients) == "table" and data.clients or {}
         end
@@ -5810,7 +5810,7 @@ local function requestProviders(client)
     local cache = package.loaded["checkthat.requestProviders"]
     if not cache then
         local ns = {}
-        assert(loadfile(here .. "/../CheckThat/Model/Json.lua"))("CheckThat", ns)
+        assert(loadfile(here .. "/../CheckThat/Model/Json.lua"))("CheckThat", ns, "snapshot")
         local f = assert(io.open(here .. "/../tools/model-scopes.json", "r"))
         local data = f:read("*a")
         f:close()
@@ -6177,7 +6177,7 @@ function H.measuredValues(client)
         local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
         if f and chunk then
             local jns = {}
-            chunk("CheckThat", jns)
+            chunk("CheckThat", jns, "snapshot")
             local ok, data = pcall(jns.Json.Decode, f:read("*a"))
             if ok and type(data) == "table" and type(data.clients) == "table" then cache[file] = data.clients end
         end

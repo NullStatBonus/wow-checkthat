@@ -1,5 +1,5 @@
 -- Strict JSON codec. No WoW globals. Canonical encoding: sorted keys, ASCII-only strings.
-local _, ns = ...
+local _, ns, mode = ...
 local Json = {}
 ns.Json = Json
 
@@ -123,6 +123,30 @@ local function skip(s, i)
     return s:find("[^ \t\r\n]", i) or #s + 1
 end
 
+local function delimiter(s, i)
+    return s:find('["\\]', i)
+end
+
+-- LuaJIT traces byte loops when loading large offline snapshots. Keep the native
+-- pattern scans in game, where Lua interprets each iteration.
+if mode == "snapshot" then
+    skip = function(s, i)
+        while true do
+            local b = s:byte(i)
+            if b ~= 32 and b ~= 9 and b ~= 10 and b ~= 13 then return i end
+            i = i + 1
+        end
+    end
+    delimiter = function(s, i)
+        while true do
+            local b = s:byte(i)
+            if b == 34 or b == 92 then return i end
+            if not b then return nil end
+            i = i + 1
+        end
+    end
+end
+
 local dec
 
 local unescape = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" }
@@ -130,7 +154,7 @@ local unescape = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"'
 local function decString(s, i)
     local out, j = nil, i + 1
     while true do
-        local a = s:find('["\\]', j)
+        local a = delimiter(s, j)
         if not a then fail(s, i, "unterminated string") end
         local closing = s:byte(a) == 34
         if closing and not out then return s:sub(j, a - 1), a + 1 end

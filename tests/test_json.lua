@@ -1,5 +1,25 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 H.plain(ns)
+test("offline snapshot scanning avoids per-token patterns and preserves decoder errors", function()
+    local offline = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", offline, "snapshot")
+    for _, s in ipairs({ '  \t\r\n { "list" : [ "", "a\\\"b", "\\u00e9", "\\\\", true, false, -2 ] } \n',
+        '"unfinished', '"escape\\', '["\\u123"]', '"bad\\z"', '["ok",]', '["ok"\v]', '\f{}', '{}\0', "    ",
+        '{"key":0,"key":1}', string.rep("[", 42) .. string.rep("]", 42) }) do
+        local expected, err = ns.Json.Decode(s)
+        local actual, why = offline.Json.Decode(s)
+        T.eq(why, err)
+        T.same(actual, expected)
+    end
+    local find, calls = string.find, 0
+    H.stub(string, "find", function(...)
+        calls = calls + 1
+        return find(...)
+    end)
+    local row = assert(offline.Json.Decode(' {"keys": ["a", "b"]} '))
+    T.eq(calls, 0)
+    T.eq(row.keys[2], "b")
+end)
 test("json round trip with unicode and escapes", function()
     local v = { a = "x\n\"y\\", b = { 1, 2, 3 }, c = { d = true, e = 1.5 }, u = "caf\195\169 \240\159\152\128" }
     local s = assert(ns.Json.Encode(v))

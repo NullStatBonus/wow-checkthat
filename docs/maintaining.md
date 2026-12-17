@@ -302,6 +302,8 @@ Category R tracks open questions that require targeted evidence. Each entry name
 
 The C8 reader keeps the original mixed-channel pair. It waits two seconds before two calls with no channel argument, then another two seconds before two SFX calls. Check both `controls.default` and `controls.sfx` for `elapsed`, `first` and `repeatCall`. Ignore interrupted controls. Compare return counts and booleans, keeping an omitted channel distinct from an explicit nil. A handle cannot establish audibility.
 
+The offline harness loads the JSON codec in `snapshot` mode. LuaJIT scans whitespace and string delimiters byte by byte. In game, the same parser uses native string patterns. Keep the two paths equivalent for valid data and for error locations. Run `luajit tests/test_json.lua` after changes.
+
 The level 9 replay tests read each calibration input from `measured-gaps.json`. When more calibration files run than there are workers, `tests/run.lua` splits that snapshot by probe group in a temporary directory. It decodes each part and checks it against the original before starting workers. A difference stops the run. Each file still runs in its own process. Standalone tests and explicit fixtures read the original file directly.
 
 The [focused refresh checklist](../tools/ctprobe/forever-refresh.md#reviewer-checklist) names the exact calls each group covers. The 71346 widget checks cover 215 explicit outcomes, a protection tuple, and 53 template rejections. They do not refresh every field in older captures. The tooltip replay uses synthetic text, and the timeline replay checks reads of supplied events. The separate 71427 H4 capture supplies the load attempts. Passive startup events lack failed and repeated load results.

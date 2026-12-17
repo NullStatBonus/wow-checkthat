@@ -7907,3 +7907,15 @@ Level 9 SHALL preserve the observed idle cooldown flags and the result positions
 #### Scenario: A pet command and a stance are configured
 - **WHEN** an addon reads the pet command and stance
 - **THEN** pet range flags occupy positions eight and nine and the stance spell ID occupies position four
+
+### Requirement: Offline snapshot decoding preserves the game codec
+
+The offline snapshot scanner SHALL preserve decoded values, error outcomes and error positions when it accelerates input scanning.
+
+#### Scenario: Brackets and escaped delimiters in strings
+- **WHEN** a snapshot string contains a bracket, escaped quote or backslash
+- **THEN** the harness returns the same string as the game codec
+
+#### Scenario: Invalid whitespace
+- **WHEN** a JSON array contains vertical tab outside a string
+- **THEN** both paths reject it at the same position
