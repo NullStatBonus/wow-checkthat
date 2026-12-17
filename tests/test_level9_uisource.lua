@@ -5632,7 +5632,7 @@ error("no base")
             [root .. "Config.lua"] = [[
 CHAT_CONFIG_CHAT_LEFT = {
     [1] = { type = "SAY", checked = function() return "ok" end, func = function() error("handler failed") end,
-        disabled = C_Debug.DashboardIsEnabled, extra = function() end },
+        disabled = C_Debug.ToggleDebugCharInfo, extra = function() end },
     [2] = { type = "WRONG", checked = function() return "wrong" end },
     [999] = { checked = function() return "absent" end },
     [3] = false,
@@ -5645,6 +5645,10 @@ error("bad extension")
         })
         local st = uisClient(client, dir)
         T.eq(CHAT_CONFIG_CHAT_LEFT[1].checked(), "ok")
+        -- This control must alias an actual census stub. A modeled function
+        -- (including the conditional dashboard query) is a valid callback.
+        T.eq(type(C_Debug.ToggleDebugCharInfo), "function")
+        T.eq(C_Debug.ToggleDebugCharInfo, st.generated["C_Debug.ToggleDebugCharInfo"])
         T.eq(st.installedFrom["CHAT_CONFIG_CHAT_LEFT.#1.disabled"], "fake_chatconfig.lua")
         T.eq(CHAT_CONFIG_CHAT_LEFT[1].extra, nil)
         T.eq(CHAT_CONFIG_CHAT_LEFT[999], nil)
