@@ -372,12 +372,17 @@ def event_rows(surface):
     return run.stdout.splitlines()
 
 
-def compare_event_types(client, samples, rows):
-    """Compare whole tuples. A signature match says nothing about the native trigger."""
+def passive_events(client):
     names = {"CANCEL_PLAYER_COUNTDOWN", "PLAYER_SOFT_INTERACT_CHANGED", "UNIT_SPELLCAST_CHANNEL_STOP",
              "UNIT_SPELLCAST_EMPOWER_STOP", "UPDATE_EXPANSION_LEVEL"}
     names.update({"ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"}
                  if client == "era" else {"PLAYERBANKBAGSLOTS_CHANGED"})
+    return names
+
+
+def compare_event_types(client, samples, rows):
+    """Compare whole tuples. A signature match says nothing about the native trigger."""
+    names = passive_events(client)
     if not isinstance(samples, dict) or not samples or not names.issuperset(samples):
         raise ValueError("No usable event samples for this client")
     simulated = {name: set() for name in names}
@@ -399,6 +404,28 @@ def compare_event_types(client, samples, rows):
             report[name][key] = ("opaque" if "secret" in fields else "matched" if key in simulated[name]
                                  else "different" if simulated[name] else "unmodeled")
     return report
+
+
+def compare_event_session(client, window, rows):
+    """Only compare the latest listening window. A nearby stock event is context only."""
+    targets = passive_events(client)
+    related = ({"PLAYER_MONEY", "QUEST_WATCH_UPDATE", "PLAYER_PVP_KILLS_CHANGED", "PLAYER_PVP_RANK_CHANGED"}
+               if client == "era" else {"BANK_TABS_CHANGED"})
+    registered, controls = window["registered"], window["controls"]
+    samples, dropped = window["samples"], window["dropped"]
+    if samples == []:  # the saved-variable reader encodes an empty Lua table as []
+        samples = {}
+    if (not isinstance(registered, dict) or registered.keys() != targets | related
+            or any(type(flag) is not bool for flag in registered.values())
+            or not isinstance(controls, dict) or controls.keys() != related
+            or any(type(n) is not int or n < 0 or (n and not registered[k]) for k, n in controls.items())
+            or type(dropped) is not int or dropped < 0 or not isinstance(samples, dict)
+            or any(not registered.get(k) for k in samples)):
+        raise ValueError("Invalid passive event session")
+    events = compare_event_types(client, samples, rows) if samples else {name: {} for name in targets}
+    listeners = {name: "unavailable" if not ok else "observed" if samples.get(name) or controls.get(name) else "quiet"
+                 for name, ok in registered.items()}
+    return dict(events=events, listeners=listeners, samples=samples, controls=controls, dropped=dropped)
 
 
 def event_delivery(client, usage, *, inventory=False):
@@ -646,7 +673,9 @@ def report(client, families, result, prev, top_rows):
 def main(argv=None, *, ui_files=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--client", choices=("era", "forever"), action="append")
-    p.add_argument("--event-types", metavar="CTProbe.lua", help="compare passive callback types for one --client")
+    events = p.add_mutually_exclusive_group()
+    events.add_argument("--event-types", metavar="CTProbe.lua", help="compare passive callback types for one --client")
+    events.add_argument("--event-session", metavar="CTProbe.lua", help="compare only the latest listening window")
     p.add_argument("--inventory", action="store_true", help="include unused census APIs in CSVs and the full event catalog in JSON")
     p.add_argument("--check-base", metavar="DIR", help="only check for standalone API regressions against DIR")
     p.add_argument("--usage", default=USAGE)
@@ -654,20 +683,28 @@ def main(argv=None, *, ui_files=None):
     p.add_argument("--out", default=OUT)
     p.add_argument("--min-families", type=int, default=3, help="the release bar counts names at least this many families use")
     args = p.parse_args(argv)
-    if args.event_types:
+    if args.event_types is not None or args.event_session is not None:
         import ct
+        latest = args.event_session is not None
+        option = "--event-session" if latest else "--event-types"
         if len(args.client or []) != 1 or args.check_base or args.inventory:
-            p.error("--event-types needs exactly one --client and runs separately from inventory and base checks")
+            p.error(option + " needs exactly one --client and runs separately from inventory and base checks")
         client = args.client[0]
         with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
             surface = json.load(f)
         try:
-            samples = ct.sv_json(args.event_types)["CTProbeDB"]["eventTypes"][surface["build"]]
-            comparison = compare_event_types(client, samples, event_rows(surface))
+            db = ct.sv_json(args.event_session if latest else args.event_types)["CTProbeDB"]
+            if latest:
+                report = compare_event_session(client, db["eventTypeSessions"][surface["build"]], event_rows(surface))
+                incomplete = not report["samples"] or report["dropped"] > 0 or "unavailable" in report["listeners"].values()
+            else:
+                samples = db["eventTypes"][surface["build"]]
+                report = dict(events=compare_event_types(client, samples, event_rows(surface)))
+                incomplete = False
         except (KeyError, TypeError, ValueError, OSError):
             p.error("Missing or invalid CTProbe event types for " + surface["build"])
-        print(json.dumps(dict(client=client, build=surface["build"], events=comparison), sort_keys=True))
-        return int(any(status != "matched" for group in comparison.values() for status in group.values()))
+        print(json.dumps(dict(client=client, build=surface["build"], **report), sort_keys=True))
+        return int(incomplete or any(s != "matched" for group in report["events"].values() for s in group.values()))
     if args.check_base is not None:
         failed = False
         for client in args.client or ("era", "forever"):

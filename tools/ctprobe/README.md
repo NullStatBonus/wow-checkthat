@@ -67,6 +67,10 @@ Both clients watch countdown cancellation, soft interaction changes, channel and
 
 `CTProbeDB.eventTypes[version.build][event]` holds counts keyed by argument count and ordered Lua types. The listener keeps trailing nils and masks secrets. It saves no argument values, timestamps or player identifiers in this table. It keeps up to 16 distinct signatures per event per build and drops callbacks with more than eight arguments. The status message includes the dropped count. Keep the full saved file private.
 
+`CTProbeDB.eventTypeSessions[version.build]` keeps the latest listening window separately. Starting from off replaces that window. Repeating `on` while listening keeps it. The window has its own signature limit, registration results and drop count. The message shows both counts if the cumulative table rejects a sample the window can save.
+
+The related count tracks activity in the same window. Era counts money, quest watch, PvP kill and rank changes. Forever counts bank tab changes. A related event alone cannot confirm a legacy callback. Compare the saved window with `python3 tools/coverage.py --client era --event-session /path/to/CTProbe.lua` or use `--client forever`. The [maintainer guide](../../docs/maintaining.md) explains the results.
+
 ## Measure the fake client's guesses (#298, #286)
 
 One session per client, Era and Forever. Install `CTProbe` and `!CTEarly` (both folders), with CheckThat and no other addon.

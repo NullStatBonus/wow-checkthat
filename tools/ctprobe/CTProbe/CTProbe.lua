@@ -2924,13 +2924,38 @@ end
 
 -- Passive, session-only opt-in. Never index, stringify or save callback arguments.
 ctNS.eventTypes = (function()
-    local frame, active, seen, dropped
+    local frame, active, received, dropped, window
     local function kind(value)
         if issecretvalue then
             local ok, secret = pcall(issecretvalue, value)
             if not ok or secret then return "secret" end
         end
         return type(value)
+    end
+    local function register(event)
+        local ok, result = pcall(frame.RegisterEvent, frame, event)
+        if not ok or result == false then return false end
+        if result ~= nil then return true end
+        local checked, registered = pcall(frame.IsEventRegistered, frame, event)
+        return checked and registered == true
+    end
+    local function countSignature(data, event, signature)
+        local counts = data[event]
+        if counts == nil then counts = {} end
+        if type(counts) ~= "table" then return false end
+        local count = counts[signature]
+        if count == nil then
+            local size = 0
+            for _ in pairs(counts) do
+                size = size + 1
+                if size >= 16 then return false end
+            end
+        elseif not isnum(count) or count < 1 or count % 1 ~= 0 then
+            return false
+        end
+        counts[signature] = (count or 0) + 1
+        data[event] = counts
+        return true
     end
     return function(msg)
         if msg == "eventtypes off" and active then
@@ -2942,47 +2967,64 @@ ctNS.eventTypes = (function()
             local key = version .. "." .. build
             local events = { "CANCEL_PLAYER_COUNTDOWN", "PLAYER_SOFT_INTERACT_CHANGED",
                 "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP", "UPDATE_EXPANSION_LEVEL" }
+            local controls
             if interface >= 11500 and interface < 11600 then
                 events[6], events[7], events[8] = "ACCOUNT_MONEY", "SUPER_TRACKING_CHANGED", "HONOR_LEVEL_UPDATE"
+                controls = {"PLAYER_MONEY", "QUEST_WATCH_UPDATE", "PLAYER_PVP_KILLS_CHANGED", "PLAYER_PVP_RANK_CHANGED"}
             elseif interface >= 16000 and interface < 16100 then
                 events[6] = "PLAYERBANKBAGSLOTS_CHANGED"
+                controls = {"BANK_TABS_CHANGED"}
             else return say("eventtypes: unsupported client") end
             if CTProbeDB.eventTypes == nil then CTProbeDB.eventTypes = {} end
             if type(CTProbeDB.eventTypes) ~= "table" then return say("eventtypes: invalid saved data") end
             local data = CTProbeDB.eventTypes[key]
             if data == nil then data = {} end
             if type(data) ~= "table" then return say("eventtypes: invalid saved build data") end
+            local sessions = CTProbeDB.eventTypeSessions
+            if sessions == nil then sessions = {} end
+            if type(sessions) ~= "table" then return say("eventtypes: invalid saved sessions") end
+            window = {registered={}, samples={}, controls={}, dropped=0}
             CTProbeDB.eventTypes[key] = data
-            frame, active, seen, dropped = frame or CreateFrame("Frame"), true, 0, 0
+            CTProbeDB.eventTypeSessions = sessions
+            sessions[key] = window
+            frame, active, received, dropped = frame or CreateFrame("Frame"), true, 0, 0
+            for _, event in ipairs(controls) do
+                window.controls[event] = 0
+                events[#events + 1] = event
+            end
             for _, event in ipairs(events) do
-                local ok, registered = pcall(frame.RegisterEvent, frame, event)
-                if not ok or registered == false then say("eventtypes: unavailable " .. event) end
+                window.registered[event] = register(event)
+                if not window.registered[event] then say("eventtypes: unavailable " .. event) end
             end
             frame:SetScript("OnEvent", function(_, event, ...)
-                local n = select("#", ...)
-                if n > 8 then dropped = dropped + 1; return end
-                local types = {}
-                for i = 1, n do types[i] = kind(select(i, ...)) end
-                local signature = n .. ":" .. table.concat(types, ",")
-                local counts = data[event]
-                if counts == nil then counts = {} end
-                if type(counts) ~= "table" then dropped = dropped + 1; return end
-                local count = counts[signature]
-                if count == nil then
-                    local size = 0
-                    for _ in pairs(counts) do
-                        size = size + 1
-                        if size >= 16 then dropped = dropped + 1; return end
-                    end
-                elseif not isnum(count) or count < 1 or count % 1 ~= 0 then
-                    dropped = dropped + 1; return
+                if window.controls[event] ~= nil then
+                    window.controls[event] = window.controls[event] + 1
+                    return
                 end
-                counts[signature] = (count or 0) + 1
-                data[event], seen = counts, seen + 1
+                received = received + 1
+                local n = select("#", ...)
+                if n <= 8 then
+                    local types = {}
+                    for i = 1, n do types[i] = kind(select(i, ...)) end
+                    local signature = n .. ":" .. table.concat(types, ",")
+                    if not countSignature(data, event, signature) then dropped = dropped + 1 end
+                    if not countSignature(window.samples, event, signature) then window.dropped = window.dropped + 1 end
+                else
+                    dropped = dropped + 1
+                    window.dropped = window.dropped + 1
+                end
             end)
         end
-        say(("eventtypes: %s, recorded %d, dropped %d. /reload saves and stops."):format(
-            active and "on" or "off", seen or 0, dropped or 0))
+        local related, detail = 0, ""
+        if window then
+            for _, count in pairs(window.controls) do related = related + count end
+            if window.dropped ~= dropped then
+                detail = (" Build table recorded %d, dropped %d."):format(received - dropped, dropped)
+            end
+        end
+        local lost = window and window.dropped or 0
+        say(("eventtypes: %s, window recorded %d, dropped %d, related %d.%s /reload saves and stops."):format(
+            active and "on" or "off", (received or 0) - lost, lost, related, detail))
     end
 end)()
 

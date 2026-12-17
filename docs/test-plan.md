@@ -626,3 +626,14 @@ On Forever 71427 use CTProbe with the earlier target save. Clear your target and
 2. Target a friendly NPC with a green circle.
    Check: CTProbe reports both readings complete.
    Log: After reload, the build has keys 4 and 5 with both reaction directions and no conflict flag.
+
+## 26. Passive event window
+
+Use CTProbe on Era or Forever during normal play. No purchase or other game action is required.
+
+1. Type `/ctp eventtypes on`.
+   Check: CTProbe says listening is on. An unavailable event can appear separately.
+   Log: CTProbeDB.eventTypeSessions records registration results for this build.
+2. Type `/ctp eventtypes off`.
+   Check: CTProbe says listening is off and shows recorded, dropped and related counts.
+   Log: After reload, the window contains only this interval. Earlier signatures remain in CTProbeDB.eventTypes.

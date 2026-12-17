@@ -401,6 +401,56 @@ class CoverageTest(unittest.TestCase):
                         self.assertNotIn("hidden", output.call_args.args[0])
                         self.assertIn("matched" if not code else "unmodeled", output.call_args.args[0])
 
+    def test_event_session_cli_never_credits_old_or_related_callbacks(self):
+        header = """CTProbeDB={eventTypes={["1.60.1.71427"]={CANCEL_PLAYER_COUNTDOWN={["0:"]=1}}},
+            eventTypeSessions={["1.60.1.71427"]={private="hidden",registered={
+            CANCEL_PLAYER_COUNTDOWN=true,PLAYER_SOFT_INTERACT_CHANGED=true,UNIT_SPELLCAST_CHANNEL_STOP=true,
+            UNIT_SPELLCAST_EMPOWER_STOP=true,UPDATE_EXPANSION_LEVEL=true,PLAYERBANKBAGSLOTS_CHANGED=%s,
+            BANK_TABS_CHANGED=true},controls={BANK_TABS_CHANGED=2},dropped=%d,samples={%s}}}}"""
+        name = "CANCEL_PLAYER_COUNTDOWN"
+        matched = name + '={["0:"]=3}'
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cov, "event_rows", return_value=[
+                "cancel\tCANCEL_PLAYER_COUNTDOWN\t0\t", "incoming-bank\tPLAYERBANKBAGSLOTS_CHANGED\t0\t"]):
+            path = os.path.join(d, "CTProbe.lua")
+            args = ["--client", "forever", "--event-session", path]
+            for accepted, drops, samples, code in [
+                    ("true", 0, "", 1), ("false", 0, matched, 1), ("true", 1, matched, 1),
+                    ("true", 0, 'PLAYERBANKBAGSLOTS_CHANGED={["0:"]=1}', 1), ("true", 0, matched, 0)]:
+                with self.subTest(samples=samples, accepted=accepted, drops=drops), mock.patch("builtins.print") as output:
+                    with open(path, "w") as f:
+                        f.write(header % (accepted, drops, samples))
+                    self.assertEqual(cov.main(args), code)
+                    result = json.loads(output.call_args.args[0])
+                    self.assertNotIn("hidden", str(result))
+                    self.assertEqual(result["controls"], {"BANK_TABS_CHANGED": 2})
+                    self.assertEqual(result["dropped"], drops)
+                    self.assertEqual(result["events"][name], {"0:": "matched"} if samples == matched else {})
+                    self.assertEqual(result["listeners"]["PLAYERBANKBAGSLOTS_CHANGED"],
+                                     "unavailable" if accepted == "false" else "observed" if "PLAYERBANK" in samples else "quiet")
+                    if "PLAYERBANK" in samples:
+                        self.assertEqual(result["events"]["PLAYERBANKBAGSLOTS_CHANGED"], {"0:": "unmodeled"})
+            with self.assertRaises(SystemExit) as error, mock.patch("sys.stderr"):
+                cov.main(["--client", "era", "--event-session", path])
+            self.assertEqual(error.exception.code, 2)
+
+    def test_event_session_rejects_inconsistent_evidence(self):
+        events = "CANCEL_PLAYER_COUNTDOWN PLAYER_SOFT_INTERACT_CHANGED UNIT_SPELLCAST_CHANNEL_STOP " \
+                 "UNIT_SPELLCAST_EMPOWER_STOP UPDATE_EXPANSION_LEVEL ACCOUNT_MONEY SUPER_TRACKING_CHANGED HONOR_LEVEL_UPDATE"
+        controls = dict.fromkeys("PLAYER_MONEY QUEST_WATCH_UPDATE PLAYER_PVP_KILLS_CHANGED PLAYER_PVP_RANK_CHANGED".split(), 0)
+        registered = dict.fromkeys(events.split() + list(controls), True)
+        window = dict(registered=registered, controls=controls, dropped=0, samples={"ACCOUNT_MONEY": {"0:": 2}})
+        result = cov.compare_event_session("era", window, [])
+        self.assertEqual(result["listeners"]["ACCOUNT_MONEY"], "observed")
+        self.assertEqual(result["events"]["ACCOUNT_MONEY"], {"0:": "unmodeled"})
+        self.assertEqual(result["samples"], window["samples"])
+        for changes in (dict(registered={}), dict(registered=dict(registered, ACCOUNT_MONEY=False)),
+                        dict(registered=dict(registered, PLAYER_MONEY=1)), dict(dropped=True), dict(dropped=-1),
+                        dict(controls=dict(controls, PLAYER_MONEY=True)), dict(controls=dict(controls, BANK_TABS_CHANGED=0)),
+                        dict(registered=dict(registered, PLAYER_MONEY=False), controls=dict(controls, PLAYER_MONEY=1)),
+                        dict(samples={"PLAYER_MONEY": {"0:": 1}}), dict(samples={"ACCOUNT_MONEY": {"private": 1}})):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                cov.compare_event_session("era", {**window, **changes}, [])
+
     def test_event_aliases_use_lua_types_on_both_tracks(self):
         rows = {
             "UNIT_SPELLCAST_STOP": "number,string,number,string",
