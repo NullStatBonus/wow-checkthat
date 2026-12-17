@@ -2,9 +2,9 @@
 
 **Do not run the withdrawn 485-query inventory.** A native call crashed Classic Era build 71313. The restored inventory uses the earlier 352 queries. No repeat capture is requested. See [inventory safety](../../docs/maintaining.md#single-session-inventory).
 
-A development addon that calls the game and saves what it answers. Plan authors use `/ctp record <call>` to record a call their addon reads, for offline mocks ([Record your own calls](../../docs/offline-and-recordings.md#record-your-own-calls)). The maintainer also uses it to measure the client behaviour that `tests/harness.lua` models; those results go in `docs/contracts.md` and `tools/recordings/`.
+A development addon that calls the game and saves what it answers. Plan authors use `/ctp record <call>` to record a call their addon reads, for offline mocks ([Record your own calls](../../docs/offline-and-recordings.md#record-what-your-addon-needs)). The maintainer also uses it to measure the client behaviour that `tests/harness.lua` models; those results go in `docs/contracts.md` and `tools/recordings/`.
 
-It ships in the skill bundle, the plugin and the toolkit zip (`ct/tools/ctprobe/CTProbe`), beside `!CTEarly`, the load-order probe below. It is not on CurseForge or Wago.
+**This folder contains the full research probe.** The skill, plugin and toolkit ship a [smaller author recorder](author/README.md) at `ct/tools/ctprobe/CTProbe`. Install either variant as `CTProbe`. The six loader companions stay in this repository for targeted calibration. Neither probe ships with the player addon.
 
 Install by copying the `CTProbe` folder into the game's `Interface/AddOns` folder, on Classic Era and on WoW Forever. It writes `CTProbeDB` to `WTF/Account/<account>/SavedVariables/CTProbe.lua` at `/reload` or logout. Turn recorded calls into a recording file with `ct recordings --src "<that CTProbe.lua>" -o recordings --merge`. The log is in `CTProbeDB.log`.
 

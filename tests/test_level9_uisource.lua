@@ -7419,6 +7419,12 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
 end
 
+test("UI source lists the tracked spelling of pinned TOC paths", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local files = U.luaFiles(UIS, "Blizzard_BNet", "BNetShared.lua\nBnetShared.lua", U.GAME_TYPES.era, "era")
+    T.same(files, { "BnetShared.lua" })
+end)
+
 test("feature exclusions: addon exclusions override an allowed family before resolving Lua or XML", function()
     local U = dofile("tests/fake_uisource.lua")
     -- Forever Blizzard_PVPUI.toc permits mainline but excludes Camelot.

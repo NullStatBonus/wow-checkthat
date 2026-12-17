@@ -419,6 +419,63 @@ test("client error frame observes once without owning the global handler", funct
     ns.Adapter.ReleaseErrors()
 end)
 
+test("a filtered error check cannot pass during a blind interval or across recovery", function()
+    local list = bind()
+    local state = "current"
+    H.stub(ns.Adapter, "ErrorHookState", function() return state end)
+    local env = { CheckThatDB = { global = { errors = list } } }
+    local plan = { logs = { errors = { global = "CheckThatDB", path = "global.errors", format = "strings", quiet = true } } }
+    local a = { kind = "log", source = "errors", pattern = "%[Target%]", absent = true }
+    local function snapshot() return ns.Evidence.Snapshot(plan, env, { assertions = {a} }) end
+    local function result(snaps) return (ns.Evidence.CheckLog(a, snaps, plan, env)) end
+    local before = snapshot()
+    state = "blocked"
+    ns.Errors.Check()
+    local during = snapshot()
+    T.eq(result(during), "unverified")
+    state = "current"
+    ns.Errors.Check()
+    T.eq(result(before), "unverified")
+    T.eq(result(during), "unverified")
+    T.eq(result(snapshot()), "pass")
+    ns.Errors.Record("boom", nil, "Target")
+    T.eq(result(before), "fail", "a real error remains decisive")
+end)
+
+test("blind ticks keep one line per step and a new line after recovery", function()
+    local list, t = bind()
+    local state = "blocked"
+    H.stub(ns.Adapter, "ErrorHookState", function() return state end)
+    T.eq(ns.Errors.Check(), true)
+    for _ = 1, 120 do
+        t.now = t.now + 1
+        T.eq(ns.Errors.Check(), false)
+    end
+    T.eq(#list, 1)
+    ns.Errors.StepStarted()
+    T.eq(ns.Errors.Check(), true)
+    T.eq(ns.Errors.Check(), false)
+    state = "current"
+    T.eq(ns.Errors.Check(), false)
+    state = "blocked"
+    T.eq(ns.Errors.Check(), true)
+    T.eq(#list, 3)
+    T.ok(list[1] ~= list[2] and list[2] ~= list[3])
+end)
+
+test("an idle execution warning leaves the in-run warning armed", function()
+    local list, t = bind(false)
+    local msg = "insecure scripts exceeded execution limit for addon CheckThat"
+    H.stub(ns, "Log", { Record = function() ns.Errors.Warning("LUA_WARNING", msg) end })
+    ns.Errors.Warning("LUA_WARNING", msg)
+    T.eq(#list, 0)
+    t.open = true
+    ns.Errors.Warning("LUA_WARNING", msg)
+    ns.Errors.Warning("LUA_WARNING", msg)
+    T.eq(#list, 1)
+    T.eq(body(list[1]), "CheckThat exceeded the script execution limit")
+end)
+
 test("a failed client observer cannot prove clean execution", function()
     bind()
     H.stub(_G, "ScriptErrorsFrame", { DisplayMessageInternal = function() end })

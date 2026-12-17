@@ -285,6 +285,8 @@ function M.luaFiles(folder, addon, toc, gameTypes, client, late)
         if not seen[id] then seen[id] = true; out[#out + 1] = id end
     end
     local function walk(rel) -- rel: a path under the addon folder, with / separators
+        -- Both pinned Battle.net TOCs spell the file differently than the tracked path.
+        if addon == "Blizzard_BNet" and rel == "BNetShared.lua" then rel = "BnetShared.lua" end
         -- ModelFrameMixin captures UnitSex at file scope. Wait for the
         -- character provider, as Classic's flavored TOC already does.
         if not late and addon == "Blizzard_SharedXML" and rel == "Mainline/ModelFrameMixin.lua" then return end
@@ -858,11 +860,6 @@ function M.index(folder, client, late)
               if not skip[rel] and include and not (addon == "Blizzard_SharedXML" and rel == "middleclass.lua") then
                 local path = folder .. "/" .. addon .. "/" .. rel
                 local text = readFile(path)
-                if not text and addon == "Blizzard_BNet" then
-                    -- The pinned TOCs and the shared file use different casing.
-                    path = folder .. "/" .. addon .. "/BnetShared.lua"
-                    text = readFile(path)
-                end
                 if text and addon == "Blizzard_StoreUI" and filename:match("StoreUIInsecure%.lua$") then
                     -- The census already owns StorePreviewFrame. Attach its scripts after startup.
                     text = text:match("^(.-)local storePreviewFrame = CreateFrame")

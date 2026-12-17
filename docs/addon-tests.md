@@ -1,4 +1,10 @@
-# Test your addon's Lua
+# CheckThat — Test your addon's Lua
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 `ct test` runs Lua unit tests for your addon in a fake WoW Classic client—without opening the game. You get each client's measured functions, enums, events, load order, saved variables, combat lockdown, dialogs, chat, tooltips, virtual clock, the nil-read report, and a report of the game calls that answered nothing ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)). Each test gets a fresh load of your addon on every client your TOC files target.
 
@@ -18,76 +24,19 @@ ct test MyAddon --tests tests
 
 Run `ct test` with no folder argument when you are already inside the addon folder.
 
+[Quick example](#quick-example) · [Test options](#test-options-saved-variables-mocks-combat-and-clients) · [CLI flags](#run-ct-test) · [Required outcomes](#require-specific-outcomes) · [`ctx` reference](#the-ctx-reference) · [Verification workflow](verification.md)
+
 ## Quick example
 
-The CheckThat toolkit ships a 30-line starter addon in `examples/HelloCT`. It counts `BAG_UPDATE` events, saves the count in `HelloCTDB`, reports facts on `/hello`, and registers a `count` entry:
+[HelloCT](../examples/HelloCT/Core.lua) counts `BAG_UPDATE` events, saves the count in `HelloCTDB`, reports it on `/hello`, and clears it on `/hello reset`. Its [test file](../examples/HelloCT/tests/test_bags.lua) checks the counter and the facts recorded during a CheckThat run. Its [scenario manifest](../examples/HelloCT/tests/scenarios.json) names the assertions required on each client.
 
-```lua
--- HelloCT/Core.lua
-local name, ns = ...
+From the toolkit root, run:
 
-local frame = CreateFrame("Frame")
-frame:RegisterEvent("ADDON_LOADED")
-frame:SetScript("OnEvent", function(_, event, arg)
-    if event == "ADDON_LOADED" and arg == name then
-        HelloCTDB = HelloCTDB or { bags = 0 }
-        frame:RegisterEvent("BAG_UPDATE")
-    elseif event == "BAG_UPDATE" then
-        HelloCTDB.bags = HelloCTDB.bags + 1
-    end
-end)
-
-SLASH_HELLOCT1 = "/hello"
-SlashCmdList["HELLOCT"] = function()
-    local count = HelloCTDB and HelloCTDB.bags or 0
-    print("HelloCT: " .. count .. " bag updates")
-    if CheckThat and CheckThat.Report then
-        CheckThat.Report("HelloCT", "version", 100)
-        CheckThat.Report("HelloCT", "bags", count)
-    end
-end
-
-if CheckThat and CheckThat.Entry then
-    CheckThat.Entry(name, "count", function() return HelloCTDB and HelloCTDB.bags or 0 end)
-end
+```sh
+ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.json
 ```
 
-Its test file lives in `HelloCT/tests/test_bags.lua`:
-
-```lua
--- HelloCT/tests/test_bags.lua
-local ct = ...
-
-ct.test("a bag update is counted", { scenario = "bags" }, function(ctx)
-    ctx.fire("BAG_UPDATE", 0)
-    ctx.eq(HelloCTDB.bags, 1, "bag updates")
-    ctx.fire("BAG_UPDATE", 0)
-    ctx.eq(HelloCTDB.bags, 2, "bag updates after a second one")
-end)
-
-ct.test("/hello reports the count to CheckThat during a run", { scenario = "report" }, function(ctx)
-    ctx.run("start", { plan = "Hello" })
-    ctx.fire("BAG_UPDATE", 0)
-    SlashCmdList["HELLOCT"]()
-    ctx.same(ctx.reports(), { "[HelloCT] version=100", "[HelloCT] bags=1" }, "facts")
-end)
-```
-
-From the folder that holds `HelloCT/`, run `ct test HelloCT`. Because `HelloCT` ships TOC files for both Classic Era (`HelloCT_Vanilla.toc`) and WoW Forever (`HelloCT_Camelot.toc`), both tests run on each client:
-
-```text
-ok    era      tests/test_bags.lua  a bag update is counted
-ok    era      tests/test_bags.lua  /hello reports the count to CheckThat during a run
-ok    forever  tests/test_bags.lua  a bag update is counted
-ok    forever  tests/test_bags.lua  /hello reports the count to CheckThat during a run
-era: Globals read as nil in this run (interface 11509):
-  HelloCTDB
-forever: Globals read as nil in this run (interface 16001):
-  HelloCTDB
-test: 4 passed, 0 failed
-```
-
-Seeing `HelloCTDB` in `Globals read as nil in this run` is normal on a fresh load—the saved variable starts as `nil` until your addon initializes it.
+HelloCT ships both Classic Era and WoW Forever TOCs, so the runner executes both tests on each client. A fresh load can list `HelloCTDB` under `Globals read as nil in this run`. The saved variable starts as `nil` until the addon initializes it.
 
 ## Write tests
 
@@ -101,7 +50,20 @@ Put test files in `<addon>/tests/` (or the folder you pass to `--tests`) named `
 
 ### Test options: saved variables, mocks, combat, and clients
 
-The optional second argument to `ct.test` accepts `savedVariables`, `mocks`, `clients`, `checkThat`, `uncachedItems`, `character`, `perCharacter`, `level`, `state`, and `failOnError`:
+Pass a table as the optional second argument to `ct.test`.
+
+| Option | What it controls |
+| --- | --- |
+| `savedVariables`, `perCharacter` | Starting saved variables and separate stores keyed by `Name-Realm`. |
+| `character`, `state`, `uncachedItems` | First character, level 9 state reapplied on reload, and item IDs whose data starts uncached. |
+| `mocks` | API answers installed before the addon loads, including named recordings. |
+| `clients`, `level` | Selected clients (`era` or `forever`) and offline level (7–9, default 9). |
+| `checkThat` | [CheckThat availability or API surface](#test-your-checkthat-integration). Defaults to `"early"`. |
+| `optionalDeps` | Per-test override for loading optional sibling dependencies. Omit to inherit the CLI setting. |
+| `failOnError` | Per-test error-handler policy at level 9. Verification forces it on. |
+| `scenario` | Nonempty ID mapped to required assertion labels and optional event deliveries in a [scenario manifest](#require-specific-outcomes). |
+| `predicts` | Nonempty list of plan step IDs for `ct drift --tests ADDON` and [verification](verification.md). |
+| `delayedServer` | With `true`, supported server-bound changes queue until `ctx.settle()` or a positive `ctx.advance(seconds)`. |
 
 ```lua
 local ct = ...
@@ -192,7 +154,7 @@ end)
 
 ct.test("addon works without CheckThat installed", { checkThat = "missing" }, function(ctx)
     ctx.fire("BAG_UPDATE", 0)
-    SlashCmdList["HELLOCT"]()
+    ctx.slash("/hello")
     ctx.eq(HelloCTDB.bags, 1, "bag count without CheckThat")
 end)
 ```
@@ -209,7 +171,7 @@ end)
 ## Run `ct test`
 
 ```sh
-ct test [folder] [--client era|forever|both] [--name TEXT] [--recordings DIR] [--tests DIR] [-j N] [--fail-fast] [--strict] [--format text|json|junit] [-o FILE]
+ct test [folder] [options]
 ```
 
 Options:
@@ -221,14 +183,20 @@ Options:
 - **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)).
 - **`-j N` / `--jobs N`** — Number of parallel test processes across clients and test files (default: CPU count up to 8; `1` runs serially). Output order stays deterministic.
 - **`--fail-fast`** — Stop running further test files after the first failing file (runs serially so the first failing file stops subsequent files).
+- **`--no-optional-deps`** — Skip optional sibling addons by default. Required dependencies still load.
+- **`--watch`**, **`--watch-interval SECONDS`**, **`--once`** — Rerun when source or tests change. The poll interval defaults to 1 second. Use `--once` with watch mode to exit after one run.
+- **`--ui-source`**, **`--ui-helper NAME`** — Require pinned Blizzard UI providers on selected loads. Repeat `--ui-helper` to require specific helpers. It implies `--ui-source`.
+- **`--confidence`**, **`--confidence-min LOW|PARTIAL|HIGH`** — Print the behavioral confidence summary or fail a client below the chosen threshold.
+- **`--require-current-measurements`** — Fail if an attributed measured answer uses a nearest template, contains a redaction, or lacks a matching build.
+- **`--require-scenarios FILE`** — Require the client-specific checks and optional event sequences in the [scenario manifest](#require-specific-outcomes).
 - **`--strict`** — Fail the run if any error reaches the error handler, if an addon calls an unmodeled stub (excluding typed defaults), or if a global present in a matched local census manifest is read as `nil`.
-- **`--format text|json|junit`** — Output format (default `text`). `json` writes a `format: 1` manifest with client builds, test results, nil reads, empty calls, handled errors, and strict failures. `junit` writes JUnit XML for CI.
+- **`--format text|json|junit`** — Output format (default `text`). `json` writes a versioned report with client builds, test results, nil reads, empty calls, handled errors, and gate failures. `junit` writes JUnit XML for CI.
 - **`-o FILE` / `--out FILE`** — Write the formatted output to `FILE` instead of stdout.
 
 Exit codes:
 
 - **`0`** — Every test passed (and `--strict`, if set, found no gate failures).
-- **`1`** — One or more tests failed, a test file had a load or runtime error, or `--strict` found a gate failure.
+- **`1`** — One or more tests failed, a test file had a load or runtime error, or a requested gate failed.
 - **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, `--jobs` is less than `1`, or every test was excluded by `clients`.
 
 ### Require specific outcomes
@@ -289,13 +257,16 @@ A skipped, filtered, missing, duplicated, failed or unchecked case fails the gat
 
 `ctx` is a public, stable API shared by `ct test` and offline plan [Lua hooks](offline-and-recordings.md#lua-hooks). Future releases only add fields and never remove or change existing ones. A plan hook can use every field except `ctx.run`.
 
+[UI interactions and colors](#ui-interactions-and-colors) · [Character events](#character-event-delivery) · [Items](#item-links) · [Quest rewards](#quest-log-rewards) · [Loot and interaction](#loot-interaction-and-playback-events) · [Incoming messages](#incoming-messages) · [Spellcast outcomes](#spellcast-outcomes) · [Fixture field contracts](contracts.md#character-and-c_-state-models)
+
 | Field | What it does |
 | --- | --- |
 | `ctx.ns` | Your addon's private namespace (the second value of `...` in its files) for the current load. `ctx.reload()` or a new offline group creates a new table. |
 | `ctx.client`, `ctx.level` | The running client (`"era"` or `"forever"`) and offline level (`9` in `ct test`, or the `level` option of the test). |
-| `ctx.fire(event, ...)` | Fires an event at frames your addon created that registered it. Returns how many handlers ran. Raises if a handler raises, if the client lacks the event, or if the arguments do not match the event's payload. |
+| `ctx.fire(event, ...)` | Fires an event at frames your addon created that registered it. Returns how many handlers ran. Raises if a handler raises or the event catalog rejects the name or argument count. Unknown payloads and unchecked argument types can [limit confidence](#require-specific-outcomes). |
 | `ctx.combat(on)` | Enters (`true`) or leaves (`false`) combat. Entering fires `PLAYER_REGEN_DISABLED`, then sets `InCombatLockdown()` to `true`; leaving sets it `false`, then fires `PLAYER_REGEN_ENABLED`. State drivers (`[combat] hide`) update right after the event in the same call. No event fires when the state does not change. |
 | `ctx.advance(seconds)` | Moves the virtual clock in 1/32-second frames, running due `C_Timer` callbacks and visible `OnUpdate` scripts. Returns how many timers ran; raises when a timer or `OnUpdate` raises. |
+| `ctx.settle()` | API 7. Applies queued server changes and runs callbacks due now without advancing the clock. Returns the sum of settled operations and timers run. |
 | `ctx.mockCalls(api)` | Number of times the mock for `api` has been called in this test or group. |
 | `ctx.mock(api, answers)` | Replaces or adds a mock for `api` from the next call (for example `ctx.mock("GetMoney", { returns = { 990000 } })`). Accepts a single rule, a list of rules, or `{ recording = "..." }`. Keeps existing call counts and updates file-scope local captures; survives `ctx.reload()`. Raises for disallowed or missing client functions. |
 | `ctx.said()` | Lines added to chat so far, in order, with color codes kept: `print`, `DEFAULT_CHAT_FRAME:AddMessage`, and `CHAT_MSG_` events your message filters let through. Returns a copy. |
@@ -314,6 +285,26 @@ A skipped, filtered, missing, duplicated, failed or unchecked case fails the gat
 | `ctx.entry(name, ...)` | Calls an entry your addon registered under its own name with `CheckThat.Entry`, running as addon code, and returns its values. Returns `nil` when no such entry exists. Raises if the entry raises or during combat. |
 | `ctx.reports()` | Returns a list of `[addon] key=value` strings recorded by `CheckThat.Report` in the current load. |
 | `ctx.run(event, info)` | `ct test` only. `"start"` opens a run of a plan for your addon; `"end"` ends it, firing `CheckThat.OnRun`, updating `CheckThat.ActiveRun`, and toggling `CheckThat.Report`. `info` may set `plan` (default `"Test plan"`), `digest`, `runId`, `addon` (default yours), and `reason` for `"end"` (`"ended"`, `"replaced"`, or `"deleted"`). An open run survives `ctx.reload()`. |
+
+### UI interactions and colors
+
+These helpers act in the fake client. The input helpers accept a frame or its global name. Asserting the resulting addon state is part of the test.
+
+| Helper | What it does |
+| --- | --- |
+| `ctx.click(frame, button)` | Dispatches a click, defaulting to `"LeftButton"`. Checks visibility and whether the frame accepts input. |
+| `ctx.hover(frame)`, `ctx.leave(frame)` | Exercise enter and leave scripts. Moving to another target leaves the previous one. Omit the frame from `ctx.leave()` to leave the current target. |
+| `ctx.type(editBox, text, pressEnter)` | Focuses the box, inserts characters and dispatches `OnChar` and `OnTextChanged`. Pass `true` to dispatch `OnEnterPressed` after typing. |
+| `ctx.key(frame, keyName)` | Dispatches `OnKeyDown` then `OnKeyUp` on a visible frame with keyboard input enabled. |
+| `ctx.drag(frame, dx, dy, button)` | Simulates a drag with offsets `dx` and `dy`. Defaults to `"LeftButton"`. Level 9 respects the frame's drag registration. |
+| `ctx.scroll(frame, delta)` | Dispatches `OnMouseWheel` on a visible wheel-enabled frame. Defaults to `1`. |
+| `ctx.tooltipLines(tooltip)` | Returns ordered `{ left, right }` text entries. Defaults to `GameTooltip`. A missing or hidden tooltip returns an empty list. |
+| `ctx.assertClean(options)` | Rejects handled errors, state violations and taint. `allowTaint = true` permits taint. `strictStubs = true` also rejects unmodeled stubs and UI source failures. |
+| `ctx.uiSourceInstalled(name)` | Level 9. Checks whether Blizzard UI Lua provided the exact named helper or dotted method path. Assert its effect separately. |
+| `ctx.namedTextColors(fontString)` | API 8, level 9. Copies the RGB triples of recognized named color tags, keyed by tag name. |
+| `ctx.itemTextColors(fontString)` | API 8, level 9 on Forever. Copies the RGB triples of recognized item quality tags, keyed by quality number. |
+
+The simulated input helpers, tooltip reader and clean check are available from API 6. See [Request traces and client services](#request-traces-and-client-services) for examples of refreshing color snapshots.
 
 ### Character event delivery
 

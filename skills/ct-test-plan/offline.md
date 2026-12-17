@@ -4,6 +4,8 @@ Read this file only when the scope has logic that can run in the fake client (`o
 
 ## Check Blizzard UI Lua before level 9 tests
 
+Use the CheckThat tools Python for pin preparation. If you have existing pinned trees, set `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` to their paths. With no path set, preparation checks out the pin under `$CT/build/`, which may be replaced when an installed skill updates. See `$CT/docs/verification.md` for setup.
+
 For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accumulate` or use `--prepare forever`. Replace the example helper with the exact census name each test depends on. Repeat `--helper` as needed. Run from the addon folder so the command reads its `.ct.env`. Reuse the configured local checkout for each client. A missing or incorrect configured checkout blocks preparation. Correct the path or clear that variable to use the toolkit cache. Git downloads missing pinned UI files once. The probe checks the client build and loads providers through the harness.
 
 Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to both `ct test` and `ct offline` in the same environment. Set both for a combined run. Quote paths and never evaluate command output. See `$CT/docs/offline-and-recordings.md` for setup and recovery.
@@ -57,3 +59,11 @@ When no recording exists for a call:
 3. Merge into the addon's repo:
    `$CT/tools/ct recordings --src <CTProbe.lua> -o <addon>/recordings --merge`
 4. Add `recordings: <addon>/recordings` to the plan's `offline:` block.
+
+## Optional verification and player handoff
+
+For declared per-client coverage, run `ct test ADDON --require-scenarios FILE`. Add `--confidence` to inspect grades and their evidence, or `--confidence-min HIGH` if the project requires that threshold. See `$CT/docs/support-rubric.md` for what inferred answers and injected events can establish.
+
+With tests under `ADDON/tests/`, run `ct verify-addon ADDON PLAN --expect-version VERSION --offline-only --faults FILE` to check that named assertions detect author-selected mutations. Supply `--faults` when the author has declared a fault file.
+
+Use `ct verify-addon ADDON PLAN --expect-version VERSION --handoff DIR` to generate the original plan import and a replayed guide for remaining client checks. If eligible scenario defaults still block offline verification, `--diagnostic-handoff DIR` can produce a guide for diagnosis. It leaves the failed gate in place. Send the matching guide and import together. See `$CT/docs/verification.md` for both paths.

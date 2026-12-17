@@ -1,13 +1,14 @@
-# Test your addon with CheckThat
+# CheckThat — Run your first addon test
 
-CheckThat tests your World of Warcraft Classic Era and Forever addon in two ways, with offline plan checks between them:
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
 
-- **Fast Lua tests (`ct test`):** load your addon's TOC in a fake WoW client and test your Lua logic, events, saved variables, and mocks in seconds—without opening WoW.
-- **Offline plan checks (`ct validate`, `ct offline`, `ct replay-flow`):** check that your test plan is valid, its steps flow cleanly on both clients, and its scripted checks pass before anyone launches the game.
-- **Guided in-game plans (`/ct`):** step through real UI, combat, and gameplay tests in WoW while CheckThat checks your addon's debug logs and reported facts automatically.
-- **Evidence reports (`ct collect`, `ct report`):** read WoW's saved variables back into Markdown, JSON, or JUnit reports for review and CI.
+**[Overview](../README.md)** · **Quick Start** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
 
-This guide takes you from setup to your first passing tests and report in under 10 minutes using the `HelloCT` starter addon.
+---
+
+Test a bag counter on Classic Era and Forever. You can complete the first two sections without installing WoW. Continue in game only when you want to check a real bag move.
+
+Already have an addon? [Add tests to your repository](adopting.md) or [give a coding agent the integration procedure](agent-integration.md#procedure).
 
 ## Before you start
 
@@ -17,17 +18,19 @@ Install the CheckThat tools, Python, and LuaJIT by following [Set up the tools](
 ct doctor --tools
 ```
 
-You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
+Check the toolkit version on the first line. This guide uses the 1.5.0 examples. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
 
 Next, copy `examples/HelloCT` from your CheckThat toolkit (inside `ct-test-plan/ct/examples/HelloCT`, `skills/plan/ct/examples/HelloCT`, or a git checkout) into a clean working folder.
 
-Run every command below from the folder that **holds** `HelloCT`, not from inside `HelloCT/`.
+Run the remaining commands **from the parent of `HelloCT/`**. If you see `Core.lua` in the current folder, move up one directory.
 
-`HelloCT` is a 30-line starter addon that counts `BAG_UPDATE` events, stores the count in `HelloCTDB`, and reports facts on `/hello`. It includes:
+`HelloCT` is a 30-line starter addon that counts `BAG_UPDATE` events, stores the count in `HelloCTDB`, and reports facts on `/hello`. Open the [starter files](../examples/HelloCT/README.md) as you work.
 
 - `HelloCT/Core.lua` — the addon
 - `HelloCT/HelloCT_Vanilla.toc` and `HelloCT/HelloCT_Camelot.toc` — TOC files for Classic Era and WoW Forever
 - `HelloCT/tests/test_bags.lua` — two `ct test` unit tests
+- `HelloCT/tests/scenarios.json` — the expected assertions and events for each client
+- `HelloCT/tests/faults.json` — two deliberate defects for the [next exercise](verification.md#break-the-counter-in-a-copy)
 - `HelloCT/plans/hello.yaml` — a two-step in-game plan with an offline block
 
 ## 1. Run fast Lua tests without WoW
@@ -38,21 +41,15 @@ Run `HelloCT`'s unit tests on both Classic Era and WoW Forever:
 ct test HelloCT
 ```
 
-You see four passing tests (two on Era, two on Forever):
+Look for `test: 4 passed, 0 failed`. The two tests run once per client. A first login starts with no `HelloCTDB`, so a nil read of that name is expected. [Investigate unexpected names](troubleshooting.md#globals-read-as-nil-in-this-run-lists-your-saved-variable).
 
-```text
-ok    era      tests/test_bags.lua  a bag update is counted
-ok    era      tests/test_bags.lua  /hello reports the count to CheckThat during a run
-ok    forever  tests/test_bags.lua  a bag update is counted
-ok    forever  tests/test_bags.lua  /hello reports the count to CheckThat during a run
-era: Globals read as nil in this run (interface 11509):
-  HelloCTDB
-forever: Globals read as nil in this run (interface 16001):
-  HelloCTDB
-test: 4 passed, 0 failed
+Now check that all required behaviors actually ran.
+
+```sh
+ct test HelloCT --require-scenarios HelloCT/tests/scenarios.json
 ```
 
-Seeing `HelloCTDB` under `Globals read as nil in this run` is normal. Saved variables start as `nil` on a first load. CheckThat prints this list so typos in global names stand out (see [Troubleshooting](troubleshooting.md#globals-read-as-nil-in-this-run-lists-your-saved-variable)).
+Look for `Scenarios: 4 of 4 verified`. The first test sends two bag events. If the second check disappears, the required scenario fails even if the callback finishes. [See how to catch a broken counter](verification.md#break-the-counter-in-a-copy).
 
 ## 2. Validate the plan and run its offline checks
 
@@ -69,6 +66,8 @@ What a pass looks like:
 - `ct offline` prints `offline: 6 passed, 0 failed` (three checks on Era and three on Forever), followed by the nil-read report and JUnit XML with `failures="0"`.
 
 Notice `--addons .`: `hello.yaml` names `HelloCT/HelloCT_Vanilla.toc` and `HelloCT/HelloCT_Camelot.toc` relative to the folder you pass to `--addons`, which is why you run these commands from the parent folder of `HelloCT`.
+
+**You can stop here for offline testing.** To test a real UI dependency or understand a conditional result, [read the verification guide](verification.md#check-what-supplied-the-answer).
 
 ## 3. Dry-run the plan, compile it, and run it in WoW
 
@@ -90,7 +89,7 @@ Now run the plan in WoW:
 2. Type `/ct import`, paste the contents of `build/hello.ct`, and select **Start run**.
 3. On step 1 (**Check the HelloCT version**), click **Run** (or type `/hello reset`). The count goes back to 0, chat shows `HelloCT: 0 bag updates`, and the card records a pass automatically.
 4. On step 2 (**Move an item in your bags, then count**), open your bags, move any item to another slot, and click **Run**. Chat shows `HelloCT:` with a count of `1` or more, and the card records a pass automatically.
-5. Type `/reload` (or log out) so WoW saves the run to disk.
+5. Once both cards have results, type `/reload` or log out to save them. You can leave the run open.
 
 ## 4. Collect the run and build a report
 

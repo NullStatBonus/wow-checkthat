@@ -489,6 +489,12 @@ The skill bundle, the plugin and the toolkit zip SHALL hold `tools/ctprobe/CTPro
 #### Scenario: The toolkit holds the probe
 - **WHEN** `make build-toolkit` runs
 - **THEN** `ct-test-plan/ct/tools/ctprobe/CTProbe/CTProbe.lua` and both of its TOC files are in the zip
+#### Scenario: Author installation
+- **WHEN** an author installs the skill, toolkit or plugin
+- **THEN** one CTProbe addon records requested calls and widget behavior without resuming research tasks or loading calibration companions
+#### Scenario: Research installation
+- **WHEN** a maintainer installs the full probe from the checkout
+- **THEN** the shared recorder, research commands and separately installable loader companions remain available
 
 ### Requirement: CTProbe records one read-only call
 `/ctp record <call>` SHALL record one call in `CTProbeDB.fixtures`, with `GetBuildInfo()` when it is not recorded yet. The last part of the function name SHALL start with `Get`, `Is`, `Has`, `Can` or `Num` followed by a capital letter, or with `Unit` followed by a capital letter, and SHALL NOT be on the block list of names that change state (`GetQuestReward`). Each argument SHALL be a number, `true`, `false`, `nil`, quoted text or a bare word read as text; nothing in the command SHALL run as code. A call on a unit that is a player, or a call whose returns hold the character's name, realm, money or GUID, SHALL be recorded by type only. A refused call SHALL record nothing and say why. A later `/ctp record` SHALL keep the calls recorded this way.

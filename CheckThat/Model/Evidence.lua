@@ -329,12 +329,25 @@ local function judgeLog(a, lines, exact, src)
     return "unverified", skipped and skipReason(skipped) or "no matching log line"
 end
 
+local function errorLog(src)
+    return ns.Errors and src and src.global == "CheckThatDB" and src.path == "global.errors"
+end
+
 function Evidence.CheckLog(a, snapshots, plan, env, wantDetail)
     local block = patternBlock(a)
     if block then return "unverified", block, wantDetail and baseDetail(a) or nil end
     local lines, exact, src = window(a, snapshots, plan, env)
     if not lines then return "unverified", exact, wantDetail and describeLog(a, nil) or nil end
     local r, why = judgeLog(a, lines, exact, src)
+    -- An addon-specific pattern can exclude the coverage notice. Silence still proves nothing.
+    if r == "pass" and errorLog(src) and (a.absent or (a.count and (a.count.exactly or a.count.max))) then
+        local pos = snapshots and snapshots[posKey(a)]
+        local blind = (pos and pos.blind) or ns.Errors.Blind()
+        for _, line in ipairs(lines) do
+            if line:find(ns.Errors.BLIND_NOTICE, 1, true) then blind = true; break end
+        end
+        if blind then r, why = "unverified", ns.Errors.BLIND_NOTICE end
+    end
     return r, why, wantDetail and r ~= "pass" and describeLog(a, lines, r) or nil -- a pass keeps none: no second scan
 end
 
@@ -960,11 +973,12 @@ local function position(plan, env, name)
         tail[#tail + 1] = lines[i]
         if tt then tt[#tt + 1] = times[i] end
     end
-    return { n = #lines, tail = tail, times = tt } -- times: the tail lines' times, for a log of { t, msg } entries (#158)
+    local blind = errorLog(src) and ns.Errors.Blind() or nil
+    return { n = #lines, tail = tail, times = tt, blind = blind }
 end
 
 local function copyPos(p)
-    local o = { n = p.n, unavailable = p.unavailable }
+    local o = { n = p.n, unavailable = p.unavailable, blind = p.blind }
     if p.tail then o.tail = {}; for i, l in ipairs(p.tail) do o.tail[i] = l end end
     if p.times then o.times = {}; for i, t in ipairs(p.times) do o.times[i] = t end end
     return o

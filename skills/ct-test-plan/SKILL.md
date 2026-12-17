@@ -92,6 +92,8 @@ Run repository verification targets and these checks. See `reference.md` for com
 5. Independent card review against `$CT/CheckThat/UI/Card.lua` (Run button, checkboxes, copy boxes, chat text) and the rubric in `reference.md`. Use a fresh reviewer or second model when available.
 6. Show coverage (`$PY $CT/tools/ct.py coverage <plan...> --addon-src <addon folder>`), foundation checks (if applicable), and any earlier run's plan version vs what changed since. Repeat affected gates and rebuild `build/<name>.ct` after edits.
 
+For scenario gates, faults and player handoffs, see `offline.md` and `$CT/docs/verification.md`.
+
 ## 5. Gaps
 
 For every step lacking log evidence, offer to open a GitHub issue (`gh issue create`) naming the gap, the code involved, and a suggested log line or guarded `CheckThat.Report` fact (from `$CT/docs/debug-logging.md`), plus one issue for a log facility if the addon has none. No personal names. Use existing authorization or ask once before opening issues.

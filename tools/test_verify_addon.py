@@ -2061,6 +2061,29 @@ end)
                 self.assertNotIn("/ct import", guide)
                 self.assertEqual(report["clients"]["era"]["pendingEnd"], [])
 
+    def test_handoff_closes_run_to_judge_background_absence(self):
+        self.runs.clear()
+        step = self.plan["sections"][0]["steps"][-1]
+        step.update(auto=True, background=True, assertions=[
+            dict(kind="fact", op="missing", scope="run"),
+        ])
+        report = self.report()
+        for resume in (False, True):
+            if resume:
+                report["clients"]["era"]["pendingSteps"] = [step["id"]]
+            with self.subTest(resume=resume), tempfile.TemporaryDirectory() as d, patch.object(
+                    ct, "run_luajit", return_value=SimpleNamespace(returncode=0)):
+                v.write_handoff(d, self.plan, report, self.got)
+                guide = (Path(d) / "guide.txt").read_text()
+                era = guide.split("\nclassic-era\n", 1)[1]
+                self.assertIn("use /ct end to judge them.", era)
+                self.assertEqual(era.count("use /ct end"), 1)
+                if resume:
+                    self.assertIn("Continue · Background", era)
+                    self.assertNotIn("/ct focus", era)
+                else:
+                    self.assertIn("/ct focus", era)
+
     def test_handoff_preserves_the_open_run_until_the_visual_card_is_done(self):
         self.got["results"].append(dict(client="era", name="extra", scenario="unrequired",
                                         ok=True, predicts=["row.restore"], checks=[]))

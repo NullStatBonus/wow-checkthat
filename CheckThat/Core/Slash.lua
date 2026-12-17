@@ -103,7 +103,10 @@ function Slash.Run(args, deps)
     elseif cmd == "focus" then
         local name, client, version, ids, digest = rest:match("^(%S+)%s+(%a+)%s+(%S+)%s+(.+)%s+(%x+)$")
         if not digest or #digest ~= 8 then return { L["Usage: /ct focus <addon> <client> <version> <categories> <checksum>."] } end
-        if App.RunOpen() then return { L["Finish the open run before you start a focused check."] } end
+        local open = App.OpenRecord()
+        if App.RunOpen() and (not open or ns.Run.Counts(open).open > 0) then
+            return { L["Finish the open run before you start a focused check."] }
+        end
         local rec = App.db.plans[name]
         if not rec or rec.digest ~= digest then return { L["Import the plan that came with this command."] } end
         if not ns.Plan.CLIENT_ALIAS[client] or App.Client() ~= ns.Plan.CLIENT_ALIAS[client] then

@@ -35,6 +35,15 @@ $PY $CT/tools/ct.py replay <plan> --run <run id> --dest <evidence>
 
 This judges every log and fact check against the real game log (catching wrong line order or reworded lines that `replay-flow` cannot see). Fix every failure before asking for another in-game run. Note that a pass proves only checks that read the whole log: window-scoped checks (`absent`, `exactly`, `max`, `missing` fact) and state probes are "not judged offline".
 
+For a reproduced numeric fact failure, use the original plan that matches the collected run. Save a regression fixture in a new folder and replay it without the full saved variables:
+
+```sh
+$PY $CT/tools/ct.py replay <original plan> --run <run id> --dest <evidence> --expect-version <addon version> --fact <step id> <key> --save-fixture <new folder>
+$PY $CT/tools/ct.py replay <original plan> --sv <fixture folder> --fact <step id> <key>
+```
+
+Review the minimized fixture before sharing. See `$CT/docs/verification.md`.
+
 State which plan version the run used and which plan version you now hand over.
 
 ## 4. Next steps and summary

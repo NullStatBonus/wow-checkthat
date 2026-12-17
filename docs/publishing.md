@@ -1,4 +1,10 @@
-# Publishing
+# CheckThat — Publishing
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 Releases are built by [BigWigsMods/packager](https://github.com/BigWigsMods/packager) from `.github/workflows/release.yml` and uploaded to CurseForge and Wago, plus a GitHub release.
 
@@ -67,7 +73,7 @@ make ui-source
 CT_ENV=build/ui-source.env .venv/bin/python tools/verify_candidate.py --dest <evidence-dir> --probe <era-CTProbe.lua> --probe <forever-CTProbe.lua>
 ```
 
-For a claim about the candidate writer version, add `--require-current-writers`. The command then emits no success report unless each client has a complete matching run saved by this CheckThat version. In either mode, `currentWriterEvidence` identifies that condition per client and across both. A report with `verified=true` and `currentWriterEvidence=false` includes a historical comparison for at least one client. No writer version proves which files were installed.
+For a claim about the candidate writer version, add `--require-current-writers`. The command then emits no success report unless each client has a complete matching run saved by this CheckThat version. In either mode, `currentWriterEvidence` identifies that condition per client and across both. A report with `verified=true` and `currentWriterEvidence=false` includes a historical comparison for at least one client. The writer identifies the version that last saved the run. A newer version can end a run after an upgrade. You cannot infer the version that recorded each card from this check or from the attempt's format revision. No writer version proves which files were installed.
 
 The command extracts the committed Git tree into a new folder and launches the two-client verification there. Before reading private evidence, it runs `luajit tests/run.lua _calibration.lua` with packaged providers. Every required measurement group must be read for each client and all calibration assertions must pass. The gate also requires both clients to replay current argument samples for 24 read-only queries across the two builds. It compares return counts with recorded answers disabled in the harness. It also checks individual fields for idle queries, unknown boolean settings and expansion caps. The idle fixture has a pet on Era and no pet on Forever. This checks the recorded cases only. It accepts no previous report. A failed or incomplete run emits no success JSON. Use [the private verification guide](addon-tests.md#verify-both-clients) to review unresolved checks.
 

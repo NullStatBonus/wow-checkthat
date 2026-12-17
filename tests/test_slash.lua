@@ -214,6 +214,19 @@ test("focus checks the handoff before changing a run or the picker", function()
     T.ok(called.card[1])
 end)
 
+test("focus can replace a run with results for every selected step", function()
+    local previous, db = withRun({ "mail" })
+    H.stub(ns.Adapter, "AddonVersion", function() return "1.2.3" end)
+    ns.App.env.IsAddOnLoaded = function(name) return name == "KeepThat" end
+    assert(ns.App.Verdict("skip"))
+    T.ok(ns.App.RunOpen(), "the recorded run is still open")
+    local command = "focus KeepThat era 1.2.3 bank " .. db.plans.KeepThat.digest
+    T.ok(run(command)[1]:find("Started"))
+    T.same(ns.App.OpenRecord().order, { "b1", "b2" })
+    T.eq(db.runs[previous.runId], previous)
+    T.eq(previous.steps.m1.verdict, "skip")
+end)
+
 test("categories lists each category with a state word and counts", function()
     withRun({ "bank" })
     local out = run("categories")

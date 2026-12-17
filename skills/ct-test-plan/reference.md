@@ -37,14 +37,9 @@ Use this checklist when reviewing a plan before handoff. Rules enforced by `ct.p
 
 Read the addon's instructions, Makefile, CI and test folders. Use existing validation, build and verification targets, including any that compare committed plans with compiled output. Check what each one runs. Reuse the project's output path, normally `build/<name>.ct`. Inspect replay hooks before running them. They execute local Lua. Use the same trusted file for full replay, focused verification and compiled replay. Never use a hook to force an automatic pass.
 
-For example, from the CheckThat tools root, replay the exact file that the player will import. Use absolute paths to the plan and hooks, or `-` for no hooks. Substitute the applicable TOC interface numbers and target version.
+Use `ct replay-flow <plan> --hooks <file>` for the authoring YAML. Omit `--hooks` if no hooks are needed. If the repository provides a compiled-import replay target, use it on the exact import file for each target client. The verifier also replays the selected cards when it generates a handoff import.
 
-```sh
-luajit tests/replay_plan.lua "$compiled" "$hooks" 11509 - 0.1.0 verify
-luajit tests/replay_plan.lua "$compiled" "$hooks" 16001 - 0.1.0 verify
-```
-
-Check the verdict of every applicable step on each client. Use `ct offline --client both` with `offline.tocs`. When the repository supplies both TOCs and scenarios, run `ct verify-addon <addon> <plan> --expect-version <target> --offline-only` with `--hooks <file>` when applicable. Inspect the report for missing coverage. Use the full verifier with existing evidence to identify remaining live checks.
+Check the verdict of every applicable step on each client. Use `ct offline --client both` with `offline.tocs`. When the repository supplies both TOCs and scenarios, run `ct verify-addon <addon> <plan> --expect-version <target> --offline-only` with `--hooks <file>` when applicable. Inspect the report for missing coverage. Use the full verifier with existing evidence to identify remaining live checks. See `$CT/docs/verification.md` for the report and player guide.
 
 ### Background example
 

@@ -8,6 +8,7 @@
 - Fixed: **Background checks.** The tracker did not always show completed checks while you played.
 - Fixed: **Background checks.** Checks could stop when you viewed past results or the Start screen.
 - Fixed: **Error reporting.** Repeated errors could cause CheckThat to exceed the script time limit.
+- Fixed: **Error history.** Repeated warnings could replace earlier errors while a check waited.
 
 ## 1.4.0
 

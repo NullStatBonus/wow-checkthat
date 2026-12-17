@@ -731,6 +731,22 @@ test("Card skips background steps in navigation", function()
     T.eq(card.ticking, false, "stop when no background work remains")
 end)
 
+test("a background result updates visible progress without consuming the current note", function()
+    local bg = { id = "bg", title = "BG", action = { kind = "manual", text = "Wait." }, expect = "Done.",
+        verify = { "assertions" }, auto = true, background = true,
+        assertions = { { kind = "log", source = "debug", contains = "bg-hit" } } }
+    local run, card = runPlan({ bg, manual("fg") })
+    card.addNote.scripts.OnClick()
+    card.note:SetText("draft")
+    local initial = card.barFill.calls.SetWidth[1]
+    kt("bg-hit")
+    T.eq(ns.Card.AutoSettle(), nil, "no foreground result")
+    T.eq(run.steps.bg.verdict, "pass")
+    T.ok(card.barFill.calls.SetWidth[1] > initial, "visible progress increases")
+    T.eq(card.title.text, "Step fg")
+    T.eq(card.note:GetText(), "draft")
+end)
+
 test("hidden card polls until a background prerequisite loads", function()
     local loaded = false
     H.stub(ns.App.env, "IsAddOnLoaded", function(name) return name ~= "Optional" or loaded end)

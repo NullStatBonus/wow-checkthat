@@ -57,10 +57,12 @@ function addon:OnEnable()
         ns.Errors.Hook()
         ns.Errors.Rebase()
         ns.App.MarkReloaded()
-        ns.App.Log("resumed run " .. run.runId .. " after load")
-        if ns.Card then ns.Card.Show() end
-        ns.Slash.Print(L["Reloaded. Your run continues on the same step."])
-        ns.Slash.Print(ns.App.Status(run))
+        if ns.Run.Counts(run).open > 0 then
+            ns.App.Log("resumed run " .. run.runId .. " after load")
+            if ns.Card then ns.Card.Show() end
+            ns.Slash.Print(L["Reloaded. Your run continues on the same step."])
+            ns.Slash.Print(ns.App.Status(run))
+        end
     end
     local newer = ns.App.FutureCount()
     if newer > 0 then

@@ -1,9 +1,16 @@
-# Troubleshooting
+# CheckThat — Troubleshooting
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 Quick fixes for the most common CheckThat errors and warnings.
 
 | Symptom | Jump to |
 | --- | --- |
+| A scenario, UI source or handoff stops verification | [Verification and confidence](#verification-and-confidence) |
 | `ct doctor` exits `1` when tools are installed | [`ct doctor` exits 1](#ct-doctor-exits-1-even-though-python-and-luajit-are-ready) |
 | Missing `luajit` or `python3-venv` error | [Missing LuaJIT or `python3-venv`](#missing-luajit-or-python3-venv) |
 | `ct test` finds no TOC or skips test files | [`ct test` finds no TOC or skips files](#ct-test-finds-no-toc-file-or-skips-test-files) |
@@ -16,6 +23,16 @@ Quick fixes for the most common CheckThat errors and warnings.
 | A test passes or fails differently after updating | [Test behaves differently at the newest level](#a-test-passes-or-fails-differently-at-the-newest-level) |
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
 | Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
+
+## Verification and confidence
+
+| What you see | First check |
+| --- | --- |
+| Tests pass but a required scenario fails | Look for a filtered test, a client omission or a changed label under `missingChecks`. Compare the assertion in `failedCheck` with the expected state. |
+| `PARTIAL` with all assertions passing | Read the scenario's `fidelity` and the [support rubric](support-rubric.md). Check the named default, event field, template or inferred dependency. |
+| The UI source check rejects a folder | Check the active environment first. A configured path overrides the cache. Verify the client, commit, build and clean working tree. [Prepare the pinned sources](offline-and-recordings.md#run-blizzards-own-ui-lua-optional). |
+| A deliberate defect survives | Run the clean case and compare the operator, exact source line and expected diagnostic with the [fault definition](verification.md#break-the-counter-in-a-copy). |
+| The guide holds a card after a pass | Review earlier finished results in `ct status` and `ct show`. Resolve stale exports or [conflicting evidence](harvesting.md#drift-ledger) before requesting another run. |
 
 ## WoW closes during CTProbe inventory
 

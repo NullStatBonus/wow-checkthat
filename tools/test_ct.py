@@ -7179,7 +7179,7 @@ CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-test-plan/schema-cheatshee
            "skills/ct-test-plan/plan-shapes.md", "skills/ct-test-plan/offline.md",
            "skills/ct-test-plan/revise.md", "skills/ct-test-plan/reference.md",
            "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
-           "docs/settings.md", "docs/commands.md", "docs/faq.md",
+           "docs/settings.md", "docs/commands.md", "docs/faq.md", "docs/verification.md", "docs/fixture-notes.md",
            "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
            "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
 STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
@@ -7650,13 +7650,21 @@ class BuildToolkit(unittest.TestCase):
                 z.extractall(skills)
             self.assertFalse(any(n.split("/")[1:2] == [".venv"] for n in names), "no private Python")
             self.assertEqual(sorted({n.split("/")[0] for n in names}), ["ct-test-plan", "ct-verify"])
-            for probe in ("CTProbe.lua", "CTProbe_Vanilla.toc", "CTProbe_Camelot.toc", "GapList.lua", "Gaps.lua"):   # the probe that records a developer's own calls (#214) and the gaps (#424)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/CTProbe/" + probe, names)
-            for companion in ("CTProbeGameType", "CTProbeLoD", "CTProbeDepA", "CTProbeDepB", "CTProbeQuirks"):   # the v19 companions (#424)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/%s/%s_Vanilla.toc" % (companion, companion), names)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/%s/%s_Camelot.toc" % (companion, companion), names)
-            for probe in ("!CTEarly.lua", "!CTEarlyAfter.lua", "!CTEarly_Vanilla.toc", "!CTEarly_Camelot.toc", "Libs/LibStub/LibStub.lua", "Libs/AceAddon-3.0/AceAddon-3.0.lua"):   # the load-order probe (#286)
-                self.assertIn("ct-test-plan/ct/tools/ctprobe/!CTEarly/" + probe, names)
+            probe_root = "ct-test-plan/ct/tools/ctprobe/"
+            probe_files = {n[len(probe_root):] for n in names if n.startswith(probe_root) and not n.endswith("/")}
+            # No calibration loaders, companions, maintenance scripts, local caches or research instructions.
+            self.assertEqual(probe_files, {
+                "README.md", "gaps.json", "behavior/test_behavior.lua", "table_keys/test_table_keys.lua",
+                "freeze_writes/test_freeze_writes.lua", "CTProbe/ProbeLists.lua", "CTProbe/FreezeWrites.lua",
+                "CTProbe/CTProbe.lua", "CTProbe/Recorder.lua", "CTProbe/CTProbe_Vanilla.toc", "CTProbe/CTProbe_Camelot.toc",
+            })
+            for suffix, interface in (("Vanilla", "11509"), ("Camelot", "16001")):
+                with open(os.path.join(skills, probe_root, "CTProbe", "CTProbe_" + suffix + ".toc"), encoding="utf-8") as f:
+                    toc = f.read().splitlines()
+                self.assertIn("## Interface: " + interface, toc)
+                self.assertIn("## SavedVariables: CTProbeDB", toc)
+                self.assertEqual([line for line in toc if line and not line.startswith("#")],
+                                 ["Recorder.lua", "FreezeWrites.lua", "CTProbe.lua"])
             ct = os.path.join(skills, "ct-test-plan", "ct")
             with open(os.path.join(ct, "VERSION")) as f:
                 self.assertEqual(f.read().strip(), self.version())
@@ -8441,7 +8449,8 @@ class Drift(unittest.TestCase):
         visual = "row.restore"
         steps = (*automatic, visual)
         preds = {ct.FLAVOR[client]: {step: {"predicted": "pass"} for step in steps} for client, _ in ct.CLIENTS}
-        manifests = {m["client"]: m for m in ct.census_manifests(os.path.join(ROOT, "tests", "manifests"))}
+        manifests = {fl: json.loads((Path(ROOT) / "tools" / "clients" / (fl + ".json")).read_text(encoding="utf-8"))
+                     for fl in preds}
         builds = {fl: manifests[fl]["build"] for fl in preds}
         open_runs, finished_runs = {}, {}
         with tempfile.TemporaryDirectory() as d:
@@ -8602,6 +8611,19 @@ class Drift(unittest.TestCase):
         self.assertFalse(ct.finished(dict(run, order=run["order"] + ["missing"])))
         self.assertFalse(ct.finished(dict(run, steps={})))
         self.assertFalse(ct.finished(dict(steps={"a": {"verdict": "deselected"}})))
+
+    def test_character_inapplicable_card_counts_as_resolved_without_closing(self):
+        plan = {"sections": [{"id": "main", "steps": [{"id": "a"}, {"id": "b"}]}]}
+        run = dict(selected={"main": True}, order=["a", "b"], steps={
+            "a": {"verdict": "pass"},
+            "b": {"verdict": "inapplicable", "unmet": "Needs a Mage."},
+        })
+        for required_plan in (None, plan):
+            self.assertTrue(ct.finished(run, required_plan))
+            self.assertFalse(ct.finished(dict(run, order=["a"]), required_plan))
+            with unittest.mock.patch.dict(run["steps"]["b"], unmet=True):
+                self.assertFalse(ct.finished(run, required_plan))
+        self.assertFalse(ct.finished(dict(run, order=["b", "a"]), plan))
 
     def test_required_evidence(self):
         preds = self.preds(a="pass")
@@ -10932,6 +10954,8 @@ class Coverage(unittest.TestCase):
     def test_probe_inventory_contains_real_commands(self):
         names = ct.slash_commands(os.path.join(ROOT, "tools", "ctprobe", "CTProbe"))
         self.assertTrue({"build", "gaps", "inventory", "record"} <= set(names))
+        author = ct.slash_commands(os.path.join(ROOT, "tools", "ctprobe", "author", "CTProbe"))
+        self.assertEqual(set(author), {"record", "behavior"})
 
     def test_nothing_extracted_and_mixed_addons_are_errors(self):
         p = self.plan(("c1", {"kind": "manual", "text": "t"}, None))

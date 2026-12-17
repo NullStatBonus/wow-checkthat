@@ -1263,9 +1263,19 @@ function Card.AutoSettle()
         Card.Settled(step, a.verdict, "auto")
         local ok2, err = pcall(function() Card.AfterVerdict(step); Card.Refresh() end)
         if not ok2 and ns.Log then ns.Log.Failure("card", "after auto: " .. tostring(err)) end
-    elseif background and ns.Tracker then
-        local refreshed, err = pcall(ns.Tracker.Refresh)
-        if not refreshed and ns.Log then ns.Log.Failure("card", "background tracker: " .. tostring(err)) end
+    elseif background then
+        if card:IsShown() and not (pending and App.db.plans[pending]) then
+            local refreshed, err = pcall(function()
+                local focused = card.note:HasFocus()
+                refreshCard()
+                if focused and card.note:IsShown() then card.note:SetFocus() end
+            end)
+            if not refreshed and ns.Log then ns.Log.Failure("card", "background card: " .. tostring(err)) end
+        end
+        if ns.Tracker then
+            local refreshed, err = pcall(ns.Tracker.Refresh)
+            if not refreshed and ns.Log then ns.Log.Failure("card", "background tracker: " .. tostring(err)) end
+        end
     end
     return a
 end

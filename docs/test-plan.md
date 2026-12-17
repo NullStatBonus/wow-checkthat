@@ -302,7 +302,7 @@ Enable only CheckThat and CTProbe, reload and turn debug on with `/ct debug on` 
 
 ## 8. Recording a call (CTProbe)
 
-Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
+For checks 1–4, install only the toolkit’s `tools/ctprobe/CTProbe` folder. Log in and target an NPC. The remaining research checks use the full probe from a source checkout.
 
 1. **Record a read-only call.** Type `/ctp record UnitLevel(target)`.
    Check: chat says CTProbe recorded the target's level.
@@ -352,7 +352,7 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
    On Forever with a prior build saved, use `/ctp values refresh` after the four numbered parts.
    Check: The scan shows its progress and asks for a reload when done.
    Log: `values refresh: done` and existing current-build readings remain in `CTProbeDB.values`.
-   On each client, follow the [final collection checklist](../tools/ctprobe/finish.md) and type `/ctp finish`.
+   On each client, follow the [final collection checklist](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/finish.md) and type `/ctp finish`.
    Check: Chat asks for a reload when the readings are ready.
    Log: `finish: done; /reload to save` and `CTProbeDB.inventoryContext[build].calls`.
 16. **Collect everything in parts (CTProbe v18).** Stand still in a city, out of combat, with only CTProbe loaded. Type `/ctp collect`. After each reload prompt (at most 10 parts on Forever, 5 on Era), type `/reload` and then `/ctp collect`. Run `/ctp collect status` once mid-run.
@@ -481,7 +481,7 @@ Use only the development probe on Forever 1.60.1 build 71346 or 71427. Start out
 
 ## 18. Focused Forever groups (CTProbe)
 
-Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1 build 71346 or 71427. Enable the development probe before login. Start each command out of combat with other scans stopped.
+Use the [Forever guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) on 1.60.1 build 71346 or 71427. Enable the development probe before login. Start each command out of combat with other scans stopped.
 
 1. On a solo character outdoors with no target, type `/ctp gaps baseline`.
    Check: the probe reports saved readings or names missing groups.
@@ -510,7 +510,7 @@ Use the [Forever guide](../tools/ctprobe/forever-refresh.md) on 1.60.1 build 713
 
 ## 19. Separate Forever readers (CTProbe)
 
-Use Forever 1.60.1 build 71346 or 71427 outside combat. Follow the [collection guide](../tools/ctprobe/forever-refresh.md) for companion setup and save points. Run only missing groups.
+Use Forever 1.60.1 build 71346 or 71427 outside combat. Follow the [collection guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) for companion setup and save points. Run only missing groups.
 
 1. With CTProbeLoD checked for this character, type `/ctp gaps companions`.
    Check: chat reports saved results or asks for a reload and repeat. If disabled, chat tells you to enable CTProbeLoD.
@@ -541,7 +541,7 @@ Use Forever 1.60.1 build 71346 or 71427 outside combat with a level 10 character
 
 ## 21. Focused Forever widget and tooltip readings (CTProbe)
 
-Use Forever 1.60.1 build 71346 or 71427 outside combat. Close all panels and menus. Use the [collection guide](../tools/ctprobe/forever-refresh.md) for save points and prerequisites.
+Use Forever 1.60.1 build 71346 or 71427 outside combat. Close all panels and menus. Use the [collection guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) for save points and prerequisites.
 
 1. Type `/ctp gaps contracts`.
    Check: the scan finishes without taking keyboard focus.
@@ -584,14 +584,14 @@ Use a private copy of the previous save. Start outside combat on Forever build 7
    Log: U1, S3 and I14 use the running build.
 3. After saving, type `/ctp gaps play` on a level 10 character.
    Check: chat confirms play mode. C7 lists missing chat types or confirms completion. A black hover box appears unless you already used it on this build.
-   Log: follow the [additional scenes](../tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.
+   Log: follow the [additional scenes](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md#additional-scenes-for-a-new-build) to record U8, U10, I10, C7, W17, W18 and W22.
 4. Wait for a missing public chat type to appear in the first chat window.
    Check: CTProbe confirms a unique match or explains the first missed event of that type. A missed event stays pending.
    Log: CTProbeDB.log shows the C7 type. A reader failure omits the error text. CTProbeDB.gaps holds its line structure. The preview lists any chat types still missing on that build.
 
 ## 23. Focused scene readiness (CTProbe)
 
-Use the [Forever guide](../tools/ctprobe/forever-refresh.md) during an existing watch. Check only missing scenes.
+Use the [Forever guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) during an existing watch. Check only missing scenes.
 
 1. Open the character bank.
    Check: the bank window opens.
@@ -651,3 +651,17 @@ Use CTProbe on either client in the open world, outside combat. No match, purcha
 3. Type `/reload`.
    Check: The interface reloads and collection stops.
    Log: The saved window remains available to the offline reader. The next session needs a new opt-in.
+
+## 28. Author recorder and completed runs
+
+For these checks use the toolkit’s CTProbe folder, CheckThat and RowCheck. Use a fresh test profile. Import the RowCheck plan from the [verification guide](verification.md). Keep the generated focus command.
+
+1. **Check the recorder.** Type `/ctp`.
+   Check: Help offers recording and behavior checks. No collection starts.
+   Log: `CTProbeDB.collect` and `CTProbeDB.gaps` remain absent on a fresh profile.
+2. **Check the timing sample.** Out of combat, type `/ctp behavior`.
+   Check: A message confirms that the timer readings finished.
+   Log: After saving, `CTProbeDB.measure.timers` holds both timer readings.
+3. **Start after completion.** With all selected RowCheck cards answered, paste the same focus command.
+   Check: A new run starts. The earlier results remain in history.
+   Log: The saved runs have different IDs and the same plan digest.

@@ -345,7 +345,7 @@ See [Offline plan checks and recordings](offline-and-recordings.md) for the full
 
 - [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 9`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
 - [Lua hooks](offline-and-recordings.md#lua-hooks) — `hooks:` files and `ctx` helpers
-- [Record your own calls](offline-and-recordings.md#record-your-own-calls) — capturing real WoW API answers with CTProbe
+- [Record your own calls](offline-and-recordings.md#record-what-your-addon-needs) — capturing real WoW API answers with CTProbe
 - [Offline block reference](offline-and-recordings.md#offline-block-reference) and [Older offline levels](offline-and-recordings.md#older-offline-levels)
 
 For standalone Lua unit tests outside a plan YAML, use `ct test` ([Test your addon's Lua](addon-tests.md)).

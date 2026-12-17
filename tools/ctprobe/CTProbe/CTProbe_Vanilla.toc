@@ -8,6 +8,9 @@ AtlasNames.lua
 CTProbeFont.xml
 GapList.lua
 ItemScope.lua
+Recorder.lua
+FreezeWrites.lua
+ProbeLists.lua
 CTProbe.lua
 ContextEvidence.lua
 ScoreEvidence.lua

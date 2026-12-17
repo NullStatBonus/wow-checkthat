@@ -1,12 +1,23 @@
-# Which command proves what
+# CheckThat — Which command proves what
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 CheckThat combines fast fake-client tests with real in-game plans and evidence reports. Pick the fastest command that can prove what you need, and reserve live WoW runs for what only the real game client can show.
+
+For a working example, [verify a behavior, test a deliberate defect and hand off a visual check](verification.md).
 
 ## Decision table
 
 | What you want to prove | Command | Needs WoW? | Needs LuaJIT? |
 | --- | --- | --- | --- |
 | Your addon's Lua logic, events, frames, saved variables, mocks, and CheckThat integration work on Era and Forever, against each client's measured enums, constants and frames | `ct test` | No | Yes |
+| Every required scenario and named assertion ran on each selected client | [`ct test` with required scenarios](verification.md#name-the-expected-outcomes) | No | Yes |
+| The expected assertion caught a known regression | [Author-selected faults](verification.md#break-the-counter-in-a-copy) | No | Yes |
+| Pinned stock UI providers loaded for the selected builds | [UI source verification](verification.md#use-blizzard-ui-code) | No | Yes |
 | Your YAML plan is valid and its version step matches your TOC | `ct validate` | No | No |
 | Your plan's scripted offline checks, mocks, and recordings pass in the fake client | `ct offline` | No | Yes |
 | Your plan's steps flow cleanly on both clients without dead ends | `ct replay-flow` | No | Yes |

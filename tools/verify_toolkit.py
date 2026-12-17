@@ -10,6 +10,7 @@ import sys
 import tempfile
 import zipfile
 
+import bundle
 import corpus_scan
 from corpus_scan import counts_match
 import ct
@@ -203,19 +204,14 @@ def check_bundle(root, *, installed=False):
     source = Path(ct.ROOT)
     inputs = subprocess.check_output(["make", "--no-print-directory", "-s", "toolkit-inputs"],
                                      cwd=source, text=True).splitlines()
-    expected = set()
-    for name in inputs:
-        path = source / name
-        if path.is_dir():
-            expected.update(p.relative_to(source) for p in path.rglob("*") if p.is_file())
-        else:
-            expected.add(Path(name))
+    files = bundle.layout(source, inputs)
+    expected = set(files)
     packed = {p.relative_to(root) for p in root.rglob("*") if p.is_file()
               and not (installed and p.parent.name == "__pycache__" and p.suffix == ".pyc")}
     version = Path("VERSION")
     expected.add(version)
     for name in sorted(packed & expected):
-        content = (ct.tools_version() + "\n").encode() if name == version else (source / name).read_bytes()
+        content = (ct.tools_version() + "\n").encode() if name == version else files[name].read_bytes()
         if (root / name).read_bytes() != content:
             sys.exit(f"Packaged file differs from checkout: {name}")
     if packed - expected:

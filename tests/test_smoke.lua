@@ -49,6 +49,17 @@ test("smoke: enable, import, run, export and settings through the real addon", f
     ns.Card.MakeMacro()
     T.ok(ns.App.Export())
     T.ok(ns.Log.Report():find("CheckThat"))
+    local recorded = ns.App.OpenRecord()
+    local ctx = ns.App.Ctx(recorded)
+    for _, id in ipairs(recorded.order) do
+        if recorded.steps[id].verdict == "pending" then
+            assert(ns.Run.Verdict(recorded, ctx, id, "skip"))
+        end
+    end
+    _G.CheckThatCard:Hide()
+    addon:OnEnable()
+    T.ok(not _G.CheckThatCard:IsShown(), "a run with results stays hidden on enable")
+    T.eq(ns.App.OpenRecord(), recorded, "the run remains open for editing")
     T.ok(ns.App.End(ns.App.Current().runId))
     T.eq(geterrorhandler(), prior, "run end restores the previous handler")
     T.eq(_G.CheckThat.Report("KeepThat", "late", 1), false, "no fact once the run ended")

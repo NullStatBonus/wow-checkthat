@@ -1,4 +1,10 @@
-# Offline plan checks and recordings
+# CheckThat — Offline plan checks and recordings
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 In addition to standalone Lua unit tests ([Test your addon's Lua](addon-tests.md)), a CheckThat plan YAML can include an `offline:` block that loads your addon's TOC files in the fake WoW client, runs scripted checks and Lua hooks, and replays real WoW API calls captured with CTProbe.
 
@@ -151,11 +157,11 @@ This command runs your `ct test` suite and writes no files. It prints one `/ctp 
 
 ### 3. Install CTProbe
 
-Copy the `CTProbe` folder into your client's `Interface/AddOns/` folder and log in. Find `CTProbe` inside your CheckThat install:
+Use the [author recorder](../tools/ctprobe/README.md) for this task. Copy **only CTProbe** into `Interface/AddOns/`. If a research copy is already installed, move that addon folder aside first. Keep `WTF` and the saved evidence. The recorder waits for a command and needs no companions.
 
 - **Toolkit zip:** `<skills-dir>/ct-test-plan/ct/tools/ctprobe/CTProbe`
 - **Claude Code plugin:** `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ctprobe/CTProbe`
-- **CheckThat checkout:** `tools/ctprobe/CTProbe`
+- **CheckThat checkout:** run `make build-toolkit` and use `build/toolkit/ct-test-plan/ct/tools/ctprobe/CTProbe`.
 
 ### 4. Record in game and `/reload`
 
@@ -206,6 +212,8 @@ Vendor, trainer, and auction calls return nothing unless that game window is ope
 
 ### 8. Harvest static game data
 
+**Maintainers only.** The following commands require the full research probe in a source checkout. Authors can use the bundled data or import a previous harvest without installing the research probe.
+
 Unlike `/ctp record` calls, harvested static game data answers automatically when you set `offline.recordings` or pass `--recordings`. Run `ct recordings -o MyAddon/recordings --merge` after a harvest. It writes `<client>-<kind>.json` into your folder for each harvest you ran in game:
 
 - **Level 8 and 9:**
@@ -227,7 +235,7 @@ ctx.mock("C_Item.GetItemInfo", { args = { 6948 }, returns = { "Hearthstone" } })
 
 In a plan's `mocks:` block, write `{ recording: "C_Item.GetItemInfo(6948)" }` or `{ args: [6948], returns: [Hearthstone] }`.
 
-See [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) for harvest ranges and status commands.
+See [`tools/ctprobe/README.md`](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/README.md) for harvest ranges and status commands.
 
 ### 9. Review before committing
 
@@ -237,7 +245,7 @@ See [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) for harvest ranges a
 
 ## Offline block reference
 
-Detailed rules and fake-client limits for `offline:` blocks at the current level (8):
+Detailed rules and fake-client limits for `offline:` blocks at the current level (9):
 
 - **Group step IDs and labels.** Without `groups`, `ct offline` names step N `offline.N`. With `groups`, step N of group G is named `offline.G.N` and labeled `<group label>: <step label>`. Use these exact IDs in `offline.predicts`. Each group starts from a fresh load with its own `savedVariables` (falling back to the block's), its own mock overrides, and zeroed mock call counts.
 - **Load order and saved variables.** `## SavedVariables` and `## SavedVariablesPerCharacter` are `nil` while your `.lua` files run (unless `## LoadSavedVariablesFirst: 1` is set), then populated from `savedVariables` before `ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD` (`true, false`), and `SPELLS_CHANGED` fire. `IsLoggedIn()` is `false` until `PLAYER_LOGIN`. Register `CheckThat.Entry` callbacks at `PLAYER_LOGIN` (or add `## OptionalDeps: CheckThat` in your TOC). Naming a saved variable not declared in the TOC fails the load step. Because JSON object keys are strings, test numeric table keys across a `reload` step.
@@ -256,6 +264,19 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 
 ## Run Blizzard's own UI Lua (optional)
 
+At level 9, the fake client can run Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) in place of stubs or hand-written ports. Point it at a local copy of the UI source for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
+
+```
+CT_UI_SOURCE_ERA=/path/to/classic-era-ui-source
+CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
+```
+
+- **Nothing is shipped.** CheckThat never copies or ships Blizzard source files. Without these variables, the fake client runs as before, and `make test` ignores them.
+- **What runs.** Utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors`, and others) run in a sandbox backed by the fake client. No panel is built. Files that fail on missing engine behavior are skipped, keeping the older answer. Widget files (scroll bars, scroll boxes, help tips, tooltips) install too: the fake client reads source intrinsic types (`EventFrame`, `EventButton`) and runs child `OnLoad` handlers before parent `OnLoad` handlers.
+- **What it replaces.** Blizzard definitions replace census stubs and hand-written ports. Census tables keep their identity and gain real members. `tools/coverage.py` counts installed names as modeled (`"Blizzard UI Lua"`).
+
+Use a persistent source folder outside the installation if you want to keep it across toolkit upgrades. When no path is set, preparation can download into the toolkit's own cache. Set the printed variables before running [the verification example](verification.md#use-blizzard-ui-code).
+
 For one client, run `python3 tools/ui_source.py --prepare era --helper Accumulate --helper GetTime` from the tools root. Use `--prepare forever` for Forever. This works in the installed skill bundle with Git and LuaJIT. It checks the configured client folder first. The environment takes precedence over `CT_ENV`, the current directory’s `.ct.env` and `~/.checkthat.env`, in that order. From an addon folder use the full path to `tools/ui_source.py`. Preparation verifies that checkout and reports available level 9 providers for the requested names. Correct a missing or mismatched configured folder before continuing. An unset or empty client path selects the toolkit cache and downloads missing pinned files there. An unclassified name has no matching inventory entry. A successful probe cannot show which code the addon exercised.
 
 For the Era macro editor, run `python3 tools/ui_source.py --prepare era --helper MacroFrame_SaveMacro`. The first result describes the empty startup function. The second confirms that loading Blizzard_MacroUI replaces it and that saving edited text calls EditMacro once. The probe intercepts that call. It does not verify persistence or execute a macro.
@@ -269,6 +290,14 @@ then writes the inventories to `build/coverage-ui/`. For subsequent commands in 
 `export CT_ENV="$PWD/build/ui-source.env"` from the project root. Existing shell variables take priority.
 This leaves your settings files unchanged. If you already use a custom `CT_ENV`, copy the two generated
 paths into that file instead. Only enable UI code from a trusted source.
+
+**Check the result.** `ct doctor` lists each configured folder. For addon tests, `ct test --ui-source` verifies the selected pins and requires providers on every test load. Use `--client era` or `--client forever` to check one local tree. Level 9 JUnit output includes the minimum number of installed Blizzard Lua names across loads as `uiSourceProviders`, with a client suffix when you select a client. Zero means at least one load fell back to packaged behavior. Check the client path with `tools/ui_source.py --prepare era` or `--prepare forever`. An absent count gives no evidence of source loading. `python3 tools/coverage.py` reads the same variables and reports the coverage change.
+
+For a level 9 plan with both client TOCs, run `ct offline plan.yaml --addons . --ui-source --client both`. Without `--client`, the gate checks the first interface in `offline.toc`. It verifies the chosen local Git checkout against that client’s commit and census build. The JUnit properties include `uiSourcePin` and `uiSourceProviders`, with client suffixes when selected. A missing or wrong checkout, wrong TOC or earlier level exits with code 2. A missing provider count, a zero count or a reported source error adds a failed JUnit case and exits with code 1. Without the flag, the existing fallback behavior stays available.
+
+Use `--ui-helper Accumulate` with `ct offline` or `ct test` to require the named Blizzard provider. Repeat for additional names. The option includes `--ui-source` checks and fails on any missing provider across groups and reloads. Select clients separately if the names differ. A passing check establishes availability. Test the behavior separately.
+
+A positive count alone cannot show which helper ran. Check the provider and its result from your hook. Repeat after reload when the plan tests persistence.
 
 The loader starts Blizzard Lua in the game UI before login events. It does not simulate character selection.
 The settings registrar keeps its captured callbacks. A fresh registrar waits for the two startup events.
@@ -340,24 +369,6 @@ when testing that dialog. The loader skips automatic registration of the full se
 With UI source enabled, combat log menus use Blizzard's own Lua and the simulated chat filters.
 The loader skips the combat log startup code. If the source lacks the expected menu section,
 the loader leaves those functions alone. Menu tests check filter state and callbacks. They do not check rendering.
-
-At level 9, the fake client can run Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) in place of stubs or hand-written ports. Point it at a local copy of the UI source for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
-
-```
-CT_UI_SOURCE_ERA=/path/to/classic-era-ui-source
-CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
-```
-
-- **Nothing is shipped.** CheckThat never copies or ships Blizzard source files. Without these variables, the fake client runs as before, and `make test` ignores them.
-- **What runs.** Utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors`, and others) run in a sandbox backed by the fake client. No panel is built. Files that fail on missing engine behavior are skipped, keeping the older answer. Widget files (scroll bars, scroll boxes, help tips, tooltips) install too: the fake client reads source intrinsic types (`EventFrame`, `EventButton`) and runs child `OnLoad` handlers before parent `OnLoad` handlers.
-- **What it replaces.** Blizzard definitions replace census stubs and hand-written ports. Census tables keep their identity and gain real members. `tools/coverage.py` counts installed names as modeled (`"Blizzard UI Lua"`).
-- **Check it.** `ct doctor` lists each configured folder. For addon tests, `ct test --ui-source` verifies the selected pins and requires providers on every test load. Use `--client era` or `--client forever` to check one local tree. Level 9 JUnit output includes the minimum number of installed Blizzard Lua names across loads as `uiSourceProviders`, with a client suffix when you select a client. Zero means at least one load fell back to packaged behavior. Check the client path with `tools/ui_source.py --prepare era` or `--prepare forever`. An absent count gives no evidence of source loading. `python3 tools/coverage.py` reads the same variables and reports the coverage change.
-
-For a level 9 plan with both client TOCs, run `ct offline plan.yaml --addons . --ui-source --client both`. Without `--client`, the gate checks the first interface in `offline.toc`. It verifies the chosen local Git checkout against that client’s commit and census build. The JUnit properties include `uiSourcePin` and `uiSourceProviders`, with client suffixes when selected. A missing or wrong checkout, wrong TOC or earlier level exits with code 2. A missing provider count, a zero count or a reported source error adds a failed JUnit case and exits with code 1. Without the flag, the existing fallback behavior stays available.
-
-Use `--ui-helper Accumulate` with `ct offline` or `ct test` to require the named Blizzard provider. Repeat for additional names. The option includes `--ui-source` checks and fails on any missing provider across groups and reloads. Select clients separately if the names differ. A passing check establishes availability. Test the behavior separately.
-
-A positive count alone cannot show which helper ran. Check the provider and its result from your hook. Repeat after reload when the plan tests persistence.
 
 ## Older offline levels
 

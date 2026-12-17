@@ -4,6 +4,7 @@ local loadfile = loadfile
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local L51 = dofile("tools/lua51_check.lua")
 local PATH = "tools/ctprobe/CTProbe/CTProbe.lua"
+local LIST_PATH = "tools/ctprobe/CTProbe/ProbeLists.lua"
 
 local PNS -- the private table the probe was loaded with: it holds packRow and unpackRow
 local function row(r) return PNS.unpackRow(r) end -- a harvested row, whether packed (v18) or a table (v17)
@@ -1344,7 +1345,7 @@ test("/ctp harvest items keeps an old row when an item gives no answer, and drop
 end)
 
 test("/ctp shapes: the built-in list holds only reads", function()
-    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local f = assert(io.open(LIST_PATH)); local text = f:read("*a"); f:close()
     local list = assert(text:match("local SHAPE_NAMES = %[%[\n(.-)%]%]"))
     local n = 0
     for name in list:gmatch("%S+") do
@@ -1495,7 +1496,7 @@ test("/ctp values: a template is the argument list, units after unit functions, 
 end)
 
 test("/ctp values: the built-in list holds only reads, is unique and names nothing private", function()
-    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local f = assert(io.open(LIST_PATH)); local text = f:read("*a"); f:close()
     local list = assert(text:match("local VALUE_NAMES = %[%[\n(.-)%]%]"))
     local n, seen = 0, {}
     for name in list:gmatch("%S+") do
@@ -2472,7 +2473,7 @@ end)
 for _, mode in ipairs({ "next", "refresh" }) do
     test("Forever values " .. mode .. " preserves batches across a restart", function()
         local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
-        local f = assert(io.open(PATH))
+        local f = assert(io.open(LIST_PATH))
         local names = assert(f:read("*a"):match("local VALUE_NAMES = %[%[\n(.-)%]%]"))
         f:close()
         local old, n = {}, 0

@@ -11,6 +11,7 @@ local wantStack = true -- true until a stack was kept for the step that is open
 local lastWatch, lostLogged, rehooks = nil, 0, 0
 local lastState -- the handler state last written to the debug log
 local baseline -- BugGrabber's error counters when the run opened: message -> counter
+local blindReported = false
 local win = { sec = nil, n = 0, said = false }
 local serial = 0 -- numbers the lines of this session
 local inside = false -- an error handler chained over ours calls ours again: record once
@@ -24,6 +25,7 @@ function Errors.Bind(store, clk, open, env, stackStore)
     isOpen = open or isOpen
     genv = env
     baseline, lastState = nil, nil
+    blindReported = false
     win = { sec = nil, n = 0, said = false }
 end
 
@@ -37,7 +39,9 @@ local function addonOf(msg)
 end
 
 -- A new step wants a stack again: only the first error of a step keeps one.
-function Errors.StepStarted() wantStack = true end
+function Errors.StepStarted()
+    wantStack, blindReported = true, false
+end
 
 -- Our own handler frames come first in a stack read inside the handler. Drop them (and the pcall frames between them),
 -- so the 600 characters hold the code that raised the error.
@@ -106,13 +110,18 @@ function Errors.Handler(prev)
 end
 
 -- LUA_WARNING is a separate event. Do not send it back through the handler.
-local warned = false
+local warned, warningLogged, warningActive = false, false, false
 function Errors.Warning(_, text)
-    if warned or ns.Adapter.IsSecret(text) or type(text) ~= "string" then return end
+    if warned or warningActive or ns.Adapter.IsSecret(text) or type(text) ~= "string" then return end
     if not text:find("execution limit for addon CheckThat%s*$") then return end
-    warned = true
-    note("CheckThat exceeded the script execution limit")
-    Errors.Record("CheckThat exceeded the script execution limit", nil, "CheckThat")
+    warningActive = true
+    local msg = "CheckThat exceeded the script execution limit"
+    warned = Errors.Record(msg, nil, "CheckThat")
+    if not warningLogged then
+        warningLogged = true
+        note(msg)
+    end
+    warningActive = false
 end
 
 -- Puts our handler first in the chain, unless it still is. Safe to call again: at run start and on trigger.
@@ -146,7 +155,9 @@ local function counters()
     return out, order, kept
 end
 
-function Errors.Rebase() baseline = nil end
+function Errors.Rebase()
+    baseline, blindReported = nil, false
+end
 
 -- Is something recording errors right now: our handler, or BugGrabber's list we can read?
 function Errors.Covered()
@@ -154,11 +165,17 @@ function Errors.Covered()
     return counters() ~= nil
 end
 
--- Called when a result is judged. With nothing recording, an empty list proves nothing: one line says so, in the
--- window of the step, so a check that no error appeared cannot pass on silence.
+Errors.BLIND_NOTICE = "CheckThat cannot see Lua errors"
+
+-- Called on refresh and when a result is judged. Record one notice per step or loss of coverage.
 function Errors.Check()
-    if not list or not isOpen() or Errors.Covered() then return false end
-    return Errors.Record("CheckThat cannot see Lua errors: no error handler is set and BugGrabber is not loaded", nil, "CheckThat")
+    if not list or not isOpen() or Errors.Covered() then
+        blindReported = false
+        return false
+    end
+    if blindReported then return false end
+    blindReported = Errors.Record(Errors.BLIND_NOTICE, nil, "CheckThat")
+    return blindReported
 end
 
 -- True while a run is open and nothing records errors: the card says so.

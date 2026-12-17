@@ -1165,15 +1165,22 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
                 if held:
                     lines.append("Keep the remaining cards open while reviewing the disagreement.")
                     lines.append("When the listed cards have results, use /reload and collect the saved results.")
+                elif needs_background_end:
+                    lines.append("When only background checks that wait for the run to end are pending, "
+                                 "use /ct end to judge them.")
+                    lines.append("Then use /reload and collect the saved results.")
                 else:
                     lines.append("When every selected card has a result, use /reload and collect the saved results.")
 
             previous = []
+            needs_background_end = False
             linked = verified_results(got, result["scenarios"])
 
             def write_card(step, purpose):
-                nonlocal previous
+                nonlocal previous, needs_background_end
                 sid = step["id"]
+                if step.get("background") and any(ct.waits_for_background_end(a) for a in step.get("assertions", [])):
+                    needs_background_end = True
                 mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
                 scenarios = [r["scenario"] for r in linked if sid in r.get("predicts", [])]
                 label = " ".join(f'{sid} · {step["title"]} · {", ".join(scenarios)}'.split())

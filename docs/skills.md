@@ -1,4 +1,10 @@
-# Plan skills
+# CheckThat — Plan skills
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 Two coding-agent skills help you draft CheckThat plans and review open and finished runs: **`ct-test-plan`** and **`ct-verify`**. They are plain `SKILL.md` folders separate from the in-game `/ct` commands.
 
@@ -28,6 +34,8 @@ Reviews open and finished runs by client, game build and plan. Keep foundation r
 - **Reports every verdict and warning.** Runs `ct report --dest evidence --addon-src <addon folder> --plan <plan file>` (or `--expect-version <addon version>`) to flag addon-version mismatches, tool-version mismatches, stale plan digests, contradicted passes, unverified steps, earlier failed attempts, and error call stacks.
 - **Deep inspection and comparisons.** Uses `ct show`, `ct diff`, `ct trend`, `ct coverage --evidence`, `ct drift`, and `ct report --format json|junit --strict` as needed. You can also inspect `evidence/` interactively with `ct browse` (optional; requires Textual).
 - **Read-only.** Never edits your plan, never modifies addon code, and never writes into the skill folder. Keep `evidence/` out of Git.
+
+For an existing addon, follow the [integration contract](agent-integration.md) with the toolkit from the same release tag or review commit. The contract gives the integration stamp procedure. Use [Verify an addon](verification.md) for required offline scenarios, faults and the remaining player checks.
 
 ## Compare installed guidance
 

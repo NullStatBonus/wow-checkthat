@@ -372,6 +372,12 @@ def _uses_one_item_list(plan):
 def _uses_background(plan):
     return any(st.get("background") for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
 
+def waits_for_background_end(assertion):
+    count = assertion.get("count") or {}
+    return not assertion.get("diagnostic") and (
+        assertion.get("absent") or (assertion["kind"] == "fact" and assertion.get("op") == "missing")
+        or "exactly" in count or "max" in count)
+
 
 REV5_PROBES = {"frame-rect", "frame-overlap", "frame-alpha", "frame-strata", "frame-texture", "frame-enabled", "cvar-value", "tooltip-line", "is-secure"}
 
@@ -558,8 +564,7 @@ def validate(plan, requirements=None):
                 if "setup" in st or "setup" in sec or "call" in st or st.get("reload") == "after_action":   # a section's setup is merged into the step
                     errs.append("%s: async cannot have setup, a call or a reload: it is judged before the player does anything" % sid)
                 for a in st.get("assertions", []):
-                    c = a.get("count") or {}
-                    if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing") or "exactly" in c or "max" in c):
+                    if waits_for_background_end(a):
                         errs.append("%s: async cannot check that something did not happen (absence, missing, exactly or max): that needs a time window" % sid)
                         break
             if st.get("background"):
@@ -2421,7 +2426,7 @@ def empty_call_report(calls):
     return "\n".join(lines) + "\n"
 
 
-# What CTProbe's /ctp record accepts (tools/ctprobe/CTProbe/CTProbe.lua QUERY and ACTS): the last part of the name reads as a query.
+# What CTProbe's /ctp record accepts (tools/ctprobe/CTProbe/Recorder.lua QUERY and ACTS): the last part of the name reads as a query.
 PROBE_QUERY = re.compile(r"(?:[A-Za-z_]\w*\.)*(?:Get|Is|Has|Can|Num|Unit)[A-Z]\w*", re.ASCII)
 PROBE_ACTS = {"GetQuestReward"}
 
@@ -4076,13 +4081,13 @@ def write_harvest(sv_path, out):
 
 SHAPE_ORDER = ("", "player", "target", "1", "0", "1,1")   # the first template that answered with a value is the one kept; slots and bags after these
 
-PROBE_LUA = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "CTProbe.lua")
+PROBE_LUA = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "ProbeLists.lua")
 SHAPE_TYPES = ("nil", "number", "string", "table", "function", "userdata", "thread", "true", "false")
 SHAPE_MAX_N = 100
 SHAPE_KEY = re.compile(r"^(player,)?slot:(\d+)$")
 
 def probe_shape_names():
-    """The fixed function list of CTProbe's /ctp shapes, read from CTProbe.lua."""
+    """The fixed function list of CTProbe's /ctp shapes, read from ProbeLists.lua."""
     with open(PROBE_LUA, encoding="utf-8") as f:
         m = re.search(r"local SHAPE_NAMES = \[\[\n(.*?)\]\]", f.read(), re.S)
     return set(m.group(1).split()) if m else set()
@@ -4197,12 +4202,12 @@ def _probe_lua_text():
         return f.read()
 
 def probe_value_names():
-    """The fixed function list of CTProbe's /ctp values, read from CTProbe.lua."""
+    """The fixed function list of CTProbe's /ctp values, read from ProbeLists.lua."""
     m = re.search(r"local VALUE_NAMES = \[\[\n(.*?)\]\]", _probe_lua_text(), re.S)
     return set(m.group(1).split()) if m else set()
 
 def probe_value_tokens():
-    """The argument tokens a /ctp values template may hold: unit tokens, small numbers, the id lists and CVar names of CTProbe.lua, aura filters, GUID tokens."""
+    """Argument tokens for /ctp values: unit tokens, small numbers, IDs and CVars from ProbeLists.lua, aura filters and GUID tokens."""
     text = _probe_lua_text()
     toks = {"HELPFUL", "HARMFUL"} | {str(i) for i in range(0, 41)}
     m = re.search(r"local VALUE_SPELLS, VALUE_ITEMS, VALUE_MAPS = \{([^}]*)\}, \{([^}]*)\}, \{([^}]*)\}", text)
@@ -6558,8 +6563,13 @@ def finished(r, plan=None):
     if r.get("endedAt") is not None:
         return _pos(r["endedAt"])
     steps = r.get("steps") or {}
+    character_skips = {sid for sid, rec in steps.items()
+                       if rec.get("verdict") == "inapplicable" and isinstance(rec.get("unmet"), str) and rec["unmet"]}
     active = {sid for sid, rec in steps.items() if rec.get("verdict") not in ("deselected", "inapplicable")}
-    if not active or any(steps[sid].get("verdict") not in ("pass", "partial", "fail", "skip") for sid in active):
+    if any(steps[sid].get("verdict") not in ("pass", "partial", "fail", "skip") for sid in active):
+        return False
+    active |= character_skips
+    if not active:
         return False
     if "order" in r and (len(active) != len(r["order"]) or active != set(r["order"])):
         return False
@@ -6995,7 +7005,7 @@ def main(argv=None):
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
-    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
+    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/offline-and-recordings.md, Record what your addon needs)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
     p = sub.add_parser("verify-addon", help=MAINTAINER_NOTE + "verify required scenarios, seeded faults and live checks on both clients")
     p.add_argument("addon")
