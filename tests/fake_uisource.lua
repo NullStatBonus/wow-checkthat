@@ -740,22 +740,6 @@ function M.index(folder, client, late)
     end
     for _, addon in ipairs(addons) do
         local toc = M.readToc(folder, addon, client, late)
-        if late and toc and client == "forever" and (addon == "Blizzard_UIFrameManager" or addon == "Blizzard_Tutorials") then
-            local file = addon == "Blizzard_UIFrameManager" and "Blizzard_UIFrameManager.xml" or "Blizzard_Tutorials_Managed.xml"
-            for _, rel in ipairs(M.tocFiles(toc, gameTypes, "xml")) do
-                if rel == file then
-                    local X = (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
-                    local tree = X.parse(readFile(folder .. "/" .. addon .. "/" .. rel) or "")
-                    for _, item in ipairs(tree and X.items(tree, false, true, true) or {}) do
-                        local def = item.def
-                        if def and def.mixin[1] and (def.name == "UIFrameManager" or def.name == "RPETutorialInterrupt_Frame") then
-                            index.managed = index.managed or {}
-                            index.managed[#index.managed+1] = def
-                        end
-                    end
-                end
-            end
-        end
         local skip = {}
         if late and not toc then
             -- An addon the first pass read from its plain TOC: the late pass adds the files of [Family] and [Game] folders it could not resolve.
@@ -763,7 +747,28 @@ function M.index(folder, client, late)
             if toc then for _, rel in ipairs(M.luaFiles(folder, addon, toc, gameTypes, client, false)) do skip[rel] = true end end
         end
         if toc then
-            for _, rel in ipairs(M.luaFiles(folder, addon, toc, gameTypes, client, late)) do
+            local files, xmls = M.luaFiles(folder, addon, toc, gameTypes, client, late)
+            if late and client == "forever" and (addon == "Blizzard_UIFrameManager"
+                    or addon == "Blizzard_Tutorials" or addon == "Blizzard_MicroMenu") then
+                for _, rel in ipairs(xmls) do
+                    if rel == "Blizzard_UIFrameManager.xml" or rel == "Blizzard_Tutorials_Managed.xml"
+                            or rel == "Mainline/MainMenuBarMicroButtons.xml" then
+                        local X = (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
+                        local tree = X.parse(readFile(folder .. "/" .. addon .. "/" .. rel) or "")
+                        for _, item in ipairs(tree and X.items(tree, false, true, true) or {}) do
+                            local def = item.def
+                            -- The guild button already has its own community setup.
+                            if def and def.mixin[1] and (def.name == "UIFrameManager" or def.name == "RPETutorialInterrupt_Frame"
+                                    or def.name == "MainMenuBarMicroButton" or (def.inherits == "MainMenuBarMicroButton"
+                                    and def.name ~= "GuildMicroButton" and def.name ~= "HelpMicroButton")) then
+                                index.managed = index.managed or {}
+                                index.managed[#index.managed+1] = def
+                            end
+                        end
+                    end
+                end
+            end
+            for _, rel in ipairs(files) do
               local filename = rel:match("[^/]+$")
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true

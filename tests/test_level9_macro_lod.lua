@@ -3,7 +3,7 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
 test("Forever opens the stock macro panel under UIParent after its first load event", function()
     if not H.uiSourceDir("forever") then return end
-    local _, result = W.ok(9, function()
+    local _, result = W.ok(9, function(ctx)
         local name, events = "Blizzard_MacroUI", 0
         local listener = CreateFrame("Frame")
         listener:RegisterEvent("ADDON_LOADED")
@@ -11,6 +11,10 @@ test("Forever opens the stock macro panel under UIParent after its first load ev
             if addon == name then events = events + 1 end
         end)
         assert(not C_AddOns.IsAddOnLoaded(name), "already loaded")
+        assert(CharacterMicroButton.UpdateMicroButton == CharacterMicroButtonMixin.UpdateMicroButton, "missing stock binding")
+        assert(TalentMicroButton.talentsOnly and SpellbookMicroButton.spellbookOnly, "missing button modes")
+        assert(LFGParentFrame.Tabs == nil and LFGParentFrame.Tab1 == LFGParentFrameTab1, "wrong group finder tab lookup")
+        assert(LegacyMicroButton:IsLegacySystemUnlocked() == false, "missing locked Legacy state")
         local bootstrap = ShowMacroFrame
         ShowMacroFrame()
         assert(ShowMacroFrame == bootstrap, "bootstrap replaced")
@@ -19,7 +23,17 @@ test("Forever opens the stock macro panel under UIParent after its first load ev
         assert(MacroFrame and MacroFrame:IsShown() and MacroFrame:GetParent() == UIParent, "macro panel")
         ShowMacroFrame()
         assert(events == 1, "duplicate load")
+        local id = Constants.LegacyConsts.LEGACY_REWARD_TRACK_FACTION_ID
+        ctx.character({ reputation = { factions = { { id = id, name = "Legacy", major = { renownLevel = 2 } } } } })
+        assert(LegacyMicroButton:IsLegacySystemUnlocked() == true, "ignored configured renown")
+        assert(select("#", C_MajorFactions.GetCurrentRenownLevel(999999)) == 1
+            and C_MajorFactions.GetCurrentRenownLevel(999999) == nil, "changed unrelated renown")
     end, W.FOREVER)
+    for _, warning in ipairs(result.warnings) do
+        T.ok(not warning:find("MicroButton.UpdateMicroButton", 1, true)
+            and not warning:find("MicroButton.Event", 1, true)
+            and not warning:find("LFGParentFrame.Tabs", 1, true), warning)
+    end
     T.eq(#result.handledErrors, 0)
     T.ok(result.ok)
 end)

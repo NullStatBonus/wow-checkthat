@@ -1717,6 +1717,8 @@ local function sharedMeta(frames, kind, census)
             -- EditModeBaseDialog probes these optional controls during the unsaved dialog's OnLoad.
             if (k=="LayoutNameEditBox" or k=="AcceptButton" or k=="CharacterSpecificLayoutCheckButton")
                 and rawget(self,"name")=="EditModeUnsavedChangesDialog" then return nil end
+            -- VanillaStyle names Tab1 and Tab2. PanelTemplates must fall back to the named buttons.
+            if k == "Tabs" and H.widgetName(self) == "LFGParentFrame" then return nil end
             -- GuildInfo.lua walks up to CommunitiesFrame. A guessed method on (gap W13)
             -- the intermediate details panel would swallow the edit click.
             if frames.l9 and k == "ToggleSubPanel" and H.widgetName(self) == "CommunitiesFrameGuildDetailsFrame" then return nil end
@@ -3361,8 +3363,12 @@ end
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
         for _, def in ipairs(st.managedFrames or {}) do
-            local frame = _G[def.name]
-            if frame and st.installedFrom[def.mixin[1] .. ".OnLoad"] == "blizzard-ui" then
+            local frame = not def.virtual and _G[def.name]
+            if def.virtual or (frame and st.installedFrom[def.mixin[1] .. ".OnLoad"] == "blizzard-ui") then
+                -- CallbackRegistry creates this table on first use. A guessed child would take its place.
+                if frame and def.inherits == "MainMenuBarMicroButton" then
+                    frame.Event = rawget(frame, "Event") or {}
+                end
                 H.xmlWidget(def, frame)
             end
         end
@@ -4137,6 +4143,18 @@ function H.applyGameData(st, game, generic)
                 end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]
+                if not data9 and st.frames.l9 and st.frames.fields9 then
+                    -- CommunitiesFrame.xml names these children globally and by parentKey.
+                    -- Their measured fields are stored under the parentKey.
+                    local panel = st.frames.fields9.CommunitiesFrame
+                    local children = panel and panel.c
+                    if children and k == "CommunitiesFrameCommunitiesList" then
+                        data9 = children.CommunitiesList
+                    elseif children and k == "CommunitiesFrameGuildDetailsFrameNews" then
+                        local details = children.GuildDetailsFrame
+                        data9 = details and details.c and details.c.News
+                    end
+                end
                 for _, ck in ipairs(f.keys or {}) do
                     -- Level 9 (#391): Blizzard names a child by its parent ($parentMoneyFrame, ContainerFrame1MoneyFrame): when the census
                     -- measured that frame, the key is that frame, with its kind and its own keys.

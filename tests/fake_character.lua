@@ -3076,7 +3076,11 @@ return function(env)
             end
             d["C_MajorFactions.GetCurrentRenownLevel"] = function(id)
                 local f = byID(id)
-                return f and f.major and f.major.renownLevel
+                if f and f.major and f.major.renownLevel then return f.major.renownLevel end
+                -- Forever's Legacy button compares this required number before a faction fixture exists.
+                local legacy = client == "forever" and _G.Constants and _G.Constants.LegacyConsts
+                if id and legacy and id == legacy.LEGACY_REWARD_TRACK_FACTION_ID then return 0 end
+                return nil
             end
             d["C_MajorFactions.HasMaximumRenown"] = function(id)
                 local f = byID(id)
