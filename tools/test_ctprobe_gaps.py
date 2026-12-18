@@ -13,7 +13,9 @@ SOURCE = re.compile(r"^(probe:[a-z][a-z.]*|companion:[!A-Za-z+]+|plan:selftest|i
 # A line that says a fact is not measured. "pending" counts only beside measurement words, so a pending timer is not a gap.
 MARKER = re.compile(r"\b(chosen|guess(?:ed|es|ing)?|unmeasured|not measured|pending (?:measurement|in-game|in game))\b", re.I)
 GAP_REF = re.compile(r"\bgaps? ((?:[A-Z]\d{1,2})(?:(?:, | and | to |/)[A-Z]\d{1,2})*)\b")
-MARKED_DOCS = [os.path.join("docs", "contracts.md")]
+MARKED_DOCS = [os.path.join("docs", "contracts.md")] + sorted(
+    os.path.join("docs", "contracts", f) for f in os.listdir(os.path.join(ROOT, "docs", "contracts")) if f.endswith(".md")
+)
 MARKED_LUA = ["tests/harness.lua"] + sorted("tests/" + f for f in os.listdir(os.path.join(ROOT, "tests")) if f.startswith("fake_") and f.endswith(".lua"))
 
 
@@ -92,6 +94,21 @@ class Manifest(unittest.TestCase):
 
 
 class Markers(unittest.TestCase):
+    def test_contract_tables_keep_all_evidence_cells(self):
+        for rel in MARKED_DOCS:
+            width = header = None
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+                for n, line in enumerate(fh, 1):
+                    if not line.startswith("|"):
+                        width = None
+                        continue
+                    count = line.replace(r"\|", "").count("|")
+                    if width is None:
+                        width, header = count, n
+                    elif n == header + 1:
+                        self.assertRegex(line, r"^\| *:?-+", f"{rel}:{header} needs a table header and separator")
+                    self.assertEqual(count, width, f"{rel}:{n} has a different column count")
+
     def test_every_chosen_guessed_or_unmeasured_line_names_a_known_gap(self):
         known = {g["id"] for g in load()["gaps"]}
         missing, unknown = [], []
