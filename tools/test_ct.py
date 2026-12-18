@@ -7785,6 +7785,10 @@ class ReleaseWorkflow(unittest.TestCase):
     def test_ci_partitions_are_complete_and_the_required_check_fails_closed(self):
         import yaml
         jobs = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+        windows = yaml.safe_load((Path(ROOT) / ".github/workflows/python-tools.yml").read_text(encoding="utf-8"))
+        for job in (jobs["suites"], windows["jobs"]["python-tools"]):
+            checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+            self.assertEqual(checkout.get("with", {}).get("fetch-depth"), 0, "release compatibility needs past tags")
         strategy = jobs["suites"]["strategy"]
         self.assertFalse(strategy["fail-fast"])
         rows = strategy["matrix"]["include"]
