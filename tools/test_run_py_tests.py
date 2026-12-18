@@ -36,6 +36,57 @@ RUNS_LUAJIT = ("import subprocess, unittest\nclass C(unittest.TestCase):\n"
 
 
 class ShardRunner(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "CI runs make on Linux")
+    def test_ci_python_rejects_stale_missing_and_empty_lua_inputs(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "build").mkdir()
+            producer = root / "luajit"
+            producer.write_text("""#!/bin/sh
+case "$1" in
+  *export_schema.lua) file=export-runs ;;
+  *hits.lua) file=hits-run ;;
+  *ctprobe_gaps.lua) file=ctprobe-gaps-run ;;
+  *) exit 1 ;;
+esac
+if [ "$file" = "$OMIT" ]; then exit 0; fi
+if [ "$file" = "$EMPTY" ]; then touch "build/$file.json"; else echo ok > "build/$file.json"; fi
+""")
+            producer.chmod(0o755)
+            env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"])
+            command = ["make", "-f", os.path.join(HERE, "../Makefile"), "ci-python", "BUILT_PLANS=", "SHARD=1/2", "PY=echo"]
+            for missing in ("export-runs", "hits-run", "ctprobe-gaps-run"):
+                with self.subTest(missing=missing):
+                    file = root / "build" / (missing + ".json")
+                    file.write_text("stale")
+                    bad = subprocess.run(command, cwd=d, env=dict(env, OMIT=missing), capture_output=True, text=True)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertNotIn("run_py_tests.py", bad.stdout)
+            empty = subprocess.run(command, cwd=d, env=dict(env, EMPTY="hits-run"), capture_output=True)
+            self.assertNotEqual(empty.returncode, 0)
+            good = subprocess.run(command, cwd=d, env=env, capture_output=True, text=True)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertIn("run_py_tests.py --shard 1/2", good.stdout)
+
+    def test_ci_partitions_are_disjoint_complete_and_reject_empty_shards(self):
+        source = PASSING.replace("class A(unittest.TestCase):", "class A(unittest.TestCase):\n    parallel_methods = True")
+        with tempfile.TemporaryDirectory() as d:
+            source = source.replace("pass", f"open({d!r} + '/' + self.id(), 'x').close()")
+            for part in (1, 2):
+                code, out = run_in({"test_one.py": source}, "--shard", f"{part}/2", "-j", str(part))
+                self.assertEqual(code, 0, out)
+                self.assertIn("Ran 1 tests", out)
+            self.assertEqual(sorted(os.listdir(d)), ["test_one.A.test_a", "test_one.A.test_b"])
+        for invalid in ("3/3", "0/1", "bogus", "2/1"):
+            self.assertNotEqual(run_in({"test_one.py": PASSING}, "--shard", invalid)[0], 0)
+
+    def test_missing_worker_test_fails_even_on_exit_zero(self):
+        source = PASSING + "\nif __name__ == 'test_one':\n    import sys\n    if '--worker' in sys.argv: del A.test_b\n"
+        code, out = run_in({"test_one.py": source})
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("test_one.A.test_b", out)
+
     def test_gate_module_restores_the_worker_after_selecting_git(self):
         import test_gates
         from unittest import mock

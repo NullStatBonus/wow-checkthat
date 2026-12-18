@@ -18,6 +18,9 @@ local Runner = dofile(here .. "/tools/entry_runner.lua")
 local f = assert(io.open(arg[1], "r"))
 local job = assert(Json.Decode(f:read("*a")))
 f:close()
+if job.surfaces then
+    dofile(here .. "/tests/surface_data.lua").install(job.surfaces, here, { job.client })
+end
 package.loaded["checkthat.staticSnapshot"] = job.staticSnapshot
 package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 

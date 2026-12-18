@@ -55,6 +55,8 @@ def aligned_gaps():
 
 
 class Verification(unittest.TestCase):
+    parallel_methods = True
+
     def test_shipped_gap_bundle_preserves_builds_across_imports(self):
         data = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())
         self.assertEqual(data["format"], ct.GAPS_FORMAT)

@@ -20,6 +20,20 @@ test: build
 	@$(MAKE) --no-print-directory test-py
 	@$(MAKE) --no-print-directory test-rego
 
+# Each CI partition starts with its own checkout. Never let missing Lua outputs become Python skips.
+.PHONY: ci-lua ci-python
+ci-lua: build
+	@luajit tests/run.lua --shard $(SHARD) $(if $(JOBS),-j $(JOBS))
+
+ci-python: build
+	@rm -f build/export-runs.json build/hits-run.json build/ctprobe-gaps-run.json
+	@luajit tests/test_export_schema.lua
+	@luajit tests/test_hits.lua
+	@luajit tests/test_ctprobe_gaps.lua
+	@for file in build/export-runs.json build/hits-run.json build/ctprobe-gaps-run.json; do \
+	  test -s "$$file" || { echo "missing or empty Lua fixture: $$file"; exit 1; }; done
+	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py --shard $(SHARD) $(if $(JOBS),-j $(JOBS))
+
 # make test-fast: for development. The Lua suite in parallel, then only the Python tests that do not start luajit or make
 # (the others are skipped). Run make test before you push.
 test-fast: build
@@ -97,7 +111,7 @@ test-py-fast:
 # a bundle of the plan tools (same layout as the checkout), and a private Python with PyYAML and
 # jsonschema. AGENT selects the user-scope skills folder (claude, codex, agy, all, or a comma/space list; default claude);
 # SKILL_DIR overrides AGENT with an explicit folder; SKILL_NO_VENV=1 skips the pip step (tests).
-BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/mutate.py tools/verify_addon.py tools/corpus_scan.py tools/ui_source.py tools/coverage.py tools/model-scopes.json tools/coverage_probe.lua tools/coverage_lod.lua tools/ct tools/ct.cmd schema/test-plan.schema.json $(wildcard docs/*.md) $(wildcard docs/contracts/*.md) $(wildcard docs/images/*.png) openspec/specs/test-plan-format/spec.md tools/sv2json.lua tools/replay_sv.lua tools/entry_runner.lua tools/addon_test.lua tools/dump_options.lua tools/lua51_check.lua tests/harness.lua $(wildcard tests/fake_*.lua) tests/replay.lua tests/replay_plan.lua requirements.txt tools/ct_tui.py requirements-tui.txt tests/manifests/README.md
+BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/mutate.py tools/verify_addon.py tools/corpus_scan.py tools/ui_source.py tools/coverage.py tools/model-scopes.json tools/coverage_probe.lua tools/coverage_lod.lua tools/ct tools/ct.cmd schema/test-plan.schema.json $(wildcard docs/*.md) $(wildcard docs/contracts/*.md) $(wildcard docs/images/*.png) openspec/specs/test-plan-format/spec.md tools/sv2json.lua tools/replay_sv.lua tools/entry_runner.lua tools/addon_test.lua tools/dump_options.lua tools/lua51_check.lua tests/harness.lua tests/surface_data.lua $(wildcard tests/fake_*.lua) tests/replay.lua tests/replay_plan.lua requirements.txt tools/ct_tui.py requirements-tui.txt tests/manifests/README.md
 # The whole addon folder: the fake client loads it for flow replay and the offline block. tools/events holds the
 # clients' event lists (offline level 4) and tools/clients their surfaces (level 5). Census manifests stay local and
 # are never bundled. Only the author entry and its shared modules ship. Keep imports and offline comparisons working.

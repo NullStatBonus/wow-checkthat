@@ -11,6 +11,46 @@ permissions:
 
 jobs:
   test:
+    if: always()
+    needs: [suites, checks, pinned-ui, plan-handoff, gates, mutate]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every suite and check
+        run: |
+          test "${{ needs.suites.result }}" = success
+          test "${{ needs.checks.result }}" = success
+          test "${{ needs.pinned-ui.result }}" = success
+          test "${{ needs.plan-handoff.result }}" = success
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            test "${{ needs.gates.result }}" = success
+            test "${{ needs.mutate.result }}" = success
+          fi
+
+  suites:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {suite: lua, shard: '1/3'}
+          - {suite: lua, shard: '2/3'}
+          - {suite: lua, shard: '3/3'}
+          - {suite: python, shard: '1/2'}
+          - {suite: python, shard: '2/2'}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install LuaJIT and Python
+        run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
+      - name: Python tools
+        run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-tui.txt
+      - name: Install conftest
+        run: sh .github/install-conftest.sh
+      - name: Tests
+        run: make ci-${{ matrix.suite }} SHARD=${{ matrix.shard }}
+
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +63,7 @@ jobs:
       - name: Install conftest
         run: sh .github/install-conftest.sh
       - name: Tests
-        run: make test
+        run: make build test-rego
       - name: Check standalone API coverage against the merge base
         if: github.event_name == 'pull_request'
         run: |

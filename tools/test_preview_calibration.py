@@ -15,6 +15,8 @@ import preview_calibration as preview
 
 
 class Preview(unittest.TestCase):
+    parallel_methods = True
+
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_batch_explains_current_evidence_without_printing_profiles(self):
         from test_verify_addon import aligned_gaps

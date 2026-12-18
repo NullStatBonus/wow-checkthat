@@ -2493,7 +2493,19 @@ def addon_snapshots(directory, clients):
     return paths
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None):
+def prepare_surfaces(directory, clients):
+    try:
+        r = run_luajit(["tests/surface_data.lua", directory, *clients], ROOT, TEST_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise ValueError("client preparation timed out") from e
+    if r.returncode == 77:  # LuaJIT without string.buffer uses the original JSON path.
+        return None
+    if r.returncode:
+        raise ValueError("client preparation failed: " + (r.stderr or r.stdout).strip())
+    return directory
+
+
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2549,6 +2561,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     workers = test_workers(jobs, tasks)
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
+        # For short runs, concurrent reads cost less than waiting for round-trip validation.
+        if not surfaces and len(tasks) > 8 * workers:
+            surfaces = prepare_surfaces(d, tocs)
         snapshots = {}
         if not static_snapshot:
             try:
@@ -2564,6 +2579,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
                                          "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
+            if surfaces:
+                payload["surfaces"] = surfaces
             if gap_trace is not None:
                 payload["gapTrace"] = gap_trace[cl]
             if checkpoints and cl in checkpoints:

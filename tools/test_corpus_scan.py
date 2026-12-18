@@ -2382,6 +2382,24 @@ class TargetTest(unittest.TestCase):
 
 
 class SeededTest(unittest.TestCase):
+    parallel_methods = True
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_seed_surface_is_private_to_the_selected_client_and_required_when_supplied(self):
+        import ct
+        from pathlib import Path
+        folder = Path(cs.ROOT) / "tests/fixtures/Seeded/SeedTests"
+        with tempfile.TemporaryDirectory() as tmp:
+            surfaces = ct.prepare_surfaces(tmp, ["era"])
+            if not surfaces:
+                self.skipTest("LuaJIT lacks string.buffer")
+            self.assertFalse(Path(tmp, "forever.bin").exists())
+            def exercise():
+                return ct.addon_tests(folder, client="era", name="layout", jobs=1, surfaces=surfaces)
+            self.assertTrue(exercise()["results"][0]["ok"])
+            Path(tmp, "era.bin").unlink()
+            self.assertFalse(exercise()["results"][0]["ok"])
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_seeded_report_requires_providers_for_the_control_and_each_fault(self):
         from unittest.mock import patch
@@ -2427,11 +2445,15 @@ class SeededTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_both_clients_detect_every_defect_at_one_and_two_workers(self):
+        from concurrent.futures import ThreadPoolExecutor
+
         def run(jobs):
             cmd = [sys.executable, cs.__file__, "seeded", "--jobs", str(jobs), "--local", "examples/HelloCT"]
             return json.loads(subprocess.check_output(cmd, cwd=cs.ROOT, env=dict(os.environ, CT_UI_SOURCE_ERA="/missing")))
-        one = run(1)
-        self.assertEqual(one, run(2))
+        # Each CLI builds a private fixture tree. Compare the same complete reports.
+        with ThreadPoolExecutor(2) as pool:
+            one, two = pool.map(run, (1, 2))
+        self.assertEqual(one, two)
         self.assertEqual(one["local"][0]["clients"]["era"]["passed"], 2)
         self.assertTrue(one["ok"], one)
         self.assertEqual(set(one["clients"]), {"era", "forever"})
@@ -2500,6 +2522,7 @@ class SeededTest(unittest.TestCase):
             self.assertEqual(jobs, 1)
             self.assertIn(client, ("era", "forever"))
             self.assertEqual(Path(kwargs["static_snapshot"]).name, client + ".json")
+            self.assertIn("surfaces", kwargs)
             worker = threading.get_ident()
             if worker not in workers:
                 workers.add(worker)
