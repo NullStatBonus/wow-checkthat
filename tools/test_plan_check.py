@@ -116,21 +116,34 @@ class Evidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "supported client"):
                 pc.verify.assess({}, "", {}, {}, {}, {}, {}, {}, clients=clients)
 
-    def test_handoff_rejects_assumed_fact_then_stale_import_and_missing_review(self):
+    @contextlib.contextmanager
+    def handoff(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
             addon = shutil.copytree(HELLO, Path(folder, "HelloCT"))
             plan = addon / "plans/hello.yaml"
             report = Path(folder) / "report.json"
             args = ["check-plan", str(addon), str(plan), "--out", str(report), "--build-dir", folder]
-            original = plan.read_text()
-            plan.write_text(original.replace("value: 1\n", "value: 2\n"))
             report.write_text('{"ready":true}')
+            yield plan, report, args
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_handoff_rejects_assumed_fact_after_successful_replay(self):
+        with self.handoff() as (plan, report, args):
+            plan.write_text(plan.read_text().replace("value: 1\n", "value: 2\n"))
             self.assertNotEqual(ct.main(args), 0)
             data = json.loads(report.read_text())
             self.assertFalse(data["ready"])
             self.assertTrue(data["plans"][0]["flow"], data["problems"])
             self.assertIn("hello.bags: actual assertion", str(data["problems"]))
-            plan.write_text(original)
+
+    def test_handoff_rejects_missing_luajit_stale_import_and_missing_review(self):
+        with self.handoff() as (plan, report, args):
+            with patch.dict(os.environ, {"PATH": ""}):
+                self.assertNotEqual(ct.main(args), 0)
+            data = json.loads(report.read_text())
+            self.assertFalse(data["ready"])
+            self.assertIn("needs luajit", str(data["problems"]))
+            report.with_name("hello.ct").write_text("stale")
             self.assertNotEqual(ct.main(args), 0)
             self.assertIn("stale import", report.read_text())
             review = plan.with_suffix(".review.json")
@@ -141,6 +154,7 @@ class Evidence(unittest.TestCase):
             self.assertNotEqual(ct.main(args), 0)
             self.assertIn("hello.review.json", report.read_text())
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_background_can_finish_before_focus_without_consuming_foreground_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
             addon = shutil.copytree(HELLO, Path(folder, "HelloCT"))
@@ -190,6 +204,7 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(SystemExit):
             check()
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_actual_facts_are_checked_in_action_windows(self):
         plan = ct.merge_sections(ct.load_yaml(HELLO / "plans/hello.yaml"))
         requirements = ct.scenario_requirements(HELLO / "tests/scenarios.json")
@@ -212,14 +227,11 @@ class Evidence(unittest.TestCase):
         steps[1]["action"]["commands"] = ["/hello reset"]
         self.assertIn("hello.bags: expected command", run()["detail"])
 
-    def test_missing_client_replay_and_wrong_fact(self):
+    def test_missing_client_replay(self):
         source = ct.load_yaml(HELLO / "plans/hello.yaml")
-        source["sections"][0]["steps"][1]["assertions"][0]["value"] = 2
         with tempfile.TemporaryDirectory() as folder:
-            artifact = Path(folder) / "wrong.ct"
+            artifact = Path(folder) / "hello.ct"
             pc.artifact(artifact, ct.encode(ct.merge_sections(source)))
-            status, trace = ct.replay_flow(source, verify_version="0.1.0", artifact=artifact)
-            self.assertEqual(status, 0, trace)  # rehearsal supplies the expected value
             missing = argparse.Namespace(returncode=0, stdout="replay ok\n", stderr="")
             with patch.object(ct, "run_luajit", return_value=missing):
                 status, trace = ct.replay_flow(source, verify_version="0.1.0", artifact=artifact)
