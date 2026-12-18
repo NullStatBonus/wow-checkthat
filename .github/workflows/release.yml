@@ -53,8 +53,7 @@ jobs:
         continue-on-error: ${{ github.event_name == 'push' }}
         run: |
           .venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip
-          make ui-source
-          CT_ENV=build/ui-source.env .venv/bin/python tools/verify_toolkit.py --ui-source build/CheckThat-toolkit-*.zip
+          .venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip
           npm install -g @anthropic-ai/claude-code@2.1.332   # pinned: raise it on purpose
           claude plugin validate build/plugin
           claude plugin validate .

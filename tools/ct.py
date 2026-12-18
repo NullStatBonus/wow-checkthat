@@ -1715,7 +1715,8 @@ def cmd_setup(prefix=None, venv=None, run=subprocess.run, env=None):
     return code
 
 
-UI_SOURCE_VARS = (("CT_UI_SOURCE_ERA", "era"), ("CT_UI_SOURCE_FOREVER", "forever"))
+CLIENT_ALIAS = {"era": "classic-era", "forever": "forever-camelot"}   # mirrors Plan.CLIENT_ALIAS (#252)
+UI_SOURCE_VARS = tuple(("CT_UI_SOURCE_" + cl.upper(), cl) for cl in CLIENT_ALIAS)
 
 def ui_source_lines(env=None):
     """The optional Blizzard UI source of the offline fake client (CT_UI_SOURCE_ERA, CT_UI_SOURCE_FOREVER; docs/tools-guide.md): one line
@@ -1747,10 +1748,9 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
 
 
 CLIENTS = (("forever-camelot", "16000"), ("classic-era", "11507"))
-CLIENT_ALIAS = {"era": "classic-era", "forever": "forever-camelot"}   # mirrors Plan.CLIENT_ALIAS (#252)
 
 
-def replay_flow(plan, hooks=None, requirements=None, verify_version=None, *, artifact=None):
+def replay_flow(plan, hooks=None, requirements=None, verify_version=None, *, artifact=None, jobs=None):
     """Play a plan's steps in the fake client (tests/replay_plan.lua) the way a tester would, once for each client, and check that
     every step ran on at least one. Returns (exit code, text). Needs luajit and the bundle's tests/ files. Log lines the plan expects
     are written by the replay itself, so a pass proves the plan flow, not that the addon writes them (see lines_check)."""
@@ -1767,16 +1767,21 @@ def replay_flow(plan, hooks=None, requirements=None, verify_version=None, *, art
         path = os.path.abspath(artifact) if artifact else os.path.join(d, "plan.ct")
         if not artifact:
             write_out(path, encode(merged) + "\n")
-        for name, iface in CLIENTS:
+        def replay(client):
+            name, iface = client
             if not any(not st.get("clients") or name in st["clients"] for sec in merged["sections"] for st in sec["steps"]):
-                text.append("== %s\nno step is for this client" % name)
-                continue
+                return None
             cmd = [os.path.join("tests", "replay_plan.lua"), path, os.path.abspath(hooks) if hooks else "-", iface]
             if verify_version is not None:
                 cmd.extend(["-", verify_version, "verify"])
                 if artifact:
                     cmd.append("coverage")
-            r = run_luajit(cmd, ROOT)
+            return run_luajit(cmd, ROOT)
+
+        for (name, _), r in by_client(CLIENTS, replay, jobs).items():
+            if r is None:
+                text.append("== %s\nno step is for this client" % name)
+                continue
             out = r.stdout + r.stderr
             text.append("== %s\n%s" % (name, out))
             code = code or r.returncode
@@ -2465,7 +2470,17 @@ def probe_lines(calls):
     return lines, left
 
 
-def test_workers(jobs, tasks):
+def by_client(clients, work, jobs=None):
+    """Start independent clients together. Collect in selection order and fail if any worker raises."""
+    from concurrent.futures import ThreadPoolExecutor
+    selected = tuple(dict.fromkeys(clients))
+    if len(selected) < 2 or jobs == 1:
+        return {client: work(client) for client in selected}
+    with ThreadPoolExecutor(max_workers=min(jobs or len(selected), len(selected))) as pool:
+        return dict(zip(selected, pool.map(work, selected)))
+
+
+def test_workers(jobs, tasks, clients=()):
     if jobs is not None:
         workers = jobs
     else:
@@ -2473,7 +2488,7 @@ def test_workers(jobs, tasks):
             avail = len(os.sched_getaffinity(0))
         except (AttributeError, OSError):
             avail = os.cpu_count() or 1
-        workers = min(avail, 8)
+        workers = max(len(clients), min(avail, 8))
     return max(1, min(workers, len(tasks)))
 
 
@@ -2557,8 +2572,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             return os.path.relpath(p, folder if p.startswith(folder + os.sep) else os.getcwd())
         except ValueError:
             return p
-    tasks = [(cl, path) for cl in ("era", "forever") if cl in tocs for path in files]
-    workers = test_workers(jobs, tasks)
+    clients = [cl for cl in CLIENT_ALIAS if cl in tocs]
+    tasks = [(cl, path) for cl in clients for path in files]
+    workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
         # For short runs, concurrent reads cost less than waiting for round-trip validation.
@@ -2617,12 +2633,15 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         completed = []
         if workers > 1 and not fail_fast:
             from concurrent.futures import ThreadPoolExecutor
+            from itertools import product
             ex = ThreadPoolExecutor(max_workers=workers)
             cancelled = False
             try:
-                futs = [ex.submit(run_one, idx, cl, path) for idx, (cl, path) in enumerate(tasks)]
-                for fut in futs:
-                    completed.append(fut.result())
+                # Dispatch each file across clients first, then restore client-major report order.
+                futs = {(cl, path): ex.submit(run_one, i, cl, path)
+                        for i, (path, cl) in enumerate(product(files, clients))}
+                for task in tasks:
+                    completed.append(futs[task].result())
             except KeyboardInterrupt:
                 cancelled = True
                 ex.shutdown(wait=False, cancel_futures=True)
@@ -2711,12 +2730,12 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 iface_by_client[cl] = res["interface"]
             if res.get("build") and cl not in builds:
                 builds[cl] = res["build"]
-        for cl in ("era", "forever"):
+        for cl in clients:
             if cl in iface_by_client:
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
             if cl in warned:
                 warned[cl].extend(restriction_warnings(chosen.get(cl, ()), (e["name"] for e in empty[cl])))
-    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
+    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
             **({"gapTrace": traces} if gap_trace is not None else {}),
             "measuredCalls": measured, "mockAnswers": mocks,
             "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
@@ -2895,7 +2914,7 @@ def strict_test_failures(got, manifests):
     unmodeled stub calls (not typed defaults), and nil reads that are present in a uniquely matched local census manifest.
     Appends a warning to got['warnings'] when nil reads exist but no single manifest matches."""
     failures = []
-    for cl in ("era", "forever"):
+    for cl in CLIENT_ALIAS:
         for e in got.get("handledErrors", {}).get(cl, []):
             if e.get("failedTest"):
                 continue
@@ -7018,7 +7037,7 @@ def main(argv=None):
     p.add_argument("--fact", nargs=2, metavar=("STEP", "KEY"), help="replay one required last-value fact")
     p.add_argument("--expect-version", help="required target version for --run with --fact")
     p.add_argument("--save-fixture", help="save a reproduced numeric --run --fact failure in a new folder")
-    p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
+    p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=(*CLIENT_ALIAS, "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
     p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
     p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every level 9 plan load")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
@@ -7077,7 +7096,7 @@ def main(argv=None):
     p.add_argument("--preview", action="store_true", help="check calibration after merging with existing readings in memory; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
-    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=(*CLIENT_ALIAS, "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default at least one per client, up to 8 by CPU count, 1 runs serially)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
     p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
     p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every selected test load")
     p.add_argument("--require-current-measurements", action="store_true",
@@ -7236,15 +7255,18 @@ def main(argv=None):
         return 1 if missing and a.strict else 0
     if a.cmd == "offline":
         plan = load_yaml(a.plan)
-        clients = {"era": ["era"], "forever": ["forever"], "both": ["era", "forever"]}.get(getattr(a, "client", None), [None])
+        clients = list(CLIENT_ALIAS) if a.client == "both" else [a.client]
         items, props, report, warnings, empty_report = [], {}, "", [], ""
         if len(clients) > 1 and a.build:
             print("error: --build names one build, and --client both runs two clients with different builds: run each client with --client era or forever", file=sys.stderr); return 2
         try:
             reqs = plan_requirements(plan, a.plan, a.specs)
-            for cl in clients:
+            def run_block(cl):
                 info = {}
                 got = offline_plan(plan, a.addons, reqs, info, cl, pin_ui_source=a.ui_source, ui_helpers=a.ui_helper)
+                return got, info
+
+            for cl, (got, info) in by_client(clients, run_block).items():
                 rep, build = nil_read_report(info.get("interface"), info.get("nilReads") or [], census_manifests(), a.build)
                 if len(clients) > 1:  # both clients: every case names its client, so the two runs read apart
                     for i in got:
@@ -7394,7 +7416,7 @@ def main(argv=None):
                 if key in got["outputs"] and (i + 1 == len(res) or (res[i + 1]["client"], res[i + 1]["file"]) != key):   # what the file wrote, after its lines
                     for line in got["outputs"][key].rstrip("\n").split("\n"):
                         lines.append("      | " + line)
-            for cl in ("era", "forever"):
+            for cl in CLIENT_ALIAS:
                 if cl in got["nilReads"]:
                     interface, names = got["nilReads"][cl]
                     build = got.get("builds", {}).get(cl)

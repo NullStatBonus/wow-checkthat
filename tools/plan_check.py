@@ -319,7 +319,7 @@ def verify_behavior(args, reviews, tocs, pins, report):
         if report["problems"]:
             continue
         root = os.path.dirname(os.path.realpath(args.addon))
-        blocks = {cl: verify.verify_block(source, root, reqs, cl, tocs[cl]) for cl in active} if source.get("offline") else {}
+        blocks = verify.verify_blocks(source, root, reqs, {cl: tocs[cl] for cl in active}, args.jobs) if source.get("offline") else {}
         checks = {k: dict(f, clients=[cl for cl in f["clients"] if cl in active])
                   for k, f in faults.items() if set(active).intersection(f["clients"])}
         controls = corpus_scan.author_controls(args.addon, checks, selected, got, args.jobs, pins or ()) if checks else {}
@@ -363,7 +363,7 @@ def run(args, report):
         path = Path(item["artifact"])
         artifact(path, ct.encode(plan))
         version = next(iter(item["clients"].values()))["version"]
-        status, trace = ct.replay_flow(source, args.hooks, reqs, version, artifact=path)
+        status, trace = ct.replay_flow(source, args.hooks, reqs, version, artifact=path, jobs=args.jobs)
         if status:
             raise ValueError(f"{path}: flow replay failed\n{trace}")
         item["flow"] = True

@@ -1165,8 +1165,18 @@ end)
                 (reward, "addon", None), (reward, "addon", "matched"), (reward, "addon", "unmatched"),
                 (dashboard, "addon", "matched"), (dashboard, "test", "matched")])
 
+    def test_client_batches_overlap_on_one_core_unless_explicitly_limited(self):
+        clients = ["era", "forever", "additional"]
+        tasks = clients * 2
+        with unittest.mock.patch.object(ct.os, "sched_getaffinity", return_value={0}, create=True):
+            self.assertEqual(ct.test_workers(None, tasks, clients), 3)
+            self.assertEqual(ct.test_workers(1, tasks, clients), 1)
+            self.assertEqual(ct.test_workers(None, tasks), 1)
+
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_workers_share_only_their_clients_bundled_readings(self):
+        from threading import Barrier
+        started = Barrier(2, timeout=4)
         folder = self.folder({"tests/test_" + name + ".lua":
             'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(12589)), ctx.client == "era" and 10251 or 10445) end)'
             for name in ("a", "b")}, bare=True)
@@ -1177,6 +1187,8 @@ end)
             snapshot = Path(job["bundledSnapshot"])
             cl = job["client"]
             self.assertEqual(paths.setdefault(cl, snapshot), snapshot)
+            started.wait()
+            self.assertEqual(set(paths), {"era", "forever"})
             self.assertEqual(list(json.loads(snapshot.read_text())["clients"]), [cl])
             return run(cmd, *args)
 
@@ -4528,6 +4540,18 @@ class OfflineBlock(unittest.TestCase):
             args = [sys.executable, os.path.join(ROOT, "tools", "ct.py"), "offline", path, "--addons", os.path.dirname(os.path.dirname(self.PLAN))]
             return subprocess.run(args + list(extra), capture_output=True, text=True)
 
+    def test_offline_includes_both_clients_concurrently(self):
+        from threading import Barrier
+        started = Barrier(2, timeout=3)
+        def run(plan, addons, reqs, info, client, **kwargs):
+            info["interface"] = "11509" if client == "era" else "16001"
+            started.wait()
+            return []
+        with unittest.mock.patch.object(ct, "offline_plan", side_effect=run) as execute, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ct.main(["offline", self.PLAN, "--addons", ".", "--client", "both"]), 0)
+            self.assertCountEqual([c.args[4] for c in execute.call_args_list], ["era", "forever"])
+
     def test_client_runs_the_toc_of_that_client_and_both_names_each_case(self):
         tocs = {"era": "MockAddon/MockAddon_Vanilla.toc", "forever": "MockAddon/MockAddon_Camelot.toc"}
         plan = self.client_plan(tocs=tocs)
@@ -5968,6 +5992,19 @@ class InstallSkill(unittest.TestCase):
             r = self.make_agent(home, "SKILL_DIR=~/x")
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("SKILL_DIR", r.stderr)
+
+    def test_flow_overlaps_clients_and_keeps_failures_in_display_order(self):
+        from threading import Barrier
+        started = Barrier(2, timeout=3)
+        plan = good()
+        del plan["sections"][0]["clients"]
+        def replay(cmd, root):
+            started.wait()
+            return subprocess.CompletedProcess(cmd, int(cmd[-1] == "11507"), "a.1 pass\na.2 pass\n", "")
+        with unittest.mock.patch.object(ct, "run_luajit", side_effect=replay):
+            code, text = ct.replay_flow(plan)
+        self.assertEqual(code, 1)
+        self.assertLess(text.index("== forever-camelot"), text.index("== classic-era"))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_replay_flow_runs_each_client_and_every_step_runs_on_one(self):
@@ -7966,10 +8003,8 @@ class ReleaseWorkflow(unittest.TestCase):
         validation = next(step for step in steps if step.get("id") == "validate")
         commands = validation["run"].splitlines()
         default = commands.index(".venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip")
-        prepare = commands.index("make ui-source")
-        pinned = commands.index("CT_ENV=build/ui-source.env .venv/bin/python tools/verify_toolkit.py --ui-source build/CheckThat-toolkit-*.zip")
-        self.assertLess(default, prepare)
-        self.assertLess(prepare, pinned)
+        pinned = commands.index(".venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip")
+        self.assertLess(default, pinned)
         artifact = next(step for step in steps[steps.index(validation)+1:] if step.get("with", {}).get("name") == "row-pinned")
         self.assertEqual(artifact["uses"], "actions/upload-artifact@v4")
         self.assertEqual(artifact["with"]["path"], "build/row-pinned/report.json")
@@ -7980,10 +8015,8 @@ class ReleaseWorkflow(unittest.TestCase):
         ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
         source = ci["jobs"]["pinned-ui"]["steps"]
         runs = [step.get("run", "") for step in source]
-        check = next(i for i, run in enumerate(runs) if "verify_toolkit.py --ui-source" in run)
-        self.assertTrue(any("make ui-source" in cmd for cmd in runs[:check]))
+        check = runs.index(".venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip")
         self.assertTrue(any("make build-toolkit" in cmd for cmd in runs[:check]))
-        self.assertIn("CT_ENV=build/ui-source.env", runs[check])
         upload = next(step for step in source[check+1:] if step.get("uses") == "actions/upload-artifact@v4")
         self.assertEqual(upload["with"]["path"], "build/row-pinned/report.json")
         for job in (ci["jobs"]["checks"], self.workflow()["jobs"]["release"]):

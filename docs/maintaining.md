@@ -200,6 +200,21 @@ Three maintainer tools decide what the fake client models next. None runs in a p
 Run `make ui-source` before choosing new models. It checks out the commits in `tools/ui_source.py`
 from the wow-ui-source mirror under `build/wus-classic_era` and `build/wus-forever`. A changed,
 incomplete or stale checkout stops setup. Move that folder aside to preserve local work and rerun.
+
+Checkout, inventory and baseline comparisons run concurrently across the configured clients.
+Each client writes its own reports. Combined reports use the configured order. To add a client,
+register its alias and source pin, then supply matching census data, TOC rules, layouts and tests.
+
+To reproduce the pinned UI job in CI, run these commands from the repository root.
+
+```sh
+make build-toolkit
+.venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip
+```
+
+After all pins, layouts and templates pass validation, packaged checks run alongside the inventory.
+Both checks must pass before the command writes `build/ui-source.env`.
+
 Setup regenerates level 9 templates in a temporary directory and checks both clients for template errors during startup. If the generated data differs from `tools/clients/templates.json`, review the XML and the client TOCs. To refresh the committed data after review, run
 `luajit tools/templates_from_source.lua era=build/wus-classic_era forever=build/wus-forever`.
 Supply both clients together. The extractor preserves earlier levels and retains entries absent from the source tree, so this check cannot prove that every old entry is still in use.

@@ -1022,6 +1022,21 @@ class Verification(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
             self.assertTrue(env.items() <= os.environ.items())
 
+    def test_verification_runs_independent_blocks_together_with_explicit_serial_option(self):
+        from threading import Barrier
+        started = Barrier(2, timeout=3)
+        targets = {c: c + ".toc" for c in ct.CLIENT_ALIAS}
+        def run(plan, root, reqs, client, target):
+            self.assertEqual(target, targets[client])
+            started.wait()
+            return client
+        with patch.object(v, "verify_block", side_effect=run):
+            results = v.verify_blocks({}, ".", None, targets, None)
+        self.assertEqual(list(results.items()), [(c, c) for c in targets])
+        with patch.object(v, "verify_block", return_value={}) as serial:
+            v.verify_blocks({}, ".", None, targets, 1)
+            self.assertEqual([call.args[3] for call in serial.call_args_list], list(targets))
+
     def test_event_requirement_blocks_verification_despite_passing_checks(self):
         self.required["era"]["row.restore"] = {"checks": ["offset"], "eventSequence": ["ADDON_LOADED"] * 2}
         row = next(r for r in self.got["results"] if r["client"] == "era")
@@ -1688,6 +1703,13 @@ end)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_handoff_preserves_command_lines_and_card_instructions(self):
+        from threading import Barrier
+        started = Barrier(2, timeout=3)
+        original = ct.run_luajit
+        def replay(cmd, root):
+            started.wait()
+            return original(cmd, root)
+
         self.plan["commands"] = ["/row"]
         self.plan["macros"] = [{"id": "select", "text": "/row select  12\n/row check"}]
         select, reload, saved, visual = self.plan["sections"][0]["steps"]
@@ -1697,8 +1719,9 @@ end)
         visual["action"] = {"kind": "copy-slash", "text": "/row show\n/row list", "commands": ["/row inspect"]}
         visual.update(screenshot=True, reload="after_action", cleanup="Close the list.", share="reload")
         self.runs.clear()
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, patch.object(ct, "run_luajit", side_effect=replay) as run:
             v.write_handoff(d, self.plan, self.report(), self.got)
+            self.assertEqual(run.call_count, 2)
             guide = (Path(d) / "guide.txt").read_text()
             self.assertEqual((Path(d) / "plan.ct").read_text().strip(), ct.encode(self.plan))
         for line in ("Card command  /row select  12\n    Card command  /row check",
