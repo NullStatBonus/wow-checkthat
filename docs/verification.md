@@ -14,6 +14,7 @@
 | Prove the tests exercise a required behavior | [Name the expected outcomes](#name-the-expected-outcomes) |
 | Test a known failure without editing the addon | [Break the counter in a copy](#break-the-counter-in-a-copy) |
 | Use the game's UI code or find a simulation assumption | [Check what supplied the answer](#check-what-supplied-the-answer) |
+| Check a plan against the addon and cut extra trips | [Check a plan before handoff](#check-a-plan-before-handoff) |
 | Ask a player for missing evidence | [Hand off a visual check](#hand-off-a-visual-check) |
 | Turn a failed value into a repeatable test | [Replay a discrepancy](#replay-a-discrepancy) |
 | Integrate with an existing project | [Repository and CI layout](adopting.md) · [Coding agent procedure](agent-integration.md#procedure) |
@@ -77,6 +78,49 @@ ct test HelloCT --require-scenarios HelloCT/tests/scenarios.json --ui-source --f
 ```
 
 Check `uiSourcePin` and `uiSourceProviders` on **each** client. A count shows that code loaded. If a particular function matters, require it with `--ui-helper NAME` and test its effect. The verifier needs its own `--ui-source` flag. Pinned Lua cannot establish final pixels, hardware input or server decisions.
+
+## Check a plan before handoff
+
+Start with a small foundation plan that exercises the systems every feature needs. Run the same code paths players use. For example, let the real command show an alert, assert the frame is shown and read its text through the addon's entry. Leave the player one question. Does the text fit on screen?
+
+From the toolkit root, try the [foundation example](../evals/ct-test-plan/fixtures/SampleAddon/plans/foundation.yaml) or the [bag counter](../examples/HelloCT/plans/hello.yaml). Only run trusted addon sources, tests and hooks.
+
+```sh
+sample=evals/ct-test-plan/fixtures/SampleAddon
+ct check-plan "$sample" "$sample/plans/foundation.yaml" --out build/foundation.json
+ct check-plan examples/HelloCT examples/HelloCT/plans/hello.yaml --out build/hello.json
+```
+
+The foundation uses one character. Eight cards cover startup, a settings change, persistence after reload, the real alert, its label, dismissal, restoration and a quiet error log. The same [scenario](../evals/ct-test-plan/fixtures/SampleAddon/tests/test_foundation.lua) carries state across the reload. A [fault](../evals/ct-test-plan/fixtures/SampleAddon/tests/faults.json) prevents the alert from opening. A test that accepts that fault blocks handoff.
+
+### Connect cards to tests
+
+Keep a file named `NAME.review.json` next to `NAME.yaml`. It stays outside the game. Use the expanded card IDs, including cases. This extract maps two [foundation cards](../evals/ct-test-plan/fixtures/SampleAddon/plans/foundation.review.json).
+
+```json
+{
+  "format": 1,
+  "cards": {
+    "alert": {"place": "here", "scenario": "foundation", "check": "visible", "after": ["loaded"]},
+    "display": {"place": "here", "window": "alert", "scenario": "foundation", "check": "text",
+                "after": ["alert"], "live": "Confirm the centered label is visible without clipping."}
+  }
+}
+```
+
+- Use `place` for each foreground card. Use `here` if the player can stay put. Name the same `character`, `window` or NPC and `setup` consistently. The character defaults to `main`. Set `action: false` for an automatic read with no player input. Counts measure action cards, so a multi-action card still counts once. Passive checks add no travel.
+- List prerequisite IDs in `after`. Capture references also add prerequisites. Keep producers first and restore settings before the final run-wide error check. Group independent checks. Bank, bank, vendor saves one move and one window reopen over bank, vendor, bank. If a purchase requires a second bank visit, depend on the purchase and explain the return in `reason`. Review every flagged repeat, including setup, character changes and reloads. The tool never reorders a plan.
+- Put the scenario and its required labels in `ADDON/tests/scenarios.json`. In a [ct test](addon-tests.md) name the scenario and list its card IDs in `predicts`. Start one `ctx.run("start")` per workflow. Exercise the actual handler, command, entry or reload before each distinct named assertion. Use `ctx.slash` for declared addon commands. The checker compares actual facts, logs and entry results at those boundaries. Strict error handling backs the final quiet error check. Never write the expected evidence from the test.
+- Add a detecting mutation per critical scenario to `ADDON/tests/faults.json`. All foundation scenarios and, by default, feature scenarios require one. Only a noncritical feature may use `"critical": false`. Use `--scenarios FILE` and `--faults FILE` for alternate manifests.
+- Describe the exact observation in `live` for every player verdict. Only a purely human check without automatic assertions or an entry can omit a scenario. Each applicable client still needs instrumented behavior. Missing tests, a stale import or a diagnostic guide leave the plan unverified.
+
+### Read the result
+
+Give CI the same command. Supply all plans for one addon in import order to check the whole journey. Use `--expect-version VERSION` for a fixed target, `--ui-source` for verified local UI code or `--hooks FILE` for one plan's trusted replay hooks. The check creates missing imports in `build/`. Recompile stale ones explicitly with `ct compile plans/NAME.yaml -o build/NAME.ct`. Rerun after edits to plans, reviews, tests, hooks, addon or toolkit. An import digest covers the compiled plan only.
+
+An exit code of zero and `ready: true` mean the reviewed import passed offline. The report separates exact flow replay, real addon tests with their confidence and controls, and outstanding live observations on each client. Inspect any `partialSources` against the source. Rehearsal supplies expected facts and player verdicts. It cannot prove native event delivery or visual correctness. Keep diagnostic results marked unverified.
+
+Use `--category ID` for a subset or `--retry ID` for a retry. Repeat either flag to add steps or categories. For example, add `--retry display --done alert` if the same run already proved the alert is open and it is still visible. Only the label needs another look. A new run needs fresh prerequisites. These options change the suggested route only. All offline checks still run.
 
 ## Hand off a visual check
 

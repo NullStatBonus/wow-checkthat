@@ -228,11 +228,47 @@ def check_mutation(root):
         sys.exit("Packaged ct mutate must list at least one HelloCT mutant")
 
 
-def main(archives, *, ui_source=False):
+def check_plan_receipt(data, digest, ids, controls, cost, live):
+    """Hold the shipped examples to independently specified outcomes on both clients."""
+    if data.get("ready") is not True or data.get("problems") != [] or len(data.get("plans", [])) != 1:
+        sys.exit("Expected one ready plan")
+    plan = data["plans"][0]
+    if plan.get("digest") != digest or plan.get("flow") is not True or set(plan.get("clients", {})) != {"era", "forever"}:
+        sys.exit("Missing exact two-client plan replay")
+    for cl, result in plan["clients"].items():
+        cards = result.get("cards", [])
+        route = result.get("route", {})
+        if (result.get("offline") is not True or result.get("controls") != dict.fromkeys(controls, "detected")
+                or [c.get("id") for c in cards] != ids or [c["id"] for c in cards if c.get("live")] != [live]
+                or any(c.get("observed") is not True or not c.get("test") for c in cards)
+                or (route.get("actions"), route.get("reloads")) != cost or route.get("problems") != []
+                or any(route.get(k) != 0 for k in ("changes", "swaps", "reopens"))):
+            sys.exit(f"{cl}: unexpected evidence, controls or route for {digest}")
+
+
+def check_plans(root, tmp):
+    for folder, name, ids, controls, cost, live in (
+            ("evals/ct-test-plan/fixtures/SampleAddon", "foundation",
+             "version enable loaded alert display dismiss restore errors", "alert-handler", (6, 1), "display"),
+            ("examples/HelloCT", "hello", "hello.version hello.bags", "stuck-count wrong-reset", (2, 0), "hello.bags")):
+        addon = root / folder
+        path = addon / "plans" / (name + ".yaml")
+        report = Path(tmp) / (name + ".json")
+        subprocess.run([sys.executable, "-Es", root / "tools/ct.py", "check-plan", addon, path, "--out", report],
+                       cwd=tmp, env=packaged_env(), check=True)
+        text = (Path(tmp) / "build" / (name + ".ct")).read_text(encoding="ascii").strip()
+        if text != ct.encode(ct.merge_sections(ct.load_yaml(path))):
+            sys.exit(f"{name}: packaged import differs from the reviewed plan")
+        check_plan_receipt(json.loads(report.read_text(encoding="utf-8")), text.split("!")[2],
+                           ids.split(), controls.split(), cost, live)
+
+
+def main(archives, *, ui_source=False, plans=False):
     out = Path.cwd() / "build" / ("row-pinned" if ui_source else "row-offline")
     # Never pair a failed run with an earlier guide or report.
-    for name in ("report.json", "plan.ct", "guide.txt"):
-        (out / name).unlink(missing_ok=True)
+    if not plans:
+        for name in ("report.json", "plan.ct", "guide.txt"):
+            (out / name).unlink(missing_ok=True)
     if len(archives) != 1:
         sys.exit("Expected exactly one toolkit ZIP")
     with tempfile.TemporaryDirectory() as tmp:
@@ -247,6 +283,8 @@ def main(archives, *, ui_source=False):
         root = Path(tmp) / "ct-test-plan" / "ct"
         addon = root / "examples" / "RowCheck"
         check_bundle(root)
+        if plans:
+            return check_plans(root, tmp)
         check_mutation(root)
         # Ignore Python environment overrides and user site packages.
         report = Path(tmp) / "report.json"
@@ -285,12 +323,14 @@ def main(archives, *, ui_source=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ui-source", action="store_true", help="require both pinned source trees for the pilot")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ui-source", action="store_true", help="require both pinned source trees for the pilot")
+    mode.add_argument("--plans", action="store_true", help="exercise the foundation and feature examples in the ZIP")
     parser.add_argument("--installed", type=Path, metavar="DIR", help="compare an installed ct directory without running it")
     parser.add_argument("archives", nargs="*")
     args = parser.parse_args()
     if args.installed is not None:
-        if args.archives or args.ui_source:
+        if args.archives or args.ui_source or args.plans:
             parser.error("--installed cannot be combined with ZIP verification")
         if not (args.installed / "VERSION").is_file():
             parser.error("--installed needs the ct directory containing VERSION")
@@ -300,4 +340,4 @@ if __name__ == "__main__":
             parser.error(str(error))
         print("Installed toolkit files match the checkout.")
         sys.exit(0)
-    sys.exit(main(args.archives, ui_source=args.ui_source))
+    sys.exit(main(args.archives, ui_source=args.ui_source, plans=args.plans))

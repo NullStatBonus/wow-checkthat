@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "faults": {
+    "alert-handler": {
+      "scenario": "foundation",
+      "check": "visible",
+      "file": "Core.lua",
+      "source": "elseif msg == \"alert\" then",
+      "operator": "eq",
+      "diagnostic": "visible: expected true, got false"
+    }
+  }
+}

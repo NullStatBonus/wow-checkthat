@@ -5039,6 +5039,8 @@ class PlanSkill(unittest.TestCase):
         with open(os.path.join(skill_dir, "SKILL.md"), encoding="utf-8") as f:
             main = f.read()
         self.assertIn("Blizzard UI Lua", main)
+        for path in ("ct-test-plan/SKILL.md", "ct-test-plan/revise.md", "ct-test-plan/offline.md", "ct-verify/SKILL.md"):
+            self.assertIn("check-plan", (Path(ROOT) / "skills" / path).read_text(encoding="utf-8"), path)
         with open(os.path.join(skill_dir, "offline.md"), encoding="utf-8") as guide:
             offline = guide.read()
         for term in ("--prepare era", "--prepare forever", "configured local checkout", ".ct.env", "--helper", "CT_UI_SOURCE_ERA", "CT_UI_SOURCE_FOREVER", "packaged only", "uiSourceProviders", "uiSourceErrors", "ct test --ui-source", "ct offline", "--ui-source --client both", "uiSourcePin"):

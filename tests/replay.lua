@@ -361,6 +361,7 @@ function Replay.run(ns, planString, opts)
     if #assumed > 0 then
         out.warnings[#out.warnings + 1] = "evidence assumed: the replay made up the lines and facts that " .. #assumed .. " check(s) look for in the plan's own log source. It proves the plan flow, not that the addon writes them"
     end
+    if opts.verify then out.order = run.order end
     for _, id in ipairs(run.order) do
         local rec = run.steps[id]
         local v = rec and rec.verdict

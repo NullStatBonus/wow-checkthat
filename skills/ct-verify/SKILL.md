@@ -98,6 +98,8 @@ For each `reviewer` line that names partner files, step IDs and a relationship:
 
 ## 6. Recommend the smallest follow-up
 
+Read the author's `ct check-plan` report when available. Match the client, addon version, plan digest and current attempt. Treat `ready` as offline evidence only. Reconcile the recorded route with actual outcomes, including background passes, before recommending travel. Leave edits, recompilation and gate reruns to the authoring skill.
+
 Resolve missing files, version warnings and plan faults before proposing player actions. If nothing remains in scope, say no further checks are needed. Otherwise group only unresolved steps by client, build and category ID. For each, give the step ID, reason, essential prerequisites, one player action and expected visible result. Identify the evidence the reviewer will collect separately. Never ask the player to inspect logs.
 
 Trace section and step `requires`, setup, required addons, character or location, partner roles and earlier `capture` producers consumed as `{name}`. Include only necessary dependencies, in order. Reuse valid captures in the same run. A new run needs its own captures. Keep completed checks intact and name any unavoidable repeated setup. Do not add skipped or deselected categories unless the requested scope needs them. If that scope is unclear, ask only which remaining feature matters.

@@ -60,6 +60,14 @@ When no recording exists for a call:
    `$CT/tools/ct recordings --src <CTProbe.lua> -o <addon>/recordings --merge`
 4. Add `recordings: <addon>/recordings` to the plan's `offline:` block.
 
+## Required plan check
+
+Read the foundation walkthrough and review file format in `$CT/docs/verification.md`. Write a sibling `NAME.review.json` for each plan. Record prerequisites, side effects and cleanup in the blueprint. Map each applicable card to a real named scenario check or an exact player-only judgment. Never convert missing tests to a player task.
+
+Exercise the addon in one stateful scenario per workflow. Start with `ctx.run("start")`. Use real callbacks, `ctx.slash`, `ctx.entry` and `ctx.reload` as needed. Observe effects independently of the assertion under test. Require a fault that breaks each critical workflow. Add missing tests and manifests when authorized. Otherwise report the gap. Keep intricate actions in optional feature plans.
+
+Run `ct check-plan ADDON PLAN [PLAN ...] --out build/review.json`. Include `--ui-source` when relying on local UI code. For one plan pass its trusted `--hooks FILE`. Investigate every partial source match. Report replay, test results by card and client, live observations and route costs before and after grouping. Check early background completion, skips and each selectable route with `--category ID` or `--retry ID`. Resolve unnecessary returns in the YAML, document necessary ones in the review and recompile. Check the whole set again. Only hand over the exact matching digest after success.
+
 ## Optional verification and player handoff
 
 For declared per-client coverage, run `ct test ADDON --require-scenarios FILE`. Add `--confidence` to inspect grades and their evidence, or `--confidence-min HIGH` if the project requires that threshold. See `$CT/docs/support-rubric.md` for what inferred answers and injected events can establish.
