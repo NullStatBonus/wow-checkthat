@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "cards": {
+    "hello.version": {"place": "here", "scenario": "report", "check": "reset facts"},
+    "hello.bags": {"place": "here", "window": "bags", "scenario": "report", "check": "facts", "after": ["hello.version"], "live": "Confirm a real bag move reaches the handler."}
+  }
+}

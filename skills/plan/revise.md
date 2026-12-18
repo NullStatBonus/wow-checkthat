@@ -48,6 +48,8 @@ State which plan version the run used and which plan version you now hand over.
 
 ## 4. Next steps and summary
 
+Update the review file and keep stable IDs. Recompile and repeat `ct check-plan` on the affected set after any change. Use the smallest route from the current evidence. Never reuse earlier captures across runs or ask for a second trip to confirm an already recorded result.
+
 Tell the author what to do next:
 - **Addon faults only (plan unchanged):** fix the addon, `/reload`, then `/ct rerun failed` in the same run.
 - **Plan changed:** import the new plan and start a new run (the old run belongs to the old plan digest). `/ct run <category>` limits it to the failing areas.

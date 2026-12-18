@@ -816,6 +816,7 @@ local function run(spec, opts)
         end
         local cns = {}
         for _, chunk in ipairs(ctModules) do chunk("CheckThat", cns) end
+        if opts.observer then opts.observer.entries(cns.Entries) end
         local Plan = cns.Plan
         -- An OnRun error goes to CheckThat's error list in game; here ctx.run and ctx.reload raise with it.
         cns.Errors = { Record = function(msg) cur.runErrs[#cur.runErrs + 1] = (tostring(msg):gsub("^run callback: ", "")) end }
@@ -1514,6 +1515,7 @@ local function run(spec, opts)
         if pendingChecks and type(label) == "string" then
             pendingChecks[label] = pendingChecks[label] - 1
             opts.checks[#opts.checks + 1] = label
+            if opts.observer then opts.observer.check(label, cur.facts, openRun, opts.forceErrors) end
         end
     end
     local function ctxFor(counts, mocks)
@@ -2104,6 +2106,7 @@ local function run(spec, opts)
                 if type(handler) ~= "function" then error(("ctx.slash: no addon owns %s (no SLASH_<NAME><n> global names it with a SlashCmdList entry)"):format(command), 2) end
                 local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, handler, msg, rawget(_G, "ChatFrame1EditBox")))
                 if not r[1] then error(("slash command %s threw %s"):format(command, tostring(r[2])), 2) end
+                if opts.observer and openRun then opts.observer.command(line) end
             end,
             -- Level 7 (#306): presses (true) or lets go (false) shift, ctrl or alt. IsShiftKeyDown and the others answer it,
             -- MODIFIER_STATE_CHANGED fires with ("LSHIFT", "LCTRL" or "LALT", 1 or 0), two values, and the state drivers resolve right
@@ -2170,6 +2173,7 @@ local function run(spec, opts)
                 if ic and ic() then error(("entry %s is refused in combat, as a plan's call is"):format(tostring(ename)), 2) end
                 local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, ...)) -- the script-time budget, as for a handler
                 if not r[1] then error(("entry %s threw %s"):format(tostring(ename), tostring(r[2])), 2) end
+                if opts.observer and openRun then opts.observer.entry(name, ename, pack(...), r) end
                 return unpack(r, 2, r.n)
             end,
             -- The fact lines Report recorded in this load (with ct test, only while a run is open, as in game).
@@ -2189,6 +2193,7 @@ local function run(spec, opts)
                 if event == "start" then
                     openRun = { addon = info.addon or name, planTitle = info.plan or "Test plan", planDigest = info.digest or "00000000",
                         runId = info.runId or "ct-test-1" }
+                    if opts.observer then opts.observer.start(cur.facts, openRun) end
                 else
                     if not openRun then error("ctx.run: no run is open", 2) end
                     reason = info.reason or "ended"
@@ -2219,6 +2224,7 @@ local function run(spec, opts)
                         character = { name = c.name, realm = c.realm }
                     end
                 end
+                if opts.observer and openRun then opts.observer.reload(cur.facts) end
                 local rok, rerr = asAddon(reloadNow, mocks, counts, character)
                 if not rok then error("the reload failed: " .. tostring(rerr), 2) end
                 ctx.ns = cur.ns

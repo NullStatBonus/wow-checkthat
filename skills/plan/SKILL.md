@@ -56,10 +56,10 @@ Choices to settle before the Blueprint:
 
 Map the **Plan Blueprint** before drafting YAML. Proceed on agreed scope. If an open decision needs approval, show the relevant rows and wait only on that decision.
 
-| Scope item / Pillar | Layer (Unit / Offline / In-game) | Step title | Mode (Auto / Manual) | Evidence (log / fact / state / player) | Clients |
+| Pillar / layer | Step / mode | Clients / character | Place / window | Prerequisites → effects / cleanup | Evidence / scenario |
 | --- | --- | --- | --- | --- | --- |
 
-Check the blueprint.
+Start with instrumented foundation capabilities. Trace a real action through the addon to its effect. Keep elaborate journeys optional. Order dependencies first, then group by character, place and window. Resolve unknowns before drafting.
 - Keep foundations repeatable and zero-spend. Review player side effects and isolate optional live probes using `plan-shapes.md`.
 - Nothing a unit test or `offline:` block can prove gets an in-game step.
 - Every in-game step backed by unconditional log lines, facts, or state probes is marked **Auto**, not Manual.
@@ -84,15 +84,10 @@ Core drafting rules:
 
 ## 4. Handoff gate
 
-Run repository verification targets and these checks. See `reference.md` for compiled import, version floor and client checks.
-1. `$PY $CT/tools/ct.py validate <plan> --strict --addon-src <addon folder>` (omit `--addon-src` if unavailable), then `$PY $CT/tools/ct.py compile <plan> -o <file>.ct`. Resolve errors and investigate warnings.
-2. `$PY $CT/tools/ct.py replay-flow <plan> [--hooks <file>.lua]`. Reuse trusted hooks with `ct verify-addon`. Report missing LuaJIT, fix failures and check revisit warnings against step text.
-3. `$PY $CT/tools/ct.py lines <plan> --addon-src <addon folder>` to verify every asserted log line and fact key exists in the addon's Lua source (check misses and `partly found` patterns by hand).
-4. For level 9, check Blizzard UI Lua with `ct test --ui-source` per `offline.md`. For `offline:` blocks: `$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`.
-5. Independent card review against `$CT/CheckThat/UI/Card.lua` (Run button, checkboxes, copy boxes, chat text) and the rubric in `reference.md`. Use a fresh reviewer or second model when available.
-6. Show coverage (`$PY $CT/tools/ct.py coverage <plan...> --addon-src <addon folder>`), foundation checks (if applicable), and any earlier run's plan version vs what changed since. Repeat affected gates and rebuild `build/<name>.ct` after edits.
-
-For scenario gates, faults and player handoffs, see `offline.md` and `$CT/docs/verification.md`.
+For new plans, sets and revisions, follow `offline.md` and `reference.md`. Run repository checks.
+1. Run `$PY $CT/tools/ct.py validate <plan> --strict --addon-src <addon folder>`, then `compile` into `build/<name>.ct`. Inspect `lines` partial matches. Check Blizzard UI Lua for level 9.
+2. Review cards against `$CT/CheckThat/UI/Card.lua` and the rubric in `reference.md`. Use an independent reviewer when available. Report `coverage` and changes since the last run.
+3. Require `$PY $CT/tools/ct.py check-plan ADDON PLAN [PLAN ...] --out build/review.json` in import order. Rebuild after edits. Withhold ready status on missing tools, missing proof or failure. Flow replay alone assumes evidence. Report remaining live observations separately.
 
 ## 5. Gaps
 

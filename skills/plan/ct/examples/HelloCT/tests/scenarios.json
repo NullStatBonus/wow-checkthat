@@ -21,6 +21,7 @@
       ]
     },
     "report": [
+      "reset facts",
       "facts"
     ]
   },
@@ -46,6 +47,7 @@
       ]
     },
     "report": [
+      "reset facts",
       "facts"
     ]
   }

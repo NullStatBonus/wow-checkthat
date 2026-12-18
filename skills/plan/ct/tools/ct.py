@@ -1612,7 +1612,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 9, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 8}
+CONTRACT = {"doc": 10, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 8}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1750,7 +1750,7 @@ CLIENTS = (("forever-camelot", "16000"), ("classic-era", "11507"))
 CLIENT_ALIAS = {"era": "classic-era", "forever": "forever-camelot"}   # mirrors Plan.CLIENT_ALIAS (#252)
 
 
-def replay_flow(plan, hooks=None, requirements=None, verify_version=None):
+def replay_flow(plan, hooks=None, requirements=None, verify_version=None, *, artifact=None):
     """Play a plan's steps in the fake client (tests/replay_plan.lua) the way a tester would, once for each client, and check that
     every step ran on at least one. Returns (exit code, text). Needs luajit and the bundle's tests/ files. Log lines the plan expects
     are written by the replay itself, so a pass proves the plan flow, not that the addon writes them (see lines_check)."""
@@ -1764,9 +1764,9 @@ def replay_flow(plan, hooks=None, requirements=None, verify_version=None):
     ids = [st["id"] for sec in merged["sections"] for st in sec["steps"]]
     text, code, ran = [], 0, set()
     with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "plan.ct")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(encode(merged) + "\n")
+        path = os.path.abspath(artifact) if artifact else os.path.join(d, "plan.ct")
+        if not artifact:
+            write_out(path, encode(merged) + "\n")
         for name, iface in CLIENTS:
             if not any(not st.get("clients") or name in st["clients"] for sec in merged["sections"] for st in sec["steps"]):
                 text.append("== %s\nno step is for this client" % name)
@@ -1774,10 +1774,19 @@ def replay_flow(plan, hooks=None, requirements=None, verify_version=None):
             cmd = [os.path.join("tests", "replay_plan.lua"), path, os.path.abspath(hooks) if hooks else "-", iface]
             if verify_version is not None:
                 cmd.extend(["-", verify_version, "verify"])
+                if artifact:
+                    cmd.append("coverage")
             r = run_luajit(cmd, ROOT)
             out = r.stdout + r.stderr
             text.append("== %s\n%s" % (name, out))
             code = code or r.returncode
+            if artifact:
+                expected = {s["id"] for sec in merged["sections"] for s in sec["steps"]
+                            if not s.get("clients") or name in s["clients"]}
+                missing = expected - set(re.findall(r"^checked (\S+)$", out, re.M))
+                if missing:
+                    code = 1
+                    text.append(f"PROBLEM: {name} did not replay " + ", ".join(sorted(missing)))
             ran.update(m.group(1) for m in re.finditer(r"^(\S+)\s+(?:pass|partial|fail|skip|unverified|pending)\b", out, re.M))
             if plan.get("purpose"):
                 step_notes = {st["id"]: (st.get("notes") or "").strip() for sec in merged["sections"] for st in sec["steps"]}
@@ -2484,7 +2493,7 @@ def addon_snapshots(directory, clients):
     return paths
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2557,6 +2566,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
             if gap_trace is not None:
                 payload["gapTrace"] = gap_trace[cl]
+            if checkpoints and cl in checkpoints:
+                payload["checkpoints"] = checkpoints[cl]
             if cl in pins:
                 payload["uiHelpers"] = ui_helpers
                 payload["uiSource"] = os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()])
@@ -2636,6 +2647,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     row["scenario"] = t["scenario"]
                     if check_scenarios:
                         row["checks"] = list(t.get("checks") or [])
+                        if checkpoints and t.get("observed"):
+                            row["observed"] = t["observed"]
                         if t.get("fidelity"):
                             row["fidelity"] = {k: sorted(v) if isinstance(v, list) else v
                                                for k, v in t["fidelity"].items()}
@@ -6307,7 +6320,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
-MAINTAINER_COMMANDS = ("verify-addon", "census", "census-diff", "shapes", "values", "gaps", "behavior")
+MAINTAINER_COMMANDS = ("verify-addon", "check-plan", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -7007,6 +7020,20 @@ def main(argv=None):
     p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/offline-and-recordings.md, Record what your addon needs)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
+    p = sub.add_parser("check-plan", help=MAINTAINER_NOTE + "check plan routes, replay the import and verify real addon evidence")
+    p.add_argument("addon", help="trusted addon source folder")
+    p.add_argument("plans", nargs="+", help="YAML plans in handoff order, each beside NAME.review.json")
+    p.add_argument("--build-dir", default="build", help="create missing .ct files here and reject stale imports")
+    p.add_argument("--expect-version", help="require a specific addon TOC version")
+    p.add_argument("--hooks", help="trusted replay hooks for a single plan")
+    p.add_argument("--scenarios", help="default: ADDON/tests/scenarios.json")
+    p.add_argument("--faults", help="default: ADDON/tests/faults.json")
+    p.add_argument("--ui-source", action="store_true", help="require both verified UI source pins")
+    p.add_argument("--jobs", type=int)
+    p.add_argument("--category", action="append", help="also review this category with its prerequisites")
+    p.add_argument("--retry", action="append", help="also review a same-run retry by step ID")
+    p.add_argument("--done", action="append", help="reuse an already verified prerequisite for the retry route only")
+    p.add_argument("--out", help="write the JSON review here and print a short summary")
     p = sub.add_parser("verify-addon", help=MAINTAINER_NOTE + "verify required scenarios, seeded faults and live checks on both clients")
     p.add_argument("addon")
     p.add_argument("plan")
@@ -7432,6 +7459,9 @@ def main(argv=None):
         return cmd_shapes(a)
     if a.cmd == "values":
         return cmd_values(a)
+    if a.cmd == "check-plan":
+        import plan_check
+        return plan_check.command(a)
     if a.cmd == "verify-addon":
         import verify_addon
         return verify_addon.command(a)

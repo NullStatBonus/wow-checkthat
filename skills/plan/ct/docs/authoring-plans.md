@@ -268,6 +268,8 @@ commands: [/my, /myaddon]
 
 ## Replay a plan
 
+Before handing off a new or revised plan, [check the exact import against the addon](verification.md#check-a-plan-before-handoff) with `ct check-plan`. Map each card to an observed effect. Keep the foundation repeatable, group independent actions by location and explain any required return trip.
+
 Before sending a plan to a tester, dry-run its step flow in the fake client (needs LuaJIT):
 
 ```sh

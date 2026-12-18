@@ -1,0 +1,6 @@
+## Interface: 16001
+## OptionalDeps: CheckThat
+## Title: SampleAddon
+## Version: 1.2.0
+## SavedVariables: SampleAddonDB
+Core.lua

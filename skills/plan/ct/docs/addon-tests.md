@@ -257,7 +257,7 @@ A skipped, filtered, missing, duplicated, failed or unchecked case fails the gat
 
 `ctx` is a public, stable API shared by `ct test` and offline plan [Lua hooks](offline-and-recordings.md#lua-hooks). Future releases only add fields and never remove or change existing ones. A plan hook can use every field except `ctx.run`.
 
-[UI interactions and colors](#ui-interactions-and-colors) · [Character events](#character-event-delivery) · [Items](#item-links) · [Quest rewards](#quest-log-rewards) · [Loot and interaction](#loot-interaction-and-playback-events) · [Incoming messages](#incoming-messages) · [Spellcast outcomes](#spellcast-outcomes) · [Fixture field contracts](contracts.md#character-and-c_-state-models)
+[UI interactions and colors](#ui-interactions-and-colors) · [Character events](#character-event-delivery) · [Items](#item-links) · [Quest rewards](#quest-log-rewards) · [Loot and interaction](#loot-interaction-and-playback-events) · [Incoming messages](#incoming-messages) · [Spellcast outcomes](#spellcast-outcomes) · [Fixture field contracts](contracts/state.md)
 
 | Field | What it does |
 | --- | --- |
