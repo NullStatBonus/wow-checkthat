@@ -181,7 +181,7 @@ Options:
 - **`--client era|forever|both`** — Run one client only. Defaults to `both` (every client your folder has a TOC for).
 - **`--name TEXT`** — Run only tests whose name contains `TEXT`.
 - **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)).
-- **`-j N` / `--jobs N`** — Number of parallel test processes across clients and test files (default: CPU count up to 8; `1` runs serially). Output order stays deterministic.
+- **`-j N` / `--jobs N`** — Limit parallel test processes. By default, each selected client gets a worker for the first file. Extra workers take more files, up to eight workers or the CPU count. Use `-j 1` for serial execution. Output stays in client and file order.
 - **`--fail-fast`** — Stop running further test files after the first failing file (runs serially so the first failing file stops subsequent files).
 - **`--no-optional-deps`** — Skip optional sibling addons by default. Required dependencies still load.
 - **`--watch`**, **`--watch-interval SECONDS`**, **`--once`** — Rerun when source or tests change. The poll interval defaults to 1 second. Use `--once` with watch mode to exit after one run.

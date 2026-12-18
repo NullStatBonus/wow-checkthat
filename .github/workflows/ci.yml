@@ -110,12 +110,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
       - name: Python tools
         run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-      - name: Verify both Blizzard UI source revisions
-        run: make ui-source
       - name: Build the toolkit archive
         run: make build-toolkit
-      - name: Require stock UI providers for RowCheck and seeded controls
-        run: CT_ENV=build/ui-source.env .venv/bin/python tools/verify_toolkit.py --ui-source build/CheckThat-toolkit-*.zip
+      - name: Verify pinned Blizzard UI sources and packaged controls
+        run: .venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('build/row-pinned/report.json') != ''
         with:

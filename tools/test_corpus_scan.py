@@ -762,13 +762,38 @@ class CoverageTest(unittest.TestCase):
             self.assertEqual(cov.main(["--client", "era", "--usage", path, "--out", d]), 0)
             self.assertTrue(any("era: 2 addon families" in call.args[0] for call in output.call_args_list if call.args))
 
+    def test_coverage_probes_overlap_but_report_clients_in_requested_order(self):
+        from threading import Barrier
+        started = Barrier(2, timeout=3)
+        def probe(client, names):
+            started.wait()
+            return {}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cov, "load_env"), \
+                mock.patch.object(cov, "probe", side_effect=probe) as read, mock.patch("builtins.print") as output:
+            path = os.path.join(d, "usage.json")
+            with open(path, "w") as f:
+                json.dump({"families": {}, "usage": {}}, f)
+            args = ["--client", "forever", "--client", "era", "--usage", path, "--out", d]
+            self.assertEqual(cov.main(args), 0)
+            self.assertCountEqual([call.args[0] for call in read.call_args_list], ["era", "forever"])
+            lines = [call.args[0].split(":")[0] for call in output.call_args_list
+                     if call.args and ": release bar:" in call.args[0]]
+            self.assertEqual(lines, ["forever", "era"])
+
     def test_inventory_guard_checks_both_clients_and_fails_on_one_loss(self):
+        from threading import Barrier
+        started = Barrier(2, timeout=3)
         good = {("api", "GetQuestReward"): "modeled"}
         bad = {("api", "GetQuestReward"): "defaulted"}
-        with mock.patch.object(cov, "standalone_inventory", side_effect=[good, bad, good, good]) as read, \
+        def inventory(client, root):
+            if root == "base":
+                started.wait()
+            return bad if client == "era" and root == cov.ROOT else good
+        with mock.patch.object(cov, "standalone_inventory", side_effect=inventory) as read, \
                 mock.patch("builtins.print") as output:
             self.assertEqual(cov.main(["--check-base", "base"]), 1)
-            self.assertEqual([call.args[0] for call in read.call_args_list], ["era", "era", "forever", "forever"])
+            for client in ("era", "forever"):
+                self.assertEqual([c.args[1] for c in read.call_args_list if c.args[0] == client], ["base", cov.ROOT])
             output.assert_any_call("  api GetQuestReward: modeled -> defaulted")
 
     def test_inventory_separates_table_calls_and_optional_hooks_without_granting_credit(self):

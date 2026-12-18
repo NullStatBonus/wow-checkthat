@@ -789,7 +789,7 @@ def author_controls(folder, faults, required, clean, jobs, sources=()):
                     return "missing or ambiguous"
                 return verdict("verified", target, scenario, fault["diagnostic"], label=fault["check"])
 
-        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
+        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks, {c for c, _ in tasks})) as pool:
             for (client, key), status in zip(tasks, pool.map(exercise, tasks)):
                 results[client][key] = status
     return results
@@ -824,7 +824,7 @@ def row_controls(required, clean, jobs, sources=(), *, folder=None):
             error, rows = exercise_control(mutant, client, required, clean, snapshots[client], sources)
             return error or row_verdict(controls.get(client, {}), rows, diagnostic, label)
 
-        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
+        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks, CLIENTS)) as pool:
             for (client, name, _, _), status in zip(tasks, pool.map(exercise, tasks)):
                 results[client][name] = status
     return results
@@ -942,7 +942,7 @@ def _seeded_report(jobs, sources, local):
             return ([r for r in run["results"] if r["client"] == client],
                     run.get("uiSourceProviders", {}).get(client, 0))
 
-        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
+        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks, clients)) as pool:
             for (case, c, _, diagnostic), (rows, providers) in zip(tasks, pool.map(exercise, tasks)):
                 stats = report["clients"][c]
                 if c in sources and (loaded_controls.get(c, 0) < 1 or providers < 1):

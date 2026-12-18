@@ -9,6 +9,72 @@ import ui_source as ui
 
 
 class UISourceTest(unittest.TestCase):
+    def test_every_client_has_sources_replay_and_corpus_controls(self):
+        self.assertEqual(set(ui.PINS), set(ui.ct.CLIENT_ALIAS))
+        self.assertEqual(set(ui.corpus.CLIENTS), set(ui.ct.CLIENT_ALIAS))
+        self.assertCountEqual((name for name, _ in ui.ct.CLIENTS), ui.ct.CLIENT_ALIAS.values())
+
+    def test_package_and_inventory_overlap_after_all_pins_and_both_must_pass(self):
+        import subprocess
+        from threading import Barrier
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ui, "ROOT", Path(d)), \
+                mock.patch.dict(ui.os.environ), mock.patch.object(ui, "check_templates"), \
+                mock.patch.object(ui, "check_layouts"), mock.patch("builtins.print"), \
+                mock.patch("sys.argv", ["ui_source.py", "--toolkit", "build/test.zip"]):
+            census = ui.ROOT / "tools/clients"
+            census.mkdir(parents=True)
+            paths = {}
+            for client, (folder, _) in ui.PINS.items():
+                (census / (client + ".json")).write_text(json.dumps({"build": client}))
+                paths["CT_UI_SOURCE_" + client.upper()] = str(ui.ROOT / "build" / folder)
+            settings = ui.ROOT / "build/ui-source.env"
+            for failure in ("pin", "package", "inventory", None):
+                barrier = Barrier(2, timeout=3)
+                def run(cmd, **kwargs):
+                    self.assertEqual(cmd[1:], ["tools/verify_toolkit.py", "--ui-source", "build/test.zip"])
+                    self.assertTrue(kwargs["check"])
+                    self.assertTrue(paths.items() <= kwargs["env"].items())
+                    barrier.wait()
+                    if failure == "package":
+                        raise subprocess.CalledProcessError(1, cmd)
+                def inventory(build, base):
+                    barrier.wait()
+                    return int(failure == "inventory")
+                with self.subTest(failure=failure), mock.patch.object(ui, "checkout") as checkout, \
+                        mock.patch.object(ui.subprocess, "run", side_effect=run) as launched, \
+                        mock.patch.object(ui, "verify_inventory", side_effect=inventory) as scan:
+                    if failure == "pin":
+                        checkout.side_effect = ValueError("wrong pin")
+                        with self.assertRaisesRegex(ValueError, "wrong pin"):
+                            ui.main()
+                        launched.assert_not_called()
+                        scan.assert_not_called()
+                    elif failure == "package":
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            ui.main()
+                    else:
+                        self.assertEqual(ui.main(), int(failure == "inventory"))
+                    self.assertEqual(settings.exists(), failure is None)
+
+    def test_every_selected_pin_verifies_concurrently_including_a_third_client(self):
+        from threading import Barrier
+        pins = dict(ui.PINS, additional=("added", "third"))
+        barrier = Barrier(len(pins), timeout=3)
+        def verify(path, pin, build):
+            self.assertEqual(build, path.name)
+            barrier.wait()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ui, "PINS", pins), \
+                mock.patch.object(ui, "ROOT", Path(d)), mock.patch.object(ui, "verify_checkout", side_effect=verify):
+            census = Path(d, "tools/clients")
+            census.mkdir(parents=True)
+            env = {}
+            for client in pins:
+                Path(d, client, ".git").mkdir(parents=True)
+                (census / (client + ".json")).write_text(json.dumps({"build": client}))
+                env["CT_UI_SOURCE_" + client.upper()] = str(Path(d, client))
+            with mock.patch.dict(ui.os.environ, env):
+                self.assertEqual(list(ui.verified_pins().items()), [(key, value[1]) for key, value in pins.items()])
+
     def test_support_rubric_matches_pinned_decisions_and_provider_scopes(self):
         policy = json.loads((ui.ROOT / "tools/gap-scope.json").read_text())
         models = json.loads((ui.ROOT / "tools/model-scopes.json").read_text())

@@ -1040,7 +1040,7 @@ def focus_categories(plan, client, unresolved):
     return list(dict.fromkeys(cat for cat, _ in steps if cat in wanted))
 
 
-def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
+def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None, jobs=None):
     """Replay the guarded selection before giving a player the full, unchanged import."""
     if diagnostic is not None:
         blocked = {cl for cl, row in report["clients"].items() if not row["offlinePassed"]}
@@ -1057,6 +1057,7 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "plan.ct")
         ct.write_out(path, encoded + "\n")
+        replays = {}
         for flavor, interface in ct.CLIENTS:
             client = ct.FLAVOR[flavor]
             result = report["clients"][client]
@@ -1262,10 +1263,8 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
             command = " ".join(["/ct focus", plan["addon"], client, report["version"], *categories, report["planDigest"]])
             if not categories or any(not re.fullmatch(r"[a-zA-Z0-9._+-]+", value) for value in [plan["addon"], report["version"], *categories]):
                 raise ValueError(f"{client}: cannot make a safe focus command")
-            replay = ct.run_luajit(["tests/replay_plan.lua", path, os.path.abspath(hooks) if hooks else "-",
-                                    interface, command, report["version"], "verify"], ct.ROOT)
-            if replay.returncode:
-                raise ValueError(f"{client}: focused replay failed\n{replay.stdout}{replay.stderr}")
+            replays[client] = ["tests/replay_plan.lua", path, os.path.abspath(hooks) if hooks else "-",
+                               interface, command, report["version"], "verify"]
             if len(command) > 255:
                 lines.append("In the category picker, select only " + ", ".join(categories) + ". Then start the run.")
             else:
@@ -1278,6 +1277,9 @@ def write_handoff(folder, plan, report, got, hooks=None, *, diagnostic=None):
                     purpose = "Needed" if step["id"] in remaining else "Setup"
                     write_card(step, purpose)
             finish_instructions()
+        for client, replay in ct.by_client(replays, lambda c: ct.run_luajit(replays[c], ct.ROOT), jobs).items():
+            if replay.returncode:
+                raise ValueError(f"{client}: focused replay failed\n{replay.stdout}{replay.stderr}")
     ct.write_out(os.path.join(folder, "plan.ct"), encoded + "\n")
     ct.write_out(os.path.join(folder, "guide.txt"), "\n".join(lines) + "\n")
 
@@ -1294,6 +1296,10 @@ def verify_block(plan, root, reqs, client, target):
     confidence["interactions"] = info["interactions"]
     return dict(total=len(results), passed=confidence["passed"], interface=info["interface"], build=info["build"],
                 confidence=confidence, measuredCalls=info["measuredCalls"])
+
+
+def verify_blocks(plan, root, reqs, tocs, jobs):
+    return ct.by_client(tocs, lambda client: verify_block(plan, root, reqs, client, tocs[client]), jobs)
 
 
 def restriction_warnings(row):
@@ -1344,14 +1350,11 @@ def run(a, pins=None):
     readings = {} if a.offline_only else probes(a.probe)
     skipped = []
     runs = {} if a.offline_only else ct.latest_runs(a.dest, skipped, verify_identity=True)
-    flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version)
+    flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version, jobs=a.jobs)
     if flow:
         print(trace, file=sys.stderr)
     got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or ())
-    blocks = {}
-    if plan.get("offline"):
-        for cl in ct.CLIENT_ALIAS:
-            blocks[cl] = verify_block(plan, root, reqs, cl, tocs[cl])
+    blocks = verify_blocks(plan, root, reqs, {cl: tocs[cl] for cl in ct.CLIENT_ALIAS}, a.jobs) if plan.get("offline") else {}
     seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
     failures = ct.strict_test_failures(got, ct.census_manifests())
     builds, inventories = calibration_sources(diagnose=True)
@@ -1376,9 +1379,9 @@ def run(a, pins=None):
     else:
         sys.stdout.write(text)
     if a.handoff:
-        write_handoff(a.handoff, compiled, report, got, hooks=a.hooks)
+        write_handoff(a.handoff, compiled, report, got, hooks=a.hooks, jobs=a.jobs)
     elif diagnostic is not None:
-        write_handoff(a.diagnostic_handoff, compiled, report, got, hooks=a.hooks, diagnostic=diagnostic)
+        write_handoff(a.diagnostic_handoff, compiled, report, got, hooks=a.hooks, diagnostic=diagnostic, jobs=a.jobs)
     return 0 if report["offlinePassed" if a.offline_only else "verified"] else 1
 
 
