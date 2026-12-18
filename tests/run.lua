@@ -1,12 +1,13 @@
--- Usage (from the project root): luajit tests/run.lua [-j N] [--addon] [file-pattern [test-name]]
+-- Usage (from the project root): luajit tests/run.lua [-j N] [--shard I/N] [--addon] [file-pattern [test-name]]
 -- Runs every tests/test_*.lua whose name contains the optional pattern, each in its own
 -- process so tests cannot leak state into each other. Files run in parallel (-j N workers; default: the number of
 -- cores, at most 8, or CT_JOBS); -j 1 runs them one at a time. Each file's output prints as one block when the file
 -- ends. Prints failures in full, a summary, and exits non-zero if anything failed.
 local args = {}
+io.stdout:setvbuf("line") -- Show completed files immediately in CI, even when redirected.
 local addonOnly = false
 local function jobCount(v) local n = tonumber(v); if n and n >= 1 and n == math.floor(n) then return n end end
-local jobs
+local jobs, shard, count
 do
     local env = os.getenv("CT_JOBS")
     if env and env ~= "" then
@@ -20,6 +21,11 @@ do
         if arg[i] == "-j" then
             jobs = jobCount(arg[i + 1])
             if not jobs then print("-j needs a number of 1 or more"); os.exit(2) end
+            i = i + 2
+        elseif arg[i] == "--shard" then
+            local a, b = (arg[i + 1] or ""):match("^(%d+)/(%d+)$")
+            shard, count = jobCount(a), jobCount(b)
+            if not shard or not count or shard > count then print("--shard needs I/N with 1 <= I <= N"); os.exit(2) end
             i = i + 2
         elseif arg[i] == "--addon" then
             addonOnly = true
@@ -90,13 +96,20 @@ local function sizeOf(path)
     f:close()
     return n
 end
-local order = {}
-for i, file in ipairs(files) do order[i] = file end
-table.sort(order, function(a, b)
-    local sa, sb = sizeOf(a), sizeOf(b)
+local sizes = {}
+for _, file in ipairs(files) do sizes[file] = sizeOf(file) end
+table.sort(files, function(a, b)
+    local sa, sb = sizes[a], sizes[b]
     if sa ~= sb then return sa > sb end
     return a < b
 end)
+-- Same ordering on every CI host, independent of local process count.
+if shard then
+    if count > #files then print("more shards than test files"); os.exit(2) end
+    local selected = {}
+    for i = shard, #files, count do selected[#selected + 1] = files[i] end
+    files = selected
+end
 
 -- One shell script runs a file and writes its output to a temp file; xargs keeps N of them going and each prints one
 -- short "file exit-code" line when it ends. Output is read from the temp files, so blocks never interleave.
@@ -152,7 +165,7 @@ echo "$f $?"
 ]])
 sf:close()
 local list = assert(io.open(tmp .. "/files.txt", "w"))
-for _, file in ipairs(order) do list:write(file, "\n") end
+for _, file in ipairs(files) do list:write(file, "\n") end
 list:close()
 
 local env = testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or "unset CT_RUN_TESTNAME; "

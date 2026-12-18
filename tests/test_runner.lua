@@ -40,6 +40,30 @@ test("run.lua with several files prints one ok line for each file and counts the
     T.ok(out:find(files .. " test file(s), 0 failed", 1, true), out)
 end)
 
+test("CI partitions include each file once across different worker counts and reject empty jobs", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for i = 1, 7 do
+        local f = assert(io.open(dir .. "/test_" .. i .. ".lua", "w"))
+        f:write("print(1)")
+        f:close()
+    end
+    local env, seen = "CT_TEST_DIR='" .. dir .. "' ", {}
+    for i = 1, 3 do
+        local out, code = run("-j " .. i .. " --shard " .. i .. "/3", env)
+        T.eq(code, 0, out)
+        for name in out:gmatch("ok%s+test_(%d)%.lua") do
+            T.ok(not seen[name], out)
+            seen[name] = true
+        end
+    end
+    for i = 1, 7 do T.ok(seen[tostring(i)]) end
+    for _, bad in ipairs({ "0/3", "4/3", "x/2", "8/8" }) do
+        local out, code = run("--shard " .. bad, env)
+        T.ok(code ~= 0, out)
+    end
+end)
+
 test("run.lua keeps running one test of one file by name, and fails on a name no file has", function()
     local out, code = run("test_pattern \"zzz no such test\"")
     T.eq(code, 1)

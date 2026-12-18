@@ -924,6 +924,7 @@ def _seeded_report(jobs, sources, local):
                                      "build": clean["builds"].get(c), "confidence": confidence.get(c),
                                      "expected": len(SEEDS), "executed": 0, "detected": 0, "missed": [], "cases": {}}
         snapshots = ct.addon_snapshots(tmp, clients)
+        surfaces = ct.prepare_surfaces(tmp, clients)
         # Finish all edits before launching workers. Each client sees only its assigned fault.
         tasks = []
         for case, (before, after, diagnostic) in SEEDS.items():
@@ -937,7 +938,7 @@ def _seeded_report(jobs, sources, local):
             case, client, mutant, _ = task
             run = ct.addon_tests(mutant, client=client, name=case, exact_name=True, jobs=1, force_errors=True,
                                  check_scenarios={client: {case: []}}, static_snapshot=snapshots[client],
-                                 require_ui_source=sources)
+                                 require_ui_source=sources, surfaces=surfaces)
             return ([r for r in run["results"] if r["client"] == client],
                     run.get("uiSourceProviders", {}).get(client, 0))
 

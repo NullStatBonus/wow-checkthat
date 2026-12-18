@@ -7782,10 +7782,32 @@ class ReleaseWorkflow(unittest.TestCase):
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
             return yaml.safe_load(f)
 
+    def test_ci_partitions_are_complete_and_the_required_check_fails_closed(self):
+        import yaml
+        jobs = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+        windows = yaml.safe_load((Path(ROOT) / ".github/workflows/python-tools.yml").read_text(encoding="utf-8"))
+        for job in (jobs["suites"], windows["jobs"]["python-tools"]):
+            checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+            self.assertEqual(checkout.get("with", {}).get("fetch-depth"), 0, "release compatibility needs past tags")
+        strategy = jobs["suites"]["strategy"]
+        self.assertFalse(strategy["fail-fast"])
+        rows = strategy["matrix"]["include"]
+        self.assertEqual({row["suite"] for row in rows}, {"lua", "python"})
+        for suite in ("lua", "python"):
+            parts = [row["shard"] for row in rows if row["suite"] == suite]
+            self.assertCountEqual(parts, [f"{i + 1}/{len(parts)}" for i in range(len(parts))])
+        self.assertIn("make ci-${{ matrix.suite }} SHARD=${{ matrix.shard }}",
+                      [step.get("run") for step in jobs["suites"]["steps"]])
+        gate = jobs["test"]
+        self.assertEqual(gate["if"], "always()")
+        self.assertCountEqual(gate["needs"], ["suites", "checks", "pinned-ui", "plan-handoff", "gates", "mutate"])
+        for job in gate["needs"]:
+            self.assertIn('test "${{ needs.' + job + '.result }}" = success', gate["steps"][0]["run"])
+
     def test_linux_jobs_install_pinned_policy_runner_before_checks(self):
         import yaml
         ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-        for job in (ci["jobs"]["test"], ci["jobs"]["gates"], self.workflow()["jobs"]["release"]):
+        for job in (ci["jobs"]["checks"], ci["jobs"]["suites"], ci["jobs"]["gates"], self.workflow()["jobs"]["release"]):
             steps = job["steps"]
             install = next(s for s in steps if s.get("name") == "Install conftest")
             self.assertEqual(install, {"name": "Install conftest", "run": "sh .github/install-conftest.sh"})
@@ -7964,12 +7986,12 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn("CT_ENV=build/ui-source.env", runs[check])
         upload = next(step for step in source[check+1:] if step.get("uses") == "actions/upload-artifact@v4")
         self.assertEqual(upload["with"]["path"], "build/row-pinned/report.json")
-        for job in (ci["jobs"]["test"], self.workflow()["jobs"]["release"]):
+        for job in (ci["jobs"]["checks"], self.workflow()["jobs"]["release"]):
             steps = job["steps"]
             checks = [i for i, step in enumerate(steps) if "tools/verify_toolkit.py build/CheckThat-toolkit-*.zip" in step.get("run", "")]
             self.assertEqual(len(checks), 1)
             self.assertTrue(any("build-toolkit" in s.get("run", "") for s in steps[:checks[0]]))
-            if job != ci["jobs"]["test"]:
+            if job != ci["jobs"]["checks"]:
                 self.assertEqual(steps[checks[0]]["id"], "validate")
             upload = next(s for s in steps[checks[0]+1:] if s.get("with", {}).get("name") == "row-offline")
             self.assertEqual(upload["uses"], "actions/upload-artifact@v4")

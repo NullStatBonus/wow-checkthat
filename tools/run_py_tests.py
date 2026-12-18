@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Python tests (tools/test_*.py) in parallel, one process for each shard of test classes. Standard library only.
 
-  .venv/bin/python tools/run_py_tests.py [-j N] [--fast] [--list] [test-id ...]
+  .venv/bin/python tools/run_py_tests.py [-j N] [--shard I/N] [--fast] [--list] [test-id ...]
 
 Classes run whole unless they opt into independent method scheduling with parallel_methods = True. The units are
 dealt into N shards by their last measured time (build/py-test-times.json, written by each run), or by test count when
@@ -15,7 +15,7 @@ once. A command named by its full path (/usr/bin/make) is not caught: name it by
 Test ids (module.Class or module.Class.test_name) limit the run. -j defaults to the number of cores, at most 8 (CT_JOBS).
 """
 import argparse, io, json, os, subprocess, sys, tempfile, time, unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -94,6 +94,7 @@ class Timed(unittest.TextTestResult):
     mark = None  # --fast: the stand-ins' mark file
 
     def startTest(self, test):
+        self.ids.append(test.id())
         self._t0 = time.time()
         super().startTest(test)
 
@@ -128,12 +129,14 @@ def worker(names, out_path, fast):
         Timed.mark = out_path + ".slow"
         skip_slow_commands(Timed.mark)
     Timed.times = {}
+    Timed.ids = []
     runner = unittest.TextTestRunner(stream=sys.stderr, verbosity=1, resultclass=Timed)
     suite = unittest.TestLoader().loadTestsFromNames(names)
     result = runner.run(suite)
     with open(out_path, "w") as fh:
         json.dump({"run": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
-                   "skipped": len(result.skipped), "unexpected": len(result.unexpectedSuccesses), "times": Timed.times}, fh)
+                   "skipped": len(result.skipped), "unexpected": len(result.unexpectedSuccesses), "times": Timed.times,
+                   "ids": Timed.ids}, fh)
     return 0
 
 
@@ -147,10 +150,23 @@ def deal(classes, weight, n):
     return [s[1] for s in shards if s[1]]
 
 
+# Approximate seconds from the slowest independent methods on a clean checkout.
+# These affect scheduling only. Cross-machine partitions never use local timings.
+COLD_SECONDS = {
+    "test_corpus_scan.SeededTest.test_both_clients_detect_every_defect_at_one_and_two_workers": 90,
+    "test_corpus_scan.SeededTest.test_seeded_report_requires_providers_for_the_control_and_each_fault": 25,
+    "test_corpus_scan.SeededTest.test_seed_workers_overlap_distinct_faults_and_keep_one_process_per_slot": 14,
+    "test_verify_addon.Verification.test_verification_requires_handled_errors_to_fail": 49,
+    "test_verify_addon.Verification.test_offline_block_forces_verification_errors": 42,
+    "test_verify_addon.Verification.test_calibration_bundles_need_actual_observations_for_live_credit": 12,
+}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-j", type=int, default=int(os.environ.get("CT_JOBS") or 0) or None)
     ap.add_argument("--fast", action="store_true")
+    ap.add_argument("--shard", help="run partition I/N before scheduling local workers (1-based)")
     ap.add_argument("--list", action="store_true", help="print the shards and stop")
     ap.add_argument("--worker", nargs="+", help=argparse.SUPPRESS)
     ap.add_argument("--out", help=argparse.SUPPRESS)
@@ -175,6 +191,15 @@ def main():
             print("no tests match", " ".join(a.ids)); return 1
         found = picked
         broken = [b for b in broken if any(b[0] == t or b[0].startswith(t + ".") for t in a.ids)]
+    def cold(unit):
+        return COLD_SECONDS.get(unit, len(found[unit]))
+
+    if a.shard is not None:
+        i, _, n = a.shard.partition("/")
+        if not (i.isdecimal() and n.isdecimal() and 1 <= int(i) <= int(n) <= len(found)):
+            ap.error("--shard needs I/N with 1 <= I <= N <= number of test units")
+        selection = deal(sorted(found), cold, int(n))[int(i) - 1]
+        found = {unit: found[unit] for unit in selection}
     try:
         with open(TIMES) as fh:
             times = json.load(fh)
@@ -190,6 +215,8 @@ def main():
     def weight(unit):
         if times.get(unit):
             return times[unit]
+        if not times or unit in COLD_SECONDS:
+            return cold(unit)
         cls = unit.rsplit(".", 1)[0]
         if cls in counts and times.get(cls):
             return times[cls] / counts[cls]
@@ -217,6 +244,13 @@ def main():
                 res = json.load(fh)
         except (OSError, ValueError):
             res = None
+        if res is not None:
+            expected = sorted(t for c in classes for t in found[c])
+            actual = sorted(res["ids"])
+            if actual != expected:
+                p.stdout += "\nUnexpected test selection: missing %s, extra %s\n" % (
+                    sorted(set(expected) - set(actual)), sorted(set(actual) - set(expected)))
+                res["errors"] += 1
         return i, p.returncode, p.stdout, res
 
     total = {"run": 0, "failures": 0, "errors": 0, "skipped": 0, "unexpected": 0}
@@ -227,20 +261,22 @@ def main():
         print("---- %s: the module failed to load ----\n%s" % (tid, err))
     new_times = dict(times)
     with ThreadPoolExecutor(max_workers=len(shards) or 1) as pool:
-        for i, code, text, res in pool.map(run, list(enumerate(shards, 1))):
+        pending = [pool.submit(run, item) for item in enumerate(shards, 1)]
+        for future in as_completed(pending):
+            i, code, text, res = future.result()
             if res is None:
                 crashed += 1
-                print("shard %d: the test process stopped without a result (exit %d)\n%s" % (i, code, text))
+                print("shard %d: the test process stopped without a result (exit %d)\n%s" % (i, code, text), flush=True)
                 continue
             for k in total:
                 total[k] += res[k]
             new_times.update(res["times"])
             if code != 0 and not (res["failures"] or res["errors"] or res["unexpected"]):
                 crashed += 1  # it wrote its result, then exited with an error (an exit handler, a thread): the run fails
-                print("---- shard %d: exited %d after its tests ----\n%s" % (i, code, text))
+                print("---- shard %d: exited %d after its tests ----\n%s" % (i, code, text), flush=True)
             elif code != 0 or res["failures"] or res["errors"] or res["unexpected"]:
-                print("---- shard %d: %d failure(s), %d error(s), %d unexpected success(es) ----\n%s" % (i, res["failures"], res["errors"], res["unexpected"], text))
-    if not a.ids and not a.fast and TESTS == HERE:  # a fast run skips the slow classes: its times would unbalance the next full run
+                print("---- shard %d: %d failure(s), %d error(s), %d unexpected success(es) ----\n%s" % (i, res["failures"], res["errors"], res["unexpected"], text), flush=True)
+    if not a.ids and not a.shard and not a.fast and TESTS == HERE:  # partial timings would unbalance the next full run
         try:
             os.makedirs(os.path.dirname(TIMES), exist_ok=True)
             with open(TIMES, "w") as fh:
