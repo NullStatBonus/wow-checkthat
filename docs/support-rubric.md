@@ -6,9 +6,13 @@
 
 ---
 
+For overall API coverage and event delivery, see [Offline coverage](coverage.md). This page explains how to assess individual behaviors.
+
 ## What a passing test means
 
 A passing test shows that the addon handled the inputs and effects in that test. **If the result depends on an inference, confidence stays PARTIAL.** An author can test both branches now. To claim that the game selects one of them, check the same input and result on that client build.
+
+For a **PARTIAL** test, [choose a fixture, a recording or an in-game check](coverage.md#check-your-addon) based on what the assertion must prove.
 
 This review covers the [original 51 gaps](https://github.com/NullStatBonus/wow-checkthat/issues/974) for **Classic Era 1.15.9.71313** and **Forever 1.60.1.71427**. One row means one client, one name and one behavior. These counts do not measure the whole WoW API or predict a percentage of addons that work.
 

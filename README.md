@@ -2,11 +2,13 @@
 
 ![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](docs/images/banner.png)
 
-**[Quick Start](docs/getting-started.md)** · **[Settings & Setup](docs/settings.md)** · **[Commands](docs/commands.md)** · **[FAQ & Troubleshooting](docs/faq.md)** · **[Changelog](CHANGELOG.md)**
+**[Offline coverage](docs/coverage.md)** · **[Quick Start](docs/getting-started.md)** · **[Settings & Setup](docs/settings.md)** · **[Commands](docs/commands.md)** · **[FAQ & Troubleshooting](docs/faq.md)** · **[Changelog](CHANGELOG.md)**
 
 ---
 
 Test your addon on **Classic Era** and **WoW Forever** before you log in. CheckThat runs your Lua against both simulated clients, shows which behaviors were exercised and guides a player through checks that need the game.
+
+[Offline coverage](docs/coverage.md) reaches **99.98% of weighted addon usage** on each client with modeled or measured answers. Event delivery is tracked separately.
 
 CheckThat never plays for you. Every in-game action stays a real click or keypress.
 
@@ -14,7 +16,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 
 ## Install & quick start
 
-- **First test?** [Run the starter addon](docs/getting-started.md) without WoW.
+- **First test?** [Set up Python and LuaJIT](docs/setup.md), then [run the starter addon](docs/getting-started.md) without WoW.
 - **Already have tests?** [Verify a workflow](docs/verification.md) on both clients, catch a deliberate defect and read the confidence report.
 - **Adding CheckThat to a project?** Start with [repository layout and CI](docs/adopting.md) or the [coding agent procedure](docs/agent-integration.md#procedure).
 - **Running a test plan in WoW?** Install **CheckThat** from CurseForge or Wago (no Python, LuaJIT, or build tools needed):

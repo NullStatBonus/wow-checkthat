@@ -190,6 +190,8 @@ Use `--local examples/HelloCT` to run an additional addon's existing tests witho
 
 ### Rank the game API by addon use and measure coverage (level 9)
 
+See [Offline coverage](coverage.md) for the published snapshot and its denominators.
+
 Three maintainer tools decide what the fake client models next. None runs in a player's game, and none runs addon code.
 
 Run `make ui-source` before choosing new models. It checks out the commits in `tools/ui_source.py`
