@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "cards": {
+    "version": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "version",
+      "action": false
+    },
+    "enable": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "enabled",
+      "after": [
+        "version"
+      ]
+    },
+    "loaded": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "saved",
+      "after": [
+        "enable"
+      ]
+    },
+    "alert": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "visible",
+      "after": [
+        "loaded"
+      ]
+    },
+    "display": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "text",
+      "after": [
+        "alert"
+      ],
+      "window": "alert",
+      "live": "Confirm the centered label is visible without clipping."
+    },
+    "dismiss": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "hidden",
+      "after": [
+        "display"
+      ],
+      "window": "alert"
+    },
+    "restore": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "restored",
+      "after": [
+        "dismiss"
+      ]
+    },
+    "errors": {
+      "place": "here",
+      "scenario": "foundation",
+      "check": "clean",
+      "after": [
+        "restore"
+      ],
+      "action": false
+    }
+  }
+}

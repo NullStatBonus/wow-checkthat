@@ -188,8 +188,10 @@ for _, t in ipairs(tests) do
         local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
         local matched = sequence and {}
         local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
+        local review = job.checkpoints and job.checkpoints[t.options.scenario]
+        local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
         local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
-            interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
+            interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
         if checks then
@@ -246,6 +248,14 @@ for _, t in ipairs(tests) do
                     res.detail = (s.kind == "load" and "the addon did not load: " or "") .. tostring(s.detail)
                     break
                 end
+            end
+        end
+        if observer and res.ok then
+            res.detail = observer.problem()
+            res.ok = not res.detail
+            if res.ok then
+                res.observed = {}
+                for i, card in ipairs(review.cards) do res.observed[i] = card.step.id end
             end
         end
         if not res.ok then failed = true end

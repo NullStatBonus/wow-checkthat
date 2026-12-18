@@ -1,4 +1,5 @@
-## Interface: 11505
+## Interface: 11509
+## OptionalDeps: CheckThat
 ## Title: SampleAddon
 ## Version: 1.2.0
 ## SavedVariables: SampleAddonDB

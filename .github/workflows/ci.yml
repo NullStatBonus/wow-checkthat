@@ -46,6 +46,19 @@ jobs:
             build/row-offline/guide.txt
             build/row-offline/plan.ct
 
+  plan-handoff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install plan test dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y luajit python3-venv
+          python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - name: Check packaged foundation and feature plans on both clients
+        run: |
+          make build-toolkit
+          .venv/bin/python tools/verify_toolkit.py --plans build/CheckThat-toolkit-*.zip
+
   pinned-ui:
     runs-on: ubuntu-latest
     steps:

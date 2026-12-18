@@ -106,7 +106,8 @@ BUNDLE += tools/ctprobe/author/README.md tools/ctprobe/author/CTProbe/CTProbe.lu
           tools/ctprobe/CTProbe/Recorder.lua tools/ctprobe/CTProbe/ProbeLists.lua tools/ctprobe/CTProbe/FreezeWrites.lua \
           tools/ctprobe/behavior/test_behavior.lua tools/ctprobe/freeze_writes/test_freeze_writes.lua \
           tools/ctprobe/table_keys/test_table_keys.lua tools/ctprobe/gaps.json
-BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tests/fixtures/Seeded examples/HelloCT examples/RowCheck
+BUNDLE += tools/plan_check.py tools/plan_observer.lua
+BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tests/fixtures/Seeded examples/HelloCT examples/RowCheck evals/ct-test-plan/fixtures/SampleAddon
 
 # Keep bundle lists out of recipe command lines, which can exceed Windows shell limits.
 export BUNDLE BUNDLE_DIR PYTHON3

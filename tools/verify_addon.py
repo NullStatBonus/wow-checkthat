@@ -110,7 +110,9 @@ def diagnostic_steps(checks, linked):
 
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True, pins=None, diagnostic=None, controls=None,
-           faults=None, fault_results=None):
+           faults=None, fault_results=None, clients=None):
+    if clients is not None and (not clients or set(clients) - ct.CLIENT_ALIAS.keys()):
+        raise ValueError("expected at least one supported client")
     cases = ct.scenario_report(got, required)
     defaults_only = set()
     confidence = ct.confidence_report(got, defaults_only=defaults_only)
@@ -123,6 +125,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
                   replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
                   strictFailures=len(strict), seededControlsPassed=seed_ok and all(seed_checks.values()), clients={})
     for cl, flavor in ct.CLIENT_ALIAS.items():
+        if clients is not None and cl not in clients:
+            continue
         steps = {s["id"]: s.get("category", section["id"]) for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]}
         scenarios = [c for c in cases if c["client"] == cl]

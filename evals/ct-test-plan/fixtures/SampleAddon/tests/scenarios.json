@@ -1,0 +1,26 @@
+{
+  "era": {
+    "foundation": [
+      "version",
+      "enabled",
+      "saved",
+      "visible",
+      "text",
+      "hidden",
+      "restored",
+      "clean"
+    ]
+  },
+  "forever": {
+    "foundation": [
+      "version",
+      "enabled",
+      "saved",
+      "visible",
+      "text",
+      "hidden",
+      "restored",
+      "clean"
+    ]
+  }
+}

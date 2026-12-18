@@ -13,7 +13,7 @@ To find the current contract, start at [agent-integration.md](https://raw.github
 ## Current contract
 
 ```ct-integration
-doc: 9
+doc: 10
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -263,6 +263,8 @@ Add an `offline:` block to a plan only when the plan's steps need the fake clien
 
 ## Verify
 
+For new or revised plans, require [offline handoff verification](verification.md#check-a-plan-before-handoff). Start with instrumented foundation workflows. Keep elaborate feature journeys optional. Review the route, map cards to tests in `NAME.review.json`, and run `ct check-plan` on each set in import order. Report remaining player observations separately. Withhold ready status on failure.
+
 Use [Verify an addon](verification.md) for the per-client workflow and the live evidence handoff.
 
 To check a known regression, use [author-selected faults](addon-tests.md#check-that-a-test-catches-a-known-defect) with `ct verify-addon --faults FILE`. Inspect `workflow.authorFaults` and `workflow.scenariosWithoutAuthorFaults` separately for each client. The shared toolkit seed count alone says nothing about which defects the addon's assertions catch.
@@ -284,6 +286,7 @@ ct lines plans/<name>.yaml --addon-src <AddonFolder> --strict
 ct replay-flow plans/<name>.yaml --hooks plans/<name>.hooks.lua
 ct offline plans/<name>.yaml --addons . --client both
 ct compile plans/<name>.yaml -o build/<name>.ct
+ct check-plan <AddonFolder> plans/<name>.yaml --out build/review.json
 ```
 
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
@@ -361,6 +364,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-9`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
 | doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
 | doc 9 | Review [verification](#verify) for both clients. Check the target version, replay hooks, focused handoff and fresh evidence across reload. Check local UI source, default answers, mock dependence, blocked actions, table integrity, assertion labels and event delivery before relying on offline results. See [addon tests](addon-tests.md) for optional fixtures. |
+| doc 10 | Require [plan checks](verification.md#check-a-plan-before-handoff) before handoff. Map actual addon evidence, review dependencies and minimize repeat actions. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
