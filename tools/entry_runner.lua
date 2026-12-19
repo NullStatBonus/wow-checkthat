@@ -537,6 +537,43 @@ local function traceGaps(st, trace, prefix, deps, foldPath, events)
     end
 end
 
+-- Evidence stays local to one test. A present value on any load invalidates the entire claim.
+local function absenceTracker(rules, surface, toc, folder, H, level9)
+    if not rules then return end
+    local invalid, observed = {}, {}
+    local parent = folder:match("^(.*)[/\\][^/\\]+$") or ".."
+    for key, rule in pairs(rules) do
+        if not level9 or not surface or surface.build ~= rule.build or surface.client ~= rule.client or rule.present then
+            invalid[key] = true
+        elseif rule.provider then
+            invalid[key] = true
+            for _, dep in ipairs(H.tocDeps(toc, surface.client)) do
+                if not dep.required and dep.name == rule.provider
+                        and not H.pickToc(parent .. "/" .. dep.name, dep.name, surface.client) then
+                    invalid[key] = nil
+                end
+            end
+        end
+    end
+    local tracker = {}
+    function tracker.sample(counts, label)
+        for key, rule in pairs(rules) do
+            if rawget(_G, key) ~= nil then invalid[key] = true end
+            if counts and counts[key] and rule.check == label then observed[key] = true end
+        end
+    end
+    function tracker.finish(checks, failed, reads)
+        local accepted, result = {}, {}
+        for _, label in ipairs(checks or {}) do accepted[label] = true end
+        for key, rule in pairs(rules) do
+            local tested = observed[key] and (accepted[rule.check] or failed == rule.check)
+            result[key] = not invalid[key] and (not rule.check or (tested and reads[key] ~= nil)) or false
+        end
+        return result
+    end
+    return tracker
+end
+
 -- spec is a decoded table. opts.root is the repository root (default "."); opts.prepare(H, st) runs after the
 -- fake client is built, so a test can add the "real" values a mock will replace. opts.loaded(ns, st, n) runs after
 -- load n of the addon (1 for the first, then once for each reload or group), so a test can drive the addon's own code.
@@ -792,6 +829,7 @@ local function run(spec, opts)
     -- The game passes the folder name; ct test names the addon from its TOC files (opts.addonName), as a checkout's folder may differ.
     local name = opts.addonName or spec.toc:match("([^/\\]+)[/\\][^/\\]+%.toc$") or spec.toc:match("([^/\\]+)%.toc$") or "Addon"
     local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
+    local absence = absenceTracker(spec.absenceRules, surface, tocPath, folder, H, l9)
     -- ADDON_LOADED's second value: whether the addon folder holds Bindings.xml. ADDONS_UNLOADING gets closingClient false.
     local hasBindings, ctBindings = false, false
     do local f = io.open(folder .. "/Bindings.xml"); if f then f:close(); hasBindings = true end end
@@ -964,6 +1002,7 @@ local function run(spec, opts)
         end
         if cur.unhide then cur.unhide(); cur.unhide = nil end
         if cur.stopNil then
+            if absence then absence.sample() end
             for _, n in ipairs(cur.stopNil()) do
                 if not (opts.checkThat and n == "CheckThat") then
                     -- A single unexplained read wins across reloads.
@@ -1377,6 +1416,7 @@ local function run(spec, opts)
         end
         H.addonRoots[(folder:gsub("^%./", ""))] = folder:match("[^/\\]+$") -- debugstack names the addon's files by its folder (#389)
         cur.nilCounts, cur.fresh = {}, {}
+        if absence then absence.sample() end
         cur.stopNil = H.recordNilReads({ sourcePrefix }, skip, cur.nilCounts)
         -- Calls that answered nothing (#372): the addon's libraries count too (a library's call fails the addon), test code does not.
         local testSkip = {}
@@ -1493,6 +1533,7 @@ local function run(spec, opts)
     end
     local function failCheck(label, detail)
         if opts.checks and type(label) == "string" then
+            if absence then absence.sample(cur.nilCounts, label) end
             rejectCheck(label)
             local site = getinfo(3, "Sl")
             if site then failedCheck = { label = label, message = ("%s:%d: %s"):format(site.short_src, site.currentline, detail) } end
@@ -1513,6 +1554,7 @@ local function run(spec, opts)
     end
     local function checked(label)
         if pendingChecks and type(label) == "string" then
+            if absence then absence.sample(cur.nilCounts, label) end
             pendingChecks[label] = pendingChecks[label] - 1
             opts.checks[#opts.checks + 1] = label
             if opts.observer then opts.observer.check(label, cur.facts, openRun, opts.forceErrors) end
@@ -2717,7 +2759,9 @@ local function run(spec, opts)
         runWarnings[#runWarnings + 1] = "CT_UI_SOURCE_" .. surface.client:upper() .. ": " .. reason ..
             ". Using packaged fallback. Check tools/ui_source.py --prepare " .. surface.client
     end
-    return { ok = ok, level = level, uiSourceProviders = providers, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, freshSavedReads = fresh, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
+    return { ok = ok, level = level, uiSourceProviders = providers, interface = interface, build = surface and surface.build or nil,
+        absenceEvidence = absence and absence.finish(opts.checks, not ok and failedCheck and failedCheck.label, nilSeen),
+        nilReads = nilReads, freshSavedReads = fresh, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end

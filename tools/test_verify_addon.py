@@ -982,6 +982,18 @@ class Verification(unittest.TestCase):
         return v.assess(self.plan, "0.1.0", self.required, self.got, self.seeds, self.builds, self.probes,
                         self.runs, **kw)
 
+    def test_absence_evidence_keeps_raw_reads_and_does_not_hide_other_gaps(self):
+        self.assertEqual(self.report()["format"], 18)
+        self.got["nilReads"] = {"era": (11509, ["OptionalBags", "Typo"])}
+        self.got["expectedAbsent"] = {"era": ["OptionalBags"]}
+        report = self.report()
+        self.assertEqual(report["format"], 19)
+        era = report["clients"]["era"]
+        self.assertEqual(era["confidence"]["nilReads"], ["OptionalBags", "Typo"])
+        self.assertEqual(era["confidence"]["expectedAbsent"], ["OptionalBags"])
+        self.assertFalse(era["offlinePassed"])
+        self.assertTrue(report["clients"]["forever"]["offlinePassed"])
+
     def test_pinned_verification_needs_both_source_loads_and_every_control(self):
         pins = {"era": "a" * 40, "forever": "b" * 40}
         self.got["uiSourceProviders"] = dict(era=12, forever=21)

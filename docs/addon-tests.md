@@ -253,6 +253,36 @@ For a required `ctx.raises` check, match text in the error message itself. A mat
 
 A skipped, filtered, missing, duplicated, failed or unchecked case fails the gate even with `--name` or `--client`. Exit codes are 0 for success, 1 for test or gate failures and 2 for invalid input. JSON lists `scenarios` with `status` and `missingChecks`. A missing check may never have run. When a required `ctx.eq`, `ctx.same`, `ctx.ok` or `ctx.raises` assertion stops the test, look for its label in `failedCheck` on the scenario (test format 7 and verification format 14). The verification report omits undeclared labels and raw assertion values. JUnit includes gate failures. Add `--confidence-min HIGH` to check simulation limitations separately.
 
+### Test an expected absence
+
+Use `expectedAbsent` when an addon probes a missing client API or an optional dependency and selects a fallback. Declare the global under the client and scenario that exercise the fallback. Map it to a required assertion label in `tests/scenarios.json`.
+
+```json
+{
+  "era": {
+    "bags": {
+      "checks": ["stock bags selected"],
+      "expectedAbsent": {"OptionalBags": "stock bags selected"}
+    }
+  }
+}
+```
+
+For this example, the addon's TOC lists `OptionalBags` in `## OptionalDeps`. The addon reads that global on startup and stores its choice in `ns.mode`. Test the resulting behavior.
+
+```lua
+local ct = ...
+ct.test("stock bags without provider", { scenario = "bags", clients = { "era" } }, function(ctx)
+    ctx.eq(ctx.ns.mode, "stock", "stock bags selected")
+end)
+```
+
+Run `ct test MyAddon --client era --require-scenarios MyAddon/tests/scenarios.json --confidence --format json`. The level 9 runner checks that the addon read the missing global before the assertion. Check the selected behavior in the assertion. A label alone cannot explain why a fallback is correct. You can also require `eventSequence` in the same object.
+
+The verifier checks the [client and provider evidence](contracts.md#guarded-global-reads). A present global, an installed provider, a typo or an untested fallback keeps confidence conditional. Disabling optional loading cannot prove absence. An unexplained read in a different test still counts. A mock answer still limits handoff evidence.
+
+JSON format 10 keeps raw `nilReads`. Look for the global and label in `scenarios[].expectedAbsent` and the accepted names in `confidence.<client>.expectedAbsent`. Inspect `unverifiedAbsences` for claims without proof. Older manifests keep their existing behavior.
+
 ## The `ctx` reference
 
 `ctx` is a public, stable API shared by `ct test` and offline plan [Lua hooks](offline-and-recordings.md#lua-hooks). Future releases only add fields and never remove or change existing ones. A plan hook can use every field except `ctx.run`.

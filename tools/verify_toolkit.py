@@ -147,7 +147,7 @@ def check_pilot(data, plan, *, live=False, pins=None):
             for api, counts in trace.get("measuredCalls", {}).items():
                 observed.setdefault(api, Counter()).update(counts)
             case = cases[row["scenario"]]
-            sequence = case["eventSequence"] if isinstance(case, dict) else []
+            sequence = case.get("eventSequence", []) if isinstance(case, dict) else []
             if (row.get("client") != client or row.get("status") != "verified" or row.get("missingChecks") != []
                     or "failedCheck" in row or row.get("missingEvents", None if sequence else []) != []
                     or row.get("matchedEvents", []) != sequence):

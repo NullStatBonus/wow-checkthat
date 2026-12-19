@@ -73,6 +73,12 @@ An independent [interface 11509 consumer](https://github.com/NullStatBonus/wow-c
 
 A test mock takes precedence. Without one, check the fixture, stock provider and recorded inputs before relying on a default. Earlier levels keep their behavior unless a record specifies all levels.
 
+### Guarded global reads
+
+The [expected absence fixture](addon-tests.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever 1.60.1.71427 also supports the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
+
+For optional providers the global must match a missing direct `OptionalDeps` entry on the active TOC. Two reviewed exports use different names. [EllesmereUIBags exports EUI_Bags](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L200) and [DFLProfessionJournal exports DFLProfessionJournalNS](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L94). This checks a standalone configuration. Test each installed integration separately.
+
 ### Character and `C_*` state models
 
 [Look up field shapes and defaults](contracts/state.md) for `ctx.character` and `ctx.state`. Check [requests and event delivery](contracts/services.md) separately when a fixture is expected to trigger a callback.
