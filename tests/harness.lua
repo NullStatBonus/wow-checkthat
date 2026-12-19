@@ -1999,8 +1999,9 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         -- Level 9 with a UI source (#157): a frame of an intrinsic type the source declares (EventFrame, EventButton) takes its mixin and OnLoad.
         elseif frames.l9 and type(kind) == "string" and frames.templates8 and frames.templates8[kind] and frames.templates8[kind].intrinsic then H.applyTemplates(frames, made, kind) end
         if template and not frames.building then
+            -- Child and parent OnLoad must see the inherited visibility. A handler may then change it.
+            if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end
             H.applyTemplates(frames, made, template)
-            if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end -- #405
         end
         if rawget(f, "lines") then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
         return made
@@ -3191,6 +3192,12 @@ function H.stubClient(opts)
         end
         _G.GetSourceLocation = function() return (st.sourceLocation(3)) end
     end
+    -- A template's child and root OnLoad can both look up the new frame by name.
+    local function registerFrame(frame)
+        local name = H.widgetName(frame)
+        if name then _G[name] = frame end
+        if st.frames.registerCreated then st.frames.registerCreated(frame) end
+    end
     local function createFrame(kind, name, parent, template, initial)
         if type(parent) == "string" then parent = rawget(_G, parent) end
         if st.frames.l9 then
@@ -3207,9 +3214,9 @@ function H.stubClient(opts)
                 end
             end
         end
-        local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.registerCreated, initial)
-        if st.frames.l9 then ws(f).sourceLocation = st.sourceLocation(3) end
-        if name then _G[name] = f end
+        local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.l9 and registerFrame, initial)
+        if st.frames.l9 then ws(f).sourceLocation = st.sourceLocation(3)
+        elseif name then _G[name] = f end
         if st.setupCompactRaidGroup and template=="CompactRaidGroupTemplate" then st.setupCompactRaidGroup(f) end
         if st.setupGuildControlTemplate and (template=="BankTabPermissionTemplate" or template=="RankChangeTemplate") then
             st.setupGuildControlTemplate(f,template)

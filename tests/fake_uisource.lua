@@ -34,7 +34,7 @@ local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number"
 local loadingNow = false -- a function that answered inert while a file loaded answers nothing afterwards, as the stub does
 local function inertCall() if loadingNow then return inert end end
 
--- Non-panel addons: helpers, mixins, colours and utility tables. A panel (Blizzard_AuctionHouseUI and the like) is never read.
+-- Startup helpers, mixins, colours and utility tables. Auction data loads separately on demand.
 M.ADDONS = { "Blizzard_SharedXMLBase", "Blizzard_SharedXML", "Blizzard_SharedXMLGame", "Blizzard_FrameXMLBase", "Blizzard_FrameXMLUtil",
     "Blizzard_Colors", "Blizzard_DebugUtil", "Blizzard_ShakeUtil", "Blizzard_UIParentUtil", "Blizzard_LFGUtil", "Blizzard_TimerunningUtil",
     "Blizzard_StaticPopup", "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil",
@@ -1531,6 +1531,29 @@ function M.load(st, folder, client, env, late)
         st.generated[path] = nil
         st.installedFrom[path] = "blizzard-ui"
         installed[#installed + 1] = path
+    end
+    if not late then
+        -- Only the stock auction data chunks, in TOC order. The Forever shared
+        -- file creates the table and Camelot fills it. Defer both until load
+        -- so callers can supply auction responses before the categories build.
+        local read, bind = M.loadfile, setfenv
+        local dirs = client == "era" and { "Classic" } or { "Shared", "Camelot" }
+        st.auctionAddon = client == "era" and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
+        local base = root .. "/" .. st.auctionAddon .. "/"
+        st.loadAuctionData = function()
+            local scope = setmetatable({}, { __index = _G })
+            for _, dir in ipairs(dirs) do
+                local chunk = assert(read(base .. dir .. "/Blizzard_AuctionData.lua", "t"))
+                bind(chunk, scope)()
+            end
+            local categories = rawget(scope, "AuctionCategories")
+            assert(type(categories) == "table" and #categories > 0, "empty AuctionCategories")
+            assert(type(rawget(scope, "AuctionFrame_CreateCategory")) == "function", "missing category factory")
+            for _, name in ipairs({ "AuctionCategories", "AuctionFrame_CreateCategory" }) do
+                rawset(_G, name, rawget(scope, name))
+                installedPath(name)
+            end
+        end
     end
     if report.infrastructure and st.installInfrastructure then
         st.installInfrastructure(report.infrastructure, installedPath)

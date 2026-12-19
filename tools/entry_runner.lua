@@ -2365,6 +2365,13 @@ local function run(spec, opts)
         if stock and not stockToc then
             if inspect then return stock end
             if stock.reason then return false, stock.reason end
+            if n == cur.st.auctionAddon then
+                local ok, err = pcall(cur.st.loadAuctionData)
+                if not ok then
+                    runWarnings[#runWarnings + 1] = n .. " auction data: " .. tostring(err)
+                    return false, "CORRUPT"
+                end
+            end
             curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
             lodSeen[n:lower()] = true
             if n == "Blizzard_TalentUI" and cur.st.loadTalentUI then cur.st.loadTalentUI() end

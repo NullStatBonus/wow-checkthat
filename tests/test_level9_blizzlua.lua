@@ -10863,6 +10863,16 @@ test("#405 level 9: a virtual root's parentArray, hidden and parentKey reach an 
     T.eq(ok(8, g, X405), "returned [nil, nil]")
 end)
 
+test("#1037 level 9: a hidden template takes effect before child and parent OnLoad", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", "$parentNamedPanel", UIParent, "L9HiddenPanel")
+        local before = f.Child.hides or 0
+        f.Child:Show()
+        f:Hide()
+        return f.Child.namedAtLoad, f.Child.visibleAtLoad, f.shownAtLoad, before, f.Child.hides
+    end, X405), "returned [true, false, false, 0, 1]")
+end)
+
 test("#405 level 9: template sizes inherit each axis for Lua frames", function()
     local function f()
         local frame = CreateFrame("Frame", nil, UIParent, "L9TallTemplate")

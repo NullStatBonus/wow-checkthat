@@ -7587,6 +7587,63 @@ test("feat/l9-uisource: the source is level 9 only", function()
     T.eq(Square(), nil, "level 8 ignores the source")
 end)
 
+test("Blizzard auction categories load on demand before ADDON_LOADED", function()
+    withRealData()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        local era = toc == ERA
+        local name = era and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
+        local source = H.uiSourceDir(era and "era" or "forever")
+        W.withState(9, function(ctx)
+            local received, count = nil, 0
+            local listener = CreateFrame("Frame")
+            listener:RegisterEvent("ADDON_LOADED")
+            listener:SetScript("OnEvent", function(_, _, addon)
+                if addon == name then received, count = AuctionCategories, count + 1 end
+            end)
+            T.ok(C_AddOns.IsAddOnLoadOnDemand(name))
+            T.eq(AuctionCategories, nil)
+            ctx.state({ auctions = { subClasses = { [Enum.ItemClass.Recipe] = { 0, 1 } } } })
+            T.ok(C_AddOns.LoadAddOn(name))
+            T.eq(count, 1)
+            T.eq(received, AuctionCategories)
+            T.ok(C_AddOns.LoadAddOn(name))
+            T.eq(count, 1)
+            T.eq(received, AuctionCategories)
+            if not source then T.eq(AuctionCategories, nil); return end
+            T.ok(type(received) == "table" and #received > 1, name)
+            T.ok(ctx.uiSourceInstalled("AuctionCategories"))
+            T.ok(ctx.uiSourceInstalled("AuctionFrame_CreateCategory"))
+            local weapons = received[1]
+            T.eq(weapons.name, AUCTION_CATEGORY_WEAPONS)
+            local first = weapons.subCategories[1]
+            local axe = era and first or first.subCategories[1]
+            T.eq(axe.filters[1].classID, Enum.ItemClass.Weapon)
+            T.eq(axe.filters[1].subClassID, Enum.ItemWeaponSubclass.Axe1H)
+            T.eq(received[2].filters[1].classID, Enum.ItemClass.Armor)
+            local recipes
+            for _, category in ipairs(received) do
+                if category.name == AUCTION_CATEGORY_RECIPES then recipes = category end
+            end
+            T.eq(#recipes.subCategories, 2, "subclasses supplied before load")
+        end, toc, nil, source)
+    end
+end)
+
+test("Blizzard auction categories fail closed for incomplete sources", function()
+    W.withState(9, function()
+        local fired = false
+        local listener = CreateFrame("Frame")
+        listener:RegisterEvent("ADDON_LOADED")
+        listener:SetScript("OnEvent", function() fired = true end)
+        local loaded, reason = C_AddOns.LoadAddOn("Blizzard_AuctionHouseUI")
+        T.eq(loaded, false)
+        T.eq(reason, "CORRUPT")
+        T.ok(not C_AddOns.IsAddOnLoaded("Blizzard_AuctionHouseUI"))
+        T.eq(AuctionCategories, nil)
+        T.eq(fired, false)
+    end, FOREVER, nil, UIS)
+end)
+
 test("UI source installation in addon hooks follows each client load", function()
     for _, toc in ipairs({ ERA, FOREVER }) do
         for _, source in ipairs({ UIS, false, UIS .. "/missing" }) do

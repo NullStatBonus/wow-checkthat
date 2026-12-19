@@ -392,6 +392,7 @@ def main():
 
 def verify_inventory(build, base):
     for module, case in (("blizzlua", "logout cancellation and browser dispatch"),
+                         ("uisource", "Blizzard auction categories"),
                          ("idle", "pinned group manager")):
         subprocess.run(["luajit", "tests/run.lua", f"tests/test_level9_{module}.lua", case],
                        cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)
