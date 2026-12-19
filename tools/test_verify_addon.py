@@ -35,7 +35,7 @@ def synthetic_flags(m4):
     m4["preservesFalse"] = True
 
 
-def aligned_gaps():
+def aligned_gaps(*, current=False):
     """Isolate behavior mutations from the separate build provenance check."""
     bundles = json.loads((Path(ct.ROOT) / "tools/clients/measured-gaps.json").read_text())["clients"]
     # Use the same starter and main inputs regardless of later captures.
@@ -46,7 +46,12 @@ def aligned_gaps():
                                 or (gid in ("C7", "I10", "W13") and key == "ROGUE-Dwarf-10")}
     # The public chat fixture exercises sender colors, rolls and channel layout.
     forever["gaps"]["C7"]["MAGE-Gnome-10"]["v"].pop("LOOT", None)
-    for bundle in bundles.values():
+    for client, bundle in bundles.items():
+        if current:
+            # These deliberately synthetic replays exercise the active fake client,
+            # not the build attribution of the original archived observations.
+            census = json.loads((Path(ct.ROOT) / "tools/clients" / (client + ".json")).read_text())
+            bundle["build"] = census["build"]
         for rows in bundle["gaps"].values():
             for row in rows.values():
                 row["sourceBuild"] = bundle["build"]
@@ -101,7 +106,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_game_rule_replay_rejects_ambiguous_current_flags(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         rows = bundle["gaps"]["M4"]
         data = next(iter(rows.values()))["v"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -170,7 +175,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_starter_replays_check_both_profiles(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, CT_CALIBRATION_DIR=tmp, CT_CALIBRATION_LOG=str(Path(tmp, "log")))
             for group, module in (("S1", "cooldown"), ("S11", "spell_read")):
@@ -192,7 +197,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_forever_hunter_channel_does_not_replace_other_chat_scenes(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         rows = bundle["gaps"]["C7"]
         channel = next(r["v"]["CHANNEL"] for r in rows.values() if "CHANNEL" in r["v"])
         row = dict(v={"CHANNEL": dict(channel, colors=["ffaad372"])}, sourceBuild=bundle["build"])
@@ -223,7 +228,7 @@ class Verification(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_chat_replay_uses_each_clients_census_colors(self):
         data = {}
-        for client, bundle in aligned_gaps().items():
+        for client, bundle in aligned_gaps(current=True).items():
             fields = json.loads(Path(ct.ROOT, "tools/clients", client + ".json").read_text())["fields"]
             rows = bundle["gaps"]["C7"]
             say = next(r["v"]["SAY"] for r in rows.values() if "SAY" in r["v"])
@@ -246,7 +251,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_frame_parent_replay_keeps_complete_archives_separate(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         current = next(r for r in bundle["gaps"]["W13"].values() if r["v"].get("complete"))
         rows = {"current": current, "archive": dict(sourceBuild="1.60.1.71309",
                 v={"complete": True, "frames": {"ActionButton1": {"root": True}}})}
@@ -279,7 +284,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_friendly_selection_uses_independent_reactions(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         row = next(r["v"]["friendly"] for r in bundle["gaps"]["U6"].values() if "friendly" in r["v"])
         row["reaction"] = dict(n=1, v=[5])
         row["targetReaction"] = dict(n=1, v=[4])
@@ -477,7 +482,7 @@ class Verification(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_current_forever_tree_profile_passes_verifier_and_replay(self):
         # Simulate one recollection of S4, S6 and S13 on the current build.
-        forever = aligned_gaps()["forever"]
+        forever = aligned_gaps(current=True)["forever"]
         groups = ("S4", "S6", "S13")
         profile = "MAGE-Gnome-10"
         gaps = {gid: {profile: forever["gaps"][gid][profile]} for gid in groups}
@@ -505,7 +510,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_error_handler_replay_checks_the_startup_observation(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         row = next(iter(bundle["gaps"]["H10"].values()))
         observed = row["v"]
         data = dict(build=bundle["build"], gaps={"H10": {"startup": row}})
@@ -524,7 +529,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_item_replay_checks_both_moves_without_requiring_historical_count(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         trace = bundle["gaps"]["I10"]["ROGUE-Dwarf-10"]["v"]["pickup1"]
         same, empty = trace[:6], trace[6:]
         # Synthetic second move uses the same item and slot number in a different bag.
@@ -565,7 +570,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_busy_event_replay_uses_session_traffic_and_checks_registration(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         readings = bundle["gaps"]["P9"]
         events = next(iter(readings.values()))["v"]["events"]
         for event, count in (("UNIT_AURA", 2), ("UNIT_HEALTH", 4), ("UNIT_POWER_UPDATE", 10)):
@@ -584,7 +589,7 @@ class Verification(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_idle_profile_replays_without_binding_credit_and_checks_level_cost(self):
-        bundle = aligned_gaps()["forever"]
+        bundle = aligned_gaps(current=True)["forever"]
         row = next(iter(bundle["gaps"]["M15"].values()))
         values = row["v"]
         for key, inputs in {"UnitXPMax(player)": [900], "GetXPExhaustion": [320],
@@ -1279,6 +1284,8 @@ end)
             addon = Path(d) / "HelloCT"
             shutil.copytree(Path(ct.ROOT) / "examples/HelloCT", addon)
             original = (addon / "Core.lua").read_bytes()
+            # An installed example can be read-only. Only the temporary copy may change.
+            (addon / "Core.lua").chmod(0o444)
             manifest = addon / "tests/faults.json"
             out = Path(d) / "report.json"
             cmd = ["verify-addon", str(addon), str(addon / "plans/hello.yaml"), "--expect-version", "0.1.0",
@@ -1307,6 +1314,7 @@ end)
                 self.assertEqual(forever["workflow"]["scenariosWithoutAuthorFaults"], ["bags"])
                 self.assertNotIn("HelloCTDB", json.dumps(era["workflow"]))
                 self.assertEqual((addon / "Core.lua").read_bytes(), original)
+                self.assertFalse((addon / "Core.lua").stat().st_mode & 0o200)
                 self.assertEqual(ct.main(cmd[:-2]), 0)
                 self.assertNotIn("authorFaults", json.loads(out.read_text())["clients"]["era"]["workflow"])
 

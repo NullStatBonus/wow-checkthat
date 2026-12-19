@@ -756,6 +756,18 @@ def exercise_control(folder, client, required, clean, snapshot, sources):
     return None, run["results"]
 
 
+def control_snapshots(directory, builds):
+    """Use strict static snapshots only for the surface build they measured."""
+    import ct
+    paths = ct.addon_snapshots(directory, builds)
+    for client, path in paths.items():
+        with open(path, encoding="utf-8") as stream:
+            snapshot = json.load(stream)["clients"][client]
+        if snapshot["build"] != builds[client]:
+            paths[client] = None
+    return paths
+
+
 def author_controls(folder, faults, required, clean, jobs, sources=()):
     import ct
     from verify_addon import supported_trace
@@ -764,7 +776,7 @@ def author_controls(folder, faults, required, clean, jobs, sources=()):
     tasks = [(client, key) for key, fault in faults.items() for client in fault["clients"]]
     results = {client: {} for client in CLIENTS}
     with tempfile.TemporaryDirectory() as tmp:
-        snapshots = ct.addon_snapshots(tmp, CLIENTS)
+        snapshots = control_snapshots(tmp, {client: clean["builds"].get(client) for client in CLIENTS})
 
         def exercise(task):
             client, key = task
@@ -774,7 +786,9 @@ def author_controls(folder, faults, required, clean, jobs, sources=()):
             if control["status"] != "verified" or not supported_trace(control.get("fidelity", {})):
                 return "invalid control"
             with tempfile.TemporaryDirectory(dir=tmp) as work:
+                # Mutants need writable copies even when the addon or toolkit is read-only.
                 copy = shutil.copytree(folder, Path(work) / Path(folder).resolve().name, symlinks=True,
+                                       copy_function=shutil.copyfile,
                                        ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__"))
                 mu = fault["mutation"]
                 (copy / mu["file"]).write_bytes(mu["text"].encode("utf-8", errors="surrogateescape"))
@@ -806,12 +820,13 @@ def row_controls(required, clean, jobs, sources=(), *, folder=None):
     results = {client: {} for client in CLIENTS}
     original = (folder / "Core.lua").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as tmp:
-        snapshots = ct.addon_snapshots(tmp, CLIENTS)
+        snapshots = control_snapshots(tmp, {client: clean["builds"].get(client) for client in CLIENTS})
         tasks = []
         for name, (before, after, diagnostic) in ROW_FAULTS.items():
             if original.count(before) != 1:
                 raise ValueError("stale pilot fault for " + name)
-            mutant = shutil.copytree(folder, Path(tmp) / name / "RowCheck", symlinks=True)
+            mutant = shutil.copytree(folder, Path(tmp) / name / "RowCheck", symlinks=True,
+                                     copy_function=shutil.copyfile)
             (mutant / "Core.lua").write_text(original.replace(before, after), encoding="utf-8")
             tasks.extend((client, name, mutant, diagnostic) for client in CLIENTS)
 
@@ -908,23 +923,30 @@ def _seeded_report(jobs, sources, local):
     required = {c: cases for c in clients}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "AddOns"
-        shutil.copytree(Path(ROOT) / "tests/fixtures/Seeded", root)
+        shutil.copytree(Path(ROOT) / "tests/fixtures/Seeded", root, copy_function=shutil.copyfile)
         folder = root / "SeedTests"
         core = folder / "Core.lua"
         original = core.read_text(encoding="utf-8")
-        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, force_errors=True, require_ui_source=sources,
-                               static_snapshot=os.path.join(HERE, "clients/measured-gaps.json"))
+        builds = {c: json.loads((Path(ct.ROOT) / "tools/clients" / (c + ".json")).read_text(encoding="utf-8"))["build"]
+                  for c in clients}
+        snapshots = control_snapshots(tmp, builds)
+        surfaces = ct.prepare_surfaces(tmp, clients)
+        def baseline(client):
+            return ct.addon_tests(folder, client=client, jobs=1, check_scenarios=required, force_errors=True,
+                                  require_ui_source=sources, static_snapshot=snapshots[client], surfaces=surfaces)
+
+        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, clients, clients)) as pool:
+            clean = dict(zip(clients, pool.map(baseline, clients)))
         controls = {(r["client"], r["scenario"]): r["status"] if supported_trace(r.get("fidelity", {})) else "unsupported"
-                    for r in ct.scenario_report(clean, required)}
-        loaded_controls = clean.get("uiSourceProviders", {})
-        confidence = ct.confidence_report(clean)
-        report = {"ok": all(r["ok"] for r in clean["results"]), "clients": {}, "local": []}
+                    for c in clients for r in ct.scenario_report(clean[c], {c: cases})}
+        loaded_controls = {c: clean[c].get("uiSourceProviders", {}).get(c, 0) for c in clients}
+        confidence = {c: ct.confidence_report(clean[c])[c] for c in clients}
+        report = {"ok": all(clean[c]["builds"].get(c) == builds[c] and all(r["ok"] for r in clean[c]["results"])
+                            for c in clients), "clients": {}, "local": []}
         for c in clients:
             report["clients"][c] = {"source": "enabled" if c in sources else "skipped",
-                                     "build": clean["builds"].get(c), "confidence": confidence.get(c),
+                                     "build": clean[c]["builds"].get(c), "confidence": confidence.get(c),
                                      "expected": len(SEEDS), "executed": 0, "detected": 0, "missed": [], "cases": {}}
-        snapshots = ct.addon_snapshots(tmp, clients)
-        surfaces = ct.prepare_surfaces(tmp, clients)
         # Finish all edits before launching workers. Each client sees only its assigned fault.
         tasks = []
         for case, (before, after, diagnostic) in SEEDS.items():
@@ -940,12 +962,14 @@ def _seeded_report(jobs, sources, local):
                                  check_scenarios={client: {case: []}}, static_snapshot=snapshots[client],
                                  require_ui_source=sources, surfaces=surfaces)
             return ([r for r in run["results"] if r["client"] == client],
-                    run.get("uiSourceProviders", {}).get(client, 0))
+                    run.get("uiSourceProviders", {}).get(client, 0), run["builds"].get(client))
 
         with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks, clients)) as pool:
-            for (case, c, _, diagnostic), (rows, providers) in zip(tasks, pool.map(exercise, tasks)):
+            for (case, c, _, diagnostic), (rows, providers, build) in zip(tasks, pool.map(exercise, tasks)):
                 stats = report["clients"][c]
-                if c in sources and (loaded_controls.get(c, 0) < 1 or providers < 1):
+                if build != builds[c] or stats["build"] != builds[c]:
+                    status = "wrong build"
+                elif c in sources and (loaded_controls.get(c, 0) < 1 or providers < 1):
                     stats["source"] = "missing"
                     status = "missing UI source"
                 else:

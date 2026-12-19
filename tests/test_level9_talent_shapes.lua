@@ -36,9 +36,31 @@ W.both("specialization fields include spent and preview points before trailing u
     T.eq(W.J(C_SpecializationInfo.GetSpecializationInfo(4)), "0|nil|nil|nil|nil|nil|0|nil|0|true")
 end, "returned []")
 
-test("Forever current Rogue details do not leak to a different class or override a fixture", function()
+test("Forever archived Rogue details stay absent at the active pin", function()
     W.withRealData()
-    W.final(function(ctx)
+    local build = H.measuredValues("forever")["C_SpecializationInfo.GetSpecializationInfo"]["1"].build
+    W.final(function(ctx, st)
+        T.eq(build, "1.60.1.71427")
+        T.eq(st.surface.build, "1.60.1.71542")
+        ctx.character({ player = { class = "ROGUE" } })
+        local spec = C_SpecializationInfo.GetSpecializationInfo
+        T.eq(W.J(spec(1)), "0|nil|nil|nil|nil|nil|0|nil|0|true")
+        ctx.character({ player = { class = "WARRIOR" } })
+        T.ok(spec(1) ~= 1488)
+        ctx.character({ player = { class = "ROGUE" }, talents = { tabs = { { id = 51, name = "Fixture" } } } })
+        T.eq(spec(1), 51)
+    end, W.FOREVER)
+end)
+
+test("Forever archived Rogue details do not leak to a different class or override a fixture", function()
+    W.withRealData("1.60.1.71309")
+    local rows = H.measuredValues("forever")
+    local build = rows["C_SpecializationInfo.GetSpecializationInfo"]["1"].build
+    W.final(function(ctx, st)
+        -- Replay the captured catalog and rebuild its exact-build detail index.
+        T.eq(build, "1.60.1.71427")
+        H.stub(st.surface, "build", build)
+        W.FAKE_MEASURED(st, { ["C_SpecializationInfo.GetSpecializationInfo"] = rows["C_SpecializationInfo.GetSpecializationInfo"] })
         ctx.character({ player = { class = "ROGUE" } })
         local spec = C_SpecializationInfo.GetSpecializationInfo
         T.eq(W.J(spec(1)), "1488|Rogue||626005|DAMAGER|4|0|nil|0|true")

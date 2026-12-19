@@ -390,7 +390,8 @@ return function(env)
     end
     -- C3 captures metadata separately from current values. Replay can select an archived build.
     function st.has71427CVarMetadata()
-        return env.level9 and client == "forever" and (st.cvarBuild or st.surface and st.surface.build) == "1.60.1.71427"
+        local build = st.cvarBuild or st.surface and st.surface.build
+        return env.level9 and client == "forever" and (build == "1.60.1.71427" or build == "1.60.1.71542")
     end
     -- The 71427 census read empty strings for these six names. Both Forever C3
     -- captures saw no info and no default. Select that state only during C3 replay.

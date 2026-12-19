@@ -8,7 +8,7 @@ This page has the text and field values for the CurseForge and Wago projects. Bo
 |---|---|
 | Project name | CheckThat |
 | Slug / URL name | checkthat |
-| Summary (one line, keep under 250 characters) | Test WoW Classic Era & Forever addons: guided in-game plans with automatic evidence checks, plus a fast offline Lua test toolkit on GitHub. |
+| Summary (one line, keep under 250 characters) | Test Classic Era and WoW Forever addons with guided in-game checks. The GitHub toolkit tests Lua and checks layouts and clicks in a browser. |
 | Main category | Development Tools |
 | Additional categories | Libraries, Miscellaneous |
 | Game versions | Classic Era (1.15.x) and WoW Forever (1.60.x). The packager reads `## Interface` from each TOC: 11509 for `CheckThat_Vanilla.toc`, 16001 for `CheckThat_Camelot.toc`. |
@@ -33,18 +33,19 @@ CheckThat (`/ct`) is the in-game runner for a complete World of Warcraft Classic
 
 CheckThat never plays for you. Every in-game action stays a real player click or keypress.
 
-![How CheckThat Works: offline Lua testing with the GitHub CLI toolkit and guided in-game testing with the CheckThat addon](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/workflow.png)
+![Lua verifies row 12 was saved. Chromium checks visibility and clicks. A player checks the full label after reloading WoW.](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/workflow.png)
 
 - **Building an addon?** Pair this addon with the open-source CLI toolkit on GitHub (`https://github.com/NullStatBonus/wow-checkthat`) to run fast offline Lua unit tests (`ct test`), catch Era vs. Forever API splits, record real Blizzard API answers, and generate CI reports. Start with the [10-minute Quick Start](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md) or the [Testing Cookbook](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/recipes.md).
-- **Testing an addon in WoW?** Install CheckThat, type `/ct import`, and paste the `!CT1!` plan string an author sent you—or pick **CheckThat self-test (built-in)** to try it right away. You do not need any external tools.
+- **Testing an addon in WoW?** Install CheckThat, type `/ct import`, and paste the `!CT1!` plan string an author sent you or pick **CheckThat self-test (built-in)**. Version 2 plans need CheckThat 1.6.0 or newer. You do not need any external tools.
 
 ### For addon developers (GitHub toolkit)
 
-This addon is half of CheckThat. The companion developer toolkit lives on GitHub: https://github.com/NullStatBonus/wow-checkthat
+Use the [developer toolkit](https://github.com/NullStatBonus/wow-checkthat) to run Lua and browser checks. Install the addon in WoW to check the live result.
 
-![Offline CLI Toolkit Preview showing ct test catching a Classic Era vs. WoW Forever API split and ct collect / ct report summarizing in-game run evidence](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/cli-preview.png)
+![Example CLI results. An item lookup passes on Era and fails on Forever. A saved run keeps 14 items after reload and reports one failure.](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/cli-preview.png)
 
 - **Fast offline Lua unit tests (`ct test`).** Load your addon's `.toc` files in a fake Classic Era and WoW Forever client and test in seconds without opening WoW. Tests run against each client's measured API surfaces, enums, events, widgets, and templates—immediately catching Era vs. Forever breaks such as `GetItemInfo` vs. `C_Item.GetItemInfo`.
+- **Rendered plan checks.** Version 2 plans can check simulated labels, clipping, paint and pointer input. Existing plans still work.
 - **Real addon lifecycles offline.** Simulate TOC load order, `SavedVariables`, `/reload`, character switching (`SavedVariablesPerCharacter`), combat lockdown, `[combat]`/`[mod]` state drivers, `C_Timer`, `OnUpdate`, `StaticPopup_Show`, chat filters, slash commands, scanning tooltips, and async item-data loading.
 - **Automatic Lua 5.1 & nil-read checks.** Scans every file your TOC loads for LuaJIT syntax that WoW's Lua 5.1 rejects, and flags globals read as `nil` to surface typos early.
 - **Replay real Blizzard API answers (CTProbe).** Capture live return values once in game with the bundled CTProbe addon (`/ctp record`) and replay them as offline mocks in `ct test` and `ct offline` instead of hand-guessing multi-return APIs.
@@ -56,6 +57,7 @@ This addon is half of CheckThat. The companion developer toolkit lives on GitHub
 **Developer guides on GitHub:**
 - [10-minute Quick Start (`HelloCT`)](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md)
 - [Test your addon's Lua (`ct test`)](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/addon-tests.md)
+- [Run a visual test in Chromium](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/visual-setup.md)
 - [Testing Cookbook (copy-pasteable recipes)](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/recipes.md)
 - [Write an in-game plan](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/authoring-plans.md)
 - [Offline plan checks & CTProbe recordings](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/offline-and-recordings.md)
@@ -64,6 +66,7 @@ This addon is half of CheckThat. The companion developer toolkit lives on GitHub
 
 ### In-game test runner features
 
+- **Settings from the card.** Choose Menu → Settings during a run. Your current step and results stay in place.
 - **Guided step card.** Shows one step at a time—collapsible setup, action checklist checkboxes, copyable command boxes, expected result, and live checks that turn green as your addon logs activity. Survives `/reload` and keeps your place.
 - **Automatic & player-judged verification.** Mark steps **Pass**, **Partial**, **Fail**, or **Skip**, move back/forward, undo, or redo. Automatic steps record their own pass/fail when checks settle (or wait for a timeout); startup (`async`) steps settle at run start; class/profession steps skip cleanly on other characters. Your click always wins.
 - **Rich evidence checks.** Verify exact or pattern log lines, ordered log sequences with `within` timing limits, typed addon facts (`between`, `approx`, `type`, `in`, counts), values captured in one step and checked in a later step (`capture`, even across `/reload`), and addon entry-point calls.

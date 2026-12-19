@@ -488,7 +488,12 @@ end
 
 -- The card menu (labeled Menu). Where the game has no menu API, a click on the control asks to end the run directly.
 function Card.RunMenu(owner)
-    local items = { { L["Import..."], Card.ImportPrompt }, { L["End run..."], Card.ConfirmEnd }, { L["Clear plan..."], Card.ConfirmClear } }
+    local items = {
+        { L["Import..."], Card.ImportPrompt },
+        { L["Settings"], function() ns.Options.Open("home") end },
+        { L["End run..."], Card.ConfirmEnd },
+        { L["Clear plan..."], Card.ConfirmClear },
+    }
     if not A.ContextMenu(owner, items) then Card.ConfirmEnd() end
 end
 

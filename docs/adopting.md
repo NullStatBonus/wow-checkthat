@@ -6,7 +6,7 @@
 
 ---
 
-Start with [Set up the tools](setup.md) and [Run your first addon test](getting-started.md).
+Start with [Set up the tools](setup.md) and [Run your first addon test](getting-started.md). For an addon with visible controls, [preview a test and check the rendered result](visual-setup.md) before adding the browser step to CI.
 
 This guide shows how to organize an addon repository, wire up CI, and optionally configure coding-agent instructions.
 
@@ -29,7 +29,7 @@ my-addon-repo/
   evidence/                 # git-ignored: collected in-game runs and reports
 ```
 
-- **Tests inside the addon folder (`MyAddon/tests/`):** run `ct test MyAddon`. Use this layout for `ct verify-addon`, which reads only the addon's own `tests/` directory. Exclude that directory from your addon package if you distribute the addon.
+- **Tests inside the addon folder (`MyAddon/tests/`):** run `ct test MyAddon`. Use this layout for `ct verify-addon` and `ct check-plan`, which read tests only from the addon's own `tests/` directory. Exclude that directory from your addon package if you distribute the addon.
 - **Tests outside the addon folder (`tests/`):** pass `--tests` so players do not download test files when you package `MyAddon/`:
   ```sh
   ct test MyAddon --tests tests
@@ -72,6 +72,14 @@ Two important rules for CI:
 
 Publish `offline.xml` with your CI platform's JUnit report step.
 
+For format 2 plans, [set up visual testing](visual-setup.md#run-your-first-rendered-plan) on the CI runner, including `NODE_PATH` and Chromium. Keep the plan review, scenario manifest and applicable faults with your source. Use local assets and run the rendered gate:
+
+```sh
+ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json
+```
+
+Publish `build/rendered.junit.xml` with the other test results.
+
 ### On collected in-game runs (release or verification check)
 
 After a tester runs your plan in WoW and you collect the saved variables (`ct collect --plan plans/myaddon.yaml --dest evidence`), generate a strict JUnit report:
@@ -101,6 +109,8 @@ ct replay-flow plans/myaddon.yaml
 ct compile plans/myaddon.yaml -o build/myaddon.ct
 ```
 
+For format 2 plans, run the rendered gate with the same browser and assets as CI. Send the compiled import from that successful check. Leave the native observations for the tester. See [Verify rendered plan cards](addon-tests.md#verify-rendered-plan-cards).
+
 ## 5. Optional: `AGENTS.md` snippet for coding agents
 
 To have a coding agent build or update the whole integration, point it at [CheckThat integration contract for coding agents](agent-integration.md). For an installed release, use the contract from the matching release tag. When reviewing a change, use the contract and toolkit from the same commit. Follow its Procedure to update the bridge file, tests and plans. Write the integration stamp only after every applicable Verify command passed. Keep an existing stamp if any required check remains open.
@@ -118,5 +128,5 @@ CheckThat runs fast offline Lua tests (`ct test`) and guided in-game test plans.
 - **Stable log lines.** Write one log line at each decision point with the values that prove it. Rewording a checked line is a plan change. Never log character names or chat text.
 - **One integration file.** Keep all `CheckThat` calls in one file, each guarded, so the addon works without CheckThat.
 - **Declare slash commands.** Call `CheckThat.Commands("MyAddon", { "/my" })` at load and list the same prefixes in the plan's `commands:` so steps get Run buttons.
-- **Pre-run gate:** Run `ct test MyAddon --tests tests`, `ct validate plans/myaddon.yaml --addon-src MyAddon`, `ct lines plans/myaddon.yaml --addon-src MyAddon --strict`, `ct offline plans/myaddon.yaml --addons . --client both` (when the plan has an `offline:` block), `ct replay-flow plans/myaddon.yaml`, and `ct compile plans/myaddon.yaml -o build/myaddon.ct`. Fix every finding before testing in WoW.
+- **Pre-run gate:** Run `ct test MyAddon --tests tests`, `ct validate plans/myaddon.yaml --addon-src MyAddon`, `ct lines plans/myaddon.yaml --addon-src MyAddon --strict`, `ct offline plans/myaddon.yaml --addons . --client both` (when the plan has an `offline:` block), `ct replay-flow plans/myaddon.yaml`, and `ct compile plans/myaddon.yaml -o build/myaddon.ct`. Fix every finding before testing in WoW. For a format 2 plan, keep its tests in `MyAddon/tests/` and run `ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json` with the configured browser and local assets.
 ```

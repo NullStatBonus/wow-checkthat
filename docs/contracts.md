@@ -75,7 +75,7 @@ A test mock takes precedence. Without one, check the fixture, stock provider and
 
 ### Guarded global reads
 
-The [expected absence fixture](addon-tests.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever 1.60.1.71427 also supports the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
+The [expected absence fixture](addon-tests.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever builds 1.60.1.71427 and 1.60.1.71542 also support the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
 
 For optional providers the global must match a missing direct `OptionalDeps` entry on the active TOC. Two reviewed exports use different names. [EllesmereUIBags exports EUI_Bags](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L200) and [DFLProfessionJournal exports DFLProfessionJournalNS](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L94). This checks a standalone configuration. Test each installed integration separately.
 
@@ -362,7 +362,7 @@ Forever 71346 `Blizzard_FrameXML/Bindings_Camelot.xml` calls `C_Debug.ToggleWind
 
 ### Secure hook permissions
 
-The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitly set `SecureHooksAllowed=false` for 22 censused functions on Era 71313 and 23 on Forever 71346 and 71427. These include the global `Mixin` and the namespace member `C_RestrictedActions.CheckAllowProtectedFunctions`. The harness rejects a hook on the original client slot before replacing it. The error text is local. The pins do not establish dynamic `setsecurehookforbidden` behavior or reveal the client's error text. Regenerating Forever signatures from 71346 preserved all 71309 return, argument and array entries. Regeneration from 71427 changed only the build attribution.
+The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitly set `SecureHooksAllowed=false` for 22 censused functions on Era 71313 and 23 on Forever 71346, 71427 and 71542. These include the global `Mixin` and the namespace member `C_RestrictedActions.CheckAllowProtectedFunctions`. The harness rejects a hook on the original client slot before replacing it. The error text is local. The pins do not establish dynamic `setsecurehookforbidden` behavior or reveal the client's error text. Regenerating Forever signatures from 71346 preserved all 71309 return, argument and array entries. Regeneration from 71427 changed only the build attribution.
 
 ### Legacy critter summon
 
@@ -515,3 +515,84 @@ Added for CTProbe v5 to v7 (source-reviewed 2026-11-27, #240):
 ## Level 9 implementation sources
 
 What `tests/harness.lua`, `tests/fake_typed.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, `tests/fake_character.lua`, `tests/fake_capi.lua`, `tests/fake_capi_state.lua`, `tests/fake_widgetstate.lua`, `tests/fake_secure.lua`, `tests/fake_uisource.lua`, `tests/fake_recorded.lua`, `tests/fake_measured.lua`, `tests/fake_final.lua` and `tools/entry_runner.lua` add at level 9 (#385 to #393, #396, #399, #406, #408 to #410, #415). "Source" is Blizzard's UI source (wow-ui-source, classic_era 1.15.9 and forever 1.60.1). "Chosen" is neither measured nor documented; a census or CTProbe reading can replace it. A mock always wins. Level 8 and below keep their old answers unless a row states "All levels". Each such row names its gap in `tools/ctprobe/gaps.json` (for example gap U1).
+
+## Visual capture
+
+### Forever build 71542
+
+The clean 1.60.1.71542 census (interface 16001) listed 47,653 globals. The global function list, namespaces, widget methods, templates, enums and event signatures match 71427. The census adds `actionbook-encount-state` and omits six transient quest cache CVars. Differences in named frames and table contents can depend on the character and open windows. The [matching UI source](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5) changes language controls and a subscription override. Regeneration gave the same inherited methods. The loaded `Mainline/ContainerFrame.lua` still creates `BackpackTokenFrame` under `UIParent` on line 2456. This supports the expected parent on 71542. The previous W13 observation remains a 71427 reading.
+
+Item, trait, console and query replays keep the original measurement build. The offline pilot can run on 71542 with the 71427 archives only when it consumes no measured calls and reports the build mismatch. Archived data earns no current measurement credit. Idle cursor, collection filter and console behavior on 71542 use the 71427 model pending new observations.
+
+### Era panel calibration
+
+Era 1.15.9.71313 recorded six clicks at 5120 × 1440, effective UI scale 0.90 and locale enUS. The viewport measured 3034.07 × 853.33 UI units. Both panel images measured 878 × 678 physical pixels. Chromium delivered all six saved positions to the same buttons in order. Lua replay confirmed the sequence.
+
+| Target | Game and browser receiver |
+| --- | --- |
+| Plain button | Plain button |
+| Overlap | Higher frame level |
+| Mouse disabled on cover | Lower button |
+| Transparent cover | Upper button |
+| Inset, left edge then center | Lower button then upper button |
+
+The Era Classic `SharedUIPanelTemplates.xml` sets the small font and the atlas sizes. Its stock resize function reads the label’s natural width, adds 24 units and adds twice the left side width of 35. Without these inputs the offline tab was only 24 units wide.
+
+| Width in UI units | Game | Lua | Chromium |
+| --- | ---: | ---: | ---: |
+| Sample tab | 150.30 | 151.48 | 151.48 |
+| Clipped label | 123.85 | 122.07 | 122.78 |
+
+The extracted media and the mounted installation supplied the same five resolved assets. The Friz file matched Forever byte for byte. Applying the [Forever estimate](#forever-panel-calibration) to Era left differences of up to three physical pixels in Lua and two in Chromium for these two widths. This sample does not establish general glyph accuracy.
+
+The tab ends use recorded regions of sheet 4707839. The two centers are **inferred** from the uniform strips on that sheet and the heights of the adjacent ends. The viewer samples one column at rows 1–42 and 45–80, counting from zero. It reports the estimate separately from the recorded atlas data. The first screenshot includes the game’s capture message. Exclude that overlay from visual judgments.
+
+### Forever panel calibration
+
+The 1.60.1.71542 fixture recorded seven clicks at 5120 × 1440 with effective UI scale 0.64. The UI viewport was 4266.67 × 1200. Both screenshots showed a 624 × 482 pixel panel. Cursor coordinates used the 768-unit vertical space, with the origin at the bottom left. For this capture, the browser replay used the recorded X and `768 - Y`.
+
+| Interaction | Native receiver | Browser replay |
+| --- | --- | --- |
+| Plain button | Plain button | Matched |
+| Overlapping buttons | Higher frame level | Matched |
+| Cover with mouse disabled | Lower button on both clicks | Matched twice |
+| Cover at zero alpha | Transparent upper button | Matched |
+| Button with a 36-unit left inset | Lower button near the edge, upper button in the center | Matched both |
+
+The screenshot showed the lower button through the transparent one. The scroll sample showed the bottom of the first line and the complete second line. The higher frame stratum painted over a higher frame level. The measured tab width was 78.33 UI units after the panel opened. The measured text width for “Clipped at right edge” was 123.33.
+
+The optional Chromium suite now replays the seven recorded positions through a live offline session. It compares each displayed receiver with the capture and checks the saved click count. Only anonymized coordinates and receiver IDs enter this test.
+
+The pinned Forever `SharedUIPanelTemplates.xml` assigns `GameFontNormalSmall` to the tab. The recorded font height is 10 UI units. Stock active sides measure 35 × 42 and 37 × 42. Inactive sides measure 35 × 36 and 37 × 36. The XML tiles `_uiframe-activetab-center` and `_uiframe-tab-center` horizontally. The original atlas list omitted names that start with an underscore. The corrected generator includes 128 more names across both source trees. A follow-up `C_Texture.GetAtlasInfo` capture on Forever 71542 supplied both centers. Each uses the first pixel column of its sheet, starting one pixel below the top. The active strip is 1 × 42 on file 4707839. The inactive strip is 1 × 36 on file 8168849. The renderer takes the width from both anchors and uses the recorded height. It isolates the single column so the next column cannot bleed into the fill.
+
+The final replay used the 71542 harness, its matching UI source and locally extracted 71542 assets. Lua’s tab width changed from 80.32 to 78.33 UI units, matching the game. For the clipped label, Lua’s estimate changed from 126.67 to 122.50. This leaves a difference of one physical pixel. Chromium measured 118.41 before calibration and 123.34 after it. The native width was 123.33.
+
+The browser uses an **inferred** Friz font size for the matching Forever font file and an explicit physical display. It rounds the requested line height to the nearest physical pixel and uses one additional pixel for the font size. This rule applies from 10 through 45 rounded physical pixels. Browser font sizing has no effect on the Lua getters or other font files.
+
+The calibration used 20 widths. Twelve came from the two Forever W7 captures at sizes 8, 12 and 24. Six came from the short and long widget samples at sizes 10, 12 and 20. The last two were the clipped label and the tab label. The pinned tab resize function adds 20 UI units of padding. The W7 line heights imply 1.2 and 1.85625 physical pixels per UI unit in those captures. The scale does not follow from a build number alone. At a browser device scale of 1.875, mean absolute error in rounded widths fell from 13.5 to 1.8 physical pixels. One long string still differed by 10 pixels. These are calibration results on the same samples used to choose the rule.
+
+A separate Chromium check on 71542 used 182 three-character strings at UI scale 0.99. Each contained one character from ASCII 32 through 122 between two uppercase X characters, at sizes 10 and 12. At 1.85625 physical pixels per UI unit, the estimate reduced mean absolute error from 2.17 to 0.21 physical pixels. The largest difference was two pixels. These string widths do not establish individual glyph advances or kerning.
+
+The same 182 widths are **inputs** to the Lua estimate. They remain independent checks only for Chromium. On Forever 71542 with an explicit screen height, the simulator uses these samples for plain Friz text at size 10 or 12 and a rounded line height of 10–45 physical pixels. For each character it subtracts two thirds of the width of `XXX` from the corresponding sample. It scales the sum to the target line height plus one pixel and rounds once. Exact recording matches take precedence. Other strings keep the prior fallback. Width, wrapping and truncation decisions based on the samples are **inferred**.
+
+Both Forever screenshots show gold tab ends over the darker background. When all six original background regions are visible, the viewer draws the two active side pieces last within their layer and sublevel. The two center strips keep their XML order. This is an **inferred** tie-break for the 71542 stock tab. It leaves addon textures, explicit selections and simulator draw layers alone.
+
+On the 624 × 482 physical-pixel panel, the measured tab area spans columns 181–293 and rows 373–425 from the top left, starting at zero. The mean absolute difference per RGB channel there fell from 19.11 to 10.76 on a 0–255 scale. Both screenshots show the same tab state. These measurements guided the change, so they provide no independent evidence for other widgets or builds.
+
+Keep tab art and exact text boundaries provisional ([#1031](https://github.com/NullStatBonus/wow-checkthat/issues/1031)). The game installation and extracted files supplied identical resolved font, button and arrow atlas assets when each was read for 71542. No Era input result follows from this measurement.
+
+### Visibility and hidden parents
+
+On Era 71313 and Forever 71542, `Blizzard_SharedXMLBase/FrameWatcher.lua` parents a shown observer to its target. The observer’s own `OnShow` and `OnHide` scripts follow the target’s visibility. Forwarding the same event from the target would call the observer twice.
+
+In both versions of `Blizzard_StaticPopup/StaticPopup.lua`, `StaticPopup_CollapseTable` checks each dialog’s own `IsShown()` flag. Hiding the parent leaves the dialog in the list. `StaticPopup_UpdateAll` updates hidden ordinary dialogs, so a timeout can still expire.
+
+### Overlapping controls
+
+The simulator compares frame strata, frame level, ancestor stacking and creation order. The renderer uses that same comparison for frame owners and draws each owner's regions by layer and sublevel. On both clients, an opaque peer test produced B, A, B before `A:Raise()`, after raising and after lowering. The parent and child center pixels, mouse focus and callbacks agreed. The test also checked higher frame levels and strata, stable widget IDs and unchanged scene reuse.
+
+An anchored scroll child uses its resolved rectangle with scroll offsets and viewport clipping. In the overlapping window check, the copy editor received the pointer above the log close button. Closing the copy window exposed the button again. The widget readings for gap W20 include initial frame levels. Native level changes during `Raise()` remain unmeasured.
+
+### Renderer limits
+
+Level 9 can supplement the missing auction tab definitions in visual runs only. The Era auction UI inherits CharacterFrameTabButtonTemplate. The Forever Mainline auction UI inherits PanelTabButtonTemplate through AuctionHouseFrameTabTemplate. Read only layout and artwork fields from the local XML. Use recorded atlas coordinates by client. Record absent image files and unresolved layout in the scene. The viewer estimates intrinsic label sizes and scroll child positions. Browser hits use the simulated frame stack and clipping. This evidence stays separate from the in-game verdict.

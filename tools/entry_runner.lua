@@ -599,6 +599,10 @@ local function run(spec, opts)
     local jns = {}
     assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
     local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")(hostRequire)()
+    if opts.visual then
+        H.visual = opts.visual
+        H.visualXML = hostLoadfile(root .. "/tests/fake_xml.lua")("visual")
+    end
     local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
@@ -1422,6 +1426,7 @@ local function run(spec, opts)
         local testSkip = {}
         for i = 3, #skip do testSkip[#testSkip + 1] = skip[i] end
         cur.testSkip = testSkip
+        if opts.visual then opts.visual.source(folder:match("[^/\\]+$"), testSkip) end
         if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
         cur.unhide = hideGlobals(hidden)
         local ns = {}
@@ -1553,6 +1558,7 @@ local function run(spec, opts)
         end
     end
     local function checked(label)
+        if opts.visual then opts.visual.take(cur.st, "assert", label) end
         if pendingChecks and type(label) == "string" then
             if absence then absence.sample(cur.nilCounts, label) end
             pendingChecks[label] = pendingChecks[label] - 1
@@ -1648,6 +1654,7 @@ local function run(spec, opts)
                     else frame = rawget(_G, frame) end
                 end
                 if type(frame) ~= "table" then error("ctx.click: expected a frame or global frame name", 2) end
+                if opts.visual then opts.visual.clicking(frame) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
                     error(("ctx.click: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
@@ -1663,12 +1670,14 @@ local function run(spec, opts)
                     local sc = rawget(frame, "scripts")
                     local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
                     if type(fn) == "function" then
+                        if opts.visual and ev == "OnClick" then opts.visual.callback(frame, fn) end
                         local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, ...))
                         if not r[1] then error(("ctx.click %s threw %s"):format(ev, tostring(r[2])), 3) end
                     end
                     local hk = rawget(frame, "hooks")
                     if type(hk) == "table" and type(hk[ev]) == "table" then
                         for _, hfn in ipairs(hk[ev]) do
+                            if opts.visual and ev == "OnClick" then opts.visual.callback(frame) end
                             local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, ...))
                             if not r[1] then error(("ctx.click %s hook threw %s"):format(ev, tostring(r[2])), 3) end
                         end
@@ -2280,12 +2289,25 @@ local function run(spec, opts)
             cur.st.interactions = (cur.st.interactions or 0) + 1
             return leave(frame)
         end
+        if opts.visual then
+            ctx.capture = function(label, bindings)
+                assert(type(label) == "string" and label ~= "", "ctx.capture needs a label")
+                return opts.visual.take(cur.st, "checkpoint", label, ctx, bindings)
+            end
+        end
         return ctx
     end
     local function runHook(name, args, counts, mocks)
         lend()
         if opts.testCallbacks then opts.testCallbacks.observe = cur.st.observeTestCall end
         local r = pack(cur.st.pathCall(pcall, hooks[name], ctxFor(counts, mocks), unpack(args, 1, #args)))
+        if opts.visual then
+            if r[1] then
+                local ok, err = pcall(opts.visual.finish)
+                if not ok then r = pack(false, err) end
+            end
+            opts.visual.take(cur.st, r[1] and "end" or "failure")
+        end
         if opts.testCallbacks then opts.testCallbacks.observe = nil end
         giveBack()
         return r
@@ -2370,6 +2392,7 @@ local function run(spec, opts)
             if not dtoc then return "MISSING" end
             if inspect then return { name = n, fields = H.tocFields(dtoc) or {}, deps = dependencies(dtoc) } end
             if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
+            if opts.visual and not stockToc then opts.visual.dependency(n) end
             local seen = { [name:lower()] = true, [n:lower()] = true }
             for _, a in ipairs(curList) do seen[a.name:lower()] = true end
             local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true, xmlCaseless = l9, l9 = l9 }

@@ -15,13 +15,14 @@
 | Test a known failure without editing the addon | [Break the counter in a copy](#break-the-counter-in-a-copy) |
 | Use the game's UI code or find a simulation assumption | [Check what supplied the answer](#check-what-supplied-the-answer) |
 | Check a plan against the addon and cut extra trips | [Check a plan before handoff](#check-a-plan-before-handoff) |
+| Test what the addon draws or where a click lands | [First browser check](visual-setup.md) · [Verify the rendered handoff](#verify-the-rendered-handoff) |
 | Ask a player for missing evidence | [Hand off a visual check](#hand-off-a-visual-check) |
 | Turn a failed value into a repeatable test | [Replay a discrepancy](#replay-a-discrepancy) |
 | Integrate with an existing project | [Repository and CI layout](adopting.md) · [Coding agent procedure](agent-integration.md#procedure) |
 
 ## Start from a known toolkit
 
-Run `ct doctor --tools`. Use **1.5.0** or a compatible newer toolkit for these examples. An older download may lack these commands. When reviewing an unreleased change, use the tools and examples from the same [development checkout](setup.md). The in-game addon alone does not install the CLI.
+Run `ct doctor --tools`. Use **1.6.0** or a compatible newer toolkit for these examples. An older download may lack these commands. When reviewing an unreleased change, use the tools and examples from the same [development checkout](setup.md). The in-game addon alone does not install the CLI.
 
 Run these examples in a writable folder containing copies of [HelloCT](../examples/HelloCT/README.md) and [RowCheck](../examples/RowCheck/README.md) from the toolkit's `examples/` directory. Keep generated files outside the installation. Use only trusted addons and hooks. Tests execute local Lua.
 
@@ -83,12 +84,11 @@ Check `uiSourcePin` and `uiSourceProviders` on **each** client. A count shows th
 
 Start with a small foundation plan that exercises the systems every feature needs. Run the same code paths players use. For example, let the real command show an alert, assert the frame is shown and read its text through the addon's entry. Leave the player one question. Does the text fit on screen?
 
-From the toolkit root, try the [foundation example](../evals/ct-test-plan/fixtures/SampleAddon/plans/foundation.yaml) or the [bag counter](../examples/HelloCT/plans/hello.yaml). Only run trusted addon sources, tests and hooks.
+Copy the toolkit’s `evals/ct-test-plan/fixtures/SampleAddon` folder beside `HelloCT` in the same writable folder. Try the [foundation example](../evals/ct-test-plan/fixtures/SampleAddon/plans/foundation.yaml) or the [bag counter](../examples/HelloCT/plans/hello.yaml).
 
 ```sh
-sample=evals/ct-test-plan/fixtures/SampleAddon
-ct check-plan "$sample" "$sample/plans/foundation.yaml" --out build/foundation.json
-ct check-plan examples/HelloCT examples/HelloCT/plans/hello.yaml --out build/hello.json
+ct check-plan SampleAddon SampleAddon/plans/foundation.yaml --build-dir build/foundation --out build/foundation.json
+ct check-plan HelloCT HelloCT/plans/hello.yaml --build-dir build/hello --out build/hello.json
 ```
 
 The foundation uses one character. Eight cards cover startup, a settings change, persistence after reload, the real alert, its label, dismissal, restoration and a quiet error log. The same [scenario](../evals/ct-test-plan/fixtures/SampleAddon/tests/test_foundation.lua) carries state across the reload. A [fault](../evals/ct-test-plan/fixtures/SampleAddon/tests/faults.json) prevents the alert from opening. A test that accepts that fault blocks handoff.
@@ -122,9 +122,27 @@ With absence evidence, `check-plan` report format 2 includes raw `nilReads` and 
 
 Give CI the same command. Supply all plans for one addon in import order to check the whole journey. Use `--expect-version VERSION` for a fixed target, `--ui-source` for verified local UI code or `--hooks FILE` for one plan's trusted replay hooks. The check creates missing imports in `build/`. Recompile stale ones explicitly with `ct compile plans/NAME.yaml -o build/NAME.ct`. Rerun after edits to plans, reviews, tests, hooks, addon or toolkit. An import digest covers the compiled plan only.
 
-An exit code of zero and `ready: true` mean the reviewed import passed offline. The report separates exact flow replay, real addon tests with their confidence and controls, and outstanding live observations on each client. Inspect any `partialSources` against the source. Rehearsal supplies expected facts and player verdicts. It cannot prove native event delivery or visual correctness. Keep diagnostic results marked unverified.
+For a format 1 plan, an exit code of zero and `ready: true` mean the reviewed import passed offline. Format 2 also requires the rendered handoff below. The report separates exact flow replay, real addon tests with their confidence and controls, and outstanding live observations on each client. Inspect any `partialSources` against the source. Rehearsal supplies expected facts and player verdicts. It cannot prove native event delivery or visual correctness. Keep diagnostic results marked unverified.
 
 Use `--category ID` for a subset or `--retry ID` for a retry. Repeat either flag to add steps or categories. For example, add `--retry display --done alert` if the same run already proved the alert is open and it is still visible. Only the label needs another look. A new run needs fresh prerequisites. These options change the suggested route only. All offline checks still run.
+
+### Verify the rendered handoff
+
+For a format 2 plan, include the browser review in the exact-import gate. Keep the existing version 1 review file with scenario, assertion and live observation mappings.
+
+```sh
+ct check-plan ADDON plans/rendered.yaml --visual --art /path/to/private/art --out build/visual.json
+```
+
+Use your [extracted artwork or matching installation](addon-tests.md#private-artwork). Replace `--art DIR` with `--wow DIR` to read the installation. Reserve `--visual-profile synthetic` for controlled examples such as the [first rendered plan](visual-setup.md). Inspect the report for each client. Check that each required card, target, browser observation and input callback passed at its reviewed checkpoint. A missing, incomplete or failed observation blocks the rendered handoff. The input must hit the bound frame freshly before invoking its one Lua callback. A terminal `ctx.click` cannot establish that hit. Version 1 plans keep their ordinary offline gate. A version 2 handoff requires `--visual`.
+
+With `--out build/visual.json`, the tool also writes `build/visual.junit.xml`. Keep the JSON and any diagnostic crops private. Exit 0 means the requested checks passed. Exit 1 reports a regression, 2 an invalid request or infrastructure error, and 3 incomplete visual evidence. A pending player check stays open.
+
+Keep source files and media stable until verification finishes. CheckThat records each plan’s inputs before replay and checks them after the final control. This includes the addon, its declared sibling dependencies, nested XML includes, shared Lua files and harness. The runner also records sibling addons when it loads them on demand. It also checks the fonts and textures the renderer requested, including missing files that appear during the run. A changed input invalidates the handoff. Run the same command after edits finish. The report’s `visual.inputs` digest identifies the verified sources and media without including the media paths.
+
+A passing checkpoint requires a completed Lua test on the same client build. If the runner stops after the browser takes a screenshot, the card stays incomplete.
+
+The browser observes a synthetic client scene. Keep native-only card judgments explicit in the review and hand them to the player. The browser report does not settle a player's in-game verdict. For native clipping, compare against the exact client build, display scale, assets and on-screen result. Read the [rendered card format](authoring-plans.md#declare-rendered-checks) and [test binding example](addon-tests.md#verify-rendered-plan-cards) before adding card checks.
 
 ## Hand off a visual check
 

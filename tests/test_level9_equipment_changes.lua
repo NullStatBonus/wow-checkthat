@@ -95,20 +95,29 @@ test("Forever unlearned spells return no slot or bank", function()
     end, W.FOREVER)
 end)
 
-test("Forever invalid inventory slot names return no values for all current readings", function()
-    W.withRealData()
+test("Forever invalid inventory slot names return no values for all captured readings", function()
+    W.withMeasured(nil)
     local rows = H.measuredValues("forever").GetInventorySlotInfo
+    W.withMeasured("tests/fixtures/measured-values-none.json")
     W.final(function(_, st)
-        local checked = 0
+        local current, archived = 0, 0
         for key, row in pairs(rows) do
-            if row.build == st.surface.build and row.n == 0 then
+            if row.n == 0 then
+                if row.build == st.surface.build then
+                    current = current + 1
+                else
+                    T.eq(row.build, "1.60.1.71427")
+                    T.eq(st.surface.build, "1.60.1.71542")
+                    archived = archived + 1
+                end
                 local args = {}
                 for word in key:gmatch("[^,]+") do args[#args + 1] = tonumber(word) or word end
                 T.eq(select("#", GetInventorySlotInfo(unpack(args))), 0, key)
-                checked = checked + 1
             end
         end
-        T.ok(checked >= 42)
+        T.ok(current + archived >= 42)
+        T.eq(select("#", GetInventorySlotInfo("UnknownSlot")), 0)
+        T.eq(select("#", GetInventorySlotInfo(99)), 0)
         T.eq(GetInventorySlotInfo("HeadSlot"), 1)
         T.eq(select("#", GetInventorySlotInfo("HEADSLOT")), 3)
     end, W.FOREVER)

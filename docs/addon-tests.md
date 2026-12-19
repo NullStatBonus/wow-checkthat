@@ -6,6 +6,8 @@
 
 ---
 
+**Visual testing** · [Setup and Playwright MCP commands](visual-setup.md) · [Open the tabbed guide locally](visual-setup.html) for Claude Code, Codex or agy.
+
 `ct test` runs Lua unit tests for your addon in a fake WoW Classic client—without opening the game. You get each client's measured functions, enums, events, load order, saved variables, combat lockdown, dialogs, chat, tooltips, virtual clock, the nil-read report, and a report of the game calls that answered nothing ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)). Each test gets a fresh load of your addon on every client your TOC files target.
 
 `ct test` needs LuaJIT (`ct doctor --tools` checks your setup; see [Set up the tools](setup.md)). For copy-pasteable patterns (Era vs. Forever API splits, async item loads, combat drivers, character switching, chat filters, and CTProbe recordings), see the [Testing cookbook](recipes.md).
@@ -37,6 +39,113 @@ ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.js
 ```
 
 HelloCT ships both Classic Era and WoW Forever TOCs, so the runner executes both tests on each client. A fresh load can list `HelloCTDB` under `Globals read as nil in this run`. The saved variable starts as `nil` until the addon initializes it.
+
+## Optional browser review
+
+Use a toolkit with ctx 9 for these options. Ordinary tests need no visual assets, server, Node or browser. From a [working copy](visual-setup.md#preview-a-test-without-installing-playwright), save `index.html` and `scenes.json` under a private output directory. Choose a dedicated directory for each recording you want to keep. A repeat run replaces the previous timeline. It works without Node or a WoW installation.
+
+```sh
+ct test examples/RowCheck --render build/row-view --capture-interval 250
+```
+
+Open the HTML file locally. Choose a client and test. Play the timeline or select a step. Click a widget to inspect its identity, bounds, clipping, opacity and input state. Save PNG exports the scene. The warning list identifies incomplete rendering, including unresolved anchors, approximate text measurements and missing art. A font file that Chromium cannot load or an atlas without usable coordinates makes the affected visual evidence incomplete.
+
+Level 9 capture records assertions, the end of a test and hook failures. The optional interval samples after virtual frames at the requested number of milliseconds. A test can make several UI changes while time stands still. Add a checkpoint for each state you need. Consecutive identical frames share one scene. A reload starts a new widget identity range.
+
+To check overlapping windows, capture before and after `Raise()` or `Lower()`. For peers with equal strata and frame level, the viewer uses the same parent and child order as mouse focus. A change in that order creates a distinct scene even when the controls keep their size and position. Use `painted` for what you can see and `receivesPointer` for what you can click. A transparent frame can intercept input.
+
+```lua
+local driven = ctx.capture and ctx.capture("row.select")
+if not driven then ctx.click(ctx.ns.selectLast) end
+ctx.eq(RowCheckDB.selected, 12, "last row selected")
+```
+
+### Private artwork
+
+Use `--art DIR` for a local extracted tree containing `Interface` and `Fonts`, or files named by numeric file ID. The resolver also checks client and build subfolders such as `era/1.15.9.71313/`. An optional `listfile.csv` maps IDs to paths with rows like `123;Interface/Icons/example.blp`. It reads the tested addon's own referenced media from its folder.
+
+Use `--wow DIR` for a local installation with `.build.info`, `Data` and the matching build. This requires the ANSI build of CascLib 3. Set `CT_CASCLIB` to the absolute library path if needed. PNG files and supported fonts work directly. For BLP and TGA, install Pillow in the Python environment used by `ct`. No assets are downloaded. The private cache is under `$XDG_CACHE_HOME/checkthat/visual` or `~/.cache/checkthat/visual`. Keep captures, recordings, images and baselines local. They can contain displayed text and artwork.
+
+The viewer draws the fake client's UI. The optional auction tab supplement uses the local Blizzard XML source when available and flags the fallback. Supplied fonts affect browser text drawing. With an explicit `ctx.character` screen size and the matching Friz file on Forever or [Era 71313](contracts.md#era-panel-calibration), the viewer [estimates font size and line height](contracts.md#forever-panel-calibration) on the physical pixel grid. Inspect the widget for both estimates. Comparison reports list affected widgets under `estimatedFontIds`. Rendered plan checks identify estimated font metrics in the detail. The simulator on Forever 71542 and Era 71313 also [estimates Friz widths](contracts.md#forever-panel-calibration) from saved samples for plain text at sizes 10 and 12. This estimate requires an explicit screen height and works without local font files. Native measurements, frame rendering, protected input and server responses still require in-game checks.
+
+### Compare approved screenshots
+
+Install Node and Playwright with its matching Chromium separately for this step. Make the package available to Node through the toolkit's module path or `NODE_PATH`. Use the same Playwright and browser versions, platform, scale and local art on each run.
+
+```sh
+ct visual approve build/row-view --name "last row survives reload"
+ct visual test build/row-view --name "last row survives reload"
+```
+
+Inspect the scenes before approval. The default baseline catalog is a sibling directory named `<capture>.baselines`. Use the same `--name` filter for approval and testing. Approval replaces the selected catalog atomically. Specify `--baselines DIR` to keep references separately. Test mode leaves references unchanged. It checks control state, bounds, clipping, overlap and pixel differences. Review `visual-results/results.json`, `junit.xml`, actual PNGs and the expected and difference PNGs for changed scenes. A changed or missing reference or a layout error fails comparison. Warnings alone give an incomplete verdict, a JUnit failure and exit status 3. Failed or incomplete comparisons cannot be approved. Only approve references from trusted local tests.
+
+### Drive a paused test
+
+The bundled RowCheck test already has the checkpoint above. Select one test and client. Start the session and open the private loopback URL printed in the terminal.
+
+```sh
+ct test examples/RowCheck --client era --name "last row survives reload" \
+  --render build/interactive --live --pause-at row.select
+```
+
+Click, scroll, hover, drag and type in the scene. Advance the virtual clock manually or let it run. Use Inspect to examine a widget. Resume test returns control to Lua. The checkpoint returns true after a successful click, key, edit, drag or scroll. A static capture or a pause with observation only returns false. The helper is absent outside visual runs. Always assert the resulting Lua state.
+
+If the browser rejects a stale target before it sends input to Lua, select a current control and try again. If an input handler throws, restart the test. A handler can change state before it fails. CheckThat stops that session and leaves any earlier recording untouched. A new `input.json` requires a unique test match. Narrow `--name` if several tests reach the same pause.
+
+Playwright can use the same URL. Locate controls by role or within `#scene` by `data-name` or `data-id`. Await `page.evaluate(() => window.ctView.idle())` after input. Click `#resume` and check the terminal result. Only the local test controls game events. Sessions expire after 30 minutes.
+
+```sh
+ct test examples/RowCheck --client era --name "last row survives reload" \
+  --pause-at row.select --replay-input build/interactive/input.json \
+  --render build/replayed
+```
+
+Replay requires the same test, client, build, checkpoint and scene. It checks the sequence and hit targets again. A moved or hidden target can invalidate a recording.
+
+### Verify rendered plan cards
+
+Start with an existing Lua test that opens your window or changes a control. A good first check is a label with a known expected value that must fit in its viewport. Follow [Set up visual testing](visual-setup.md#run-your-first-rendered-plan), then prepare these files for the handoff gate.
+
+1. Put the Lua test in `MyAddon/tests/`. Give it a `scenario`, list its card IDs in `predicts`, start the workflow with `ctx.run("start")`, and add guarded `ctx.capture` calls using the actual frame references.
+2. Register the scenario and the exact assertion labels required on each client in `MyAddon/tests/scenarios.json`. Use a distinct label for each card in that scenario.
+3. Add a detecting fault for each critical scenario in `MyAddon/tests/faults.json`. All foundation scenarios and, by default, feature scenarios require a fault. Only a noncritical feature may set `"critical": false` on its review card.
+4. Use [plan format 2](authoring-plans.md#declare-rendered-checks) in `plans/rendered.yaml`. Declare `visual:` on every expanded card, including `exclude: nonvisual` or `exclude: native-only` where appropriate. Each selected client needs at least one rendered check.
+5. Put a format 1 review in the sibling `plans/rendered.review.json`. Map every expanded card ID to its review entry, naming `place` for foreground cards, `scenario` and `check` for instrumented cards, `after` for prerequisites, and `live` for every player verdict. See [RowCheck's review](../examples/RowCheck/plans/rendered.review.json) and [Connect cards to tests](verification.md#connect-cards-to-tests).
+6. Supply local fonts and art with `--art DIR` or `--wow DIR` where required. Missing visual dependencies produce an incomplete result (exit 3).
+
+In [RowCheck's test](../examples/RowCheck/tests/test_selection.lua), the test selects row 12, reloads and checks the restored state. It captures immediately after the named assertion `selection facts`, before closing the panel:
+
+```lua
+if ctx.capture then
+    ctx.capture("row.restore", { SelectedLabel = ctx.ns.last })
+end
+```
+
+Here `row.restore` is the card ID, `SelectedLabel` is the plan's target alias and `ctx.ns.last` is the actual FontString from the current load. Use your own frame reference, including a child of a named global frame if needed. Keep the original Lua assertions. See [the scenario manifest](../examples/RowCheck/tests/scenarios.json) for its required labels. Run the selected test with `--render` and inspect its checkpoint in the local HTML file. Check the screen size, bounds, font, clipping and warnings.
+
+For input, RowCheck places its checkpoint before the existing click:
+
+```lua
+local driven = ctx.capture and ctx.capture("row.select", { SelectButton = ctx.ns.selectLast })
+if not driven then ctx.click(ctx.ns.selectLast) end
+ctx.eq(RowCheckDB.selected, 12, "last row selected")
+```
+
+For an input card, the browser must hit the bound button at its center and invoke its callback once. Keep any fallback click in the branch for ordinary terminal tests. A direct `ctx.click` or `Button:Click()` on the reviewed target during browser input invalidates the result. A second button click inside the callback also fails. For an observation after an action, call `ctx.capture(cardID, {alias = frame})` immediately after the named assertion, before changing the state or advancing time. A read-only checkpoint submits no input. A frame from a previous load, a missing alias, an ambiguous text child or a repeated checkpoint blocks the check.
+
+```sh
+ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json
+```
+
+Use the synthetic profile only for synthetic fixtures. It allows controlled fallback font rendering. The default local profile uses the supplied media and requires the applicable art and font dependencies. Use `--art DIR` or `--wow DIR` for local assets where needed. A missing dependency is incomplete. The report ties each observation to the reviewed import, client, scenario and card. Each required check must pass. Exact text, containment, centering, visible paint and pointer hits use settled browser measurements. Browser evidence stays separate from Lua assertions, review evidence and in-game results.
+
+On failure, inspect `plans[].visual.cases[]` in the JSON for the client, scenario, card, check ID, status and detail. Open the diagnostic crop beside the report if one was saved. The matching JUnit report is `build/rendered.junit.xml`.
+
+- For a missing or repeated checkpoint, check the review's scenario and assertion label, the card ID and whether the test reached the checkpoint exactly once.
+- For incomplete rendering, resolve the reported font, art or frame binding, and confirm the Lua test completed.
+- For failed text, fit or pointer checks, inspect the scene using the same fixture, client and checkpoint. Fix the layout or input handler and rerun the full gate on both clients.
+
+See [Verify the rendered handoff](verification.md#verify-the-rendered-handoff) for exit codes and repeatable evidence. Keep the native observations open.
 
 ## Write tests
 
@@ -322,6 +431,7 @@ These helpers act in the fake client. The input helpers accept a frame or its gl
 
 | Helper | What it does |
 | --- | --- |
+| `ctx.capture(label[, bindings])` | Optional ctx 9, level 9. Available during visual capture only. Record the current scene and optionally pause for input. For a rendered plan, label is the card ID and bindings maps its target alias to the live frame. |
 | `ctx.click(frame, button)` | Dispatches a click, defaulting to `"LeftButton"`. Checks visibility and whether the frame accepts input. |
 | `ctx.hover(frame)`, `ctx.leave(frame)` | Exercise enter and leave scripts. Moving to another target leaves the previous one. Omit the frame from `ctx.leave()` to leave the current target. |
 | `ctx.type(editBox, text, pressEnter)` | Focuses the box, inserts characters and dispatches `OnChar` and `OnTextChanged`. Pass `true` to dispatch `OnEnterPressed` after typing. |
@@ -1923,7 +2033,7 @@ For binding tests, supply `ctx.character({bindings={list={{command="MOVEFORWARD"
 
 With local client source, restart the test process after you change source files. The loader caches file contents for that process and creates a fresh environment for each run. Utility functions can still depend on simulated native calls. Check visual layout, variable row heights and input timing in game.
 
-`ct test` models Classic Era and WoW Forever from measured client censuses and Blizzard UI source. Use the table below to see what `ct test` proves offline and what still belongs in a short [in-game plan](authoring-plans.md):
+`ct test` models Classic Era and WoW Forever from measured client censuses and Blizzard UI source. Chromium checks simulated layout, bounds and clipping with local assets, plus a reviewed center click and its callback. Native font rendering, protected or combat input and live server responses still need WoW. See [RowCheck's rendered selection](../examples/RowCheck/README.md#verify-rendered-selection) for the browser-to-game handoff. Use the table below to see what `ct test` proves offline and what still belongs in a short [in-game plan](authoring-plans.md):
 
 | Area | Modeled in `ct test` | Test in live WoW instead |
 | --- | --- | --- |
@@ -1969,7 +2079,7 @@ With local client source, restart the test process after you change source files
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
 - **Interactions.** Reports count calls to `ctx.moveCursor`, `click`, `hover`, `leave`, `type`, `key`, `drag`, `scroll`, `settle`, `slash` and `entry`, including attempts that raise. Switching hover targets counts once. Use named assertions to verify results.
 - **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors.
 - **Durability alerts.** Set `ctx.character({ equipment = { [16] = { id = 123, pendingAlertStatus = 1 } } })`. Call `UpdateInventoryAlertStatus()` to apply all pending values once. Read the main hand with `GetInventoryAlertStatus(9)`. Use 0 for clear, 1 for warning and 2 for critical. Zero durability still forces 2. A repair clears pending warnings on repaired items.

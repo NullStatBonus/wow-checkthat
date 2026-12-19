@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+
+- New: **Settings shortcut.** Select Menu, then Settings on the test card. Your run stays open.
+- New: **Visual tests.** Addon authors can check text, layout and clicks in a browser before they test in the game.
+- New: **Plan version 2.** CheckThat accepts plans with visual checks and keeps your version 1 plans and runs.
+
 ## 1.5.0
 
 - New: **Focused runs.** Use the focus command from your guide to run the selected categories.

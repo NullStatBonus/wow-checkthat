@@ -4196,6 +4196,8 @@ for _,client in ipairs({"era","forever"}) do
             activities={[11]=activity("A",2,3),[12]=activity("B",2,3),[21]=activity("C",120,0)},
             savedRoles={tank=true,healer=false,dps=false}}
         local f=LFGListingFrame
+        LFGParentFrame:Show()
+        f:Show()
         st.fireEvent=function(event,...)
             for _,b in ipairs({f,f.PostButton,f.BackButton,f.GroupRoleButtons.RolePollButton}) do
                 if b:IsEventRegistered(event) then b:GetScript("OnEvent")(b,event,...) end
@@ -12981,6 +12983,8 @@ for _,client in ipairs({"era","forever"}) do
                 members={{memberId=1,faction=1,isSelf=true,role=Enum.ClubRoleIdentifier.Owner},{memberId=2,faction=2}}}},
             finder={enabled=listed==true,postings=listed and {{clubId=12,clubFinderGUID="A",name="Oak",minILvl=15,
                 recruitmentFlags=0,comment="Members wanted",recruitingSpecIds={},recruitmentLocale=11}} or {}}}})
+        -- Initialize the Communities panel before opening its standalone dialog.
+        T.eq(CommunitiesFrame:IsShown(),false)
         return st
     end
     test(label.."stock dialogs load without locale fixtures and accept a later locale",function()

@@ -1,6 +1,6 @@
 # Testing cookbook
 
-Copy-pasteable `ct test` recipes for the problems WoW Classic addon developers hit most often. Each snippet runs on both Classic Era and WoW Forever with `ct test MyAddon` ([Test your addon's Lua](addon-tests.md)).
+Copy-pasteable recipes for the problems WoW Classic addon developers hit most often. Run the Lua snippets on Classic Era and WoW Forever with `ct test MyAddon` ([Test your addon's Lua](addon-tests.md)).
 
 ## 1. Test an Era vs. Forever API split
 
@@ -182,3 +182,23 @@ end)
 ```
 
 To change a mock mid-test (for example, money dropping after a purchase), call `ctx.mock("GetMoney", { returns = { 990000 } })` inside the test function.
+
+## 7. Check for clipped labels and blocked buttons
+
+[Copy the example into a working folder](visual-setup.md#preview-a-test-without-installing-playwright). Record its offline widget states.
+
+```sh
+ct test examples/RowCheck --render build/row-view --capture-interval 250
+```
+
+Open `build/row-view/index.html`. Select either client and the `last row survives reload` test. Inspect the final label and scroll area for clipping. You can inspect this capture without installing Playwright.
+
+For automated browser checks, [install Playwright and Chromium](visual-setup.md#install-the-browser-once) and run the plan from the same working folder.
+
+```sh
+ct check-plan examples/RowCheck examples/RowCheck/plans/rendered.yaml --visual --visual-profile synthetic --build-dir build/rows-rendered --out build/rows-rendered.json
+```
+
+Look for both clients to pass the selection and restored-label cards. The browser hits the bound button, drives its Lua callback, and checks the label's rendered text, clipping and paint after reload. Use the [rendered card binding example](addon-tests.md#verify-rendered-plan-cards) and the default local asset profile for your own addon. An incomplete or failed required visual check blocks handoff. Native drawing and protected input still require game checks.
+
+To explore a UI before writing those assertions, [drive a paused Lua test in the browser](addon-tests.md#drive-a-paused-test). For repeatable screenshot comparisons on approved scenes, see [Compare approved screenshots](addon-tests.md#compare-approved-screenshots).

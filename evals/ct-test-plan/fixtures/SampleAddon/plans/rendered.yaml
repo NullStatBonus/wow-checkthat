@@ -1,0 +1,113 @@
+ct: 2
+kind: plan
+addon: SampleAddon
+title: SampleAddon foundation
+purpose: foundation
+preamble: "Use one character out of combat with test settings off. If interrupted, type /sample testsettings off."
+commands: [/sample]
+logs:
+  facts: {global: CheckThatDB, path: global.facts, format: strings, cap: 100}
+  debug: {global: SampleAddonDB, path: log.entries, format: entries, cap: 200}
+  errors: {global: CheckThatDB, path: global.errors, format: strings, cap: 100, quiet: true}
+sections:
+- id: startup
+  title: Load and version
+  steps:
+  - id: version
+    visual: {exclude: nonvisual}
+    title: Check the version
+    auto: true
+    verify: [assertions]
+    action: {kind: manual, text: CheckThat reads the addon version.}
+    expect: SampleAddon 1.2.0 is running.
+    call: {addon: SampleAddon, entry: version}
+    assertions:
+    - {kind: fact, source: facts, addon: SampleAddon, key: entry.version, op: eq, value: 10200, label: Version matches}
+- id: profile
+  title: Test settings
+  steps:
+  - id: enable
+    visual: {exclude: nonvisual}
+    title: Start the test
+    action: {kind: manual, text: Click Run to enable test settings., commands: [/sample testsettings on]}
+    auto: true
+    expect: Test settings turn on.
+    verify: [assertions]
+    assertions:
+    - {kind: log, source: debug, contains: '[sample] test settings enabled', label: Test settings enabled}
+  - id: loaded
+    visual: {exclude: nonvisual}
+    title: Reload the settings
+    action: {kind: reload, text: Press Run to reload the game.}
+    reload: after_action
+    auto: true
+    expect: Test settings stay on after the reload.
+    verify: [assertions]
+    assertions:
+    - {kind: log, source: debug, contains: '[sample] settings loaded', label: Saved settings loaded}
+- id: signal
+  title: Alert
+  steps:
+  - id: alert
+    visual: {exclude: nonvisual}
+    title: Show the alert
+    action: {kind: manual, text: Click Run to show the alert., commands: [/sample alert]}
+    auto: true
+    expect: The alert appears in the center of the screen.
+    verify: [assertions]
+    assertions:
+    - {kind: log, source: debug, contains: '[sample] alert shown', label: Alert shown}
+  - id: display
+    visual:
+      target: banner
+      at: after
+      subject: uniqueTextChild
+      checks:
+      - {id: label, kind: text, equals: Sample alert}
+      - {id: fit, kind: fits}
+      - {id: painted, kind: painted}
+      - {id: center, kind: centered, withinPixels: 1}
+    title: Read the alert
+    action: {kind: manual, text: Look at the center of the screen.}
+    expect: "The full text Sample alert is visible. Press Pass."
+    verify: [player, assertions]
+    notes: Only the player can judge clipping.
+    call: {addon: SampleAddon, entry: display}
+    assertions:
+    - {kind: fact, source: facts, addon: SampleAddon, key: entry.display, op: eq, value: Sample alert, label: Alert label}
+- id: cleanup
+  title: Restore settings
+  steps:
+  - id: dismiss
+    visual: {exclude: nonvisual}
+    title: Close the alert
+    auto: true
+    action: {kind: manual, text: Click Run to dismiss the alert., commands: [/sample dismiss]}
+    expect: The alert disappears.
+    verify: [assertions]
+    assertions:
+    - {kind: log, source: debug, contains: '[sample] alert dismissed', label: Alert closed}
+  - id: restore
+    visual: {exclude: nonvisual}
+    title: Restore settings
+    auto: true
+    action: {kind: manual, text: Click Run to turn off test settings., commands: [/sample testsettings off]}
+    expect: The original settings are active.
+    verify: [assertions]
+    assertions:
+    - {kind: log, source: debug, contains: '[sample] settings restored', label: Settings restored}
+- id: finish
+  title: Error check
+  steps:
+  - id: errors
+    visual: {exclude: nonvisual}
+    title: Check the session
+    auto: true
+    action: {kind: manual, text: CheckThat checks the session for errors.}
+    expect: Test settings are off and no SampleAddon error appeared.
+    timeout: 5
+    verify: [assertions]
+    call: {addon: SampleAddon, entry: testing}
+    assertions:
+    - {kind: fact, source: facts, addon: SampleAddon, key: entry.testing, op: eq, value: false, label: Test mode off}
+    - {kind: log, source: errors, scope: run, contains: '[SampleAddon]', absent: true, label: No Lua errors}

@@ -41,6 +41,10 @@ Use `ct replay-flow <plan> --hooks <file>` for the authoring YAML. Omit `--hooks
 
 Check the verdict of every applicable step on each client. Use `ct offline --client both` with `offline.tocs`. When the repository supplies both TOCs and scenarios, run `ct verify-addon <addon> <plan> --expect-version <target> --offline-only` with `--hooks <file>` when applicable. Inspect the report for missing coverage. Use the full verifier with existing evidence to identify remaining live checks. See `$CT/docs/verification.md` for the report and player guide.
 
+### Rendered handoff
+
+For a rendered handoff, use `$CT/docs/visual-setup.md` for the agent, skills, Playwright, Chromium and optional Playwright MCP setup. Check `$CT/schema/test-plan-v2.schema.json` is installed. Then author `ct: 2` with one `visual` declaration on every expanded card. Use `{exclude: nonvisual}` or `{exclude: native-only}` only where applicable. Otherwise name a bound target alias, `at: before|after`, and 1–16 required checks. Use the existing version 1 review mappings and the card ID as the capture checkpoint. Bind the live addon-created frame via `ctx.capture(cardID, {alias = frame})`. The only input is a before/self center click with one callback and a required `receivesPointer` check. Follow `$CT/docs/authoring-plans.md#declare-rendered-checks` and `$CT/docs/addon-tests.md#verify-rendered-plan-cards`. Compile with reader revision 6 and run `$PY $CT/tools/ct.py check-plan ADDON PLAN --visual --out build/visual.json`. Supply local art when required. Use `--visual-profile synthetic` only for synthetic fixtures. Keep native-only judgments and real player results separate. An offline check without `--visual`, a missing observation or an incomplete rendering does not qualify a rendered handoff.
+
 ### Background example
 
 This independent observation uses the existing RowCheck facts source. The reporting callback must emit fresh evidence for this run.

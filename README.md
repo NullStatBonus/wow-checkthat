@@ -6,21 +6,24 @@
 
 ---
 
-Test your addon on **Classic Era** and **WoW Forever** before you log in. CheckThat runs your Lua against both simulated clients, shows which behaviors were exercised and guides a player through checks that need the game.
+Test your addon on **Classic Era** and **WoW Forever** before you log in. CheckThat runs your Lua on both simulated clients, checks the UI in a browser and guides players through checks that need WoW.
 
 [Offline coverage](docs/coverage.md) reaches **99.98% of weighted addon usage** on each client with modeled or measured answers. Event delivery is tracked separately.
 
 CheckThat never plays for you. Every in-game action stays a real click or keypress.
 
-![How CheckThat Works: offline Lua testing with the GitHub CLI toolkit and guided in-game testing with the CheckThat addon](docs/images/workflow.png)
+![Lua verifies row 12 was saved. Chromium checks visibility and clicks. A player checks the full label after reloading WoW.](docs/images/workflow.png)
+
+[Try the row selection example](examples/RowCheck/README.md). The browser simulates a reload. In WoW, check that every letter still fits with the game’s own fonts.
 
 ## Install & quick start
 
 - **First test?** [Set up Python and LuaJIT](docs/setup.md), then [run the starter addon](docs/getting-started.md) without WoW.
+- **Want to see what your addon draws?** [Try visual testing](docs/visual-setup.md) with the bundled example. No game files needed.
 - **Already have tests?** [Verify a workflow](docs/verification.md) on both clients, catch a deliberate defect and read the confidence report.
 - **Adding CheckThat to a project?** Start with [repository layout and CI](docs/adopting.md) or the [coding agent procedure](docs/agent-integration.md#procedure).
 - **Running a test plan in WoW?** Install **CheckThat** from CurseForge or Wago (no Python, LuaJIT, or build tools needed):
-  1. Log in and type `/ct import`, then pick **CheckThat self-test (built-in)** or paste a `!CT1!` plan string.
+  1. Log in and type `/ct import`, then pick **CheckThat self-test (built-in)** or paste a `!CT1!` plan string. Version 2 plans require CheckThat 1.6.0 or newer.
   2. Click **Start run**. Follow the card. Wait for automatic results. For a manual check, choose **Pass**, **Partial**, **Fail**, or **Skip**.
   3. Type `/reload` (or log out) so WoW saves your run. Use `/ct export` if you need to send results to someone else.
 
@@ -39,11 +42,15 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 
 ### Offline Lua testing & CI
 
-![Offline CLI Toolkit Preview showing ct test catching a Classic Era vs. WoW Forever API split and ct collect / ct report summarizing in-game run evidence](docs/images/cli-preview.png)
+![Example CLI results. An item lookup passes on Era and fails on Forever. A saved run keeps 14 items after reload and reports one failure.](docs/images/cli-preview.png)
 
 - Load each TOC, simulate events, timers, combat and reloads, and check the resulting addon state. [See the Lua test reference](docs/addon-tests.md).
 - Require named scenarios so a missing test fails CI. Change a copy of the addon to see if the intended assertion catches a [known defect](docs/verification.md#break-the-counter-in-a-copy).
 - [Load Blizzard UI code](docs/verification.md#use-blizzard-ui-code) from pinned local sources. See which conclusions rely on [assumptions](docs/support-rubric.md).
+
+### Visual testing in 1.6.0
+
+A row can be selected in Lua and still be hidden below the scroll area. [Preview a test](docs/addon-tests.md#optional-browser-review) with `ct test --render` or use [a version 2 plan](docs/authoring-plans.md#declare-rendered-checks) to catch clipped labels, covered buttons and clicks that miss their target. The browser can drive the addon’s Lua callback. In-game checks stay open for the player.
 
 ### In-game test runner
 
@@ -59,7 +66,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 | --- | --- |
 | `/ct` | Open or close the checklist card. |
 | `/ct import` | Import a plan string, or open the built-in self-test or a recent plan. |
-| `/ct settings` | Open the settings panel (Home, Plans, Appearance, Advanced, About, Profiles). |
+| `/ct settings` | Open settings on Home. During a run, you can also choose **Menu → Settings** on the card. |
 | `/ct tracker` | Open or close the Categories window to jump to or rerun categories. |
 | `/ct export` | Show the copyable results string for the current run. |
 | `/ct log` | Open the copyable debug report. |
@@ -78,6 +85,7 @@ See the full list of in-game and developer commands in [Commands](docs/commands.
 ### Addon developers
 - [Quick Start](docs/getting-started.md) · [Set up the tools](docs/setup.md) · [Which command proves what](docs/tools-guide.md)
 - [Test your addon's Lua (`ct test`)](docs/addon-tests.md) · [Testing cookbook](docs/recipes.md) · [Offline checks & CTProbe](docs/offline-and-recordings.md)
+- [Visual testing setup](docs/visual-setup.md) · [Test a rendered card](docs/addon-tests.md#verify-rendered-plan-cards) · [Compare screenshots](docs/addon-tests.md#compare-approved-screenshots)
 - [Write a plan](docs/authoring-plans.md) · [Make your addon testable](docs/debug-logging.md) · [Collect evidence](docs/harvesting.md)
 - [Add CheckThat to an existing addon](docs/adopting.md) · [Coding-agent integration](docs/agent-integration.md) · [Plan skills](docs/skills.md) · [Results format](docs/results-format.md)
 

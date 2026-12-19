@@ -8,7 +8,9 @@
 
 ## Opening settings
 
-Open settings in game with `/ct settings` (or jump directly to a page with `/ct settings <page>`), or go to **Esc → Options → AddOns → CheckThat**.
+During an active run, choose **Menu → Settings** on the test card. Home opens. Close settings to return to the same step. Your results stay in place. If a client has no usable menu API, clicking **Menu** asks to end the run. Use `/ct settings` instead.
+
+You can also type `/ct settings` to open Home, jump to a page with `/ct settings <page>`, or go to **Esc → Options → AddOns → CheckThat**.
 
 ## Settings pages
 

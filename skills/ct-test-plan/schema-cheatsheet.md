@@ -1,11 +1,11 @@
 # Plan YAML cheatsheet
 
-Concise field reference for CheckThat plan YAML (`ct: 1`). Read `$CT/schema/test-plan.schema.json` only when you need an uncommon field.
+Concise field reference for CheckThat plan YAML (`ct: 1` or `ct: 2`). Read `$CT/schema/test-plan.schema.json` or `$CT/schema/test-plan-v2.schema.json` for uncommon fields. Format 2 requires CheckThat 1.6.0 or newer (plan_revision 6). Leave `needs` out of source YAML; compilation writes the required revision automatically.
 
 ## Top-level keys
 
 ```yaml
-ct: 1
+ct: 1                  # use 2 for a plan with rendered checks
 kind: plan
 purpose: feature        # foundation | feature (required on every new plan)
 addon: MyAddon          # folder name of the addon under test
@@ -68,37 +68,58 @@ offline: {}             # optional; see offline.md
   clients: [forever-camelot] # omit when shared
   setup: Short setup.   # optional
   cleanup: Short cleanup. # optional; native color codes only
-  reload: true          # optional; step expects /reload
+  # reload: after_action # optional; use with a reload action
   action:
-    kind: manual        # manual | copy-slash | secure-macro | wait-event
-    text: Press Run to start. # string (1 action) OR 2-6 item list (checkboxes)
+    kind: manual        # manual | copy-slash | secure-macro | reload | wait-event
+    text: Press Run to start. # string or 1-6 item checklist (manual)
     commands: [/my test] # up to 4 lines; omit /script, /run, /dump
-    macro: pair         # for secure-macro
+    # macro: pair       # for secure-macro
   expect: Chat shows the status. The card records the result by itself.
-                        # string (1 result) OR 2-6 item list
+                        # string or 1-6 item list
   verify: [assertions]  # [assertions] for auto; [player] or [player, assertions] for manual
-  auto: true            # default when unconditional assertions settle the step
+  auto: true            # set when required assertions settle the step
   # async: true         # alternative to background on auto, checked once against retained log
                         # (no setup, no call, no reload, no absence check)
-  background: true      # optional on auto (Plan.REV 5): armed at start, settles on any tick
-                        # without stopping the card (absence checks require scope: run)
-  suite: []             # optional (API 5): 1-20 combat-aware CheckThat.Entry calls
+  # background: true    # optional on auto (revision 5): armed at start, settles on any tick
+                        # without stopping the card (no setup, call or reload;
+                        # absence checks require scope: run)
+  # call: { addon: MyAddon, entry: status, args: [] } # optional; assert on facts
+  # suite: [{ addon: MyAddon, entry: status }] # optional (revision 5): 1-20 Entry calls
   timeout: 120          # auto steps: 5-300s (default 120; <=60s for absence checks)
-  assertions: []
-  covers: [Requirement heading] # optional spec heading for ct.py coverage
+  assertions:
+    - { kind: log, source: debug, contains: status ready }
+  # covers: [Requirement heading] # optional spec heading for ct.py coverage
   notes: Optional reviewer/author note.
-  reviewer: Optional cross-character comparison note (for role sets).
+  # reviewer: Optional cross-character comparison note (for role sets).
 ```
+
+For a reload step use `action: { kind: reload, text: Press Run to reload the game. }` and `reload: after_action`. Add assertions that prove the result after reload.
+
+## Rendered checks (ct: 2)
+
+Add one `visual` declaration to every expanded step, including case expansions. For a rendered check:
+
+```yaml
+visual:
+  target: StatusLabel   # visual target ID
+  at: after             # before | after
+  checks:
+    - { id: StatusText, kind: text, equals: Ready }
+    - { id: StatusFits, kind: fits }
+    - { id: StatusPainted, kind: painted }
+```
+
+Other check kinds are `centered` (`withinPixels: 0..32`) and `receivesPointer`. To check a button's click, use `at: before`, a `receivesPointer` check and `input: { id: StatusClick, kind: click, at: center, callbacks: 1 }`. Optional `subject` is `self` or `uniqueTextChild`; clicks require `self` (the default). For cards without a rendered check, use `visual: { exclude: nonvisual }` or `visual: { exclude: native-only }`. Keep the in-game action and expected result. See “Declare rendered checks” in `$CT/docs/authoring-plans.md`.
 
 ## Assertion kinds
 
 - **`log`**: `source`, `contains` | `equals` | `pattern` (Lua pattern, <=200 chars), optional `absent: true`, `capture: <name>` (referenced as `{name}` in later steps), `scope: attempt | session | run` (default `attempt`), `diagnostic: true`, `label`.
-- **`fact`**: `source: facts`, `addon`, `key`, `op: eq | ne | ge | gt | le | lt | between | approx | type | in | missing`, `value`, `scope`, `label`.
-- **`count`**: `source`, `contains` | `equals` | `pattern`, `min` | `max` | `exactly`, `scope`, `label`.
-- **`log-sequence`**: `source`, ordered `items` (with optional `within` seconds), `scope`, `label`.
+- **`fact`**: `source: facts`, `addon`, `key`, `op: eq | ne | ge | gt | le | lt | between | approx | type | in | matches | contains | exists | missing`, `value`, `scope`, `label`.
+- **`log-sequence`**: `source`, ordered `sequence: [{ contains | equals | pattern, within }]` (`within: 1..600` seconds on items after the first; source must use `format: entries`), `scope`, `label`.
 - **`state`**: read-only game probe (`addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`, plus Plan.REV 5: `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, `is-secure`), `op`, `value`, `label`.
 - **`snapshot`**: evaluates a bounded ephemeral table published by `CheckThat.Snapshot(addon, key, tbl)` (`addon`, `key`, `path`, `op`, `value`, `label`).
-- **`call`**: calls a `CheckThat.Entry` function (`addon`, `entry`, `args`, `op`, `value`, `label`). Works on auto and manual steps.
+
+Optional `count: { min: 2 }`, `count: { max: 0 }` or `count: { exactly: 1 }` belongs inside a `log` or `fact` assertion. Step-level `call: { addon: MyAddon, entry: status, args: [] }` works on auto and manual steps and publishes `[MyAddon] entry.status=<result>` for a log or fact assertion.
 
 ## Hard rules (enforced by `ct.py validate`)
 
@@ -108,5 +129,5 @@ offline: {}             # optional; see offline.md
 - Never put slash commands in `action.text` (except `copy-slash`) or `expect`. Keep commands in `action.commands`.
 - Never mention logs in `expect` (`"log in"` / `"log out"` / `"log on"` are fine).
 - `wait-event` is valid only on `auto: true` steps.
-- `absent`, `missing`, `count.max`, and `count.exactly` on an `auto: true` step require `timeout`.
+- `absent`, `missing`, `count.max`, and `count.exactly` on a normal auto step require `timeout`. Background checks use `scope: run`; async steps cannot use these checks.
 - No YAML `null` values and no empty required strings.

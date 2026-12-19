@@ -76,13 +76,38 @@ test("the card menu control shows while a run is active and says Menu with an ar
     T.ok(not card.headBtn.shown, "no menu on an ended run")
 end)
 
-test("the card menu lists Import, End run and Clear plan in that order", function()
+test("the card menu lists Import, Settings, End run and Clear plan in that order", function()
     local run, plan, card = startRun()
     local made = menuApi()
     card.headBtn.scripts.OnClick(card.headBtn)
-    T.eq(#made.items, 3)
-    T.eq(made.items[1][1], "Import..."); T.eq(made.items[2][1], "End run..."); T.eq(made.items[3][1], "Clear plan...")
+    local names = {}
+    for i, item in ipairs(made.items) do names[i] = item[1] end
+    T.same(names, { "Import...", "Settings", "End run...", "Clear plan..." })
     _G.MenuUtil = nil
+end)
+
+test("Settings in the card menu opens Home and preserves a run in progress", function()
+    local run, plan, card = startRun()
+    local first = run.order[run.current]
+    ns.App.Verdict("skip"); ns.Card.Refresh()
+    local current = run.current
+    T.ok(run.order[current] ~= first)
+    local made, dialog = menuApi(), LibStub("AceConfigDialog-3.0")
+    T.finally(function() _G.MenuUtil = nil end)
+    local opened, selected
+    H.stub(dialog, "Open", function(_, app) opened = app end)
+    H.stub(dialog, "SelectGroup", function(_, app, page) selected = { app, page } end)
+    card.headBtn.scripts.OnClick(card.headBtn)
+    T.eq(made.items[2][1], "Settings")
+    made.items[2][2](card.headBtn)
+    T.eq(opened, "CheckThat")
+    T.same(selected, { "CheckThat", "home" })
+    T.eq(ns.App.Current(), run)
+    T.eq(ns.App.db.plans.KeepThat.plan, plan)
+    T.eq(run.current, current)
+    T.eq(run.steps[first].verdict, "skip")
+    T.eq(run.endedAt, nil)
+    T.ok(card:IsShown())
 end)
 
 test("Import in the card menu opens the import box and leaves the run alone", function()
@@ -104,7 +129,7 @@ test("Clear plan asks first, naming the plan, then ends the run and forgets the 
     local made = menuApi()
     card.headBtn.scripts.OnClick(card.headBtn)
     st.popup = nil
-    made.items[3][2]()
+    made.items[4][2]()
     T.ok(st.popup and st.popup.text:find("50%% Plan", 1, true), "names the plan, with % kept safe for the dialog")
     T.ok(st.popup.text:find("results stay for export", 1, true), "says results are kept")
     T.eq(run.endedAt, nil, "nothing happens before the answer")

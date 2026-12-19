@@ -440,10 +440,15 @@ local function runScript(f, ev, ...)
     -- same game function, so keep the active registration as well as the target.
     local callback = f.scripts[ev]
     local slots, key = f.scripts, ev
-    if callback then callback(f, ...) end
+    local visual = ev == "OnClick" and H.visual
+    if callback then
+        if visual then visual.callback(f, callback) end
+        callback(f, ...)
+    end
     slots = f.hooks[ev]
     for i, hook in ipairs(slots or {}) do
         callback, key = hook, i
+        if visual then visual.callback(f) end
         callback(f, ...)
     end
 end
@@ -452,6 +457,15 @@ end
 local function setShown(f, v)
     v = v and true or false
     if f.shown == v then return end
+    local frames = rawget(f, "_frames8")
+    if frames and frames.l9 then
+        local before = H.visible(f)
+        f.shown = v
+        local popupShown = frames.popupShown and frames.popupShown[f]
+        if popupShown then popupShown(f, v) end
+        if before ~= H.visible(f) then H.notifyVisibility(frames, f, v) end
+        return
+    end
     f.shown = v
     runScript(f, v and "OnShow" or "OnHide")
 end
@@ -770,6 +784,7 @@ local REAL = {
     -- Button:Click() runs OnClick(self, "LeftButton", false), as a player's click does (GameDialog.lua era 44-45 checks those values),
     -- also on a hidden button and on a shown one with a hidden parent (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1).
     Click = function(self, button, down)
+        if H.visual then H.visual.clicking(self) end
         local frames = rawget(self, "_frames8")
         local callbacks = frames and frames.l9
         button, down = button or "LeftButton", down and true or false
@@ -780,6 +795,8 @@ local REAL = {
     -- W23: a fresh button has no label. Edit boxes start with an empty string.
     GetText = function(self)
         local frames = rawget(self, "_frames8")
+        local label = frames and frames.l9 and W[self] and W[self].buttonLabel
+        if label then return label:GetText() end
         if self.kind == "FontString" or frames and frames.l9 and (self.kind == "Button" or self.kind == "CheckButton") then return self.text end
         return self.text or ""
     end,
@@ -1436,7 +1453,7 @@ function H.noteGuess(frames, self, k)
 end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
 -- for every frame); SetParent drops it.
-local function childrenOf(frames, self, regions)
+local function indexedChildren(frames, self, regions, shownOnly)
     local ix = rawget(frames, "childIndex")
     if not ix then ix = { n = 0, kids = {} }; rawset(frames, "childIndex", ix) end
     for i = ix.n + 1, #frames do
@@ -1451,9 +1468,45 @@ local function childrenOf(frames, self, regions)
     local out = {}
     for _, f in ipairs(ix.kids[self] or {}) do
         -- The flattened template census includes nested keys. Only real XML children belong in the traversal.
-        if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
+        if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self
+            and (not shownOnly or f.shown) and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then
+            out[#out + 1] = f
+        end
     end
-    return unpack(out)
+    return out
+end
+local function childrenOf(frames, self, regions)
+    return unpack(indexedChildren(frames, self, regions))
+end
+
+-- Snapshot the recipients before callbacks can hide, move or show them again.
+local function queueVisibility(frames, queue, f, event)
+    queue[#queue + 1] = { f, event }
+    for _, child in ipairs(indexedChildren(frames, f, false, true)) do
+        queueVisibility(frames, queue, child, event)
+    end
+end
+
+function H.notifyVisibility(frames, f, shown)
+    local event = shown and "OnShow" or "OnHide"
+    local queue = frames.visibilityQueue
+    if queue then
+        queueVisibility(frames, queue, f, event)
+        return
+    end
+    queue = {}
+    frames.visibilityQueue = queue
+    queueVisibility(frames, queue, f, event)
+    local ok, err = pcall(function()
+        local index = 1
+        while index <= #queue do
+            local change = queue[index]
+            runScript(change[1], change[2])
+            index = index + 1
+        end
+    end)
+    frames.visibilityQueue = nil
+    if not ok then error(err, 0) end
 end
 -- The widget types each type is (wiki: Widget API, the type hierarchy): IsObjectType("Frame") is true for a Button.
 local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "frame", scrollframe = "frame", slider = "frame",
@@ -2428,7 +2481,20 @@ function H.level7(st, opts)
     -- forever 52-58). No frame is protected and no StaticPopup code reads combat, so a dialog shows and answers in combat too.
     local dialogs, shown = {}, {} -- shown: the shown dialogs, in the order they were shown (shownDialogFrames)
     local popup = frames.l9 and assert(loadfile(here .. "/fake_popup.lua"))(st, shown, dialogs)
-    if popup then st.popupTextTypes = popup end
+    if popup then
+        st.popupTextTypes = popup
+        frames.popupShown = {}
+    end
+    -- StaticPopup_CollapseTable checks IsShown, so a hidden ancestor does not
+    -- remove a dialog from the pool's shown list. Update membership with the
+    -- dialog's own shown flag, independently of its OnShow/OnHide scripts.
+    local function syncPopupShown(d, state)
+        for i = #shown, 1, -1 do if shown[i] == d then table.remove(shown, i) end end
+        if state then
+            shown[#shown + 1] = d
+            if popup then table.sort(shown, function(a, b) return a:GetID() < b:GetID() end) end
+        end
+    end
     local function info(d) return d.which and _G.StaticPopupDialogs[d.which] end
     local function cancelAndHide(d, reason) -- SP 262-276 / 293-307: Hide first, then OnCancel(dialog, data, reason)
         d:Hide()
@@ -2482,14 +2548,13 @@ function H.level7(st, opts)
         end
         if st.surface and st.surface.client == "forever" then rawset(d, "GetExtraButton", function(self) return self.ExtraButton end) end
         -- OnShow, OnHide and OnUpdate call StaticPopup_OnShow, StaticPopup_OnHide and StaticPopup_OnUpdate (GD era 678-708 / forever 744-770).
+        if popup then frames.popupShown[d] = syncPopupShown end
         d.scripts.OnShow = function(self)
-            for i, x in ipairs(shown) do if x == self then table.remove(shown, i) end end
-            shown[#shown + 1] = self
-            if popup then table.sort(shown, function(a, b) return a:GetID() < b:GetID() end) end
+            if not popup then syncPopupShown(self, true) end
             _G.StaticPopup_OnShow(self)
         end
         d.scripts.OnHide = function(self)
-            for i = #shown, 1, -1 do if shown[i] == self then table.remove(shown, i) end end -- SP 67-72 StaticPopup_CollapseTable
+            if not popup then syncPopupShown(self, false) end
             _G.StaticPopup_OnHide(self)
         end
         d.scripts.OnUpdate = function(self, elapsed) _G.StaticPopup_OnUpdate(self, elapsed) end
@@ -3562,7 +3627,7 @@ end
 -- tests/fake_xml.lua, read once.
 local xmlModule
 function H.xmlModule()
-    if not xmlModule then xmlModule = assert(loadfile(here .. "/fake_xml.lua"))() end
+    if not xmlModule then xmlModule = assert(loadfile(here .. "/fake_xml.lua"))("runtime") end
     return xmlModule
 end
 
@@ -3638,6 +3703,7 @@ function H.tocFiles(toc, opts)
             end
         end
         if opts and opts.l9 then path = caselessPath(path) end
+        if opts and opts.inputs then opts.inputs[path] = true end
         if opts and opts.warnings then
             local probe = io.open(path)
             if not probe then
@@ -3651,7 +3717,7 @@ function H.tocFiles(toc, opts)
             local f = io.open(path)
             if not f then return nil, "cannot read " .. path end
             local text = f:read("*a"); f:close()
-            local X = H.xmlModule()
+            local X = H.visualXML or H.xmlModule()
             local xdir = path:match("^(.*)/[^/]+$")
             for _, item in ipairs(X.items(X.parse(text, opts.xmlCaseless), opts.l9, nil, opts.l9)) do
                 if item.kind == "widget" then
@@ -4742,6 +4808,7 @@ function H.clock(st, clock)
                     local _, err = st.fireEvent("FIRST_FRAME_RENDERED")
                     if err and not firstErr then firstErr = tostring(err) end
                 end
+                if st.sampleVisual then st.sampleVisual() end
             end
         end
         st.now = target
@@ -4917,6 +4984,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
         for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
         -- Lua-created roots and XML instances both inherit sizes before OnLoad.
         if frames.l9 then H.xmlSize(f, def) end
+        if def.visualApprox then ws(f).visualApprox = def.visualApprox end
         if def == frames.customAuraTemplate then
             H.customAura = H.customAura or assert(loadfile(here .. "/fake_aura_container.lua"))()
             H.customAura(f, frames.st and frames.st.stockAuraGroups)
@@ -4947,6 +5015,24 @@ function H.applyTemplates(frames, f, templates, onLoads)
         end
         if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
         for _, c in ipairs(def.children or {}) do H.xmlChild(frames, f, c, onLoads) end
+        if frames.l9 and def.NormalFont then
+            local label = ws(f).buttonLabel
+            if label then
+                label:SetFontObject(def.NormalFont)
+                f:SetNormalFontObject(label:GetFontObject())
+                ws(label).needsFont = true
+            end
+        end
+        -- SharedUIPanelTemplates.xml assigns NormalFont to ButtonText. The old
+        -- census retained the region but omitted its style.
+        if frames.l9 and def.name == "PanelTabButtonTemplate" and not frames.addonTemplates[def.name]
+                and frames.surface and frames.surface.client == "forever" and frames.fonts and frames.fonts.GameFontNormalSmall then
+            local label = ws(f).buttonLabel
+            if label and not ws(label).font then
+                label:SetFontObject("GameFontNormalSmall")
+                ws(label).needsFont = true
+            end
+        end
         if frames.l9 and def.name=="EditModeSettingCheckboxTemplate" then
             -- EditModeTemplates.xml uses inline scripts on the child button.
             f.Button:SetScript("OnClick",function() f:OnCheckButtonClick() end)
@@ -5345,17 +5431,29 @@ function H.xmlChild(frames, parent, c, onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then H.xmlLayout(frames, child, c, parent) end
     if frames.l9 and c.drawLayer then child:SetDrawLayer(c.drawLayer) end
-    if frames.l9 and c.atlas then child:SetAtlas(c.atlas) end
+    if c.art then
+        if c.art.file then child:SetTexture(c.art.file) end
+        if c.art.uv then child:SetTexCoord(unpack(c.art.uv)) end
+        if c.art.alpha then child:SetAlpha(c.art.alpha) end
+        if c.atlas then
+            child:SetAtlas(c.atlas, c.art.useAtlasSize)
+        end
+    elseif frames.l9 and c.atlas then child:SetAtlas(c.atlas) end
     if frames.l9 and c.part and H.state9.setPart then H.state9.setPart(parent, c.part, child) end -- a button's own texture part, under no key
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
     if frames.l9 then
         H.applyRoot(frames, child, parent, c, c.inherits)
-        -- ButtonText defaults to Text. A lowercase "text" key also occupies the harness's usual text slot.
-        if c.type == "FontString" and (c.parentKey == "Text" or c.parentKey == "text") and parent:IsObjectType("Button") then
+        -- Older census definitions keep the label's key but omit the ButtonText tag.
+        local label = c.buttonText or c.visualLabel or (c.buttonText == nil and c.parentKey == "Text") or c.parentKey == "text"
+        if c.type == "FontString" and label and parent:IsObjectType("Button") then
             parent:SetFontString(child)
-            if c.parentKey == "text" then
-                ws(parent).buttonLabel = child
-                rawset(parent, "GetText", function(self) return ws(self).buttonLabel:GetText() end)
+            if c.visualLabel then
+                -- PanelTemplates_TabResize clears the width to read the intrinsic label width.
+                local width = child.GetWidth
+                rawset(child, "GetWidth", function(self)
+                    local w = width(self)
+                    return w == 0 and self:GetStringWidth() or w
+                end)
             end
         end
         if frames.setupUnitPingIcon and c.parentKey == "pingIconFrame" and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
@@ -5642,6 +5740,9 @@ local function recordedGaps(jns, client, build, fixture)
         assert(capture and capture.build == build, "wrong static snapshot")
     end
     if capture and capture.build == build then return capture end
+    -- Historical static round trips only. A candidate or explicit snapshot must match the client.
+    if fixture == "1.60.1.71309" and not strict and client == "forever" and build == "1.60.1.71542"
+            and capture and capture.build == "1.60.1.71427" then return capture end
 end
 function H.harvestData(client, dirs, build)
     if package.loaded["checkthat.recordedBundled"] == false then build = nil end

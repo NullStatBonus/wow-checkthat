@@ -1467,6 +1467,28 @@ function M.load(st, folder, client, env, late)
         for name in pairs(st.surface.game.templateNames) do if known[name] == nil then wanted[name] = true end end
         env.templates9 = env.templates9 or {}
         for name, tmpl in pairs(M.sourceTemplates(root, client, wanted)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
+        -- Era's tab resize reads the XML atlas dimensions and the intrinsic ButtonText width.
+        if client == "era" and known.PanelTabButtonTemplate then
+            local templateKey = root .. "|era|panel-tab-layout"
+            if templateCache[templateKey] == nil then
+                templateCache[templateKey] = false
+                local xml = readFile(root .. "/Blizzard_SharedXML/Classic/SharedUIPanelTemplates.xml")
+                if xml then
+                    local X = assert(M.loadfile(M.here .. "/fake_xml.lua"))("visual")
+                    for _, item in ipairs(X.items(X.parse(xml, true), true, true, true)) do
+                        local def = item.def
+                        if def and def.name == "PanelTabButtonTemplate" then
+                            for _, child in ipairs(def.children) do
+                                if child.buttonText then child.visualLabel = true end
+                            end
+                            templateCache[templateKey] = def
+                            break
+                        end
+                    end
+                end
+            end
+            env.templates9.PanelTabButtonTemplate = templateCache[templateKey] or env.templates9.PanelTabButtonTemplate
+        end
     end
     if late and #index.files == 0 then return {} end
     -- Intrinsic frame types become templates level 9 reads.

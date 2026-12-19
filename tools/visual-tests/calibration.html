@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CheckThat | Visual calibration</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;color:#e6edf3;background:#10151b;font-size:15px;--muted:#a2afbd;--line:#34404c;--panel:#19212a;--accent:#91c9f5;--warn:#ffd295;--match:#a3e0bf}
+*{box-sizing:border-box}
+body{max-width:1440px;margin:0 auto;padding:clamp(16px,3vw,40px);line-height:1.5}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(1.65rem,3vw,2.25rem);letter-spacing:-.035em;line-height:1.2}h2{font-size:1.2rem;letter-spacing:-.015em}h3{font-size:.95rem}section{margin-top:28px}
+header{border-bottom:1px solid var(--line);padding-bottom:20px}header p{margin-top:6px;color:var(--muted)}
+.meta{display:flex;flex-wrap:wrap;gap:5px 20px;margin:15px 0 0;font-variant-numeric:tabular-nums}.meta div{display:flex;gap:7px}.meta dt{color:var(--muted)}.meta dd{margin:0;font-weight:600}
+.notice{background:#27251f;border:1px solid #67583d;border-radius:8px;padding:12px 16px;margin-top:16px;color:var(--warn)}.notice ul{margin:6px 0 0;padding-left:22px}.notice p{font-weight:600}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}.section-head p,.help{color:var(--muted);font-size:.9rem}
+.phase{display:flex;gap:16px;margin:0;padding:0;border:0}.phase label,summary{cursor:pointer}
+.phase input{accent-color:var(--accent)}
+section:has(#phase-before:checked) .pair:last-child,section:has(#phase-after:checked) .pair:first-child{display:none}
+.overlay,.split-labels,.slider{max-width:900px;margin-inline:auto}
+@media(max-width:680px){.pair .side{grid-template-columns:1fr}}
+.pair{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;padding:12px}
+.pair-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+button{font:inherit;font-size:.85rem;cursor:pointer;color:var(--accent);background:#232f3b;border:1px solid #57728a;border-radius:5px;padding:5px 9px;min-height:32px}button:hover{background:#304355}button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}figure{margin:0;min-width:0}figcaption,.split-labels{color:var(--muted);font-size:.85rem;margin-bottom:5px}img{display:block;width:100%;height:auto;background:#0b1015;object-fit:contain}
+.overlay{position:relative;overflow:hidden}.overlay img+img{position:absolute;inset:0;height:100%;clip-path:inset(0 0 0 var(--split,50%))}.overlay::after{content:"";position:absolute;left:var(--split,50%);top:0;bottom:0;border-left:2px solid white;pointer-events:none}.split-labels,.slider{display:flex;justify-content:space-between;gap:12px;align-items:center}.slider{margin-top:8px;font-size:.85rem}.slider input{flex:1;min-width:0;accent-color:var(--accent)}.slider output{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:20px}.results section{min-width:0}
+.table-wrap{overflow-x:auto;border-radius:8px;border:1px solid var(--line);background:var(--panel)}table{width:100%;border-collapse:collapse;font-size:.88rem;text-align:left;font-variant-numeric:tabular-nums}caption{padding:8px;text-align:left;color:var(--muted)}th,td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}thead th{background:#222d38;color:#c7d3e0;font-weight:600;font-size:.8rem;white-space:nowrap}tbody th{font-weight:500}tbody tr:last-child>*{border-bottom:0}.num{text-align:right;white-space:nowrap}.match{color:var(--match)}.mismatch{color:var(--warn)}.missing{color:var(--muted)}.empty{color:var(--muted);padding:12px}
+@media(max-width:600px){th,td{padding:8px}.pair{padding:9px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Visual calibration</h1>
+  <p>CheckThat · Game and Chromium comparison</p>
+  <dl class="meta" id="metadata"></dl>
+  <details class="notice">
+    <summary id="review">Visual review required</summary>
+    <ul id="warnings"></ul>
+  </details>
+</header>
+<main>
+  <section aria-labelledby="screenshots-heading">
+    <div class="section-head"><h2 id="screenshots-heading">Screenshot comparison</h2><fieldset class="phase" aria-label="Screenshot pair">
+      <label><input type="radio" id="phase-before" name="phase" checked> Before clicks</label>
+      <label><input type="radio" id="phase-after" name="phase"> After clicks</label>
+    </fieldset></div>
+    <div class="pairs" id="screenshots"></div>
+  </section>
+  <div class="results">
+    <section aria-labelledby="clicks-heading">
+      <div class="section-head"><h2 id="clicks-heading">Click results</h2><p id="click-summary"></p></div>
+      <div class="table-wrap"><table id="clicks"><thead><tr><th scope="col">#</th><th scope="col">Expected</th><th scope="col">Actual</th><th scope="col" class="num">Position (x, y)</th><th scope="col">Result</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <section aria-labelledby="measurements-heading">
+      <div class="section-head"><h2 id="measurements-heading">UI measurements</h2><p id="measurement-summary"></p></div>
+      <div class="table-wrap"><table id="measurements"><thead><tr><th scope="col">Measurement</th><th scope="col" class="num">Game</th><th scope="col" class="num">Lua</th><th scope="col" class="num">Chromium</th><th scope="col" class="num">Δ Lua</th><th scope="col" class="num">Δ Chromium</th></tr></thead><tbody></tbody></table></div>
+      <p class="help">Widths and differences use UI units. A dash means no measurement.</p>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+const report = __CT_REPORT__;
+const element = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+const number = value => typeof value === 'number' && Number.isFinite(value);
+const format = value => number(value) ? value.toFixed(2) : '—';
+const meta = document.getElementById('metadata');
+for (const [label,value] of Object.entries({Client:report.client, Build:report.build, Locale:report.locale, Resolution:report.physical.join(' × '), Scale:report.scale, Source:report.source})) {
+  const row = element('div');
+  row.append(element('dt',label),element('dd',value));
+  meta.append(row);
+}
+const warnings = document.getElementById('warnings');
+for (const warning of report.warnings) warnings.append(element('li',warning));
+if (!warnings.childElementCount) warnings.append(element('li','Compare both images for clipping, artwork and alignment.'));
+document.querySelector('details').open = report.clickStatus !== 'matched';
+document.getElementById('review').textContent = 'Visual review required · '+report.warnings.length+' rendering notes · Clicks '+report.clickStatus;
+const picture = (source, alt) => {
+  const img = element('img');
+  if (typeof source === 'string' && source.startsWith('data:image/png;base64,')) img.src = source;
+  img.alt = alt;
+  return img;
+};
+report.native.forEach((native,index) => {
+  const title = index ? "After clicks" : "Before clicks";
+  const card = element('article',null,'pair');
+  const header = element('div',null,'pair-head');
+  const toggle = element('button','Show overlay','overlay-toggle');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-label',`Toggle overlay for ${title}`);
+  toggle.setAttribute('aria-pressed','false');
+  header.append(element('h3',title),toggle);
+  const side = element('div',null,'side');
+  for (const [label,source] of [['Game',native],['Chromium',report.rendered[index]]]) {
+    const frame = element('figure');
+    frame.append(element('figcaption',label),picture(source,`${title}, ${label}`));
+    side.append(frame);
+  }
+  const comparison = element('div');
+  comparison.hidden = true;
+  const labels = element('div',null,'split-labels');
+  labels.append(element('span','Game'),element('span','Chromium'));
+  const overlay = element('div',null,'overlay');
+  overlay.append(picture(native,`${title}, Game`),picture(report.rendered[index],`${title}, Chromium`));
+  const slider = element('label','Game coverage','slider');
+  const range = element('input');
+  range.type = 'range'; range.min = 0; range.max = 100; range.value = 50;
+  range.className = 'comparison-range';
+  range.setAttribute('aria-label',`Game coverage for ${title}`);
+  const output = element('output','50%');
+  range.addEventListener('input',() => {
+    output.textContent = `${range.value}%`;
+    range.setAttribute('aria-valuetext',`${range.value}% game, ${100-Number(range.value)}% Chromium`);
+    overlay.style.setProperty('--split',output.textContent);
+  });
+  slider.append(range,output);
+  comparison.append(labels,overlay,slider);
+  toggle.addEventListener('click',() => {
+    const active = comparison.hidden;
+    comparison.hidden = !active;
+    side.hidden = active;
+    toggle.textContent = active ? 'Show side by side' : 'Show overlay';
+    toggle.setAttribute('aria-pressed',String(active));
+  });
+  card.append(header,side,comparison);
+  document.getElementById('screenshots').append(card);
+});
+const cell = (row,text,className) => row.append(element('td',text,className));
+const emptyRow = (body,columns,text) => {
+  const row = body.insertRow();
+  const entry = row.insertCell(); entry.colSpan = columns; entry.className = 'empty'; entry.textContent = text;
+};
+const clicks = document.querySelector('#clicks tbody');
+let matches = 0;
+report.clicks.forEach((click,index) => {
+  const same = click.expected === click.actual;
+  if (same) matches++;
+  const row = clicks.insertRow();
+  cell(row,index+1); cell(row,click.expected); cell(row,click.actual);
+  cell(row,`${format(click.x)}, ${format(click.y)}`,'num');
+  cell(row,same ? 'Match' : 'Different',same ? 'match' : 'mismatch');
+});
+if (!report.clicks.length) emptyRow(clicks,5,'No click observations.');
+document.getElementById('click-summary').textContent = `${matches} of ${report.clicks.length} matched · ${report.clicks.length-matches} different`;
+const measurements = document.querySelector('#measurements tbody');
+let compared = 0, maximum = 0;
+report.measurements.forEach(measurement => {
+  const row = measurements.insertRow();
+  const label = element('th',measurement.label); label.scope = 'row'; row.append(label);
+  for (const value of [measurement.game,measurement.lua,measurement.browser]) cell(row,format(value),'num'+(number(value)?'':' missing'));
+  for (const value of [measurement.lua,measurement.browser]) {
+    if (!number(value) || !number(measurement.game)) { cell(row,'—','num missing'); continue; }
+    const delta = value-measurement.game;
+    compared++;
+    maximum=Math.max(maximum,Math.abs(delta)*report.physical[1]/768*report.scale);
+    const difference=Number(value.toFixed(2))-Number(measurement.game.toFixed(2));
+    cell(row,(difference>0?'+':'')+difference.toFixed(2),`num ${difference===0 ? 'match' : 'mismatch'}`);
+  }
+});
+if (!report.measurements.length) emptyRow(measurements,6,'No UI measurements.');
+document.getElementById('measurement-summary').textContent = compared ?
+    `Largest difference ${maximum.toFixed(2)} physical px` : 'No comparable measurements';
+</script>
+</body>
+</html>

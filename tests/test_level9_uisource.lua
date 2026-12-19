@@ -15,6 +15,37 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("Forever panel reveal resizes a labelled tab using stock OnShow", function()
+    local source = H.uiSourceDir("forever")
+    local st = uisClient("forever", source)
+    local panel = CreateFrame("Frame", nil, UIParent)
+    local tab = CreateFrame("Button", "CalibrationTab", panel, "PanelTabButtonTemplate")
+    tab:SetWidth(116)
+    tab:SetText("Sample tab")
+    T.eq(tab.Text:GetText(), "Sample tab")
+    local events = {}
+    tab:HookScript("OnShow", function() events[#events+1] = "show" end)
+    tab:HookScript("OnHide", function() events[#events+1] = "hide" end)
+    panel:Hide()
+    tab:Hide()
+    tab:Show()
+    T.same(events, {"hide"})
+    local child = CreateFrame("Frame", nil, panel)
+    child:Hide()
+    local reveals = 0
+    child:SetScript("OnShow", function() reveals = reveals + 1 end)
+    panel:SetScript("OnShow", function() child:Show() end)
+    panel:Show()
+    panel:Show()
+    T.eq(reveals, 1)
+    T.same(events, {"hide", "show"})
+    if source then
+        T.eq(st.installedFrom["PanelTabButtonMixin.OnShow"], "blizzard-ui")
+        -- Native 71542 measured 78.33. Font metrics on this pin are approximate.
+        T.ok(math.abs(tab:GetWidth() - 78.33) < 5, "stock tab resized to fit the label")
+    end
+end)
+
 for _, client in ipairs({ "era", "forever" }) do
     test(client .. " missing boolean CVar passes through the public wrapper", function()
         local source = H.uiSourceDir(client)
@@ -5932,8 +5963,14 @@ for _, client in ipairs({"era", "forever"}) do
         StaticPopup_UpdateAll(1)
         T.eq(a.timeleft, 5)
         parent:Hide()
+        local c = StaticPopup_Show("CT_STACK", nil, nil, 3)
+        T.ok(c:IsShown() and not c:IsVisible())
+        T.eq(StaticPopup_FindVisible("CT_STACK", 3), c)
         StaticPopup_UpdateAll(1)
         T.eq(a.timeleft, 4)
+        T.eq(c.timeleft, 4)
+        c:Hide()
+        T.eq(StaticPopup_FindVisible("CT_STACK", 3), nil)
         st.advance(1)
         T.eq(a.timeleft, 3)
         StaticPopup_ClearFullScreenFrame()
@@ -19247,5 +19284,95 @@ for _,client in ipairs({"era","forever"}) do
         end)
     end
 end
+
+test("frame visibility transitions: descendants and reentrant parent scripts", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local p = CreateFrame("Frame", nil, UIParent)
+    local c = CreateFrame("Frame", nil, p)
+    local g = CreateFrame("Frame", nil, c)
+    local hidden = CreateFrame("Frame", nil, p)
+    hidden:Hide()
+    local calls = {}
+    local function trace(f, name)
+        f:SetScript("OnShow", function() calls[#calls + 1] = name .. " show" end)
+        f:SetScript("OnHide", function() calls[#calls + 1] = name .. " hide" end)
+    end
+    trace(p, "p"); trace(c, "c"); trace(g, "g"); trace(hidden, "hidden")
+    p:Hide()
+    T.ok(c:IsShown() and not c:IsVisible())
+    c:Hide(); c:Show()
+    p:Show()
+    T.same(calls, {"p hide", "c hide", "g hide", "p show", "c show", "g show"})
+
+    calls = {}
+    p:SetScript("OnHide", function() c:Hide() end)
+    p:Hide()
+    T.same(calls, {"c hide", "g hide"})
+    c:Show()
+    p:Show()
+    calls = {}
+    p:SetScript("OnHide", function() p:Show() end)
+    p:Hide()
+    T.same(calls, {"c hide", "g hide", "p show", "c show", "g show"})
+end)
+
+test("Era stock panel tab resizes from atlas sides and natural label width", function()
+    local source = H.uiSourceDir("era")
+    if not source then return end
+    withRealData()
+    local st = uisClient("era", source)
+    T.eq(st.installedFrom["PanelTabButtonMixin.OnShow"], "blizzard-ui")
+    local panel = CreateFrame("Frame", nil, UIParent)
+    local tab = CreateFrame("Button", "CTEraTab", panel, "PanelTabButtonTemplate")
+    tab:SetWidth(116)
+    tab:SetText("Sample tab")
+    panel:Hide()
+    panel:Show()
+    T.eq(tab.Left:GetWidth(), 35)
+    T.eq(select(2, tab.Text:GetFont()), 10)
+    T.eq(tab:GetWidth(), tab.Text:GetStringWidth() + 24 + 70)
+    T.eq(tab:GetHeight(), 32)
+    T.eq(tab.Middle:GetWidth(), tab.Text:GetStringWidth() + 24)
+end)
+
+test("Forever stock tab uses the current bound label when its panel opens", function()
+    local source = H.uiSourceDir("forever")
+    local st = uisClient("forever", source)
+    if source then T.eq(st.installedFrom["PanelTabButtonMixin.OnShow"], "blizzard-ui") end
+    local panel = CreateFrame("Frame", nil, UIParent)
+    local tab = CreateFrame("Button", nil, panel, "PanelTabButtonTemplate")
+    tab:SetWidth(116)
+    tab:SetText("Sample tab")
+    T.eq(tab.Text:GetText(), "Sample tab")
+    panel:Hide()
+    panel:Show()
+    T.eq(tab:GetWidth(), tab.Text:GetStringWidth() + 20)
+    T.eq(tab:GetHeight(), 32)
+    local original = tab.Text
+    local replacement = tab:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    tab:SetFontString(replacement)
+    tab:SetText("New label")
+    T.eq(tab:GetFontString(), replacement)
+    T.eq(tab:GetText(), "New label")
+    T.eq(replacement:GetText(), "New label")
+    T.eq(original:GetText(), "Sample tab")
+end)
+
+test("XML ButtonText binds its declared key and leaves decorative text separate", function()
+    local st = uisClient("forever", H.uiSourceDir("forever"))
+    local X = H.xmlModule()
+    local xml = [[<Ui><Button name="CTLabelProbe" virtual="true">
+        <ButtonText parentKey="Label"/>
+        <Layers><Layer level="ARTWORK"><FontString parentKey="Text"/></Layer></Layers>
+    </Button></Ui>]]
+    local definition = X.items(X.parse(xml), true, false, true)[1].def
+    st.frames.addonTemplates.CTLabelProbe = definition
+    local button = CreateFrame("Button", nil, UIParent, "CTLabelProbe")
+    button.Text:SetText("Decoration")
+    button:SetText("Caption")
+    T.eq(button:GetFontString(), button.Label)
+    T.eq(button.Label:GetText(), "Caption")
+    T.eq(button.Text:GetText(), "Decoration")
+end)
 
 W.finish()

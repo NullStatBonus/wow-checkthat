@@ -27,7 +27,8 @@ scroll:SetScrollChild(content)
 for i = 1, 12 do
     local row = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -(i - 1) * 24)
-    row:SetHeight(24)
+    row:SetSize(168, 24)
+    row:SetJustifyH("LEFT")
     row:SetText(L["Row %d"]:format(i))
     if i == 12 then ns.last = row end
 end

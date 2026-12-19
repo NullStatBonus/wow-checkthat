@@ -156,6 +156,9 @@ case "$f:$4" in
         set -- -e 'dofile("tests/surface_data.lua").install(os.getenv("CT_TEST_SURFACES"))' ;;
     *) set -- ;;
 esac
+if [ -n "${CT_CALIBRATION_DIR:-}" ]; then
+    set -- -e 'package.loaded["checkthat.splitCalibration"] = os.getenv("CT_CALIBRATION_DIR")' "$@"
+fi
 if [ -n "${CT_RUN_TESTNAME+x}" ]; then
     luajit "$@" "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
 else

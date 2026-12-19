@@ -133,7 +133,9 @@ class CompareInventory(unittest.TestCase):
                     for value in values:
                         self.assertTrue(isinstance(value, (bool, int, float)) or value in markers, name)
             result = report.compare(build, live, snapshot)
-            self.assertTrue(result["sameBuild"], f"{client} needs a reviewed capture for {snapshot['build']}")
+            # The 71542 census refreshed names only. Check every archived outcome, with no live credit.
+            archived = (client, build, snapshot["build"]) == ("forever", "1.60.1.71427", "1.60.1.71542")
+            self.assertEqual(result["sameBuild"], not archived, f"{client} needs a reviewed capture for {snapshot['build']}")
             for group, entries in fixture.items():
                 for name in entries:
                     with self.subTest(client=client, name=name):
@@ -144,4 +146,4 @@ class CompareInventory(unittest.TestCase):
                         self.assertEqual(status, group, row)
                         if group in ("type", "value"):
                             self.assertIn(row["class"], ("modeled", "measured"), row)
-            self.assertEqual(result["verified"], len(fixture["match"]))
+            self.assertEqual(result["verified"], 0 if archived else len(fixture["match"]))

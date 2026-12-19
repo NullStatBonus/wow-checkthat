@@ -16,6 +16,8 @@ For a **PARTIAL** test, [choose a fixture, a recording or an in-game check](cove
 
 This review covers the [original 51 gaps](https://github.com/NullStatBonus/wow-checkthat/issues/974) for **Classic Era 1.15.9.71313** and **Forever 1.60.1.71427**. One row means one client, one name and one behavior. These counts do not measure the whole WoW API or predict a percentage of addons that work.
 
+We rechecked **Forever 1.60.1.71542** against its clean census, event list and pinned UI source. All 27 original decisions and three limited behaviors still apply. This review confirms scope. Native observations retain their original build numbers.
+
 | Decision | Classic Era | Forever | Total |
 |---|---:|---:|---:|
 | Required workflows with conditional tests | 1 | 1 | 2 |

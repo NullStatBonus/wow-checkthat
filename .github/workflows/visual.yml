@@ -1,0 +1,54 @@
+name: Visual plans (optional)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [era, forever]
+    env:
+      CT_VISUAL_CLIENT: ${{ matrix.client }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install LuaJIT and Python
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit python3 python3-venv
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Install pinned Chromium and Playwright
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ct-browser" --no-package-lock --save-exact playwright@1.66.0-alpha-2026-11-18
+          "$RUNNER_TEMP/ct-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/ct-browser/node_modules" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          make build
+          make build-toolkit
+          .venv/bin/python tools/verify_toolkit.py --installed "$PWD/build/toolkit/ct-test-plan/ct"
+      - name: Agent guide tabs
+        if: matrix.client == 'era'
+        run: node tools/visual-tests/guide.cjs
+      - name: Browser observations
+        run: node tools/visual-tests/observe.cjs
+      - name: Viewer and input
+        run: node tools/visual-tests/browser.cjs --client "$CT_VISUAL_CLIENT"
+      - name: Browser input and painted selection
+        run: .venv/bin/python tools/visual-tests/selection.py --client "$CT_VISUAL_CLIENT"
+      - name: Synthetic game comparison
+        run: node tools/visual-tests/calibration-test.cjs "$CT_VISUAL_CLIENT"
+      - name: Rendered plan checks
+        run: .venv/bin/python tools/visual-tests/plan.py --client "$CT_VISUAL_CLIENT" --toolkit build/toolkit/ct-test-plan/ct

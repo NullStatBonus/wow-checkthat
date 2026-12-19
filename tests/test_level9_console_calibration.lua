@@ -13,13 +13,24 @@ local function byName(rows)
     return out
 end
 
+-- Replay the older console inventory without the added 71542 command.
+local function consoleProfile(st, build)
+    if st.surface.build == "1.60.1.71542" and build ~= st.surface.build then
+        T.eq(st.surface.cvars["actionbook-encount-state"], "")
+        H.stub(st.surface.cvars, "actionbook-encount-state", nil)
+    end
+end
+
 for _, client in ipairs(W.BOTH) do
     local name, toc = client[1], client[2]
     test(name .. " C1 console command metadata", function()
         W.final(function(_, st)
-            local actual = readers()("C1")
-            local full = false
-            sample(st, "C1", function(row)
+            local full, actual = false
+            sample(st, "C1", function(row, build)
+                if not actual then
+                    consoleProfile(st, build)
+                    actual = readers()("C1")
+                end
                 T.eq(actual.n, row.n)
                 T.same(actual.categories, row.categories)
                 T.same(actual.types, row.types)
@@ -34,6 +45,7 @@ for _, client in ipairs(W.BOTH) do
     test(name .. " C3 CVar flags and defaults", function()
         W.final(function(ctx, st)
             local expected, build = sample(st, "C3")
+            consoleProfile(st, build)
             st.cvarBuild = build
             local actual
             readers()("C3", function(result) actual = result end)

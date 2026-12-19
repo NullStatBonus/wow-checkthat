@@ -13,12 +13,12 @@ To find the current contract, start at [agent-integration.md](https://raw.github
 ## Current contract
 
 ```ct-integration
-doc: 10
-checkthat: 1.5.0
+doc: 11
+checkthat: 1.6.0
 api: 5
-plan_revision: 5
+plan_revision: 6
 offline_level: 9
-ctx_api: 8
+ctx_api: 9
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -50,12 +50,13 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 6 (behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`, `ct test --confidence`) | 1.4.0 (toolkit) |
 | ctx 7 (`ct.test` options `delayedServer` and `scenario`, `ctx.settle()`, `ct test --confidence-min`, `guessedKeys` reporting) | 1.4.0 (toolkit) |
 | ctx 8 (explicit spellcast results in `ctx.character`, `ctx.namedTextColors` and Forever `ctx.itemTextColors`) | 1.5.0 (toolkit) |
+| plan major 2, revision 6 (rendered requirements) and ctx 9 (optional checkpoint bindings) | 1.6.0 |
 
 ## Procedure
 
 Do these steps in order. Stop and ask the author where a step says so.
 
-0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.5.0`. If that version is older than `checkthat:` above, stop and ask the author to update to the matching toolkit ([setup.md](setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
+0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.6.0`. If that version is older than `checkthat:` above, stop and ask the author to update to the matching toolkit ([setup.md](setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
 1. **Read the stamp.** Look in the addon repository's `AGENTS.md` (or `CLAUDE.md` when there is no `AGENTS.md`) for the line `CheckThat integration: doc <n>, api <n>, plan <n>, offline <n>, ctx <n>`. No stamp means every number is 0. The stamp records the contract the integration was last checked against, not the level each offline block declares. `ct validate` and `ct doctor --tools` also read the stamp (`AGENTS.md`, then `CLAUDE.md`) from the current folder and its parents up to the one with `.git`, or from the current folder alone outside a repository, and warn when a number is below the toolkit's. They never fail on it.
 2. **Inventory the addon.** Find the TOC files, the debug log (its saved variable, path, format `strings` or `entries`, buffer cap, and whether it is per character), every existing `CheckThat` reference and integration file, the slash commands (`SLASH_<NAME><n>` globals), `plans/` and each plan's hooks file (`plans/<name>.hooks.lua`), every folder that holds `ct test` files (files that name `ct.test`), any other test harness, `Makefile` targets that run `ct`, CI files, and `.gitignore`. **Ask the author** before you add a slash command, a saved variable, a setting or a debug log the addon does not have, and before a change that raises a plan's `needs` (see the table above).
 3. **Apply each upgrade** in [Upgrades](#upgrades) whose number is above the stamp, oldest first.
@@ -263,7 +264,7 @@ Add an `offline:` block to a plan only when the plan's steps need the fake clien
 
 ## Verify
 
-For new or revised plans, require [offline handoff verification](verification.md#check-a-plan-before-handoff). Start with instrumented foundation workflows. Keep elaborate feature journeys optional. Review the route, map cards to tests in `NAME.review.json`, and run `ct check-plan` on each set in import order. Report remaining player observations separately. Withhold ready status on failure.
+For new or revised plans, require [offline handoff verification](verification.md#check-a-plan-before-handoff). Start with instrumented foundation workflows. Keep elaborate feature journeys optional. Review the route, map cards to tests in `NAME.review.json`, and run `ct check-plan` on each set in import order. For `ct: 2`, [set up Playwright](visual-setup.md) and include `--visual`. Report remaining player observations separately. Withhold ready status on failure.
 
 Use [Verify an addon](verification.md) for the per-client workflow and the live evidence handoff.
 
@@ -286,7 +287,10 @@ ct lines plans/<name>.yaml --addon-src <AddonFolder> --strict
 ct replay-flow plans/<name>.yaml --hooks plans/<name>.hooks.lua
 ct offline plans/<name>.yaml --addons . --client both
 ct compile plans/<name>.yaml -o build/<name>.ct
+# ct: 1
 ct check-plan <AddonFolder> plans/<name>.yaml --out build/review.json
+# ct: 2
+ct check-plan <AddonFolder> plans/<name>.yaml --visual --art <private-art-directory> --out build/review.json
 ```
 
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
@@ -365,6 +369,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
 | doc 9 | Review [verification](#verify) for both clients. Check the target version, replay hooks, focused handoff and fresh evidence across reload. Check local UI source, default answers, mock dependence, blocked actions, table integrity, assertion labels and event delivery before relying on offline results. See [addon tests](addon-tests.md) for optional fixtures. |
 | doc 10 | Require [plan checks](verification.md#check-a-plan-before-handoff) before handoff. Map actual addon evidence, review dependencies and minimize repeat actions. |
+| doc 11 | Preserve version 1 imports. For rendered plans, bind version 2 cards to observed addon assertions. Verify the exact import with `ct check-plan --visual`. Report pending native checks separately. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
@@ -375,7 +380,9 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
 | plan 5 | Use 1-item `Do`/`Expect` checklists, `background: true` steps, `suite`, `snapshot` assertions, and the read-only `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` probes. |
+| plan 6 | Choose `ct: 2` for portable visual requirements. Declare rendered checks or an exclusion per card. Keep `ct: 1` for older readers. |
 | offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 9 | Use `ctx.capture(label)` to label a visual step or `ctx.capture(cardId, bindings)` to verify its targets. Guard the call with `if ctx.capture then` because ordinary runs and older toolkits omit this helper. Visual checks remain optional. |
 | ctx 8 | Check level 9 provider installation with `ctx.uiSourceInstalled(name)`. Inspect `ctx.namedTextColors(fontString)[name]` for named RGB triples on either client. On Forever, inspect `ctx.itemTextColors(fontString)[quality]` before and after a color refresh for the RGB triple of a named item quality tag. After setting a non-channel cast in `casting`, use `ctx.character({ castResult = { unit = "player", outcome = "succeeded" } })`. See [spellcast outcomes](addon-tests.md#spellcast-outcomes). |
 | ctx 7 | `ct.test` options `delayedServer = true` (with `ctx.settle()`) and `scenario = "id"`, plus `ct test --confidence-min` gating and `guessedKeys` reporting. Nothing to change unless opting into async server simulation or scenario tracking. |
 | ctx 6 | Behavioral UI interaction primitives (`ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`) and `ct test --confidence`. Use them to test interactive addon behavior, not just load. |

@@ -13,11 +13,11 @@
 | Command | What it does |
 | --- | --- |
 | `/ct` | Open or close the checklist card. |
-| `/ct settings [page]` | Open settings: `home`, `plans`, `appearance`, `advanced`, `about`, `profiles`. |
+| `/ct settings [page]` | Open settings (Home by default) or jump to `home`, `plans`, `appearance`, `advanced`, `about`, `profiles`. During a run, you can also choose **Menu → Settings** when the menu is available. |
 | `/ct help [topic]` | Help for `appearance`, `diagnostics`, and `runs`. |
 | `/ct status [topic]` | Show the run status, the settings, or both. Topics: `run`, `settings`. |
 | `/ct get <key>`, `/ct set <key> <value>` | Read or change a card setting (see [Settings keys](#settings-keys-ct-get--ct-set) below). |
-| `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
+| `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. Format 2 plans require CheckThat 1.6.0 or later. |
 | `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
 | `/ct focus <addon> <client> <version> <categories> <checksum>` | Paste the command from `guide.txt` after importing its plan. It starts just the listed categories. The client is `era` or `forever`. Separate category IDs with spaces. A different plan, client or loaded version, a pending or unverified card, or an unavailable category blocks the start. Completed cards need no `/ct end`. |
 | `/ct end` | Close the current run after confirmation. Completed results count without this command. The card also has **End run** in its Menu. |

@@ -27,13 +27,14 @@ Debug log: `macroFollow on` and `off`, `macro set <step id>` each time the macro
 
 ## Card menu
 
-While a run is active, the card header shows a Menu control with a small arrow, next to the "CheckThat" title. It is not called Run, so Run names only the button that runs a step's commands. It highlights when you point at it. Click it for three items:
+On the active run card, click **Menu** next to the CheckThat title. The small arrow marks the menu. The control highlights when you point at it.
 
 - **Import...** opens the same box as the Import a plan button, with the built-in self-test and your recent plans. It leaves the run alone until you import or pick a plan.
+- **Settings** opens [Home](settings.md#opening-settings). Close settings to return to the same step with your results intact.
 - **End run...** see [End run](#end-run).
 - **Clear plan...** see [Clear plan](#clear-plan).
 
-A client without a menu API has no Clear plan, and a click on Menu asks to end the run directly.
+If neither client menu API can open a menu, clicking **Menu** asks to end the run. Use `/ct settings` to open Home.
 
 ## Clear plan
 
@@ -242,7 +243,7 @@ if CheckThat and CheckThat.Report then CheckThat.Report("MyAddon", "bagFull", tr
 - `/ct version` prints the CheckThat version. With a run open it also reports the fact `[CheckThat] version=<major*10000 + minor*100 + patch>`, so 1.1.0 is `version=10100`. A plan starts with a step that runs it and checks `op: ge` against its own version, because a game that loads an older copy of the addon gives results that mean nothing. With no run open it only prints.
 - `/ct fact` reports the fact `[CheckThat] selftest=1` through the same call. The self-test step "Report a fact" runs it with the Run button, so a plan can test the API with one click. With no run open it says so and records nothing.
 - `CheckThat.Entry(addon, name, fn)` registers a function a plan step can call (see [Entry points](#entry-points)). It returns true when it stores the entry.
-- `CheckThat.API_VERSION` is 4. Later versions only add to the API. A call that works now keeps working.
+- `CheckThat.API_VERSION` is 5. Later versions only add to the API. A call that works now keeps working.
 - CheckThat keeps the lines in `CheckThatDB.global.facts`. A plan reads them as a log: `global: CheckThatDB`, `path: global.facts`, `format: strings`. See [Write a plan](authoring-plans.md#facts-from-the-addon-under-test).
 - A step counts only the facts reported after it opened. A fact is data and CheckThat never runs it.
 

@@ -3,18 +3,27 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 
 for _, client in ipairs(W.BOTH) do
     local name, toc = unpack(client)
-    test(name .. " map groups agree with current CTProbe return counts", function()
+    test(name .. " map groups agree with captured CTProbe return counts", function()
         W.withRealData()
         local groups = H.measuredValues(name)["C_Map.GetMapGroupID"]
+        W.withMeasured("tests/fixtures/measured-values-none.json")
         W.final(function(ctx, st)
-            local checked = 0
+            local current, archived = 0, 0
             for key, sample in pairs(groups) do
-                if sample.build == st.surface.build and tonumber(key) then
+                if tonumber(key) then
+                    if sample.build == st.surface.build then
+                        current = current + 1
+                    else
+                        T.eq(name, "forever")
+                        T.eq(sample.build, "1.60.1.71427")
+                        T.eq(st.surface.build, "1.60.1.71542")
+                        archived = archived + 1
+                    end
                     T.eq(select("#", C_Map.GetMapGroupID(tonumber(key))), sample.n, key)
-                    checked = checked + 1
                 end
             end
-            T.ok(checked >= (name == "era" and 52 or 57))
+            T.ok(current + archived >= (name == "era" and 52 or 57))
+            T.eq(select("#", C_Map.GetMapGroupID(1)), 0)
             ctx.state({ mapGroups = { [1411] = 42 } })
             T.eq(C_Map.GetMapGroupID(1411), 42)
         end, toc)

@@ -66,7 +66,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: the text stays inside the card and the Start run button shows at the left edge.
    Log: `[ct] imported plan`.
 11. **Import from the card menu.** Start a run. Click Menu in the card header and choose Import.... Press Escape.
-   Check: the Menu control shows a small arrow and lights up when you point at it. The menu lists Import, End run and Clear plan in that order. The paste box opens, and after Escape the run is unchanged.
+   Check: the Menu control shows a small arrow and lights up when you point at it. The menu lists Import, Settings, End run and Clear plan in that order. The paste box opens, and after Escape the run is unchanged.
    Log: none; on screen only.
 12. **Clear plan.** Start a run and give the first step a result. Click Menu and choose Clear plan.... Press Escape on the question. Choose Clear plan... again and answer Yes.
    Check: the question names the plan. After Escape the run goes on. After Yes the card shows "Run ended" with Export results and Import a plan, and the recent plans list in the import box no longer holds that plan. Export results still works.
@@ -120,6 +120,9 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 27. **Result buttons explain themselves.** On any step, point at Partial.
    Check: a tooltip says "The step mostly worked, with a small problem." It goes away when you move the pointer off the button.
    Log: none; on screen only.
+28. **Settings during a run.** With one result saved and another step open, choose **Menu → Settings**.
+   Check: Home opens. When you close it, the same step and the previous result remain on the card.
+   Log: none. Check on screen.
 
 ## 4. Evidence
 
@@ -665,3 +668,17 @@ For these checks use the toolkit’s CTProbe folder, CheckThat and RowCheck. Use
 3. **Start after completion.** With all selected RowCheck cards answered, paste the same focus command.
    Check: A new run starts. The earlier results remain in history.
    Log: The saved runs have different IDs and the same plan digest.
+
+## 29. Optional browser review
+
+Use the [browser review example](addon-tests.md#optional-browser-review) with the matching toolkit. Use synthetic data only.
+
+1. Open the saved timeline and select the row restoration step.
+   Check: the selected row is in view and the client matches the chosen run.
+   Log: The selected run in `scenes.json` includes the restoration step and its scene.
+2. Open the private URL for a paused test and click the selection control.
+   Check: the scene shows the result of the selection.
+   Log: After the test resumes, `input.json` contains the click before the resume event.
+3. Click **Resume test**.
+   Check: the Lua assertions pass and the input recording replays the selection.
+   Log: Both the interactive command and the replay exit with code 0.

@@ -2529,9 +2529,31 @@ test("specialization queries: captured rows exclude redacted names, stale builds
     end, ERA), "returned [Fury|Beast Mastery|true|NONE|true|true]")
     T.eq(ok(9, function()
         return J(GetSpecializationNameForSpecID(1491), GetSpecializationRoleByID(1491),
-            GetSpecializationRoleEnumByID(1491) == Enum.LFGRole.Damage,
+            GetSpecializationRoleEnumByID(1491) == nil,
             GetSpecializationNameForSpecID(1482) == nil, GetSpecializationNameForSpecID(164) == nil)
-    end, FOREVER), "returned [Warrior|DAMAGER|true|true|true]")
+    end, FOREVER), "returned [nil|nil|true|true|true]") -- 1491 was captured on 71427, before the 71542 pin
+end)
+
+test("specialization queries: the reverse index accepts current literal rows only", function()
+    T.finally(H.snapshot())
+    local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true,
+        gameData = true, level8 = true, level9 = true })
+    local build = st.surface.build
+    FAKE_MEASURED(st, { GetSpecializationInfoForClassID = {
+        ["1,1"] = { build = build, n = 9, v = { ["1"] = 90001, ["2"] = "Example", ["5"] = "DAMAGER" } },
+        ["2,1"] = { build = build, n = 9, v = { ["1"] = 90002, ["2"] = { redacted = true, len = 7 }, ["5"] = "NONE" } },
+        ["3,1"] = { build = "1.60.1.71427", n = 9, v = { ["1"] = 90003, ["2"] = "Old", ["5"] = "DAMAGER" } },
+    } })
+    T.eq(GetSpecializationNameForSpecID(90001), "Example")
+    T.eq(GetSpecializationRoleByID(90001), "DAMAGER")
+    T.eq(GetSpecializationRoleEnumByID(90001), Enum.LFGRole.Damage)
+    T.eq(GetSpecializationNameForSpecID(90002), nil)
+    T.eq(GetSpecializationRoleByID(90002), "NONE")
+    T.eq(GetSpecializationRoleEnumByID(90002), nil)
+    T.eq(GetSpecializationNameForSpecID(90003), nil)
+    T.eq(GetSpecializationRoleByID(90003), nil)
+    T.eq(GetSpecializationRoleEnumByID(90003), nil)
+    T.eq(GetSpecializationNameForSpecID(164), nil)
 end)
 
 test("talent state: specializations, groups, tiers and loot selection share explicit state", function()
