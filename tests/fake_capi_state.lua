@@ -1127,7 +1127,7 @@ return function(env)
                 if not auctionHost:IsShown() then _G.ShowUIPanel(auctionHost) end
                 if not auctionHost:IsShown() then closeAuction(); return end
                 -- Camelot's auction bootstrap registers Auctioneer with the manager.
-                -- Dispatch once after a successful show; relative native event order is unmeasured.
+                -- Dispatch once after a successful show. Native event order is unmeasured (gap R8).
                 if client == "forever" and S.auctions.open and not auctionInteraction then
                     auctionInteraction = true
                     event("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", _G.Enum.PlayerInteractionType.Auctioneer)

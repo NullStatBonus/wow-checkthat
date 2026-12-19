@@ -1,5 +1,6 @@
 """Scroll-child anchors must agree with the simulator's cursor rectangle."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -52,7 +53,8 @@ class ScrollCapture(unittest.TestCase):
                 sys.executable, "tools/ct.py", "test", "examples/HelloCT",
                 "--tests", str(temp), "--name", "scroll child anchors",
                 "--client", "both", "--render", str(temp / "render"),
-            ], cwd=ROOT, capture_output=True, text=True, timeout=45)
+            ], cwd=ROOT, capture_output=True, text=True, timeout=45,
+               env=dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             data = json.loads((temp / "render/scenes.json").read_text())
             self.assertEqual({r["client"] for r in data["runs"]}, {"era", "forever"})
