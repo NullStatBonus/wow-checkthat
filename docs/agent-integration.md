@@ -333,6 +333,8 @@ Done means: every command above that applies ran and passed (or its finding is r
 
 ### Optional level 9 fixtures
 
+For a control attached to Blizzard UI, look up the host in the local [window inventory](stock-windows.html) for each client. Use the [stock window example](addon-tests.md#test-against-a-blizzard-window) to check the real load path. Report a supplied host separately.
+
 See [Level 9 fixture notes](fixture-notes.md) for detailed examples. Find fixture fields and callback examples in the [ctx reference](addon-tests.md#the-ctx-reference), [conditional compatibility fixtures](addon-tests.md#conditional-compatibility-fixtures), and [gameplay callbacks](addon-tests.md#gameplay-callbacks). Check the [fake client behavior notes](addon-tests.md#behavior-notes) before relying on fixture output. For client coverage and confidence, use [Verify an addon](verification.md) and the [support rubric](support-rubric.md).
 
 Use the [UI source check](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) to prepare each client and require named providers with `--ui-helper NAME`. Check `uiSourcePin`, `uiSourceProviders` and `uiSourceErrors` for each configured load. Zero providers limit confidence to PARTIAL. An absent count leaves source coverage unknown. A throwing panel function can leave an assertion passing at PARTIAL confidence. The strict gate rejects these failures.

@@ -702,6 +702,7 @@ function M.index(folder, client, late)
         if readFile(toc) then index.macroUIToc = toc end
     end
     if not late then
+        index.trainerUI = readFile(folder .. "/Blizzard_TrainerUI/Blizzard_TrainerUI.toc") ~= nil
         -- Class identity depends on the factory's private registry. Load the
         -- active library before either client's fallback creates a root.
         local addon = client == "era" and "Blizzard_SharedXML" or "middleclass"
@@ -740,6 +741,16 @@ function M.index(folder, client, late)
         for _, addon in ipairs(bootstrap) do addons[#addons+1] = addon end
         addons[#addons+1] = "Blizzard_StatusTrayManager"
     end
+    local colorPicker = "ColorPickerFrameMixin.SetupColorPickerAndShow"
+    local panels = client == "era" and {
+        Blizzard_FrameXML = { ["Classic/ColorPickerFrame.xml"] = colorPicker },
+        Blizzard_UIPanels_Game = { ["Classic/MailFrame.xml"] = "MailFrame_OnLoad",
+            ["Vanilla/MerchantFrame.xml"] = "MerchantFrame_OnLoad" },
+    } or {
+        Blizzard_ColorPickerFrame = { ["Mainline/ColorPickerFrame.xml"] = colorPicker },
+        Blizzard_UIPanels_Game = { ["Mainline/MerchantFrame.xml"] = "MerchantFrame_OnLoad" },
+        Blizzard_MailFrame = { ["MailFrame.xml"] = "MailMixin.OnLoad" },
+    }
     for _, addon in ipairs(addons) do
         local toc = M.readToc(folder, addon, client, late)
         local skip = {}
@@ -763,6 +774,28 @@ function M.index(folder, client, late)
                             if def and def.mixin[1] and (def.name == "UIFrameManager" or def.name == "RPETutorialInterrupt_Frame"
                                     or def.name == "MainMenuBarMicroButton" or (def.inherits == "MainMenuBarMicroButton"
                                     and def.name ~= "GuildMicroButton" and def.name ~= "HelpMicroButton")) then
+                                index.managed = index.managed or {}
+                                index.managed[#index.managed+1] = def
+                            end
+                        end
+                    end
+                end
+            end
+            -- Keep stock roots on their selected TOC path. Existing census frames
+            -- retain their identity. Only MerchantFrame needs creation from XML.
+            if late and panels[addon] then
+                for _, rel in ipairs(xmls) do
+                    local method = panels[addon][rel]
+                    if method then
+                        local path = folder .. "/" .. addon .. "/" .. rel
+                        local color = method == colorPicker
+                        local X = (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")(color and "runtime" or "visual")
+                        local tree = X.parse(readFile(path) or "", true)
+                        for _, item in ipairs(tree and X.items(tree, true, false, true) or {}) do
+                            local def = item.def
+                            if def and (not color or def.name == "ColorPickerFrame") then
+                                def.managedFile, def.managedMethod = path, method
+                                def.managedCreate = def.name == "MerchantFrame"
                                 index.managed = index.managed or {}
                                 index.managed[#index.managed+1] = def
                             end
@@ -1551,45 +1584,55 @@ function M.load(st, folder, client, env, late)
         local era = client == "era"
         local name = era and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
         local host = era and "AuctionFrame" or "AuctionHouseFrame"
-        local panel = { root = root, host = host, toc = root .. "/" .. name .. "/" .. name ..
-            (era and "_Classic.toc" or ".toc") }
-        st.stockPanels = { [name] = panel }
+        local function panelFor(addon, frame, toc, validate)
+            local panel = {root = root, host = frame, toc = root .. "/" .. addon .. "/" .. toc}
+            local before = {}
+            function panel.scan(text, path)
+                local names = {}
+                M.scan(text, path, names)
+                for key in pairs(names) do
+                    if not before[key] then
+                        local value = rawget(_G, key)
+                        local previous = { value = value, methods = {} }
+                        if type(value) == "table" then
+                            for k, fn in pairs(value) do
+                                if type(fn) == "function" then previous.methods[k] = fn end
+                            end
+                        end
+                        before[key] = previous
+                    end
+                end
+            end
+            function panel.finish()
+                if validate then validate() end
+                for key, old in pairs(before) do
+                    local value = rawget(_G, key)
+                    if value ~= old.value and (type(value) == "table" or type(value) == "function") then installedPath(key) end
+                    if type(value) == "table" then
+                        for k, fn in pairs(value) do
+                            if type(k) == "string" and type(fn) == "function" and fn ~= old.methods[k] then
+                                installedPath(key .. "." .. k)
+                            end
+                        end
+                    end
+                end
+                before = nil
+            end
+            return panel
+        end
+        st.stockPanels = {
+            [name] = panelFor(name, host, name .. (era and "_Classic.toc" or ".toc"), function()
+                local categories = rawget(_G, "AuctionCategories")
+                assert(type(categories) == "table" and #categories > 0, "empty AuctionCategories")
+                assert(type(rawget(_G, "AuctionFrame_CreateCategory")) == "function", "missing category factory")
+            end),
+            Blizzard_TrainerUI = index.trainerUI and panelFor("Blizzard_TrainerUI", "ClassTrainerFrame", "Blizzard_TrainerUI.toc") or nil,
+        }
         st.ensureAuctionHost = function()
             if C_AddOns.LoadAddOn(name) then return rawget(_G, host) end
         end
-        local before = {}
-        function panel.scan(text, path)
-            local names = {}
-            M.scan(text, path, names)
-            for key in pairs(names) do
-                if not before[key] then
-                    local value = rawget(_G, key)
-                    local previous = { value = value, methods = {} }
-                    if type(value) == "table" then
-                        for k, fn in pairs(value) do
-                            if type(fn) == "function" then previous.methods[k] = fn end
-                        end
-                    end
-                    before[key] = previous
-                end
-            end
-        end
-        function panel.finish()
-            local categories = rawget(_G, "AuctionCategories")
-            assert(type(categories) == "table" and #categories > 0, "empty AuctionCategories")
-            assert(type(rawget(_G, "AuctionFrame_CreateCategory")) == "function", "missing category factory")
-            for key, old in pairs(before) do
-                local value = rawget(_G, key)
-                if value ~= old.value and (type(value) == "table" or type(value) == "function") then installedPath(key) end
-                if type(value) == "table" then
-                    for k, fn in pairs(value) do
-                        if type(k) == "string" and type(fn) == "function" and fn ~= old.methods[k] then
-                            installedPath(key .. "." .. k)
-                        end
-                    end
-                end
-            end
-            before = nil
+        st.ensureTrainerHost = index.trainerUI and function()
+            if C_AddOns.LoadAddOn("Blizzard_TrainerUI") then return rawget(_G, "ClassTrainerFrame") end
         end
     end
     if report.infrastructure and st.installInfrastructure then
@@ -2243,6 +2286,20 @@ function M.load(st, folder, client, env, late)
     if late then
         st.uiSource = st.uiSource or { folder = folder, client = client, installed = {} }
         st.managedFrames = index.managed
+        -- Start window observers only when the selected TOC supplied the root
+        -- definition and its stock OnLoad provider was installed. Partial source
+        -- trees keep the ordinary event-only model.
+        for _, def in ipairs(index.managed or {}) do
+            if (def.name == "MailFrame" or def.name == "MerchantFrame") and st.installedFrom[def.managedMethod] == "blizzard-ui" then
+                local function ensureHost()
+                    local frame = rawget(_G, def.name)
+                    if frame and frame:GetWidth() > 0 and frame:GetScript("OnEvent") then return frame end
+                end
+                if def.name == "MailFrame" then st.ensureMailHost = ensureHost
+                else st.ensureMerchantHost = ensureHost end
+            end
+        end
+        if st.installStartupWindowEvents then st.installStartupWindowEvents() end
         st.uiSource.late = { files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
         return installed
     end

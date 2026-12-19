@@ -213,6 +213,10 @@ Checkout, inventory and baseline comparisons run concurrently across the configu
 Each client writes its own reports. Combined reports use the configured order. To add a client,
 register its alias and source pin, then supply matching census data, TOC rules, layouts and tests.
 
+The same check rebuilds the [window inventory](stock-windows.html) in memory and compares it with the reviewed HTML. Investigate changed names, selected TOCs, startup errors and failed interaction tests first. Review the per-client status and evidence in the diff. A supplied frame never earns stock credit.
+
+After an intentional change, export both verified source paths from `build/ui-source.env` or prepare each pin with `tools/ui_source.py --prepare` and export its printed variable. From the checkout run `.venv/bin/python tools/window_report.py --write`, inspect the changed rows in `docs/stock-windows.html`, then rerun `make ui-source`. Edit `tools/window_report.html` for page changes. The browser workflow also checks filtering, keyboard use and offline export.
+
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 
 ```sh

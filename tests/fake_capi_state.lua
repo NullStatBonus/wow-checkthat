@@ -1091,6 +1091,7 @@ return function(env)
         local function enableAuctionHostEvents()
             if not st.ensureAuctionHost or auctionEvents then return end
             auctionEvents = _G.CreateFrame("Frame")
+            rawset(auctionEvents, "_blizzard", true)
             st.auctionHostEvents = true
             auctionEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
             auctionEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")

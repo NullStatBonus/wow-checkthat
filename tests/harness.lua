@@ -1534,9 +1534,13 @@ function H.resizeWidget(f,w,h)
     local oldW,oldH=state.w or 0,state.h or 0
     state.w,state.h=w or state.w,h or state.h
     w,h=w or oldW,h or oldH
-    if (w~=oldW or h~=oldH) and state.intrinsicScripts and state.intrinsicScripts.OnSizeChanged
-        and (rawget(f,"callbackTables") or rawget(f,"isScrollingMessageFrame")) then
-        runScript(f,"OnSizeChanged",w,h)
+    local frames = rawget(f, "_frames8")
+    if frames and frames.l9 and not state.xmlSizeWrite and (w ~= oldW or h ~= oldH) then
+        local intrinsic = state.intrinsicScripts and state.intrinsicScripts.OnSizeChanged
+        -- Intrinsic callbacks become valid only after their XML OnLoad.
+        if not intrinsic or rawget(f, "callbackTables") or rawget(f, "isScrollingMessageFrame") then
+            runScript(f, "OnSizeChanged", w, h)
+        end
     end
 end
 local REAL8 = {
@@ -1797,6 +1801,23 @@ local function sharedMeta(frames, kind, census)
                 and rawget(self,"name")=="EditModeUnsavedChangesDialog" then return nil end
             -- VanillaStyle names Tab1 and Tab2. PanelTemplates must fall back to the named buttons.
             if k == "Tabs" and H.widgetName(self) == "LFGParentFrame" then return nil end
+            -- Era MailFrame/MerchantFrame XML names the tabs without a parentArray.
+            -- Forever's FocusEffects defaults to self when the optional FocusFrameParent is absent.
+            -- ItemButtonTemplate.lua only creates ProfessionQualityOverlay when a quality atlas is set.
+            if frames.st and frames.st.uiSource then
+                local name, client = H.widgetName(self), frames.surface.client
+                local stockPanel = name == "MailFrame" or name == "MerchantFrame"
+                if client == "era" and stockPanel and k == "Tabs" then return nil end
+                if client == "forever" then
+                    -- FrameGlowMixin uses the picker itself when it has a Border instead of a NineSlice.
+                    if name == "ColorPickerFrame" and k == "NineSlice" then return nil end
+                    if stockPanel and k == "FocusFrameParent" then return nil end
+                    if k == "ProfessionQualityOverlay" and name and name:match("^OpenMailAttachmentButton%d+$") then
+                        local button = tonumber(name:match("%d+$"))
+                        if button >= 1 and button <= 16 then return nil end
+                    end
+                end
+            end
             -- GuildInfo.lua walks up to CommunitiesFrame. A guessed method on (gap W13)
             -- the intermediate details panel would swallow the edit click.
             if frames.l9 and k == "ToggleSubPanel" and H.widgetName(self) == "CommunitiesFrameGuildDetailsFrame" then return nil end
@@ -3499,7 +3520,9 @@ end
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
         for _, def in ipairs(st.managedFrames or {}) do
             local frame = not def.virtual and _G[def.name]
-            if def.virtual or (frame and st.installedFrom[def.mixin[1] .. ".OnLoad"] == "blizzard-ui") then
+            local method = def.managedMethod or (def.mixin[1] and def.mixin[1] .. ".OnLoad")
+            if def.virtual or ((frame or def.managedCreate) and st.installedFrom[method] == "blizzard-ui") then
+                if def.managedFile then H.compileXmlScripts(def, def.managedFile) end
                 -- CallbackRegistry creates this table on first use. A generated child would take its place.
                 if frame and def.inherits == "MainMenuBarMicroButton" then
                     frame.Event = rawget(frame, "Event") or {}
@@ -4953,8 +4976,14 @@ function H.xmlSize(f, def)
     if def.pushedTextOffset then f:SetPushedTextOffset(unpack(def.pushedTextOffset)) end
     local size = def.size
     if size then
+        -- Inherited scripts can already be attached while XML sizes and children
+        -- are still being assembled. Declarative dimensions precede OnLoad.
+        local state = ws(f)
+        local previous = state.xmlSizeWrite
+        state.xmlSizeWrite = true
         if size[1] ~= 0 and type(f.SetWidth) == "function" then pcall(f.SetWidth, f, size[1]) end
         if size[2] ~= 0 and type(f.SetHeight) == "function" then pcall(f.SetHeight, f, size[2]) end
+        state.xmlSizeWrite = previous
     end
 end
 

@@ -8,6 +8,8 @@
 
 CheckThat 1.6.0 can catch a clipped label even when the Lua test says the right text is present. Start with a preview. Then run a browser check that can fail your build. The examples run on Classic Era and Forever without WoW. LootCheck shows a saved drop and a scroll regression. RowCheck is the minimal selection regression example. When you read the HTML guide locally, links to Markdown and example files open their source. Use your editor to find the named section.
 
+**Does your addon attach to a Blizzard window?** Open [Search Blizzard windows](stock-windows.html) in a browser from the unpacked toolkit. Choose your client and search for the frame name. Check which tabs and callbacks ran, then [try the stock window example](addon-tests.md#test-against-a-blizzard-window).
+
 ## Preview a test without installing Playwright
 
 Install the [toolkit and Python dependencies](setup.md). Start in the folder containing `tools`, `examples` and `evals`. That is `ct-test-plan/ct` in the toolkit ZIP or installed skills, `skills/plan/ct` in the Claude plugin, or the root of a source checkout.

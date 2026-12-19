@@ -102,6 +102,50 @@ ct test examples/RowCheck --client era --name "last row survives reload" \
 
 Replay requires the same test, client, build, checkpoint and scene. It checks the sequence and hit targets again. A moved or hidden target can invalidate a recording.
 
+### Test against a Blizzard window
+
+Prepare the [pinned UI sources](offline-and-recordings.md). At level 9, selected stock windows use Blizzard Lua, XML and templates. Open the [window inventory](stock-windows.html) locally to check support for each client. Use the matching real window when testing an addon that attaches controls to it.
+
+Save this as `MyAddon/tests/test_auction.lua`.
+
+```lua
+local ct = ...
+
+ct.test("stock auction window", { level = 9, failOnError = true }, function(ctx)
+    ctx.state({ auctions = { open = true, rows = {} } })
+    local era = ctx.client == "era"
+    local host = era and AuctionFrame or AuctionHouseFrame
+    local addon = era and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
+    ctx.ok(C_AddOns.IsAddOnLoaded(addon), "stock addon loaded")
+    ctx.ok(host and host:IsVisible(), "auction window visible")
+    ctx.ok(host:GetWidth() > 0 and host:GetHeight() > 0, "window has size")
+    if ctx.capture then ctx.capture("auction.open", { Host = host }) end
+    ctx.state({ auctions = { open = false } })
+    ctx.ok(not host:IsShown(), "auction window closed")
+end)
+```
+
+```sh
+ct test MyAddon --ui-source --render build/auction-review
+```
+
+Open `build/auction-review/index.html` locally and inspect both supported clients. Add assertions for your addon's controls, then exercise a tab or button, close and reopen the window, and check for duplicate controls.
+
+These level 9 fixtures exercise the matching Era and Forever pins.
+
+| Window | Fixture prerequisites and opening path | Interaction |
+|---|---|---|
+| Auction | `ctx.state({auctions={open=true,rows={}}})`. Enable the service and use an eligible account. | `AuctionFrame` on Era, `AuctionHouseFrame` on Forever. Stock tabs and close/reopen. |
+| Trainer | Set `ctx.character` money and `trainer.services`. Provide an available service with spell, cost and icon. Era also needs a header row. Call `OpenTrainer()`. | `ClassTrainerFrame`. Click Train and check fixture money and service status. `CloseTrainer()`. |
+| Mail | Set `ctx.character` money, `mail.open=true`, `mail.draft={price=30}` and an inbox row with sender, subject and icons. | `MailFrame`. Check the inbox row and both mail tabs. `CloseMail()`. |
+| Merchant | Set `ctx.character` money and `merchant.items` with item ID, name, price, quantity, `numAvailable`, texture and link. Call `ctx.advance(1/32)`. | `MerchantFrame`. Check a purchase and the Buyback tab. `CloseMerchant()`. |
+| Macro editor | Seed `ctx.character({macros={{name="Editor",icon=134400,body="/say initial"}}})`. Call `MacroFrame_LoadUI()` and `MacroFrame_Show()`. | Edit `MacroFrameText` via `ctx.type`. `HideUIPanel(MacroFrame)` saves the change. |
+| Color picker | Call `ColorPickerFrame:SetupColorPickerAndShow` with RGB, opacity, `hasOpacity`, `swatchFunc` and `cancelFunc`. | Use `SetColorRGB` on the frame (Era) or `frame.Content.ColorPicker` (Forever), then click the stock Okay/Cancel buttons and assert callback values. |
+
+For resize tests, call `SetWidth`, `SetHeight` or `SetSize` on the addon frame or button. Check its size-dependent layout after `OnSizeChanged`. Repeating the same size produces no second notification. Check visibility, bounds, clipping and errors at each captured size.
+
+Keep native resize dragging, color-picker swatch input, protected actions, server outcomes and actual pixel rendering in the in-game test plan. The rendered preview covers the supplied fixture and supported window paths.
+
 ### Verify rendered plan cards
 
 Start with an existing Lua test that opens your window or changes a control. A good first check is a label with a known expected value that must fit in its viewport. Follow [Set up visual testing](visual-setup.md#run-your-first-rendered-plan), then prepare these files for the handoff gate.

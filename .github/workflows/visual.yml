@@ -41,7 +41,9 @@ jobs:
           .venv/bin/python tools/verify_toolkit.py --installed "$PWD/build/toolkit/ct-test-plan/ct"
       - name: Agent guide tabs
         if: matrix.client == 'era'
-        run: node tools/visual-tests/guide.cjs
+        run: |
+          node tools/visual-tests/guide.cjs
+          node tools/visual-tests/windows.cjs
       - name: Browser observations
         run: node tools/visual-tests/observe.cjs
       - name: Viewer and input
@@ -51,6 +53,7 @@ jobs:
           .venv/bin/python tools/ui_source.py --prepare "$CT_VISUAL_CLIENT" | tee build/visual-source.log
           export "$(grep '^CT_UI_SOURCE_' build/visual-source.log)"
           .venv/bin/python tools/test_visual_auction.py
+          .venv/bin/python tools/test_visual_resize.py
       - name: Browser input and painted selection
         run: .venv/bin/python tools/visual-tests/selection.py --client "$CT_VISUAL_CLIENT"
       - name: Synthetic game comparison

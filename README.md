@@ -46,7 +46,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 
 - Load each TOC, simulate events, timers, combat and reloads, and check the resulting addon state. [See the Lua test reference](docs/addon-tests.md).
 - Require named scenarios so a missing test fails CI. Change a copy of the addon to see if the intended assertion catches a [known defect](docs/verification.md#break-the-counter-in-a-copy).
-- [Load Blizzard UI code](docs/verification.md#use-blizzard-ui-code) from pinned local sources. See which conclusions rely on [assumptions](docs/support-rubric.md).
+- [Load Blizzard UI code](docs/verification.md#use-blizzard-ui-code) from pinned local sources. [Test a Blizzard window](docs/addon-tests.md#test-against-a-blizzard-window) and check [evidence limits](docs/support-rubric.md).
 
 ### Visual testing in 1.6.0
 

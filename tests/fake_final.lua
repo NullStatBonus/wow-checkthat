@@ -1038,7 +1038,12 @@ return function(env)
             fire("TRAINER_SHOW")
         end
     end)
-    def("CloseTrainer", function() if S().trainer then S().trainer = nil; fire("TRAINER_CLOSED") end end)
+    def("CloseTrainer", function()
+        local trainer = S().trainer
+        if not trainer then return end
+        S().trainer = nil
+        if not st.ensureTrainerHost or trainer.open then fire("TRAINER_CLOSED") end
+    end)
     -- wiki: API BuyTrainerService(index): learns the service for its cost when it is available and the money is enough.
     def("BuyTrainerService", function(index)
         local s = S()

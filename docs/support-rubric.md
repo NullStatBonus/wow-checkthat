@@ -51,6 +51,17 @@ We rechecked **Forever 1.60.1.71542** against its clean census, event list and p
 
 For example, both clients returned two numeric zeroes per team while idle. That establishes the idle pair only. A close win and a shutout exercise the score consumer with supplied totals. Both still depend on an unverified match contract.
 
+### Check a Blizzard window
+
+Open the [window inventory](stock-windows.html) locally. A row represents a named candidate on **one client**. The same name can have different evidence on each client. The report counts tested interactions among selected candidates. This percentage says nothing about pixel accuracy or the share of all game APIs covered.
+
+- **Stock host** and **Stock tab** require passing checks against the matching pinned code. Credit covers only the interactions listed. Check fixture values such as costs before you rely on a transaction.
+- **Dialog model** covers the simulated dialog surface and the named checks. Button text alone cannot prove that a click is safe or that a server accepts it.
+- **Supplied host** uses a frame from a test. **Partial** identifies a specific limit. **Unknown** needs evidence. None earns interaction credit.
+- **Off track** means the source falls outside the selected load path. **Unavailable** and **Restricted** require evidence of absence or a restriction. An unused name alone proves neither.
+
+Use a [rendered check](addon-tests.md#verify-rendered-plan-cards) for clipping or click targets. Keep native art, protected input and server outcomes in the in-game plan.
+
 ## Read the checklist
 
 **Lookup** selects an author-supplied record. The test can establish selection, bounds and arity while the meaning and order of the fields remain open. **State** tests an explicit flag, count or local transition. **Request** captures intent only. **Subscription** exercises a fallback when registration is unavailable. **Widget** tests a named, optional effect. Each of those five paths is inferred. **Excluded** records the approved boundary.
