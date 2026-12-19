@@ -319,7 +319,8 @@ def verify_behavior(args, reviews, tocs, pins, report):
         if report["problems"]:
             continue
         root = os.path.dirname(os.path.realpath(args.addon))
-        blocks = verify.verify_blocks(source, root, reqs, {cl: tocs[cl] for cl in active}, args.jobs) if source.get("offline") else {}
+        blocks = verify.verify_blocks(source, root, reqs, {cl: tocs[cl] for cl in active}, args.jobs,
+                                      got=got, cases=[c for c in cases if c["scenario"] in watch[c["client"]]]) if source.get("offline") else {}
         checks = {k: dict(f, clients=[cl for cl in f["clients"] if cl in active])
                   for k, f in faults.items() if set(active).intersection(f["clients"])}
         controls = corpus_scan.author_controls(args.addon, checks, selected, got, args.jobs, pins or ()) if checks else {}
@@ -342,6 +343,12 @@ def verify_behavior(args, reviews, tocs, pins, report):
             target = item["clients"][cl]
             target.update(offline=assessment["offlinePassed"], confidence=assessment["confidence"]["level"],
                           controls=controls.get(cl, {}), build=assessment["builds"]["census"])
+            confidence = assessment["confidence"]
+            if confidence.get("expectedAbsent") or confidence.get("unverifiedAbsences"):
+                report["format"] = 2
+                for key in ("nilReads", "expectedAbsent", "unverifiedAbsences"):
+                    if key in confidence:
+                        target[key] = confidence[key]
             if pins:
                 target["uiSourcePin"] = assessment["uiSourcePin"]
             if not target["offline"]:

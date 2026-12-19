@@ -124,7 +124,10 @@ local function scenarioCalls(calls, run)
         end
         for _, name in ipairs(run.guessedKeys or {}) do add("guessedKeys", name) end
         for _, name in ipairs(run.nilReads or {}) do
-            if not run.freshSavedReads[name] then add("nilReads", name) end
+            if not run.freshSavedReads[name] and not (run.absenceEvidence and run.absenceEvidence[name]) then add("nilReads", name) end
+        end
+        for name, proved in pairs(run.absenceEvidence or {}) do
+            if not proved then add("unverifiedAbsences", name) end
         end
     end
     if next(evidence) then return evidence end
@@ -160,6 +163,7 @@ if not ok then out.error = "the test file raised " .. tostring(err); finish(1) e
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
+local expected = {}
 for _, t in ipairs(tests) do
     local forClient = true -- a test with clients runs only on those clients
     if t.options.clients and job.client then
@@ -188,6 +192,7 @@ for _, t in ipairs(tests) do
         if optDeps == nil then optDeps = job.optionalDeps end
         if optDeps == nil then optDeps = true end
         local checks = job.checkScenarios and t.options.scenario and {}
+        spec.absenceRules = checks and job.absenceRules and job.absenceRules[t.options.scenario]
         local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
         local matched = sequence and {}
         local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
@@ -213,7 +218,16 @@ for _, t in ipairs(tests) do
             elseif r.uiSourceProviders then
                 out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
             end
-            for _, n in ipairs(r.nilReads or {}) do seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true end
+            for _, n in ipairs(r.nilReads or {}) do
+                seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true
+                if r.absenceEvidence and r.absenceEvidence[n] then
+                    res.expectedAbsent = res.expectedAbsent or {}
+                    res.expectedAbsent[n] = spec.absenceRules[n].check
+                    expected[n] = expected[n] ~= false
+                else
+                    expected[n] = false
+                end
+            end
             for _, e in ipairs(r.emptyCalls or {}) do
                 if empty[e.name] then
                     empty[e.name].count = empty[e.name].count + e.count
@@ -266,6 +280,7 @@ for _, t in ipairs(tests) do
     end
 end
 out.freshSavedReads = seen
+if job.absenceRules then out.expectedAbsent = expected; out.format = 4 end
 for n in pairs(seen) do out.nilReads[#out.nilReads + 1] = n end
 table.sort(out.nilReads)
 for _, e in pairs(empty) do out.emptyCalls[#out.emptyCalls + 1] = e end

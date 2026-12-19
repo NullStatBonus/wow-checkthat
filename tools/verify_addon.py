@@ -140,6 +140,8 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
             for api, counts in block["measuredCalls"].items():
                 measured.setdefault(api, Counter()).update(counts)
         checks = confidence[cl]
+        if checks.get("expectedAbsent") or checks.get("unverifiedAbsences"):
+            report["format"] = 19
         seed = seeds[cl]
         provenance = builds[cl]
         build = provenance["census"]
@@ -1289,6 +1291,10 @@ def verify_block(plan, root, reqs, client, target):
     results = ct.offline_plan(plan, root, reqs, info, client, target=target)
     # Use the same confidence rules as named tests. Only counts and API names leave the runner.
     got = {key: {client: info[key]} for key in ("emptyCalls", "nilReads", "freshSavedReads", "chosenDefaults", "mockAnswers", "guessedKeys", "handledErrors")}
+    evidence = info.get("absenceEvidence", {})
+    if evidence:
+        got["expectedAbsent"] = {client: sorted(n for n in info["nilReads"] if evidence.get(n) is True)}
+        got["unverifiedAbsences"] = {client: sorted(n for n, valid in evidence.items() if not valid)}
     if "uiSourceProviders" in info:
         got["uiSourceProviders"] = {client: info["uiSourceProviders"]}
     got.update(clients=[client], results=[dict(client=client, ok=r["result"] == "pass") for r in results])
@@ -1298,8 +1304,22 @@ def verify_block(plan, root, reqs, client, target):
                 confidence=confidence, measuredCalls=info["measuredCalls"])
 
 
-def verify_blocks(plan, root, reqs, tocs, jobs):
-    return ct.by_client(tocs, lambda client: verify_block(plan, root, reqs, client, tocs[client]), jobs)
+def verify_blocks(plan, root, reqs, tocs, jobs, *, got=None, cases=()):
+    def check(client):
+        target = tocs[client]
+        if got and got.get("expectedAbsent", {}).get(client):
+            steps = {s["id"] for section in ct.merge_sections(plan)["sections"] for s in section["steps"]
+                     if not s.get("clients") or ct.CLIENT_ALIAS[client] in s["clients"]}
+            rules = {}
+            for row in verified_results(got, cases):
+                if row["client"] == client and steps.intersection(row.get("predicts", [])):
+                    for name in row.get("expectedAbsent", {}):
+                        if name in got["expectedAbsent"][client]:
+                            rules[name] = dict(client=client, build=got["builds"][client])
+            if rules:
+                target = dict(target, absenceRules=rules)
+        return verify_block(plan, root, reqs, client, target)
+    return ct.by_client(tocs, check, jobs)
 
 
 def restriction_warnings(row):
@@ -1354,7 +1374,8 @@ def run(a, pins=None):
     if flow:
         print(trace, file=sys.stderr)
     got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or ())
-    blocks = verify_blocks(plan, root, reqs, {cl: tocs[cl] for cl in ct.CLIENT_ALIAS}, a.jobs) if plan.get("offline") else {}
+    blocks = verify_blocks(plan, root, reqs, {cl: tocs[cl] for cl in ct.CLIENT_ALIAS}, a.jobs,
+                           got=got, cases=ct.scenario_report(got, required)) if plan.get("offline") else {}
     seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
     failures = ct.strict_test_failures(got, ct.census_manifests())
     builds, inventories = calibration_sources(diagnose=True)

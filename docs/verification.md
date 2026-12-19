@@ -116,6 +116,10 @@ Keep a file named `NAME.review.json` next to `NAME.yaml`. It stays outside the g
 
 ### Read the result
 
+When an addon checks for a missing provider, [test its fallback](addon-tests.md#test-an-expected-absence) in a required scenario. The same plan's offline block can reuse that evidence for the matching client, build and TOC. Each negative control runs the probe again. Standalone offline runs get no such credit. Use `uncachedItems` to test a cold item cache without supplying mock answers.
+
+With absence evidence, `check-plan` report format 2 includes raw `nilReads` and the accepted or unverified names for each affected client. `verify-addon` format 19 includes the evidence in the confidence and scenario results. The handoff still requires the plan's own assertions and controls.
+
 Give CI the same command. Supply all plans for one addon in import order to check the whole journey. Use `--expect-version VERSION` for a fixed target, `--ui-source` for verified local UI code or `--hooks FILE` for one plan's trusted replay hooks. The check creates missing imports in `build/`. Recompile stale ones explicitly with `ct compile plans/NAME.yaml -o build/NAME.ct`. Rerun after edits to plans, reviews, tests, hooks, addon or toolkit. An import digest covers the compiled plan only.
 
 An exit code of zero and `ready: true` mean the reviewed import passed offline. The report separates exact flow replay, real addon tests with their confidence and controls, and outstanding live observations on each client. Inspect any `partialSources` against the source. Rehearsal supplies expected facts and player verdicts. It cannot prove native event delivery or visual correctness. Keep diagnostic results marked unverified.

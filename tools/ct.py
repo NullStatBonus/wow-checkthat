@@ -2252,6 +2252,10 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                          "--addons ., or make the path start from the addon repository (MyAddon/MyAddon_Vanilla.toc)"
                          % ("offline.tocs." + client if client else "offline.toc", toc_name, addons))
     spec = dict(block, toc=toc, uiHelpers=ui_helpers)
+    # A plan cannot supply its own evidence or borrow it from a different TOC.
+    spec.pop("absenceRules", None)
+    if target and target.get("absenceRules") and os.path.realpath(target["toc"]) == toc:
+        spec["absenceRules"] = target["absenceRules"]
     if block.get("recordings"):   # the addon's own recordings folder (#214), held inside the addons folder like the toc
         rec = os.path.realpath(os.path.join(root, block["recordings"]))
         if os.path.commonpath([root, rec]) != root:
@@ -2296,6 +2300,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         if pin_ui_source:
             info["uiSourcePin"] = pin
         if target:
+            info["absenceEvidence"] = res.get("absenceEvidence") or {}
             info.update(build=res.get("build"), measuredCalls=res.get("measuredCalls") or {},
                         mockAnswers=res.get("mockAnswers") or {}, interactions=res.get("interactions", 0),
                         freshSavedReads=sorted(res.get("freshSavedReads") or {}),
@@ -2520,6 +2525,35 @@ def prepare_surfaces(directory, clients):
     return directory
 
 
+def absence_rules(required):
+    """Only the bundled surfaces and the active TOC can identify a missing provider."""
+    if not isinstance(required, dict):
+        return {}
+    rules = {cl: {key: case["expectedAbsent"] for key, case in cases.items()
+                  if isinstance(case, dict) and "expectedAbsent" in case} for cl, cases in required.items()}
+    if not any(rules.values()):
+        return {}
+    builds, names = {}, {}
+    for cl in CLIENT_ALIAS:
+        with open(os.path.join(ROOT, "tools", "clients", cl + ".json"), encoding="utf-8") as f:
+            data = json.load(f)
+        builds[cl] = data["build"]
+        names[cl] = set().union(*(data[key] for key in
+                                  ("functions", "namespaces", "tables", "frames", "values", "strings", "fields", "keyed")))
+    # Reviewed provider exports and legacy probe, documented in docs/contracts.md (#1020).
+    aliases = {"EUI_Bags": "EllesmereUIBags", "DFLProfessionJournalNS": "DFLProfessionJournal"}
+    legacy = {("forever", "1.60.1.71427", "ContainerFrame_UpdateItems")}
+    def rule(cl, name, label):
+        row = dict(check=label, build=builds[cl], client=cl)
+        if name in names[cl]:
+            row["present"] = True
+        elif not any(name in group for group in names.values()) and (cl, builds[cl], name) not in legacy:
+            row["provider"] = aliases.get(name, name)
+        return row
+    return {cl: {key: {n: rule(cl, n, label) for n, label in probes.items()}
+                 for key, probes in cases.items()} for cl, cases in rules.items() if cases}
+
+
 def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
@@ -2575,6 +2609,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     clients = [cl for cl in CLIENT_ALIAS if cl in tocs]
     tasks = [(cl, path) for cl in clients for path in files]
     workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
+    rules = absence_rules(check_scenarios)
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
         # For short runs, concurrent reads cost less than waiting for round-trip validation.
@@ -2612,7 +2647,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if cl in require_ui_source:
                     payload["sourceScenarios"] = dict.fromkeys(check_scenarios.get(cl, {}), True)
                 payload["eventSequences"] = {key: case["eventSequence"] for key, case in check_scenarios.get(cl, {}).items()
-                                             if isinstance(case, dict)}
+                                             if isinstance(case, dict) and "eventSequence" in case}
+                if cl in rules:
+                    payload["absenceRules"] = rules[cl]
             if optional_deps is False:
                 payload["optionalDeps"] = False
             with open(job, "w", encoding="utf-8") as f:
@@ -2662,6 +2699,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
         chosen = collections.defaultdict(set)
         unexplained = collections.defaultdict(set)
+        expected, unresolved = collections.defaultdict(set), collections.defaultdict(set)
         measured = {cl: {} for cl in tocs}
         mocks = {cl: {} for cl in tocs}
         traces = {cl: [] for cl in tocs} if gap_trace is not None else {}
@@ -2683,6 +2721,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     row["scenario"] = t["scenario"]
                     if check_scenarios:
                         row["checks"] = list(t.get("checks") or [])
+                        if t.get("expectedAbsent"):
+                            row["expectedAbsent"] = t["expectedAbsent"]
+                        if t.get("fidelity"):
+                            unresolved[cl].update(t["fidelity"].get("unverifiedAbsences", []))
                         if checkpoints and t.get("observed"):
                             row["observed"] = t["observed"]
                         if t.get("fidelity"):
@@ -2709,7 +2751,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             for api, counts in (res.get("measuredCalls") or {}).items():
                 measured[cl].setdefault(api, collections.Counter()).update(counts)
             fresh = res.get("freshSavedReads") or {}
-            unexplained[cl].update(n for n in names if fresh.get(n) is not True)
+            explained = res.get("expectedAbsent") or {}
+            expected[cl].update(n for n in names if explained.get(n) is True)
+            unexplained[cl].update(n for n in names if fresh.get(n) is not True and explained.get(n) is not True)
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
             if "uiSourceProviders" in res:
                 count = res["uiSourceProviders"]
@@ -2738,7 +2782,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
             **({"gapTrace": traces} if gap_trace is not None else {}),
             "measuredCalls": measured, "mockAnswers": mocks,
-            "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
+            "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
+            "expectedAbsent": {cl: sorted(group - unexplained[cl]) for cl, group in expected.items() if group},
+            "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
             "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
@@ -2768,12 +2814,21 @@ def scenario_requirements(path):
             raise ValueError(client + " needs at least one scenario")
         known = None
         for name, labels in cases.items():
+            if isinstance(labels, dict) and "expectedAbsent" in labels:
+                missing = labels["expectedAbsent"]
+                if (not isinstance(missing, dict) or not missing or not isinstance(labels.get("checks"), list)
+                        or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)
+                               or not isinstance(label, str) or label not in labels["checks"]
+                               for key, label in missing.items())):
+                    raise ValueError(f"{client} scenario {name!r} needs expectedAbsent to map globals to required checks")
+                if set(labels) == {"checks", "expectedAbsent"}:
+                    labels = labels["checks"]
             if isinstance(labels, dict):
                 if known is None:
                     with open(os.path.join(ROOT, "tools", "events", client + ".json"), encoding="utf-8") as events:
                         known = json.load(events)["events"]
                 seq = labels.get("eventSequence")
-                if (set(labels) != {"checks", "eventSequence"} or not isinstance(seq, list) or not seq
+                if (set(labels) - {"expectedAbsent"} != {"checks", "eventSequence"} or not isinstance(seq, list) or not seq
                         or not all(known_scenario_event(ev, known) for ev in seq)):
                     raise ValueError("%s scenario %r needs checks and a nonempty eventSequence of known events (optional source simulator or injected)" % (client, name))
                 labels = labels["checks"]
@@ -2791,7 +2846,7 @@ def scenario_report(got, required):
     rows = []
     for client, cases in required.items():
         for name, case in cases.items():
-            labels, sequence = (case["checks"], case["eventSequence"]) if isinstance(case, dict) else (case, [])
+            labels, sequence = (case["checks"], case.get("eventSequence", [])) if isinstance(case, dict) else (case, [])
             matches = tests[client, name]
             matched = []
             missing = labels
@@ -2807,6 +2862,8 @@ def scenario_report(got, required):
             rows.append({"client": client, "scenario": name, "status": status, "missingChecks": missing})
             if status in ("verified", "unverified", "failed") and test.get("fidelity"):
                 rows[-1]["fidelity"] = test["fidelity"]
+            if status == "verified" and test.get("expectedAbsent"):
+                rows[-1]["expectedAbsent"] = test["expectedAbsent"]
             if status == "failed" and test.get("failedCheck") in labels:
                 rows[-1]["failedCheck"] = test["failedCheck"]
             if sequence:
@@ -2853,11 +2910,13 @@ def confidence_report(got, *, defaults_only=None):
             nils = sorted(str(x) for x in (nils_raw or []))
         errs = list((got.get("handledErrors") or {}).get(cl, []))
         fresh = (got.get("freshSavedReads") or {}).get(cl, [])
+        absent = got.get("expectedAbsent", {}).get(cl, [])
+        unresolved = got.get("unverifiedAbsences", {}).get(cl, [])
         if passed + failed == 0:
             level = "UNTESTED"
         elif failed > 0 or errs or any(w.startswith("Level 9 state violation: ") for w in (got.get("warnings") or {}).get(cl, [])):
             level = "LOW"
-        elif providers == 0 or ui_errors or stubs or set(nils).difference(fresh) or guessed or any(c.get("unmatched") for c in mocks.values()):
+        elif providers == 0 or ui_errors or stubs or unresolved or set(nils).difference(fresh, absent) or guessed or any(c.get("unmatched") for c in mocks.values()):
             level = "PARTIAL"
         elif defaults or chosen:
             level = "PARTIAL"
@@ -2869,6 +2928,8 @@ def confidence_report(got, *, defaults_only=None):
             "level": level, "passed": passed, "failed": failed,
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
+            **({"expectedAbsent": absent} if absent else {}),
+            **({"unverifiedAbsences": unresolved} if unresolved else {}),
             **({"uiSourceProviders": providers} if providers is not None else {}),
             **({"uiSourcePin": got["uiSourcePins"][cl]} if cl in got.get("uiSourcePins", {}) else {}),
             **({"uiSourceErrors": ui_errors} if ui_errors else {}),
@@ -2907,6 +2968,10 @@ def confidence_text(conf):
             lines.append("    nil reads: " + ", ".join(c["nilReads"][:12]) + (" ..." if len(c["nilReads"]) > 12 else ""))
         if c.get("freshSavedReads"):
             lines.append("    initialized on first login: " + ", ".join(c["freshSavedReads"]))
+        if c.get("expectedAbsent"):
+            lines.append("    tested fallbacks: " + ", ".join(c["expectedAbsent"]))
+        if c.get("unverifiedAbsences"):
+            lines.append("    unverified absences: " + ", ".join(c["unverifiedAbsences"]))
     return "\n".join(lines)
 
 def strict_test_failures(got, manifests):
@@ -7393,6 +7458,8 @@ def main(argv=None):
                     payload["format"] = 8
                 if any("fidelity" in row for row in scenarios):
                     payload["format"] = 9
+                if any(row.get("expectedAbsent") or row.get("fidelity", {}).get("unverifiedAbsences") for row in got["results"]):
+                    payload["format"] = 10
                 if gates:
                     payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"
