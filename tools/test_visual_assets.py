@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 
 from visual.assets import Assets, Casc, _convert
@@ -239,6 +240,43 @@ class VisualAssets(unittest.TestCase):
         node = {"texture": "tiny.tga"}
         data = self.render(node, art=self.art)
         self.assertTrue(data[node["asset"]].startswith("data:image/png;base64,"))
+
+    def test_uncompressed_tga32(self):
+        # Distinct corners, including fully transparent and partially opaque pixels.
+        pixels = [(1, 2, 3, 0), (4, 5, 6, 127), (7, 8, 9, 255), (10, 11, 12, 63)]
+        for origin in (0, 16, 32, 48):
+            for alpha_bits in (0, 8):
+                with self.subTest(origin=origin, alpha_bits=alpha_bits):
+                    rows = [pixels[:2], pixels[2:]]
+                    if not origin & 32:
+                        rows.reverse()
+                    if origin & 16:
+                        rows = [row[::-1] for row in rows]
+                    header = struct.pack("<BBB5x4xHHBB", 1, 0, 2, 2, 2, 32, origin | alpha_bits)
+                    raw = header + b"x" + bytes(v for row in rows for r, g, b, a in row for v in (b, g, r, a))
+                    (self.art / "tiny.tga").write_bytes(raw)
+                    with patch.dict("sys.modules", {"PIL": None}):
+                        node = {"texture": "tiny.tga"}
+                        data = self.render(node, art=self.art)
+                    self.assertIn("asset", node)
+                    png = base64.b64decode(data[node["asset"]].split(",")[1])
+                    self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+                    self.assertEqual(struct.unpack(">IIBBBBB", png[16:29]), (2, 2, 8, 6, 0, 0, 0))
+                    size = struct.unpack(">I", png[33:37])[0]
+                    self.assertEqual(png[37:41], b"IDAT")
+                    expected = bytes(v for r, g, b, a in pixels for v in (r, g, b, a if alpha_bits else 255))
+                    self.assertEqual(zlib.decompress(png[41:41 + size]), b"\0" + expected[:8] + b"\0" + expected[8:])
+
+    def test_invalid_tga32(self):
+        header = struct.pack("<BBB5x4xHHBB", 0, 0, 2, 1, 1, 32, 8)
+        raw = header + bytes(4)
+        with patch.dict("sys.modules", {"PIL": None}):
+            for malformed in (raw[:-1], b"\x01" + raw[1:], raw[:17] + b"\x04" + raw[18:],
+                              raw[:17] + b"\x48" + raw[18:], raw[:12] + bytes(2) + raw[14:],
+                              raw[:12] + b"\xff\xff\xff\xff" + raw[16:],
+                              raw[:1] + b"\x01" + raw[2:], raw[:2] + b"\x0a" + raw[3:]):
+                with self.subTest(header=malformed[:18]):
+                    self.assertEqual(_convert(malformed, False), (None, None))
 
     def test_uncompressed_blp2(self):
         try:

@@ -1,0 +1,54 @@
+{
+  "era": {
+    "loot.restore": {
+      "checks": [
+        "picked the blade",
+        "selection facts",
+        "selection locked for reload",
+        "saved item ID",
+        "reload fact",
+        "saved row in view",
+        "restored item name",
+        "bookmark restored",
+        "position facts",
+        "closed after run"
+      ],
+      "eventSequence": [
+        {
+          "event": "PLAYER_LOGIN",
+          "source": "simulator"
+        },
+        {
+          "event": "PLAYER_LOGIN",
+          "source": "simulator"
+        }
+      ]
+    }
+  },
+  "forever": {
+    "loot.restore": {
+      "checks": [
+        "picked the blade",
+        "selection facts",
+        "selection locked for reload",
+        "saved item ID",
+        "reload fact",
+        "saved row in view",
+        "restored item name",
+        "bookmark restored",
+        "position facts",
+        "closed after run"
+      ],
+      "eventSequence": [
+        {
+          "event": "PLAYER_LOGIN",
+          "source": "simulator"
+        },
+        {
+          "event": "PLAYER_LOGIN",
+          "source": "simulator"
+        }
+      ]
+    }
+  }
+}

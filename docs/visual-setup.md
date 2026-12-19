@@ -6,13 +6,13 @@
 
 ---
 
-CheckThat 1.6.0 can catch a clipped label even when the Lua test says the right text is present. Start with a preview. Then run a browser check that can fail your build. Both examples run on Classic Era and Forever without WoW. When you read the HTML guide locally, links to Markdown and example files open their source. Use your editor to find the named section.
+CheckThat 1.6.0 can catch a clipped label even when the Lua test says the right text is present. Start with a preview. Then run a browser check that can fail your build. The examples run on Classic Era and Forever without WoW. LootCheck shows a saved drop and a scroll regression. RowCheck is the minimal selection regression example. When you read the HTML guide locally, links to Markdown and example files open their source. Use your editor to find the named section.
 
 ## Preview a test without installing Playwright
 
 Install the [toolkit and Python dependencies](setup.md). Start in the folder containing `tools`, `examples` and `evals`. That is `ct-test-plan/ct` in the toolkit ZIP or installed skills, `skills/plan/ct` in the Claude plugin, or the root of a source checkout.
 
-Use one of these blocks to put this toolkit first on PATH and copy the two examples into a fresh working folder. Keep that terminal open. The last line prints the folder where your reports will go. Leave the installed files unchanged.
+Use one of these blocks to put this toolkit first on PATH and copy all three examples into a fresh working folder. Keep that terminal open. The last line prints the folder where your reports will go. Leave the installed files unchanged.
 
 **macOS or Linux** — If your ZIP extractor dropped the launcher's execute permission, run `chmod +x tools/ct` on an unpacked copy first.
 
@@ -22,8 +22,9 @@ export PATH="$CT/tools:$PATH"
 WORK="$(mktemp -d "$HOME/ct-visual.XXXXXXXX")" && cd "$WORK" &&
 mkdir examples &&
 cp -R "$CT/examples/RowCheck" examples/ &&
+cp -R "$CT/examples/LootCheck" examples/ &&
 cp -R "$CT/evals/ct-test-plan/fixtures/SampleAddon" . &&
-chmod -R u+rwX examples/RowCheck SampleAddon &&
+chmod -R u+rwX examples/RowCheck examples/LootCheck SampleAddon &&
 pwd
 ```
 
@@ -36,8 +37,9 @@ $work = New-Item -ItemType Directory -Path (Join-Path $HOME ("ct-visual." + [gui
 Set-Location -LiteralPath $work.FullName
 New-Item -ItemType Directory examples
 Copy-Item "$CT\examples\RowCheck" examples -Recurse
+Copy-Item "$CT\examples\LootCheck" examples -Recurse
 Copy-Item "$CT\evals\ct-test-plan\fixtures\SampleAddon" . -Recurse
-Get-ChildItem examples\RowCheck, SampleAddon -Recurse -File | ForEach-Object { $_.IsReadOnly = $false }
+Get-ChildItem examples\RowCheck, examples\LootCheck, SampleAddon -Recurse -File | ForEach-Object { $_.IsReadOnly = $false }
 Get-Location
 ```
 
@@ -49,12 +51,23 @@ ct test examples/RowCheck --render build/first-look --name "last row survives re
 
 Open `build/first-look/index.html` locally. Choose **Classic Era** or **Forever**. Compare `row.select` with `row.restore`. Row 12 should stay selected after reload. This timeline lets you inspect the layout. The next example checks a label automatically.
 
+### Track a loot drop
+
+LootCheck uses the included TGA artwork in both the native addon and the browser. The preview needs neither Pillow nor local game art.
+
+```sh
+ct test examples/LootCheck --name "tracked drop survives reload" --render build/loot-first-look
+ct test examples/LootCheck --name "replay the scroll bug" --render build/loot-bug
+```
+
+Open `build/loot-first-look/index.html` and compare `loot.track` with `loot.visible`. Then open `build/loot-bug/index.html` and compare `bug.saved-but-hidden` with `bug.recovered`. In the deliberate scroll regression, the saved ID is still 8112, but Emberglass Blade is outside the visible part of the list. A second reload restores the scroll position.
+
 ## Set up automated browser checks
 
 - **Players** need only the CheckThat addon. Use CheckThat 1.6.0 or newer to import a version 2 plan. Existing version 1 plans still work.
 - **Automated visual checks** need a matching [CheckThat toolkit](setup.md), Python 3, PyYAML, jsonschema, LuaJIT, Node.js 22, npm, Playwright and Chromium. CheckThat calls Playwright directly. Ordinary Lua tests need no browser.
 - **Agent browser access** uses [Playwright MCP](https://github.com/microsoft/playwright-mcp). Install it to let an agent inspect a local preview, take a snapshot or try a click. Install the Playwright library for automated checks even if MCP is already connected.
-- **Local fidelity** needs matching game assets. Use [local assets](addon-tests.md#optional-browser-review) for a real addon. The synthetic example needs no game files. Its fallback font is suitable for testing the harness only.
+- **Local fidelity** needs matching game assets. Use [local assets](addon-tests.md#optional-browser-review) for a real addon. The synthetic examples need no game files. Their fallback font is suitable for testing the harness only.
 
 ### Install the browser once
 
@@ -135,6 +148,19 @@ ct check-plan SampleAddon SampleAddon/plans/rendered.yaml --visual --visual-prof
 ```
 
 Expect exit code 0 and two passing cards. Compare the reports. To try a click, [verify the RowCheck selection](../examples/RowCheck/README.md#verify-rendered-selection) in this same folder.
+
+### Check a tracked drop
+
+Use your copy of [LootCheck](../examples/LootCheck/README.md) to test the same selection and reload with three checks.
+
+```sh
+ct check-plan examples/LootCheck examples/LootCheck/plans/rendered.yaml --visual --visual-profile synthetic --build-dir build/loot-rendered --out build/loot-rendered.json
+ct compile examples/LootCheck/plans/rendered.yaml -o build/lootcheck.ct
+```
+
+Lua checks the saved item ID and scroll position. On each client, a real browser click on Emberglass Blade invokes its Lua callback once. After reload the browser checks the tracked name for text, fit and visible paint. Expect four passing rendered cards in `build/loot-rendered.json`.
+
+The final check is in game. [Import the compiled plan](../examples/LootCheck/README.md#check-in-game) and select Emberglass Blade. After reload, without scrolling, confirm the full name and gold bookmark are visible at the bottom of the list. The native font and layout need a player's review.
 
 For your own addon, [bind a card to a Lua frame](addon-tests.md#verify-rendered-plan-cards), [declare the expected result](authoring-plans.md#declare-rendered-checks) and [verify the handoff](verification.md#verify-the-rendered-handoff). Use the default local profile and your private assets for real layout decisions.
 
@@ -263,6 +289,14 @@ ct test examples/RowCheck --client era --name "last row survives reload" --live 
 ```
 
 Give the private session URL only to a trusted local agent. Ask it to click Select row 12, then Resume test. Check that Lua reports a passing selection after reload. Close the preview when done. The isolated browser uses a fresh profile. Keep it separate from signed-in accounts. Keep session URLs, screenshots and game art out of commits and public reports.
+
+To try the same real browser click on a loot drop, pause the LootCheck test at its first checkpoint.
+
+```sh
+ct test examples/LootCheck --client era --name "tracked drop survives reload" --live --pause-at loot.track --render build/loot-live
+```
+
+Click Emberglass Blade in the live preview, then Resume test. The Lua test checks that the selected ID is 8112 and that its position is restored after reload.
 
 ## Troubleshooting
 

@@ -8,7 +8,9 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import tempfile
+import zlib
 
 
 LIMIT = 32 * 1024 * 1024
@@ -106,6 +108,36 @@ class Casc:
         self.lib.CascCloseStorage(self.handle)
 
 
+def _tga32(raw):
+    """Uncompressed true-color TGA, with optional ID and either image origin."""
+    width, height, _, descriptor = struct.unpack_from("<HHBB", raw, 12)
+    alpha_bits = descriptor & 15
+    start = 18 + raw[0]
+    stride = width * 4
+    if (raw[1] != 0 or alpha_bits not in (0, 8) or descriptor & 0xc0
+            or not 0 < width * height <= 16_777_216
+            or not start + stride * height <= len(raw) <= LIMIT):
+        return None, None
+    rows = range(height) if descriptor & 32 else range(height - 1, -1, -1)
+    step = -1 if descriptor & 16 else 1
+    scanlines = bytearray()
+    for y in rows:
+        bgra = raw[start + y * stride:start + (y + 1) * stride]
+        rgba = bytearray(stride)
+        for channel, source in enumerate((2, 1, 0, 3)):
+            rgba[channel::4] = bgra[source::4][::step]
+        if not alpha_bits:
+            rgba[3::4] = b"\xff" * width
+        scanlines.append(0)  # PNG filter: None
+        scanlines.extend(rgba)
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return "image/png", PNG + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(scanlines)) + chunk(b"IEND", b"")
+
+
 def _convert(raw, font):
     if font:
         return FONTS.get(raw[:4]), raw
@@ -114,6 +146,8 @@ def _convert(raw, font):
                 0 < int.from_bytes(raw[16:20], "big") * int.from_bytes(raw[20:24], "big") <= 16_777_216):
             return "image/png", raw
         return None, None
+    if len(raw) >= 18 and raw[2] == 2 and raw[16] == 32:
+        return _tga32(raw)
     try:
         from PIL import Image
     except ImportError:

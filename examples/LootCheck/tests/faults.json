@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "faults": {
+    "wrong-restored-scroll": {
+      "scenario": "loot.restore",
+      "check": "saved row in view",
+      "file": "Core.lua",
+      "source": "local restore = saved == item.id",
+      "operator": "eq",
+      "diagnostic": "saved row in view: expected 350, got 0"
+    }
+  }
+}

@@ -14,7 +14,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 
 ![Lua verifies row 12 was saved. Chromium checks visibility and clicks. A player checks the full label after reloading WoW.](docs/images/workflow.png)
 
-[Try the row selection example](examples/RowCheck/README.md). The browser simulates a reload. In WoW, check that every letter still fits with the game’s own fonts.
+[Track a drop in LootCheck](examples/LootCheck/README.md). Save Emberglass Blade, reload, then replay a scroll bug that hides the right item. Run the same check in WoW to judge the name and gold bookmark with the game’s own fonts.
 
 ## Install & quick start
 
