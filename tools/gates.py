@@ -330,11 +330,14 @@ def write_json(path, data):
         fh.write("\n")
 
 
-def check(root):
+def check(root, *, defer_full_run=False):
     """(exit code, deny text, warn text). Runs conftest on fresh facts; exit 2 when the gate cannot run."""
     try:
         path = os.path.join(root, FACTS)
-        write_json(path, facts(root))
+        data = facts(root)
+        if defer_full_run:
+            data["defer_full_run"] = True
+        write_json(path, data)
     except subprocess.TimeoutExpired:
         raise
     except Exception as e:  # any failure blocks
@@ -352,24 +355,87 @@ def check(root):
     return p.returncode, deny, warn
 
 
-def pre_push(root, lines):
+def github_read(path):
+    result = subprocess.run(["gh", "api", "--hostname", "github.com",
+                             "repos/NullStatBonus/wow-checkthat/" + path],
+                            capture_output=True, check=True, timeout=6)
+    return json.loads(result.stdout)
+
+
+def protected_main(base):
+    """Require one enforced, non-bypassable ruleset covering both rules on current main."""
+    try:
+        if github_read("branches/main")["commit"]["sha"] != base:
+            return False
+        applied = github_read("rules/branches/main")
+        ids = {r["ruleset_id"] for r in applied if r["type"] == "pull_request"}
+        ids &= {r["ruleset_id"] for r in applied if r["type"] == "required_status_checks"}
+        if len(ids) != 1:
+            return False
+        ruleset = github_read("rulesets/%d" % ids.pop())
+        if ruleset["enforcement"] != "active" or ruleset["bypass_actors"] != []:
+            return False
+        rules = {r["type"]: r for r in ruleset["rules"]}
+        checks = rules["required_status_checks"]["parameters"]
+        return ("pull_request" in rules and checks["strict_required_status_checks_policy"] is True
+                and any(c.get("context") == "test" and c.get("integration_id") == 15368
+                        for c in checks["required_status_checks"]))
+    except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError, AttributeError):
+        return False
+
+
+def feature_push(root, update, remote, url, base):
+    ref, sha, target, _ = update
+    if (remote != "origin" or ref != target
+            or not re.fullmatch(r"refs/heads/(feature|fix|docs|perf|test|chore)/.+", ref)
+            or url not in ("https://github.com/NullStatBonus/wow-checkthat.git",
+                           "git@github.com:NullStatBonus/wow-checkthat.git")):
+        return False
+    try:
+        if (git(root, "remote", "get-url", "--push", "--all", "origin").splitlines() != [url]
+                or git(root, "symbolic-ref", "HEAD").strip() != ref
+                or git(root, "rev-parse", "HEAD").strip() != sha
+                or git(root, "rev-parse", "refs/remotes/origin/main").strip() != base):
+            return False
+        # An older checkout may have a Linux-only status with the same name.
+        workflow = show(root, base, ".github/workflows/ci.yml") or ""
+        if "needs.windows.result" not in workflow:
+            return False
+        subprocess.run(["make", "-q", "build"], cwd=root, capture_output=True, check=True, timeout=6)
+    except (GateError, OSError, subprocess.SubprocessError):
+        return False
+    return protected_main(base)
+
+
+def pre_push(root, lines, remote=None, url=None):
     """The git pre-push hook (.githooks, make hooks): for each ref the push sends (stdin lines "<local ref> <local sha> <remote
-    ref> <remote sha>"), the rules on that commit against its merge base with origin/main and a stamp for its tree. A deleted
+    ref> <remote sha>"), the rules on that commit and a stamp unless a single protected feature push qualifies. A deleted
     ref sends nothing and is skipped. 0 passes, 1 blocks, 2 when the gate cannot run."""
     rc, out = 0, []
     saved = {k: os.environ.get(k) for k in ("GIT_INDEX_FILE", "GATE_BASE")}
     tmp = tempfile.mkdtemp()
     try:
+        lines = list(lines)
         for line in lines:
             parts = line.split()
-            if len(parts) != 4 or not parts[1].strip("0"):
+            if len(parts) != 4 or not all(re.fullmatch(r"[0-9a-f]{40}", s) for s in (parts[1], parts[3])):
+                print("Change gate: invalid git pre-push update", file=sys.stderr)
+                return 2
+            if parts[1] == "0" * 40:
+                if parts[0] != "(delete)":
+                    return 2
                 continue
             ref, sha = parts[0], parts[1]
             tree = git(root, "rev-parse", sha + "^{tree}").strip()
             os.environ["GATE_BASE"] = saved["GATE_BASE"] or git(root, "merge-base", sha, "origin/main").strip()
             os.environ["GIT_INDEX_FILE"] = fresh_index(root, tmp, tree)["GIT_INDEX_FILE"]
-            r, deny, warn = check(root)
             problem = stamp_problem(root, tree)
+            defer = bool(problem and len(lines) == 1 and not saved["GATE_BASE"]
+                         and feature_push(root, parts, remote, url, os.environ["GATE_BASE"]))
+            r, deny, warn = check(root, defer_full_run=defer)
+            if defer and not r:
+                problem = None
+                out.append("Change gate: full verification required on the protected PR to main.")
             blocked = [t for t in (deny if r else "", problem and "STAMP: " + problem) if t]
             out += ([warn] if warn else []) + (["Change gate blocked the push of %s:" % ref] + blocked if blocked else [])
             rc = max(rc, r, 1 if problem else 0)
@@ -1335,7 +1401,9 @@ def main(argv=None):
     s.add_argument("--tree", required=True, help="the tree when make verify started (gates.py tree)")
     sub.add_parser("tree")
     sub.add_parser("hook")
-    sub.add_parser("pre-push")
+    push = sub.add_parser("pre-push")
+    push.add_argument("remote", nargs="?")
+    push.add_argument("url", nargs="?")
     a = ap.parse_args(argv)
     if a.cmd == "hook":
         return hook(sys.stdin)
@@ -1351,7 +1419,7 @@ def main(argv=None):
         if a.cmd == "stamp":
             return stamp(root, a.test, a.check, a.tree)
         if a.cmd == "pre-push":
-            return pre_push(root, sys.stdin.read().splitlines())
+            return pre_push(root, sys.stdin.read().splitlines(), a.remote, a.url)
         if a.cmd == "tree":
             print(worktree_tree(root))
             return 0

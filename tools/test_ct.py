@@ -7837,9 +7837,78 @@ class ReleaseWorkflow(unittest.TestCase):
                       [step.get("run") for step in jobs["suites"]["steps"]])
         gate = jobs["test"]
         self.assertEqual(gate["if"], "always()")
-        self.assertCountEqual(gate["needs"], ["suites", "checks", "pinned-ui", "plan-handoff", "gates", "mutate"])
-        for job in gate["needs"]:
+        linux = ["suites", "checks", "pinned-ui", "plan-handoff", "gates", "mutate"]
+        self.assertCountEqual(gate["needs"], linux + ["windows"])
+        for job in linux:
             self.assertIn('test "${{ needs.' + job + '.result }}" = success', gate["steps"][0]["run"])
+        self.assertEqual(jobs["windows"]["uses"], "./.github/workflows/python-tools.yml")
+        self.assertEqual(jobs["windows"]["needs"], "gates")
+        self.assertIn("needs.gates.outputs.windows == 'true'", jobs["windows"]["if"])
+        triggers = windows.get("on", windows.get(True))
+        self.assertIn("workflow_call", triggers)
+        self.assertNotIn("pull_request", triggers)
+        self.assertEqual(triggers["push"]["branches"], ["main"])
+
+    @unittest.skipUnless(os.name == "posix", "exercise the Linux job shell")
+    def test_gate_requires_the_current_windows_result_or_a_verified_exclusion(self):
+        import yaml
+        jobs = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text())["jobs"]
+        gate = jobs["test"]["steps"][0]["run"]
+        for name in jobs["test"]["needs"]:
+            if name != "windows":
+                gate = gate.replace('${{ needs.' + name + '.result }}', 'success')
+        for event, scope, state, ok in [
+            ("pull_request", "true", "success", True), ("pull_request", "false", "skipped", True),
+            ("pull_request", "", "skipped", False), ("pull_request", "true", "skipped", False),
+            ("pull_request", "true", "failure", False), ("pull_request", "true", "cancelled", False),
+            ("pull_request", "true", "", False), ("pull_request", "false", "failure", False),
+            ("push", "", "skipped", True),
+        ]:
+            script = (gate.replace("${{ github.event_name }}", event)
+                      .replace("${{ needs.gates.outputs.windows }}", scope)
+                      .replace("${{ needs.windows.result }}", state))
+            with self.subTest(event=event, scope=scope, state=state):
+                self.assertEqual(subprocess.run(["bash", "-ec", script], capture_output=True).returncode == 0, ok)
+
+    @unittest.skipUnless(os.name == "posix", "exercise the Linux job shell")
+    def test_windows_scope_on_merge_diff_covers_renames_and_deletions(self):
+        import yaml
+        root = Path(ROOT) / ".github/workflows"
+        windows = yaml.safe_load((root / "python-tools.yml").read_text())
+        paths = windows.get("on", windows.get(True))["push"]["paths"]
+        gates = yaml.safe_load((root / "ci.yml").read_text())["jobs"]["gates"]
+        scope = next(step["run"] for step in gates["steps"] if step.get("id") == "windows")
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                subprocess.run(["git", *args], cwd=tmp, check=True, capture_output=True)
+            def required():
+                output = Path(tmp) / "result"
+                output.write_text("")
+                subprocess.run(["bash", "-ec", scope], cwd=tmp, check=True, capture_output=True,
+                               env=dict(os.environ, GITHUB_OUTPUT=str(output)))
+                return output.read_text().strip()
+            git("init", "-q")
+            git("config", "user.email", "a@example.org")
+            git("config", "user.name", "test")
+            def save():
+                git("add", "-A")
+                git("commit", "-qm", "sample")
+            (Path(tmp) / "AGENTS.md").write_text("old")
+            save()
+            with self.assertRaises(subprocess.CalledProcessError):
+                required()
+            (Path(tmp) / "AGENTS.md").write_text("new")
+            save()
+            self.assertEqual(required(), "windows=false")
+            for pattern in paths:
+                file = Path(tmp) / pattern.replace("**", "sub/a.py").replace("*", "-tui")
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.write_text(pattern)
+                save()
+                self.assertEqual(required(), "windows=true", pattern)
+                file.rename(Path(tmp) / "moved")
+                save()
+                self.assertEqual(required(), "windows=true", pattern)
 
     def test_linux_jobs_install_pinned_policy_runner_before_checks(self):
         import yaml

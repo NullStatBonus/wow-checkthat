@@ -36,6 +36,13 @@ RUNS_LUAJIT = ("import subprocess, unittest\nclass C(unittest.TestCase):\n"
 
 
 class ShardRunner(unittest.TestCase):
+    def test_skip_identifies_case_and_reason(self):
+        code, out = run_in({"test_one.py": PASSING.replace("pass", "self.skipTest('requires LuaJIT')", 1)})
+        self.assertEqual(code, 0, out)
+        self.assertIn("test_one.A.test_a", out)
+        self.assertIn("requires LuaJIT", out)
+        self.assertIn("OK (skipped=1)", out)
+
     @unittest.skipUnless(os.name == "posix", "CI runs make on Linux")
     def test_ci_python_rejects_stale_missing_and_empty_lua_inputs(self):
         from pathlib import Path

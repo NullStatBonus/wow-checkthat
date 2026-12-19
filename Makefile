@@ -35,7 +35,7 @@ ci-python: build
 	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py --shard $(SHARD) $(if $(JOBS),-j $(JOBS))
 
 # make test-fast: for development. The Lua suite in parallel, then only the Python tests that do not start luajit or make
-# (the others are skipped). Run make test before you push.
+# (the others are skipped). See docs/maintaining.md for push requirements.
 test-fast: build
 	@$(MAKE) --no-print-directory CT_BUILT=1 test-lua
 	@$(MAKE) --no-print-directory test-py-fast
