@@ -2,16 +2,19 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from visual.live import scene_hash, validate
 from visual.session import Session
 
 ROOT = Path(__file__).resolve().parents[1]
+needs_luajit = unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 TEST = r'''
 local ct = ...
 ct.test("scene", function(ctx)
@@ -64,6 +67,7 @@ class VisualSession(unittest.TestCase):
         self.cli("--render", self.out, *options, code=code)
         return json.loads((self.out / "scenes.json").read_bytes())["runs"][0]
 
+    @needs_luajit
     def test_timeline(self):
         ordinary = self.cli("--format", "json")
         self.assertFalse(self.out.exists())
@@ -93,6 +97,7 @@ class VisualSession(unittest.TestCase):
         self.assertTrue(any(n.get("color") == [1,0.5,0,0.25] and n.get("parent")==a["id"]
                             for n in run["scenes"][0]["nodes"]))
 
+    @needs_luajit
     def test_forever_scroll_text_preserves_both_lines(self):
         # In the native panel the scroll offset hides most of line one, leaving line two visible.
         result = subprocess.run([sys.executable, "tools/ct.py", "test", "tests/visual-calibration",
@@ -119,6 +124,7 @@ class VisualSession(unittest.TestCase):
                              [[0, .09375, 0, .6875], [.09375, .53125, 0, .6875], [.53125, .625, 0, .6875]])
 
     @unittest.skipUnless(os.environ.get("CT_UI_SOURCE_ERA"), "pinned Era source required")
+    @needs_luajit
     def test_era_tab_strips_follow_stock_sides_and_respect_replacement(self):
         self.test.write_text(r"""
 local ct = ...
@@ -158,6 +164,7 @@ end)
         self.assertNotIn("Inferred", custom.get("approx", ""))
 
     @unittest.skipUnless(os.environ.get("CT_UI_SOURCE_FOREVER"), "pinned Forever source required")
+    @needs_luajit
     def test_forever_tab_artwork_observes_stock_visibility(self):
         self.test.write_text(r'''
 local ct = ...
@@ -233,6 +240,7 @@ end)
         self.assertAlmostEqual(overridden["w"] / overridden["h"], 17 / 18)
         self.assertNotIn("uiframe-activetab-left", {n["atlas"] for n in parts})
 
+    @needs_luajit
     def test_replay(self):
         run = self.capture()
         widget = next(n for n in run["scenes"][0]["nodes"] if n.get("name") == "VisualTestButton")
@@ -265,16 +273,31 @@ end)
         self.test.write_text(TEST.replace("VisualTestButton", "OtherButton"))
         replay(2)
 
+    @needs_luajit
     def test_rejects_large_recording_before_execution(self):
         self.capture()
         rec = self.temp / "input.json"
         rec.write_bytes(b" " * (1024 * 1024 + 1))
         self.cli("--render", self.out, "--replay-input", rec, "--pause-at", "ready", code=2)
 
+    @needs_luajit
     def test_failed_assertion_keeps_scene(self):
         self.test.write_text(TEST.replace("fired,1", "fired,2"))
         run = self.capture(code=1)
         self.assertEqual(run["steps"][-1]["kind"], "failure")
+
+    def test_visual_job_omits_missing_sources_instead_of_sending_null_to_lua(self):
+        session = Session(SimpleNamespace(watch=False, render=self.out, live=False, replay_input=None,
+                                          pause_at=None, capture_interval=None, folder=self.temp,
+                                          tests=self.temp, art=None, wow=None))
+        self.addCleanup(session.assets.close)
+        with patch.dict(os.environ):
+            os.environ.pop("CT_UI_SOURCE_ERA", None)
+            os.environ["CT_UI_SOURCE_FOREVER"] = ""
+            for client in ("era", "forever"):
+                self.assertNotIn("source", session.job(0, client, self.test, self.temp))
+            os.environ["CT_UI_SOURCE_ERA"] = str(self.temp)
+            self.assertEqual(session.job(0, "era", self.test, self.temp)["source"], str(self.temp))
 
     def test_lua_success_cannot_hide_dropped_visual_result(self):
         session = Session(SimpleNamespace(watch=False, render=self.out, live=False, replay_input=None,

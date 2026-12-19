@@ -1,6 +1,7 @@
 """Scroll-child anchors must agree with the simulator's cursor rectangle."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,7 @@ end)
 '''
 
 
+@unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class ScrollCapture(unittest.TestCase):
     def test_anchored_editor_and_unanchored_scrolled_content(self):
         with tempfile.TemporaryDirectory() as directory:

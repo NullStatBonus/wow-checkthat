@@ -1,6 +1,7 @@
 """Live input must not record an incomplete callback transition."""
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -26,6 +27,7 @@ end)
 '''
 
 
+@unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class Dispatch(unittest.TestCase):
     def run_session(self, fail, repeat=False):
         with tempfile.TemporaryDirectory() as directory:

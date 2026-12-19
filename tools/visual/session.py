@@ -78,7 +78,9 @@ class Session:
     def job(self, index, client, path, directory):
         info = dict(client=client, path=str(Path(directory) / ("scenes-%d.jsonl" % index)),
                     file=os.path.relpath(path, self.args.tests or Path(self.args.folder) / "tests"))
-        info["source"] = os.environ.get("CT_UI_SOURCE_" + client.upper())
+        source = os.environ.get("CT_UI_SOURCE_" + client.upper())
+        if source:
+            info["source"] = source
         if self.live:
             info["pause"] = self.args.pause_at
         if self.args.capture_interval:

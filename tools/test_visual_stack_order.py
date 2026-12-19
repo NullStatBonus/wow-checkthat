@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,7 @@ end)
 '''
 
 
+@unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class VisualStackOrder(unittest.TestCase):
     def test_owner_order_and_capture_deduplication(self):
         with tempfile.TemporaryDirectory() as directory:
