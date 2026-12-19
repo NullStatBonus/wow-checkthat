@@ -1480,23 +1480,29 @@ local function childrenOf(frames, self, regions)
 end
 
 -- Snapshot the recipients before callbacks can hide, move or show them again.
-local function queueVisibility(frames, queue, f, event)
-    queue[#queue + 1] = { f, event }
+local function queueVisibility(frames, queue, f, event, initial)
+    local state = ws(f)
+    if not initial or not state.showNotified then
+        if event == "OnShow" then state.showNotified = true end
+        queue[#queue + 1] = { f, event }
+    end
     for _, child in ipairs(indexedChildren(frames, f, false, true)) do
-        queueVisibility(frames, queue, child, event)
+        if not initial or ws(child).xmlTemplateChild then
+            queueVisibility(frames, queue, child, event, initial)
+        end
     end
 end
 
-function H.notifyVisibility(frames, f, shown)
+function H.notifyVisibility(frames, f, shown, initial)
     local event = shown and "OnShow" or "OnHide"
     local queue = frames.visibilityQueue
     if queue then
-        queueVisibility(frames, queue, f, event)
+        queueVisibility(frames, queue, f, event, initial)
         return
     end
     queue = {}
     frames.visibilityQueue = queue
-    queueVisibility(frames, queue, f, event)
+    queueVisibility(frames, queue, f, event, initial)
     local ok, err = pcall(function()
         local index = 1
         while index <= #queue do
@@ -2002,6 +2008,10 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
             -- Child and parent OnLoad must see the inherited visibility. A handler may then change it.
             if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end
             H.applyTemplates(frames, made, template)
+            -- A visible template first shows after its XML OnLoad scripts. The
+            -- initial callback is required by DamageMeterSessionWindowTemplate
+            -- and AuctionatorAHFrameTemplate's open-event setup.
+            if frames.l9 and H.visible(made) then H.notifyVisibility(frames, made, true, true) end
         end
         if rawget(f, "lines") then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
         return made
@@ -5022,6 +5032,9 @@ function H.applyTemplates(frames, f, templates, onLoads)
         end
         if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
         for _, c in ipairs(def.children or {}) do H.xmlChild(frames, f, c, onLoads) end
+        if frames.l9 and def.text ~= nil and f:IsObjectType("Button") then
+            f:SetText(rawget(_G, def.text) or def.text)
+        end
         if frames.l9 and def.NormalFont then
             local label = ws(f).buttonLabel
             if label then
@@ -5106,11 +5119,6 @@ function H.applyTemplates(frames, f, templates, onLoads)
     for name in tostring(templates or ""):gmatch("[^,%s]+") do applyName(name, 0) end
     if top then
         runOnLoads(onLoads, function(err) frames.templateErrors = frames.templateErrors or {}; table.insert(frames.templateErrors, tostring(err)) end, frames.l9 and frames.templates8 and true or false)
-        -- A newly constructed session starts visible. Its first Show() is
-        -- otherwise a no-op and the window misses every combat update.
-        if frames.l9 and seen.DamageMeterSessionWindowTemplate and f:IsVisible() and f.scripts.OnShow then
-            f.scripts.OnShow(f)
-        end
     end
 end
 -- Makes a frame for a template child or an XML widget. A frame goes through the client's CreateFrame, so the runner's event
@@ -5432,7 +5440,7 @@ function H.xmlChild(frames, parent, c, onLoads)
     if c.inherits then H.applyTemplates(frames, child, c.inherits, onLoads) end
     H.applyTemplates(frames, child, nil, onLoads)
     local inline = { mixin = c.mixin, keyValues = c.keyValues, children = c.children, scripts = c.scripts, id = c.id,
-        historyLines = c.historyLines, editBoxFont = c.editBoxFont }
+        historyLines = c.historyLines, editBoxFont = c.editBoxFont, text = c.text }
     frames.addonTemplates["\0inline"] = inline
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
@@ -5449,6 +5457,7 @@ function H.xmlChild(frames, parent, c, onLoads)
     if frames.l9 and c.part and H.state9.setPart then H.state9.setPart(parent, c.part, child) end -- a button's own texture part, under no key
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
     if frames.l9 then
+        ws(child).xmlTemplateChild = true
         H.applyRoot(frames, child, parent, c, c.inherits)
         -- Older census definitions keep the label's key but omit the ButtonText tag.
         local label = c.buttonText or c.visualLabel or (c.buttonText == nil and c.parentKey == "Text") or c.parentKey == "text"
@@ -5502,7 +5511,7 @@ function H.xmlWidget(def, existing)
     if name then rawset(_G, name, f) end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
     frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts,
-        id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont }
+        id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont, text = def.text }
     H.applyTemplates(frames, f, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then
@@ -6202,6 +6211,7 @@ function H.level8(st, env)
         env.emptyBody = H.emptyBody
         local chunk = loadfile(here .. "/fake_uisource.lua")
         env.loadfile = loadfile
+        env.compileXmlScripts = H.compileXmlScripts
         local source = chunk and chunk()
         if source and env.client == "forever" then st.moduleValue = source.moduleValue end
         if source and env.uiSource then

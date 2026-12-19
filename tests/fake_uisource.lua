@@ -16,7 +16,7 @@
 --
 -- H.level8 loads this before tests/fake_blizzard.lua and the other hand ports. It clears st.generated for the names it installs, so
 -- a hand port skips them: Blizzard's definition wins where the source has one, the hand port stays where it does not.
--- Utility addons only: no UI panel is built (the panel addons are not read).
+-- Startup installs helpers. Stock panels are opt-in and loaded only on demand.
 local M = {}
 M.here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
 -- Path fragments of the files whose names are never installed: Blizzard's scroll, input-icon, help-tip and tooltip widgets. Their mixins run an OnLoad
@@ -1467,27 +1467,40 @@ function M.load(st, folder, client, env, late)
         for name in pairs(st.surface.game.templateNames) do if known[name] == nil then wanted[name] = true end end
         env.templates9 = env.templates9 or {}
         for name, tmpl in pairs(M.sourceTemplates(root, client, wanted)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
-        -- Era's tab resize reads the XML atlas dimensions and the intrinsic ButtonText width.
-        if client == "era" and known.PanelTabButtonTemplate then
-            local templateKey = root .. "|era|panel-tab-layout"
-            if templateCache[templateKey] == nil then
-                templateCache[templateKey] = false
-                local xml = readFile(root .. "/Blizzard_SharedXML/Classic/SharedUIPanelTemplates.xml")
-                if xml then
-                    local X = assert(M.loadfile(M.here .. "/fake_xml.lua"))("visual")
-                    for _, item in ipairs(X.items(X.parse(xml, true), true, true, true)) do
-                        local def = item.def
-                        if def and def.name == "PanelTabButtonTemplate" then
-                            for _, child in ipairs(def.children) do
-                                if child.buttonText then child.visualLabel = true end
+        -- Era's tab resize reads the XML dimensions and the intrinsic ButtonText width.
+        if client == "era" then
+            local tabFiles = {
+                PanelTabButtonTemplate = "Blizzard_SharedXML/Classic/SharedUIPanelTemplates.xml",
+                CharacterFrameTabButtonTemplate = "Blizzard_FrameXML/Classic/CharacterFrameTemplates.xml",
+            }
+            for name, path in pairs(tabFiles) do
+                if known[name] then
+                    local templateKey = root .. "|era|tab-layout|" .. name
+                    if templateCache[templateKey] == nil then
+                        templateCache[templateKey] = false
+                        local xml = readFile(root .. "/" .. path)
+                        if xml then
+                            local X = assert(M.loadfile(M.here .. "/fake_xml.lua"))("visual")
+                            for _, item in ipairs(X.items(X.parse(xml, true), true, true, true)) do
+                                local def = item.def
+                                if def and def.name == name then
+                                    for _, child in ipairs(def.children) do
+                                        if child.buttonText then child.visualLabel = true end
+                                    end
+                                    if name == "CharacterFrameTabButtonTemplate" then
+                                        local warnings = {}
+                                        env.compileXmlScripts(def, root .. "/" .. path, warnings)
+                                        assert(#warnings == 0, table.concat(warnings, "; "))
+                                    end
+                                    templateCache[templateKey] = def
+                                    break
+                                end
                             end
-                            templateCache[templateKey] = def
-                            break
                         end
                     end
+                    env.templates9[name] = templateCache[templateKey] or env.templates9[name]
                 end
             end
-            env.templates9.PanelTabButtonTemplate = templateCache[templateKey] or env.templates9.PanelTabButtonTemplate
         end
     end
     if late and #index.files == 0 then return {} end
@@ -1533,26 +1546,50 @@ function M.load(st, folder, client, env, late)
         installed[#installed + 1] = path
     end
     if not late then
-        -- Only the stock auction data chunks, in TOC order. The Forever shared
-        -- file creates the table and Camelot fills it. Defer both until load
-        -- so callers can supply auction responses before the categories build.
-        local read, bind = M.loadfile, setfenv
-        local dirs = client == "era" and { "Classic" } or { "Shared", "Camelot" }
-        st.auctionAddon = client == "era" and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
-        local base = root .. "/" .. st.auctionAddon .. "/"
-        st.loadAuctionData = function()
-            local scope = setmetatable({}, { __index = _G })
-            for _, dir in ipairs(dirs) do
-                local chunk = assert(read(base .. dir .. "/Blizzard_AuctionData.lua", "t"))
-                bind(chunk, scope)()
+        -- Keep load-on-demand UI out of the startup census. The runner compiles
+        -- the matching TOC and its XML only when a caller requests this addon.
+        local era = client == "era"
+        local name = era and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
+        local host = era and "AuctionFrame" or "AuctionHouseFrame"
+        local panel = { root = root, host = host, toc = root .. "/" .. name .. "/" .. name ..
+            (era and "_Classic.toc" or ".toc") }
+        st.stockPanels = { [name] = panel }
+        st.ensureAuctionHost = function()
+            if C_AddOns.LoadAddOn(name) then return rawget(_G, host) end
+        end
+        local before = {}
+        function panel.scan(text, path)
+            local names = {}
+            M.scan(text, path, names)
+            for key in pairs(names) do
+                if not before[key] then
+                    local value = rawget(_G, key)
+                    local previous = { value = value, methods = {} }
+                    if type(value) == "table" then
+                        for k, fn in pairs(value) do
+                            if type(fn) == "function" then previous.methods[k] = fn end
+                        end
+                    end
+                    before[key] = previous
+                end
             end
-            local categories = rawget(scope, "AuctionCategories")
+        end
+        function panel.finish()
+            local categories = rawget(_G, "AuctionCategories")
             assert(type(categories) == "table" and #categories > 0, "empty AuctionCategories")
-            assert(type(rawget(scope, "AuctionFrame_CreateCategory")) == "function", "missing category factory")
-            for _, name in ipairs({ "AuctionCategories", "AuctionFrame_CreateCategory" }) do
-                rawset(_G, name, rawget(scope, name))
-                installedPath(name)
+            assert(type(rawget(_G, "AuctionFrame_CreateCategory")) == "function", "missing category factory")
+            for key, old in pairs(before) do
+                local value = rawget(_G, key)
+                if value ~= old.value and (type(value) == "table" or type(value) == "function") then installedPath(key) end
+                if type(value) == "table" then
+                    for k, fn in pairs(value) do
+                        if type(k) == "string" and type(fn) == "function" and fn ~= old.methods[k] then
+                            installedPath(key .. "." .. k)
+                        end
+                    end
+                end
             end
+            before = nil
         end
     end
     if report.infrastructure and st.installInfrastructure then

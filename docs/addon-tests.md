@@ -625,7 +625,7 @@ These fixtures exercise addon reactions. They do not establish access to a live 
 At level 9, use `ctx.state` with these fields. Keep other rows you need when replacing a snapshot.
 
 - Set `calendar.actionPending=true`, then clear it. Listeners can check `C_Calendar.IsActionPending()` during each callback. Supply `calendar.alarm={title="Gather",hour=18,minute=30}` for one reminder. Set `calendar.updateError={errorReason=key}` for an error. Use a localization key and add either a nonnegative `count` or a `playerName` for the formatted variants. Alarms and errors do not persist.
-- With [pinned UI sources](offline-and-recordings.md), run `ct test MyAddon --ui-source`. Call `C_AddOns.LoadAddOn("Blizzard_AuctionUI")` on Era or `C_AddOns.LoadAddOn("Blizzard_AuctionHouseUI")` on Forever. Your `ADDON_LOADED` handler can then read `AuctionCategories` and its nested filters. To test recipe subcategories, call `ctx.state({auctions={subClasses={[Enum.ItemClass.Recipe]={0,1}}}})` before the first load. Loading the data alone creates no auction window.
+- With [pinned UI sources](offline-and-recordings.md), run `ct test MyAddon --ui-source`. Call `C_AddOns.LoadAddOn("Blizzard_AuctionUI")` on Era or `C_AddOns.LoadAddOn("Blizzard_AuctionHouseUI")` on Forever. Your `ADDON_LOADED` handler can then read `AuctionCategories` and its nested filters. To test recipe subcategories, call `ctx.state({auctions={subClasses={[Enum.ItemClass.Recipe]={0,1}}}})` before the first load. With pinned sources this also creates the hidden auction window. Use `ctx.state({auctions={open=true,rows={}}})` to open it and `ctx.state({auctions={open=false}})` to close it. An explicit load is optional. The same frame returns on reopen. Without source, tests get the auction events and can supply their own window.
 - For auction notifications on either client, supply `auctions.notices={newBidID=91,expiredID=92,scriptDeprecated=true}`. Each field is optional. The notification alone leaves ownership unchanged.
 - On Forever, set `auctions.dropNextQuery=true` to reject one otherwise ready query. Set `auctions.failNextBrowse=true` to fail the next accepted browse request. Call `ctx.advance(0)` to deliver queued results. A dropped request produces no response. Successful browse pages report one nil argument to `AUCTION_HOUSE_NEW_RESULTS_RECEIVED`. Item and commodity pages report an item key.
 
@@ -898,6 +898,8 @@ For Era, set `auctions.subClasses[classID]` in `ctx.state` to an ordered list of
 To check an Era bid or buyout, set `auctions.open=true`, query the item and call `ctx.advance(0)`. After the addon calls `PlaceAuctionBid`, inspect `ctx.state().auctions.bidRequest`. The latest valid request records `kind` (list or bidder), visible `index`, `amount` in copper and `itemID` when supplied. Closing the auction house clears it. No money, bids or items change. This check cannot prove hardware authorization or server acceptance.
 
 To post on Era, give the character enough money and an eligible bag stack.
+With pinned UI sources, supply the stack's vendor `price` and `pricePerUnit`
+in copper. The Blizzard sell panel uses them to propose a starting bid.
 Set `auctions.open = true` and supply a deposit quote. Pick up the stack
 with `C_Container.PickupContainerItem` and call `ClickAuctionSellItemButton`.
 `PostAuction(bid, buyout, duration, size, stacks)` queues one stack per
@@ -905,6 +907,9 @@ with `C_Container.PickupContainerItem` and call `ClickAuctionSellItemButton`.
 `auctions.confirmPost = true`, retry the same request with a sixth argument
 of `true` after the warning. `auctions.depositRate` is a percentage and
 defaults to 5. The quote still comes from `deposits`.
+New listings have no bids. Their `timeLeft` describes the initial time band
+only. For an owner list snapshot, supply `bidAmount`, `minBid`, `buyoutPrice`
+and `timeLeft` on each active row.
 
 With local UI source, level 9 runs the store inbound wrappers for visibility,
 escape and attribute requests. Product selection stops at the request.

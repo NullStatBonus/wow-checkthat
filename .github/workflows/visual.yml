@@ -46,6 +46,11 @@ jobs:
         run: node tools/visual-tests/observe.cjs
       - name: Viewer and input
         run: node tools/visual-tests/browser.cjs --client "$CT_VISUAL_CLIENT"
+      - name: Stock auction window and dependent addon
+        run: |
+          .venv/bin/python tools/ui_source.py --prepare "$CT_VISUAL_CLIENT" | tee build/visual-source.log
+          export "$(grep '^CT_UI_SOURCE_' build/visual-source.log)"
+          .venv/bin/python tools/test_visual_auction.py
       - name: Browser input and painted selection
         run: .venv/bin/python tools/visual-tests/selection.py --client "$CT_VISUAL_CLIENT"
       - name: Synthetic game comparison

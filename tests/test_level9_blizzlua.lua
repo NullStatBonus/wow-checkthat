@@ -8240,7 +8240,10 @@ for _, client in ipairs({ "era", "forever" }) do
     else
         test("stat row gaps: forever list initialization, shifted selection and partial page",function()
             alertClient()
-            local list=CreateFrame("Frame",nil,UIParent,"TemplatedListTemplate")
+            -- Stock list containers are hidden until their OnLoad configures the list.
+            local parent=CreateFrame("Frame",nil,UIParent)
+            parent:Hide()
+            local list=CreateFrame("Frame",nil,parent,"TemplatedListTemplate")
             list:Hide()
             local count,offset,selected,last=4,2
             local rows={}
@@ -8264,6 +8267,7 @@ for _, client in ipairs({ "era", "forever" }) do
             list:SetGetNumResultsFunction(function() return count end)
             list:SetRefreshCallback(function(n) last=n end)
             list:SetSelectionCallback(function(i) selected=i end)
+            parent:Show()
             list:Show()
             T.ok(list:IsInitialized())
             T.eq(last,2)

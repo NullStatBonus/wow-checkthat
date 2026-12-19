@@ -100,6 +100,8 @@ test("Era guarded legacy auction hook sees the request without creating a sale",
         T.eq(calls[2][1], "PostAuction")
         ctx.advance(0)
         T.eq(GetNumAuctionItems("owner"), 1)
+        T.eq(GetAuctionItemTimeLeft("owner", 1), 2)
+        T.eq(select(11, GetAuctionItemInfo("owner", 1)), 0)
     end, ERA)
 end)
 

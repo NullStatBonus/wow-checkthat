@@ -1099,7 +1099,10 @@ local function exercise(ctx)
     action("auction-open", ctx.state, { auctions = { open = true } })
     if QueryAuctionItems then
         action("incoming-auction-replication", ctx.state, { incomingAuctionReplication = true })
-        change("auction-bag", { bags = { [0] = { size = 2, slots = { { id = 2589, name = "Cloth", count = 3 } } } } })
+        -- The stock sell panel calculates its initial bid from the vendor price.
+        change("auction-bag", { bags = { [0] = { size = 2, slots = {
+            { id = 2589, name = "Cloth", count = 3, price = 39, pricePerUnit = 13 },
+        } } } })
         action("auction-pickup", C_Container.PickupContainerItem, 0, 1)
         action("auction-sell", ClickAuctionSellItemButton, nil, "LeftButton")
         action("auction-search", QueryAuctionItems, "", 0, 0, 0)
@@ -2197,7 +2200,7 @@ local function exercise(ctx)
     end
     if PostAuction and ClickAuctionSellItemButton and CancelSell then
         change("incoming-multisell-stock", { money = 100, bags = { [0] = { slots = {
-            [1] = { id = 81, name = "Cloth", count = 6 },
+            [1] = { id = 81, name = "Cloth", count = 6, price = 12, pricePerUnit = 2 },
         } } } })
         action("incoming-multisell-deposit", ctx.state, { auctions = { open = true, deposits = { [81] = { 2 } } } })
         action("pick-up-auction-stack", C_Container.PickupContainerItem, 0, 1)

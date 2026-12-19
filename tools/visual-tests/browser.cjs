@@ -8,6 +8,7 @@ const {once}=require('node:events')
 const {spawn,spawnSync}=require('node:child_process')
 const {chromium}=require('playwright')
 const {htmlFor}=require('../visual/compare.cjs')
+const {observe}=require('../visual/observe.cjs')
 
 const button={id:1,kind:'Button',name:'Go',text:'Go',x:20,y:30,w:80,h:24,level:1,mouse:true}
 const text={id:2,kind:'FontString',text:'|cffff5500Ready|r',x:110,y:30,w:80,h:24,level:1}
@@ -226,12 +227,103 @@ async function stackingCheck(browser,client) {
   console.log(client,'stacking playback, live paint and pointer focus passed')
 }
 
+async function fallbackButtonCheck(browser,client) {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ct-fallback-'))
+  const page=await browser.newPage()
+  try {
+    const cwd=path.resolve(__dirname,'../..'),win=process.platform==='win32'
+    const args=['test','examples/HelloCT','--tests',stackingTests,'--name','fallback button artwork and label','--client',client,'--render',dir]
+    const result=spawnSync(win?'python':'tools/ct',win?['tools/ct.py',...args]:args,{cwd,encoding:'utf8',timeout:90000})
+    assert.equal(result.status,0,result.stdout+result.stderr)
+    const rendered=JSON.parse(fs.readFileSync(path.join(dir,'scenes.json'),'utf8'))
+    const run=rendered.runs[0]
+    const positions=Object.fromEntries(run.steps.flatMap((s,i)=>s.kind==='checkpoint'?[[s.label,i]]:[]))
+    await page.setContent(htmlFor(rendered))
+    const load=async (label)=>{
+      assert.notEqual(positions[label],undefined,label)
+      await page.evaluate(i=>{document.body.classList.add('comparing');window.ctView.show(0,i)},positions[label])
+      await page.evaluate(()=>window.ctView.ready())
+    }
+    // This intentionally measures the fallback browser pixels, not native artwork.
+    // Hide only the text and compare its rendered crop while every other region stays put.
+    const contributes=async id=>{
+      const label=page.locator('#scene [data-id="'+id+'"] .label')
+      const snapshot=async()=>{
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+        return (await label.screenshot({animations:'disabled'})).toString('base64')
+      }
+      const before=await snapshot()
+      await label.evaluate(e=>e.style.opacity='0')
+      const hidden=await snapshot()
+      await label.evaluate(e=>e.style.removeProperty('opacity'))
+      const restored=await snapshot()
+      const [stable,painted]=await page.evaluate(async shots=>{
+        const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true})
+        const images=[]
+        for (const shot of shots) {
+          const img=new Image()
+          img.src='data:image/png;base64,'+shot
+          await img.decode()
+          canvas.width=img.width;canvas.height=img.height
+          ctx.drawImage(img,0,0)
+          images.push(ctx.getImageData(0,0,img.width,img.height).data)
+        }
+        const [first,hidden,last]=images
+        return [first.length===last.length&&first.length===hidden.length&&first.every((v,i)=>v===last[i]),first.some((v,i)=>v!==hidden[i])]
+      },[before,hidden,restored])
+      assert(stable,'fallback screenshots must settle')
+      return painted
+    }
+    for (const [label,hovered] of [['fallback.idle',false],['fallback.hovered',true],['fallback.leave',false]]) {
+      await load(label)
+      const [button,background,highlight]=await page.evaluate(()=>{
+        const nodes=window.ctView.current().scene.nodes
+        return ['FallbackPaintButton','FallbackPaintBackground','FallbackPaintHighlight'].map(name=>nodes.find(n=>n.name===name))
+      })
+      assert.equal(button.kind,'Button','uppercase button kind must be normalized')
+      assert.equal(button.text,'Fallback label')
+      assert.equal(highlight.shown,hovered)
+      const warnings=await page.evaluate(()=>window.ctView.diagnostics().warnings)
+      assert(warnings.some(w=>w.id===background.id&&w.code==='texture'),'missing background remains unknown')
+      if (hovered) assert(warnings.some(w=>w.id===highlight.id&&w.code==='texture'),'missing hover artwork remains unknown')
+      else assert(await contributes(button.id),label+' fallback label must paint above background')
+      const paint=(await observe(page,button.id,{checks:[{id:'paint',kind:'painted'}]}))[0]
+      assert.equal(paint.status,'incomplete','unavailable native artwork cannot earn paint credit')
+    }
+    await load('fallback.idle')
+    const idle=run.scenes[run.steps[positions['fallback.idle']].scene]
+    const highlight=idle.nodes.find(n=>n.name==='FallbackPaintHighlight')
+    // A mutation that paints the idle highlight over the caption must be detectable.
+    highlight.shown=true
+    await page.goto('about:blank')
+    await page.setContent(htmlFor(rendered))
+    await load('fallback.idle')
+    const button=idle.nodes.find(n=>n.name==='FallbackPaintButton')
+    assert.equal(await contributes(button.id),false,'opaque missing highlight hides the label')
+    // A captured uppercase kind used to put the caption behind its background.
+    highlight.shown=false
+    button.kind='BUTTON'
+    await page.goto('about:blank')
+    await page.setContent(htmlFor(rendered))
+    await load('fallback.idle')
+    assert.equal(await contributes(button.id),false,'unnormalized button kind hides the label behind its background')
+  } finally {
+    await page.close()
+    fs.rmSync(dir,{recursive:true,force:true})
+  }
+  console.log(client,'missing-art fallback label, hover visibility and obscured-label mutation passed')
+}
+
 async function main() {
   const browser=await chromium.launch()
   try {
     const clients = process.argv[2]==='--client' ? [process.argv[3]] : ['era','forever']
     if (process.argv.includes('--stacking-only')) {
       for (const client of clients) await stackingCheck(browser,client)
+      return
+    }
+    if (process.argv.includes('--fallback-only')) {
+      for (const client of clients) await fallbackButtonCheck(browser,client)
       return
     }
     const page=await browser.newPage()
@@ -256,6 +348,7 @@ async function main() {
     for (const client of clients) {
       assert(['era','forever'].includes(client))
       await stackingCheck(browser,client)
+      await fallbackButtonCheck(browser,client)
       await calibrationCheck(browser,client)
       await rowCheck(browser,client)
     }

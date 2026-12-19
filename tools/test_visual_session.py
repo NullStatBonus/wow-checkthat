@@ -241,6 +241,40 @@ end)
         self.assertNotIn("uiframe-activetab-left", {n["atlas"] for n in parts})
 
     @needs_luajit
+    def test_button_highlight_follows_hover_and_lock(self):
+        self.test.write_text(r"""
+local ct = ...
+ct.test("scene", function(ctx)
+    local button = CreateFrame("BUTTON", "VisualHighlightButton", UIParent)
+    button:SetPoint("CENTER"); button:SetSize(100, 30)
+    button:EnableMouse(true)
+    local highlight = button:CreateTexture("VisualHighlightTexture", "HIGHLIGHT")
+    highlight:SetAllPoints(button)
+    highlight:SetColorTexture(1, 1, 1, 0.5)
+    button:SetHighlightTexture(highlight)
+    ctx.capture("idle")
+    ctx.hover(button); ctx.capture("hovered")
+    ctx.leave(button); ctx.capture("unhovered")
+    button:LockHighlight(); ctx.capture("locked")
+    button:UnlockHighlight(); ctx.capture("unlocked")
+    ctx.hover(button); highlight:Hide(); ctx.capture("explicitly hidden")
+end)
+""")
+        run = self.capture()
+        def visible(label):
+            step = next(s for s in run["steps"] if s.get("label") == label)
+            scene = run["scenes"][step["scene"]]
+            return any(n.get("name") == "VisualHighlightTexture" and n["shown"] for n in scene["nodes"])
+        button = next(n for n in run["scenes"][0]["nodes"] if n.get("name") == "VisualHighlightButton")
+        self.assertEqual(button["kind"], "Button")
+        self.assertFalse(visible("idle"))
+        self.assertTrue(visible("hovered"))
+        self.assertFalse(visible("unhovered"))
+        self.assertTrue(visible("locked"))
+        self.assertFalse(visible("unlocked"))
+        self.assertFalse(visible("explicitly hidden"))
+
+    @needs_luajit
     def test_replay(self):
         run = self.capture()
         widget = next(n for n in run["scenes"][0]["nodes"] if n.get("name") == "VisualTestButton")

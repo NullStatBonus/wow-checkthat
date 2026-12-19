@@ -19415,6 +19415,24 @@ test("Forever stock tab uses the current bound label when its panel opens", func
     T.eq(original:GetText(), "Sample tab")
 end)
 
+test("XML button text resolves localization before root and nested OnLoad", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local X = H.xmlModule()
+    local xml = [[<Ui>
+        <Button name="CTStockLabel" virtual="true"><ButtonText parentKey="Label"/></Button>
+        <Button name="CTRootLabel" inherits="CTStockLabel" text="BROWSE"><Scripts><OnLoad>self.loadedText = self:GetText()</OnLoad></Scripts></Button>
+        <Frame name="CTContainer"><Frames><Button parentKey="Child" inherits="CTStockLabel" text="literal example"><Scripts><OnLoad>self.loadedText = self:GetText()</OnLoad></Scripts></Button></Frames></Frame>
+    </Ui>]]
+    local definitions = X.items(X.parse(xml), true, false, true)
+    for _, item in ipairs(definitions) do
+        if item.def then H.compileXmlScripts(item.def, "CTButtonText.xml"); H.xmlWidget(item.def) end
+    end
+    T.eq(CTRootLabel.Label:GetText(), BROWSE)
+    T.eq(CTRootLabel.loadedText, BROWSE)
+    T.eq(CTContainer.Child.Label:GetText(), "literal example")
+    T.eq(CTContainer.Child.loadedText, "literal example")
+end)
+
 test("XML ButtonText binds its declared key and leaves decorative text separate", function()
     local st = uisClient("forever", H.uiSourceDir("forever"))
     local X = H.xmlModule()

@@ -165,19 +165,29 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             end
         end
     end
+    local controlKinds = {button="Button", checkbutton="CheckButton", editbox="EditBox", slider="Slider"}
     for _, f in ipairs(frames) do
         local w = W[f]
         if w and not w.censusPlaceholder and not harness.guessedKeys[f] and f ~= rawget(_G,"UIParent") then
             local s, parent = w.s9 or {}, w.parent
             local recorded = frames.recordedWidgetState and frames.recordedWidgetState[f] or {}
             local kind, text = rawget(f,"kind"), rawget(f,"text")
+            if kind then kind = controlKinds[kind:lower()] or kind end
             if w.buttonLabel then text = rawget(w.buttonLabel,"text") end
             if type(text) ~= "string" and type(text) ~= "number" then text = nil end
             local anchored = s.points and #s.points > 0 or memo[f] or s.StartPoint
             local visible = harness.visible(f)
             local art = tabArt[f]
             local part = tabParts[f]
-            local highlightHidden = part and slot(s,"DrawLayer",part.layer) == "HIGHLIGHT" and visible and frames.st.hovered ~= parent
+            local parentState = W[parent] and W[parent].s9
+            local highlight = parentState and parentState.parts and parentState.parts.Highlight
+            if highlight == nil and parent then highlight = rawget(parent, "HighlightTexture") end
+            local buttonKind = parent and rawget(parent, "kind")
+            buttonKind = buttonKind and controlKinds[buttonKind:lower()]
+            local buttonHighlight = (buttonKind == "Button" or buttonKind == "CheckButton") and kind == "Texture" and highlight == f
+            local tabHighlight = part and slot(s,"DrawLayer",part.layer) == "HIGHLIGHT"
+            local highlightHidden = (buttonHighlight or tabHighlight) and visible and frames.st.hovered ~= parent
+                and not slot(parentState or {}, "HighlightLocked", false)
             if highlightHidden then visible = false end
             local annotated = text or w.texture or recorded.atlas or s.atlas or s["ColorTexture!"]
             -- Hidden census trees and recycled children have no pixels. Keep the explicit

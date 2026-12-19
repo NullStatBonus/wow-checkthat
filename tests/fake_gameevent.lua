@@ -521,9 +521,13 @@ for _, name in ipairs({"ConfirmLootRoll","ConfirmDisenchantRoll","GossipConfirm"
     "StartLootRoll","TalentsInvoluntarilyReset","TrainerShow","SettingsLoaded","UiScaleChanged","SocketInfoUpdate","TradeSkillShow","TaxiMapOpened"}) do
     force["Handle"..name] = true
 end
+-- The pinned auction model subscribes before addons and owns the session edge.
+if st.auctionHostEvents then
+    force.HandleAuctionHouseShow, force.HandleAuctionHouseClosed = true, true
+end
 
 for _, section in ipairs({"start", "group", "player"}) do
-    assert(loadfile(here .. "/fake_gameevent_" .. section .. ".lua"))(methods, force, api)
+    assert(loadfile(here .. "/fake_gameevent_" .. section .. ".lua"))(methods, force, api, st)
 end
 for key, fn in pairs(methods) do
     local path = "GameEvent."..key
