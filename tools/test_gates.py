@@ -1729,6 +1729,93 @@ class MakeVerify(unittest.TestCase):
 
 
 class GitHooks(unittest.TestCase):
+    origin = "https://github.com/NullStatBonus/wow-checkthat.git"
+
+    def feature(self):
+        r = Repo(self)
+        r.git("remote", "add", "origin", self.origin)
+        r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        r.git("checkout", "-qb", "feature/example")
+        r.write("Makefile", "build:\n")
+        r.write(".github/workflows/ci.yml", "gate: ${{ needs.windows.result }}\n")
+        r.commit()
+        r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        r.write("tools/x.py", "x = 1\n")
+        r.commit()
+        sha = r.git("rev-parse", "HEAD").strip()
+        line = "refs/heads/feature/example %s refs/heads/feature/example %s" % (sha, "0" * 40)
+        return r, line
+
+    def protection(self, r):
+        return {"branches/main": {"commit": {"sha": r.git("rev-parse", "origin/main").strip()}},
+                "rules/branches/main": [{"type": "pull_request", "ruleset_id": 7},
+                                        {"type": "required_status_checks", "ruleset_id": 7}],
+                "rulesets/7": {"enforcement": "active", "bypass_actors": [], "rules": [
+                    {"type": "pull_request"}, {"type": "required_status_checks", "parameters": {
+                        "strict_required_status_checks_policy": True,
+                        "required_status_checks": [{"context": "test", "integration_id": 15368}]}}]}}
+
+    @unittest.skipUnless(shutil.which("make") and shutil.which("conftest"), "needs make and conftest")
+    def test_only_verified_feature_push_can_defer_full_run(self):
+        r, line = self.feature()
+        info = self.protection(r)
+        with mock.patch.dict(os.environ, {"GATE_BASE": ""}), mock.patch.object(
+                gates, "github_read", side_effect=info.__getitem__), mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
+            self.assertFalse(os.path.exists(os.path.join(r.dir, gates.STAMP)))
+            r.write("openspec/changes/active/proposal.md", "unfinished")
+            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
+            r.git("rm", "-qrf", "openspec/changes/active")
+            for lines, remote, url in [
+                ([line, line], "origin", self.origin), ([line], "elsewhere", self.origin),
+                ([line], "origin", self.origin + ".other"), ([line.replace("feature/example", "main")], "origin", self.origin),
+                ([line.replace("feature/example", "release/2")], "origin", self.origin),
+                ([line.replace("heads/feature/example", "tags/v1")], "origin", self.origin),
+                ([line.replace("feature/example", "feature/other", 1)], "origin", self.origin),
+                (["bad ref"], "origin", self.origin)]:
+                with self.subTest(lines=lines, remote=remote, url=url):
+                    self.assertNotEqual(gates.pre_push(r.dir, lines, remote, url), 0)
+            info["branches/main"]["commit"]["sha"] = "0" * 40
+            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
+            info.clear()
+            info.update(self.protection(r))
+            old = line.split()[1]
+            r.write(".github/workflows/ci.yml", "changed")
+            r.commit()
+            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
+            line = line.replace(old, r.git("rev-parse", "HEAD").strip())
+            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
+
+    def test_feature_protection_rejects_weak_missing_or_ambiguous_rules(self):
+        r, _ = self.feature()
+        base = r.git("rev-parse", "origin/main").strip()
+        for fault in ("bypass", "disabled", "no-pr", "no-check", "stale", "wrong-app", "wrong-name",
+                      "unrelated", "unknown", "timeout"):
+            info = self.protection(r)
+            rule = info["rulesets/7"]
+            params = rule["rules"][1]["parameters"]
+            if fault == "bypass":
+                rule["bypass_actors"].append({"actor_type": "RepositoryRole"})
+            elif fault == "disabled":
+                rule["enforcement"] = "evaluate"
+            elif fault == "no-pr":
+                rule["rules"].pop(0)
+            elif fault == "no-check":
+                params["required_status_checks"] = []
+            elif fault == "stale":
+                params["strict_required_status_checks_policy"] = False
+            elif fault == "wrong-app":
+                params["required_status_checks"][0].pop("integration_id")
+            elif fault == "wrong-name":
+                params["required_status_checks"][0]["context"] = "different"
+            elif fault == "unrelated":
+                info["rules/branches/main"].pop()
+            elif fault == "unknown":
+                rule.pop("bypass_actors")
+            side_effect = subprocess.TimeoutExpired("gh", 6) if fault == "timeout" else info.__getitem__
+            with self.subTest(fault=fault), mock.patch.object(gates, "github_read", side_effect=side_effect):
+                self.assertFalse(gates.protected_main(base))
+
     def pre_push(self, r, lines):
         err = io.StringIO()
         with mock.patch("sys.stderr", err):

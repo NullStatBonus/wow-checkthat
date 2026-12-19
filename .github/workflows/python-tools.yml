@@ -18,19 +18,8 @@ on:
       - 'openspec/specs/**'
       - 'requirements*.txt'
       - '.github/workflows/python-tools.yml'
-  pull_request:
-    paths:
-      - 'tools/**'
-      - 'schema/**'
-      - 'policy/**'
-      - 'plans/**'
-      - 'skills/**'
-      - 'docs/**'
-      - 'README.md'
-      - 'tests/fixtures/**'
-      - 'openspec/specs/**'
-      - 'requirements*.txt'
-      - '.github/workflows/python-tools.yml'
+  # On PRs, ci.yml determines scope and requires the result in the test job.
+  workflow_call:
 
 permissions:
   contents: read

@@ -123,6 +123,11 @@ The required test status SHALL depend on complete Lua and Python suites and requ
 - **WHEN** a required suite or check does not succeed
 - **THEN** the aggregate test status cannot succeed
 
+#### Scenario: Windows changes on the current merge candidate
+- **WHEN** the PR changes a Windows input, including removal or rename
+- **THEN** the required status SHALL demand the Windows job succeed on that candidate
+- **AND** an unknown scope or missing required result SHALL block success
+
 ### Requirement: Private preparation for seeded trials
 
 The seeded test runner SHALL reuse verified client surfaces within a batch when supported, preserve a separate process for each fault and client and retain JSON fallback.

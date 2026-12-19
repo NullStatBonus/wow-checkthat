@@ -12,7 +12,7 @@ permissions:
 jobs:
   test:
     if: always()
-    needs: [suites, checks, pinned-ui, plan-handoff, gates, mutate]
+    needs: [suites, checks, pinned-ui, plan-handoff, gates, mutate, windows]
     runs-on: ubuntu-latest
     steps:
       - name: Require every suite and check
@@ -24,7 +24,16 @@ jobs:
           if [ "${{ github.event_name }}" = pull_request ]; then
             test "${{ needs.gates.result }}" = success
             test "${{ needs.mutate.result }}" = success
+            case "${{ needs.gates.outputs.windows }}:${{ needs.windows.result }}" in
+              true:success|false:skipped) ;;
+              *) echo "Missing or unsuccessful Windows verification" >&2; exit 1 ;;
+            esac
           fi
+
+  windows:
+    needs: gates
+    if: github.event_name == 'pull_request' && needs.gates.outputs.windows == 'true'
+    uses: ./.github/workflows/python-tools.yml
 
   suites:
     runs-on: ubuntu-latest
@@ -124,6 +133,8 @@ jobs:
   gates:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.windows.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,6 +144,18 @@ jobs:
       # The checkout is the merge commit, so its first parent is the base the pull request merges into.
       - name: Change gates
         run: GATE_BASE=$(git rev-parse HEAD^1) make gates
+      - name: Check Windows inputs on the merge candidate
+        id: windows
+        run: |
+          # Match python-tools.yml on main. Treat moves from these paths as deletions.
+          if git diff --quiet --no-renames HEAD^1 HEAD -- tools/ schema/ policy/ plans/ skills/ \
+              docs/ README.md tests/fixtures/ openspec/specs/ ':(top,glob)requirements*.txt' \
+              .github/workflows/python-tools.yml .github/workflows/ci.yml; then
+            echo "windows=false" >> "$GITHUB_OUTPUT"
+          else
+            test "$?" = 1
+            echo "windows=true" >> "$GITHUB_OUTPUT"
+          fi
 
   # Mutation check on changed CheckThat/*.lua files (#439): fails when surviving mutants rise against base.
   mutate:

@@ -2,6 +2,24 @@ package main
 
 import rego.v1
 
+test_deferred_verification_keeps_release_and_gate_changes_local if {
+    every path in ["CheckThat/CheckThat_Camelot.toc", ".github/workflows/ci.yml", ".githooks/pre-push", "tools/gates.py", "Makefile", "policy/gates.rego", "CHANGELOG.md"] {
+        data_in := object.union(clean, {"changed": [path], "defer_full_run": true})
+        msgs := deny with input as data_in
+        some msg in msgs
+        startswith(msg, "G11:")
+    }
+}
+
+test_deferred_verification_keeps_ordinary_rules if {
+    data_in := object.union(clean, {"defer_full_run": true})
+    count(deny) == 0 with input as data_in
+    active := object.union(data_in, {"active_changes": ["still-open"]})
+    msgs := deny with input as active
+    some msg in msgs
+    startswith(msg, "G1:")
+}
+
 # A clean tools-only change: no rule fires.
 clean := {
 	"contract_doc": {"base": 8, "head": 8},

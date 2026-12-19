@@ -24,6 +24,30 @@ def fixture(*places):
 
 
 class Route(unittest.TestCase):
+    def test_player_diagnostics_are_live_and_do_not_remove_required_evidence(self):
+        plan, cards = fixture("here")
+        step = plan["sections"][0]["steps"][0]
+        diagnostic = dict(kind="log", source="errors", absent=True, diagnostic=True)
+        step.update(verify=["player", "assertions"], assertions=[diagnostic])
+        cards["a"] = dict(place="here", live="Your character moves.")
+        for client in ct.CLIENT_ALIAS:
+            rows = pc.steps(plan, cards, client)
+            self.assertTrue(rows[0]["liveOnly"])
+            self.assertFalse(pc.bind(plan, rows, {}, set()))
+            with self.assertRaisesRegex(ValueError, "foundation"):
+                pc.bind(plan, rows, {}, set(), foundation=True)
+        for change in (dict(auto=True), dict(call="open"), dict(verify=["assertions"]),
+                       dict(assertions=[diagnostic, dict(kind="log", source="errors")])):
+            altered = {"sections": [dict(id="all", steps=[dict(step, **change)])]}
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "a.*scenario"):
+                pc.steps(altered, cards, "era")
+        cards["a"].update(scenario="settings", check="move")
+        with self.assertRaisesRegex(ValueError, "a.*required check"):
+            pc.bind(plan, pc.steps(plan, cards, "era"), {}, set())
+        del cards["a"]["live"]
+        with self.assertRaisesRegex(ValueError, "a.*live"):
+            pc.steps(plan, cards, "era")
+
     def test_bank_trip_and_required_return(self):
         plan, cards = fixture("bank", "vendor", "bank")
         cards["a"]["window"] = cards["c"]["window"] = "vault"
@@ -111,6 +135,31 @@ HELLO = ROOT / "examples/HelloCT"
 
 
 class Evidence(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_mapped_diagnostic_preserves_import_without_player_credit(self):
+        from test_verify_addon import detected_seeds
+        seeds = {c: detected_seeds(row["census"]) for c, row in pc.verify.provenance().items()}
+        with self.handoff() as (plan, report, args):
+            source = ct.load_yaml(plan)
+            card = source["sections"][0]["steps"][-1]
+            del card["auto"], card["timeout"]
+            card["verify"].append("player")
+            card["assertions"][0]["diagnostic"] = True
+            card["expect"] = "Confirm the bag count on screen. Press Pass."
+            plan.write_text(pc.yaml.safe_dump(source, sort_keys=False))
+            with patch.object(pc.corpus_scan, "seeded_report", return_value=dict(ok=True, clients=seeds)):
+                status = ct.main(args)
+            data = json.loads(report.read_text())
+            self.assertEqual(status, 0, data["problems"])
+            item = data["plans"][0]
+            self.assertEqual(Path(item["artifact"]).read_text().strip(), ct.encode(ct.merge_sections(source)))
+            for client in ct.CLIENT_ALIAS:
+                version, live = item["clients"][client]["cards"]
+                self.assertTrue(version["observed"])
+                self.assertTrue(live["liveOnly"])
+                self.assertNotIn("observed", live)
+                self.assertIn("live", live)
+
     def test_client_filter_cannot_turn_an_empty_report_into_success(self):
         for clients in ([], ["missing"]):
             with self.assertRaisesRegex(ValueError, "supported client"):

@@ -17,6 +17,16 @@ I6_SYNTHETIC_IDS = ("12731", "12752", "12756", "12757", "17064", "17067", "17068
                     "17075", "17078", "18202", "18203", "18204", "18205", "18813")
 
 
+def detected_seeds(build):
+    """Complete seed results for tests that exercise plan evidence independently."""
+    cases = dict.fromkeys(v.corpus_scan.SEEDS, "detected")
+    return dict(executed=len(cases), expected=len(cases), detected=len(cases), cases=cases,
+                missed=[], build=build, source="skipped",
+                confidence=dict(level="HIGH", passed=len(cases), failed=0, handledErrors=0,
+                                interactions=12, scenarios=sorted(cases), unmodeledStubs=[],
+                                typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[]))
+
+
 def synthetic_flags(m4):
     """Model the explicit 71427 booleans for tests that realign archived profiles."""
     for row in m4["rules"].values():
@@ -956,12 +966,7 @@ class Verification(unittest.TestCase):
         self.got = {"clients": ["era", "forever"], "builds": {}, "results": [], "measuredCalls": {"era": {}, "forever": {}}}
         for cl, flavor in ct.CLIENT_ALIAS.items():
             self.required[cl] = {"row.restore": ["offset"]}
-            cases = dict.fromkeys(v.corpus_scan.SEEDS, "detected")
-            self.seeds[cl] = dict(executed=len(cases), expected=len(cases), detected=len(cases), cases=cases,
-                                  missed=[], build="1", source="skipped",
-                                  confidence=dict(level="HIGH", passed=len(cases), failed=0, handledErrors=0,
-                                                  interactions=12, scenarios=sorted(cases), unmodeledStubs=[],
-                                                  typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[]))
+            self.seeds[cl] = detected_seeds("1")
             self.builds[cl] = dict(census="1", values="1", gaps="1")
             self.probes[cl] = {"status": "matched", "build": "1"}
             self.got["builds"][cl] = "1"

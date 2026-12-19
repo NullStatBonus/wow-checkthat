@@ -59,11 +59,14 @@ def steps(plan, cards, client):
             passive = bool(step.get("async") or step.get("background"))
             if not passive and "place" not in card:
                 raise ValueError(f"{sid}: specify place or 'here' for a check without travel")
-            if "scenario" not in card and (step.get("auto") or step.get("call") or step.get("assertions")
-                                           or "live" not in card or "player" not in step.get("verify", [])):
+            live_only = ("player" in step.get("verify", []) and not step.get("auto") and not step.get("call")
+                         and not ct.required_assertion_indices(step))
+            if "scenario" not in card and not live_only:
                 raise ValueError(f"{sid}: name an addon scenario. Only a player-only observation can omit it")
             if "player" in step.get("verify", []) and not card.get("live"):
                 raise ValueError(f"{sid}: say what the player must observe in live")
+            if live_only and card.get("critical"):
+                raise ValueError(f"{sid}: a critical workflow needs a required assertion and a scenario")
             deps = list(card.get("after", ()))
             for assertion in step.get("assertions", []):
                 for text in ct.capture_texts(assertion):
@@ -81,6 +84,8 @@ def steps(plan, cards, client):
             ordered.append(dict(card, id=sid, after=list(dict.fromkeys(deps)),
                                 category=step.get("category", section["id"]), passive=passive,
                                 reload=step.get("reload") == "after_action", setup=card.get("setup", step.get("setup"))))
+            if live_only:
+                ordered[-1]["liveOnly"] = True
     return ordered
 
 
@@ -288,7 +293,7 @@ def verify_behavior(args, reviews, tocs, pins, report):
               if args.faults or fault_path.exists() else {})
     cache = {}
     for source, plan, reqs, rows, item in reviews:
-        active = {cl: r for cl, r in rows.items() if any("scenario" in card for card in r)}
+        active = {cl: r for cl, r in rows.items() if any("scenario" in card and not card.get("liveOnly") for card in r)}
         if active.keys() != rows.keys():
             raise ValueError("no instrumented scenario for " + ", ".join(sorted(rows.keys() - active.keys())))
         watch = {}
@@ -309,7 +314,7 @@ def verify_behavior(args, reviews, tocs, pins, report):
                 if (not match or card["id"] not in match.get("predicts", [])
                         or card["id"] not in match.get("observed", [])):
                     report["problems"].append(f"{cl} {card['id']}: {card['scenario']} must pass and predict this card")
-                else:
+                elif not card.get("liveOnly"):
                     card["test"] = match["name"]
                     card["observed"] = True
         if any(not result["ok"] for result in got["results"]):
@@ -329,7 +334,7 @@ def verify_behavior(args, reviews, tocs, pins, report):
             cache["builds"] = verify.calibration_sources()[0]
         seeds = cache["seeds"]
         # Only claims with real evidence enter the offline verifier. A human judgment never earns credit.
-        proved = {s["id"] for group in active.values() for s in group if "scenario" in s}
+        proved = {s["id"] for group in active.values() for s in group if "scenario" in s and not s.get("liveOnly")}
         subset = dict(plan, sections=[dict(sec, steps=[s for s in sec["steps"] if s["id"] in proved])
                                       for sec in plan["sections"]])
         linked = dict(got, results=[dict(r, predicts=[sid for sid in r.get("predicts", []) if sid in proved])

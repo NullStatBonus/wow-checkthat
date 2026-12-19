@@ -607,6 +607,11 @@ The skills and CI SHALL require a repeatable per-client check of the compiled im
 - **WHEN** a step also needs a visual judgment
 - **THEN** the report distinguishes the exercised behavior from what remains to see
 
+#### Scenario: Diagnostic context for a player verdict
+- **WHEN** a player check has only diagnostic assertions and no automatic verdict or addon entry
+- **THEN** review SHALL keep the diagnostics in replay and the player import, require a live observation and grant no offline credit for the judgment
+- **AND** a supplied scenario mapping still has to pass, while every required assertion still needs an instrumented scenario
+
 ### Requirement: Plans minimize avoidable player work
 
 The author SHALL review routes per client and selected scope, retain dependencies, and group actions by character, location and window.

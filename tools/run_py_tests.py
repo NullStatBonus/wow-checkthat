@@ -136,7 +136,7 @@ def worker(names, out_path, fast):
     with open(out_path, "w") as fh:
         json.dump({"run": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
                    "skipped": len(result.skipped), "unexpected": len(result.unexpectedSuccesses), "times": Timed.times,
-                   "ids": Timed.ids}, fh)
+                   "ids": Timed.ids, "skips": [(test.id(), reason) for test, reason in result.skipped]}, fh)
     return 0
 
 
@@ -270,6 +270,9 @@ def main():
                 continue
             for k in total:
                 total[k] += res[k]
+            if not a.fast:
+                for test, reason in res["skips"]:
+                    print("skip %s %s" % (test, json.dumps(reason)))
             new_times.update(res["times"])
             if code != 0 and not (res["failures"] or res["errors"] or res["unexpected"]):
                 crashed += 1  # it wrote its result, then exited with an error (an exit handler, a thread): the run fails
