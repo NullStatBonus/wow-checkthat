@@ -91,6 +91,29 @@ end
         self.assertEqual(forever["ForeverPanel"]["load"], "lod")
         self.assertEqual(forever["EraPanel"]["load"], "unavailable")
 
+    def test_mixed_case_toc_selection_and_xml_includes(self):
+        self.write("Blizzard_Mixed/Blizzard_mIXED_vAnIlLa.ToC", """## LoadOnDemand: 1
+[Family]/pANEL.XML
+""")
+        self.write("Blizzard_Mixed/Blizzard_MIXED_Camelot.TOC", """## LoadOnDemand: 1
+[Game]/pANEL.XML
+""")
+        self.write("Blizzard_Mixed/Blizzard_Mixed.toc", "Plain.xml")
+        self.write("Blizzard_Mixed/Plain.xml", '<Ui><Frame name="PlainCandidate"/></Ui>')
+        self.write("Blizzard_Mixed/Classic/Panel.xml", '<Ui><Include file="sUB/nESTED.xML"/></Ui>')
+        self.write("Blizzard_Mixed/Classic/Sub/Nested.xml", '<Ui><Frame name="EraMixed"/></Ui>')
+        self.write("Blizzard_Mixed/Camelot/Panel.xml", '<Ui><Include file="sUB/nESTED.xML"/></Ui>')
+        self.write("Blizzard_Mixed/Camelot/Sub/Nested.xml", '<Ui><Frame name="ForeverMixed"/></Ui>')
+        for client, active, inactive, folder in (("era", "EraMixed", "ForeverMixed", "Classic"),
+                                                 ("forever", "ForeverMixed", "EraMixed", "Camelot")):
+            with self.subTest(client=client):
+                rows = {row["name"]: row for row in discover(client, self.root)}
+                self.assertEqual(rows[active]["load"], "lod")
+                self.assertEqual(rows[inactive]["load"], "unavailable")
+                self.assertEqual(rows["PlainCandidate"]["load"], "unavailable")
+                self.assertEqual(rows[active]["source"],
+                                 f"Interface/AddOns/Blizzard_Mixed/{folder}/Sub/Nested.xml:1")
+
     def test_intrinsic_roots_canonical_tabs_and_registration_only(self):
         self.write("Blizzard_Theme/Blizzard_Theme.toc", "Frames.xml\nPanels.lua")
         self.write("Blizzard_Theme/Frames.xml", """<Ui>

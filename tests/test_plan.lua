@@ -196,6 +196,7 @@ test("malformed plan shapes are errors, not Lua errors", function()
     bad(function(p) p.sections[1].steps = nil end, "section without a steps list")
     bad(function(p) p.sections[1] = "x" end, "section without a steps list")
     bad(function(p) p.sections[1].steps[2] = 5 end, "step is not a table")
+    bad(function(p) p.macros[2] = 5 end, "macro not allowed")
 end)
 
 local function auto(p)
@@ -210,6 +211,15 @@ test("auto step with a required line is valid; timeout 5 to 300 is valid", funct
         p.sections[1].steps[1].timeout = n
         T.eq(#ns.Plan.Validate(p), 0, "timeout " .. n)
     end
+end)
+test("an entry suite accepts a list of valid calls and rejects a malformed list", function()
+    local p = good()
+    auto(p).suite = {
+        { addon = "KeepThat", entry = "prepare", args = { 1, "sample", false } },
+        { addon = "KeepThat", entry = "check", teardown = "clear" },
+    }
+    T.same(ns.Plan.Validate(p), {})
+    bad(function(q) auto(q).suite = { { addon = "KeepThat", entry = "" } } end, "suite must be a list")
 end)
 test("auto step must verify by assertions alone", function()
     bad(function(p) auto(p).verify = { "player", "assertions" } end, "auto step cannot ask the player")

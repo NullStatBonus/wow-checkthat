@@ -240,6 +240,18 @@ test("there is no Reload button: a reload request names /reload and the Run butt
     ns.App.db.ui.shareReload = nil
 end)
 
+test("only a screenshot step asks the player to press Print Screen", function()
+    local _, plan, card = startRun()
+    local step = plan.sections[1].steps[1]
+    step.screenshot = true
+    collapse(false)
+    local hint = "Press Print Screen while the result is on screen."
+    T.ok(card.hint.shown and card.hint.text:find(hint, 1, true), "screenshot hint is visible")
+    step.screenshot = nil
+    ns.Card.Refresh()
+    T.ok(not card.hint.shown or not card.hint.text:find(hint, 1, true), "ordinary step has no screenshot hint")
+end)
+
 test("checks text names a fact check when the plan gives no label", function()
     local text = ns.Card.ChecksText({ { assertion = { kind = "fact" }, state = "waiting" } })
     T.ok(text:find("A fact from the addon matches", 1, true), text)

@@ -1812,6 +1812,12 @@ local function sharedMeta(frames, kind, census)
                     -- FrameGlowMixin uses the picker itself when it has a Border instead of a NineSlice.
                     if name == "ColorPickerFrame" and k == "NineSlice" then return nil end
                     if stockPanel and k == "FocusFrameParent" then return nil end
+                    -- Merchant's XML uses ordinary ItemButton widgets. Their shared quality helper
+                    -- probes the lazy overlay and falls back to SetItemButtonBorder_Base.
+                    if (k == "ProfessionQualityOverlay" or k == "SetItemButtonBorder") and name then
+                        local slot = tonumber(name:match("^MerchantItem(%d+)ItemButton$"))
+                        if name == "MerchantBuyBackItemItemButton" or (slot and slot >= 1 and slot <= 12) then return nil end
+                    end
                     if k == "ProfessionQualityOverlay" and name and name:match("^OpenMailAttachmentButton%d+$") then
                         local button = tonumber(name:match("%d+$"))
                         if button >= 1 and button <= 16 then return nil end
@@ -1832,7 +1838,11 @@ local function sharedMeta(frames, kind, census)
                 -- child would also clear manual loot's unrelated OnUpdate script.
                 if frames.l9 and k == "AutoLootTable" and H.widgetName(self) == "LootFrame" then return nil end
                 -- GetItemButtonIconTexture checks Icon before icon. A guessed region would hide the real texture. (gap W11)
-                if k == "Icon" and rawget(self, "kind") == "ItemButton" and rawget(self, "icon") then return nil end
+                if k == "Icon" and rawget(self, "icon") then
+                    -- Classic ContainerFrameItemButtonTemplate inherits the lowercase icon on a plain Button.
+                    if rawget(self, "kind") == "ItemButton" or (frames.surface.client == "era"
+                        and (H.widgetName(self) or ""):match("^ContainerFrame%d+Item%d+$")) then return nil end
+                end
                 if H.guessedKeys[self] == k then return nil end
                 local ckind = nil
                 if type(k) == "string" and (k == "Center" or k:match("Corner$") or k:match("Edge$") or k:match("Texture$")

@@ -161,6 +161,25 @@ for _, entry in ipairs(W.BOTH) do
             open("Linen Cloth")
             T.ok(frame:IsVisible())
             T.eq(MerchantItem1Name:GetText(),"Linen Cloth")
+            if client=="forever" then
+                for i=1,12 do
+                    local button=_G["MerchantItem"..i.."ItemButton"]
+                    T.eq(button.ProfessionQualityOverlay,nil)
+                    T.eq(button.SetItemButtonBorder,nil)
+                end
+                local button=MerchantBuyBackItemItemButton
+                T.eq(button.ProfessionQualityOverlay,nil)
+                T.eq(button.SetItemButtonBorder,nil)
+                T.ok(ctx.uiSourceInstalled("MerchantFrameItem_UpdateQuality"))
+                SetItemButtonBorder(button,[[Interface\Common\WhiteIconFrame]])
+                T.ok(button.IconBorder:IsShown())
+                SetItemButtonBorder(button)
+                T.eq(button.IconBorder:IsShown(),false)
+                for _,key in ipairs(st.frames.guessedKeysList or {}) do
+                    T.ok(not key:match("^Merchant.*ItemButton%.ProfessionQualityOverlay$")
+                        and not key:match("^Merchant.*ItemButton%.SetItemButtonBorder$"),key)
+                end
+            end
             MerchantItem1ItemButton:Click("RightButton"); ctx.advance(0)
             T.eq(GetMoney(),90)
             T.eq((client=="era" and GetItemCount or C_Item.GetItemCount)(2589),1)
@@ -186,4 +205,21 @@ for _, entry in ipairs(W.BOTH) do
         end,toc,nil,source)
     end)
 end
+test("era pinned merchant uses the bag button's XML icon", function()
+    local source = H.uiSourceDir("era")
+    if not source then return end
+    W.withRealData()
+    W.withState(9, function(ctx, st)
+        ctx.character({ money=150, merchant={items={{id=159, name="Water", price=100}}} })
+        T.ok(MerchantFrame:IsVisible() and ContainerFrame1:IsShown())
+        local button = ContainerFrame1Item1
+        T.ok(button.icon)
+        T.eq(GetItemButtonIconTexture(button), button.icon)
+        SetItemButtonTexture(button, 134400)
+        T.eq(button.icon:GetTexture(), 134400)
+        for _, key in ipairs(st.frames.guessedKeysList or {}) do
+            T.ok(not key:match("^ContainerFrame%d+Item%d+%.Icon$"), key)
+        end
+    end, W.ERA, nil, source)
+end)
 W.finish()

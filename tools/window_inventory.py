@@ -5,6 +5,7 @@ Templates are used to resolve inherited controls, never emitted as root windows.
 Computed Lua names and runtime conditions remain unresolved; active source is
 a candidate even when its creation is conditional.
 """
+from fnmatch import fnmatchcase
 from functools import lru_cache
 import os
 from pathlib import Path
@@ -16,8 +17,8 @@ import corpus_scan as corpus
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# Reuse the fake client's stock TOC selector and game-type directives. Keep the
-# source walk static: no Blizzard files are executed.
+# Reuse the fake client's game-type directives. Keep the source walk static:
+# no Blizzard files are executed. Python supplies the actual TOC names.
 SELECT = r'''
 local _, _, _, _, H = dofile("tests/harness.lua")()
 local M = dofile("tests/fake_uisource.lua")
@@ -35,9 +36,10 @@ local function recognized(names)
     end
     return any
 end
-for addon in io.lines() do
+for line in io.lines() do
+    local addon, filename = line:match("^([^\t]+)\t([^\t]+)$")
     local base = root .. "/" .. addon
-    local toc = H.pickToc(base, addon, client)
+    local toc = filename and base .. "/" .. filename
     if toc then
         local f = assert(io.open(toc))
         local text = f:read("*a"); f:close()
@@ -101,10 +103,25 @@ SHOW = re.compile(r"\b(ShowUIPanel|HideUIPanel|ToggleFrame)\s*\(\s*([A-Za-z_]\w*
 REGISTER = re.compile(r"\b([A-Za-z_]\w*)\s*:\s*Register(?:Unit)?Event\s*\(\s*(\"\x00\d+\")")
 
 
+def toc_files(directory):
+    return sorted(p for p in directory.iterdir() if p.is_file() and p.suffix.casefold() == ".toc")
+
+
 def selected(root, client, addons):
+    # Match H.pickToc's client suffix priority independently of the filesystem's
+    # casing. Pass the actual disk filename to Lua, even on an insensitive host.
+    suffixes = ("_Camelot", "_Forever", "_Mainline", "") if client == "forever" else ("_Vanilla", "_Classic", "")
+    selected_tocs = []
+    for addon in addons:
+        files = {path.name.casefold(): path.name for path in toc_files(root / addon)}
+        for suffix in suffixes:
+            filename = files.get((addon + suffix + ".toc").casefold())
+            if filename:
+                selected_tocs.append(f"{addon}\t{filename}")
+                break
     result = subprocess.run(["luajit", "-e", SELECT],
                             env=dict(os.environ, CT_WINDOW_ROOT=str(root), CT_WINDOW_CLIENT=client),
-                            input="\n".join(addons) + "\n", text=True, capture_output=True,
+                            input="".join(toc + "\n" for toc in selected_tocs), text=True, capture_output=True,
                             cwd=ROOT, check=True)
     return [(root / addon / path, load) for addon, load, path in
             (line.split("\t") for line in result.stdout.splitlines())]
@@ -114,7 +131,8 @@ def candidates(root, addons):
     """Paths named by any TOC, including other tracks and excluded lines."""
     for addon in addons:
         directory = root / addon
-        for toc in sorted(directory.glob("*.toc")):
+        files = None
+        for toc in toc_files(directory):
             for line in toc.read_text(encoding="utf-8-sig", errors="replace").splitlines():
                 line = line.strip()
                 if not line or line.startswith("#"):
@@ -124,7 +142,13 @@ def candidates(root, addons):
                     continue
                 path = re.sub(r"\[(?:Family|Game|TextLocale|RegionalTextLocale)\]", "*", path)
                 if "*" in path:
-                    yield from sorted(directory.glob(path))
+                    if files is None:
+                        files = sorted(p for p in directory.rglob("*") if p.suffix.lower() in {".xml", ".lua"} and p.is_file())
+                    pattern = tuple(part.casefold() for part in Path(path).parts)
+                    for candidate in files:
+                        parts = tuple(part.casefold() for part in candidate.relative_to(directory).parts)
+                        if len(parts) == len(pattern) and all(fnmatchcase(part, token) for part, token in zip(parts, pattern)):
+                            yield candidate
                 else:
                     yield directory / path
 
