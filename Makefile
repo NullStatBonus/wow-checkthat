@@ -171,5 +171,6 @@ check:
 	@for toc in CheckThat/CheckThat_*.toc; do sh tools/check-toc.sh "$$toc" || exit 1; done
 	@sh tools/check-tocs-match.sh
 	@bash tools/check-embeds.sh
+	@$(PYTHON3) tools/check_ltt.py
 	@sh tools/check-version.sh
 	@luajit tools/lua51_check.lua --globals CheckThat/CheckThat_Vanilla.toc CheckThat/CheckThat_Camelot.toc

@@ -2,7 +2,12 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- These flows check what is recorded, step after step: the card's pause after an automatic result (tests/test_card.lua) is off.
 -- Loads every file the TOC lists (real Ace3 libraries included) against a stub client, then drives the
 -- addon the way a player would. Catches load errors, typos and bad TOC order.
-local st = H.stubClient()
+local st = H.stubClient({ client = "era" })
+local function press(frame)
+    local b = H.command(frame)
+    b.scripts.OnClick(b)
+end
+
 test("smoke: the whole TOC loads against a stub client", function()
     H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
     T.ok(ns.addon, "AceAddon created")
@@ -90,13 +95,13 @@ test("smoke: the card says who checks the step and shows live checks and navigat
     T.ok(ns.Card.ChecksText(items, true):find("All checks detected"), "reserve adds the final line even before the checks are met")
     T.ok(not ns.Card.ChecksText({ { assertion = { kind = "log" }, state = "waiting" } }):find("All checks detected"), "not claimed early")
     -- back to a finished step: read-only with Redo
-    card.prevBtn.scripts.OnClick()
+    press(card.prevBtn)
     T.ok(card.redo.shown and not card.pass.shown, "finished step is read-only with Redo")
     T.ok(card.title.text:find("Endgame"), "the earlier step is shown: " .. tostring(card.title.text))
-    T.ok(card.recorded.text:find("Recorded: Pass"), card.recorded.text)
-    card.redo.scripts.OnClick()
+    T.ok(card.status.message:GetText():find("Recorded: Pass"), card.status.message:GetText())
+    press(card.redo)
     T.ok(card.pass.shown and not card.redo.shown, "Redo reopens the step")
-    card.nextBtn.scripts.OnClick()
+    press(card.nextBtn)
     T.ok(card.pass.shown and not card.redo.shown, "forward returns to the current step")
 end)
 test("smoke: importing a plan after a finished run restarts the flow", function()
@@ -112,7 +117,7 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     local opened
     local realOpen = ns.Options.Open
     ns.Options.Open = function(page) opened = page end
-    card.mainBtn.scripts.OnClick()
+    press(card.mainBtn)
     ns.Options.Open = realOpen
     T.eq(opened, nil, "Start screen stays on the floating card, not the settings window")
     T.ok(card.start.shown and card.importAgain.shown, "Start screen shows the start screen with Start run and Import a plan")
@@ -125,7 +130,7 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     box.edit:SetText(s); box.ok.scripts.OnClick()
     T.ok(_G.CheckThatCard.start.shown, "Start run is offered after importing a new plan")
     T.ok(not _G.CheckThatCard.resume.shown, "a finished run cannot be resumed")
-    _G.CheckThatCard.start.scripts.OnClick()
+    press(_G.CheckThatCard.start)
     local run = ns.App.Current()
     T.eq(run.addon, "DontDoThat"); T.eq(ns.App.db.ui.pendingStart, nil)
     -- an unfinished run offers Resume when another plan is imported
@@ -133,7 +138,7 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     ns.Card.ImportPrompt(); box = _G.CheckThatTextBox
     box.edit:SetText(s); box.ok.scripts.OnClick()
     T.ok(_G.CheckThatCard.start.shown and _G.CheckThatCard.resume.shown, "Start and Resume offered")
-    _G.CheckThatCard.resume.scripts.OnClick()
+    press(_G.CheckThatCard.resume)
     T.eq(ns.App.Current().addon, "DontDoThat", "resume returns to the unfinished run")
 end)
 test("smoke: the secure Run button is anchored to the screen only, never to the card", function()
@@ -262,9 +267,9 @@ test("smoke: an auto step passes by itself, shows its countdown and waits while 
     T.eq(run.steps["au.1"].verdict, "pass"); T.eq(step.id, "au.2", "card moved on")
     T.ok(card.title.text:find("Second"), "card shows the next step")
     T.ok(card.rows[2].body.text:find("CheckThat records the result when the checks below are met"), "wait-event wording: " .. tostring(card.rows[2].body.text))
-    card.prevBtn.scripts.OnClick()
-    T.ok(card.recorded.text:find("(by CheckThat)", 1, true), "settled step is marked: " .. tostring(card.recorded.text))
-    card.nextBtn.scripts.OnClick()
+    press(card.prevBtn)
+    T.ok(card.status.message:GetText():find("(by CheckThat)", 1, true), "settled step is marked: " .. tostring(card.status.message:GetText()))
+    press(card.nextBtn)
     -- a hidden card still settles an open auto step, from the loop it left running
     card:Hide()
     card.ticking = false; st.timers = {}
@@ -425,7 +430,12 @@ test("smoke: End run from the card menu asks first, then closes the run and show
     T.ok(card.headBtn.shown, "the card menu is on the title while a run is active")
     ns.App.Verdict("skip"); ns.Card.Refresh()
     st.popup = nil
-    card.headBtn.scripts.OnClick(card.headBtn) -- the stub client has no menu API: the click asks directly
+    -- A missing menu and confirmation provider still has the native path.
+    local lib = LibStub("LibThatThat-1.0")
+    H.stub(lib, "NewActionMenu", nil)
+    H.stub(lib, "NewConfirmation", nil)
+    H.stub(ns.Adapter, "ContextMenu", function() return false end)
+    press(card.headBtn)
     T.ok(st.popup and st.popup.text:find("End this run%?"), "asks first")
     T.eq(run.endedAt, nil, "nothing ends before the answer")
     -- a confirmation that outlives its run ends nothing

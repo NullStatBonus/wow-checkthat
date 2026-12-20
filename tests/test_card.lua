@@ -2,6 +2,9 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- The card's layout and menu, driven through the real addon against the stub client.
 local st = H.stubClient()
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
+-- Exercise the native fallback, including template failures and StaticPopup.
+-- tests/test_card_ltt.lua drives the active provider on both clients.
+ns.LTTProvider = function() end
 CheckThatDB = nil
 ns.addon:OnInitialize(); ns.addon:OnEnable()
 ns.Card.HOLD = 0 -- most tests press results back to back; the pause tests turn it on (pausing)
@@ -460,17 +463,53 @@ test("rerun asks first and reopens only when the player accepts", function()
     _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.OnAccept()
     T.eq(said[2], "Reopened 2 steps in Cat 1."); ns.Slash.Print = print0
 end)
+test("rerun confirmation rejects changed IDs, verdicts and attempts even at the same count", function()
+    _G.StaticPopup_Show = function() end
+    local run = startCats(2)
+    verdict(run, "s1a", "fail")
+    ns.Card.AskRerun("failed")
+    local dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    ns.App.Rerun("failed")
+    verdict(run, "s1b", "fail")
+    dialog.OnAccept()
+    T.eq(run.steps.s1b.verdict, "fail", "replacement failed ID must stay")
+    ns.Card.AskRerun("c1")
+    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    ns.Run.ResetRecord(run.steps.s1b, "skip")
+    dialog.OnAccept()
+    T.eq(run.steps.s1b.verdict, "skip", "changed verdict must stay")
+    ns.Card.AskRerun("c1")
+    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    ns.App.Rerun("c1")
+    verdict(run, "s1b", "skip")
+    dialog.OnAccept()
+    T.eq(run.steps.s1b.verdict, "skip", "new attempt with the same verdict must stay")
+    ns.Card.AskRerun("c1")
+    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    local _, ctx = ns.App.Current()
+    ns.Run.Begin(run, ctx, "s1a")
+    dialog.OnAccept()
+    T.eq(run.steps.s1b.verdict, "skip", "new pending attempt must not be discarded")
+    T.ok(run.steps.s1a.attempts[#run.steps.s1a.attempts])
+    ns.Card.AskRerun("c1")
+    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    verdict(run, "s2a", "pass")
+    dialog.OnAccept()
+    T.eq(run.steps.s1b.verdict, "pending", "unrelated category changes allow confirmed scope")
+    T.eq(run.steps.s2a.verdict, "pass")
+end)
 test("the Reopened chat line escapes a colored category title once (#349)", function()
     local run = startCats(2)
     verdict(run, "s1a", "pass")
     _G.StaticPopup_Show = function() end
-    local title = ns.Slash.Esc("|cffffd100Cat 1|r") -- as App.RerunCount returns it
+    local title = "|cffffd100Cat 1|r" -- as App.RerunCount returns it
     ns.Card.ConfirmRerun("c1", 1, title)
     local said = {}
     local print0 = ns.Slash.Print; ns.Slash.Print = function(m) said[#said + 1] = m end
     T.finally(function() ns.Slash.Print = print0 end)
     _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.OnAccept()
-    T.eq(said[1], "Reopened 1 step in ||cffffd100Cat 1||r.")
+    T.eq(said[1], "Reopened 1 step in |cffffd100Cat 1|r.")
+    T.ok(_G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.text:find("||cffffd100Cat 1||r", 1, true))
 end)
 test("rerun failed asks about the failed steps and says nothing when none failed", function()
     local run = startCats(2)

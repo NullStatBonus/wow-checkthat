@@ -13,7 +13,7 @@
 | Command | What it does |
 | --- | --- |
 | `/ct` | Open or close the checklist card. |
-| `/ct settings [page]` | Open settings (Home by default) or jump to `home`, `plans`, `appearance`, `advanced`, `about`, `profiles`. During a run, you can also choose **Menu → Settings** when the menu is available. |
+| `/ct settings [page]` | Open settings (Home by default) or jump to `home`, `plans`, `appearance`, `advanced`, `profiles`, `about`. During a run, you can also choose **Menu → Settings** when the menu is available. Profiles requires the shared Profiles control. |
 | `/ct help [topic]` | Help for `appearance`, `diagnostics`, and `runs`. |
 | `/ct status [topic]` | Show the run status, the settings, or both. Topics: `run`, `settings`. |
 | `/ct get <key>`, `/ct set <key> <value>` | Read or change a card setting (see [Settings keys](#settings-keys-ct-get--ct-set) below). |
@@ -24,10 +24,10 @@
 | `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
 | `/ct undo` | Undo the last result. |
 | `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
-| `/ct export` | Show the results string. |
+| `/ct export` | Open a read-only results string for copying. |
 | `/ct macro` | Create a macro for the current step. With **Keep the CT macro on the current step** on, the macro follows each step. |
 | `/ct categories` | List each category of the run with its state and its passed, failed, and open counts. |
-| `/ct tracker` | Open or close the Categories window. Click a row to add it, jump to its first open step, or rerun it; click `+` to list its steps. |
+| `/ct tracker` | Open or close the Categories window. Filter the list, click a category for actions, or click `+` to list its steps. Click an offered step to show it. |
 | `/ct run <category or step id>` | Show the first open step of a category (adding it if not picked), or show one step. |
 | `/ct rerun <category or failed>` | Reopen the steps of a category, or every failed or unverified step with `failed`. Earlier attempts stay in the export. |
 | `/ct version` | Show the CheckThat version. During a run it also reports the `version` fact so a plan can check for a minimum version. |
@@ -38,7 +38,7 @@
 | Command | What it does |
 | --- | --- |
 | `/ct debug on`, `/ct debug off` | Record or stop the debug log. |
-| `/ct log`, `/ct log clear` | Open the debug report in a copyable window. Clear the log after confirmation. |
+| `/ct log`, `/ct log clear` | Open the read-only debug report for copying. Clear the debug log after confirmation. Runs and evidence stay in place. |
 
 See [Reporting a problem](faq.md#reporting-a-problem) for step-by-step bug-report instructions.
 

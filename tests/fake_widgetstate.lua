@@ -36,6 +36,7 @@ local function levelOf(f, depth)
     local p = parentOf(f)
     return (p and levelOf(p, (depth or 0) + 1) or 0) + 1
 end
+M.levelOf = levelOf
 -- Both pins document that the search includes the receiver and its direct children by default.
 local function highestFrameLevel(frame, iterateAllChildren)
     local highest = levelOf(frame)
@@ -309,12 +310,25 @@ computeRect = function(self, depth, memo)
         if s[1] == "L" then left = x elseif s[1] == "R" then right = x else cx = x end
         if s[2] == "B" then bottom = y elseif s[2] == "T" then top = y else cy = y end
     end
+    local stretchW, stretchH = left and right, bottom and top
     if not left and not right and cx then left = cx - w / 2 end
     if left and not right then right = left + w elseif right and not left then left = right - w end
     if not bottom and not top and cy then bottom = cy - h / 2 end
     if bottom and not top then top = bottom + h elseif top and not bottom then bottom = top - h end
     if not left or not bottom then return nil end
-    return { l = left, b = bottom, w = right - left, h = top - bottom }
+    return { l = left, b = bottom, w = right - left, h = top - bottom, stretchW = stretchW, stretchH = stretchH }
+end
+
+-- Only opposing anchors override the requested dimensions. Keep raw dimensions
+-- while the frame has no resolved rectangle or an axis is not stretched.
+function M.resolvedSize(self)
+    local points = W[self] and W[self].s9 and W[self].s9.points
+    if not points or #points < 2 then return end
+    local r = rectOf(self)
+    if r then
+        local scale = effScale(self)
+        return r.stretchW and r.w / scale, r.stretchH and r.h / scale
+    end
 end
 
 -- CTProbe W7 measured natural GetStringWidth even when the text wraps.

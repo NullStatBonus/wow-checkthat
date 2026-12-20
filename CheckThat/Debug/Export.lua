@@ -31,9 +31,9 @@ local function build()
     box.ok = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
     box.ok:SetSize(90, 22); box.ok:SetPoint("BOTTOMRIGHT", -10, 10)
     box.ok:SetScript("OnClick", function()
+        if not box:IsShown() then return end
         local fn, text = box.onAccept, box.edit:GetText()
-        box:Hide()
-        if fn then fn(text) end
+        if fn then fn(text) else box:Hide() end
     end)
     box.hint = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); box.hint:SetPoint("BOTTOMLEFT", 10, 16)
 
@@ -45,7 +45,11 @@ local function build()
     box.menu:SetFrameLevel((tonumber(box:GetFrameLevel()) or 1) + 10); box.menu:SetWidth(300); box.menu:Hide()
     box.menu.items = {}
     box.recent:SetScript("OnClick", function() if box.menu:IsShown() then box.menu:Hide() else Export.OpenMenu() end end)
-    box:HookScript("OnHide", function() box.menu:Hide() end)
+    box:HookScript("OnHide", function()
+        box.menu:Hide()
+        box.onAccept, box.onChoose, box.request = nil, nil, nil
+        box.edit:ClearFocus()
+    end)
 end
 
 -- Fill and show the choices list above the button.
@@ -62,7 +66,8 @@ function Export.OpenMenu()
         -- The button's text is centred and not clipped: hold it to one line inside the button, cut with "..." (#246).
         local fs = b.GetFontString and b:GetFontString()
         if fs then fs:SetWidth(272); fs:SetWordWrap(false) end
-        b:SetScript("OnClick", function() menu:Hide(); local fn = box.onChoose; if fn then box:Hide(); fn(ch.id) end end)
+        local choose = box.onChoose
+        b:SetScript("OnClick", function() menu:Hide(); if choose then choose(ch.id) end end)
         b:Show()
     end
     menu:SetHeight(12 + math.max(1, #choices) * 24)
@@ -70,36 +75,69 @@ function Export.OpenMenu()
     menu:Show()
 end
 
--- Read-only text, selected for Ctrl+A / Ctrl+C, in the standard AceGUI window.
--- It falls back to the plain text window when AceGUI is missing.
-local window
-local function aceShow(title, text, note)
-    local gui = LibStub and LibStub("AceGUI-3.0", true)
-    if not (gui and gui.Create) then return false end
-    if window then gui:Release(window); window = nil end
-    local w = gui:Create("Frame")
-    window = w
-    w:SetTitle(title)
-    local press = L["Press Ctrl+A to select everything, then Ctrl+C to copy."]
-    w:SetStatusText(note and (note .. " " .. press) or press)
-    w:SetLayout("Fill")
-    w:SetCallback("OnClose", function(f) gui:Release(f); if window == f then window = nil end end)
-    local edit = gui:Create("MultiLineEditBox")
-    edit:SetLabel("")
-    edit:DisableButton(true)
-    edit:SetText(text)
-    edit:SetCallback("OnTextChanged", function(b) b:SetText(text) end)
-    w:AddChild(edit)
-    edit:SetFocus()
-    edit:HighlightText()
+-- Read-only reports use the shared controller. Keep only our own widget identity
+-- through public AceGUI acquisition and release, so a close or Escape clears the key guard.
+local window, windowGUI, windowRequest
+local copy, copyFactory, copyGUI, copyFrame
+local function closeImport(w)
+    if not window or (w and window ~= w) then return false end
+    local gui, current = windowGUI, window
+    window, windowGUI, windowRequest = nil, nil, nil
+    gui:Release(current)
     return true
 end
 
+local function closeCopy()
+    if copy then return copy.Close() end
+    return true
+end
+local function copyAdapter(gui)
+    local proxy = {}
+    function proxy:Create(kind)
+        local widget = gui:Create(kind)
+        if not copyFrame then copyFrame = widget end
+        return widget
+    end
+    function proxy:Release(widget)
+        if copyFrame == widget then copyFrame = nil end
+        return gui:Release(widget)
+    end
+    -- Minor 14 registers its own copy container. Delegate the public registry
+    -- methods too, keeping the same Ace pools shared with all other consumers.
+    for _, method in ipairs({ "RegisterWidgetType", "GetWidgetVersion", "RegisterAsContainer" }) do
+        if type(gui[method]) == "function" then
+            proxy[method] = function(_, ...) return gui[method](gui, ...) end
+        end
+    end
+    return proxy
+end
+
+function Export.IsOpen()
+    return copyFrame ~= nil or window ~= nil or (box and box:IsShown()) or false
+end
+
+local function aceShow(title, text, note, kind)
+    local gui = LibStub and LibStub("AceGUI-3.0", true)
+    local lib = ns.LTTProvider and ns.LTTProvider(14, "NewCopyWindow")
+    local factory = lib and lib.NewCopyWindow
+    if factory ~= copyFactory or gui ~= copyGUI then
+        if not closeCopy() then return false end
+        copy, copyFactory, copyGUI = nil, factory, gui
+    end
+    if not (factory and gui and gui.Create and gui.Release) then return false end
+    closeImport()
+    if not copy then copy = factory(copyAdapter(gui)) end
+    if not copy then return false end
+    local press = L["Press Ctrl+A to select everything, then Ctrl+C to copy."]
+    return copy.Show(kind or "diagnostics", title, text, note and (note .. " " .. press) or press)
+end
+
 -- note: one sentence before the copy hint, such as what the text includes.
-function Export.Show(title, text, note)
-    local ok, shown = pcall(aceShow, title, text or "", note)
+function Export.Show(title, text, note, kind)
+    local ok, shown = pcall(aceShow, title, text or "", note, kind)
     if ok and shown then if box then box:Hide() end return end
-    if window then pcall(function() window:Release() end); window = nil end
+    if window then pcall(closeImport) end
+    if not closeCopy() then return false end
     local press = L["Press Ctrl+C to copy."]
     Export.Prompt(title, text, nil, L["Close"], note and (note .. " " .. press) or press, true)
 end
@@ -108,14 +146,31 @@ end
 local function aceImport(title, content, onAccept, label, hint, opts)
     local gui = LibStub and LibStub("AceGUI-3.0", true)
     if not (gui and gui.Create) then return false end
-    if window then gui:Release(window); window = nil end
+    if not closeCopy() then return false end
+    closeImport()
     local w = gui:Create("Frame")
-    window = w
-    local function close() if window == w then window = nil end gui:Release(w) end
+    local request, edit = {}, nil
+    window, windowGUI, windowRequest = w, gui, request
+    local function close()
+        if windowRequest == request then return closeImport(w) end
+    end
+    local function submit(fn, value)
+        if windowRequest ~= request or request.busy or not fn then return true end
+        request.busy = true
+        local accepted, reason = fn(value)
+        if windowRequest == request then
+            if accepted == false then
+                request.busy = false
+                w:SetStatusText(reason or hint or "")
+                if edit then edit:SetFocus() end
+            else close() end
+        end
+        return true -- Ace must leave the retry button enabled and not mutate a released widget.
+    end
     w:SetTitle(title)
     w:SetStatusText(hint or "")
     w:SetLayout("Flow")
-    w:SetCallback("OnClose", function() if window == w then window = nil end gui:Release(w) end)
+    w:SetCallback("OnClose", close)
     local choices = opts and opts.choices
     if choices then
         local dd = gui:Create("Dropdown")
@@ -125,17 +180,20 @@ local function aceImport(title, content, onAccept, label, hint, opts)
         dd:SetList(values, order)
         dd:SetDisabled(#choices == 0)
         dd:SetFullWidth(true)
-        dd:SetCallback("OnValueChanged", function(_, _, key) close(); if opts.onChoose then opts.onChoose(key) end end)
+        dd:SetCallback("OnValueChanged", function(_, _, key)
+            submit(opts.onChoose, key)
+            if windowRequest == request then dd:SetValue(nil) end
+        end)
         w:AddChild(dd)
     end
-    local edit = gui:Create("MultiLineEditBox")
+    edit = gui:Create("MultiLineEditBox")
     edit:SetLabel("")
     edit:SetNumLines(12)
     edit:SetFullWidth(true)
     -- MultiLineEditBox has no SetButtonText: its button is a plain frame (#246 in-game finding).
     if type(edit.button) == "table" and edit.button.SetText then edit.button:SetText(label or L["Import"]) end
     edit:SetText(content or "")
-    edit:SetCallback("OnEnterPressed", function(_, _, text) close(); onAccept(text) end)
+    edit:SetCallback("OnEnterPressed", function(_, _, text) return submit(onAccept, text) end)
     w:AddChild(edit)
     edit:SetFocus()
     return true
@@ -148,10 +206,28 @@ function Export.Prompt(title, content, onAccept, label, hint, readOnly, opts)
         local ok, shown = pcall(aceImport, title, content, onAccept, label, hint, opts)
         if ok and shown then if box then box:Hide() end return end
         if ns.App and ns.App.Log then ns.App.Log("import window: plain window, AceGUI " .. (ok and "missing" or "failed: " .. tostring(shown))) end
-        if window then pcall(function() window:Release() end); window = nil end
+        if window then pcall(closeImport) end
     end
+    if not closeCopy() then return false end
+    if window then pcall(closeImport) end
     if not box then build() end
-    box.choices, box.onChoose = opts and opts.choices or false, opts and opts.onChoose or false
+    local request = {}
+    box.request = request
+    local function submit(fn)
+        if not fn then return nil end
+        return function(value)
+            if box.request ~= request or request.busy or not box:IsShown() then return end
+            request.busy = true
+            local accepted, reason = fn(value)
+            if box.request ~= request then return end
+            if accepted == false then
+                request.busy = false
+                box.hint:SetText(reason or hint or "")
+                box.edit:SetFocus()
+            else box:Hide() end
+        end
+    end
+    box.choices, box.onChoose = opts and opts.choices or false, submit(opts and opts.onChoose)
     box.menu:Hide()
     if box.choices then
         box.recent:SetText(#box.choices > 0 and L["Choose a plan"] or L["No recent plans"]); box.recent:Show()
@@ -161,7 +237,7 @@ function Export.Prompt(title, content, onAccept, label, hint, readOnly, opts)
         box.recent:Hide(); box.hint:ClearAllPoints(); box.hint:SetPoint("BOTTOMLEFT", 10, 16)
     end
     box.readOnly, box.value = readOnly and true or false, content or ""
-    box.title:SetText(title); box.onAccept = onAccept
+    box.title:SetText(title); box.onAccept = submit(onAccept)
     box.ok:SetText(label or L["Close"]); box.hint:SetText(hint or "")
     box.edit:SetText(content or ""); box:Show(); box.edit:HighlightText(); box.edit:SetFocus()
 end

@@ -1,6 +1,6 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- The text window (report, results string, plan import) must draw above the card and the protected Run button.
-local st = H.stubClient()
+local st = H.stubClient({ client = "era" })
 local real = _G.CreateFrame
 _G.CreateFrame = function(kind, name, ...)
     local f = real(kind, name, ...)
@@ -23,38 +23,56 @@ test("the text window draws above the card and the Run button", function()
         ("window (%s) must be above the Run button (%s)"):format(tostring(box.strata), tostring(card.secure.strata)))
     T.ok(RANK[box.strata] > RANK[rawget(card, "strata") or "MEDIUM"], "and above the card")
 end)
-test("the report window is the AceGUI frame the sibling addons use", function()
+local function copyWidgets()
     local gui = LibStub("AceGUI-3.0")
-    local create, release = gui.Create, gui.Release
     local made, freed = {}, {}
-    local function widget(kind)
-        local w = { kind = kind, callbacks = {} }
+    H.stub(gui, "Create", function(_, kind)
+        local w = { kind = kind, callbacks = {}, children = {}, scripts = {} }
         function w:SetTitle(t) self.title = t end
         function w:SetStatusText(t) self.status = t end
         function w:SetLayout() end
         function w:SetCallback(n, fn) self.callbacks[n] = fn end
-        function w:AddChild(c) self.child = c end
+        function w:AddChild(c) self.children[1] = c end
+        function w:Present(style, quick) self.style, self.quick = style, quick end
         function w:SetLabel() end
         function w:DisableButton(b) self.buttonOff = b end
+        function w:SetMaxLetters(max) self.maxLetters = max end
         function w:SetText(t) self.text = t end
+        function w:GetText() return self.text end
         function w:SetFocus() self.focused = true end
         function w:HighlightText(...) self.selected = select("#", ...) == 0 end
+        w.editBox = {
+            GetScript = function(_, name) return w.scripts[name] end,
+            SetScript = function(_, name, fn) w.scripts[name] = fn end,
+            ClearFocus = function() w.focused = false end,
+        }
         made[#made + 1] = w
         return w
-    end
-    gui.Create = function(_, kind) return widget(kind) end
-    gui.Release = function(_, w) freed[#freed + 1] = w end
+    end)
+    H.stub(gui, "Release", function(_, w) freed[#freed + 1] = w end)
+    return gui, made, freed
+end
+
+test("the read-only report uses the shared copy controller and Escape clears the key guard", function()
+    local _, made, freed = copyWidgets()
     ns.Export.Show("Report", "line one\nline two")
-    ns.Export.Show("Second", "other")
-    gui.Create, gui.Release = create, release
-    local frame, box = made[1], made[2]
-    T.eq(frame.kind, "Frame"); T.eq(box.kind, "MultiLineEditBox"); T.eq(frame.child, box)
-    T.eq(frame.title, "Report")
+    local frame, edit = made[1], made[2]
+    T.eq(frame.kind, "LTT14Copy"); T.eq(edit.kind, "MultiLineEditBox"); T.eq(frame.children[1], edit)
+    T.eq(frame.title, "Report"); T.eq(frame.style, "steel")
     T.eq(frame.status, "Press Ctrl+A to select everything, then Ctrl+C to copy.")
-    T.eq(box.text, "line one\nline two"); T.ok(box.buttonOff and box.focused and box.selected, "no button, focused, all selected")
-    box.text = "typed"; box.callbacks.OnTextChanged(box)
-    T.eq(box.text, "line one\nline two", "typing is undone")
-    T.eq(freed[1], frame, "a second report replaces the first window")
+    T.eq(edit.text, "line one\nline two"); T.ok(edit.buttonOff and edit.focused and edit.selected)
+    T.ok(ns.Export.IsOpen())
+    edit.text = "typed"; edit.scripts.OnTextChanged()
+    T.eq(edit.text, "line one\nline two")
+    edit.scripts.OnEscapePressed()
+    T.eq(freed[1], frame); T.eq(ns.Export.IsOpen(), false)
+    T.eq(edit.text, "", "release clears copied content")
+    ns.Export.Show("Second", "other")
+    local stale = made[3].callbacks.OnClose
+    ns.Export.Show("Third", "more")
+    stale(); T.ok(ns.Export.IsOpen(), "the old close cannot dismiss the replacement")
+    made[5].callbacks.OnClose()
+    T.eq(ns.Export.IsOpen(), false)
 end)
 test("the import window is the same frame, with a recent plans list and an Import button", function()
     local gui = LibStub("AceGUI-3.0")
@@ -78,7 +96,10 @@ test("the import window is the same frame, with a recent plans list and an Impor
     T.eq(frame.args.SetTitle[1], "Paste a plan")
     T.eq(box.button.text, "Import", "the box carries the Import button")
     T.eq(dd.args.SetList[1].A, "Plan A"); T.eq(dd.args.SetList[2][2], "B", "plans keep their order")
+    T.ok(ns.Export.IsOpen())
     box.callbacks.OnEnterPressed(box, "OnEnterPressed", "!CT1!abc")
+    T.eq(ns.Export.IsOpen(), false)
+    box.callbacks.OnEnterPressed(box, "OnEnterPressed", "stale")
     gui.Create, gui.Release = create, release
     T.eq(got, "!CT1!abc", "Import hands the text over"); T.eq(freed[#freed], frame, "and closes the window")
 end)
@@ -124,28 +145,19 @@ test("every method the text windows call on an AceGUI widget exists in the shipp
             T.ok(have[m], ("%s:%s: the shipped %s widget has no such method"):format(var, m, widget))
         end
     end
-    T.ok(checked > 15, "the calls were found: " .. checked)
+    T.ok(checked >= 10, "the editable calls were found: " .. checked)
 end)
-test("a note goes before the copy hint in the text window (#250)", function()
-    local gui = LibStub("AceGUI-3.0")
-    local create, release = gui.Create, gui.Release
-    local made = {}
-    gui.Create = function(_, kind)
-        local w = { kind = kind, args = {} }
-        setmetatable(w, { __index = function(t, k) return function(self, ...) self.args[k] = { ... } end end })
-        made[#made + 1] = w
-        return w
-    end
-    gui.Release = function() end
-    T.finally(function() gui.Create, gui.Release = create, release end)
-    ns.Export.Show("Results string", "!CT1!x", "The results include your character and realm name.")
-    T.eq(made[1].args.SetStatusText[1], "The results include your character and realm name. Press Ctrl+A to select everything, then Ctrl+C to copy.")
+test("a note goes before the copy hint in the shared window and fallback", function()
+    local gui, made = copyWidgets()
+    ns.Export.Show("Results string", "!CT1!x", "The results include your character and realm name.", "export")
+    T.eq(made[1].status, "The results include your character and realm name. Press Ctrl+A to select everything, then Ctrl+C to copy.")
     ns.Export.Show("Report", "text")
-    T.eq(made[#made - 1].args.SetStatusText[1], "Press Ctrl+A to select everything, then Ctrl+C to copy.", "no note: the hint alone")
+    T.eq(made[3].status, "Press Ctrl+A to select everything, then Ctrl+C to copy.", "no note: the hint alone")
     gui.Create = nil
-    ns.Export.Show("Results string", "!CT1!x", "The results include your character and realm name.")
+    ns.Export.Show("Results string", "!CT1!x", "The results include your character and realm name.", "export")
     T.eq(_G.CheckThatTextBox.hint:GetText(), "The results include your character and realm name. Press Ctrl+C to copy.", "the plain window says it too")
     _G.CheckThatTextBox:Hide()
+    T.eq(ns.Export.IsOpen(), false)
 end)
 test("the plain import window holds each choice to one line inside its button", function()
     local gui = LibStub("AceGUI-3.0")

@@ -45,4 +45,6 @@ UI\Sound.lua
 UI\Card.lua
 UI\Tracker.lua
 UI\Picker.lua
+UI\Review.lua
+UI\Settings.lua
 Options\Options.lua

@@ -17,6 +17,17 @@ test("failures are kept even when recording is off; clear keeps nothing else", f
     T.eq(#ns.Log.failures, 1); T.eq(#store.entries, 0)
     ns.Log.Clear(); T.eq(#ns.Log.failures, 0); T.eq(store.other, "keep")
 end)
+test("reports include known profile settings and leave private extension fields alone", function()
+    local profile = {debug=false, loginCheck=false, private="do not export",
+        card={scale=110, backgroundOpacity=0, locked=false, unknown={value="do not export"}}}
+    H.stub(ns, "addon", {db={profile=profile}})
+    local report = ns.Log.Report()
+    T.ok(report:find("card.backgroundOpacity = 0", 1, true))
+    T.ok(report:find("card.locked = false", 1, true))
+    T.ok(not report:find("do not export", 1, true))
+    T.eq(profile.card.unknown.value, "do not export")
+end)
+
 test("report names the stored runs, the run limit and the plan copies", function()
     ns.App.Init({ runs = { a = {}, b = {} }, planStore = { x = {} }, runLimit = 30 }, {})
     local r = ns.Log.Report()
@@ -69,6 +80,132 @@ test("the report names the recorded errors and the handler state", function()
     T.ok(not rep:find("Last error stack", 1, true), "no stack kept")
     ns.Errors.Bind({ "boom" }, function() return 1 end, function() return true end, nil, { "100.001 A.lua:1 / B.lua:2" })
     T.ok(ns.Log.Report():find("Last error stack: 100.001 A.lua:1 / B.lua:2", 1, true), "the newest stack")
+end)
+
+test("library diagnostics read the active providers afresh and identify only embedded provenance", function()
+    H.stub(ns, "LibThatThatPins", nil)
+    H.stub(ns, "LTTProvider", nil)
+    H.module(ns, "Libs/LibThatThat-1.0/LibThatThat-1.0")
+    H.module(ns, "Libs/LibThatThat-1.0/Versions")
+    local pin = ns.LibThatThatPins[1]
+    local lib = LibStub(pin.major)
+    local versionReport, calls = lib.VersionReport, 0
+    H.stub(lib, "VersionReport", function(pins)
+        calls = calls + 1
+        T.eq(pins, ns.LibThatThatPins)
+        return versionReport(pins)
+    end)
+    H.stub(LibStub.libs, pin.major, lib)
+    H.stub(LibStub.minors, pin.major, 16)
+    ns.Log.Bind({ entries = { { t = 0, msg = "[legacy] evidence" } } }, function() return false end)
+    local function row(active, status)
+        local report = ns.Log.Report()
+        T.ok(report:find("[0] [legacy] evidence", 1, true), "old report history remains")
+        local line = assert(report:match("LibThatThat%-1%.0 [^\n]+"), "LTT diagnostics")
+        T.ok(line:find("embedded=16 active=" .. active .. " status=" .. status, 1, true), line)
+        T.ok(line:find("embeddedRevision=" .. pin.revision, 1, true), line)
+        T.ok(line:find("embeddedSHA256=" .. pin.sha256, 1, true), line)
+        T.ok(line:find("activeSource=unknown", 1, true), line)
+        T.ok(not line:find("activeSHA256=", 1, true))
+    end
+    row("16", "matching")
+    LibStub.minors[pin.major] = 17
+    row("17", "newer")
+    T.eq(calls, 2, "use the current helper on every report")
+    LibStub.minors[pin.major] = 13
+    row("13", "older")
+    LibStub.libs[pin.major], LibStub.minors[pin.major] = nil, nil
+    row("-", "missing")
+    T.eq(calls, 2, "never invoke an unavailable provider")
+end)
+
+local function sharedLogger()
+    H.module(ns, "Libs/LibThatThat-1.0/LibThatThat-1.0")
+    local lib = LibStub("LibThatThat-1.0")
+    H.stub(ns, "LTTProvider", function(minor, method)
+        T.eq(minor, 14); T.eq(method, "NewLogger"); return lib
+    end)
+    H.stub(_G, "date", function(fmt) T.eq(fmt, "%H:%M:%S"); return "12:34:56" end)
+end
+
+test("shared logger preserves evidence messages, clock and mixed history", function()
+    sharedLogger()
+    local db = { global = { log = { entries = { "old string", { t = 41, msg = "[ct] old timed" } } } } }
+    local store, on, now = db.global.log, false, 42.25
+    ns.Log.Bind(store, function() return on end, function() return now end)
+    local function setDebug(value) on = value end
+    ns.Log.Record("ct", "not recorded")
+    T.eq(#store.entries, 2)
+    local oldReport = ns.Log.Report()
+    T.ok(oldReport:find("old string", 1, true) and oldReport:find("[41] [ct] old timed", 1, true))
+    T.eq(ns.Log.SetDebug(true, setDebug), true)
+    T.same(store.entries[3], { t = 42.25, msg = "[ct] debug on", display = "12:34:56 [CheckThat] [DEBUG] [Log] debug log turned on" })
+    now = 43.5
+    ns.Log.Record("ct", "sound chime-up for snd.start")
+    T.same(store.entries[4], { t = 43.5, msg = "[ct] sound chime-up for snd.start", display = "12:34:56 [CheckThat] [INFO] [ct] sound chime-up for snd.start" })
+    local source = { global = "CheckThatDB", path = "global.log.entries", format = "entries" }
+    local lines, times = ns.Evidence.ReadLog(source, { CheckThatDB = db })
+    T.same(lines, { "old string", "[ct] old timed", "[ct] debug on", "[ct] sound chime-up for snd.start" }); T.eq(times, nil)
+    table.remove(store.entries, 1)
+    lines, times = ns.Evidence.ReadLog(source, { CheckThatDB = db })
+    T.same(times, { 41, 42.25, 43.5 })
+    local snap = { tail = { lines[1], lines[2] }, n = 2, times = { 41, 42.25 } }
+    T.same((ns.Evidence.NewLines(snap, lines, 300, times)), { "[ct] sound chime-up for snd.start" })
+    ns.Log.Failure("card", "error\nline")
+    T.eq(store.entries[4].msg, "[card] FAILED: error\nline")
+    T.eq(store.entries[4].display, "12:34:56 [CheckThat] [ERROR] [card] FAILED: error\\x0Aline")
+    local report = ns.Log.Report()
+    T.ok(report:find("12:34:56 [CheckThat] [INFO] [ct] sound chime-up for snd.start", 1, true))
+    T.ok(not report:find("[44] 12:34:56", 1, true))
+    T.eq(ns.Log.SetDebug(false, setDebug), true)
+    local before = #store.entries
+    ns.Log.Record("ct", "hidden")
+    T.eq(#store.entries, before)
+    ns.Log.Failure("card", "off")
+    T.eq(#store.entries, before)
+    T.eq(ns.Log.failures[#ns.Log.failures].message, "off")
+    T.eq(ns.Log.SetDebug(true, setDebug), true)
+    for i = 1, 310 do ns.Log.Record("ct", "burst " .. i) end
+    T.eq(#store.entries, 300)
+    T.eq(store.entries[1].msg, "[ct] burst 11")
+    T.eq(store.entries[300].msg, "[ct] burst 310")
+    now = 40
+    ns.Log.Record("ct", "clock reversed")
+    T.eq(store.entries[300].t, 40)
+    local provider = ns.LTTProvider
+    H.stub(ns, "LTTProvider", function() end)
+    ns.Log.Record("ct", "older provider")
+    T.same(store.entries[300], { t = 40, msg = "[ct] older provider" })
+    ns.LTTProvider = provider
+    ns.Log.Record("ct", "new provider")
+    T.eq(store.entries[300].msg, "[ct] new provider")
+    T.eq(store.entries[300].display, "12:34:56 [CheckThat] [INFO] [ct] new provider")
+end)
+
+test("shared clear cancels stale requests and affects only diagnostic history", function()
+    sharedLogger()
+    local store = { entries = {}, unchanged = true }
+    ns.Log.Bind(store, function() return true end, function() return 1 end)
+    ns.Log.Failure("card", "test")
+    local accept, cancel, cleared
+    local function confirm(a, c) accept, cancel = a, c; return true end
+    local function done() cleared = (cleared or 0) + 1 end
+    T.ok(ns.Log.ConfirmClear(confirm, done))
+    local stale = accept
+    cancel(); stale()
+    T.eq(#store.entries, 1); T.eq(cleared, nil)
+    T.ok(ns.Log.ConfirmClear(confirm, done)); stale = accept
+    T.ok(ns.Log.ConfirmClear(confirm, done)); stale()
+    T.eq(#store.entries, 1)
+    ns.Log.CancelClear(); accept()
+    T.eq(#store.entries, 1)
+    T.ok(ns.Log.ConfirmClear(confirm, done)); stale = accept
+    local nextStore = { entries = { "new binding" } }
+    ns.Log.Bind(nextStore, function() return true end)
+    stale(); T.same(nextStore.entries, { "new binding" })
+    T.ok(ns.Log.ConfirmClear(confirm, done)); accept(); accept()
+    T.same(nextStore.entries, {}); T.eq(cleared, 1); T.eq(#ns.Log.failures, 0)
+    T.eq(#store.entries, 1); T.eq(store.unchanged, true)
 end)
 
 finish()

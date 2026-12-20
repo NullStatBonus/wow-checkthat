@@ -2,7 +2,7 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- Combat rules, played through the real addon and the real /ct handler against the stub client's model of
 -- protected frames: no change to a protected frame in combat, a state driver that hides the Run button for
 -- the whole of combat, and OnShow and OnHide that run on every real change.
-local st = H.stubClient()
+local st = H.stubClient({ client = "era" })
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
 local addon = ns.addon
 CheckThatDB = nil

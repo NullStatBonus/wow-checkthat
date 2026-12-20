@@ -27,12 +27,14 @@ What an addon that reports facts can rely on. It only grows: a released name, ar
 
 | Name | Contract | Since |
 | --- | --- | --- |
-| `CheckThat.API_VERSION` | Number, 4. Rises only when something is added. | 0.9.0 |
+| `CheckThat.API_VERSION` | Number, currently 5. Rises only when something is added. | 0.9.0 (5 since 1.4.0) |
 | `CheckThat.Entry(addon, name, fn)` | Returns true when it stores the entry, false otherwise. Never raises. An auto step with `call` runs it at step open, outside combat, and records `[addon] entry.<name>=<result>`. | 0.18.0 |
 | `CheckThat.OnRun(addon, fn)` | Returns true when it stores `fn`, false otherwise. Never raises. One function per addon. Calls `fn("start" or "end", info)` in `pcall` for the open run of the current character when its plan names the addon. `info` is a new table: `plan`, `digest`, `runId`, and for `end` a `reason` of `ended`, `replaced` or `deleted`; that list is closed. `end` comes once per change of the open run. A reload or logout sends no `end`: the run stays open, and `start` comes again after the reload. `digest` is the plan's 32-bit Adler-32 checksum in hex; when two different plans stored on one machine share it, the later one gets `-2` (then `-3`), so the same plan can have another digest on another machine. | 1.0.0 |
 | `CheckThat.ActiveRun(addon)` | The plan title of the current character's open run when its plan names the addon, else nil. Never raises. | 1.0.0 |
 | `CheckThat.Commands(addon, list)` | Returns true when it stores the addon's slash command prefixes (1 to 8, each one word after a slash), false otherwise. Never raises. A later call replaces the list. A denied command (`/run`, `/script`, `/dump`, `/console`, the debug tools) or another known addon's command makes the whole call return false. A plan for the addon may then offer these commands without the in-game ownership check. | 1.0.0 |
 | `CheckThat.Report(addon, key, value)` | Returns true when it records `[addon] key=value`, false otherwise. Never raises. Records only while a run is open. Limits: addon 32, key 48, string value 120 characters, 30 facts per addon per second, 300 lines kept. | 0.9.0 |
+| `CheckThat.Snapshot(addon, key, tbl)` | Optional API 5 method. Returns true when it stores a bounded in-memory copy, false otherwise. Never raises. At most 64 addon/key pairs, 64 entries per table and four levels of tables. Copies string, number and boolean leaves. A later call replaces that key. The raw snapshot is ephemeral and is not saved to runs or exports. | 1.4.0 |
+| `step.suite` | API 5 and plan revision 5. Runs up to 20 registered entries in order in frame-budgeted batches, pauses in combat and accepts an optional teardown entry in the same addon for each item. | 1.4.0 |
 | `CheckThatDB.global.facts` | Array of the recorded lines, readable as a `strings` log. | 0.9.0 |
 | `CheckThatDB.global.errors` | Array of Lua error lines recorded while a run is open, each `<time>.<counter> [<addon>] <message>` with the message cut to 200 characters, 100 kept, 30 a second. `<addon>` is read from `AddOns\<Name>\` in the message, else `?` (lines CheckThat adds itself say `CheckThat`). Readable as a quiet `strings` log. | 0.10.0, tag 0.12.0 |
 | `CheckThatDB.global.blocked` | Array of up to 50 lines, each `<time>.<counter> [<addon>] <EVENT> <function>`, for `ADDON_ACTION_BLOCKED`, `ADDON_ACTION_FORBIDDEN`, `MACRO_ACTION_BLOCKED` and `MACRO_ACTION_FORBIDDEN` while a run is open (10 a second; `macro` for a macro event). Readable as a quiet `strings` log. BugGrabber's copies of these events are not in `global.errors`. | 1.0.0 |
@@ -40,6 +42,10 @@ What an addon that reports facts can rely on. It only grows: a released name, ar
 | `CheckThatDB.global.runs[id].steps[sid].attempts[n].excerpt` | Table of source name to an array of at most 20 lines, each cut to 200 characters: the new lines of the log while a failed or unverified attempt was open. Added to the results string too. `ct` stays 1. | 0.13.0 |
 | Fact values | A fact value reads as `true` or `false` (boolean), a number when the text is a plain decimal or exponent number, else text. `0x10`, `nan` and `inf` stay text. | 0.10.0 |
 | `CheckThatDB.global.runs[id]` | Adds `categories` (list of id and title), `cat` (step id to category id) and `selected` (set of picked ids). A run without them reads as every section picked. Step verdict `deselected` is new. `ct` stays 1. | 0.10.0 |
+
+Check individual methods on the current `CheckThat` provider before calling them. Use the [optional bridge pattern](debug-logging.md#add-optionaldeps-checkthat-to-your-toc) for absent, late and older providers. `API_VERSION` identifies the contract for diagnostics and tests.
+
+For a CheckThat-only upgrade, replay the unchanged addon bridge, compiled plan and saved run with the same inputs. A revised bridge uses its matching plan and declared requirements. Include missing and contradictory evidence in both checks. See [log formats and clocks](debug-logging.md#formats-checkthat-reads).
 
 Key bindings are part of the contract too (#252). The names stay, so a key a player bound keeps working:
 
@@ -379,6 +385,16 @@ Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical A
 
 ## Addon integration evidence
 
+### Player presentation and diagnostic records
+
+CheckThat 1.6.0 embeds [LibThatThat 1.0.16](https://github.com/NullStatBonus/wow-libthatthat/tree/617f688f80f56a14695883863dc699a361852948). The addon resolves the active LibStub provider at use time. If two providers have the same minor, the first one loaded wins. The package hash identifies the shipped file only. About and the diagnostic report distinguish the active minor from embedded provenance.
+
+Both pinned copies of `Blizzard_Settings_Shared/Blizzard_Settings.lua` expose `Settings.GetCategory` and `Settings.RegisterCanvasLayoutSubcategory`. CheckThat uses them to register the Profiles launcher directly under its Settings category. In simulation, the first open can queue a hide callback while Blizzard changes categories. The launcher waits one frame and checks that the selected page is still visible. The Profiles route opened the shared widget without opening an AceConfigDialog pane on either client.
+
+On both simulated clients, one optional diagnostic writer keeps up to 300 entries in `CheckThatDB.global.log.entries`. New entries keep `msg` for existing log assertions and numeric `t` for timing. The optional `display` field adds the formatted local time, severity and area for review. Earlier readers can still match `msg`. Plain historical strings remain readable. A formatted time cannot establish an event interval. See [Debug logging](debug-logging.md) for the integration contract.
+
+The CLI, test bridge and evidence readers work independently of this presentation library. The toolkit still includes the addon files so that tests can load the complete addon as their subject.
+
 ### Measured from saved variables
 
 | Source | Fact | Checked |
@@ -589,6 +605,14 @@ Both Forever screenshots show gold tab ends over the darker background. When all
 On the 624 × 482 physical-pixel panel, the measured tab area spans columns 181–293 and rows 373–425 from the top left, starting at zero. The mean absolute difference per RGB channel there fell from 19.11 to 10.76 on a 0–255 scale. Both screenshots show the same tab state. These measurements guided the change, so they provide no independent evidence for other widgets or builds.
 
 Keep tab art and exact text boundaries provisional ([#1031](https://github.com/NullStatBonus/wow-checkthat/issues/1031)). The game installation and extracted files supplied identical resolved font, button and arrow atlas assets when each was read for 71542. No Era input result follows from this measurement.
+
+### Anchor dimensions and calibrated text
+
+On Era 71313 and Forever 71542 the simulator resolves opposing anchors through parent and child frames before an addon reads their size. In the two-client AceGUI fixture, a 716 × 556 parent, its Fill pane and the nested scroll child report the same resolved dimensions before capture. An explicit size query such as `GetSize(true)` still reads the assigned dimensions. The pinned Forever auction list inherits a 20-unit row height from `AuctionHouseItemListLineTemplate`. Returning zero for its derived template made Blizzard's list request an invalid range. These are source and simulator checks. No new in-game dimensions were measured.
+
+Both pinned versions of `Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua` call `HasBiaxalLayout()` on resize (#1048). Level 9 uses Blizzard’s linear list factory when loaded, including the late Era definition. The packaged view uses the existing mixin. Linear lists return `false` and biaxial lists return `true`. After initialization, resizing a stock list to 240 × 200 delivered one callback with those dimensions in both simulations. This check covers the source path, without a live client timing measurement.
+
+In Chromium the same 280 × 24 two-line label wraps at 100% and 75% with the calibrated font. Wrap eligibility uses nominal line height. Vertical fitting checks the actual glyph bounds. A clipped line, a third line or an unbreakable overlong word still fails. This checks the browser model. Check native font fit separately.
 
 ### Visibility and hidden parents
 

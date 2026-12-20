@@ -220,6 +220,7 @@ end
 function Adapter.Export(name, value) return (pcall(rawset, _G, name, value)) end
 
 function Adapter.Now() return call("time") end
+function Adapter.LogTimestamp() return call("date", "%H:%M:%S") end
 
 -- The addon's own version from the TOC ("unknown" when the client cannot say).
 function Adapter.Version()
@@ -735,6 +736,10 @@ function Adapter.SpecialFrame(name)
     list[#list + 1] = name
     return true
 end
+function Adapter.Editing()
+    return call("GetCurrentKeyBoardFocus") ~= nil
+end
+
 -- Missing or failing reads as in combat, like Adapter.Env: a protected frame must not be changed when the game cannot say.
 function Adapter.InCombat()
     local f = _G.InCombatLockdown
@@ -760,6 +765,17 @@ function Adapter.CreateMacro(name, body)
     local f = _G.CreateMacro
     if type(f) ~= "function" then return false end
     return (pcall(f, name, "INV_Misc_QuestionMark", body, false))
+end
+
+-- A native subcategory can launch a shared page without constructing an Ace pane.
+function Adapter.SettingsLauncher(parentID, title, open)
+    local parent = parentID and callName("Settings", "GetCategory", parentID)
+    if not parent then return end
+    local frame = call("CreateFrame", "Frame")
+    if not frame then return end
+    frame:Hide()
+    frame:SetScript("OnShow", open)
+    return callName("Settings", "RegisterCanvasLayoutSubcategory", parent, frame, title)
 end
 
 -- Close the game's own Settings window before opening ours.
@@ -807,12 +823,33 @@ function Adapter.TooltipHide()
 end
 
 -- A native confirmation dialog. onAccept runs only on the player's click.
-function Adapter.Confirm(text, onAccept)
+local pendingConfirmCancel
+function Adapter.Confirm(text, onAccept, onCancel)
+    if pendingConfirmCancel then pendingConfirmCancel() end
+    local lib = ns.LTTProvider and ns.LTTProvider(14, "NewConfirmation", "NewPanel", "NewStatus")
+    if ns.Review then
+        ns.Review.Cancel()
+        if lib and not Adapter.InCombat() then return ns.Review.Confirm(lib, text, onAccept, onCancel) end
+    end
     if not (_G.StaticPopupDialogs and _G.StaticPopup_Show) then return false end
     if type(_G.StaticPopup_Hide) == "function" then pcall(_G.StaticPopup_Hide, "WOWCHECKTHAT_CONFIRM") end -- an open one would keep its old text
+    local accept, cancel = onAccept, nil
+    if onCancel then
+        cancel = function()
+            if pendingConfirmCancel ~= cancel then return end
+            pendingConfirmCancel = nil
+            onCancel()
+        end
+        accept = function(...)
+            if pendingConfirmCancel ~= cancel then return end
+            pendingConfirmCancel = nil
+            return onAccept(...)
+        end
+        pendingConfirmCancel = cancel
+    end
     _G.StaticPopupDialogs["WOWCHECKTHAT_CONFIRM"] = {
         text = text, button1 = _G.YES or "Yes", button2 = _G.NO or "No", timeout = 0, whileDead = true,
-        hideOnEscape = true, preferredIndex = 3, OnAccept = onAccept,
+        hideOnEscape = true, preferredIndex = 3, OnAccept = accept, OnCancel = cancel, OnHide = cancel,
     }
     _G.StaticPopup_Show("WOWCHECKTHAT_CONFIRM")
     return true

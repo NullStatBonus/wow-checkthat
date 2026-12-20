@@ -78,10 +78,81 @@ function Settings.ProfileName()
     return ok and type(name) == "string" and name or nil
 end
 
--- "Profile in use: <name>." for chat and the settings page, with a bar in the name doubled.
-function Settings.ProfileLine()
+local function profileKey(key)
+    return type(key) == "string" and key:find("%S") and not key:find("%z")
+end
+
+-- Read raw saved keys so drawing the page does not initialize lazy AceDB sections.
+local function profileStore()
+    local db = ns.addon and ns.addon.db
+    local active = Settings.ProfileName()
+    local character = db and db.keys and db.keys.char
+    if not profileKey(active) or not profileKey(character) or type(db.sv) ~= "table" then
+        return nil, L["Profile management is unavailable."]
+    end
+    local current = { owner = db, active = active, character = character, default = "Default", names = {}, deletable = {} }
+    local reserved = { [active] = true, [character] = true, Default = true }
+    if type(db.sv.profileKeys) ~= "table" or (db.sv.profiles ~= nil and type(db.sv.profiles) ~= "table") then
+        return nil, L["Profile management is unavailable."]
+    end
+    -- AceDB deletion clears assignments. Protect both the character and its selected key.
+    for name, assigned in pairs(db.sv.profileKeys) do
+        reserved[name] = true
+        if profileKey(assigned) then reserved[assigned] = true end
+    end
+    local saved = db.sv.profiles or {}
+    for name, values in pairs(saved) do
+        if profileKey(name) and type(values) == "table" then
+            current.names[#current.names + 1] = name
+            if not reserved[name] then current.deletable[name] = true end
+        end
+    end
+    return current, saved, reserved
+end
+
+function Settings.ReadProfiles()
+    local current, reason = profileStore()
+    if not current then return nil, reason end
+    return current
+end
+
+function Settings.ApplyProfile(op, key, from)
+    local current, saved, reserved = profileStore()
+    if not current then return false, saved end
+    if from ~= current.active or not profileKey(key) then
+        return false, L["Profile changed. Select it again."]
+    end
+    local db, existing = current.owner, type(saved[key]) == "table"
+    if op == "create" then
+        if key:find("[|%c]") or key:match("^%s") or key:match("%s$") or select(2, key:gsub("[^\128-\191]", "")) > 50 then
+            return false, L["Enter a name of 1 to 50 characters without vertical bars."]
+        end
+        local lower = key:lower()
+        for _, names in ipairs({ reserved, saved }) do
+            for name in pairs(names) do
+                if type(name) == "string" and name:lower() == lower then return false, L["Choose a unique profile name."] end
+            end
+        end
+        db:SetProfile(key)
+    elseif op == "switch" and key ~= current.active and select(2, key:gsub("[^\128-\191]", "")) <= 50
+        and (existing or (saved[key] == nil and (key == current.character or key == current.default))) then
+        db:SetProfile(key)
+    elseif op == "reset" and key == current.active then
+        db:ResetProfile()
+    elseif op == "copy" and key ~= current.active and existing then
+        db:CopyProfile(key)
+    elseif op == "delete" and current.deletable[key] then
+        db:DeleteProfile(key)
+    else
+        return false, L["Profile changed. Select it again."]
+    end
+    return true
+end
+
+-- Raw text for chat. The existing settings description keeps its escaped bars.
+function Settings.ProfileLine(raw)
     local name = Settings.ProfileName()
-    return name and L["Profile in use: %s."]:format((name:gsub("|", "||"))) or nil
+    return name and L["Profile in use: %s."]:format(raw and name or ns.Slash.Esc(name)) or nil
 end
 
 -- After a switch to another profile (the Profiles page): the debug switch keeps the value it had, the pages
@@ -91,7 +162,7 @@ function Settings.ProfileChanged(debug)
     if debug ~= nil then p.debug = debug end
     local name = Settings.ProfileName() or "?"
     if ns.App then ns.App.Log("profile changed to " .. name) end
-    if ns.Slash then ns.Slash.Print(L["Profile changed. Profile in use: %s."]:format((name:gsub("|", "||")))) end
+    if ns.Slash then ns.Slash.Print(L["Profile changed. Profile in use: %s."]:format(name)) end
     if ns.Options then pcall(ns.Options.Notify) end -- a redraw that fails leaves the switch as it is
 end
 

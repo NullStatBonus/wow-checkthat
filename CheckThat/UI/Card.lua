@@ -6,7 +6,7 @@ local App = ns.App
 local Card = {}
 ns.Card = Card
 
-local card, text
+local card, text, content, contentTop
 local hold -- { id = step id, verdict, by } while a recorded result stays on screen (Card.Hold)
 local BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 local A = ns.Adapter
@@ -15,17 +15,82 @@ local function cfg()
     return (ns.addon and ns.addon.db and ns.addon.db.profile.card) or ns.defaults.profile.card
 end
 
-local function makeButton(parent, label, w)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetSize(w or 64, 22)
-    b:SetText(label)
+local function nativeCommand(parent, label, width, height, run, tip)
+    local frame = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    frame.ctCommand = false
+    frame:SetSize(width, height)
+    frame:SetText(label)
+    frame:SetScript("OnClick", run)
+    if tip then
+        frame:SetScript("OnEnter", function(self) A.Tooltip(self, tip) end)
+        frame:SetScript("OnLeave", function() A.TooltipHide() end)
+    end
+    return frame
+end
+
+-- A controller owns the clickable child. The host places only its public frame.
+function ns.Command(parent, label, width, height, run, tip)
+    local lib = ns.LTTProvider(14, "NewControl")
+    local frame
+    if lib then
+        -- LTT's minimum width is 24. Scale the smaller collapse control to its original hit area.
+        local w = math.max(24, width)
+        local view = lib.NewControl(parent, { kind = "button", title = label, width = w, tip = tip,
+            run = function() if frame:IsVisible() then run(frame) end end })
+        if view and view.Resize and view.SetDisabled and view.SetText then
+            frame = view.frame
+            frame.ctCommand = view
+            view.Resize(w, height * w / width)
+            if width < w then frame:SetScale(width / w) end
+            return frame
+        end
+        if view then view.frame:Hide() end
+    end
+    return nativeCommand(parent, label, width, height, run, tip)
+end
+
+function ns.DisableCommand(frame, reason)
+    if frame.ctCommand then frame.ctCommand.SetDisabled(reason)
+    else frame:SetEnabled(not reason) end
+end
+
+-- Keep supporting actions at text weight. The shared button always has a raised face.
+function ns.TextAction(parent, label, width, align, run, dropdown)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(width, 22)
+    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    b:GetHighlightTexture():SetAlpha(0.35)
+    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.label:SetPoint(align, align == "RIGHT" and (dropdown and -17 or -2) or 3, 0)
+    b.label:SetText(label)
+    if dropdown then
+        b.arrow = b:CreateTexture(nil, "OVERLAY")
+        b.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+        b.arrow:SetSize(10, 10)
+        b.arrow:SetRotation(-math.pi / 2)
+        b.arrow:SetPoint("LEFT", b.label, "RIGHT", 3, 0)
+    end
+    b:SetScript("OnClick", run)
     return b
+end
+
+local function releaseInput(edit) edit:ClearFocus() end
+
+local function releaseClipped(view, edit)
+    if not edit or not edit:HasFocus() then return end
+    local upper, lower = view:GetTop(), view:GetBottom()
+    local top, bottom = edit:GetTop(), edit:GetBottom()
+    if upper and lower and top and bottom and upper > lower and (top <= lower or bottom >= upper) then
+        edit:ClearFocus()
+    end
 end
 
 local function copyBox(parent)
     local e = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
     e:SetAutoFocus(false); e:SetHeight(20); e:SetFontObject("ChatFontNormal")
-    e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    e:SetScript("OnEscapePressed", releaseInput)
+    e:SetScript("OnEnterPressed", releaseInput)
+    e:HookScript("OnHide", releaseInput)
     e:SetScript("OnEditFocusGained", function(self) self:HighlightText() end) -- not the raw method: the game passes extra arguments
     e:SetScript("OnTextChanged", function(self, user)
         if user then self:SetText(self.value or ""); self:HighlightText() end -- read-only: typing, cuts and deletes revert
@@ -43,6 +108,15 @@ function Card.PlaceSecure()
     if not (anchor and anchor:IsShown()) then return end
     local right, top, bottom = anchor:GetRight(), anchor:GetTop(), anchor:GetBottom()
     if type(right) ~= "number" or type(top) ~= "number" or type(bottom) ~= "number" then return end
+    if card.viewport and card.secureWanted then
+        local view = card.viewport.frame
+        local upper, lower = view:GetTop(), view:GetBottom()
+        if type(upper) == "number" and type(lower) == "number" and upper > lower then
+            card.clipped = top > upper or bottom < lower
+            if card.clipped then card.secure:Hide(); return end
+            if not card.secure:IsShown() then card.secure:Show() end
+        end
+    end
     local s = anchor:GetEffectiveScale() / UIParent:GetEffectiveScale()
     local ok, err = pcall(function()
         card.secure:ClearAllPoints()
@@ -101,7 +175,7 @@ function Card.TitleFont()
 end
 
 local function fs(font, color, width, justify)
-    local f = card:CreateFontString(nil, "OVERLAY", font)
+    local f = content:CreateFontString(nil, "OVERLAY", font)
     if color then f:SetTextColor(color[1], color[2], color[3]) end
     if width then f:SetWidth(width) end
     f:SetJustifyH(justify or "LEFT"); f:SetJustifyV("TOP")
@@ -116,7 +190,7 @@ local function fit(f, lines)
 end
 
 local function place(frame, x, y, anchor)
-    frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", anchor or card, "TOPLEFT", x, -y)
+    frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", anchor or content, "TOPLEFT", x, contentTop - y)
 end
 
 -- Tracker colors by category state. Blue is untested (the card's progress blue), yellow is partial or unverified.
@@ -196,6 +270,7 @@ end
 
 -- A bound key (Bindings.xml): the same as the button, only while the card shows a step with its verdict buttons.
 function Card.KeyVerdict(v)
+    if ns.Review and ns.Review.BlocksKeys() then return end
     local btn = card and card[v]
     local function seen(f) return f and (f.IsVisible and f:IsVisible() or (not f.IsVisible and f:IsShown())) end -- hidden UI (Alt+Z) hides its children
     if card and hold and seen(card) then return Card.Verdict(v) end -- the pause ends; the press judges nothing
@@ -214,17 +289,27 @@ _G.BINDING_NAME_CHECKTHAT_FAIL = L["Fail"]
 _G.BINDING_NAME_CHECKTHAT_SKIP = L["Skip"]
 function CheckThat_Key(v) if ns.Card then ns.Card.KeyVerdict(v) end end
 
+function Card.StartPicked()
+    local addon = App.db.ui.pendingStart or App.db.ui.lastImport
+    local run, err = App.Start(addon, App.PickedIds(addon))
+    if not run then ns.Slash.Print(err) elseif ns.Picker then ns.Picker.Hide() end
+    Card.Refresh()
+end
+
 local function build()
     card = CreateFrame("Frame", "CheckThatCard", UIParent, "BackdropTemplate")
+    content, contentTop = card, 0
     card:SetSize(380, 300)
     card:SetMovable(true); card:EnableMouse(true); card:SetClampedToScreen(true); card:RegisterForDrag("LeftButton")
-    card:SetScript("OnDragStart", function(self) if not cfg().locked then self:StartMoving() end end)
-    card:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local p, _, rp, x, y = self:GetPoint()
-        cfg().pos = { p, rp, x, y }
-        Card.PlaceSecure()
-    end)
+    if not (ns.Review and ns.Review.Movable(card, "pos", Card.ApplyPosition)) then
+        card:SetScript("OnDragStart", function(self) if not cfg().locked then self:StartMoving() end end)
+        card:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            local p, _, rp, x, y = self:GetPoint()
+            cfg().pos = { p, rp, x, y }
+            Card.PlaceSecure()
+        end)
+    end
     card.texts, card.rows = {}, {}
     card.secureAnchor = false
     card.secure = false -- created out of combat by Card.EnsureSecure
@@ -232,31 +317,15 @@ local function build()
 
     -- Header: where we are, and the controls that always stay in the same place.
     card.head = fs("GameFontHighlightSmall", GREY, 120); card.head:SetPoint("TOPLEFT", 12, -9)
-    -- The card menu: a control right of the title with a dropdown arrow and a hover highlight. Shown only while a run is active.
-    -- Its label is Menu, so Run names only the button that runs a step's commands.
-    card.headBtn = CreateFrame("Button", nil, card)
-    card.headBtn:SetSize(46, 18)
-    card.headBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    card.headBtn:GetHighlightTexture():SetAlpha(0.35)
-    card.headBtn.label = card.headBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    card.headBtn.label:SetPoint("LEFT", 4, 0); card.headBtn.label:SetText(L["Menu"])
-    card.texts[#card.texts + 1] = card.headBtn.label
-    card.headBtn.arrow = card.headBtn:CreateTexture(nil, "OVERLAY")
-    card.headBtn.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow"); card.headBtn.arrow:SetSize(10, 10)
-    card.headBtn.arrow:SetRotation(-math.pi / 2)
-    card.headBtn.arrow:SetPoint("LEFT", card.headBtn.label, "RIGHT", 3, 0)
-    card.headBtn:SetScript("OnClick", function(self) Card.RunMenu(self) end)
+    card.headBtn = ns.TextAction(card, L["Menu"], 56, "LEFT", Card.RunMenu, true)
+    card.texts[#card.texts + 1] = card.headBtn
     local close = CreateFrame("Button", nil, card, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", 3, 3)
-    local collapse = makeButton(card, "-", 22); collapse:SetPoint("RIGHT", close, "LEFT", 2, 0)
-    collapse:SetScript("OnClick", function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end)
-    card.collapse = collapse
-    -- Step navigation: < and > move through the steps (done steps can be redone).
-    card.nextBtn = makeButton(card, ">", 22); card.nextBtn:SetPoint("RIGHT", collapse, "LEFT", -2, 0)
-    card.nextBtn:SetScript("OnClick", function() Card.Go(1) end)
-    card.prevBtn = makeButton(card, "<", 22); card.prevBtn:SetPoint("RIGHT", card.nextBtn, "LEFT", -1, 0)
-    card.prevBtn:SetScript("OnClick", function() Card.Go(-1) end)
-    for _, b in ipairs({ collapse, card.nextBtn, card.prevBtn }) do b:SetHeight(22) end
-    card.nextBtn:SetWidth(24); card.prevBtn:SetWidth(24)
+    card.collapse = ns.Command(card, "-", 22, 22, function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end)
+    card.collapse:SetPoint("RIGHT", close, "LEFT", 2, 0)
+    card.nextBtn = ns.Command(card, ">", 24, 22, function() Card.Go(1) end)
+    card.nextBtn:SetPoint("RIGHT", card.collapse, "LEFT", -2, 0)
+    card.prevBtn = ns.Command(card, "<", 24, 22, function() Card.Go(-1) end)
+    card.prevBtn:SetPoint("RIGHT", card.nextBtn, "LEFT", -1, 0)
 
     -- Progress: a thin bar filled by resolved steps.
     card.barBack = card:CreateTexture(nil, "ARTWORK"); card.barBack:SetColorTexture(0.2, 0.2, 0.2, 1)
@@ -268,15 +337,22 @@ local function build()
     -- Categories list. The segments only show a tooltip: a click on a 3 unit bar would be too easy to miss or to hit by mistake.
     card.segs, card.barParts = {}, {}
     card.caption = fs("GameFontHighlightSmall", GREY, 250); card.caption:SetPoint("TOPLEFT", 12, -31)
-    card.catBtn = CreateFrame("Button", nil, card)
-    card.catBtn:SetSize(84, 18)
-    card.catBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    card.catBtn:GetHighlightTexture():SetAlpha(0.35)
-    card.catBtn.label = card.catBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    card.catBtn.label:SetPoint("RIGHT", -2, 0); card.catBtn.label:SetText(L["Categories"])
-    card.texts[#card.texts + 1] = card.catBtn.label
-    card.catBtn:SetPoint("TOPRIGHT", -12, -28)
-    card.catBtn:SetScript("OnClick", function() ns.Tracker.Toggle() end)
+    card.catBtn = ns.TextAction(card, L["Categories"], 94, "RIGHT", function() ns.Tracker.Toggle() end)
+    card.texts[#card.texts + 1] = card.catBtn
+    card.catBtn:SetPoint("TOPRIGHT", -12, -30)
+    local ui = ns.LTTProvider(14, "NewScrollArea")
+    card.viewport = ui and ui.NewScrollArea(card) or false
+    if card.viewport then
+        content = card.viewport.body
+        card.viewport.frame:HookScript("OnVerticalScroll", function(view)
+            releaseClipped(view, card.note)
+            for _, edit in ipairs(card.copies or {}) do releaseClipped(view, edit) end
+            Card.PlaceSecure()
+        end)
+    end
+    ui = ns.LTTProvider(14, "NewStatus")
+    card.status = ui and ui.NewStatus(content) or false
+    if card.status then card.texts[#card.texts+1] = card.status.message end
     card.picks = {}
     card.pickNote = fs("GameFontHighlightSmall", GREY, 340)
 
@@ -284,7 +360,7 @@ local function build()
     card.titleFont = titleFont
     card.title = fs(titleFont, { 1, 1, 1 }, INNER)
     -- Over the collapsed title: shows the full text on hover and passes a drag on to the card.
-    card.titleHit = CreateFrame("Frame", nil, card)
+    card.titleHit = CreateFrame("Frame", nil, content)
     card.titleHit:EnableMouse(true); card.titleHit:RegisterForDrag("LeftButton")
     card.titleHit:SetPoint("TOPLEFT", card.title, "TOPLEFT"); card.titleHit:SetPoint("BOTTOMRIGHT", card.title, "BOTTOMRIGHT")
     card.titleHit:SetScript("OnEnter", function(self) A.Tooltip(self, self.full) end)
@@ -303,7 +379,7 @@ local function build()
     card.checksHead = fs("GameFontHighlightSmall", GREEN, INNER)
     card.checks = fs("GameFontHighlight", BODY, INNER)
     -- The Setup fold: one line with + or -, a click opens or closes it.
-    card.fold = CreateFrame("Button", nil, card)
+    card.fold = CreateFrame("Button", nil, content)
     card.fold:SetSize(INNER, 16)
     card.fold.label = card.fold:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     card.fold.label:SetPoint("LEFT", 0, 0); card.fold.label:SetWidth(INNER); card.fold.label:SetJustifyH("LEFT")
@@ -312,26 +388,23 @@ local function build()
     card.texts[#card.texts + 1] = card.fold.label
     card.fold:SetScript("OnClick", function(self) Card.ToggleSetup(self.key); Card.Refresh() end)
     -- The note opens from one line, so a step without a note shows no empty box.
-    card.addNote = CreateFrame("Button", nil, card)
-    card.addNote:SetSize(120, 18)
-    card.addNote:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    card.addNote.label = card.addNote:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    card.addNote.label:SetPoint("LEFT", 2, 0); card.addNote.label:SetText(L["+ Add note"])
+    card.addNote = ns.TextAction(content, L["+ Add note"], 118, "LEFT", function()
+        card.noteOpen = true; Card.Refresh(); card.note:SetFocus()
+    end)
     card.addNote.label:SetTextColor(GREY[1], GREY[2], GREY[3])
-    card.texts[#card.texts + 1] = card.addNote.label
-    card.addNote:SetScript("OnClick", function() card.noteOpen = true; Card.Refresh(); pcall(function() card.note:SetFocus() end) end)
+    card.texts[#card.texts + 1] = card.addNote
     card.acts, card.exActs, card.setupOpen = {}, {}, {}
     card.recorded = fs("GameFontHighlight", BODY, INNER)
     card.cleanup = fs("GameFontHighlight", BODY, INNER) -- the last step's cleanup (#247)
     card.result = fs(titleFont, BODY, INNER) -- the result word while the card holds it
-    card.redo = makeButton(card, L["Redo this step"], 120); card.redo:SetHeight(24)
+    card.redo = ns.Command(card, L["Redo this step"], 126, 24, function() App.Begin(); Card.Refresh() end)
     card.redo:SetPoint("BOTTOMLEFT", 12, 12)
-    card.redo:SetScript("OnClick", function() App.Begin(); Card.Refresh() end)
 
     card.copies = {}
-    for i = 1, 4 do card.copies[i] = copyBox(card); card.copies[i]:SetWidth(190) end
+    for i = 1, 4 do card.copies[i] = copyBox(content); card.copies[i]:SetWidth(190) end
     Card.EnsureSecure()
     card:HookScript("OnHide", function()
+        if ns.Review then ns.Review.Cancel() end
         if A.InCombat() or not card.secure then return end
         -- Release the state driver too, or it shows the button again beside no card.
         card.secureWanted = false
@@ -340,57 +413,59 @@ local function build()
     end)
     card:HookScript("OnShow", function() Card.Refresh() end)
 
-    card.note = CreateFrame("EditBox", nil, card, "InputBoxTemplate")
+    card.note = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
     card.note:SetAutoFocus(false); card.note:SetHeight(20); card.note:SetWidth(296); card.note:SetFontObject("ChatFontNormal")
     card.note:SetMaxLetters(200)
-    card.note:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    card.note:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    card.note:SetScript("OnEscapePressed", releaseInput)
+    card.note:SetScript("OnEnterPressed", releaseInput)
+    card.note:HookScript("OnHide", releaseInput)
 
-    -- Pinned verdict row: fixed positions, native buttons.
-    -- Pass, Partial (mostly works), Fail, Skip: one row, fixed places; Undo at the right.
-    card.pass = makeButton(card, L["Pass"], 56); card.partial = makeButton(card, L["Partial"], 56)
-    card.fail = makeButton(card, L["Fail"], 56); card.skip = makeButton(card, L["Skip"], 56)
-    card.undo = makeButton(card, L["Undo"], 48)
-    for _, b in ipairs({ card.pass, card.partial, card.fail, card.skip, card.undo }) do b:SetHeight(24) end
-    card.pass:SetPoint("BOTTOMLEFT", 12, 12); card.partial:SetPoint("LEFT", card.pass, "RIGHT", 4, 0)
-    card.fail:SetPoint("LEFT", card.partial, "RIGHT", 4, 0); card.skip:SetPoint("LEFT", card.fail, "RIGHT", 4, 0)
-    card.undo:SetPoint("BOTTOMRIGHT", -12, 12)
-    for k, v in pairs({ pass = "pass", partial = "partial", fail = "fail", skip = "skip" }) do
-        card[k]:SetScript("OnClick", function() Card.Verdict(v) end)
-        card[k]:SetScript("OnEnter", function(self) A.Tooltip(self, Card.VERDICT_TIP[v]) end)
-        card[k]:SetScript("OnLeave", function() A.TooltipHide() end)
+    -- Verdict buttons keep their positions as the current step changes.
+    local last
+    local colors = { pass = GREEN, partial = AMBER, fail = RED, skip = GREY }
+    card.accents = false
+    for _, key in ipairs({ "pass", "partial", "fail", "skip" }) do
+        local label = ({ pass = L["Pass"], partial = L["Partial"], fail = L["Fail"], skip = L["Skip"] })[key]
+        local b = ns.Command(card, label, 68, 26, function() Card.Verdict(key) end, Card.VERDICT_TIP[key])
+        -- Paint above the shared button without changing its text or intercepting clicks.
+        if b.ctCommand then
+            if not card.accents then
+                card.accents = CreateFrame("Frame", nil, card)
+                card.accents:SetAllPoints(card)
+                card.accents:SetFrameLevel(b:GetFrameLevel() + 2)
+                card.accents:EnableMouse(false)
+            end
+            local line = card.accents:CreateTexture(nil, "OVERLAY")
+            line:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 5, 2)
+            line:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -5, 2)
+            line:SetHeight(2)
+            line:SetColorTexture(unpack(colors[key]))
+            card.texts[#card.texts + 1] = line
+            b.accent = line
+        end
+        if last then b:SetPoint("LEFT", last, "RIGHT", 4, 0) else b:SetPoint("BOTTOMLEFT", 12, 12) end
+        card[key], last = b, b
     end
-    card.undo:SetScript("OnClick", function() App.Undo(); Card.Refresh() end)
-
-    card.mainBtn = makeButton(card, L["Start screen"], 110); card.mainBtn:SetHeight(24)
-    card.mainBtn:SetScript("OnClick", function()
+    card.undo = ns.Command(card, L["Undo"], 62, 26, function() App.Undo(); Card.Refresh() end)
+    card.undo:SetPoint("BOTTOMRIGHT", -12, 12)
+    card.mainBtn = ns.Command(card, L["Start screen"], 112, 24, function()
         -- Back to the card's start screen: show the finished run's plan with Start run and Import a plan.
         local run = App.Current()
         local addon = run and App.db.plans[run.addon] and run.addon or App.db.ui.lastImport
         if addon and App.db.plans[addon] then App.db.ui.pendingStart = addon end
         Card.Refresh()
     end)
-    card.exportBtn = makeButton(card, L["Export results"], 110); card.exportBtn:SetHeight(24)
-    card.exportBtn:SetScript("OnClick", function() Card.ExportNow() end)
-
-    card.start = makeButton(card, L["Start run"], 100); card.start:SetHeight(24)
+    card.resultsBtn = ns.Command(content, L["Results"], 82, 24, function() ns.Review.Show() end)
+    card.exportBtn = ns.Command(card, L["Export results"], 118, 24, function() Card.ExportNow() end)
+    card.start = ns.Command(card, L["Start run"], 100, 24, Card.StartPicked)
     card.start:SetPoint("BOTTOMLEFT", 12, 12)
-    card.start:SetScript("OnClick", function()
-        local addon = App.db.ui.pendingStart or App.db.ui.lastImport
-        local run, err = App.Start(addon, App.PickedIds(addon))
-        if not run then ns.Slash.Print(err) elseif ns.Picker then ns.Picker.Hide() end
-        Card.Refresh()
-    end)
-    card.importAgain = makeButton(card, L["Import a plan"], 112); card.importAgain:SetHeight(24)
+    card.importAgain = ns.Command(card, L["Import a plan"], 120, 24, Card.ImportPrompt)
     card.importAgain:SetPoint("LEFT", card.start, "RIGHT", 6, 0)
-    card.importAgain:SetScript("OnClick", Card.ImportPrompt)
-    card.chooseBtn = makeButton(card, L["Choose categories"], 140); card.chooseBtn:SetHeight(24)
-    card.chooseBtn:SetScript("OnClick", function()
+    card.chooseBtn = ns.Command(content, L["Choose categories"], 160, 24, function()
         if ns.Picker then ns.Picker.Show(App.db.ui.pendingStart or App.db.ui.lastImport) end
     end)
-    card.resume = makeButton(card, L["Resume run"], 100); card.resume:SetHeight(24)
+    card.resume = ns.Command(card, L["Resume run"], 112, 24, function() App.db.ui.pendingStart = nil; Card.Refresh() end)
     card.resume:SetPoint("LEFT", card.importAgain, "RIGHT", 6, 0)
-    card.resume:SetScript("OnClick", function() App.db.ui.pendingStart = nil; Card.Refresh() end)
 
     -- Label column rows: Setup / Do / Expect.
     for i = 1, 3 do
@@ -417,7 +492,9 @@ function Card.EnsureSecure()
     A.HideInCombat(s); card.combatHide = true
     -- The game's own state driver shows this button again after combat. It must show only with a step that has commands.
     s:HookScript("OnShow", function(self)
-        if A.InCombat() or card.secureWanted then return end -- protected in combat; fine when a step wants it
+        if A.InCombat() then return end
+        if card.clipped then self:Hide(); return end
+        if card.secureWanted then return end -- protected in combat; fine when a step wants it
         self:Hide()
         local _, _, cur = App.Current()
         -- The state driver shows the button about five times a second. One line for each screen is enough.
@@ -434,6 +511,7 @@ local function setMacro(step, plan)
     local s = not A.InCombat() and Card.EnsureSecure()
     if not s then card.pendingMacro = true; return end -- in combat: the button is hidden (state driver) and is set up after combat
     card.pendingMacro = nil
+    card.clipped = false
     card.secureWanted = body and card:IsShown() and true or false
     if card.secureWanted then card.hiddenLogged = nil end
     if card.secureWanted then
@@ -494,35 +572,43 @@ function Card.RunMenu(owner)
         { L["End run..."], Card.ConfirmEnd },
         { L["Clear plan..."], Card.ConfirmClear },
     }
+    if ns.Review and ns.Review.Available() then
+        items[#items + 1] = { L["Results"], function() ns.Review.Show() end }
+    end
+    if ns.Review and ns.Review.Menu(owner, items) then return end
     if not A.ContextMenu(owner, items) then Card.ConfirmEnd() end
 end
 
 function Card.ExportNow(runId)
     local s, err = App.Export(runId)
-    if s then ns.Export.Show(L["Results string"], s, L["The results include your character and realm name."]) else ns.Slash.Print(err) end
+    if s then ns.Export.Show(L["Results string"], s, L["The results include your character and realm name."], "export") else ns.Slash.Print(err) end
 end
 
 function Card.ImportPrompt()
     local function accept(str)
         local plan, err = App.ImportPlan(str)
-        if plan then
-            ns.Slash.Print(L["Imported %s."]:format(ns.Slash.Esc(plan.title)))
-            App.db.ui.lastImport = plan.addon
-            Card.Show() -- the window opens as soon as a plan is imported
-        else ns.Slash.Print(L["Import failed. %s"]:format(err)) end
+        if not plan then
+            local message = L["Import failed. %s"]:format(err)
+            ns.Slash.Print(message)
+            return false, message
+        end
+        ns.Slash.Print(L["Imported %s."]:format(plan.title))
+        App.db.ui.lastImport = plan.addon
+        Card.Show() -- the window opens as soon as a plan is imported
         if ns.Options and ns.Options.Notify then ns.Options.Notify() end
         Card.Refresh()
+        return true
     end
     local function choose(id)
         local builtin = App.BuiltInString(id)
         if builtin then return accept(builtin) end -- the same checks as a pasted string; the string never shows in the box
         local plan, err = App.UseRecent(id)
-        if plan then
-            ns.Slash.Print(L["Using %s."]:format(ns.Slash.Esc(plan.title)))
-            Card.Show()
-            if ns.Options and ns.Options.Notify then ns.Options.Notify() end
-            Card.Refresh()
-        else ns.Slash.Print(err) end
+        if not plan then ns.Slash.Print(err); return false, err end
+        ns.Slash.Print(L["Using %s."]:format(plan.title))
+        Card.Show()
+        if ns.Options and ns.Options.Notify then ns.Options.Notify() end
+        Card.Refresh()
+        return true
     end
     ns.Export.Prompt(L["Import a plan"], "", accept, L["Import"], L["Paste a plan string that starts with !CT1!, or select one in Choose a plan."], nil,
         { choices = App.ImportChoices(), onChoose = choose })
@@ -568,8 +654,10 @@ function Card.Why(why, addon)
 end
 
 local function hideAll()
+    if card.accents then card.accents:Hide() end
+    if card.status then card.status.frame:Hide() end
     for _, e in ipairs(card.copies) do e:Hide() end
-    for _, k in ipairs({ "pass", "partial", "fail", "skip", "undo", "note", "start", "importAgain", "exportBtn", "noteLabel", "evidence", "hint", "tally", "context", "pickNote", "reads", "chooseBtn", "title", "resume", "blocked", "checksHead", "fold", "addNote", "checks", "recorded", "result", "redo", "prevBtn", "nextBtn", "mainBtn", "headBtn", "titleHit", "cleanup" }) do card[k]:Hide() end
+    for _, k in ipairs({ "pass", "partial", "fail", "skip", "undo", "note", "start", "importAgain", "exportBtn", "resultsBtn", "noteLabel", "evidence", "hint", "tally", "context", "pickNote", "reads", "chooseBtn", "title", "resume", "blocked", "checksHead", "fold", "addNote", "checks", "recorded", "result", "redo", "prevBtn", "nextBtn", "mainBtn", "headBtn", "titleHit", "cleanup" }) do card[k]:Hide() end
     for _, r in ipairs(card.rows) do r.label:Hide(); r.body:Hide() end
     card.barBack:Hide(); card.barFill:Hide(); card.caption:Hide(); card.catBtn:Hide()
     for _, s in ipairs(card.segs) do s.back:Hide(); for _, t in ipairs(s.parts) do t:Hide() end; s.hit:Hide() end
@@ -687,7 +775,9 @@ end
 
 -- Ask first: a rerun reopens recorded results and takes them out of Undo. Earlier attempts stay in the export.
 function Card.ConfirmRerun(id, n, title)
-    local safe = tostring(title):gsub("%%", "%%%%") -- the dialog formats its text
+    local count, _, scope = App.RerunCount(id, true)
+    if count ~= n or not scope then ns.Slash.Print(L["The run on the card changed. Nothing was reopened."]); return end
+    local safe = ns.Slash.Esc(title):gsub("%%", "%%%%") -- the dialog formats its text
     local asked = App.Current()
     local runId = asked and asked.runId
     local ask
@@ -699,89 +789,100 @@ function Card.ConfirmRerun(id, n, title)
     local shown = A.Confirm(ask, function()
         local now = App.Current()
         if not (now and now.runId == runId) then ns.Slash.Print(L["The run on the card changed. Nothing was reopened."]); return end
+        local currentCount, _, current = App.RerunCount(id, true)
+        local changed = currentCount ~= n or not current or #current ~= #scope
+        if not changed then
+            for i, before in ipairs(scope) do
+                local after = current[i]
+                if before.id ~= after.id or before.verdict ~= after.verdict or before.count ~= after.count
+                    or before.last ~= after.last or before.result ~= after.result then changed = true; break end
+            end
+        end
+        if changed then ns.Slash.Print(L["The run on the card changed. Nothing was reopened."]); return end
         local reopened, why = App.Rerun(id)
         if not reopened then ns.Slash.Print(why)
         elseif id == ns.Run.FAILED then
             ns.Slash.Print(reopened == 1 and L["Reopened 1 failed or unverified step."] or L["Reopened %d failed or unverified steps."]:format(reopened))
-        elseif reopened == 1 then ns.Slash.Print(L["Reopened 1 step in %s."]:format(title)) -- App.RerunCount escaped it for chat
+        elseif reopened == 1 then ns.Slash.Print(L["Reopened 1 step in %s."]:format(title))
         else ns.Slash.Print(L["Reopened %d steps in %s."]:format(reopened, title)) end
         Card.Refresh()
     end)
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays as it is."]) end
 end
 
+-- A shared checkbox owns its input. The surrounding label still wraps to the available card width.
+local function checkbox(row, change)
+    local lib = ns.LTTProvider(14, "NewControl")
+    if not lib then return end
+    return lib.NewControl(content, { kind="check", width=28,
+        get=function() return row.on end,
+        set=function(value) if not row.locked then change(value) end end,
+        disabled=function() if row.locked then return L["This step is read-only."] end end })
+end
+
 local function makePick(i)
     local p = {}
-    p.check = CreateFrame("CheckButton", nil, card, "UICheckButtonTemplate")
-    p.check:SetSize(24, 24)
-    p.check:SetScript("OnClick", function(self) App.SetPick(self.addon, self.cat, self:GetChecked() and true or false); Card.Refresh() end)
+    local function change(on)
+        App.SetPick(p.check.addon, p.check.cat, on)
+        Card.Refresh()
+    end
+    p.control = checkbox(p, change)
+    if p.control then p.check = p.control.frame
+    else
+        p.check = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+        p.check:SetSize(24, 24)
+        p.check:SetScript("OnClick", function(self) change(not not self:GetChecked()) end)
+    end
     p.label = fs("GameFontHighlight", BODY, 300)
     card.picks[i] = p
     return p
 end
 
--- One listed action: a standard checkbox and its label; a click on either toggles it. Without the checkbox template a
--- text button shows [ ] or [x]. A tick goes to the run (App.Tick); the box always shows what the run holds.
-function Card.MakeAction(i)
+-- Both Do and Expect ticks belong to the attempt. Neither one records a result.
+local function makeTick(i, rows, tick)
     local row = {}
-    local ok, box = pcall(CreateFrame, "CheckButton", nil, card, "UICheckButtonTemplate")
-    local isCheck = ok and box and box.SetChecked ~= nil
-    if isCheck then box:SetSize(24, 24)
+    local function change(value)
+        if row.locked then return end
+        tick(i, value)
+        Card.Refresh()
+    end
+    row.control = checkbox(row, change)
+    local box, isCheck
+    if row.control then
+        box = row.control.frame
     else
-        box = CreateFrame("Button", nil, card); box:SetSize(24, 18)
-        box.mark = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); box.mark:SetPoint("CENTER")
-        card.texts[#card.texts + 1] = box.mark
+        local ok, native = pcall(CreateFrame, "CheckButton", nil, content, "UICheckButtonTemplate")
+        isCheck = ok and native and native.SetChecked ~= nil
+        if isCheck then box = native; box:SetSize(24, 24)
+        else
+            box = CreateFrame("Button", nil, content); box:SetSize(24, 18)
+            box.mark = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); box.mark:SetPoint("CENTER")
+            card.texts[#card.texts + 1] = box.mark
+        end
+        box:SetScript("OnClick", function()
+            if row.locked and isCheck then box:SetChecked(row.on) end
+            change(not row.on)
+        end)
     end
     row.box = box
     row.label = fs("GameFontHighlight", BODY, 280)
-    row.hit = CreateFrame("Button", nil, card)
+    row.hit = CreateFrame("Button", nil, content)
     row.hit:SetPoint("TOPLEFT", row.label, "TOPLEFT"); row.hit:SetPoint("BOTTOMRIGHT", row.label, "BOTTOMRIGHT")
-    local function toggle()
-        if row.locked then if isCheck then box:SetChecked(row.on) end return end
-        App.Tick(i, not row.on); Card.Refresh()
-    end
-    box:SetScript("OnClick", toggle); row.hit:SetScript("OnClick", toggle)
+    row.hit:SetScript("OnClick", function() change(not row.on) end)
     function row.set(on, locked)
-        row.locked = locked
-        if isCheck then
+        row.on, row.locked = on, locked
+        if row.control then row.control.Refresh()
+        elseif isCheck then
             box:SetChecked(on)
             if locked then box:Disable() else box:Enable() end
         else box.mark:SetText(on and "[x]" or "[ ]") end
     end
-    card.acts[i] = row
+    rows[i] = row
     return row
 end
 
--- One listed expect item: a checkbox and its label (#441). Ticking never records a result.
-function Card.MakeExpect(i)
-    local row = {}
-    local ok, box = pcall(CreateFrame, "CheckButton", nil, card, "UICheckButtonTemplate")
-    local isCheck = ok and box and box.SetChecked ~= nil
-    if isCheck then box:SetSize(24, 24)
-    else
-        box = CreateFrame("Button", nil, card); box:SetSize(24, 18)
-        box.mark = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); box.mark:SetPoint("CENTER")
-        card.texts[#card.texts + 1] = box.mark
-    end
-    row.box = box
-    row.label = fs("GameFontHighlight", BODY, 280)
-    row.hit = CreateFrame("Button", nil, card)
-    row.hit:SetPoint("TOPLEFT", row.label, "TOPLEFT"); row.hit:SetPoint("BOTTOMRIGHT", row.label, "BOTTOMRIGHT")
-    local function toggle()
-        if row.locked then if isCheck then box:SetChecked(row.on) end return end
-        App.TickExpect(i, not row.on); Card.Refresh()
-    end
-    box:SetScript("OnClick", toggle); row.hit:SetScript("OnClick", toggle)
-    function row.set(on, locked)
-        row.locked = locked
-        if isCheck then
-            box:SetChecked(on)
-            if locked then box:Disable() else box:Enable() end
-        else box.mark:SetText(on and "[x]" or "[ ]") end
-    end
-    card.exActs[i] = row
-    return row
-end
+function Card.MakeAction(i) return makeTick(i, card.acts, App.Tick) end
+function Card.MakeExpect(i) return makeTick(i, card.exActs, App.TickExpect) end
 
 -- Is the Setup fold of this step open? The first time a step shows in a run it opens by itself; then the player decides.
 -- What was seen is kept for the current run only, so it survives a reload without growing.
@@ -839,6 +940,7 @@ end
 local refreshCard, kick
 function Card.Refresh()
     refreshCard()
+    if ns.Review then ns.Review.Refresh() end
     kick() -- the step may have changed to an auto step while the card was closed (#345)
     if ns.Tracker then ns.Tracker.Refresh() end
     if ns.Picker then
@@ -846,6 +948,35 @@ function Card.Refresh()
         ns.Picker.Refresh()
     end
 end
+-- The header and verdict row stay fixed. Only the instructions and editors scroll.
+local function sizeCard(height, footer)
+    local area = card.viewport
+    if not area then card:SetHeight(height); return end
+    local extent = math.max(1, height - contentTop - footer)
+    local available = UIParent:GetHeight() * 100 / (cfg().scale or 100) - contentTop - footer - 24
+    local viewport = math.max(48, math.min(extent, available))
+    area.frame:ClearAllPoints()
+    area.frame:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -contentTop)
+    local offset = area.frame:GetVerticalScroll()
+    local width = card:GetWidth()
+    if viewport < extent then card:SetWidth(width + 28) end
+    area.Refresh(width+28, viewport, extent, card.resetOffset and 0 or tonumber(offset) or 0)
+    card:SetHeight(contentTop + viewport + footer)
+end
+
+local function message(y, kind, prefix, line, fallback, color)
+    if card.status then
+        local h = card.status.Render(INNER, kind, prefix, line)
+        if h then
+            place(card.status.frame, 12, y)
+            card.status.frame:Show()
+            return y + h + 6
+        end
+    end
+    place(fallback, 12, y); setText(fallback, line, color)
+    return y + fallback:GetStringHeight() + 8
+end
+
 function refreshCard()
     Card.FollowMacro() -- first: also while the card is collapsed, hidden or not built
     if not card then return end
@@ -860,11 +991,20 @@ function refreshCard()
     local pendingAddon = App.db.ui.pendingStart
     local starting = not run or (pendingAddon and App.db.plans[pendingAddon]) -- the start screen is always full width
     local mini = collapsed and run and not starting
+    if card.viewport then
+        local scope = starting and (pendingAddon or App.db.ui.lastImport) or run and run.runId
+        local key = not starting and step and step.id or false
+        card.resetOffset = scope ~= card.scope or key ~= card.stepKey or card.mini ~= mini
+        card.scope, card.stepKey, card.mini = scope, key, mini
+        contentTop = 32
+    end
     card:SetWidth(mini and 280 or 380)
     local inner = mini and 256 or INNER
     card.title:SetWidth(inner); card.barBack:SetWidth(inner)
     fit(card.title, mini and 1 or 2)
-    card.collapse:SetText(collapsed and "+" or "-")
+    local symbol = collapsed and "+" or "-"
+    if card.collapse.ctCommand then card.collapse.ctCommand.SetText(symbol)
+    else card.collapse:SetText(symbol) end
     card.head:SetText(L["CheckThat"])
     if run and not run.endedAt and not starting then
         card.headBtn:ClearAllPoints(); card.headBtn:SetPoint("LEFT", card.head, "LEFT", card.head:GetStringWidth() + 4, 0) -- same line centre as the title
@@ -889,15 +1029,14 @@ function refreshCard()
             msg = L["Select Import a plan to try the built-in self-test or paste a plan string."]
         end
         y = 36 + card.title:GetStringHeight() + 8
-        place(card.context, 12, y); setText(card.context, msg, none and AMBER or BODY)
-        y = y + card.context:GetStringHeight() + 12
+        y = message(y, none and "warning" or "info", none and L["Cannot start"] or L["Plan"], msg, card.context, none and AMBER or BODY) + 4
         local reads = rec and not none and App.ReadsNote(rec.plan)
         local cmds = rec and not none and App.CommandsNote(rec.plan)
         if reads or cmds then
             place(card.reads, 12, y - 4); setText(card.reads, reads and cmds and (reads .. "\n" .. cmds) or reads or cmds, GREY) -- what it reads apart from what it runs
             y = y + card.reads:GetStringHeight() + 8
         end
-        card.start:SetEnabled(not none)
+        ns.DisableCommand(card.start, none and msg or nil)
         local list = rec and not none and App.Picks(pendingAddon or App.db.ui.lastImport) or {} -- no categories to pick from
         if #list > 1 and #list <= Card.MAX_SEGMENTS then
             -- Choose what to run: one checkbox per category, all checked until the tester clears one.
@@ -905,17 +1044,18 @@ function refreshCard()
             for i, ch in ipairs(list) do
                 local p = card.picks[i] or makePick(i)
                 p.check.addon, p.check.cat = pendingAddon or App.db.ui.lastImport, ch.id
-                p.check:SetChecked(ch.picked)
+                p.on = ch.picked
+                if p.control then p.control.Refresh() else p.check:SetChecked(ch.picked) end
                 place(p.check, 10, y - 4); place(p.label, 38, y + 1)
                 p.check:Show()
                 setText(p.label, ch.steps == 1 and L["%s: 1 step"]:format(ch.title) or L["%s: %d steps"]:format(ch.title, ch.steps), BODY)
                 if ch.picked and ch.steps > 0 then any = true end
-                y = y + 24
+                y = y + math.max(p.control and 28 or 24, p.label:GetStringHeight()+6)
             end
             if not any then
                 place(card.pickNote, 12, y + 2); setText(card.pickNote, L["Select at least one category."], AMBER)
                 y = y + card.pickNote:GetStringHeight() + 8
-                card.start:SetEnabled(false)
+                ns.DisableCommand(card.start, L["Select at least one category."])
             end
         elseif #list > Card.MAX_SEGMENTS then
             -- Too many for the card: a count and a button that opens the picker window.
@@ -927,9 +1067,9 @@ function refreshCard()
             place(card.pickNote, 12, y)
             setText(card.pickNote, any and L["%d of %d categories picked."]:format(n, runnable) or L["Select at least one category."], any and GREY or AMBER)
             y = y + card.pickNote:GetStringHeight() + 6
-            card.chooseBtn:ClearAllPoints(); card.chooseBtn:SetPoint("TOPLEFT", 12, -y); card.chooseBtn:Show()
+            place(card.chooseBtn, 12, y); card.chooseBtn:Show()
             y = y + 30
-            card.start:SetEnabled(any)
+            ns.DisableCommand(card.start, not any and L["Select at least one category."] or nil)
             if ns.Picker then ns.Picker.Follow(pendingAddon or App.db.ui.lastImport) end
         end
         card.start:ClearAllPoints(); card.start:SetPoint("BOTTOMLEFT", 12, 12)
@@ -937,8 +1077,9 @@ function refreshCard()
         if rec then card.importAgain:SetPoint("LEFT", card.start, "RIGHT", 6, 0) else card.importAgain:SetPoint("BOTTOMLEFT", 12, 12) end
         card.importAgain:Show()
         if run and step then card.resume:Show() end -- an unfinished run can still be resumed
-        card:SetHeight(y + 36); return
+        sizeCard(y + 36, 36); return
     end
+    ns.DisableCommand(card.undo, #(run.history or {}) == 0 and L["There is no result to undo."] or nil)
     local total = #run.order
     for _, id in ipairs(run.order) do if run.steps[id].verdict == "inapplicable" then total = total - 1 end end -- not for this character: out of progress
     local c = ns.Run.Counts(run)
@@ -947,13 +1088,14 @@ function refreshCard()
     card.drawn = true
     local tracker = Card.Tracker(rows, overall, sum, inner)
     local top = Card.DrawTracker(tracker, rows, overall, sum, inner, mini, resolved, total)
+    if card.viewport and top > 0 then top = mini and 16 or 22; contentTop = 32 + top end
     if collapsed then
         local r0 = step and run.steps[step.id]
         if r0 and (r0.verdict == "pending" or r0.verdict == "unverified") then App.Begin() end -- arm evidence and the auto timer while collapsed
         local shownTitle = step and step.title or (run.endedAt and L["Run ended"] or L["Run complete"])
         place(card.title, 12, 32 + top); setText(card.title, shownTitle)
         card.titleHit.full = shownTitle; card.titleHit:Show()
-        card:SetHeight(40 + top + math.min(card.title:GetStringHeight(), 36)); return
+        sizeCard(40 + top + math.min(card.title:GetStringHeight(), 36), 0); return
     end
     if not step then
         -- Results and handoff. An ended run shows the same screen, with nothing to undo or step through.
@@ -973,8 +1115,13 @@ function refreshCard()
         local loaded = App.db.plans[run.addon] or (App.db.ui.lastImport and App.db.plans[App.db.ui.lastImport])
         local second = loaded and card.mainBtn or card.importAgain
         second:ClearAllPoints(); second:SetPoint("LEFT", card.exportBtn, "RIGHT", 6, 0); second:Show()
+        if ns.Review and ns.Review.Available() then
+            place(card.resultsBtn, 12, y)
+            card.resultsBtn:Show()
+            y = y + 32
+        end
         if not ended then card.undo:Show() end
-        card:SetHeight(y + 36); return
+        sizeCard(y + 36, 36); return
     end
     local rec0 = run.steps[step.id]
     local resolved = rec0.verdict ~= "pending" and rec0.verdict ~= "unverified"
@@ -1010,7 +1157,7 @@ function refreshCard()
             place(card.cleanup, 12, y); setText(card.cleanup, L["Then: %s"]:format(cleanup:sub(1, 300)), AMBER)
             y = y + card.cleanup:GetStringHeight() + 12
         end
-        card:SetHeight(y + 40); return
+        sizeCard(y + 40, 40); return
     end
     local autoLive = step.auto and not (open and open.noauto) -- after an automatic unverified result the retry waits for the player
     local cleanup, from = App.Cleanup()
@@ -1052,12 +1199,11 @@ function refreshCard()
         for i, t in ipairs(acts) do
             local row = card.acts[i] or Card.MakeAction(i)
             local on = ticks[i] and true or false
-            row.on = on
             row.set(on, not open or holding)
             place(row.box, 56, y - 4); row.box:Show()
             place(row.label, 82, y); setText(row.label, t, on and { 1, 1, 1 } or BODY)
             row.hit:Show()
-            y = y + math.max(row.label:GetStringHeight(), 16) + 6
+            y = y + math.max(row.label:GetStringHeight(), row.control and 22 or 16) + 6
         end
     else
         place(doRow.body, 62, y)
@@ -1097,12 +1243,11 @@ function refreshCard()
         for i, t in ipairs(ex) do
             local row = card.exActs[i] or Card.MakeExpect(i)
             local on = eticks[i] and true or false
-            row.on = on
             row.set(on, not open or holding)
             place(row.box, 56, y - 4); row.box:Show()
             place(row.label, 82, y); setText(row.label, t, on and { 1, 1, 1 } or BODY)
             row.hit:Show()
-            y = y + math.max(row.label:GetStringHeight(), 16) + 6
+            y = y + math.max(row.label:GetStringHeight(), row.control and 22 or 16) + 6
         end
         y = y + 4
     else
@@ -1134,20 +1279,17 @@ function refreshCard()
         elseif last and last.at == "start" then line = L["Recorded: %s (checked by CheckThat when the run started)"]:format(word)
         elseif last and last.by == "auto" then line = L["Recorded: %s (by CheckThat)"]:format(word)
         else line = L["Recorded: %s"]:format(word) end
-        place(card.recorded, 12, y)
-        setText(card.recorded, line .. ((last and last.note) and ("  -  " .. last.note) or ""), holding and GREEN or BODY)
-        y = y + card.recorded:GetStringHeight() + 12
+        local kind = ({pass="success", fail="error", partial="warning"})[rec0.verdict] or "info"
+        y = message(y, kind, L["Result"], line .. ((last and last.note) and ("  -  " .. ns.Slash.Esc(last.note)) or ""), card.recorded, holding and GREEN or BODY) + 4
         if not holding and rec0.verdict ~= "inapplicable" then card.redo:Show() end -- a rerun checks a step that does not apply again
-        card:SetHeight(y + 40); return
+        sizeCard(y + 40, 40); return
     end
     -- Evidence status: amber only when something is missing.
     if rec0.verdict == "unverified" then
         local why
         local prev = rec0.attempts[#rec0.attempts - 1]
         for _, o in ipairs(prev and prev.outcomes or {}) do if o.result ~= "pass" and not o.diagnostic then why = o.why; break end end
-        place(card.evidence, 12, y)
-        setText(card.evidence, L["Unverified: %s. Repeat the action and press Pass again. Fail or Skip moves on."]:format(why and Card.Why(why, ctx.plan.addon) or L["no detail"]), AMBER)
-        y = y + card.evidence:GetStringHeight() + 6
+        y = message(y, "warning", L["Evidence"], L["Unverified: %s. Repeat the action and press Pass again. Fail or Skip moves on."]:format(why and Card.Why(why, ctx.plan.addon) or L["no detail"]), card.evidence, AMBER)
     end
     y = y + 6
     -- The note: one "Add note" line until the player opens it, or the attempt already has text in it.
@@ -1162,12 +1304,13 @@ function refreshCard()
         y = y + 26
     end
     for _, k in ipairs({ "pass", "partial", "fail", "skip", "undo" }) do card[k]:Show() end
+    if card.accents then card.accents:Show() end
     -- The secure button sits beside the first command. A reload is the player's /reload, or the Run button of a step that lists it.
     card.secureAnchor = firstCopy or false
+    sizeCard(y + 40, 40)
     setMacro(step, ctx.plan)
     Card.PlaceSecure()
     A.After(0.2, Card.PlaceSecure) -- layout settles a moment after the first show
-    card:SetHeight(y + 40)
 end
 
 -- < and >: move the viewed step. Logged, and a drawing error is recorded instead of looking like a dead button.

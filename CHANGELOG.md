@@ -2,9 +2,17 @@
 
 ## 1.6.0
 
+- New: **Results window.** Filter checks and read the note for a step without leaving your current run.
+- New: **Shared settings.** Choose a page in a wide window or use the list in a narrow window.
+- New: **Sound samples.** Listen to a cue in Appearance without recording a result.
 - New: **Settings shortcut.** Select Menu, then Settings on the test card. Your run stays open.
 - New: **Visual tests.** Addon authors can check text, layout and clicks in a browser before they test in the game.
 - New: **Plan version 2.** CheckThat accepts plans with visual checks and keeps your version 1 plans and runs.
+- Changed: **Checklist.** Scroll through long instructions while the result buttons stay in place.
+- Changed: **Profiles.** Use the shared page to manage settings. Delete only unused named profiles.
+- Changed: **Debug report.** The report shows the time and source of new messages.
+- Fixed: **Plan import.** An invalid plan closed the window and lost the text you pasted.
+- Fixed: **Rerun.** A background result could change which steps you reopened after you read the question.
 
 ## 1.5.0
 

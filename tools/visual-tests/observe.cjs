@@ -8,6 +8,48 @@ const label={id:2,parent:1,kind:'FontString',x:20,y:20,w:180,h:50,level:2,text:'
 const cover={id:3,kind:'Texture',x:20,y:20,w:180,h:50,level:3,color:[1,0,0,1]}
 const scene={width:320,height:180,nodes:[frame,label]}
 const data={format:1,live:true,runs:[{client:'forever',build:'test',name:'test',scenes:[scene],steps:[{label:'Ready',scene:0,time:1,kind:'assert'}]}]}
+async function wrapping(browser) {
+  const page=await browser.newPage({viewport:{width:640,height:360}})
+  try {
+    const caption='LibThatThat-1.0  embedded 15  active 15  matching'
+    for (const client of ['era','forever']) for (const [uiScale,pixelScale] of [[1,1.25],[.75,.973559]]) {
+      const line=Math.round(12*pixelScale), fontEstimate={size:(line+1)/pixelScale,lineHeight:line/pixelScale}
+      const base={kind:'FontString',x:20,w:280,h:24,level:1,size:12,wrap:true,align:'LEFT',text:caption}
+      const nodes=[
+        {...base,id:1,y:30,fontEstimate},
+        {...base,id:2,y:75,h:12,fontEstimate},
+        {...base,id:3,y:110},
+        {...base,id:4,y:155,fontEstimate,text:'First line\nSecond line\nThird line'},
+        {...base,id:5,y:200,fontEstimate,text:'W'.repeat(65)},
+      ]
+      const scene={width:640,height:360,uiScale,pixelScale,nodes}
+      const data={format:1,complete:true,runs:[{client,build:'test',name:'wrap',scenes:[scene],steps:[{label:'wrap',scene:0,time:1,kind:'assert'}]}]}
+      await page.goto('about:blank')
+      await page.setContent(htmlFor(data))
+      await page.evaluate(async()=>{document.body.classList.add('comparing');await window.ctView.show(0,0)})
+      const metrics=await page.evaluate(()=>[...document.querySelectorAll('#scene .node')].map(el=>{
+        const label=el.querySelector('.label'), range=document.createRange()
+        range.selectNodeContents(label)
+        return {wrap:getComputedStyle(el).whiteSpace, width:label.scrollWidth, lines:new Set([...range.getClientRects()].map(r=>r.top)).size}
+      }))
+      assert.equal(metrics[0].wrap,'pre-wrap',`${client} ${uiScale} calibrated two-line wrap`)
+      assert.equal(metrics[0].lines,2)
+      assert.equal(metrics[0].width,280)
+      assert.equal(metrics[1].wrap,'pre')
+      assert.equal(metrics[1].lines,1)
+      assert.equal(metrics[2].wrap,'pre-wrap')
+      const checks={checks:[{id:'fits',kind:'fits'}]}
+      assert.equal((await observe(page,1,checks))[0].status,'pass',`${client} ${uiScale} calibrated two-line label`)
+      for (const id of [2,4,5]) assert.equal((await observe(page,id,checks))[0].status,'fail',`${client} ${uiScale} overflow ${id}`)
+      assert.equal((await observe(page,3,checks))[0].status,'pass',`${client} ${uiScale} ordinary two-line label`)
+      const verdict=await observe(page,1,{checks:[{id:'text',kind:'text',equals:caption},{id:'fits',kind:'fits'}]})
+      assert.deepEqual(verdict.map(c=>c.status),['pass','pass'])
+      await page.addStyleTag({content:'#scene [data-id=\"1\"] {clip-path:inset(0px 0px 6px 0px)}'})
+      assert.deepEqual((await observe(page,1,{checks:[{id:'text',kind:'text',equals:caption},{id:'fits',kind:'fits'}]})).map(c=>c.status),['fail','fail'])
+    }
+  } finally {await page.close()}
+}
+
 async function main() {
   const browser=await chromium.launch()
   try {
@@ -190,6 +232,7 @@ async function main() {
     assert.ok(scroll.width>32 && scroll.lines===2,JSON.stringify(scroll))
     assert.match(scroll.clip,/^inset\(8px/)
     assert.equal((await statuses()).fits,'incomplete')
+    await wrapping(browser)
     console.log('Browser observations passed')
   } finally {await browser.close()}
 }

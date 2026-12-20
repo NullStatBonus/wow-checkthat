@@ -7363,7 +7363,7 @@ return function(env)
             -- without replacing that layout or wiring provider callbacks twice.
             local mixin = _G.ScrollBoxListLinearViewMixin
             if mixin then
-                for key in ("GetSpacing SetVirtualized IsVirtualized GetDataRange SetDataRange GetDataIndexBegin GetDataIndexEnd "
+                for key in ("GetSpacing HasBiaxalLayout SetVirtualized IsVirtualized GetDataRange SetDataRange GetDataIndexBegin GetDataIndexEnd "
                     .."IsDataIndexWithinRange GetFrameLevelPolicy SetFrameLevelPolicy GetFrameLevelCounter "
                     .."GetDataProviderSize HasDataProvider FindElementData FindElementDataIndex "
                     .."SetElementStretchDisabled IsElementStretchDisabled GetFrameCount EnumerateFrames"):gmatch("%S+") do

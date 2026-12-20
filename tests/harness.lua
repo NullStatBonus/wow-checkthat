@@ -1361,6 +1361,9 @@ local function member(frames, k)
     if k == "Show" then return function(self) setShown(self, true) end end
     if k == "Hide" then return function(self) setShown(self, false) end end
     if k == "IsShown" or k == "IsVisible" then return function(self) return self.shown end end
+    -- A chainable frame here would never terminate a parent walk (e.g. an embedded library looking up a style).
+    if k == "GetParent" and not frames.real then return REAL.GetParent end
+    if k == "GetFrameLevel" and not frames.real then return H.state9.levelOf end
     if k == "GetPoint" and not frames.l9 then return function() return "CENTER", nil, "CENTER", 0, 0 end end
     if k == "GetStringHeight" and not frames.l9 then return function() return 40 end end
     if k == "GetStringWidth" and not frames.l9 then return function() return 80 end end
@@ -1525,9 +1528,15 @@ local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "fra
 -- Methods every widget has, whatever its type's census lists.
 local UNIVERSAL8 = { GetObjectType = true, IsObjectType = true }
 -- W23: the initial FontString size is a readback, not an explicit text wrapping constraint.
-local function dimension(self, axis)
+local function requestedDimension(self, axis)
     local frames = rawget(self, "_frames8")
     return W[self] and W[self][axis] or frames and frames.l9 and self.kind == "FontString" and 1 or 0
+end
+local function dimensions(self, ignoreRect)
+    local w, h
+    local frames = rawget(self, "_frames8")
+    if frames and frames.l9 and not ignoreRect then w, h = H.state9.resolvedSize(self) end
+    return w or requestedDimension(self, "w"), h or requestedDimension(self, "h")
 end
 function H.resizeWidget(f,w,h)
     local state=ws(f)
@@ -1587,9 +1596,9 @@ local REAL8 = {
     SetSize = function(self, w, h) H.resizeWidget(self,tonumber(w) or 0,tonumber(h) or 0) end,
     SetWidth = function(self, w) H.resizeWidget(self,tonumber(w) or 0,nil) end,
     SetHeight = function(self, h) H.resizeWidget(self,nil,tonumber(h) or 0) end,
-    GetWidth = function(self) return dimension(self, "w") end,
-    GetHeight = function(self) return dimension(self, "h") end,
-    GetSize = function(self) return dimension(self, "w"), dimension(self, "h") end,
+    GetWidth = function(self, ignoreRect) local w = dimensions(self, ignoreRect); return w end,
+    GetHeight = function(self, ignoreRect) local _, h = dimensions(self, ignoreRect); return h end,
+    GetSize = dimensions,
     SetMinMaxValues = function(self, lo, hi) local s = ws(self); s.lo, s.hi = tonumber(lo) or 0, tonumber(hi) or 0 end,
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
     SetTexture = function(self, tex) ws(self).texture = tex; return true end,
@@ -1989,7 +1998,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     if eventType then kind = eventType.type end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName = name or false end
-    if frames.real and parent then ws(f).parent = parent end
+    if parent then ws(f).parent = parent end
     if initial then
         f.shown = not initial.hidden
         ws(f).id = initial.id
@@ -6600,6 +6609,12 @@ end
 local undo, running = {}, false
 
 -- Sets t[key] = value and restores the old value (nil too) after the test, also when the test fails.
+-- Exercise the actual button on both shared and native command paths.
+function H.command(frame)
+    local control = rawget(frame, "ctCommand")
+    return control and control.buttons[1] or frame
+end
+
 function H.stub(t, key, value)
     assert(running, "H.stub outside a test: it would be undone after the first test")
     local old = rawget(t, key)

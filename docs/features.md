@@ -1,6 +1,6 @@
 # Feature reference
 
-How each CheckThat feature behaves. The README has the short version. Debug log lines are the proof a reviewer reads in `/ct log`.
+How each CheckThat feature behaves. The README has the short version. Debug log lines are the proof a reviewer reads in `/ct log`. The report adds a display timestamp, addon and level to new entries while keeping the messages and numeric clocks that plans match.
 
 ## Run button
 
@@ -27,12 +27,19 @@ Debug log: `macroFollow on` and `off`, `macro set <step id>` each time the macro
 
 ## Card menu
 
-On the active run card, click **Menu** next to the CheckThat title. The small arrow marks the menu. The control highlights when you point at it.
+Use the small **<** and **>** buttons to browse steps. Click **−** to collapse the card or **+** to expand it. Your results stay in place. The standard Close button hides the card and keeps the run active.
+
+The thin lines under **Pass**, **Partial**, **Fail** and **Skip** use the tracker colors green, amber, red and gray. **Undo** stays neutral.
+
+On the active run card, click **Menu** next to the CheckThat title. Click it again or press Escape to close the shared menu. **Menu**, **Categories** and **+ Add note** highlight when you point at them.
+
+Use Enter or Escape to leave a note or command field. When a field closes or scrolls out of sight, it releases the keyboard. Scrolling preserves your note.
 
 - **Import...** opens the same box as the Import a plan button, with the built-in self-test and your recent plans. It leaves the run alone until you import or pick a plan.
 - **Settings** opens [Home](settings.md#opening-settings). Close settings to return to the same step with your results intact.
 - **End run...** see [End run](#end-run).
 - **Clear plan...** see [Clear plan](#clear-plan).
+- **Results** opens the read-only result list when the shared window is available.
 
 If neither client menu API can open a menu, clicking **Menu** asks to end the run. Use `/ct settings` to open Home.
 
@@ -78,20 +85,26 @@ Pick a run, then choose:
   - Opening the current run asks nothing.
   - The attempt that the opened run left open starts again, so lines that came from other runs do not count.
   - A run that has not ended and belongs to another character cannot be opened, only exported or deleted. Chat names that character: "That run is still open on <name>. Log in on that character to continue it, or export or delete it here."
+- **View results.** Opens the selected run for review without changing the current checklist. Filter by verdict, select a row to read its full title and last note, or export that run.
 - **Export run.** Shows the results string. The line under it says "The results include your character and realm name.": every run records `character` as `Name-Realm`.
 - **Delete run.** Names the run in full and asks first.
+
+The Results window also opens from the card menu or the Home page's **View results**. **Needs review** shows failed, partial and unverified steps. The filter and selection stay in place when you close a copy window or reopen Results for the same run. Choose **Focus actions** to navigate Export results and Close with the arrow keys. Enter or Space activates the focused command. Escape releases action focus before closing the window. An open Results, Settings, report, import window or confirmation blocks card verdict keys.
 
 Debug log: `run open asked <id>`, `run opened <id>`, `run delete asked <id>`, `run deleted <id>`, `run pruned <id>` and `run exported <id>`. A cancelled question leaves no `run opened` line.
 
 ## Profiles
 
-Settings live in an Ace profile. Every character starts on the shared **Default** profile. The Profiles page (`/ct settings profiles`) names the profile in use and holds the standard Ace control, **Manage profiles**:
+Settings live in a profile. Every character starts on the shared **Default** profile. The Profiles page (`/ct settings profiles`) uses the shared profile controls.
 
-- **Existing profiles** switches this character to another profile. **New** makes one with default settings. **Copy from** copies another profile's settings into the current one. **Reset profile** sets the current one back to defaults. **Delete a profile** removes any profile but the one in use. A character that used it goes back to Default at its next login.
-- A character profile from the old "Use separate settings for this character" checkbox is named for the character (`Name - Realm`) and shows in the list.
-- Plans, runs, the debug log and **Runs to keep** are account-wide and do not change with the profile.
+- **Switch profile** switches between the character's own profile and Default. **Existing Profiles** selects any listed profile for this character. Switching preserves both profiles' settings.
+- **New** creates and selects a unique profile with default settings. A character profile from the old "Use separate settings for this character" checkbox is named for the character (`Name - Realm`) and remains in the list.
+- **Reset Profile** restores the current profile to defaults. **Copy From** replaces its settings with the saved values of another profile. Both affect every character using the current profile.
+- **Delete a Profile** removes only unused named profiles. Assigned, shared Default and personal character profiles are protected.
+- Switch, Reset, Copy and Delete ask once for confirmation. Cancelling, leaving the page or changing the profile while a question is open discards that pending action. New accepts Okay or Enter without a second question. If the shared control is missing, CheckThat explains the problem in chat when you open Profiles.
+- Plans, runs, the debug log and **Runs to keep** are account-wide. Profile operations preserve them, the selected run and its evidence.
 
-Each login prints "Profile in use: <name>.", so a profile deleted on another character does not go unseen. A switch prints "Profile changed. Profile in use: <name>." and logs `profile changed to <name>`. Copy, reset and delete log `profile copied from <name>`, `profile reset` and `profile deleted <name>`. Debug recording keeps its value across a switch, a copy and a reset, so a problem report goes on. A bar in a profile name shows as typed. The card, the CT macro and the settings pages show the new profile's values at once, also after a copy or a reset. `/ct status` says "Profile in use: <name>.", and the debug report prints `profile = <name>` under Settings.
+Each login prints `Profile in use: <name>.` Switching or creating a profile prints `Profile changed. Profile in use: <name>.` and logs `profile changed to <name>`. Copy, reset and delete log `profile copied from <name>`, `profile reset` and `profile deleted <name>`. Cancelled actions produce no successful operation line. Debug recording keeps its value across a switch, a copy and a reset. Existing names containing vertical bars still show as typed. The card, the CT macro and the settings pages reflect the current profile's values. `/ct status` says "Profile in use: <name>.", and the debug report prints `profile = <name>` under Settings.
 
 ## Result sounds
 
@@ -107,7 +120,7 @@ When a step gets its result, CheckThat plays one short sound of its own (`CheckT
 
 - **Play result sounds** in Appearance (`/ct set card.sound off`) turns them off. The debug report shows `card.sound`. A change of any card setting logs `setting <key> = <value>`, such as `setting card.sound = false`.
 - Each sound played logs `sound <name> for <step id>`. With the setting off nothing plays and nothing is logged.
-- `/ct sound <name>` plays one sound, also with the setting off, and logs `sound <name> for preview`.
+- Appearance includes a **Sound cue** selector with **Play** and a Silent choice. Sampling changes no setting, step or result. `/ct sound <name>` also plays one sound with the setting off. Played samples log `sound <name> for preview`.
 - `tools/make_sounds.py` makes the sounds from a few notes each. They last 0.09 to 0.44 seconds.
 
 ## Runs to keep
@@ -304,7 +317,7 @@ Debug log: `runevents registered run callback <addon>`, `runevents called <addon
 
 ## Key bindings
 
-Pass, Partial, Fail and Skip are in Key Bindings under AddOns, CheckThat. They record the same result as the card buttons, with the note typed on the card, and no key is set by default. A key does nothing, and says so in chat, when the card is hidden or shows no step with buttons. Keys never send a protected action. With debug on, a key writes `[ct] key <result>` before it records, or `[ct] key <result> ignored: card not visible` when it does nothing.
+Pass, Partial, Fail and Skip are in Key Bindings under AddOns, CheckThat. They record the same result as the card buttons, with the note typed on the card, and no key is set by default. A key does nothing, and says so in chat, when the card is hidden or shows no step with buttons. Keys never send a protected action. They are also blocked while Results, Settings, an import or copy window, or a confirmation is open. With debug on, a key writes `[ct] key <result>` before it records, or `[ct] key <result> ignored: card not visible` when it does nothing.
 
 ## Categories and the tracker
 
@@ -312,17 +325,17 @@ A plan groups its steps into categories. A plan that declares none uses each sec
 
 A background check waits for its prerequisites even with the card closed. If a required addon loads later, the next poll starts the attempt. The tracker updates when the check settles. The debug log records `step <id> pass auto evidence matched` for a successful check. Undo reopens a background check without moving the foreground card. A check blocked for the whole run ends unverified without an attempt. A character who cannot meet an `unmet: inapplicable` requirement sees that result instead.
 
-- **Choose.** The Home page and the card start screen list the plan's categories with a checkbox each, all checked. Clear the ones you do not want. A plan with one category shows no list. The card start screen lists up to 8 categories. A plan with more shows "N of M categories picked" and a Choose categories button. The button opens a window with the same checkboxes, 14 rows a page, that scrolls with the mouse wheel or the < and > page buttons. Home lists 24 at a time with Previous page and Next page. Both lists change the same choice.
+- **Choose.** The Home page and the card start screen list the plan's categories with a checkbox each, all checked. Clear the ones you do not want. A plan with one category shows no list. The card start screen lists up to 8 categories. A plan with more shows "N of M categories picked" and a Choose categories button. The button opens a window with the same checkboxes, 14 entries a page, and Previous and Next buttons. **All** and **None** change the same chosen categories. **Start run** is available there and needs a selected category with steps for the client. It is blocked in combat. Scroll if labels wrap or the window is short. Home lists 24 at a time with Previous page and Next page. Both lists change the same choice.
 - **Not picked.** A step in a category you did not pick is deselected. It is not offered, it does not count as open and it cannot fail the run. The report lists it apart from skipped steps.
 - **Focused runs.** Import the plan from a verification handoff and paste its `/ct focus` command. CheckThat checks the client, plan checksum, loaded addon version and available categories. Once all selected cards have a result, the next focus command can start without `/ct end`. Reload leaves the completed card hidden. A rejected command leaves the active run and category preferences untouched. A successful start logs `[ct] run started`. The run retains the imported plan checksum.
-- **Categories window.** An open tracker updates category counts and expanded step results when background checks settle, even with the card closed. The Categories control on the card, or `/ct tracker`, opens a second window. It has one row for each category with a colored square, the title, the state in words, and how many steps passed, failed and are still open. It has no overall count of its own: each row has its own, and the card's caption has the total. It lists up to 14 rows. A longer list scrolls with the mouse wheel or the < and > page buttons, and a line says which rows show. A row has an arrow and a hint: click it for actions. Where the game has no context menu, a click shows a small list with one button per action; Esc closes the list and leaves the window open. A plus button at the left of a row lists the steps of that category in plan order, with each result in words and a mark, also for a category that is not picked or a step that is not for this client. A step for the other client says "not for this client". A step whose class or profession requirement this character does not meet says "does not apply". The minus button closes the list. The window keeps its top edge and grows downward. Rows start closed and stay as you left them while the run is on the card. A click on a step row shows that step on the card; it changes no result and picks no category. Steps that are not in the run show but do nothing when clicked. The paging counts step rows like category rows. Esc closes the window. Move it by dragging. It remembers its place and comes back after a reload if it was open. It uses the card's background and text opacity, and draws nothing at zero.
+- **Categories window.** Open it from the card's Categories control or `/ct tracker`. The header shows totals. Choose **All checks**, **Open** or **Needs review** to filter the list. Click the filter again to close it. The window grows as you expand categories, up to 500 UI units or the available screen height. The scrollbar appears only when the rows on the current page exceed that limit. Each row gives the category title, state and passed, failed and open counts in words. Click it for actions. Use its separate plus or minus button to expand or collapse its steps without moving the card. Select a step row to show that step. A step outside the run stays unavailable, and one for another client says "not for this client". A step whose character requirements are unmet says "does not apply". The window pages up to 14 entries with Previous and Next, including expanded steps. Scroll to read wrapped entries. Escape closes a menu before the window. Drag the window when position is unlocked. It remembers its place and reopens after a reload if it was open. Background results update even when the card is closed.
 - **Add or go.** Click a row in the window. Add to run adds a category you did not pick and keeps your place. Go to first open step moves you to it. `/ct run <category>` does both. `/ct run <step id>` shows one step.
 - **Remove from run.** Remove from run (a row menu item) takes a picked category out of the run. It shows only for a category with no result. It refuses when a step of the category has a finished attempt, so no result is lost, and when it is the last picked category; a line says why. The shown step stays unless it was in the removed category, then the card moves to the next open step. Add to run brings it back. Log: `select <id>` and `deselect <id>`.
 - **Rerun.** Rerun category (a row menu item, and `/ct rerun <category>`) asks first, then reopens the steps that have a result. Earlier attempts stay in the export. Undo no longer reaches those steps. A step that Undo or a rerun reopened carries `reopened` in its saved record until it gets a new result or leaves the run. The report shows it as "awaiting retry", also when Undo removed the step's only attempt.
 - **Rerun failed.** `/ct rerun failed`, and the row menu item Rerun failed and unverified steps in all categories, asks first and then reopens every picked step whose result is fail or unverified, in every category. Passed steps stay. `failed` is reserved: a plan cannot use it as a category id, or as a section id when it declares no categories. The question and the message use the singular for one step.
 - **Tracker.** With two to eight categories the card shows one bar segment each in plan order, and a caption such as "1 failed · 3 of 8 passed" (or "2 partial", "1 unverified", "untested", "in progress", "passed", "all skipped" in front). With more than eight it shows one bar for the whole run. Use the Categories window to see each category. Point at a segment to read its category in words. The segments only show a tooltip. They never take a click. A segment shows what happened to its steps: green for passed, yellow for partial or unverified and red for failed, side by side, so one failure among six passes is mostly green with a red end. What is left shows the track: dim blue while steps are untested, grey otherwise, and dark grey for a category you did not pick.
 - **Colors.** Red: a step failed. Yellow: a step is partial or unverified. Green: every step has a result and one passed. Blue: some steps are still untested, whether or not others have results (the words say "untested" or "in progress"). Grey: every step skipped. A category you did not pick is shown dim. The same words and counts show on the Home page and in `/ct categories`.
-- **Text opacity.** The tracker follows the card's text opacity. At zero it draws nothing.
+- **Appearance.** The tracker follows the card's scale and opacity settings. Zero background removes its panel fill and edge. Shared action and selection cues retain their styling.
 
 Debug log: `trigger <category|step> <name>: step <id>`, `undo <step id>: reopened`, `verdict refused <step id>: step has a result`, `select <category>`, `rerun <category or failed>: <n> steps reopened`, `tracker open`, `tracker expand <category>`, `tracker collapse <category>`, `show step <id>`. The report adds `Categories: overall <state>` and one line for each category.
 

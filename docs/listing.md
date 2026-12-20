@@ -15,7 +15,7 @@ This page has the text and field values for the CurseForge and Wago projects. Bo
 | License | MIT |
 | Source code URL | `https://github.com/NullStatBonus/wow-checkthat` |
 | Issues URL | `https://github.com/NullStatBonus/wow-checkthat/issues` |
-| Relations | Optional: BugGrabber (works standalone without it). Ace3 libraries are bundled. |
+| Relations | Optional: BugGrabber (works standalone without it). Ace3 and LibThatThat libraries are bundled. |
 | Tags | testing, developer, qa, unit tests, test plan, debug, logging, classic, forever |
 | Release type | Release (use Beta for pre-release tags) |
 | Changelog | Taken from `CHANGELOG.md` by the packager; nothing to type. |
@@ -66,15 +66,15 @@ Use the [developer toolkit](https://github.com/NullStatBonus/wow-checkthat) to r
 
 ### In-game test runner features
 
-- **Settings from the card.** Choose Menu → Settings during a run. Your current step and results stay in place.
+- **Settings from the card.** Choose Menu → Settings during a run. Open the same six settings pages through a resizable sidebar or compact selector. Your current step and results stay in place.
 - **Guided step card.** Shows one step at a time—collapsible setup, action checklist checkboxes, copyable command boxes, expected result, and live checks that turn green as your addon logs activity. Survives `/reload` and keeps your place.
 - **Automatic & player-judged verification.** Mark steps **Pass**, **Partial**, **Fail**, or **Skip**, move back/forward, undo, or redo. Automatic steps record their own pass/fail when checks settle (or wait for a timeout); startup (`async`) steps settle at run start; class/profession steps skip cleanly on other characters. Your click always wins.
 - **Rich evidence checks.** Verify exact or pattern log lines, ordered log sequences with `within` timing limits, typed addon facts (`between`, `approx`, `type`, `in`, counts), values captured in one step and checked in a later step (`capture`, even across `/reload`), and addon entry-point calls.
 - **Live game state, Lua errors & blocked actions.** CheckThat observes the game error window during runs and reports script execution limits. Background checks continue when you close the card or review a past result. Check money, free bag slots, item counts, frame visibility/text, Hearthstone bind location, and combat state without custom logging. Automatically records Lua errors (with short call stacks) and blocked/forbidden actions while a run is open.
 - **Combat-safe Run button & optional CT macro.** Click **Run** to execute up to four allowed step commands in order (automatically hidden in combat). Optionally keep a `CT` macro synced to the current step so you can play through a plan with one macro key and optional verdict key bindings.
-- **Categories & visual tracker.** Use a focused run to check the remaining categories. See background results as you play with the card closed. Group steps into categories, pick which ones to run at start, jump to open steps, or rerun one category or all failed/unverified steps. A segmented progress bar and movable Categories window (`/ct tracker`) color-code each category and list every step.
-- **Clear result feedback & cues.** Each result flashes briefly before fading to the next step, accompanied by distinct optional sounds (playable even while the card is hidden; toggle in Appearance) and amber post-step cleanup reminders.
-- **Run history, transparency & profiles.** Reopen, export, or delete stored runs from **Past runs** on Home. Before starting, the start screen lists which addon variables a plan reads and which slash commands it offers. Customize scale, pure-black background opacity, text opacity, and per-character or shared Ace profiles.
+- **Categories & visual tracker.** Use a focused run to check the remaining categories. See background results as you play with the card closed. Group steps into categories, pick which ones to run at start, jump to open steps, or rerun one category or all failed/unverified steps. A segmented progress bar and movable Categories window (`/ct tracker`) color-code each category, show its result in words and let you expand its steps or filter checks that need review.
+- **Clear result feedback & cues.** Each result flashes briefly before fading to the next step, accompanied by distinct optional sounds (with samples in Appearance and playback while the card is hidden) and amber post-step cleanup reminders.
+- **Run history, transparency & profiles.** View, reopen, export, or delete stored runs from **Past runs** on Home. The read-only result list and copy windows keep the active checklist in place. Before starting, the start screen lists which addon variables a plan reads and which slash commands it offers. Customize scale, pure-black background opacity, text opacity, and per-character or shared Ace profiles.
 - **Commands:** `/ct`, `/ct settings`, `/ct import`, `/ct start <addon>`, `/ct categories`, `/ct tracker`, `/ct run <category or step id>`, `/ct rerun <category or failed>`, `/ct end`, `/ct export`, `/ct log`, `/ct census` (`/checkthat` works the same as `/ct`).
 
 ### Good to know

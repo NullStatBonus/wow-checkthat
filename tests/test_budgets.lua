@@ -2,7 +2,7 @@
 -- Raising a budget in tests/budgets.json is a reviewed change.
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 
-local st = H.stubClient()
+local st = H.stubClient({ client = "era" })
 
 -- Track real CreateFrame calls, event registrations, and OnUpdate scripts on frames created by CheckThat + its libs.
 local created = {}

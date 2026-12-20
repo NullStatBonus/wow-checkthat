@@ -83,11 +83,24 @@ jobs:
           path: |
             build/plugin
             build/CheckThat-toolkit-*.zip
+      - name: Stage the player addon
+        uses: BigWigsMods/packager@v2
+        if: github.event_name == 'push'
+        with:
+          args: -d -u
+      - name: Verify staged player addon before upload
+        if: github.event_name == 'push'
+        run: python3 tools/check_ltt.py .release/*.zip
       - uses: BigWigsMods/packager@v2
         if: github.event_name == 'push'
+        with:
+          args: -c -o -u
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+      - name: Verify player addon before GitHub release
+        if: github.event_name == 'push'
+        run: python3 tools/check_ltt.py .release/*.zip
       - name: GitHub release
         if: github.event_name == 'push'
         run: gh release create "$GITHUB_REF_NAME" .release/*.zip --title "$GITHUB_REF_NAME" --generate-notes

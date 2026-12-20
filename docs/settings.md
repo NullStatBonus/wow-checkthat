@@ -10,20 +10,41 @@
 
 During an active run, choose **Menu → Settings** on the test card. Home opens. Close settings to return to the same step. Your results stay in place. If a client has no usable menu API, clicking **Menu** asks to end the run. Use `/ct settings` instead.
 
-You can also type `/ct settings` to open Home, jump to a page with `/ct settings <page>`, or go to **Esc → Options → AddOns → CheckThat**.
+You can also type `/ct settings` to open Home, jump to a page with `/ct settings <page>`, or go to **Esc → Options → AddOns → CheckThat**. The shared window uses a sidebar at normal widths and a page selector when narrow. Drag its title area to move it or use the lower corner to resize it. If a page cannot load, choose **Retry** or select another page. The normal settings dialog remains available for other pages if the shared presentation cannot open. Profiles requires the shared Profiles control.
 
 ## Settings pages
 
 | Page | What it holds |
 | --- | --- |
-| **Home** | Current run (categories with their state, open the checklist, export results), Start a run (import a plan, pick a plan, pick categories, Start run), and Past runs. |
+| **Home** | Current run (categories with their state, open the checklist, view or export results), Start a run (import a plan, pick a plan, pick categories, Start run), and Past runs. |
 | **Plans** | Remove a plan. |
-| **Appearance** | Size and opacity, position, Lock position, Reset position, and **Play result sounds** (on by default). |
+| **Appearance** | Size and opacity, position, Lock position, Reset position, **Play result sounds** (on by default), and sound samples. |
 | **Advanced** | **Runs to keep**, **Keep the CT macro on the current step** (off by default; see [Macro that follows the step](features.md#macro-that-follows-the-step)), **Run addon self-checks after login** (off by default; see [Entry points](features.md#entry-points)), and Debug (record debug information, show the debug report). |
-| **About** | The command list and help. |
-| **Profiles** | The profile in use, and **Manage profiles**: choose, create, copy, reset, or delete a profile. Characters can share a profile or each use their own. Plans, runs, and the debug log stay the same across profiles. |
+| **Profiles** | The profile in use, with controls to switch, reset, create, copy or delete profiles. Characters can share a profile or use their own. |
+| **About** | The command list, help and **Show versions and providers** for the bundled and currently active libraries. |
+
+## Appearance
+
+Use the sliders or exact number fields for scale (50–200%), background opacity, and text opacity. Press Enter to accept a typed value or Escape to discard the draft. At 0% background opacity the card and its Categories and Choose categories windows lose their black fill and borders. Action and selection cues retain their shared styling. Enable **Lock position** to prevent moving these windows.
+
+Under **Sound**, choose a sound cue and select **Play** to hear a sample, including when **Play result sounds** is off. Choosing a cue changes the sample only. The game's sound effects volume applies.
 
 ## Profiles
+
+Open Profiles from Settings or type `/ct settings profiles`. Settings start on the shared **Default** profile.
+
+| Section | Control | What it does |
+| --- | --- | --- |
+| Current Profile | **Switch profile** | Switch between your character's own profile and the shared Default profile. |
+| | **Reset Profile** | Restore the active profile to its default settings. This affects every character using it. |
+| Choose a profile | **New** | Enter a unique name and select **Okay** or press Enter. This creates and selects a profile with default settings. |
+| | **Existing Profiles** | Select a profile to use on this character. Both profiles keep their own settings. |
+| Manage profiles | **Copy From** | Replace the current profile's settings with a copy from another saved profile. |
+| | **Delete a Profile** | Delete an unused named profile. Shared Default, character profiles and assigned profiles are protected. |
+
+Switch, Reset, Copy and Delete each ask once for confirmation. Select Cancel, press Escape or leave the page to cancel. New accepts names of 1 to 50 characters and rejects duplicate names, vertical bars and control characters. Copy and Delete are disabled when no eligible profiles exist.
+
+If the shared control is missing, opening Profiles shows a message in chat. Other supported settings still work. Plans, runs, **Runs to keep** and the debug log are shared across all profiles.
 
 - Chat names the profile at each login (`Profile in use: <name>.`) and at each switch (`Profile changed. Profile in use: <name>.`).
 - The debug switch keeps its value across a profile switch, copy, or reset.
@@ -38,7 +59,7 @@ You can also type `/ct settings` to open Home, jump to a page with `/ct settings
 
 ## Key bindings
 
-Pass, Partial, Fail, and Skip have optional key bindings under **Key Bindings → AddOns → CheckThat**. No keys are bound by default. Bindings work only while the checklist card is showing a step.
+Pass, Partial, Fail, and Skip have optional key bindings under **Key Bindings → AddOns → CheckThat**. No keys are bound by default. Bindings work only while the checklist card is showing a step and no Settings, Results, import or copy window, or confirmation is open. In Results, choose **Focus actions** to navigate its footer commands with the arrow keys. Enter or Space activates the focused command. Escape releases that focus before closing the window.
 
 You can also bind a key to the `CT` macro when **Keep the CT macro on the current step** is enabled in **Advanced** (see [FAQ & Troubleshooting](faq.md#combat-run-button--ct-macro)).
 

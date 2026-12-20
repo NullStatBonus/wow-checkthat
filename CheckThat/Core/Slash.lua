@@ -38,11 +38,23 @@ end
 
 local function pageList() return L["Pages: home, plans, appearance, advanced, about, profiles."] end
 
--- Chat reads | as an escape: text from a plan or a character name is shown with its bars doubled.
+-- Native dialog and fallback text escapes bars. Chat callers supply raw text to Print.
 function Slash.Esc(text) return (tostring(text):gsub("|", "||")) end
 
 function Slash.Print(text)
-    if ns.addon then ns.addon:Print(text) elseif print then print(text) end
+    local lib = ns.LTTProvider and ns.LTTProvider(14, "FormatChatLine")
+    if lib then
+        local line = lib.FormatChatLine(L["CheckThat"], tostring(text))
+        if not line then return false end
+        -- Calling the AceConsole library itself sends the already formatted line
+        -- without the embedded addon's automatic prefix.
+        local console = LibStub and LibStub("AceConsole-3.0", true)
+        if console and console.Print then console:Print(line) elseif print then print(line) end
+    else
+        local line = Slash.Esc(text)
+        if ns.addon then ns.addon:Print(line) elseif print then print(line) end
+    end
+    return true
 end
 
 function Slash.Run(args, deps)
@@ -85,14 +97,15 @@ function Slash.Run(args, deps)
         App.Log("status requested")
         if topic == "run" then return { App.Status() } end
         if topic == "settings" then return ns.Settings.Status() end
-        local out = { App.Status(), ns.Settings.ProfileLine() }
+        local out = { App.Status(), ns.Settings.ProfileLine(true) }
         for _, line in ipairs(ns.Settings.Status()) do out[#out + 1] = line end
         return out
     elseif cmd == "debug" then
         local v = rest:lower()
         if v ~= "on" and v ~= "off" then return { L["Usage: /ct debug on or /ct debug off."] } end
-        deps.setDebug(v == "on")
-        App.Log("debug " .. v)
+        local handled, why = deps.setDebug(v == "on")
+        if why then return { L["Debug recording could not be changed."] } end
+        if not handled then App.Log("debug " .. v) end
         return { v == "on" and L["Debug recording is on."] or L["Debug recording is off."] }
     elseif cmd == "log" then
         local sub = rest:lower()
@@ -157,7 +170,7 @@ function Slash.Run(args, deps)
         local rows, overall, total = App.Categories()
         if not rows then return { L["There is no run."] } end
         local out = {}
-        for _, row in ipairs(rows) do out[#out + 1] = Slash.Esc(App.CategoryLine(row)) end -- a title is plan text: chat reads | as an escape
+        for _, row in ipairs(rows) do out[#out + 1] = App.CategoryLine(row) end
         out[#out + 1] = L["Overall: %s, %d passed, %d failed, %d open"]:format(App.StateWord(overall, total), total.pass, total.fail, total.open)
         return out
     elseif cmd == "tracker" then
@@ -172,7 +185,7 @@ function Slash.Run(args, deps)
             local kind, id = App.Trigger(rest)
             if not kind then return { id } end
             deps.card(true)
-            return { L["Showing step %s."]:format(Slash.Esc(id)) }
+            return { L["Showing step %s."]:format(id) }
         end
         local n, title = App.RerunCount(rest)
         if not n then return { title } end
@@ -185,7 +198,7 @@ function Slash.Run(args, deps)
         local v = tostring(ns.version)
         local major, minor, patch = v:match("^(%d+)%.(%d+)%.(%d+)")
         if major then ns.Facts.Report("CheckThat", "version", major * 10000 + minor * 100 + patch) end
-        return { L["CheckThat %s"]:format(Slash.Esc(v)) }
+        return { L["CheckThat %s"]:format(v) }
     elseif cmd == "census" then
         local r, warning = deps.census()
         if r == "busy" then return { L["A client census is already running."] } end
@@ -231,7 +244,7 @@ function Slash.Run(args, deps)
     elseif cmd == "macrorun" then
         if rest == "" or rest:find("%s") then return { L["Usage: /ct macrorun <step id>."] } end
         local line = App.MacroRun(rest)
-        return line and { Slash.Esc(line) } or {}
+        return line and { line } or {}
     elseif cmd == "reload" then deps.reload(); return {}
     end
     return { L["Unknown command. Use /ct help."] }
@@ -259,12 +272,17 @@ function Slash.Register(addon)
             end,
                 function() Slash.Print(L["The client census could not read the game's names. The saved census is unchanged."]) end)
         end,
-        report = function() ns.Export.Show(L["CheckThat debug report"], ns.Log.Report()) end,
-        setDebug = function(on) addon.db.profile.debug = on and true or false end,
+        report = function()
+            ns.Log.ShowReport(function() ns.Export.Show(L["CheckThat debug report"], ns.Log.Report()) end)
+        end,
+        setDebug = function(on)
+            return ns.Log.SetDebug(on, function(value) addon.db.profile.debug = value end)
+        end,
         confirmClear = function()
-            ns.Adapter.Confirm(L["Clear the debug log? Plans, runs and settings stay."], function()
-                ns.Log.Clear(); Slash.Print(L["Debug log cleared."])
-            end)
+            local shown = ns.Log.ConfirmClear(function(accept, cancel)
+                return ns.Adapter.Confirm(L["Clear the debug log? Plans, runs and settings stay."], accept, cancel)
+            end, function() Slash.Print(L["Debug log cleared."]) end)
+            if not shown then Slash.Print(L["The confirmation window is not available. The debug log stays as it is."]) end
         end,
         endRun = function() if ns.Card then ns.Card.ConfirmEnd() end end,
         verdict = function(cmd, note)

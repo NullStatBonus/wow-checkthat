@@ -32,16 +32,8 @@ async function observe(page, targetId, visual) {
       }
       return true
     }
-    const ranges = []
-    if (label) {
-      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
-      for (let text; (text = walker.nextNode());) {
-        const range = document.createRange()
-        range.selectNodeContents(text)
-        ranges.push(...range.getClientRects())
-      }
-    }
-    const content = ranges.length ? ranges : [box]
+    const geometry=label ? window.ctView.labelGeometry(subject,label) : {ranges:[]}
+    const content = geometry.ranges.length ? geometry.ranges : [box]
     // A fractional shortage can trigger an ellipsis even when scrollWidth equals clientWidth.
     const fitsX = (a,b) => a.left >= b.left-.001*width && a.right <= b.right+.001*width
     const contained = (a,b) => fitsX(a,b) && a.top >= b.top-.5 && a.bottom <= b.bottom+.5
@@ -64,7 +56,8 @@ async function observe(page, targetId, visual) {
         }
       }
     }
-    const scroll = [label,el].filter(Boolean).some(e => e.scrollWidth > e.clientWidth+1 || e.scrollHeight > e.clientHeight+1)
+    const scroll = geometry.lineOverflow || [label,el].filter(Boolean).some(e => e.scrollWidth > e.clientWidth+1 ||
+      !geometry.calibratedWrap && e.scrollHeight > e.clientHeight+1)
     const x = (box.left+box.right)/2, y=(box.top+box.bottom)/2
     const hit = document.elementFromPoint(x,y)?.closest('.interactive,.hit-node')
     const center = {x:(Math.min(...content.map(r=>r.left))+Math.max(...content.map(r=>r.right)))/2,

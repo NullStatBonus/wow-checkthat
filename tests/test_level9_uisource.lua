@@ -11928,6 +11928,8 @@ for _,client in ipairs({"era","forever"}) do
     test(label.."public linear view exposes padding, ranges and virtualization",function()
         trackingClient(client)
         local v=CreateScrollBoxListLinearView(4,3,2,1,6)
+        T.eq(v:HasBiaxalLayout(),false)
+        T.eq(ScrollBoxListBiaxalViewMixin:HasBiaxalLayout(),true)
         T.eq(v:GetPadding():GetLeft(),2)
         T.eq(v:GetSpacing(),6)
         T.eq(v:IsVirtualized(),true)
@@ -11937,6 +11939,23 @@ for _,client in ipairs({"era","forever"}) do
         v:SetDataRange(3,9)
         T.eq(v:IsDataIndexWithinRange(9),true)
         T.eq(v:IsDataIndexWithinRange(2),false)
+    end)
+    test(label.."initialized linear list delivers the stock resize callback",function()
+        local st=trackingClient(client)
+        if st.installedFrom["ScrollBoxListMixin.OnSizeChanged"]=="blizzard-ui" then
+            T.eq(st.installedFrom.CreateScrollBoxListLinearView,"blizzard-ui")
+        end
+        local box=CreateFrame("Frame",nil,UIParent,"WowScrollBoxList")
+        local bar=CreateFrame("EventFrame",nil,UIParent,"WowTrimScrollBar")
+        local view=CreateScrollBoxListLinearView()
+        view:SetElementExtentCalculator(function() return 40 end)
+        view:SetElementInitializer("Button",function() end)
+        ScrollUtil.InitScrollBoxListWithScrollBar(box,bar,view)
+        box:SetPoint("TOPLEFT",UIParent,"TOPLEFT")
+        local sizes={}
+        box:RegisterCallback("OnSizeChanged",function(_,w,h) sizes[#sizes+1]={w,h} end,box)
+        box:SetSize(240,200)
+        T.same(sizes,{{240,200}})
     end)
 end
 for _,client in ipairs({"era","forever"}) do

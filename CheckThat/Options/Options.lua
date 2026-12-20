@@ -59,6 +59,10 @@ local function planValues()
     return out
 end
 
+local function reviewAvailable()
+    return ns.Review and ns.Review.Available and ns.Review.Available()
+end
+
 function Options.Home(order)
     local g = page(L["Home"], order)
     introduction(g, L["Run a test plan"], L["Import a plan, start a run, and work through the checklist. CheckThat never plays for you."])
@@ -78,14 +82,23 @@ function Options.Home(order)
         return not rows or #rows < 2
     end)
     add(g, "openCard", { type = "execute", name = L["Open checklist"], func = function() ns.Card.Show() end })
+    add(g, "review", { type = "execute", name = L["View results"],
+        hidden = function() return not reviewAvailable() end,
+        disabled = function() return not (ns.App.db and ns.App.Current()) end,
+        func = function() if reviewAvailable() then ns.Review.Show() end end })
     add(g, "export", { type = "execute", name = L["Export results"], func = function() ns.Card.ExportNow() end,
         disabled = function() return not (ns.App.db and ns.App.Current()) end })
+    note(g, "exportUnavailable", grey(L["No run to export."]), function() return ns.App.db and ns.App.Current() end)
     gap(g, "g1")
     add(g, "h_start", { type = "header", name = L["Start a run"] })
     note(g, "startHelp", grey(L["Import a plan first. Select a plan. Select the categories to test. Select Start run. Each plan keeps its own runs."]))
     add(g, "import", { type = "execute", name = L["Import a plan"], func = function() ns.Card.ImportPrompt() end })
     add(g, "pick", { type = "select", width = 1.5, name = L["Plan"], values = planValues,
         get = function() return Options.state.pick end, set = function(_, v) Options.state.pick = v; Options.state.catPage = nil end })
+    local function hasPlan()
+        return Options.state.pick and ns.App.db and ns.App.db.plans[Options.state.pick]
+    end
+    note(g, "planUnavailable", grey(L["Select a plan first."]), hasPlan)
     -- One checkbox per category of the picked plan, in plan order, all checked until one is cleared.
     local SLOTS = 24
     local function picks()
@@ -127,7 +140,7 @@ function Options.Home(order)
         hidden = function() return #picks() <= SLOTS end, disabled = function() return page() >= pages() - 1 end,
         func = function() Options.state.catPage = page() + 1; Options.Notify() end })
     add(g, "start", { type = "execute", name = L["Start run"],
-        disabled = function() return not Options.state.pick or not (ns.App.db and ns.App.db.plans[Options.state.pick]) or not anyPicked() end,
+        disabled = function() return not hasPlan() or not anyPicked() end,
         func = function()
             local run, err = ns.App.Start(Options.state.pick, ns.App.PickedIds(Options.state.pick))
             if run then ns.Card.Show() else ns.Slash.Print(err) end
@@ -139,6 +152,7 @@ function Options.Home(order)
         local id = Options.state.run
         return id and ns.App.db and ns.App.db.runs[id] and id or nil
     end
+    local askedOpen, askedDelete
     local function runValues()
         local out = {}
         for _, row in ipairs(ns.App.db and ns.App.Runs() or {}) do out[row.id] = row.text end
@@ -153,12 +167,21 @@ function Options.Home(order)
     note(g, "runsHelp", grey(L["Pick a run in the list. Each row shows the pass, fail and open counts. Select Open run to see it on the checklist. Select Export run to copy its results. Select Delete run to remove it."]), noRuns)
     add(g, "runPick", { type = "select", width = "full", name = L["Run"], hidden = noRuns, values = runValues, sorting = runOrder,
         get = chosen, set = function(_, v) Options.state.run = v end })
+    note(g, "runUnavailable", grey(L["Select a run first."]), function() return noRuns() or chosen() ~= nil end)
+    note(g, "runOtherCharacter", grey(L["You cannot open an unfinished run from another character."]), function()
+        local id = chosen()
+        local run = id and ns.App.db.runs[id]
+        return not run or run.endedAt or run.character == ns.App.Character()
+    end)
     add(g, "runOpen", { type = "execute", name = L["Open run"], hidden = noRuns,
         confirm = function()
             local id = chosen()
+            askedOpen = nil
             if not (id and ns.App.OpenAsks(id)) then return end
+            askedOpen = { id = id, active = ns.App.db.currentByChar[ns.App.Character()],
+                replaces = ns.App.OpenReplacesRun(id) }
             ns.App.Log("run open asked " .. id)
-            if ns.App.OpenReplacesRun(id) then return L["Open this run? Your current run leaves the checklist and stays in Past runs."] end
+            if askedOpen.replaces then return L["Open this run? Your current run leaves the checklist and stays in Past runs."] end
             return L["Open this run to look at it? Your current run stays as it is."]
         end,
         disabled = function()
@@ -167,20 +190,37 @@ function Options.Home(order)
             return not run or (not run.endedAt and run.character ~= ns.App.Character())
         end,
         func = function()
-            local run, err = ns.App.OpenRun(chosen())
+            local id, asked = chosen(), askedOpen
+            askedOpen = nil
+            if asked and (id ~= asked.id or ns.App.db.currentByChar[ns.App.Character()] ~= asked.active
+                or ns.App.OpenReplacesRun(id) ~= asked.replaces) then
+                ns.Slash.Print(L["The run selection changed. Nothing was opened."]); return
+            end
+            local run, err = ns.App.OpenRun(id)
             if run then ns.Card.Show(); ns.Card.Refresh() else ns.Slash.Print(err) end
             Options.Notify()
         end })
     add(g, "runExport", { type = "execute", name = L["Export run"], hidden = noRuns, disabled = function() return not chosen() end,
         func = function() ns.Card.ExportNow(chosen()) end })
+    add(g, "runReview", { type = "execute", name = L["View results"],
+        hidden = function() return noRuns() or not reviewAvailable() end,
+        disabled = function() return not chosen() end,
+        func = function() if reviewAvailable() and chosen() then ns.Review.Show(chosen()) end end })
     add(g, "runDelete", { type = "execute", name = L["Delete run"], hidden = noRuns, disabled = function() return not chosen() end,
         confirm = function() -- a string would name a handler method, so the text comes from a function
-            local text = chosen() and ns.App.RunText(chosen()) or ""
-            if chosen() then ns.App.Log("run delete asked " .. chosen()) end
+            local id = chosen()
+            askedDelete = id
+            local text = id and ns.App.RunText(id) or ""
+            if id then ns.App.Log("run delete asked " .. id) end
             return L["Delete the run %s? CheckThat removes its results. You cannot restore them."]:format((ns.Slash.Esc(text):gsub("%%", "%%%%")))
         end,
         func = function()
-            local ok, err = ns.App.DeleteRun(chosen())
+            local id, asked = chosen(), askedDelete
+            askedDelete = nil
+            if asked and id ~= asked then
+                ns.Slash.Print(L["The run selection changed. Nothing was deleted."]); return
+            end
+            local ok, err = ns.App.DeleteRun(id)
             if not ok then ns.Slash.Print(err) end
             Options.state.run = nil
             ns.Card.Refresh()
@@ -209,11 +249,23 @@ function Options.Plans(order)
     note(g, "removeHelp", grey(L["Removing a plan keeps its runs and results."]))
     add(g, "pick", { type = "select", width = 1.5, name = L["Plan"], values = planValues,
         get = function() return Options.state.remove end, set = function(_, v) Options.state.remove = v end })
+    note(g, "removeUnavailable", grey(L["Select a plan first."]), function()
+        return Options.state.remove and ns.App.db and ns.App.db.plans[Options.state.remove]
+    end)
+    local askedPlan
     add(g, "remove", { type = "execute", name = L["Remove plan"],
-        confirm = function() return L["Remove this plan? Runs and results stay."] end,
+        confirm = function()
+            askedPlan = ns.App.db and ns.App.db.plans[Options.state.remove or ""]
+            return L["Remove this plan? Runs and results stay."]
+        end,
         disabled = function() return not Options.state.remove or not (ns.App.db and ns.App.db.plans[Options.state.remove]) end,
         func = function()
             local addon = Options.state.remove
+            local asked = askedPlan
+            askedPlan = nil
+            if asked and asked ~= ns.App.db.plans[addon or ""] then
+                ns.Slash.Print(L["The plan selection changed. Nothing was removed."]); return
+            end
             ns.App.RemovePlan(addon)
             if Options.state.pick == addon then Options.state.pick = nil end
             Options.state.remove = nil
@@ -328,40 +380,112 @@ function Options.About(order)
     return g
 end
 
--- The standard AceDBOptions-3.0 control, inline: choose, create, copy, reset and delete profiles. Without the
--- library the page keeps its purpose and the profile line.
-function Options.Profiles(order)
-    local g = page(L["Profiles"], order)
-    introduction(g, L["Profiles"], L["A profile holds your settings. Characters can share one profile or each use their own. Plans, runs and the debug log are shared by every character, whatever the profile."])
-    text(g, "current", function() return ns.Settings.ProfileLine() or " " end)
-    local lib = LibStub and select(2, pcall(LibStub, "AceDBOptions-3.0", true))
-    local d = ns.addon and ns.addon.db
-    if type(lib) == "table" and d and type(lib.GetOptionsTable) == "function" then
-        local ok, manage = pcall(lib.GetOptionsTable, lib, d)
-        if ok and type(manage) == "table" then
-            manage.inline, manage.order, manage.name = true, 100, L["Manage profiles"]
-            manage.childGroups, manage.desc = nil, nil
-            g.args.manage = manage
-        end
-    end
-    return g
-end
-
-Options.PAGES = { { "home", "Home" }, { "plans", "Plans" }, { "appearance", "Appearance" }, { "advanced", "Advanced" }, { "about", "About" }, { "profiles", "Profiles" } }
+Options.PAGES = { { "home", L["Home"] }, { "plans", L["Plans"] }, { "appearance", L["Appearance"] },
+    { "advanced", L["Advanced"] }, { "profiles", L["Profiles"] }, { "about", L["About"] } }
 
 function Options.Build()
     return {
         type = "group", name = L["CheckThat"], childGroups = "tree",
         args = { home = Options.Home(1), plans = Options.Plans(2), appearance = Options.Appearance(3),
-            advanced = Options.Advanced(4), about = Options.About(5), profiles = Options.Profiles(6) },
+            advanced = Options.Advanced(4), about = Options.About(5) },
     }
 end
 
-function Options.Open(pageName)
+local function profilesUnavailable()
+    ns.Slash.Print(L["Profile management is unavailable. Check the installed libraries and reload."])
+end
+
+local function originalOpen(pageName)
+    if pageName == "profiles" then return profilesUnavailable() end
     local dialog = LibStub("AceConfigDialog-3.0")
     ns.Adapter.CloseGameSettings()
     dialog:Open(APP)
     dialog:SelectGroup(APP, pageName or "home")
+end
+
+-- Profiles belongs exclusively to the shared widget, including when an older
+-- provider wins at startup and LibStub later upgrades the same table.
+local window, owner, ownerMinor, constructor, profileFactory, hasProfiles
+local function profilesPage(factory)
+    if not factory then return end
+    local ok, descriptor = pcall(factory, { read = ns.Settings.ReadProfiles, apply = ns.Settings.ApplyProfile })
+    if ok and type(descriptor) == "table" and descriptor.id == "profiles" and type(descriptor.render) == "function" then
+        return descriptor
+    end
+end
+
+local function settingsWindow()
+    local lib, minor
+    if ns.LTTProvider then lib, minor = ns.LTTProvider(14, "NewSettingsWindow") end
+    local profiles = lib and ns.LTTProvider(16, "NewProfilesPage")
+    local factory = profiles and profiles.NewProfilesPage
+    if window and (owner ~= lib or ownerMinor ~= minor or constructor ~= lib.NewSettingsWindow or profileFactory ~= factory) then
+        window.Close()
+        window = nil
+    end
+    if window or not lib then return window end
+    local pages, profilePage = {}, profilesPage(factory)
+    local appearance = ns.LTTProvider(14, "NewForm", "NewFieldRow", "NewSoundPicker")
+    local about = ns.LTTProvider(14, "NewForm", "NewAbout")
+    for _, item in ipairs(Options.PAGES) do
+        local id = item[1]
+        local descriptor = { id = id, title = item[2], path = { id } }
+        if id == "profiles" then descriptor = profilePage
+        elseif id == "appearance" and appearance and ns.SettingsUI then descriptor.render, descriptor.path = ns.SettingsUI.Appearance(appearance), nil
+        elseif id == "about" and about and ns.SettingsUI then descriptor.render, descriptor.path = ns.SettingsUI.About(about), nil end
+        if descriptor then pages[#pages + 1] = descriptor end
+    end
+    local ok, result, reason = pcall(lib.NewSettingsWindow, {
+        app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
+        addonTitle = L["Addon"], scope = function()
+            return (ns.Settings.ProfileName() or ""):gsub("|", "||")
+        end, pages = pages,
+        fallback = originalOpen,
+        recovery = {
+            message = function(_, title) return L["Could not load %s. Try again or select another page."]:format(title) end,
+            retry = L["Retry"],
+            report = function(id, phase, err) ns.App.Log(("settings %s %s: %s"):format(id, phase, tostring(err))) end,
+        },
+    })
+    if not ok or not result then
+        ns.App.Log("settings shell unavailable: " .. tostring(ok and reason or result))
+        ns.Slash.Print(L["Shared settings are unavailable."])
+        return nil
+    end
+    window, owner, ownerMinor, constructor = result, lib, minor, lib.NewSettingsWindow
+    profileFactory, hasProfiles = factory, profilePage ~= nil
+    return window
+end
+
+local function openShared(shared, pageName)
+    ns.Adapter.CloseGameSettings()
+    local opened, reason = shared.Open(pageName or "home")
+    if opened then
+        local dialog = LibStub("AceConfigDialog-3.0")
+        local legacy = dialog.OpenFrames[APP]
+        -- Hide uses Ace's normal OnClose callback and releases the old pane immediately.
+        if legacy then legacy:Hide() end
+    end
+    return opened, reason
+end
+
+function Options.Open(pageName)
+    local shared = settingsWindow()
+    if pageName == "profiles" and not (shared and hasProfiles) then return profilesUnavailable() end
+    if not shared then return originalOpen(pageName) end
+    return openShared(shared, pageName)
+end
+
+function Options.IsOpen()
+    if window and window.frame:IsVisible() then return true end
+    local dialog = LibStub and LibStub("AceConfigDialog-3.0", true)
+    local legacy = dialog and dialog.OpenFrames and dialog.OpenFrames[APP]
+    if legacy and legacy.frame and legacy.frame:IsVisible() then return true end
+    local panels = dialog and dialog.BlizOptions and dialog.BlizOptions[APP]
+    for _, group in pairs(panels or {}) do
+        if group.frame and group.frame:IsVisible() then return true end
+    end
+    return false
 end
 
 local built
@@ -372,10 +496,30 @@ end
 
 -- The pages listed under CheckThat in the game's Settings window. Home is the root entry.
 function Options.RegisterPanels(dialog)
-    dialog:AddToBlizOptions(APP, L["CheckThat"], nil, "home")
-    local names = { plans = L["Plans"], appearance = L["Appearance"], advanced = L["Advanced"], about = L["About"], profiles = L["Profiles"] }
-    for _, key in ipairs({ "plans", "appearance", "advanced", "about", "profiles" }) do
-        dialog:AddToBlizOptions(APP, names[key], L["CheckThat"], key)
+    local root
+    for i, item in ipairs(Options.PAGES) do
+        local key, pending = item[1], false
+        -- Finish Blizzard's visibility callbacks before showing a freshly built window.
+        local function onShow(frame)
+            if pending then return end
+            local function launch()
+                pending = false
+                if not frame:IsVisible() then return end
+                if key == "profiles" then return Options.Open(key) end
+                local shared = settingsWindow()
+                if shared then openShared(shared, key) end
+            end
+            pending = true
+            if not ns.Adapter.After(0, launch) then launch() end
+        end
+        if key == "profiles" then
+            -- Ace's own OnShow opens its pane before any HookScript can redirect it.
+            ns.Adapter.SettingsLauncher(root, item[2], onShow)
+        else
+            local frame, id = dialog:AddToBlizOptions(APP, i == 1 and L["CheckThat"] or item[2], i ~= 1 and L["CheckThat"] or nil, key)
+            if i == 1 then root = id end
+            if frame and frame.HookScript then frame:HookScript("OnShow", onShow) end
+        end
     end
 end
 

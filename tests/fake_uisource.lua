@@ -1951,6 +1951,8 @@ function M.load(st, folder, client, env, late)
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function"
             and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")
+                -- Era loads this factory late. Its stock resize path needs the full list view, including acquire locks.
+                or (late and name == "CreateScrollBoxListLinearView" and st.installedFrom[name] == "fake_blizzard.lua")
                 or (late and st.installedFrom[name] == "fake_defaults.lua"
                     and (name == "ConvertSecondsToUnits" or name == "UICheckButtonFontString_SetParentKeyAlias" or name == "SharedTooltip_OnLoad"))
                 or (late and name == "InClickBindingMode" and st.installedFrom[name] == "character-state")) then

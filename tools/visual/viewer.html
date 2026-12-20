@@ -188,8 +188,12 @@ function paint(n, fonts, styled) {
     fontSize:(n.fontEstimate?.size || n.size || 12)+'px',textAlign:(n.align || 'CENTER').toLowerCase(),
     justifyContent:({LEFT:'flex-start',RIGHT:'flex-end'})[n.align] || 'center',
     alignItems:({TOP:'flex-start',BOTTOM:'flex-end'})[n.valign] || 'center'})
+  const lines = Math.floor(n.h/(n.size || 12))
   if (n.fontEstimate) s.lineHeight=n.fontEstimate.lineHeight+'px'
-  if (n.wrap && n.h >= 2*(n.fontEstimate?.lineHeight || n.size || 12)) s.whiteSpace = 'pre-wrap'
+  if (n.wrap && lines >= 2) {
+    s.whiteSpace = 'pre-wrap'
+    if (n.fontEstimate) s.lineHeight=Math.min(n.fontEstimate.lineHeight,n.h/lines)+'px'
+  }
   if (n.kind==='FontString' && n.intrinsicX!=null) s.width='max-content'
   else if (n.clip) clipStyle(s,n)
   const src = asset(n.asset,'image')
@@ -224,6 +228,7 @@ function paint(n, fonts, styled) {
     }
     const label=document.createElement('span')
     label.className='label'
+    if (n.fontEstimate && s.whiteSpace==='pre-wrap') label.style.overflow='visible'
     markup(label,n.text)
     el.append(label)
     if (control(n) && label.textContent) el.setAttribute('aria-label',label.textContent)
@@ -249,6 +254,93 @@ function hitArea(n) {
   return [el]
 }
 
+// A calibrated font's typographic rectangle can extend beyond its CSS line
+// box even when the glyphs fit. Keep the actual horizontal range, and measure
+// the ink in each wrapped fragment for vertical clipping.
+function labelGeometry(n,label) {
+  const style=getComputedStyle(label)
+  const calibratedWrap=!!n.fontEstimate && style.whiteSpace==='pre-wrap'
+  const canvas=calibratedWrap && document.createElement('canvas').getContext('2d')
+  const scale=root.getBoundingClientRect().height/scene.height
+  const ranges=[], groups=new Set()
+  const walker=document.createTreeWalker(label,NodeFilter.SHOW_TEXT)
+  for (let text; (text=walker.nextNode());) {
+    const range=document.createRange()
+    range.selectNodeContents(text)
+    const fragments=[...range.getClientRects()]
+    if (!canvas) { ranges.push(...fragments); continue }
+    const font=getComputedStyle(text.parentElement)
+    canvas.font=font.fontSize+' '+font.fontFamily
+    const lines=new Map()
+    if (fragments.length===1) {
+      const r=fragments[0]
+      groups.add(r.top)
+      lines.set(r.top,{text:text.data,left:r.left,right:r.right,top:r.top,bottom:r.bottom})
+    }
+    let offset=0
+    for (const char of fragments.length>1 ? text.data : '') {
+      range.setStart(text,offset)
+      offset+=char.length
+      range.setEnd(text,offset)
+      const r=range.getBoundingClientRect()
+      const key=r.top
+      groups.add(key)
+      const line=lines.get(key)
+      if (line) { line.text+=char; line.left=Math.min(line.left,r.left); line.right=Math.max(line.right,r.right) }
+      else lines.set(key,{text:char,left:r.left,right:r.right,top:r.top,bottom:r.bottom})
+    }
+    for (const row of lines.values()) {
+      const m=canvas.measureText(row.text)
+      if (Number.isFinite(m.fontBoundingBoxAscent) && Number.isFinite(m.actualBoundingBoxAscent)) {
+        row.line=row.top
+        const baseline=row.top+m.fontBoundingBoxAscent*scale
+        row.top=baseline-m.actualBoundingBoxAscent*scale
+        row.bottom=baseline+m.actualBoundingBoxDescent*scale
+      }
+      if (row.text.trim()) ranges.push({...row,width:row.right-row.left,height:row.bottom-row.top})
+    }
+  }
+  const lineOverflow=calibratedWrap && groups.size*parseFloat(style.lineHeight)*scale>label.getBoundingClientRect().height+.5*scale
+  return {ranges,calibratedWrap,lineOverflow,lineCount:groups.size}
+}
+function alignCalibratedWrap(n,el,label) {
+  const lines=Math.floor(n.h/(n.size||12))
+  el.style.lineHeight=Math.min(n.fontEstimate.lineHeight,n.h/lines)+'px'
+  label.style.top=''
+  let geometry=labelGeometry(n,label)
+  if (!geometry.calibratedWrap || geometry.lineOverflow || !geometry.ranges.length) return
+  const scale=root.getBoundingClientRect().height/scene.height
+  const frame=el.getBoundingClientRect()
+  const extent=()=>[Math.min(...geometry.ranges.map(r=>r.top)),Math.max(...geometry.ranges.map(r=>r.bottom))]
+  let [top,bottom]=extent()
+  const extra=(bottom-top-frame.height)/scale
+  // Fit the calibrated ink within the declared lines without enlarging the slot.
+  // Correction is bounded by the excess in the calibrated font size. Extra
+  // lines and genuinely oversized fonts remain visible to overflow checks.
+  if (extra>0 && geometry.lineCount>1) {
+    const correction=extra/(geometry.lineCount-1)
+    const allowance=Math.max(0,n.fontEstimate.size-(n.size||12))
+    if (correction<=allowance+.001) {
+      const lineHeight=parseFloat(getComputedStyle(label).lineHeight)
+      el.style.lineHeight=(lineHeight-correction)+'px'
+      geometry=labelGeometry(n,label)
+      const rows=new Map()
+      for (const r of geometry.ranges) {
+        const line=rows.get(r.line)
+        rows.set(r.line,line ? [Math.min(line[0],r.top),Math.max(line[1],r.bottom)] : [r.top,r.bottom])
+      }
+      const ink=[...rows.entries()].sort((a,b)=>a[0]-b[0]).map(row=>row[1])
+      if (ink.some((row,i)=>i>0 && row[0]<ink[i-1][1]-.5*scale)) {
+        el.style.lineHeight=lineHeight+'px'
+        geometry=labelGeometry(n,label)
+      }
+      ;[top,bottom]=extent()
+    }
+  }
+  if (bottom-top>frame.height+.5*scale) return
+  const shift=top<frame.top ? frame.top-top : bottom>frame.bottom ? frame.bottom-bottom : 0
+  if (shift) label.style.top=shift/scale+'px'
+}
 function diagnostics() {
   const errors=[], warnings=[], boxes=[]
   const loadedFonts=new Set([...document.fonts].filter(face=>face.status==='loaded').map(face=>face.family))
@@ -275,11 +367,10 @@ function diagnostics() {
       if (fallback) warn('font','Substitute font · '+(n.font || n.fontAsset))
       if (/\|[AT][^|]+\|[at]/.test(n.text)) warn('inline','Inline icon substitute')
       // Integer scroll metrics can hide a clipped fraction of a glyph.
-      const range=document.createRange()
-      range.selectNodeContents(label)
-      const text=range.getBoundingClientRect(), box=label.getBoundingClientRect()
-      if (text.width && (text.left < box.left-.001 || text.right > box.right+.001) ||
-          label.scrollWidth > n.w+1 || label.scrollHeight > n.h+1)
+      const {ranges,calibratedWrap,lineOverflow}=labelGeometry(n,label)
+      const box=label.getBoundingClientRect(), frame=el.getBoundingClientRect()
+      if (ranges.some(text=>text.width && (text.left < box.left-.001 || text.right > box.right+.001)) ||
+          label.scrollWidth > n.w+1 || (calibratedWrap ? lineOverflow || ranges.some(r=>r.top<frame.top-.5 || r.bottom>frame.bottom+.5) : label.scrollHeight > n.h+1))
         (fallback ? warn : fail)('overflow','Text exceeds bounds')
     }
     const actionable=control(n) && (n.text || n.kind==='EditBox' || n.kind==='Slider')
@@ -422,6 +513,10 @@ async function ready() {
       img.style.imageRendering='pixelated'
   }))
   await document.fonts.ready
+  for (const n of nodes) {
+    const el=elements.get(n.id), label=el?.querySelector('.label')
+    if (n.fontEstimate && label && el.style.whiteSpace==='pre-wrap') alignCalibratedWrap(n,el,label)
+  }
   // Keep an unbounded label on its own anchor when the loaded font differs from the estimate.
   // Measure before writing layout and retain the original approximation in the evidence.
   const labels=[]
@@ -609,7 +704,7 @@ $('resume').onclick=()=>{
   clearTimeout(hoverTimer)
   dispatch({op:'resume'})
 }
-window.ctView={show,current:()=>({run,step,scene}),diagnostics,send,idle:()=>pending,png,ready}
+window.ctView={show,current:()=>({run,step,scene}),diagnostics,labelGeometry,send,idle:()=>pending,png,ready}
 init()
 </script>
 </body>

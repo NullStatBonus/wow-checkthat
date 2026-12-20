@@ -4,7 +4,10 @@ package-as: CheckThat
 move-folders:
   CheckThat/CheckThat: CheckThat
 
-# The Ace3 libraries and LibDeflate are committed under CheckThat/Libs, so nothing is fetched at package time.
+# The libraries are committed under CheckThat/Libs, so nothing is fetched at package time.
+# Preserve the provenance hashes, including LibDeflate comment tokens.
+plain-copy:
+  - CheckThat/Libs
 manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown

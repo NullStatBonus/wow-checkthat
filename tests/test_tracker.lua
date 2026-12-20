@@ -2,6 +2,7 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- The Categories window, driven through the real addon against the stub client.
 local st = H.stubClient()
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
+ns.LTTProvider = function() return nil, "missing" end -- Legacy-compatible renderer when no shared provider is available.
 CheckThatDB = nil
 ns.addon:OnInitialize(); ns.addon:OnEnable()
 local function stp(id) return { id = id, title = id, action = { kind = "manual", text = "t" }, expect = "e", verify = { "player" } } end
@@ -211,6 +212,13 @@ test("the item list holds every item of a row with results, and Esc closes only 
     T.eq(list.calls.SetPropagateKeyboardInput[1], false, "Esc is taken here, not by the window behind")
     T.eq(list:IsShown(), false); T.eq(win():IsShown(), true)
     win().rows[1].scripts.OnClick(win().rows[1]); T.eq(list:IsShown(), true)
+    T.eq(list.calls.SetPropagateKeyboardInput[1], true, "reopening after Escape passes movement keys")
+    T.eq(list.calls.RegisterEvent[1], "PLAYER_REGEN_DISABLED")
+    list.scripts.OnEvent(list, "PLAYER_REGEN_DISABLED")
+    T.eq(list:IsShown(), false, "combat closes the fallback menu")
+    T.eq(list.calls.UnregisterEvent[1], "PLAYER_REGEN_DISABLED")
+    T.eq(list.calls.EnableKeyboard[1], false)
+    win().rows[1].scripts.OnClick(win().rows[1])
     ns.Tracker.Hide(); T.eq(list:IsShown(), false, "hiding the window closes the list")
 end)
 

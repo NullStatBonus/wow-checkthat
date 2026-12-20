@@ -4900,6 +4900,10 @@ class AgentContract(unittest.TestCase):
         self.assertEqual(ct.CONTRACT_URL, self.RAW + "docs/agent-integration.md")
         self.assertEqual(int(want["plan_revision"]), max(rev for rev, _, _ in ct.PLAN_NEEDS), "Plan.REV and PLAN_NEEDS")
         functions = set(re.findall(r"^        (\w+) = function", api_body, re.M))
+        public = self.read("docs/contracts.md").split("## Public API of CheckThat", 1)[1].split("## ", 1)[0]
+        self.assertIn(f"`CheckThat.API_VERSION` | Number, currently {want['api']}.", public)
+        self.assertEqual(set(re.findall(r"^\| `CheckThat\.(\w+)\(", public, re.M)), functions,
+                         "contracts.md lists every function of CheckThat")
         since = {name: int(n) for n, name in re.findall(r"^\| (\d+) \| `(\w+)\(", doc, re.M)}
         self.assertEqual(set(since), functions, "the Public API table lists every function of CheckThat")
         runner = dict((k, int(v)) for k, v in re.findall(r"(\w+) = (\d+)", re.search(r"^Runner\.API_SINCE = \{(.*?)\}", self.read("tools/entry_runner.lua"), re.M).group(1)))
