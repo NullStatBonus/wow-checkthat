@@ -14565,7 +14565,9 @@ for _,client in ipairs({"era","forever"}) do
     local label="scroll layout gaps: "..client.." "
     local function sample()
         trackingClient(client)
-        local target=CreateFrame("Frame")
+        local viewport=CreateFrame("Frame")
+        viewport:SetSize(80,60)
+        local target=CreateFrame("Frame",nil,viewport)
         target:SetSize(80,60)
         local box={offset=0,visible=20,width=87}
         function box:GetWidth() return self.width end

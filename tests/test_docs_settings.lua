@@ -28,15 +28,21 @@ test("docs/commands.md settings table matches Settings.keys and Defaults", funct
     for key in pairs(rows) do T.ok(ns.Settings.keys[key], "docs list unknown key " .. key) end
 end)
 
-test("bold names in docs/settings.md tables are labels in Options.lua", function()
+test("bold names in docs/settings.md tables are settings labels", function()
     local labels = {}
-    for text in read("CheckThat/Options/Options.lua"):gmatch('L%["(.-)"%]') do labels[text] = true end
+    for _, file in ipairs({ "Options/Options.lua", "UI/Settings.lua" }) do
+        for text in read("CheckThat/" .. file):gmatch('L%["(.-)"%]') do labels[text] = true end
+    end
+    -- The embedded Profiles page supplies its own row and button labels.
+    local shared = read("CheckThat/Libs/LibThatThat-1.0/LibThatThat-1.0.lua")
+    for text in shared:gmatch('row%("%w+",%s*"([^"]+)"') do labels[text] = true end
+    for text in shared:gmatch('button%("([^"]+)"') do labels[text] = true end
     local seen = 0
     for line in read("docs/settings.md"):gmatch("[^\n]+") do
         if line:sub(1, 1) == "|" then
             for name in line:gmatch("%*%*(.-)%*%*") do
                 seen = seen + 1
-                T.ok(labels[name], "docs/settings.md table names **" .. name .. "**, which Options.lua does not label")
+                T.ok(labels[name], "docs/settings.md table names **" .. name .. "**, which settings do not label")
             end
         end
     end

@@ -37,8 +37,8 @@ class CheckLtt(unittest.TestCase):
 
     def test_library_metadata_precedes_the_host(self):
         toc = self.root / "CheckThat_Vanilla.toc"
-        toc.write_bytes(toc.read_bytes().replace(b"embeds.xml\n\nLocales\\enUS.lua",
-                                                 b"Locales\\enUS.lua\n\nembeds.xml"))
+        text = toc.read_text(encoding="utf-8")
+        toc.write_text(text.replace("embeds.xml\n\nLocales\\enUS.lua", "Locales\\enUS.lua\n\nembeds.xml"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Load embeds.xml before Vanilla callers"):
             check_ltt.check(self.root)
 

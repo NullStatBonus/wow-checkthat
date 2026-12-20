@@ -2063,6 +2063,8 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
             return child
         end
         if methods and not methods[k] then return nil end
+        -- A permissive method stub must not impersonate addon data or a missing template child.
+        if not methods and (type(k) ~= "string" or not k:match("^%u") or k == "ScrollBar") then return nil end
         local fn = rawget(f, "lines") and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and combatRestricted(frames,k)) then return fn end
         return function(self, ...)
