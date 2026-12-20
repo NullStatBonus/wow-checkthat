@@ -22,6 +22,16 @@ local function toStepWithCommands()
     end
 end
 
+test("combat: the census resumes even if the card module is unavailable", function()
+    local resumed, errors = 0, #st.errors
+    H.stub(ns.Census, "Resume", function() resumed = resumed + 1 end)
+    H.stub(ns, "Card", nil)
+    st.setCombat(true)
+    combatEnds()
+    T.eq(resumed, 1)
+    T.eq(#st.errors, errors, "leaving combat must not call a missing card")
+end)
+
 test("combat: the harness refuses protected changes in combat and anchors to the screen only", function()
     local b = CreateFrame("Button", "TestSecure", UIParent, "SecureActionButtonTemplate,UIPanelButtonTemplate")
     local plain = CreateFrame("Frame", "TestPlain", UIParent)

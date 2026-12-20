@@ -439,6 +439,17 @@ test("a step that reads the Lua error list shows the warning while nothing recor
     ns.Card.UpdateChecks()
     T.ok(card.checks.text:find("cannot detect new Lua errors", 1, true), "the live update lays the card out again and shows the warning")
     ns.Errors.Covered = covered
+    local errors = { { message = "Another addon failed", counter = 1 } }
+    H.stub(_G, "BugGrabberDB", { errors = errors })
+    H.stub(ns.Adapter, "ErrorHookState", function() return "blocked" end)
+    ns.Errors.Rebase()
+    ns.Card.UpdateChecks()
+    local before = ns.Errors.Count()
+    errors[1].counter = 2
+    ns.Card.UpdateChecks()
+    T.eq(ns.Errors.Count(), before + 1, "the live checks sample errors reported by BugGrabber")
+    ns.Card.UpdateChecks()
+    T.eq(ns.Errors.Count(), before + 1, "an unchanged counter does not add another error")
     T.eq(ns.Run.Goto(ns.App.Current(), 1), 2)
     ns.Card.UpdateChecks()
     T.eq(card.checkStep, "s1a", "a timer between navigation and refresh must leave the old card intact")

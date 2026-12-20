@@ -409,6 +409,15 @@ test("the game state probes validate, and item-count needs a numeric id", functi
         { kind = "state", probe = "frame-text", name = "F", op = "exists" },
         { kind = "state", probe = "bind-location", op = "exists" },
         { kind = "state", probe = "in-combat", op = "eq", value = false },
+        { kind = "state", probe = "frame-rect", name = "F", op = "exists" },
+        { kind = "state", probe = "frame-overlap", name = "F", other = "G", op = "eq", value = true },
+        { kind = "state", probe = "frame-alpha", name = "F", op = "eq", value = 1 },
+        { kind = "state", probe = "frame-strata", name = "F", op = "eq", value = "HIGH" },
+        { kind = "state", probe = "frame-texture", name = "F", op = "exists" },
+        { kind = "state", probe = "frame-enabled", name = "F", op = "eq", value = true },
+        { kind = "state", probe = "cvar-value", name = "scriptErrors", op = "eq", value = "1" },
+        { kind = "state", probe = "tooltip-line", name = "GameTooltip", line = 2, op = "exists" },
+        { kind = "state", probe = "is-secure", name = "F", op = "eq", value = true },
     }) do T.eq(#ns.Plan.Validate(with(a)), 0, table.concat(ns.Plan.Validate(with(a)), ";")) end
     badA({ kind = "state", probe = "item-count", op = "exists" }, "item-count needs an id, a number")
     badA({ kind = "state", probe = "item-count", id = "6948", op = "exists" }, "id must be a whole number, 0 or more")

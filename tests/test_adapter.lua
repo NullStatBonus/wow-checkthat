@@ -100,7 +100,8 @@ local function walkTable(name)
     local members, unknown, cursor = {}, false, nil
     while true do
         local ok, k, ty, keep, unk = A.CensusMember(h, cursor)
-        if not ok or k == nil then break end
+        T.ok(ok, "reaching the end of " .. name .. " must not report a failed read")
+        if k == nil then break end
         cursor = k
         if unk then unknown = true end
         if keep then members[k] = ty end

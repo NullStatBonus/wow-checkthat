@@ -74,9 +74,15 @@ for _, client in ipairs({ "era", "forever" }) do
             return real(...)
         end)
         local f = assert(io.open("build/keepthat.ct")); local valid = f:read("*a"); f:close()
+        local importChoices = host.App.ImportChoices
+        H.stub(host.App, "ImportChoices", function() return {} end)
+        host.Card.ImportPrompt()
+        T.eq(captured.Dropdown.button:IsEnabled(), false)
+        host.App.ImportChoices = importChoices
         for _, plain in ipairs({false, true}) do
             if plain then gui.Create = nil end
             host.Card.ImportPrompt()
+            if not plain then T.ok(captured.Dropdown.button:IsEnabled()) end
             local frame, edit, submit
             if plain then
                 local box = CheckThatTextBox

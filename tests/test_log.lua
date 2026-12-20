@@ -17,6 +17,13 @@ test("failures are kept even when recording is off; clear keeps nothing else", f
     T.eq(#ns.Log.failures, 1); T.eq(#store.entries, 0)
     ns.Log.Clear(); T.eq(#ns.Log.failures, 0); T.eq(store.other, "keep")
 end)
+test("report opens successfully without the shared logger", function()
+    H.stub(ns, "LTTProvider", function() return nil end)
+    ns.Log.Bind({ entries = {} }, function() return false end)
+    local calls = 0
+    T.eq(ns.Log.ShowReport(function() calls = calls + 1 end), true)
+    T.eq(calls, 1)
+end)
 test("reports include known profile settings and leave private extension fields alone", function()
     local profile = {debug=false, loginCheck=false, private="do not export",
         card={scale=110, backgroundOpacity=0, locked=false, unknown={value="do not export"}}}
