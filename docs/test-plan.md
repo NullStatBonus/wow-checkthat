@@ -21,7 +21,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 ## 2. Settings window
 
 1. **Open the window.** Type `/ct settings`.
-   Check: a window titled CheckThat opens with Home, Plans, Appearance, Advanced, Profiles and About in that order. Narrow the window to use the page selector.
+   Check: a window titled CheckThat opens with Home, Plans, Appearance, Advanced, Profiles and About in that order. The active profile appears below CheckThat. Narrow the window to use the page selector.
    Log: none; on screen only.
 2. **Game Settings entries.** Open Esc, Options, AddOns, CheckThat.
    Check: CheckThat and its five pages are listed and open.
@@ -33,7 +33,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: no background or border is drawn. The text stays readable.
    Log: none; on screen only.
 5. **New profile.** Needs `/ct debug on`, the Default profile, and no saved profile named `Test`. In Profiles (`/ct settings profiles`), enter `Test` in New and press Enter.
-   Check: chat says "Profile changed. Profile in use: Test." The card has the default size and opacity.
+   Check: the header reads **Profile: Test**. Chat says "Profile changed. Profile in use: Test." The card has the default size and opacity.
    Log: one `profile changed to Test`.
 6. **Cancel switch.** With Test active and the Default switch question open, press Escape.
    Check: the question closes. Test remains active.

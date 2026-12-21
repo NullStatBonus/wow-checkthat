@@ -66,7 +66,7 @@ Use the [developer toolkit](https://github.com/NullStatBonus/wow-checkthat) to r
 
 ### In-game test runner features
 
-- **Settings from the card.** Choose Menu → Settings during a run. Open the same six settings pages through a resizable sidebar or compact selector. Your current step and results stay in place.
+- **Settings from the card.** Choose Menu → Settings during a run. Open the same six settings pages through a resizable sidebar or compact selector. Each page shows the active profile below the window title. Your current step and results stay in place.
 - **Guided step card.** Shows one step at a time—collapsible setup, action checklist checkboxes, commands you can select and copy, expected result, and live checks that turn green as your addon logs activity. Survives `/reload` and keeps your place.
 - **Automatic & player-judged verification.** Mark steps **Pass**, **Partial**, **Fail**, or **Skip**, move back/forward, undo, or redo. Automatic steps record their own pass/fail when checks settle (or wait for a timeout); startup (`async`) steps settle at run start; class/profession steps skip cleanly on other characters. Your click always wins.
 - **Rich evidence checks.** Verify exact or pattern log lines, ordered log sequences with `within` timing limits, typed addon facts (`between`, `approx`, `type`, `in`, counts), values captured in one step and checked in a later step (`capture`, even across `/reload`), and addon entry-point calls.

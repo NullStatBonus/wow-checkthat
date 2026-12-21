@@ -95,6 +95,16 @@ for _, client in ipairs({ "era", "forever" }) do
         assert(launch.Activate("profiles"))
         T.ok(view and view.frame:IsVisible(), "the actual LTT shell opens")
         T.eq(ns.Options.IsOpen(), true)
+        local function header(expected)
+            local count = 0
+            for _, region in ipairs({ view.frame:GetRegions() }) do
+                if region:GetObjectType() == "FontString" and region:IsVisible() and region:GetText() == expected then
+                    count = count + 1
+                end
+            end
+            T.eq(count, 1, "settings header " .. expected)
+        end
+        header("Profile: Default")
         T.eq(view.id, "profiles")
         T.eq(view.pane, nil, "Profiles uses the shared renderer")
         local profiles = assert(view.profiles)
@@ -156,6 +166,7 @@ for _, client in ipairs({ "era", "forever" }) do
         profiles.input:GetScript("OnEnterPressed")(profiles.input)
         tick()
         T.eq(db:GetCurrentProfile(), "LTT Fixture")
+        header("Profile: LTT Fixture")
         T.eq(db.profile.card.scale, 100)
         T.eq(db.profile.debug, true)
         T.eq(prompts, 2, "create needs no separate confirmation")
@@ -174,6 +185,7 @@ for _, client in ipairs({ "era", "forever" }) do
         question.confirm:Click()
         tick()
         T.eq(db:GetCurrentProfile(), db.keys.char)
+        header("Profile: " .. db.keys.char)
         T.eq(#writes, 3)
         profiles.switch.buttons[1]:Click()
         question.confirm:Click()
@@ -288,6 +300,7 @@ for _, client in ipairs({ "era", "forever" }) do
             T.ok(page.render and not page.path, page.id)
             T.ok(ns.Options.Open(page.id))
             T.eq(view.status, nil, page.id .. " renders without recovery")
+            header("Profile: Default")
         end
         T.same(ids, {"home", "plans", "appearance", "advanced", "profiles", "about"})
         local factory = lib.NewProfilesPage
@@ -298,6 +311,13 @@ for _, client in ipairs({ "era", "forever" }) do
         lib.NewProfilesPage = factory
         T.ok(ns.Options.Open("profiles"))
         T.ok(view.profiles, "same provider regains Profiles")
+        db:SetProfile("a|cffff0000b")
+        tick()
+        header("Profile: a||cffff0000b")
+        local owner = ns.addon.db
+        ns.addon.db = nil
+        T.eq(config.scope(), "Profile: Unavailable")
+        ns.addon.db = owner
         local provider = ns.LTTProvider
         local unavailable = {}
         H.stub(ns.Slash, "Print", function(message) unavailable[#unavailable + 1] = message end)

@@ -49,8 +49,10 @@ local function introduction(group, heading, purpose)
 end
 
 local registry, window, launcher, provider, minor, profiles, shell
-function Options.Notify()
+function Options.Notify(profileChanged)
     if registry then registry.Notify(APP) end
+    -- Native pages have no registry binding for the window header.
+    if profileChanged and window then window.Refresh() end
 end
 
 local function planValues()
@@ -448,7 +450,11 @@ local function buildWindow(lib)
     end
     local view = assert(lib.NewSettingsWindow({
         native = true, app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
-        addonTitle = L["Addon"], scope = function() return (ns.Settings.ProfileName() or ""):gsub("|", "||") end,
+        addonTitle = L["Addon"],
+        scope = function()
+            local name = ns.Settings.ProfileName()
+            return L["Profile: %s"]:format(name and ns.Slash.Esc(name) or L["Unavailable"])
+        end,
         pages = pages, recovery = {
             message = function(_, title) return L["Could not load %s. Try again or select another page."]:format(title) end,
             retry = L["Retry"],

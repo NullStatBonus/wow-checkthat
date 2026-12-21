@@ -31,7 +31,7 @@ Under **Sound**, choose a sound cue and select **Play** to hear a sample, includ
 
 ## Profiles
 
-Open Profiles from Settings or type `/ct settings profiles`. Settings start on the shared **Default** profile.
+Open Profiles from Settings or type `/ct settings profiles`. Settings start on the shared **Default** profile. Look below the window title for **Profile: Default** or the name you selected. The name updates on every page when you switch.
 
 | Section | Control | What it does |
 | --- | --- | --- |

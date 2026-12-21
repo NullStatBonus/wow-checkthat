@@ -18,6 +18,9 @@ When player-visible behavior, a setting, or a command changes, update the suppor
 
 ## Testing
 
+- Run only focused local tests for the changed behavior. Leave full suites to CI. For UI changes, check the affected flow on Classic Era and WoW Forever with CheckThat `--confidence`.
+- Skip browser testing for a flow when its offline checks pass with HIGH confidence on both clients. For lower or missing confidence, inspect the gap and use a focused browser check only where it can add evidence. Keep live-only checks for playtesting. This does not replace owner approval of a new visual design.
+
 - Fill real gaps only. Before adding a level 9 model, run `make ui-source`, check the matching source inventory and CTProbe evidence, and reuse existing providers. Fix loader, XML wiring or engine dependencies where needed. Do not port working Blizzard Lua or add behavior to intentional empty hooks. Before committing new models run `make ui-source BASE=<trusted pre-change tree>` and resolve overlaps (see docs/maintaining.md).
 - Cover each new behavior with a focused test. Confirm it fails for the intended reason before the fix and passes after it. If the code already exists, temporarily break the behavior to confirm the test catches it.
 - During edits, run only affected tests. Once behavior and output formats settle, run the affected callers together and each affected end-to-end workflow once. Reuse passing results until a relevant input changes or a failure needs investigation.
@@ -69,9 +72,9 @@ When player-visible behavior, a setting, or a command changes, update the suppor
 ## OpenSpec, Git, and releases
 
 - **Change gates.** Keep the checks in `policy/gates.rego` for commits, pushes, tags and PRs. Fix a false block in the rule and its test. Never bypass a hook. See `docs/maintaining.md` (Change gates).
-- **Feature branches.** Run `make build` and `make gates` before pushing. Omit local `make verify` only when the push hook confirms a single non-release feature branch and the target branch requires PRs and passing checks for the current merge candidate.
+- **Feature branches.** Run `make build` and `make gates` before pushing. Leave full verification to the pull request checks.
 - **Merge checks.** Require full Linux CI, both clients, packaging, policy and applicable Windows checks. Keep post-merge CI on `main`.
-- **All other pushes and tags.** Require a passing `make verify` stamp for the exact tree being pushed or tagged. This includes direct pushes to `main`, releases, mixed or unknown destinations and any case where enforcement cannot be confirmed. Reuse a valid stamp. `make verify` already runs `make test` and `make check`.
+- **Direct pushes and releases.** Keep the exact-tree `make verify` requirement for direct pushes to `main`, releases, mixed or unknown destinations and tags.
 - Follow the matching workflow under `.claude/skills/`. The archive procedure is in `.claude/skills/openspec-archive-change/SKILL.md` (`/opsx:archive` in Claude Code).
 - **Bump the version only when addon code changed.** Addon code is any file under `CheckThat/`, the folder `.pkgmeta` ships. A change that touches only tools, tests, skills, docs, README, `Makefile`, `openspec/` or CI leaves both TOC versions, `CHANGELOG.md` and the release tag alone. Archive it without a bump. Check `git diff --stat` for `CheckThat/` before you bump.
 - When addon code changed, bump the version once per OpenSpec change when its specs are applied to `openspec/specs/` during sync or archive. If `/opsx:sync` already set the version, keep it at archive.

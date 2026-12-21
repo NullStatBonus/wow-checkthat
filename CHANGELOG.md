@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.2
+
+- Fixed: **Settings.** The window showed a name without a label. It now identifies the active profile after each switch.
+
 ## 1.7.1
 
 - Fixed: **Import a plan.** The paste box stayed small in a large window. It now uses the available space.
