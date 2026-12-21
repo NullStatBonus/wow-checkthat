@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1
+
+- Fixed: **Import a plan.** The paste box stayed small in a large window. It now uses the available space.
+
 ## 1.7.0
 
 - New: **Category controls.** Use the plus button to see steps. Select the title to go to the first open step. Select More to see actions.

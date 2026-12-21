@@ -58,6 +58,10 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Log: `[ct] run started`.
 3. **Choose a plan.** Type `/ct import` again, open the "Choose a plan" list, then press Escape.
    Check: the editable import window is titled "Import a plan" and has a plan selector. The list shows "CheckThat self-test (built-in)" first and only once. Escape closes the list. The import window stays open and the current step stays selected.
+   Log: no new `imported plan` or `run started` entry.
+
+   **Resize a draft.** With a long plan string in the paste box, drag the bottom-right corner down.
+   Check: the box grows below the selector. Your text stays in place. Import and Cancel stay below the box.
    Log: no new `imported plan` or `run started` entry. Close the import window with Cancel before the next check.
 4. **Run button.** Open the second step and click Run. The button sits inside the card beside the first command.
    Check: chat shows a status line, and the card moves on by itself without Pass.

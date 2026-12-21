@@ -36,7 +36,7 @@ CheckThat never plays for you. Every in-game action stays a real player click or
 ![Lua verifies row 12 was saved. Chromium checks visibility and clicks. A player checks the full label after reloading WoW.](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/workflow.png)
 
 - **Building an addon?** Pair this addon with the open-source CLI toolkit on GitHub (`https://github.com/NullStatBonus/wow-checkthat`) to run fast offline Lua unit tests (`ct test`), catch Era vs. Forever API splits, record real Blizzard API answers, and generate CI reports. Start with the [10-minute Quick Start](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md) or the [Testing Cookbook](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/recipes.md).
-- **Testing an addon in WoW?** Install CheckThat, type `/ct import`, and paste the `!CT1!` plan string an author sent you or pick **CheckThat self-test (built-in)**. Version 2 plans need CheckThat 1.6.0 or newer. You do not need any external tools.
+- **Testing an addon in WoW?** Install CheckThat, type `/ct import`, and paste the `!CT1!` plan string an author sent you or pick **CheckThat self-test (built-in)**. Enlarge the import window to see more of a long plan. Version 2 plans need CheckThat 1.6.0 or newer. You do not need any external tools.
 
 ### For addon developers (GitHub toolkit)
 

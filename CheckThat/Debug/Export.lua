@@ -32,7 +32,7 @@ local function prompt(lib, title, content, onAccept, label, hint, opts)
         title = title, width = 520, height = 430,
         closed = function() request = nil end,
         status = function() return request.hint end,
-        render = function(body, width)
+        render = function(body, width, _, available)
             if not field then
                 dropdown = assert(lib.NewControl(body, { kind = "dropdown", choices = choices,
                     title = L["Choose a plan"], get = function() return nil end,
@@ -46,7 +46,8 @@ local function prompt(lib, title, content, onAccept, label, hint, opts)
                 dropdown.frame:SetPoint("TOPLEFT")
                 field.frame:SetPoint("TOPLEFT", dropdown.frame, "BOTTOMLEFT", 0, -12)
             end
-            return dropdown.Refresh(width) + field.Refresh(width) + 12
+            local top = dropdown.Refresh(width) + 12
+            return top + field.Refresh(width, nil, math.max(0, available - top))
         end }))
     window.Open(ns.Adapter.KeyboardFocus())
     assert(window.frame:IsVisible() and field)

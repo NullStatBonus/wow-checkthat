@@ -125,7 +125,7 @@ After a reload that resumes a step, the card SHALL say "Reloaded" in the hint li
 - **THEN** the hint line says Reloaded and chat confirms the resume
 
 ### Requirement: Import screen offers recent plans
-The import screen SHALL be titled "Import a plan" and SHALL offer a text box for a pasted plan string and a "Choose a plan" dropdown. The dropdown SHALL list "CheckThat self-test (built-in)" first, then up to 8 plans used before, newest first without duplicates. A recent entry for the built-in plan SHALL be left out. Choosing a recent plan SHALL make it the current plan, open the checklist window with Start run, and move it to the front of the list. A plan whose stored copy is gone SHALL be left out of the list.
+The "Import a plan" window SHALL offer a paste box and a "Choose a plan" dropdown. This list SHALL show "CheckThat self-test (built-in)" first, then up to eight recent plans, newest first, without duplicates or missing plans. Choosing a recent plan SHALL make it current, open the checklist with Start run and move it to the front of recent plans. The paste box SHALL receive the space below the selector and gap. Resizing SHALL keep the draft and actions available.
 
 #### Scenario: Pick a recent plan
 - **WHEN** the player opens Import a plan and chooses a plan from the dropdown
@@ -134,6 +134,15 @@ The import screen SHALL be titled "Import a plan" and SHALL offer a text box for
 #### Scenario: No history
 - **WHEN** no plan was imported before
 - **THEN** the dropdown lists only the built-in self-test
+
+#### Scenario: Paste a long plan
+- **WHEN** a player pastes a long plan and enlarges the import window
+- **THEN** the editor uses the additional space, keeps the draft and scrolls the text inside the editor
+- **AND** Import and Cancel stay available below the text
+
+#### Scenario: Earlier shared library loads first
+- **WHEN** a prior minor 17 copy ignores the requested editor height
+- **THEN** the player can still use the smaller editor, cancel a draft or submit a valid plan
 
 ### Requirement: A new plan takes focus
 Importing a plan, or choosing one from Recent plans, SHALL make it the pending plan. While a plan is pending the card SHALL show it with Start run, whether no run exists, the last run is complete, or a run is unfinished. With an unfinished run the card SHALL also offer Resume run; Resume SHALL return to that run unchanged. Starting a run SHALL clear the pending plan.

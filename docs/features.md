@@ -42,7 +42,7 @@ On the active run card, click **Menu** next to the CheckThat title. Click it aga
 
 Select **+ Add note** to write up to 200 bytes. Choose **Save** to keep it for the current attempt. Choose **Cancel** or press Escape in the field to discard the draft. Scrolling preserves your draft. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
 
-- **Import...** opens the same box as the Import a plan button, with the built-in self-test and your recent plans. It leaves the run alone until you import or pick a plan.
+- **Import...** opens the same box as the Import a plan button, with the built-in self-test and your recent plans. Enlarge the import window to see more of a long plan. The paste box keeps your draft. Your run stays in place until you import or pick a plan.
 - **Settings** opens [Home](settings.md#opening-settings). Close settings to return to the same step with your results intact.
 - **End run...** see [End run](#end-run).
 - **Clear plan...** see [Clear plan](#clear-plan).
