@@ -14,6 +14,7 @@ function UI.Selector(lib, widget, details)
         local menu = assert(lib.NewActionMenu(frame))
         local button, choices
         local function open()
+            if menu.frame:IsShown() then return menu.Close() end
             local selected = widget.get()
             for _, item in ipairs(choices) do item.checked = item.id == selected end
             menu.Open(button.buttons[1], choices, function(id)

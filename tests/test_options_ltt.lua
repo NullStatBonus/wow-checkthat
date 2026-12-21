@@ -321,6 +321,10 @@ for _, client in ipairs({ "era", "forever" }) do
                 T.ok(pick.info:GetText():find(page.id == "home" and "passed" or "ID", 1, true))
                 pick.button.buttons[1]:Click()
                 T.ok(pick.menu.buttons[1]:IsVisible())
+                pick.button.buttons[1]:Click()
+                T.ok(not pick.menu.frame:IsShown(), page.id .. " second click closes the selector")
+                pick.button.buttons[1]:Click()
+                T.ok(pick.menu.buttons[1]:IsVisible())
                 pick.menu.Close()
             elseif page.id == "advanced" then
                 local tabs = assert(view.tabs)
