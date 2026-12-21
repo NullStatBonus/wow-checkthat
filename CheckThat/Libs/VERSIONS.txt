@@ -14,7 +14,7 @@ Modules (MAJOR, MINOR as read from the shipped files):
   AceDB-3.0               40
   AceConsole-3.0          7
   AceConfigRegistry-3.0 22
-  LibThatThat-1.0        17   (commit 0a862587c00875561730170d52ca562f95a86927)
+  LibThatThat-1.0        17   (commit 793d01fd8cdda5ee18992f908873db8327a7e2f1)
   Source: https://github.com/NullStatBonus/wow-libthatthat
   See LibThatThat-1.0/Versions.lua for the generated inventory and LibThatThat-1.0/LICENSE.
 
