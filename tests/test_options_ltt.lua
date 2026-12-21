@@ -270,13 +270,13 @@ for _, client in ipairs({ "era", "forever" }) do
         ns.Options.Open("about")
         T.eq(view.id, "about")
         T.eq(view.status, nil, "the shared About diagnostics renderer must load")
-        T.ok(about and about.copyControl and not about.detail:IsShown())
-        about.toggle:Click()
-        T.ok(about.detail:IsShown(), "the diagnostics list expands")
+        T.ok(about and about.copyControl and about.form.frame:IsVisible())
+        T.ok(about.cells[1][1]:IsVisible(), "library versions are shown immediately")
+        T.ok(about.cells[1][4]:GetText():find("Matching",1,true))
         T.eq(view.status, nil)
         T.eq(view.tabs.buttons[2].title:GetText(), "CLI")
         view.tabs.buttons[2]:Click()
-        T.ok(not about.toggle:IsVisible())
+        T.ok(not about.form.frame:IsVisible())
         T.eq(view.status, nil, "CLI renders")
         local appearancePage
         for _, page in ipairs(config.pages) do
@@ -312,7 +312,17 @@ for _, client in ipairs({ "era", "forever" }) do
             T.ok(page.render and not page.path, page.id)
             T.ok(ns.Options.Open(page.id))
             T.eq(view.status, nil, page.id .. " renders without recovery")
-            if page.id == "advanced" then
+            if page.id == "home" or page.id == "plans" then
+                local pick
+                for _,row in ipairs(view.form.rows) do
+                    if row.info and row.menu then pick = row end
+                end
+                T.ok(pick and pick.frame:IsVisible(), "stacked selector")
+                T.ok(pick.info:GetText():find(page.id == "home" and "passed" or "ID", 1, true))
+                pick.button.buttons[1]:Click()
+                T.ok(pick.menu.buttons[1]:IsVisible())
+                pick.menu.Close()
+            elseif page.id == "advanced" then
                 local tabs = assert(view.tabs)
                 T.eq(#tabs.buttons, 3)
                 local runs = view.form
@@ -326,7 +336,7 @@ for _, client in ipairs({ "era", "forever" }) do
                     T.eq(runs.frame:IsVisible(), i == 1)
                 end
                 local debugForm, reports = view.form, 0
-                local report = debugForm.rows[3].buttons[1]
+                local report = debugForm.rows[6].buttons[1]
                 local output = ns.Export.Show
                 H.stub(ns.Export, "Show", function() reports = reports + 1 end)
                 report:Click()

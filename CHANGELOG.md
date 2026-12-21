@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.4
+
+- Changed: **Home and Plans.** Pick a saved run or plan above its summary. Category counts align on the right.
+- Changed: **Plans.** Unload plan keeps saved runs, results and recent plans.
+- Changed: **Advanced.** Debug separates recording, reports and clearing.
+- Changed: **About.** Getting started and library versions appear together.
+
 ## 1.7.3
 
 - Changed: **Windows.** Keep past runs on Home and plan selection and start controls on Plans.

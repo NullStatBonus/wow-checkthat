@@ -16,20 +16,26 @@ You can also type `/ct settings` to open Home, jump to a page with `/ct settings
 
 | Page | What it holds |
 | --- | --- |
-| **Home** | Current run (categories with their state, open the checklist, view or export results), Start a run (import a plan, pick a plan, pick categories, Start run), and Past runs. |
-| **Plans** | Remove a plan. |
+| **Home** | Select a past run to see its counts. Continue the current checklist, review results or export them. |
+| **Plans** | Import or select a plan, choose categories, start a run or unload the plan. |
 | **Appearance** | Size and opacity, position, Lock position, Reset position, **Play result sounds** (on by default), and sound samples. |
 | **Advanced** | On **Runs & macro**, set **Runs to keep** or enable [Keep the CT macro on the current step](features.md#macro-that-follows-the-step). On **Self-check**, enable [Run addon self-checks after login](features.md#entry-points). Both switches default to off. On **Debug**, record debug information or show the report. |
 | **Profiles** | The profile in use, with controls to switch, reset, create, copy or delete profiles. Characters can share a profile or use their own. |
-| **About** | Read version and command help, use **Show versions and providers** to inspect libraries or open **Show debug report**. |
+| **About** | Read the getting started guide and compare embedded and active libraries. Choose **CLI** for commands. |
 
 ## Home
 
-The checklist and Home share your selected plan. Importing a plan or choosing a recent one selects it on both screens and returns the category list to its first page. Canceling or failing an import keeps your previous selection.
-
-Starting from Home, the checklist or Choose categories asks before replacing an active run. Cancel to keep working. The explicit `/ct start <addon>` command still starts directly.
+Select a saved run to see its counts, character and ended status. Open it to change the checklist. Selecting a row alone preserves the active run.
 
 When you open a finished run from Past runs, **Viewing saved run** names the plan and run used by **View results** and **Export results**. Select **Return to active run** to continue the unfinished checklist at the same step.
+
+## Plans
+
+The checklist and Plans share your selected plan. Importing a plan or choosing a recent one selects it on both screens and returns the category list to its first page. Canceling or failing an import keeps your previous selection.
+
+Starting from Plans, the checklist or Choose categories asks before replacing an active run. Cancel to keep working. The explicit `/ct start <addon>` command still starts directly.
+
+**Unload plan** keeps the recent list and all saved results. The built-in self-test stays available through **Import a plan**.
 
 ## Appearance
 

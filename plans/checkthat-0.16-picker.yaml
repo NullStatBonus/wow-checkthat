@@ -89,20 +89,20 @@ sections:
       scope: attempt
       label: The fixture plan was imported again
   - id: ct16p.home
-    title: Home pages 24 categories at a time
+    title: Plans pages 24 categories at a time
     action:
       kind: manual
       text:
-      - Type |cff99ccff/ct settings home|r.
-      - Under |cffffd100Start a run|r pick the plan |cffffd100Picker fixture, 26 categories|r.
+      - Type |cff99ccff/ct settings plans|r.
+      - Under |cffffd100Imported plans|r pick the plan |cffffd100Picker fixture, 26 categories|r.
       - Look at the list.
       - Select |cffffd100Next page|r.
       - Look again.
       - Select |cffffd100Previous page|r, and tick the box of |cffffd100Category 20|r again.
       commands:
-      - /ct settings home
+      - /ct settings plans
     expect:
-    - Home lists Category 1 to Category 24 and says "Showing 1 to 24 of 26.".
+    - Plans lists Category 1 to Category 24 and says "Showing 1 to 24 of 26.".
     - Category 20 is cleared.
     - Next page lists Category 25 and Category 26 only.
     - After you tick Category 20 again, all 26 are ticked.

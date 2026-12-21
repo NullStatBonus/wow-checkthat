@@ -50,7 +50,7 @@ Appearance SHALL offer card scale (50 to 200), background opacity (0 to 100), te
 - **THEN** no fill or border is drawn
 
 ### Requirement: Home lists past runs
-The Home page SHALL list stored runs in a choice list, newest first, each with date, plan title, character and counts of pass, fail and open steps. Each entry SHALL start with the date and time. Open, Export and Delete SHALL act on the chosen run. Delete SHALL name the run and ask for confirmation. Open on an ended run SHALL show it on the card and SHALL leave the character's current run unchanged. Open on an unfinished run of the character SHALL make it the current run, SHALL start again the attempt it left open, and SHALL ask for confirmation while another unfinished run has the card. Open SHALL be unavailable for an unfinished run of another character. The list and its buttons SHALL NOT draw when no runs are stored.
+The Home page SHALL list stored runs in a choice list, newest first, with a date and plan title per choice. The selected run SHALL show its character and counts below the selector. Category verdict counts SHALL align on the right. Each entry SHALL start with the date and time. Open, Export and Delete SHALL act on the chosen run. Delete SHALL name the run and ask for confirmation. Open on an ended run SHALL show it on the card and SHALL leave the character's current run unchanged. Open on an unfinished run of the character SHALL make it the current run, SHALL start again the attempt it left open, and SHALL ask for confirmation while another unfinished run has the card. Open SHALL be unavailable for an unfinished run of another character. The list and its buttons SHALL NOT draw when no runs are stored.
 
 #### Scenario: Reopen an older run
 - **WHEN** the player chooses Open on an ended run
@@ -95,11 +95,11 @@ Open run SHALL ask the player to accept before it opens a run when this characte
 - **THEN** Open run opens the run without a question
 
 ### Requirement: Past runs mark ended runs
-Each Past runs entry for an ended run SHALL end with `, ended` after the counts. An unfinished run SHALL carry no such marker.
+The selected run summary SHALL end with `, ended` for an ended run. An unfinished run SHALL carry no such marker.
 
 #### Scenario: Ended and open rows
 - **WHEN** Home lists one ended run and one unfinished run
-- **THEN** only the ended run's entry ends with `, ended`
+- **THEN** only the ended run's summary ends with `, ended`
 
 ### Requirement: Macro follow setting
 The settings page SHALL offer "Keep the CT macro on the current step". It SHALL be off by default and stored in the profile. Its help text SHALL say that the macro runs commands only and that the tester still presses a result key. The debug report SHALL show its value as `macroFollow`. Changing it SHALL log `macroFollow on` or `macroFollow off`.
@@ -165,11 +165,11 @@ Each login SHALL print "Profile in use: <name>." A switch to another profile SHA
 - **THEN** it shows `profile = <name>`
 
 ### Requirement: Settings pages use the player's words
-The Plans page SHALL list each plan as "<addon>: <title> (<n> steps, ID <digest>)". The Advanced page SHALL label the login self-check "Run addon self-checks after login"; its saved key SHALL stay `loginCheck`. Its help SHALL say that it runs the self-checks the imported plans name, prints one chat line, runs code from other addons and takes effect at the next login. The About page SHALL say "Guides you through in-game test plans for WoW addons and records evidence for review."
+The Plans selector SHALL show addon and title with the selected step count and ID underneath. Category checkboxes SHALL show step counts on the right. The Advanced page SHALL label the login self-check "Run addon self-checks after login"; its saved key SHALL stay `loginCheck`. Its help SHALL say that it runs the self-checks the imported plans name, prints one chat line, runs code from other addons and takes effect at the next login. The About page SHALL say "Guide a test run and record evidence for review."
 
 #### Scenario: Plans page
 - **WHEN** one plan is imported
-- **THEN** its line shows the step count and "ID" with the digest, and no word "digest"
+- **THEN** its summary shows the step count and "ID" with the digest, and no word "digest"
 
 #### Scenario: Advanced page
 - **WHEN** the player opens Advanced
@@ -187,10 +187,10 @@ Open run, when it replaces the current run, SHALL ask "Open this run? Your curre
 - **THEN** the message says "That run is still open on Tester-Realm." and how to continue it
 
 ### Requirement: Removing a plan in Settings
-Remove plan on the Plans page SHALL remove the loaded plan and keep its runs, their results and the recent list. It SHALL clear a Start screen or import shown for that plan, redraw the card at once and log `plan removed <addon>`.
+Unload plan on the Plans page SHALL remove the loaded plan and keep its runs, their results and the recent list. It SHALL clear a Start screen or import shown for that plan, redraw the card at once and log `plan removed <addon>`.
 
 #### Scenario: Start screen of the removed plan
-- **WHEN** the card shows a plan's Start screen and the player removes that plan in Settings
+- **WHEN** the card shows a plan's Start screen and the player unloads that plan in Settings
 - **THEN** the card no longer shows that Start screen and the debug log has `plan removed <addon>`
 
 ### Requirement: Keep settings reachable during a run
@@ -232,3 +232,10 @@ CheckThat SHALL use the shared Close button for addon windows, explain Settings 
 - **WHEN** a player opens Advanced and inspects Debug
 - **THEN** the recording toggle precedes report and clear actions
 - **AND** closing Settings leaves the selected profile intact
+
+### Requirement: Settings guidance and diagnostics
+About SHALL show getting started instructions and library versions without an extra click. Debug SHALL separate Recording, Debug report and Clear with explanatory text.
+
+#### Scenario: Review support information
+- **WHEN** a player opens About
+- **THEN** the player can compare embedded and active library versions and switch to CLI

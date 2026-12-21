@@ -14,7 +14,7 @@ To find the current contract, start at [agent-integration.md](https://raw.github
 
 ```ct-integration
 doc: 11
-checkthat: 1.7.3
+checkthat: 1.7.4
 api: 5
 plan_revision: 6
 offline_level: 9
@@ -30,7 +30,7 @@ ctx_api: 9
 | `offline_level` | Newest `offline.level` of a plan's offline block. | `offline:` blocks. |
 | `ctx_api` | `ct.API` in `ct test` files: the `ctx` hook API. | `ct test` files. |
 
-CheckThat 1.7.3 labels the active profile in the settings header. The integration rules, bridge, plan and offline APIs stay the same. Existing projects keep their contract stamps. For an in-game handoff, describe the [three category controls](features.md#categories-and-the-tracker) by action. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
+CheckThat 1.7.4 labels the active profile in the settings header. The integration rules, bridge, plan and offline APIs stay the same. Existing projects keep their contract stamps. For an in-game handoff, describe the [three category controls](features.md#categories-and-the-tracker) by action. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
 
 ### Which CheckThat each feature needs
 
@@ -58,7 +58,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 
 Do these steps in order. Stop and ask the author where a step says so.
 
-0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.7.3`. If that version is older than `checkthat:` above, stop and ask the author to update to the matching toolkit ([setup.md](setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
+0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.7.4`. If that version is older than `checkthat:` above, stop and ask the author to update to the matching toolkit ([setup.md](setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
 1. **Read the stamp.** Look in the addon repository's `AGENTS.md` (or `CLAUDE.md` when there is no `AGENTS.md`) for the line `CheckThat integration: doc <n>, api <n>, plan <n>, offline <n>, ctx <n>`. No stamp means every number is 0. The stamp records the contract the integration was last checked against, not the level each offline block declares. `ct validate` and `ct doctor --tools` also read the stamp (`AGENTS.md`, then `CLAUDE.md`) from the current folder and its parents up to the one with `.git`, or from the current folder alone outside a repository, and warn when a number is below the toolkit's. They never fail on it.
 2. **Inventory the addon.** Find the TOC files, the debug log (its saved variable, path, format `strings` or `entries`, buffer cap, and whether it is per character), every existing `CheckThat` reference and integration file, the slash commands (`SLASH_<NAME><n>` globals), `plans/` and each plan's hooks file (`plans/<name>.hooks.lua`), every folder that holds `ct test` files (files that name `ct.test`), any other test harness, `Makefile` targets that run `ct`, CI files, and `.gitignore`. **Ask the author** before you add a slash command, a saved variable, a setting or a debug log the addon does not have, and before a change that raises a plan's `needs` (see the table above).
 3. **Apply each upgrade** in [Upgrades](#upgrades) whose number is above the stamp, oldest first.

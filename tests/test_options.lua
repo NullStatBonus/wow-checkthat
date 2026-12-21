@@ -239,7 +239,7 @@ end)
 test("about lists the commands", function()
     local g = ns.Options.About(5)
     T.ok(g.args.cmd_import and g.args.helpDiagnostics)
-    T.ok(g.args.what.name:find("Guides you through in-game test plans for WoW addons and records evidence for review.", 1, true), g.args.what.name)
+    T.ok(g.args.what.name:find("Guide a test run and record evidence for review.", 1, true), g.args.what.name)
 end)
 
 test("the login self-check setting says what it runs, in plain words", function()

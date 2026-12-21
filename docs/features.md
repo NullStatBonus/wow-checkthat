@@ -61,7 +61,7 @@ Choose Clear plan... in the card menu. CheckThat names the plan and asks first. 
 
 The start screen shows the plan title as its heading, with the count of steps this game client runs and "Ready to test. Select Start run." under it. A plan with no step for this client says "This plan is not for this game client. None of its steps run here." in amber, lists no categories and turns Start run off. With no plan the heading reads "No plan yet" and the line under it says "Select Import a plan to try the built-in self-test or paste a plan string." The start screen is always full width, also when a run is minimized, and its first button sits at the left edge. Under the step count a grey line lists the variables the plan reads: each log source's `global`, each `global-value` check's name and each `frame-text` check's name, sorted, up to six and then "and N more". It reads "Reads: MyAddonDB, OtherAddonDB. A results string can include what they hold." A `frame-shown` check is not listed: it saves only whether the frame is shown. A plan that reads none shows no line.
 
-Open `/ct import`. Paste a `!CT1!` string and select **Import**, or open **Choose a plan** to load **CheckThat self-test (built-in)** or a recent plan. Selecting a plan imports it immediately. A successful import selects the same plan on Home and the checklist. Starting from either screen or Choose categories asks before replacing an active run. The explicit `/ct start <addon>` command still starts directly.
+Open `/ct import`. Paste a `!CT1!` string and select **Import**, or open **Choose a plan** to load **CheckThat self-test (built-in)** or a recent plan. Selecting a plan imports it immediately. A successful import selects the same plan on Plans and the checklist. Starting from either screen or Choose categories asks before replacing an active run. The explicit `/ct start <addon>` command still starts directly.
 
 An invalid string stays in the editor so you can correct it. The 120,000-byte limit includes surrounding spaces. **Cancel** closes the window without importing. If the copy window is unavailable, close the active dialog and try the copy command again.
 
@@ -69,7 +69,7 @@ The self-test comes from `plans/selftest.yaml`. Importing it again uses the stor
 
 Debug log: `plan cleared <addon>`.
 
-**Remove plan** in Settings > Plans removes a loaded plan and keeps its runs, their results and the recent list. An open Start screen of that plan goes at once. Debug log: `plan removed <addon>`.
+**Unload plan** in Settings > Plans removes a loaded plan and keeps its runs, their results and the recent list. An open Start screen of that plan goes at once. Debug log: `plan removed <addon>`.
 
 ## End run
 

@@ -1182,6 +1182,72 @@ local function compactAbout(parent,view,strings)
     end
 end
 
+-- Opt-in summary for hosts with separate About and command tabs.
+function gallery.aboutSummary(parent,width,pins,s)
+    for _,key in ipairs({"heading","purpose","gettingStarted","guide","libraryHelp","library","status"}) do
+        if not validText(s[key]) then return nil,key end
+    end
+    local form=lib.NewForm(parent,{
+        {heading=s.heading},{description=s.purpose},
+        {heading=s.gettingStarted},{description=s.guide},
+        {heading=s.libraries},{description=s.libraryHelp},
+    },nil,{headings="rule"})
+    form.frame:SetPoint("TOPLEFT")
+    local view={form=form,cells={}}
+    local headers={s.library,s.embedded,s.active,s.status}
+    if s.onCopy then
+        view.copyControl=lib.NewControl(parent,{kind="button",title=s.copyTitle,run=function()
+            if parent:IsVisible() and not gallery.covered(parent) then s.onCopy() end
+        end})
+    end
+    function view.Refresh(w)
+        if w~=nil and not atLeast(w,180) then return nil,"width" end
+        width=w or width
+        local rows,reason=lib.LibraryVersions(pins)
+        if not rows then return nil,reason end
+        local y=form.Refresh(width)+6
+        local stacked=width<430
+        local col=math.floor(width*.19)
+        local widths={width-3*col,col,col,col}
+        for _,cells in pairs(view.cells) do
+            for _,cell in ipairs(cells) do cell:Hide() end
+        end
+        for i=stacked and 1 or 0,#rows do
+            local row=rows[i]
+            local values=row and {row.major,tostring(row.embedded),tostring(row.active or "—"),s[row.status]} or headers
+            local cells=view.cells[i] or {}
+            view.cells[i]=cells
+            local x,h=0,0
+            for j,value in ipairs(values) do
+                local cell=cells[j] or label(parent,"GameFontHighlightSmall","",0,0,width)
+                cells[j]=cell
+                cell:ClearAllPoints()
+                cell:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+                cell:SetWidth(stacked and width or widths[j]-6)
+                cell:SetText(stacked and j>1 and headers[j].."  "..value or value)
+                if not row then cell:SetTextColor(.98,.82,.53)
+                elseif j~=4 then cell:SetTextColor(.9,.92,.95)
+                elseif row.status=="matching" then cell:SetTextColor(.5,.88,.64)
+                else cell:SetTextColor(1,.75,.38) end
+                cell:Show()
+                if stacked then y=y+cell:GetStringHeight()+3
+                else x=x+widths[j]; h=math.max(h,cell:GetStringHeight()) end
+            end
+            y=y+h+8
+        end
+        if view.copyControl then
+            local button=view.copyControl.frame
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT",parent,"TOPLEFT",0,-y)
+            y=y+view.copyControl.Refresh(width)
+        end
+        view.height=y
+        return true
+    end
+    view.Refresh()
+    return view
+end
+
 -- First pin stays visible. Hosts provide localized labels for the expandable list.
 function lib.NewAbout(parent, width, pins, strings)
     if not parent or not atLeast(width, 180) or type(strings) ~= "table"
@@ -1191,6 +1257,7 @@ function lib.NewAbout(parent, width, pins, strings)
     end
     local compact=aboutCopy(pins,strings)
     if compact==nil then return nil,"copy" end
+    if strings.heading~=nil then return gallery.aboutSummary(parent,width,pins,strings) end
     local title = label(parent, compact and "GameFontHighlightSmall" or "GameFontHighlight", "", 0, 0, width)
     local detail = label(parent, "GameFontHighlightSmall", "", 0, 0, width)
     local expanded = false
@@ -2637,7 +2704,7 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         hint:SetPoint("TOPLEFT",x,-y)
         hint:SetWidth(width)
         hint:SetText(page.help or "")
-        if page.help then y = y+hint:GetStringHeight()+8 end
+        if page.help then y = y+hint:GetStringHeight()+(page.id=="profiles" and 8 or 18) end
         place(area,f,x,y,width,math.max(50,h-y-20))
         return width
     end
@@ -6968,7 +7035,8 @@ local function selectionControl(parent,o)
     local command=kind=="button" or kind=="icon" or kind=="row"
     if not (grouped or menu or command or kind=="toggle" or kind=="disclosure") then return nil,"kind" end
     local trigger=kind=="button" or menu
-    local quiet=(kind=="button" or kind=="dropdown") and o.emphasis=="quiet"
+    local plain=kind=="button" and o.emphasis=="plain"
+    local quiet=plain or ((kind=="button" or kind=="dropdown") and o.emphasis=="quiet")
     local tabs=kind=="tabs" and o.tabStyle=="underline"
     if o.tabStyle~=nil and not tabs then return nil,"tabStyle" end
     if o.accent~=nil and (kind~="button" or not rgb(o.accent)) then return nil,"accent" end
@@ -7114,6 +7182,10 @@ local function selectionControl(parent,o)
             local b=v.buttons[i]
             if not b then
                 b=collectionRow(f,trigger or kind=="icon",bareIcon)
+                if plain then
+                    b.manualHover:SetAlpha(0)
+                    b:GetPushedTexture():SetAlpha(0)
+                end
                 if o.accent then
                     local mark=b:CreateTexture(nil,"OVERLAY")
                     mark:SetPoint("BOTTOMLEFT",5,2)
@@ -7163,7 +7235,7 @@ local function selectionControl(parent,o)
             end
             local key=grouped and item.id or nil
             b:Bind(text,function(keyboard) if b:IsVisible() then activate(key,keyboard) end end,on,reason)
-            if quiet or (tabs and not on) then b.title:SetTextColor(.65,.85,.95) end
+            if (quiet and not plain) or (tabs and not on) then b.title:SetTextColor(.65,.85,.95) end
             if kind=="button" and o.indicator and not v.arrow then v.arrow=dropdownIndicator(b,o) end
             -- Resize supplies exact dimensions for table headers and toolbars.
             if kind=="button" and not buttonHeight then
