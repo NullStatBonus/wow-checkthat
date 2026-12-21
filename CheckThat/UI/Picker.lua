@@ -11,7 +11,7 @@ local v = {owner = Picker, titleText = L["Choose categories"], name = "CheckThat
 Picker.window = v
 
 local function active()
-    return v.body:IsVisible() and v.addon == (App.db.ui.pendingStart or App.db.ui.lastImport)
+    return v.body:IsVisible() and v.addon == App.PendingPlan()
         and v.plan == App.db.plans[v.addon]
 end
 

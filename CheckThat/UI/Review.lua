@@ -226,7 +226,9 @@ local function build(lib)
         status=function()
             local run = live()
             if not run then return L["There is no run."] end
-            return L["%s · %s"]:format(run.client or L["Unknown"], ns.Slash.Esc(App.RunText(runId)))
+            local title = ns.Slash.Esc(App.RunText(runId))
+            if run.endedAt then title = L["%s · %s"]:format(runId, title) end
+            return L["%s · %s"]:format(run.client or L["Unknown"], title)
         end,
         actions={
             { title=L["Export results"], run=function(v)

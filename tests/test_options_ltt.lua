@@ -34,6 +34,7 @@ for _, client in ipairs({ "era", "forever" }) do
             if rows[2] and rows[2].heading == "Size and opacity" then appearance = form end
             return form
         end)
+        H.stub(lib, "NewFeaturePage", function() error("About descriptions must not navigate") end)
         H.stub(lib, "NewAbout", function(...)
             about = assert(createAbout(...))
             return about
@@ -264,7 +265,7 @@ for _, client in ipairs({ "era", "forever" }) do
         ns.Options.Open("about")
         T.eq(view.id, "about")
         T.eq(view.status, nil, "the shared About diagnostics renderer must load")
-        T.ok(about and not about.detail:IsShown())
+        T.ok(about and about.copyControl and not about.detail:IsShown())
         about.toggle:Click()
         T.ok(about.detail:IsShown(), "the diagnostics list expands")
         T.eq(view.status, nil)

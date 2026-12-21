@@ -113,7 +113,7 @@ test("removing a plan clears its Start screen, refreshes the card and logs it (#
     local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
     T.ok(ns.App.ImportPlan(s))
     local ui = ns.App.db.ui
-    ui.pendingStart = "DontDoThat"; ui.lastImport = "DontDoThat"; ns.Options.state.pick = "DontDoThat"
+    ui.pendingStart = "DontDoThat"; ui.lastImport = "DontDoThat"
     local refreshed = 0
     H.stub(ns.Card, "Refresh", function() refreshed = refreshed + 1 end)
     H.stub(ns.addon.db.profile, "debug", true)
@@ -121,7 +121,7 @@ test("removing a plan clears its Start screen, refreshes the card and logs it (#
     ns.Options.state.remove = "DontDoThat"
     g.args.remove.func()
     T.ok(ns.App.db.plans.DontDoThat == nil)
-    T.eq(ui.pendingStart, nil); T.eq(ui.lastImport, nil); T.eq(ns.Options.state.pick, nil)
+    T.eq(ui.pendingStart, nil); T.eq(ui.lastImport, nil); T.eq(ns.Options.Home(1).args.pick.get(), nil)
     T.eq(refreshed, 1, "the card redraws at once")
     local logged
     for _, e in ipairs(ns.Log.Entries()) do if e.msg:find("plan removed DontDoThat", 1, true) then logged = true end end
@@ -129,7 +129,7 @@ test("removing a plan clears its Start screen, refreshes the card and logs it (#
 end)
 test("home start button needs an imported plan", function()
     local g = ns.Options.Home(1)
-    H.stub(ns.Options.state, "pick", nil)
+    H.stub(ns.App.db, "plans", {})
     T.ok(g.args.start.disabled())
     g.args.pick.set(nil, "RemovedPlan")
     T.ok(g.args.start.disabled(), "a stale selection is not an imported plan")
@@ -253,8 +253,86 @@ local function importCats(n)
     for i = 1, n do p.sections[i] = { id = "c" .. i, title = "Cat " .. i, steps = { stp("s" .. i .. "a"), stp("s" .. i .. "b") } } end
     assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p))))
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil; ns.App.db.ui.cleared = nil
-    ns.Options.state.pick = "KeepThat"
 end
+test("Home and the card share a pending plan and reset category paging only after import succeeds", function()
+    importCats(30)
+    local app, g = ns.App, ns.Options.Home(1).args
+    local nextPlan = { kind = "plan", ct = 1, addon = "CheckThat", title = "Second", sections = {} }
+    for i=1,30 do nextPlan.sections[i] = { id = "c"..i, title = "New "..i, steps = { stp("t"..i) } } end
+    local paste, choose
+    H.stub(ns.Export, "Prompt", function(_, _, accept, _, _, _, extra) paste, choose = accept, extra.onChoose end)
+    g.pick.set(nil, "KeepThat")
+    g.pickNext.func()
+    g.import.func()
+    T.eq(g.pick.get(), "KeepThat", "opening without accepting keeps the selection")
+    T.eq(paste("invalid"), false)
+    T.eq(g.pick.get(), "KeepThat")
+    T.eq(g.cat1.name(), "Cat 25: 2 steps")
+    T.ok(paste(assert(ns.Codec.Encode(nextPlan))))
+    local second = app.db.plans.CheckThat.digest
+    T.eq(g.pick.get(), "CheckThat")
+    T.eq(g.cat1.name(), "New 1: 1 step")
+    T.ok(g.start.name():find("Second", 1, true))
+    g.start.func()
+    T.eq(app.Current().planDigest, second)
+    app.End()
+    g.pick.set(nil, "KeepThat")
+    T.eq(app.db.ui.pendingStart, "KeepThat")
+    g.pickNext.func()
+    g.import.func()
+    T.ok(choose(second))
+    T.eq(g.pick.get(), "CheckThat")
+    T.eq(g.cat1.name(), "New 1: 1 step")
+    ns.Card.StartPicked()
+    T.eq(app.Current().planDigest, second)
+end)
+test("Home identifies the viewed run and returns to active progress, Start asks before replacement", function()
+    importCats(3)
+    local app, g = ns.App, ns.Options.Home(1).args
+    local past = assert(app.Start("KeepThat"))
+    app.End()
+    local live = assert(app.Start("KeepThat"))
+    app.Begin()
+    assert(app.Verdict("skip"))
+    app.Begin()
+    local revision = live.revision
+    assert(app.OpenRun(past.runId))
+    T.eq(g.h_run.name(), "Viewing saved run")
+    T.ok(g.runStatus.name():find(past.runId, 1, true))
+    T.ok(g.runStatus.name():find(past.planTitle, 1, true))
+    local shown, note
+    H.stub(ns.Review, "Show", function(id) shown=id end)
+    H.stub(ns.Export, "Show", function(_, _, text) note=text end)
+    g.review.func()
+    T.eq(shown, past.runId)
+    g.export.func()
+    T.ok(note:find(past.runId, 1, true) and note:find(past.planTitle, 1, true))
+    T.ok(not g.returnActive.hidden())
+    g.returnActive.func()
+    T.eq(g.h_run.name(), "Current run")
+    T.ok(g.returnActive.hidden())
+    T.eq(app.Current(), live)
+    T.eq(live.revision, revision)
+    T.eq(live.steps.s1a.verdict, "skip")
+    local accept, message
+    H.stub(ns.Adapter, "Confirm", function(text, yes) message,accept = text,yes; return true end)
+    g.start.func()
+    T.ok(message:find("active run", 1, true))
+    T.eq(app.Current(), live)
+    importCats(2)
+    app.OpenRun(live.runId)
+    accept()
+    T.eq(app.Current(), live, "a replaced plan invalidates consent")
+    accept = nil
+    ns.Card.StartPicked()
+    T.ok(accept)
+    T.eq(app.Current(), live)
+    accept()
+    local fresh = app.Current()
+    T.ok(fresh ~= live)
+    accept()
+    T.eq(app.Current(), fresh, "an answer cannot start a second run")
+end)
 test("home lists one checkbox per category in plan order, all checked, hidden for one category", function()
     importCats(3)
     local g = ns.Options.Home(1)

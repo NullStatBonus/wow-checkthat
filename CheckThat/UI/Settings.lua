@@ -39,19 +39,28 @@ function UI.Appearance(lib)
 end
 
 function UI.About(lib)
-    local args = ns.Options.About(6).args
-    local function lines(...)
-        local result = {}
-        for i = 1, select("#", ...) do result[i] = args[select(i, ...)].name end
-        return table.concat(result, "\n")
+    local args, report = ns.Options.About(6).args, ns.Options.Advanced(4).args.report
+    local rows = { { heading = args.version.name }, description(args.what.name) }
+    for _, key in ipairs({ "h_cmds", "cmd_ct", "cmd_import", "cmd_start", "cmd_debug", "cmd_log",
+        "h_help", "helpAppearance", "helpRuns", "helpDiagnostics", "commandHelp" }) do
+        local item = args[key]
+        rows[#rows + 1] = item.type == "header" and { heading = item.name } or description(item.name)
     end
-    return lib.NewFeaturePage({
-        { id = "home", title = L["CheckThat"], description = lines("version", "what") },
-        { id = "plans", title = args.h_cmds.name, description = lines("cmd_ct", "cmd_import", "cmd_start") },
-        { id = "advanced", title = args.h_help.name, description = lines("cmd_debug", "cmd_log", "helpAppearance", "helpRuns", "helpDiagnostics", "commandHelp") },
-    }, ns.LibThatThatPins, {
-        libraries = L["Show versions and providers"], embedded = L["Embedded"], active = L["Active"],
-        missing = L["Missing"], older = L["Older"], newer = L["Newer"], matching = L["Matching"],
-        available = L["Available"], unavailable = L["Unavailable"],
-    })
+    local about, form
+    return function(body, width, view)
+        if not about then
+            about = assert(lib.NewAbout(body, width, ns.LibThatThatPins, {
+                libraries = L["Show versions and providers"], embedded = L["Embedded"], active = L["Active"],
+                missing = L["Missing"], older = L["Older"], newer = L["Newer"], matching = L["Matching"],
+                available = L["Available"], unavailable = L["Unavailable"],
+                copyTitle = report.name, onCopy = report.func,
+            }))
+            about.toggle:HookScript("OnClick", function() view.Refresh() end)
+            form = assert(lib.NewForm(body, rows))
+        end
+        assert(about.Refresh(width))
+        local y = about.height + 8
+        form.frame:SetPoint("TOPLEFT", 0, -y)
+        return y + form.Refresh(width)
+    end
 end

@@ -646,6 +646,20 @@ local function inheritedStyle(frame)
     return "steel"
 end
 
+-- Keep the click target full-sized while confining feedback to the glyph.
+local function iconLine(b,layer,width,focus)
+    local line=b:CreateTexture(nil,layer)
+    if focus then
+        line:SetColorTexture(.635,.886,1,1)
+        line:SetPoint("TOP",0,-1)
+    else
+        line:SetColorTexture(1,.82,.47,1)
+        line:SetPoint("BOTTOM",0,1)
+    end
+    line:SetSize(width,2)
+    return line
+end
+
 -- Keep focus independent of hover, selection and the button's palette.
 -- Allocate only on first keyboard use. The dark keyline also works on gold.
 local function ring(b,shown)
@@ -689,6 +703,7 @@ local function takeFocus(b,release)
         b:HookScript("OnEvent",function(_,event)
             if event=="PLAYER_REGEN_DISABLED" then lost() end
         end)
+        if b.bareIcon then b.focusRing={iconLine(b,"OVERLAY",20,true)} end
     end
     b:RegisterEvent("PLAYER_REGEN_DISABLED")
     ring(b,true)
@@ -1120,10 +1135,8 @@ local function compactAbout(parent,view,strings)
     title:SetPoint("TOPLEFT",toggle,"BOTTOMLEFT")
     return function(w,expanded)
         options.title=strings.copyTitle
-        local limit=math.min(w-12,208)
-        local bh=copy.Refresh(limit)
-        local bw=math.min(limit,math.max(96,math.ceil(copy.buttons[1].title:GetStringWidth())+24))
-        if bw<limit then bh=copy.Refresh(bw) end
+        local bh=copy.Refresh(math.min(w-12,208))
+        local bw=frame:GetWidth()
         local stacked=w-bw-14<220
         local left=stacked and w or w-bw-14
         caption:SetWidth(left-20)
@@ -1159,9 +1172,8 @@ function lib.NewAbout(parent, width, pins, strings)
     local layout=compact and compactAbout(parent,view,strings)
     local toggle=view.toggle or textButton(parent)
     view.toggle=toggle
-    if not layout then toggle:SetSize(width,26) end
     function view.Refresh(w)
-        if layout and w~=nil then
+        if w~=nil then
             if not atLeast(w,180) then return nil,"width" end
             width=w
         end
@@ -1187,13 +1199,22 @@ function lib.NewAbout(parent, width, pins, strings)
             view.height=layout(width,expanded)
             return true
         end
+        title:SetWidth(width)
+        detail:SetWidth(width)
         local y = title:GetStringHeight()+8
         toggle:ClearAllPoints()
         toggle:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y)
         toggle:SetText((expanded and "− " or "+ ")..strings.libraries)
+        local tw=gallery.commandWidth(toggle.title,width)
+        toggle:SetWidth(tw)
+        toggle.title:ClearAllPoints()
+        toggle.title:SetPoint("CENTER")
+        toggle.title:SetWidth(tw-16)
+        local th=math.max(26,toggle.title:GetStringHeight()+10)
+        toggle:SetHeight(th)
         detail:ClearAllPoints()
-        detail:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y-34)
-        view.height = y+34+(expanded and detail:GetStringHeight() or 0)
+        detail:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y-th-8)
+        view.height = y+th+8+(expanded and detail:GetStringHeight() or 0)
         return true
     end
     toggle:SetScript("OnClick", function() expanded = not expanded; view.Refresh() end)
@@ -1217,14 +1238,21 @@ function lib.NewActions(parent, width, actions)
     local ok, reason = checkActions(width, actions)
     if not ok then return nil, reason end
     local result = {buttons={}, height=28}
-    local step = (width+8)/#actions
+    local limit = (width+8)/#actions-8
+    local right = width
     for i, action in ipairs(actions) do
         local button = textButton(parent)
-        button:SetPoint("TOPLEFT", parent, "TOPLEFT", (i-1)*step, 0)
-        button:SetSize(step-8, result.height)
         button:SetText(action.title)
+        button:SetSize(gallery.commandWidth(button.title,limit),result.height)
+        gallery.fixedCaption(button)
         button:SetScript("OnClick", action.run)
         result.buttons[action.id] = button
+    end
+    for i=#actions,1,-1 do
+        local button=result.buttons[actions[i].id]
+        right=right-button:GetWidth()
+        button:SetPoint("TOPLEFT",parent,"TOPLEFT",right,0)
+        right=right-8
     end
     return result
 end
@@ -1700,14 +1728,59 @@ local function place(frame, parent, x, y, w, h)
     frame:SetSize(w, h)
 end
 
-local function action(parent, title, run, plain)
+-- Width is a budget. Only the painted button should receive clicks.
+function gallery.commandWidth(font,available,padding)
+    font:SetWordWrap(false)
+    local natural=math.ceil(font:GetStringWidth())+(padding or 28)
+    font:SetWordWrap(true)
+    return math.min(available,228,math.max(80,natural))
+end
+
+-- Pack commands in reading order, then align each line to the trailing edge.
+function gallery.commands(parent,buttons,w,y)
+    local first,used,height=1,0,0
+    local function finish(last)
+        local x=w-used
+        for j=first,last do
+            local b=buttons[j]
+            place(b,parent,x,y,b:GetWidth(),height)
+            x=x+b:GetWidth()+6
+        end
+        y=y+height
+    end
+    for i,b in ipairs(buttons) do
+        local font=b.title
+        font:ClearAllPoints()
+        font:SetPoint("CENTER")
+        font:SetJustifyH("CENTER")
+        local size=gallery.commandWidth(font,w)
+        if used>0 and used+6+size>w then
+            finish(i-1)
+            first,used,height=i,0,0
+            y=y+6
+        end
+        font:SetWidth(math.max(1,size-20))
+        b:SetWidth(size)
+        used=used+(used>0 and 6 or 0)+size
+        height=math.max(height,30,font:GetStringHeight()+12)
+    end
+    finish(#buttons)
+    return y
+end
+
+local function action(parent, title, run, plain, bareIcon)
     local b = CreateFrame("Button", nil, parent)
     b.title = label(b,"GameFontHighlight",title,12,0,100)
     b.title:SetPoint("BOTTOMRIGHT",b,"BOTTOMRIGHT",-10,0)
     b.title:SetWidth(0)
     b.fill = color(b,.18,.14,.08,.8)
     b.mark = stripe(b)
-    if not plain then
+    if bareIcon then
+        b.bareIcon=true
+        b.fill:Hide()
+        b:SetHighlightTexture(iconLine(b,"HIGHLIGHT",12))
+        b:SetPushedTexture(iconLine(b,"BORDER",20))
+    elseif not plain then
         commandFace(b,parent)
         b.title:SetJustifyH("CENTER")
     else b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") end
@@ -1821,11 +1894,6 @@ function lib.NewFeaturePage(entries, pins, strings)
         end
         if page.about then
             local about = page.about
-            if not compact then
-                about.title:SetWidth(width)
-                about.detail:SetWidth(width)
-                about.toggle:SetWidth(width)
-            end
             assert(about.Refresh(width))
             if y>0 then y=y+8 end
             place(page.area,body,0,y,width,about.height)
@@ -2424,7 +2492,8 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
                     get=function()return view.id end,set=function(id)view.Select(id)end}))
                 view.picker=picker
             end
-            place(picker.frame,f,16,60,w-32,picker.Refresh(w-32))
+            local pw=math.min(228,w-32)
+            place(picker.frame,f,16,60,pw,picker.Refresh(pw))
             picker.frame:Show()
         else
             if picker then picker.Clear() end
@@ -3239,7 +3308,7 @@ local function rowOpacity(b,background,text,icon,edge)
     b.fill:SetAlpha(background*fill)
     if b.edges then
         for _,line in ipairs(b.edges) do line:SetAlpha(edge or background) end
-    elseif edge or b.rim then
+    elseif not b.bareIcon and (edge or b.rim) then
         if not b.rim then
             b.rim=borderLines(b)
             for _,line in ipairs(b.rim) do line:SetColorTexture(.53,.41,.24,.85) end
@@ -3251,10 +3320,10 @@ local function rowOpacity(b,background,text,icon,edge)
     b.icon:SetAlpha(icon)
 end
 
-local function collectionRow(parent,command)
+local function collectionRow(parent,command,bareIcon)
     local b=action(parent,"",function(self)
         if self.run and not self.reason then self.run() end
-    end,not command)
+    end,not command or bareIcon,bareIcon)
     b.icon=b:CreateTexture(nil,"ARTWORK")
     b.info=label(b,"GameFontHighlightSmall","",0,0,100)
     b.info:SetTextColor(.8,.77,.7)
@@ -4403,6 +4472,14 @@ local function hint(frame,read)
     frame:HookScript("OnHide",leave)
 end
 
+-- Toolbars and tracker footers have a fixed line height.
+function gallery.fixedCaption(b)
+    b.title:SetWordWrap(false)
+    hint(b,function()
+        if b.title:IsTruncated() then return b.title:GetText() end
+    end)
+end
+
 local function dropdownIndicator(b,o)
     local arrow=CreateFrame("Frame",nil,b)
     arrow:SetSize(12,6)
@@ -4716,7 +4793,7 @@ local function field(parent,o,inline)
         view.reset.title:SetJustifyH("CENTER")
     end
     local compactWidth
-    if o.compact and not inline then
+    if not inline and (o.compact or (kind=="choice" and o.compact~=false)) then
         if kind=="choice" then
             compactWidth=168
             view.control.title:SetWordWrap(false)
@@ -5085,8 +5162,7 @@ function lib.NewStatus(parent)
         button:SetShown(not not run)
         if run then
             button.title:SetText(caption)
-            place(button,f,10,h,w-20,28)
-            h=h+32
+            h=gallery.commands(f,{button},w-10,h)+4
         end
         f:SetSize(w,h)
         return h
@@ -5210,7 +5286,9 @@ function lib.NewWindow(host)
             b.minimum=math.max(b.minimum,b.title:GetStringWidth()+28)
         end
         b.title:SetText(item.title)
-        if host.compactActions then b.preferred=math.max(b.minimum,b.title:GetStringWidth()+28) end
+        if host.compactActions~=false then
+            b.preferred=math.min(228,math.max(b.minimum,math.ceil(b.title:GetStringWidth())+40))
+        end
         b.title:SetWordWrap(true)
     end
     function view.Refresh()
@@ -5881,7 +5959,11 @@ function lib.NewTracker(parent,o)
             scroll:EnableMouseWheel(overflow or scroll.page~=nil)
         end
         f:SetHeight(h)
-        if view.action then place(view.action,f,0,h-30,w,30) end
+        if view.action then
+            local bw=gallery.commandWidth(view.action.title,w)
+            view.action.title:SetWordWrap(false)
+            place(view.action,f,w-bw,h-30,bw,30)
+        end
         place(scroll,f,0,top,width,h-top-bottom)
         body:SetSize(width,extent)
         empty:SetWidth(width-16)
@@ -5893,6 +5975,7 @@ function lib.NewTracker(parent,o)
             local item=view.current
             if item and not item.disabledReason then o.run(item.id) end
         end)
+        gallery.fixedCaption(view.action)
     end
     local restoring
     if o.search~=false then
@@ -6242,17 +6325,18 @@ function lib.NewAppearanceEditor(parent,o)
         width=w or width or 320
         if session and (locked() or owner~=o.move.owner()) then finish(false); return f:GetHeight() end
         local y=layout(width,o.preview and o.preview(f,width)+6 or 0)
-        local function button(b,right,editing)
+        local buttons={}
+        local function button(b,editing)
             if not b then return end
             b:SetShown(editing==(session~=nil))
             b:Update(false,not editing and locked())
-            place(b,f,right and width/2 or 0,y,width/2-4,30)
+            if b:IsShown() then buttons[#buttons+1]=b end
         end
-        button(view.reset,false,false)
-        button(view.move,view.reset~=nil,false)
-        button(view.cancel,false,true)
-        button(view.done,true,true)
-        if view.move or view.reset then y=y+32 end
+        button(view.reset,false)
+        button(view.move,false)
+        button(view.cancel,true)
+        button(view.done,true)
+        if #buttons>0 then y=gallery.commands(f,buttons,width,y)+2 end
         f:SetSize(width,y)
         return y
     end
@@ -6261,6 +6345,7 @@ end
 
 function lib.NewNotificationPreview(parent,o)
     if not widgetHost(parent,o) or not entriesValid(o.samples)
+        or (o.reflow~=nil and type(o.reflow)~="function")
         or (type(o.sounds)~="function" and (type(o.sounds)~="table" or (#o.sounds>0 and not entriesValid(o.sounds))))
         or (o.channels and not entriesValid(o.channels))
         or (o.appearance~=nil and type(o.appearance)~="function")
@@ -6272,11 +6357,17 @@ function lib.NewNotificationPreview(parent,o)
     local function muted()
         if not o.get("enabled") then return collectionText(o,"muted","Enable sound to choose a cue.") end
     end
-    add("sample","Example","choice",{choices=o.samples,get=function() return sample.id end,
-        set=function(id) for _,s in ipairs(o.samples) do if s.id==id then sample=s end end end})
+    local sampleRow={choices=o.samples,get=function() return sample.id end,
+        set=function(id) for _,s in ipairs(o.samples) do if s.id==id then sample=s end end end}
+    add("sample","Example","choice",sampleRow)
+    sampleRow.visible=function()return #o.samples>1 end
     add("enabled","Play a sound","check")
     view.audio=assert(lib.NewSoundPicker(f,{sounds=o.sounds,channels=o.channels,channel=o.channel,
-        muted=o.muted,play=o.play,get=o.get,set=o.set,scope=o.scope,strings=o.strings,disabled=muted}))
+        muted=o.muted,play=o.play,get=o.get,set=o.set,scope=o.scope,strings=o.strings,disabled=muted,
+        reflow=function()
+            view.Refresh()
+            if o.reflow then o.reflow() end
+        end}))
     view.play,view.rows.sound=view.audio.play,view.audio.sound
     view.preview=action(f,collectionText(o,"preview","Preview toast"),function() o.preview(sample) end)
     view.stack=lib.NewToastStack(f,240,1)
@@ -6291,9 +6382,9 @@ function lib.NewNotificationPreview(parent,o)
         local h=view.audio.Refresh(width)
         place(view.audio.frame,f,0,y,width,h)
         y=y+h+6
-        place(view.preview,f,0,y,width,30)
-        f:SetSize(width,y+32)
-        return y+32
+        y=gallery.commands(f,{view.preview},width,y)+2
+        f:SetSize(width,y)
+        return y
     end
     return view
 end
@@ -6409,6 +6500,8 @@ local function selectionControl(parent,o)
     if command and type(o.run)~="function" then return nil,"run" end
     if not command and not widgetHost(parent,o) then return nil,"binding" end
     if kind=="icon" and not o.icon then return nil,"icon" end
+    if o.outline~=nil and (kind~="icon" or type(o.outline)~="boolean") then return nil,"outline" end
+    local bareIcon=kind=="icon" and not o.outline
     local f=CreateFrame("Frame",nil,parent)
     roots[f]=o.buttonStyle
     local v={frame=f,buttons={}}
@@ -6467,7 +6560,7 @@ local function selectionControl(parent,o)
                     disabledReason=function(id)return gallery.value(item.disabledReason,id)end}
             end
             local restore=keyboard and o.emphasis=="secondary" and v.Focus or nil
-            return v.menu.Open(v.buttons[1],entries,activate,width,kind=="multi" and o.keepOpen,restore)
+            return v.menu.Open(v.buttons[1],entries,activate,v.buttons[1]:GetWidth(),kind=="multi" and o.keepOpen,restore)
         else o.set(not o.get()) end
         v.Refresh()
     end
@@ -6516,6 +6609,7 @@ local function selectionControl(parent,o)
     function v.Refresh(w)
         w=w or width or o.width or 160
         if not atLeast(w,24) then return nil,"width" end
+        if kind=="icon" then w=math.min(w,o.width or 32) end
         width=w
         if (menu or grouped) and not entriesValid(o.choices) then return nil,"choices" end
         local previous=scope
@@ -6525,12 +6619,13 @@ local function selectionControl(parent,o)
         if focused and (focused>count or previous~=scope) then v.Blur() end
         local cols=math.max(1,math.min(count,math.floor((width+4)/(o.minWidth or 94))))
         local bw=(width+4)/cols-4
+        if menu then bw=math.min(228,bw) end
         local h=28
         for i=1,count do
             local b=v.buttons[i]
             if not b then
-                b=collectionRow(f,kind=="button" or kind=="icon" or menu)
-                if not b.buttonStyle then b:SetPushedTexture("Interface\\Buttons\\UI-Listbox-Highlight2") end
+                b=collectionRow(f,trigger or kind=="icon",bareIcon)
+                if not bareIcon and not b.buttonStyle then b:SetPushedTexture("Interface\\Buttons\\UI-Listbox-Highlight2") end
                 v.buttons[i]=b
             end
             if trigger and b.emphasis~=o.emphasis then
@@ -6565,6 +6660,11 @@ local function selectionControl(parent,o)
             end
             local key=grouped and item.id or nil
             b:Bind(text,function(keyboard) if b:IsVisible() then activate(key,keyboard) end end,on,reason)
+            -- Resize supplies exact dimensions for table headers and toolbars.
+            if kind=="button" and not buttonHeight then
+                bw=gallery.commandWidth(b.title,bw,item.icon and 48 or 28)
+                b.title:SetMaxLines(0)
+            end
             if o.scope or grouped then gallery.scopeClick(b,scope,key) end
             b.tip=item.tip or text
             local x=8
@@ -6590,7 +6690,7 @@ local function selectionControl(parent,o)
             else place(b,f,((i-1)%cols)*(bw+4),math.floor((i-1)/cols)*(h+4),bw,h) end
         end
         local height=math.ceil(count/cols)*(h+4)-4
-        f:SetSize(width,height)
+        f:SetSize(trigger and bw or width,height)
         repaint()
         return height
     end
@@ -7563,24 +7663,12 @@ function lib.NewForm(parent,items,changed)
                 hint(row.buttons[j],function() return disabled(item) or disabled(a) end)
             end
             function row.Refresh(w)
-                local count=#row.buttons
-                if count==0 then return 0 end
-                local cell=(w+6)/count-6
                 for j,b in ipairs(row.buttons) do
                     if item.scope or item.bind then gallery.scopeClick(b,item.scope and item.scope(),nil,item) end
                     b.title:SetText(item.actions[j].title)
                     b:Update(false,disabled(item) or disabled(item.actions[j]))
-                    if b.title:GetStringWidth()+28>cell or cell<90 then cell=w end
                 end
-                local h=30
-                for _,b in ipairs(row.buttons) do
-                    b:SetWidth(cell)
-                    h=math.max(h,b.title:GetStringHeight()+12)
-                end
-                for j,b in ipairs(row.buttons) do
-                    place(b,group,cell==w and 0 or (j-1)*(cell+6),cell==w and (j-1)*(h+6) or 0,cell,h)
-                end
-                return cell==w and count*(h+6)-6 or h
+                return gallery.commands(group,row.buttons,w,0)
             end
         elseif item.create then
             row=item.create(f,reflow,function(step) advance(i,step) end)
@@ -7640,6 +7728,7 @@ end
 
 function lib.NewSoundPicker(parent,o)
     if not widgetHost(parent,o) or type(o.play)~="function" or
+        (o.reflow~=nil and type(o.reflow)~="function") or
         (o.channels and not entriesValid(o.channels)) then return nil,"sound" end
     local f=CreateFrame("Frame",nil,parent)
     local v={frame=f}
@@ -7668,13 +7757,17 @@ function lib.NewSoundPicker(parent,o)
             or (o.muted and o.muted(channel))
         return why,id,channel
     end
+    local function changed()
+        v.Refresh()
+        if o.reflow then o.reflow() end
+    end
     local function selector(key,choices)
         local opts={kind="dropdown",choices=choices,scope=o.scope,disabled=o.disabled,
             get=function() return o.get(key) end,
             set=function(id)
                 local entry=find(key=="sound" and sounds() or o.channels,id)
                 if entry and not entry.disabledReason then o.set(key,id) end
-                v.Refresh()
+                changed()
             end}
         local row=assert(lib.NewControl(f,opts))
         row.control=row.buttons[1]
@@ -7685,43 +7778,64 @@ function lib.NewSoundPicker(parent,o)
     if o.channels then v.channel=selector("channel",o.channels) end
     local function play()
         local why,id,channel=state(sounds())
+        failure=nil
         if not why and (not o.scope or scope==o.scope()) then
             local ok,result,reason=pcall(o.play,id,channel)
-            if not ok or result==false then failure=ok and validText(reason) and reason or tr("failed","Playback failed") end
+            if not ok or result==false then
+                failure={id=id,channel=channel,scope=scope,
+                    text=ok and validText(reason) and reason or tr("failed","Playback failed")}
+            end
         end
-        v.Refresh()
+        changed()
     end
     v.button=lib.NewControl(f,{kind="button",title=tr("play","Play"),run=play})
     v.play=v.button.buttons[1]
     local title=label(f,"GameFontHighlight",tr("sound","Sound cue"),0,0,100)
+    local route=v.channel and label(f,"GameFontHighlight",tr("channel","Volume channel"),0,0,100)
     local reason=label(f,"GameFontHighlightSmall","",0,0,100)
     function v.Refresh(w)
-        width=w or width or 320
+        w=w or width or 320
+        if not atLeast(w,64) then return nil,"width" end
+        width=w
         scope=o.scope and o.scope()
         local list=sounds()
-        local why,id=state(list)
+        local why,id,channel=state(list)
+        if failure and (why or id~=failure.id or channel~=failure.channel or scope~=failure.scope) then failure=nil end
         local opts=v.sound.options
         opts.title=tostring(id or "—")
         opts.choices=#list>0 and list or {{id="empty",title=opts.title}}
         opts.disabledReason=#list==0 and tr("empty","No sounds available") or nil
-        title:SetWidth(width)
-        local y=title:GetStringHeight()+5
-        local bw=math.min(width*.4,math.max(68,v.play.title:GetStringWidth()+30))
-        local sw=width-bw-6
-        local h=v.sound.Refresh(sw)
-        place(v.sound.frame,f,0,y,sw,h)
+        local bw=gallery.commandWidth(v.play.title,width)
+        local separate=width<168+bw+6
+        local sw=math.min(228,separate and width or width-bw-6)
+        local group=sw+(separate and 0 or bw+6)
+        local stacked=width<400 or width-group<150
+        local x=stacked and 0 or width-group
+        local function fieldLine(font,control,y,extra)
+            font:SetWidth(stacked and width or x-14)
+            local lh=font:GetStringHeight()
+            local h=control.Refresh(sw)
+            local height=math.max(h,extra or 0)
+            local top=y+(stacked and lh+5 or 0)
+            font:ClearAllPoints()
+            font:SetPoint("TOPLEFT",0,-y-(stacked and 0 or math.max(0,(height-lh)/2)))
+            place(control.frame,f,x,top,sw,h)
+            return math.max(top+height,y+lh),top
+        end
         v.button.SetDisabled(why)
         local bh=v.button.Refresh(bw)
-        place(v.button.frame,f,sw+6,y,bw,bh)
-        y=y+math.max(h,bh)
+        local y,top=fieldLine(title,v.sound,0,not separate and bh)
+        if separate then
+            place(v.button.frame,f,x,y+6,bw,bh)
+            y=y+6+bh
+        else place(v.button.frame,f,x+sw+6,top,bw,bh) end
         if v.channel then
-            local ch=v.channel.Refresh(width)
-            place(v.channel.frame,f,0,y+5,width,ch)
-            y=y+5+ch
+            local cue=find(list,id)
+            v.channel.options.disabledReason=cue and cue.silent and tr("silent","Silent") or nil
+            y=fieldLine(route,v.channel,y+8)
         end
-        v.reason=why or failure
+        v.reason=why or (failure and failure.text)
         if v.reason and type(v.reason)~="string" then v.reason=tr("disabled","Playback disabled") end
-        failure=nil
         reason:SetText(v.reason or "")
         reason:SetWidth(width)
         reason:ClearAllPoints()
@@ -8552,8 +8666,8 @@ do
             local control=r.control
             local bw=i==3 and math.min(70,math.floor(cw*.35)) or
                 (r.options.kind=="button" and math.min(cw,148) or math.min(cw,210))
-            if stacked and i~=3 then bw=cw end
             local ch=assert(control.Refresh(bw))
+            bw=control.frame:GetWidth()
             local height=stacked and textHeight+8+ch or math.max(textHeight,ch)
             local ty=y+8+(stacked and 0 or (height-textHeight)/2)
             local cy=y+8+(stacked and textHeight+8 or (height-ch)/2)
@@ -8716,7 +8830,7 @@ do
             c.options.title=title
             c.options.disabled=function()return blocked end
             c.frame:Show()
-            c.Refresh(width)
+            if b.check then c.Resize(width,34) else c.Refresh(width) end
             if b.check then
                 b.check:SetChecked(on)
                 b.check:SetEnabled(not blocked)
@@ -8763,11 +8877,12 @@ do
             line(summary,not expanded and table.concat(selected," · "))
             if item.layout=="expand" then
                 local h=button(0,(item.choose or "Choose")..(expanded and " -" or " +"),nil,blocked,w-20)
-                place(controls[0].frame,frame,10,y,w-20,h)
+                local bw=controls[0].frame:GetWidth()
+                place(controls[0].frame,frame,w-10-bw,y,bw,h)
                 y=y+h+6
             end
             local cols=math.max(1,math.min(n,math.floor((w-14)/128)))
-            local cell=(w-14)/cols-6
+            local cell=math.min(228,(w-14)/cols-6)
             local h=0
             for i,c in ipairs(item.choices) do
                 h=math.max(h,button(i,c.title,marks[i],blocked or gallery.value(c.disabledReason,c.id),cell))

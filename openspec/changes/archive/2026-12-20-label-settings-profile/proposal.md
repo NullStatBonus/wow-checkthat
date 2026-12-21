@@ -4,6 +4,8 @@ The settings window shows a bare name such as Default. Players cannot tell which
 
 ## What Changes
 
+Keep Home and the checklist on the same plan. Confirm replacement from the three visual start controls, identify saved results and show a compact About page.
+
 - Label the current profile under the addon name on every settings page.
 - Keep profile names literal and update the label after switching profiles.
 

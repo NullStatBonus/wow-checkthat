@@ -193,10 +193,27 @@ _G.BINDING_NAME_CHECKTHAT_SKIP = L["Skip"]
 function CheckThat_Key(v) if ns.Card then ns.Card.KeyVerdict(v) end end
 
 function Card.StartPicked()
-    local addon = App.db.ui.pendingStart or App.db.ui.lastImport
-    local run, err = App.Start(addon, App.PickedIds(addon))
-    if not run then ns.Slash.Print(err) elseif ns.Picker then ns.Picker.Hide() end
-    Card.Refresh()
+    local addon = App.PendingPlan()
+    local plan = App.db.plans[addon]
+    local function active() return App.RunOpen() and App.db.currentByChar[App.Character()] end
+    local before, picks = active(), App.PickedIds(addon)
+    local function start()
+        if active() ~= before or App.PendingPlan() ~= addon or App.db.plans[addon] ~= plan
+            or table.concat(App.PickedIds(addon) or {}, " ") ~= table.concat(picks or {}, " ") then
+            ns.Slash.Print(L["The plan or run changed. Select Start run again."])
+            return
+        end
+        local run, err = App.Start(addon, picks)
+        if not run then ns.Slash.Print(err); Card.Refresh(); return end
+        if ns.Picker then ns.Picker.Hide() end
+        Card.Show()
+        if ns.Options then ns.Options.Notify() end
+    end
+    if not before or not plan then return start() end
+    local ask = L["Start %s? This replaces your active run. Your history limit may remove older runs."]:format(ns.Slash.Esc(plan.plan.title))
+    if not A.Confirm(ask, start) then
+        ns.Slash.Print(L["The confirmation window is not available. The run stays active."])
+    end
 end
 
 local function build()
@@ -360,7 +377,7 @@ local function build()
     card.importAgain = ns.Command(card, L["Import a plan"], 120, 24, Card.ImportPrompt)
     card.importAgain:SetPoint("LEFT", card.start, "RIGHT", 6, 0)
     card.chooseBtn = ns.Command(content, L["Choose categories"], 160, 24, function()
-        if ns.Picker then ns.Picker.Show(App.db.ui.pendingStart or App.db.ui.lastImport) end
+        if ns.Picker then ns.Picker.Show(App.PendingPlan()) end
     end)
     card.resume = ns.Command(card, L["Resume run"], 112, 24, function() App.db.ui.pendingStart = nil; Card.Refresh() end)
     card.resume:SetPoint("LEFT", card.importAgain, "RIGHT", 6, 0)
@@ -483,7 +500,13 @@ end
 
 function Card.ExportNow(runId)
     local s, err = App.Export(runId)
-    if s then ns.Export.Show(L["Results string"], s, L["The results include your character and realm name."], "export") else ns.Slash.Print(err) end
+    if not s then ns.Slash.Print(err); return end
+    local run = App.db.runs[runId or App.ShownId()]
+    local note = L["The results include your character and realm name."]
+    if run and run.endedAt then
+        note = L["%s · %s"]:format(ns.Slash.Esc(run.planTitle or run.addon), run.runId) .. "\n" .. note
+    end
+    ns.Export.Show(L["Results string"], s, note, "export")
 end
 
 function Card.ImportPrompt()
@@ -497,7 +520,6 @@ function Card.ImportPrompt()
         end
         local format = recent and L["Using %s."] or L["Imported %s."]
         ns.Slash.Print(format:format(plan.title))
-        if not recent then App.db.ui.lastImport = plan.addon end
         Card.Show()
         if ns.Options and ns.Options.Notify then ns.Options.Notify() end
         Card.Refresh()
@@ -820,7 +842,7 @@ function refreshCard()
     local starting = not run or (pendingAddon and App.db.plans[pendingAddon]) -- the start screen is always full width
     local mini = collapsed and run and not starting
     if card.viewport then
-        local scope = starting and (pendingAddon or App.db.ui.lastImport) or run and run.runId
+        local scope = starting and App.PendingPlan() or run and run.runId
         local key = not starting and step and step.id or false
         card.resetOffset = scope ~= card.scope or key ~= card.stepKey or card.mini ~= mini
         card.scope, card.stepKey, card.mini = scope, key, mini
@@ -839,7 +861,8 @@ function refreshCard()
     end
     if starting then
         -- A plan is waiting to start (just imported or picked): it takes focus, even after a finished run.
-        local rec = (pendingAddon or App.db.ui.lastImport) and App.db.plans[pendingAddon or App.db.ui.lastImport]
+        local addon = App.PendingPlan()
+        local rec = App.db.plans[addon]
         place(card.title, 12, 36)
         local y, msg
         local none -- the plan has no step for this game client
@@ -864,13 +887,13 @@ function refreshCard()
             y = y + card.reads:GetStringHeight() + 8
         end
         ns.DisableCommand(card.start, none and msg or nil)
-        local list = rec and not none and App.Picks(pendingAddon or App.db.ui.lastImport) or {} -- no categories to pick from
+        local list = rec and not none and App.Picks(addon) or {} -- no categories to pick from
         if #list > 1 and #list <= Card.MAX_SEGMENTS then
             -- Choose what to run: one checkbox per category, all checked until the tester clears one.
             local any = false
             for i, ch in ipairs(list) do
                 local p = card.picks[i] or makePick(i)
-                p.check.addon, p.check.cat = pendingAddon or App.db.ui.lastImport, ch.id
+                p.check.addon, p.check.cat = addon, ch.id
                 p.on = ch.picked
                 p.control.Refresh()
                 place(p.check, 10, y - 4); place(p.label, 38, y + 1)
@@ -897,7 +920,7 @@ function refreshCard()
             place(card.chooseBtn, 12, y); card.chooseBtn:Show()
             y = y + 30
             ns.DisableCommand(card.start, not any and L["Select at least one category."] or nil)
-            if ns.Picker then ns.Picker.Follow(pendingAddon or App.db.ui.lastImport) end
+            if ns.Picker then ns.Picker.Follow(addon) end
         end
         card.start:ClearAllPoints(); card.start:SetPoint("BOTTOMLEFT", 12, 12)
         card.importAgain:ClearAllPoints() -- the first visible button sits at the left edge

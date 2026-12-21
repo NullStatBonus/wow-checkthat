@@ -18,3 +18,22 @@ The addon SHALL open one native LTT settings window with Home, Plans, Appearance
 #### Scenario: Unavailable profile name
 - **WHEN** the active profile name cannot be read
 - **THEN** the header shows `Profile: Unavailable`
+
+## ADDED Requirements
+
+### Requirement: Start and inspect the intended run
+
+CheckThat SHALL use one pending plan for Home, the checklist and the category picker. A visual start action SHALL ask before replacing an unfinished run and recheck the selection on acceptance. The explicit slash start command keeps its contract.
+
+#### Scenario: Change the plan while a run is active
+- **WHEN** a successful import replaces the selected plan
+- **THEN** both surfaces name the new plan and start category paging at the beginning
+- **AND** a failed import or canceled replacement leaves the previous work intact
+
+#### Scenario: View past results
+- **WHEN** the player opens an ended run while a different run is active
+- **THEN** results and export identify the viewed run and Return to active run preserves progress
+
+#### Scenario: Inspect settings
+- **WHEN** the player opens Home or About
+- **THEN** actions and menu triggers fit their content and only real destinations are interactive

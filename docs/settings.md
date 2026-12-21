@@ -21,7 +21,15 @@ You can also type `/ct settings` to open Home, jump to a page with `/ct settings
 | **Appearance** | Size and opacity, position, Lock position, Reset position, **Play result sounds** (on by default), and sound samples. |
 | **Advanced** | **Runs to keep**, **Keep the CT macro on the current step** (off by default; see [Macro that follows the step](features.md#macro-that-follows-the-step)), **Run addon self-checks after login** (off by default; see [Entry points](features.md#entry-points)), and Debug (record debug information, show the debug report). |
 | **Profiles** | The profile in use, with controls to switch, reset, create, copy or delete profiles. Characters can share a profile or use their own. |
-| **About** | The command list, help and **Show versions and providers** for the bundled and currently active libraries. |
+| **About** | Read version and command help, use **Show versions and providers** to inspect libraries or open **Show debug report**. |
+
+## Home
+
+The checklist and Home share your selected plan. Importing a plan or choosing a recent one selects it on both screens and returns the category list to its first page. Canceling or failing an import keeps your previous selection.
+
+Starting from Home, the checklist or Choose categories asks before replacing an active run. Cancel to keep working. The explicit `/ct start <addon>` command still starts directly.
+
+When you open a finished run from Past runs, **Viewing saved run** names the plan and run used by **View results** and **Export results**. Select **Return to active run** to continue the unfinished checklist at the same step.
 
 ## Appearance
 
