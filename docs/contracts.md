@@ -417,7 +417,7 @@ The baseline is the reviewed 1.6.0 tree at `d91cd26e1c`. Both simulated clients 
 
 The size comparison used sorted `CheckThat/` files with identical ZIP deflate settings. It excludes the packager's license and changelog. Verify the distribution archive separately. The frame comparison ran both trees through the same level 9 `tests/test_budgets.lua` instrumentation with `CT_PRINT_BUDGETS=1`, swapping the TOC and simulated client for Forever. The new controls cost 11 more frames at login and 34 more after the first run. Neither tree allocated further frames on the second run. The candidate had zero OnUpdate handlers on both clients. The baseline had zero on Era and two on Forever, above the single-handler idle budget there.
 
-[Repeat the player checks](test-plan.md#30-shared-player-windows) on both clients. The simulator supplied bounds for the secure button's command. Only the game can confirm final placement, combat restrictions, focus release, font fit and overlapping layers. Native refresh latency and retained memory remain unmeasured. Compare matched live sessions if available and investigate a 95th-percentile refresh above 110% of baseline or retained memory above 105%.
+[Repeat the player checks](test-plan.md#30-shared-player-windows) on both clients. The simulator supplied bounds for the secure button's command. Only the game can confirm final placement, combat restrictions, focus release, font fit and overlapping layers. The frame counts above exclude live refresh latency and retained memory. Record both in matched live sessions and investigate a 95th-percentile refresh above 110% of baseline or retained memory above 105%.
 
 #### Diagnostic compatibility
 
