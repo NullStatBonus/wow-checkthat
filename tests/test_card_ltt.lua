@@ -197,6 +197,11 @@ for _, client in ipairs({"era", "forever"}) do
         ns.Card.Refresh()
         H.command(card.skip):Click()
         T.eq(card.viewport.frame:GetVerticalScroll(), 0)
+        assert(ns.App.ShowStep(step.id))
+        ns.Card.Refresh()
+        local recorded = card.exActs[2].control.control
+        T.ok(recorded:IsVisible() and recorded:GetChecked(), "review shows the recorded tick")
+        T.ok(not recorded:IsEnabled(), "review cannot edit a completed check")
     end)
 
     test(client .. " shared menu and confirmation protect the current run", function()
@@ -246,6 +251,11 @@ for _, client in ipairs({"era", "forever"}) do
         local run, _, step = ns.App.Current()
         ns.App.Verdict("fail", "sample note")
         ns.Card.Refresh()
+        local lib = assert(ns.LTTProvider(17, "NewWindow"))
+        local create = lib.NewWindow
+        H.stub(lib, "NewWindow", function() return nil, "unavailable" end)
+        T.eq(ns.Review.Show(run.runId), false, "no Results window means the request failed")
+        lib.NewWindow = create
         T.ok(ns.Review.Show(run.runId))
         local v = ns.Review.window
         T.ok(v.frame:IsVisible())

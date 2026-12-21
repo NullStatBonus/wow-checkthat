@@ -63,6 +63,13 @@ for _, client in ipairs({ "era", "forever" }) do
         view.rows[1].expand:Click()
         T.eq(view.items[2].id, "category:c2")
         local win = _G.CheckThatCategories
+        ns.Card.Show()
+        win:GetScript("OnDragStart")(win)
+        T.ok(win:IsKeyboardEnabled())
+        CheckThatCard:GetScript("OnDragStart")(CheckThatCard)
+        T.ok(not CheckThatCard:IsKeyboardEnabled(), "a second drag cannot take Escape from the tracker")
+        win:GetScript("OnDragStop")(win)
+        T.ok(not win:IsKeyboardEnabled())
         win:GetScript("OnMouseWheel")(win, -1)
         T.eq(view.items[1].id, "category:c2")
         ns.Tracker.Hide(); T.eq(win:IsShown(), false)
@@ -181,7 +188,11 @@ for _, client in ipairs({ "era", "forever" }) do
         ns.Picker.Show("KeepThat")
         local picker = ns.Picker.window
         local check = picker.rows[1].check.control
-        check:Click()
+        check:GetScript("OnMouseDown")(check, "LeftButton")
+        ns.Picker.Refresh()
+        check:SetChecked(false)
+        check:GetScript("OnClick")(check, "LeftButton")
+        T.eq(ns.App.Picks("KeepThat")[1].picked, false, "refresh preserves a click on the same category")
         T.eq(ns.App.db.ui.cleared.KeepThat.c1, true)
         check:GetScript("OnMouseDown")(check, "LeftButton")
         local sections = ns.App.db.plans.KeepThat.plan.sections
@@ -235,6 +246,11 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(commands["Start run"].buttons[1]:IsEnabled(), false)
         commands["Start run"].buttons[1]:Click()
         T.eq(ns.App.Current(), nil, "disabled command does not start")
+        local message
+        H.stub(ns.Slash, "Print", function(text) message = text end)
+        ns.Card.StartPicked()
+        T.eq(message, "Pick at least one category that has steps for this client.")
+        T.ok(win:IsVisible(), "a failed start leaves the picker open for correction")
         commands["All"].buttons[1]:Click()
         for _, c in ipairs(ns.App.Picks("KeepThat")) do T.eq(c.picked, true) end
         T.eq(commands["Start run"].buttons[1]:IsEnabled(), true)

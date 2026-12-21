@@ -225,6 +225,13 @@ end)
 test("the login self-check setting says what it runs, in plain words", function()
     local g = ns.Options.Advanced(4)
     T.eq(g.args.loginCheck.name, "Run addon self-checks after login")
+    local toggle = g.args.loginCheck
+    local original = ns.addon.db.profile.loginCheck
+    toggle.set(nil, true)
+    T.eq(toggle.get(), true, "the setting reflects an enabled login check")
+    toggle.set(nil, false)
+    T.eq(toggle.get(), false, "the setting reflects a disabled login check")
+    toggle.set(nil, original)
     T.ok(g.args.loginCheckHelp.name:find("runs the self-checks that your imported plans name", 1, true), g.args.loginCheckHelp.name)
 end)
 -- Categories on Home

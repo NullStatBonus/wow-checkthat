@@ -248,7 +248,7 @@ test("only a screenshot step asks the player to press Print Screen", function()
     T.ok(card.hint.shown and card.hint.text:find(hint, 1, true), "screenshot hint is visible")
     step.screenshot = nil
     ns.Card.Refresh()
-    T.ok(not card.hint.shown or not card.hint.text:find(hint, 1, true), "ordinary step has no screenshot hint")
+    T.ok(not card.hint.shown, "an ordinary step leaves no empty hint row")
 end)
 
 test("checks text names a fact check when the plan gives no label", function()
