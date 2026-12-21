@@ -8,6 +8,8 @@
 
 `/checkthat` is the long form of `/ct` and takes the same arguments.
 
+Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command. This guard applies to CheckThat commands such as `/ct reload`. The game's `/reload` command can still discard an unsaved draft.
+
 ## Everyday commands
 
 | Command | What it does |
@@ -24,10 +26,10 @@
 | `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
 | `/ct undo` | Undo the last result. |
 | `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
-| `/ct export` | Open a read-only results string for copying. |
+| `/ct export` | Open the results string. Choose **Select all** and press Ctrl+C. |
 | `/ct macro` | Create a macro for the current step. With **Keep the CT macro on the current step** on, the macro follows each step. |
 | `/ct categories` | List each category of the run with its state and its passed, failed, and open counts. |
-| `/ct tracker` | Open or close the Categories window. Filter the list, click a category for actions, or click `+` to list its steps. Click an offered step to show it. |
+| `/ct tracker` | Open or close Categories. Use **+** to list steps, select the category title to jump to its first open step, or select **More** (•••) for actions. |
 | `/ct run <category or step id>` | Show the first open step of a category (adding it if not picked), or show one step. |
 | `/ct rerun <category or failed>` | Reopen the steps of a category, or every failed or unverified step with `failed`. Earlier attempts stay in the export. |
 | `/ct version` | Show the CheckThat version. During a run it also reports the `version` fact so a plan can check for a minimum version. |

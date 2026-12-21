@@ -1,111 +1,89 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 
-for _, client in ipairs({ "era", "forever" }) do
-    test(client .. " real shared copy widget closes on Escape without the fallback", function()
-        T.finally(H.snapshot())
-        H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
-        local host = {}
-        H.loadToc(host, client == "era" and "CheckThat/CheckThat_Vanilla.toc" or "CheckThat/CheckThat_Camelot.toc")
-        local gui, captured = LibStub("AceGUI-3.0"), {}
-        local create = gui.Create
-        H.stub(gui, "Create", function(self, kind)
-            local widget = create(self, kind)
-            captured[kind] = widget
-            return widget
+local function setup(client)
+    T.finally(H.snapshot())
+    H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+    local host, seen = {}, {}
+    CheckThatDB = nil
+    H.loadToc(host, client == "era" and "CheckThat/CheckThat_Vanilla.toc" or "CheckThat/CheckThat_Camelot.toc")
+    host.addon:OnInitialize()
+    local lib = LibStub("LibThatThat-1.0")
+    T.eq(LibStub("AceGUI-3.0", true), nil)
+    for _, name in ipairs({ "NewWindow", "NewControl", "NewMultiline" }) do
+        local original = lib[name]
+        H.stub(lib, name, function(...)
+            local value = assert(original(...))
+            seen[name] = value
+            return value
         end)
-        local text = "First line\nSecond line \206\178"
-        host.Export.Show("Results", text, "Copy notice", "export")
-        local frame, edit = captured.LTT14Copy, captured.MultiLineEditBox
-        T.ok(frame and edit and frame.frame:IsShown())
-        T.eq(rawget(_G, "CheckThatTextBox"), nil)
+    end
+    return host, seen, lib
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. " owned copy guards verdict keys, respects other owners and closes on Escape", function()
+        local host, seen, lib = setup(client)
+        local text = "First line\nSecond line β"
+        local peer = assert(lib.NewCopyWindow(nil, { native = true }))
+        T.ok(peer.Show("diagnostics", "Other addon", text, "Select and copy."))
+        T.ok(not host.Export.IsOpen())
+        T.ok(host.Export.Show("Results", text, "Copy notice", "export"))
+        local window, edit = seen.NewWindow, seen.NewMultiline.edit
         T.eq(edit:GetText(), text)
-        T.ok(host.Export.IsOpen())
-        local key = frame.frame:GetScript("OnKeyDown")
-        T.eq(type(key), "function")
-        key(frame.frame, "ESCAPE")
-        T.eq(frame.frame:IsShown(), false)
+        T.ok(edit:HasFocus() and window.frame:IsVisible())
+        T.ok(window.status:GetText():find("Copy notice", 1, true))
+        T.ok(host.Export.IsOpen() and host.Review.BlocksKeys())
+        edit:GetScript("OnEscapePressed")(edit)
         T.eq(host.Export.IsOpen(), false)
         T.eq(edit:GetText(), "")
-        local provider = host.LTTProvider
-        local peer = provider(14, "NewCopyWindow").NewCopyWindow(gui)
-        T.ok(peer.Show("diagnostics", "Peer", "peer text", "Copy notice"))
-        local peerFrame = captured.LTT14Copy
-        T.eq(host.Export.IsOpen(), false)
-        host.Export.Show("Own", text)
-        local own = captured.LTT14Copy
-        T.ok(own ~= peerFrame and host.Export.IsOpen())
-        own.frame:GetScript("OnKeyDown")(own.frame, "ESCAPE")
-        T.eq(host.Export.IsOpen(), false)
-        T.ok(peerFrame.frame:IsShown())
+        T.ok(peer.IsOpen())
         peer.Close()
-        host.Export.Show("Own again", text)
-        local previous = captured.LTT14Copy
-        H.stub(host, "LTTProvider", function() end)
-        host.Export.Show("Fallback", text)
-        local fallback = rawget(_G, "CheckThatTextBox")
-        T.ok(fallback and fallback:IsShown() and host.Export.IsOpen())
-        T.eq(previous.frame:IsShown(), false)
+        T.ok(not host.Review.BlocksKeys())
+        local provider = host.LTTProvider
+        host.LTTProvider = function() end
+        T.ok(not host.Export.Show("Unavailable", text))
+        T.eq(rawget(_G, "CheckThatTextBox"), nil)
         host.LTTProvider = provider
-        host.Export.Show("Shared again", text)
-        T.eq(fallback:IsShown(), false)
-        T.ok(host.Export.IsOpen())
-        local reopened = captured.LTT14Copy
-        reopened.frame:GetScript("OnKeyDown")(reopened.frame, "ESCAPE")
+        T.ok(host.Export.Show("Shared again", text))
+        edit:GetScript("OnEscapePressed")(edit)
         T.eq(host.Export.IsOpen(), false)
     end)
-    test(client .. " import rejects invalid text without losing draft or accepting twice", function()
-        T.finally(H.snapshot())
-        H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
-        local host = {}
-        CheckThatDB = nil
-        H.loadToc(host, client == "era" and "CheckThat/CheckThat_Vanilla.toc" or "CheckThat/CheckThat_Camelot.toc")
-        host.addon:OnInitialize(); host.addon:OnEnable()
-        local gui, captured = LibStub("AceGUI-3.0"), {}
-        local create = gui.Create
-        H.stub(gui, "Create", function(self, kind)
-            local widget = create(self, kind)
-            captured[kind] = widget
-            return widget
-        end)
-        local real = host.App.ImportPlan
-        local calls = 0
+    test(client .. " invalid import keeps the draft and commits a valid payload only once", function()
+        local host, seen = setup(client)
+        local real, calls = host.App.ImportPlan, 0
         H.stub(host.App, "ImportPlan", function(...)
             calls = calls + 1
             return real(...)
         end)
-        local f = assert(io.open("build/keepthat.ct")); local valid = f:read("*a"); f:close()
-        local importChoices = host.App.ImportChoices
+        local choices = host.App.ImportChoices
         H.stub(host.App, "ImportChoices", function() return {} end)
         host.Card.ImportPrompt()
-        T.eq(captured.Dropdown.button:IsEnabled(), false)
-        host.App.ImportChoices = importChoices
-        for _, plain in ipairs({false, true}) do
-            if plain then gui.Create = nil end
-            host.Card.ImportPrompt()
-            if not plain then T.ok(captured.Dropdown.button:IsEnabled()) end
-            local frame, edit, submit
-            if plain then
-                local box = CheckThatTextBox
-                frame, edit, submit = box, box.edit, function() box.ok:Click() end
-            else
-                frame, edit = captured.Frame.frame, captured.MultiLineEditBox
-                submit = function() edit.button:GetScript("OnClick")(edit.button) end
-            end
-            local before, oldPlan = calls, host.App.db.plans.KeepThat
-            edit:SetText("invalid draft")
-            submit()
-            T.ok(frame:IsShown() and host.Export.IsOpen())
-            T.eq(edit:GetText(), "invalid draft")
-            T.ok((plain and edit or edit.editBox):HasFocus())
-            T.eq(host.App.db.plans.KeepThat, oldPlan)
-            T.eq(calls, before + 1)
-            edit:SetText(valid)
-            submit()
-            T.eq(host.Export.IsOpen(), false)
-            T.eq(calls, before + 2)
-            T.ok(host.App.db.plans.KeepThat)
-            if plain then submit(); T.eq(calls, before + 2) end
-        end
+        local field, menu = assert(seen.NewMultiline), assert(seen.NewControl)
+        T.ok(not menu.buttons[1]:IsEnabled())
+        field.SetDraft("invalid draft")
+        T.ok(not field.Submit())
+        T.eq(calls, 0)
+        T.eq(field.Draft(), "invalid draft")
+        field.SetDraft("!CT1!deadbeef!wrong")
+        field.submit:Click()
+        T.eq(calls, 1)
+        T.ok(host.Export.IsOpen() and field.edit:HasFocus())
+        T.ok(not host.Export.Show("Other", "report"))
+        host.Card.ImportPrompt()
+        T.eq(field.Draft(), "!CT1!deadbeef!wrong")
+        T.eq(host.App.db.plans.KeepThat, nil)
+        field.Cancel()
+        host.App.ImportChoices = choices
+        host.Card.ImportPrompt()
+        T.ok(menu.buttons[1]:IsEnabled())
+        local f = assert(io.open("build/keepthat.ct"))
+        field.SetDraft(f:read("*a"))
+        f:close()
+        field.submit:Click()
+        T.ok(not host.Export.IsOpen())
+        T.ok(host.App.db.plans.KeepThat)
+        T.ok(not field.Submit())
+        T.eq(calls, 2)
     end)
 end
 

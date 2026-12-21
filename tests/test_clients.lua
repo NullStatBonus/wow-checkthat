@@ -12,7 +12,7 @@ end
 for client, toc in pairs({ era = "CheckThat/CheckThat_Vanilla.toc", forever = "CheckThat/CheckThat_Camelot.toc" }) do
     test(client .. ": CheckThat loads, enables, runs a plan and exports under the client's surface", function()
         restore()
-        local st = H.stubClient({ client = client })
+        local st = H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
         local ns = {}
         H.loadToc(ns, toc)
         T.ok(ns.addon, "AceAddon created")

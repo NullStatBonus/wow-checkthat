@@ -57,12 +57,21 @@ function Slash.Print(text)
     return true
 end
 
+-- Chat can take focus while the card still owns an unsaved draft.
+local needsClosedNote = {
+    back=true, next=true, undo=true, pass=true, partial=true, fail=true, skip=true,
+    run=true, rerun=true, start=true, ["end"]=true, focus=true, import=true, reload=true,
+}
+
 function Slash.Run(args, deps)
     local cmd, rest = (args or ""):match("^%s*(%S*)%s*(.-)%s*$")
     cmd = cmd:lower()
     local App = ns.App
     local noArgs = { import = true, export = true, macro = true, reload = true, fact = true, version = true, undo = true, back = true, next = true, ["end"] = true, categories = true, census = true }
     if noArgs[cmd] and rest ~= "" then return { L["Usage: /ct %s takes no arguments."]:format(cmd) } end
+    if needsClosedNote[cmd] and ns.Card and ns.Card.NoteOpen and ns.Card.NoteOpen() then
+        return { L["Save or cancel the note first."] }
+    end
     if cmd == "" then deps.card(); return {}
     elseif cmd == "settings" then
         local page = rest:lower(); if page == "" then page = "home" end

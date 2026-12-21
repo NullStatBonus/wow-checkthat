@@ -767,47 +767,12 @@ function Adapter.CreateMacro(name, body)
     return (pcall(f, name, "INV_Misc_QuestionMark", body, false))
 end
 
--- A native subcategory can launch a shared page without constructing an Ace pane.
-function Adapter.SettingsLauncher(parentID, title, open)
-    local parent = parentID and callName("Settings", "GetCategory", parentID)
-    if not parent then return end
-    local frame = call("CreateFrame", "Frame")
-    if not frame then return end
-    frame:Hide()
-    frame:SetScript("OnShow", open)
-    return callName("Settings", "RegisterCanvasLayoutSubcategory", parent, frame, title)
-end
+function Adapter.KeyboardFocus() return call("GetCurrentKeyBoardFocus") end
 
 -- Close the game's own Settings window before opening ours.
 function Adapter.CloseGameSettings()
     if _G.SettingsPanel and _G.HideUIPanel then pcall(_G.HideUIPanel, _G.SettingsPanel)
     elseif _G.InterfaceOptionsFrame and _G.InterfaceOptionsFrame.Hide then pcall(_G.InterfaceOptionsFrame.Hide, _G.InterfaceOptionsFrame) end
-end
-
--- A context menu at the cursor. items = { { text, onClick }, ... }. Returns false when the game has no menu API,
--- so the caller can fall back to a plain action. Newer clients have MenuUtil; older ones have UIDropDownMenu.
-function Adapter.ContextMenu(owner, items)
-    if _G.MenuUtil and _G.MenuUtil.CreateContextMenu then
-        -- A menu that raises is not the end: the older dropdown may still work.
-        if pcall(_G.MenuUtil.CreateContextMenu, owner, function(_, root)
-            for _, it in ipairs(items) do root:CreateButton(it[1], it[2]) end
-        end) then return true end
-    end
-    local g = _G
-    if g.UIDropDownMenu_Initialize and g.ToggleDropDownMenu and g.UIDropDownMenu_CreateInfo and g.CreateFrame and g.UIParent then
-        return (pcall(function()
-            g.CheckThatMenu = g.CheckThatMenu or g.CreateFrame("Frame", "CheckThatMenu", g.UIParent, "UIDropDownMenuTemplate")
-            g.UIDropDownMenu_Initialize(g.CheckThatMenu, function()
-                for _, it in ipairs(items) do
-                    local info = g.UIDropDownMenu_CreateInfo()
-                    info.text, info.func, info.notCheckable = it[1], it[2], true
-                    g.UIDropDownMenu_AddButton(info)
-                end
-            end, "MENU")
-            g.ToggleDropDownMenu(1, nil, g.CheckThatMenu, "cursor", 0, 0)
-        end))
-    end
-    return false
 end
 
 -- A tooltip with the given text next to owner. Returns false when the game has no tooltip.
@@ -822,35 +787,11 @@ function Adapter.TooltipHide()
     if tip and tip.Hide then pcall(tip.Hide, tip) end
 end
 
--- A native confirmation dialog. onAccept runs only on the player's click.
-local pendingConfirmCancel
+-- The caller keeps the operation pending only if the shared prompt opened.
 function Adapter.Confirm(text, onAccept, onCancel)
-    if pendingConfirmCancel then pendingConfirmCancel() end
-    local lib = ns.LTTProvider and ns.LTTProvider(14, "NewConfirmation", "NewPanel", "NewStatus")
-    if ns.Review then
-        ns.Review.Cancel()
-        if lib and not Adapter.InCombat() then return ns.Review.Confirm(lib, text, onAccept, onCancel) end
-    end
-    if not (_G.StaticPopupDialogs and _G.StaticPopup_Show) then return false end
-    if type(_G.StaticPopup_Hide) == "function" then pcall(_G.StaticPopup_Hide, "WOWCHECKTHAT_CONFIRM") end -- an open one would keep its old text
-    local accept, cancel = onAccept, nil
-    if onCancel then
-        cancel = function()
-            if pendingConfirmCancel ~= cancel then return end
-            pendingConfirmCancel = nil
-            onCancel()
-        end
-        accept = function(...)
-            if pendingConfirmCancel ~= cancel then return end
-            pendingConfirmCancel = nil
-            return onAccept(...)
-        end
-        pendingConfirmCancel = cancel
-    end
-    _G.StaticPopupDialogs["WOWCHECKTHAT_CONFIRM"] = {
-        text = text, button1 = _G.YES or "Yes", button2 = _G.NO or "No", timeout = 0, whileDead = true,
-        hideOnEscape = true, preferredIndex = 3, OnAccept = accept, OnCancel = cancel, OnHide = cancel,
-    }
-    _G.StaticPopup_Show("WOWCHECKTHAT_CONFIRM")
-    return true
+    if not ns.Review then return false end
+    ns.Review.Cancel()
+    local lib = ns.LTTProvider(17, "NewConfirmation", "NewPanel", "NewStatus")
+    if not lib or Adapter.InCombat() then return false end
+    return ns.Review.Confirm(lib, text, onAccept, onCancel)
 end

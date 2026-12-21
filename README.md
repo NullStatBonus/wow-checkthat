@@ -48,7 +48,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 - Require named scenarios so a missing test fails CI. Change a copy of the addon to see if the intended assertion catches a [known defect](docs/verification.md#break-the-counter-in-a-copy).
 - [Load Blizzard UI code](docs/verification.md#use-blizzard-ui-code) from pinned local sources. [Test a Blizzard window](docs/addon-tests.md#test-against-a-blizzard-window) and check [evidence limits](docs/support-rubric.md).
 
-### Visual testing in 1.6.0
+### Visual testing
 
 A row can be selected in Lua and still be hidden below the scroll area. [Preview a test](docs/addon-tests.md#optional-browser-review) with `ct test --render` or use [a version 2 plan](docs/authoring-plans.md#declare-rendered-checks) to catch clipped labels, covered buttons and clicks that miss their target. The browser can drive the addon’s Lua callback. In-game checks stay open for the player.
 
@@ -56,7 +56,7 @@ A row can be selected in Lua and still be hidden below the scroll area. [Preview
 
 - **Guided step card.** Walks through one step at a time with copyable commands, a combat-safe **Run** button (or optional auto-updating `CT` macro), undo/back/next, and reload-safe progress.
 - **Automatic evidence checks.** Background checks can finish while you play. CheckThat verifies debug log lines (including timed sequences and captured values), typed addon facts (`CheckThat.Report`), entry points (`CheckThat.Entry`), live game state, Lua errors, and blocked actions.
-- **Categories, tracker & feedback.** Filter or rerun categories in `/ct tracker`, review stored runs on Home, and get optional result sounds and key bindings. ([Feature reference](docs/features.md))
+- **Categories and results.** Use `/ct tracker` to expand a category with **+**, jump to its first open step with the title or choose **More** for reruns. Select the totals on the card to [review results](docs/features.md#categories-and-the-tracker).
 
 ## Essential commands
 
@@ -67,7 +67,7 @@ A row can be selected in Lua and still be hidden below the scroll area. [Preview
 | `/ct` | Open or close the checklist card. |
 | `/ct import` | Import a plan string, or open the built-in self-test or a recent plan. |
 | `/ct settings` | Open settings on Home. During a run, you can also choose **Menu → Settings** on the card. |
-| `/ct tracker` | Open or close the Categories window to jump to or rerun categories. |
+| `/ct tracker` | Open or close Categories. **More** opens the actions for one category. |
 | `/ct export` | Show the copyable results string for the current run. |
 | `/ct log` | Open the copyable debug report. |
 

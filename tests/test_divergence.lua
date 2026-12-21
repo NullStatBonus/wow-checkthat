@@ -15,7 +15,7 @@ end
 test("CheckThat reads only the nil globals that the baseline accepts", function()
     local stop = H.recordNilReads({ "@CheckThat/" }, { "/libs/" })
     H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
-    -- Keep the nil-read baseline for the minimum client, including all native fallbacks.
+    -- Keep the nil-read baseline for the minimum client, including older-only provider failure.
     H.stub(ns, "LTTProvider", function() end)
     local addon = ns.addon
     CheckThatDB = nil

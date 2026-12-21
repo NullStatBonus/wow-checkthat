@@ -48,9 +48,9 @@ local function introduction(group, heading, purpose)
     gap(group, "introGap")
 end
 
+local registry, window, launcher, provider, minor, profiles, shell
 function Options.Notify()
-    local reg = LibStub and LibStub("AceConfigRegistry-3.0", true)
-    if reg then reg:NotifyChange(APP) end
+    if registry then registry.Notify(APP) end
 end
 
 local function planValues()
@@ -391,145 +391,120 @@ function Options.Build()
     }
 end
 
-local function profilesUnavailable()
-    ns.Slash.Print(L["Profile management is unavailable. Check the installed libraries and reload."])
-end
-
-local function originalOpen(pageName)
-    if pageName == "profiles" then return profilesUnavailable() end
-    local dialog = LibStub("AceConfigDialog-3.0")
-    ns.Adapter.CloseGameSettings()
-    dialog:Open(APP)
-    dialog:SelectGroup(APP, pageName or "home")
-end
-
--- Profiles belongs exclusively to the shared widget, including when an older
--- provider wins at startup and LibStub later upgrades the same table.
-local window, owner, ownerMinor, constructor, profileFactory, hasProfiles
-local function profilesPage(factory)
-    if not factory then return end
-    local ok, descriptor = pcall(factory, { read = ns.Settings.ReadProfiles, apply = ns.Settings.ApplyProfile })
-    if ok and type(descriptor) == "table" and descriptor.id == "profiles" and type(descriptor.render) == "function" then
-        return descriptor
-    end
-end
-
-local function settingsWindow()
-    local lib, minor
-    if ns.LTTProvider then lib, minor = ns.LTTProvider(14, "NewSettingsWindow") end
-    local profiles = lib and ns.LTTProvider(16, "NewProfilesPage")
-    local factory = profiles and profiles.NewProfilesPage
-    if window and (owner ~= lib or ownerMinor ~= minor or constructor ~= lib.NewSettingsWindow or profileFactory ~= factory) then
-        window.Close()
-        window = nil
-    end
-    if window or not lib then return window end
-    local pages, profilePage = {}, profilesPage(factory)
-    local appearance = ns.LTTProvider(14, "NewForm", "NewFieldRow", "NewSoundPicker")
-    local about = ns.LTTProvider(14, "NewForm", "NewAbout")
-    for _, item in ipairs(Options.PAGES) do
-        local id = item[1]
-        local descriptor = { id = id, title = item[2], path = { id } }
-        if id == "profiles" then descriptor = profilePage
-        elseif id == "appearance" and appearance and ns.SettingsUI then descriptor.render, descriptor.path = ns.SettingsUI.Appearance(appearance), nil
-        elseif id == "about" and about and ns.SettingsUI then descriptor.render, descriptor.path = ns.SettingsUI.About(about), nil end
-        if descriptor then pages[#pages + 1] = descriptor end
-    end
-    local ok, result, reason = pcall(lib.NewSettingsWindow, {
-        app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
-        addonTitle = L["Addon"], scope = function()
-            return (ns.Settings.ProfileName() or ""):gsub("|", "||")
-        end, pages = pages,
-        fallback = originalOpen,
-        recovery = {
-            message = function(_, title) return L["Could not load %s. Try again or select another page."]:format(title) end,
-            retry = L["Retry"],
-            report = function(id, phase, err) ns.App.Log(("settings %s %s: %s"):format(id, phase, tostring(err))) end,
-        },
-    })
-    if not ok or not result then
-        ns.App.Log("settings shell unavailable: " .. tostring(ok and reason or result))
-        ns.Slash.Print(L["Shared settings are unavailable."])
-        return nil
-    end
-    window, owner, ownerMinor, constructor = result, lib, minor, lib.NewSettingsWindow
-    profileFactory, hasProfiles = factory, profilePage ~= nil
-    return window
-end
-
-local function openShared(shared, pageName)
-    ns.Adapter.CloseGameSettings()
-    local opened, reason = shared.Open(pageName or "home")
-    if opened then
-        local dialog = LibStub("AceConfigDialog-3.0")
-        local legacy = dialog.OpenFrames[APP]
-        -- Hide uses Ace's normal OnClose callback and releases the old pane immediately.
-        if legacy then legacy:Hide() end
-    end
-    return opened, reason
-end
-
-function Options.Open(pageName)
-    local shared = settingsWindow()
-    if pageName == "profiles" and not (shared and hasProfiles) then return profilesUnavailable() end
-    if not shared then return originalOpen(pageName) end
-    return openShared(shared, pageName)
-end
-
-function Options.IsOpen()
-    if window and window.frame:IsVisible() then return true end
-    local dialog = LibStub and LibStub("AceConfigDialog-3.0", true)
-    local legacy = dialog and dialog.OpenFrames and dialog.OpenFrames[APP]
-    if legacy and legacy.frame and legacy.frame:IsVisible() then return true end
-    local panels = dialog and dialog.BlizOptions and dialog.BlizOptions[APP]
-    for _, group in pairs(panels or {}) do
-        if group.frame and group.frame:IsVisible() then return true end
-    end
-    return false
-end
-
 local built
 function Options.Tree()
     if not built then built = Options.Build() end
     return built
 end
 
--- The pages listed under CheckThat in the game's Settings window. Home is the root entry.
-function Options.RegisterPanels(dialog)
-    local root
-    for i, item in ipairs(Options.PAGES) do
-        local key, pending = item[1], false
-        -- Finish Blizzard's visibility callbacks before showing a freshly built window.
-        local function onShow(frame)
-            if pending then return end
-            local function launch()
-                pending = false
-                if not frame:IsVisible() then return end
-                if key == "profiles" then return Options.Open(key) end
-                local shared = settingsWindow()
-                if shared then openShared(shared, key) end
+local function formPage(lib, id, title)
+    local args, keys, items = Options.Tree().args[id].args, {}, {}
+    for key, widget in pairs(args) do keys[widget.order] = key end
+    for _, key in ipairs(keys) do
+        local widget = args[key]
+        if widget.name ~= " " then
+            local item = { bind = { id, key } }
+            if widget.confirm then
+                item.target = id == "plans" and function() return ns.App.db.plans[Options.state.remove] end
+                    or function() return ns.App.db.runs[Options.state.run] end
             end
-            pending = true
-            if not ns.Adapter.After(0, launch) then launch() end
-        end
-        if key == "profiles" then
-            -- Ace's own OnShow opens its pane before any HookScript can redirect it.
-            ns.Adapter.SettingsLauncher(root, item[2], onShow)
-        else
-            local frame, id = dialog:AddToBlizOptions(APP, i == 1 and L["CheckThat"] or item[2], i ~= 1 and L["CheckThat"] or nil, key)
-            if i == 1 then root = id end
-            if frame and frame.HookScript then frame:HookScript("OnShow", onShow) end
+            items[#items + 1] = item
         end
     end
+    return assert(lib.NewFormPage({
+        id = id, title = title, app = APP, registry = registry, items = items,
+        scope = ns.Settings.ProfileName, strings = {
+            disabled = L["Unavailable"], unavailable = L["Confirm"], stale = L["Review this change before you continue."],
+        },
+    }))
+end
+
+local function buildWindow(lib)
+    if not registry then
+        local bridge = assert(lib.NewSettingsRegistry())
+        assert(bridge.Register(APP, Options.Tree))
+        registry = bridge
+    end
+    local pages, categories = {}, {}
+    for _, item in ipairs(Options.PAGES) do
+        local id, title = item[1], item[2]
+        local page
+        if id == "profiles" then
+            if lib.NewProfilesPage then
+                local ok, result = pcall(lib.NewProfilesPage, { read = ns.Settings.ReadProfiles, apply = ns.Settings.ApplyProfile })
+                if ok and type(result) == "table" and result.id == id and type(result.render) == "function" then page = result end
+            end
+            page = page or { id = id, title = title } -- LTT reserves this route and supplies the unavailable state.
+        elseif id == "appearance" or id == "about" then
+            local render = id == "appearance" and ns.SettingsUI.Appearance or ns.SettingsUI.About
+            page = { id = id, title = title, render = render(lib) }
+        else
+            page = formPage(lib, id, title)
+        end
+        if page then
+            pages[#pages+1] = page
+            categories[#categories+1] = { id = id, title = title }
+        end
+    end
+    local view = assert(lib.NewSettingsWindow({
+        native = true, app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
+        addonTitle = L["Addon"], scope = function() return (ns.Settings.ProfileName() or ""):gsub("|", "||") end,
+        pages = pages, recovery = {
+            message = function(_, title) return L["Could not load %s. Try again or select another page."]:format(title) end,
+            retry = L["Retry"],
+            report = function(id, phase, err) ns.App.Log(("settings %s %s: %s"):format(id, phase, tostring(err))) end,
+        },
+    }))
+    if lib.NewSettingsLauncher then
+        local ok, result = pcall(lib.NewSettingsLauncher, view, {
+            app = APP, title = L["CheckThat"], action = L["Open settings"], categories = categories, open = Options.Open,
+        })
+        if ok then launcher = result end
+    end
+    return view
+end
+
+local function settingsWindow()
+    local lib, revision = ns.LTTProvider(17, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry")
+    if window and (provider ~= lib or minor ~= revision or profiles ~= lib.NewProfilesPage or shell ~= lib.NewSettingsWindow) then
+        window.Close()
+        if launcher then launcher.Release() end
+        if registry then registry.Release() end
+        window, launcher, registry = nil, nil, nil
+    end
+    if window or not lib then return window end
+    local ok, result = pcall(buildWindow, lib)
+    if not ok then ns.App.Log("settings shell unavailable: " .. tostring(result)); return end
+    window, provider, minor, profiles, shell = result, lib, revision, lib.NewProfilesPage, lib.NewSettingsWindow
+    return window
+end
+
+function Options.Close()
+    if window then window.Close() end
+end
+
+function Options.Open(pageName)
+    if ns.Card and ns.Card.NoteOpen and ns.Card.NoteOpen() then
+        ns.Slash.Print(L["Save or cancel the note first."])
+        return false
+    end
+    local view = settingsWindow()
+    if pageName == "profiles" and not (view and view.HasPage("profiles")) then
+        ns.Slash.Print(L["Profile management is unavailable. Check the installed libraries and reload."])
+        return false
+    end
+    if not view then ns.Slash.Print(L["Shared settings are unavailable."]); return false end
+    ns.Adapter.CloseGameSettings()
+    return view.Open(pageName or "home")
+end
+
+function Options.IsOpen()
+    return window and window.frame:IsVisible() or false
 end
 
 ns.Start(function(addon)
-    -- Another profile's values: the pages redraw (a switch also prints its chat line, Core/Settings.lua).
     for _, event in ipairs({ "OnProfileCopied", "OnProfileReset", "OnProfileDeleted" }) do
         addon.db.RegisterCallback(Options, event, function() Options.Notify() end)
     end
-    LibStub("AceConfigRegistry-3.0"):RegisterOptionsTable(APP, Options.Tree)
-    local dialog = LibStub("AceConfigDialog-3.0")
-    dialog:SetDefaultSize(APP, 600, 460)
-    Options.RegisterPanels(dialog)
+    settingsWindow()
 end)

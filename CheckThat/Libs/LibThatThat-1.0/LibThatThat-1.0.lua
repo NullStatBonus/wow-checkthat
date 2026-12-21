@@ -4,7 +4,7 @@ if type(stub) ~= "table" or type(stub.minor) ~= "number" or not (stub.minor >= 2
     or type(stub.libs) ~= "table" or type(stub.minors) ~= "table" then
     return nil, "LibStub 2 required"
 end
-local lib = stub:NewLibrary("LibThatThat-1.0", 16)
+local lib = stub:NewLibrary("LibThatThat-1.0", 17)
 if not lib then return end
 
 local function invoke(fn, ...)
@@ -300,7 +300,7 @@ local function level(n)
     return type(n) == "number" and n >= 0 and n <= 1
 end
 
-local function paint(targets, background, text, icon)
+local function paint(targets, background, text, icon, edge)
     for i, role in ipairs(roles) do
         local target = targets[role]
         if target ~= nil and type(target) ~= "function" then
@@ -313,7 +313,7 @@ local function paint(targets, background, text, icon)
     for i, role in ipairs(roles) do
         local target = targets[role]
         if target then
-            local alpha = i <= 3 and background or i == 4 and text or icon
+            local alpha = i == 2 and edge or i <= 3 and background or i == 4 and text or icon
             if type(target) == "function" then
                 if target(alpha, i <= 3 and alpha > 0) == false then return nil, role end
             elseif i > 3 then
@@ -329,13 +329,40 @@ local function paint(targets, background, text, icon)
     return true
 end
 
-function lib.ApplySurface(targets, background, text, icon)
-    if type(targets) ~= "table" or not (level(background) and level(text) and level(icon)) then
+local function channels(background,text,icon,edge)
+    return level(background) and level(text) and level(icon) and (edge==nil or level(edge))
+end
+
+function lib.ApplySurface(targets, background, text, icon, edge)
+    if type(targets) ~= "table" or not channels(background,text,icon,edge) then
         return nil, "surface"
     end
-    local ok, result, reason = pcall(paint, targets, background, text, icon)
+    local ok, result, reason = pcall(paint, targets, background, text, icon, edge)
     if not ok then return nil, result end
     return result, reason
+end
+
+-- Keep overrides on the owning controller, independent of its parent and palette.
+local function bindOpacity(view,apply)
+    local bg,ink,glyph,rim
+    -- WoW quantizes region alpha. An invisible glyph cannot identify an action.
+    local function visible(n) return n<.5/255 and 0 or n end
+    local function refresh()
+        if bg then apply(bg,ink,glyph,rim) end
+    end
+    function view.SetOpacity(...)
+        if select("#",...)==0 then
+            bg,ink,glyph,rim=nil,nil,nil,nil
+            apply(1,1,1,nil,true)
+        else
+            local background,text,icon,edge=...
+            if not channels(background,text,icon,edge) then return nil,"opacity" end
+            bg,ink,glyph,rim=background,visible(text),visible(icon),edge
+            refresh()
+        end
+        return true
+    end
+    return refresh
 end
 
 -- Saved offsets use parent units. SetPoint expects units of the moving frame.
@@ -446,14 +473,30 @@ function lib.NewMove(host)
     return move
 end
 
-local acquireCopyFrame, palettes
--- The host supplies its existing AceGUI and retains one controller per copy slot.
+local function validText(s)
+    return type(s) == "string" and s:find("%S") and not s:find("%z")
+end
+
+local acquireCopyFrame, palettes, nativeCopy
+local function copyContent(kind,title,text,hint)
+    if kind ~= "diagnostics" and kind ~= "export" and kind ~= "quick" then return nil,"kind" end
+    if not validText(title) or not validText(hint)
+        or type(text) ~= "string" or text:find("%z")
+        or (kind == "quick" and text:find("[\r\n]")) then return nil,"content" end
+    return true
+end
+-- Retain one controller per copy slot. Older callers supply their own AceGUI.
 -- No GUI lookup, report generation or fallback output at library load time.
 function lib.NewCopyWindow(gui,options)
     if options~=nil and type(options)~="table" then return nil,"options" end
     local style=options and options.buttonStyle
     if style==nil then style="steel" end
     if not palettes[style] then return nil,"buttonStyle" end
+    if options and options.native==true then
+        if gui~=nil or (options.closed~=nil and type(options.closed)~="function") then return nil,"options" end
+        if options.selectTitle~=nil and not validText(options.selectTitle) then return nil,"selectTitle" end
+        return nativeCopy(style,options.closed,options.selectTitle)
+    end
     if type(gui) ~= "table" or type(gui.Create) ~= "function" or type(gui.Release) ~= "function" then
         return nil, "AceGUI"
     end
@@ -546,11 +589,8 @@ function lib.NewCopyWindow(gui,options)
 
     function copy.Show(kind, title, text, hint)
         if busy then return nil, "busy" end
-        if kind ~= "diagnostics" and kind ~= "export" and kind ~= "quick" then return nil, "kind" end
-        if type(title) ~= "string" or not title:find("%S") or title:find("%z")
-            or type(hint) ~= "string" or not hint:find("%S") or hint:find("%z")
-            or type(text) ~= "string" or text:find("%z")
-            or (kind == "quick" and text:find("[\r\n]")) then return nil, "content" end
+        local valid,why=copyContent(kind,title,text,hint)
+        if not valid then return nil,why end
         local closed, reason = copy.Close()
         if not closed then return nil, reason end
         busy = true
@@ -659,8 +699,9 @@ local function dropFocus(b,release)
 end
 
 local blockedFace={edge={.322,.357,.4},top={.141,.157,.18},ink={.702,.733,.78}}
+local recessedFace={edge={.345,.435,.486},rim={.024,.043,.059},top={.051,.075,.094},ink={.792,.914,.937}}
 local function paintCommand(b,style,blocked)
-    local p=blocked and blockedFace or palettes[style]
+    local p=blocked and blockedFace or b.emphasis=="secondary" and recessedFace or palettes[style]
     b.buttonStyle=style
     b.blocked=not not blocked
     if b.primary then b.primary:SetShown(not blocked) end
@@ -668,16 +709,20 @@ local function paintCommand(b,style,blocked)
     else b.hover:SetColorTexture(1,.88,.64,.16) end
     b.hover:SetShown(not blocked)
     local fill=b.fill
-    if fill.SetGradient and CreateColor then
+    if p==recessedFace then
+        -- Clear the previous raised or disabled gradient on reuse.
+        if fill.SetVertexColor then fill:SetVertexColor(1,1,1,1) end
+        fill:SetColorTexture(unpack(p.top))
+    elseif fill.SetGradient and CreateColor then
         fill:SetColorTexture(1,1,1,1)
         fill:SetGradient("VERTICAL",CreateColor(unpack(p.bottom or p.top)),CreateColor(unpack(p.top)))
     else fill:SetColorTexture(unpack(p.top)) end
     for i,edge in ipairs(b.edges) do
-        local boost=i==1 and not blocked and style~="outline" and .18 or 0
-        local rgb=p.edge
+        local boost=i==1 and not blocked and not p.rim and style~="outline" and .18 or 0
+        local rgb=i==1 and p.rim or p.edge
         edge:SetColorTexture(math.min(1,rgb[1]+boost),math.min(1,rgb[2]+boost),math.min(1,rgb[3]+boost),1)
     end
-    if b.title then b.title:SetTextColor(unpack(p.ink)) end
+    if b.title then b.title:SetTextColor(unpack(p==palettes.gold and b.lightInk and palettes.steel.ink or p.ink)) end
 end
 
 local function updateCommand(b)
@@ -685,10 +730,8 @@ local function updateCommand(b)
     if b.blocked~=blocked then paintCommand(b,b.buttonStyle,blocked) end
 end
 
-local function commandFace(b,parent,borrowed)
-    local frame=borrowed or b
-    b.fill=b.fill or color(frame,1,1,1,1)
-    b.edges={}
+local function borderLines(frame,borrowed)
+    local lines={}
     for i,side in ipairs({"TOP","BOTTOM","LEFT","RIGHT"}) do
         local edge=frame:CreateTexture(nil,borrowed and "ARTWORK" or "BORDER",nil,2)
         if i<=2 then
@@ -700,8 +743,15 @@ local function commandFace(b,parent,borrowed)
             edge:SetPoint("BOTTOM"..side)
             edge:SetWidth(1)
         end
-        b.edges[i]=edge
+        lines[i]=edge
     end
+    return lines
+end
+
+local function commandFace(b,parent,borrowed)
+    local frame=borrowed or b
+    b.fill=b.fill or color(frame,1,1,1,1)
+    b.edges=borderLines(frame,borrowed)
     b.hover=frame:CreateTexture(nil,"HIGHLIGHT")
     b.hover:SetAllPoints()
     if borrowed then return end
@@ -734,10 +784,6 @@ local function stripe(frame)
     region:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 4)
     region:SetWidth(3)
     return region
-end
-
-local function validText(s)
-    return type(s) == "string" and s:find("%S") and not s:find("%z")
 end
 
 local function atLeast(w, minimum)
@@ -993,7 +1039,17 @@ function lib.LibraryVersions(pins)
             or (pin.sha256 ~= nil and (type(pin.sha256) ~= "string" or #pin.sha256 ~= 64
                 or not pin.sha256:match("^%x+$"))) then return nil, "pin" end
         seen[pin.major] = true
-        local ok, provider, active = pcall(stub.GetLibrary, stub, pin.major, true)
+        local ok, provider, active
+        if pin.major=="Foundry-1.0" or pin.major=="Foundry-1.0.Events" or pin.major=="Foundry-1.0.Lifecycle" then
+            -- Embedded Foundry.VERSION can describe the host. Each serving module
+            -- advertises its own API level independently of LibStub.
+            provider=rawget(_G,"Foundry_1_0")
+            local module=pin.major:match("%.(%a+)$")
+            if module and type(provider)=="table" then provider=rawget(provider,module) end
+            if type(provider)=="table" then ok,active=true,rawget(provider,"API_VERSION") end
+        else
+            ok, provider, active = pcall(stub.GetLibrary, stub, pin.major, true)
+        end
         if not ok or type(provider)~="table" or not atLeast(active,0) then provider,active=nil,nil end
         local status = "missing"
         if type(active) == "number" then
@@ -1313,7 +1369,7 @@ local function companionButton(frame, title, width, x, y, run)
     return b
 end
 
-local function closeButton(frame, view, inset)
+local function closeButton(frame, view, inset, watchParent)
     local button = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
     button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -inset, -inset)
     button:SetScript("OnClick", function() view.Close() end)
@@ -1322,12 +1378,21 @@ local function closeButton(frame, view, inset)
         GameTooltip:SetText(CLOSE)
         GameTooltip:Show()
     end)
-    local function dismiss(self)
-        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    local function dismiss()
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
     end
     button:HookScript("OnLeave", dismiss)
     button:HookScript("OnHide", dismiss)
+    if watchParent then frame:HookScript("OnHide", dismiss) end
     return button
+end
+
+function lib.NewCloseButton(parent, options)
+    if type(parent) ~= "table" or parent == UIParent or type(parent.GetFrameLevel) ~= "function"
+        or type(parent.HookScript) ~= "function"
+        or type(options) ~= "table" or type(options.onClose) ~= "function"
+        or (options.inset ~= nil and not finite(options.inset)) then return nil, "close" end
+    return closeButton(parent, {Close=options.onClose}, options.inset or 4, true)
 end
 
 function lib.NewCompanionWindow(host, options)
@@ -1339,7 +1404,7 @@ function lib.NewCompanionWindow(host, options)
     if options.buttonStyle~=nil and not palettes[options.buttonStyle] then return nil,"buttonStyle" end
     local width, height = options.width, options.height
     local inner, y, bottom = width-24, 44, height-12
-    local tabs, settings = options.tabs, options.settings
+    local tabs, settings, onClose = options.tabs, options.settings, options.onClose
     if (options.scroll ~= nil and type(options.scroll) ~= "boolean")
         or (options.status ~= nil and type(options.status) ~= "boolean") then return nil, "window" end
     if options.scrollStep ~= nil and (not options.scroll or not atLeast(options.scrollStep, 1)) then
@@ -1348,6 +1413,7 @@ function lib.NewCompanionWindow(host, options)
     if options.background ~= nil and not level(options.background) then return nil, "background" end
     if settings ~= nil and (type(settings) ~= "table" or not validText(settings.title)
         or type(settings.run) ~= "function") then return nil, "settings" end
+    if onClose ~= nil and type(onClose) ~= "function" then return nil, "onClose" end
     if tabs ~= nil then
         if not entriesValid(tabs) or inner < 96*#tabs-8
             or type(options.onTab) ~= "function" then return nil, "tabs" end
@@ -1356,6 +1422,10 @@ function lib.NewCompanionWindow(host, options)
     if options.actions ~= nil then
         if not checkActions(inner, options.actions) then return nil, "actions" end
         bottom = bottom-36
+    end
+    if options.headerHeight ~= nil then
+        if not atLeast(options.headerHeight, 1) then return nil, "header" end
+        y = y+options.headerHeight
     end
     if options.detailHeight ~= nil then
         if not atLeast(options.detailHeight, 1) then return nil, "detail" end
@@ -1382,7 +1452,11 @@ function lib.NewCompanionWindow(host, options)
     function view.Refresh() dock(group) end
     function view.Close() view.closed=true; dock(group) end
     function view.Open() view.closed=false; group.selected=view; dock(group) end
-    view.close = closeButton(f, view, 4)
+    view.close = closeButton(f, onClose and {Close=function()
+        if not f:IsVisible() then return end
+        view.Close()
+        onClose()
+    end} or view, 4)
     if settings then
         view.settings = companionButton(f, settings.title, 88, -38, 8, settings.run)
     end
@@ -1428,6 +1502,7 @@ function lib.NewCompanionWindow(host, options)
             return true
         end
     end
+    if options.headerHeight then view.header = region(y-options.headerHeight, options.headerHeight) end
     if options.scroll then
         local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -y)
@@ -1960,6 +2035,7 @@ local function scrollWheel(s,delta)
         s:SetVerticalScroll(target)
         return
     end
+    if s.page and delta~=0 and s.page(delta<0 and 1 or -1) then return end
     -- Only chain shared viewports. Drawers and host wheel handlers are boundaries.
     local parent=s:GetParent()
     while parent do
@@ -2004,7 +2080,7 @@ local function editState(container, saved)
 end
 
 -- Native top-level compositing keeps each window's paint together. Separate
--- the input levels too, including the +20 inspector and its nested controls.
+-- the input levels too, including drawers and their nested controls.
 local windows,windowClicks={}
 local function windowOwner(hit)
     while hit and hit~=UIParent and not hit:IsForbidden() do
@@ -2045,11 +2121,7 @@ local function raiseWindow(f)
     end
 end
 
-local function windowFrame(host,view)
-    local f,surface = lib.NewPanel(host.parent or UIParent,host.rgb)
-    assert(f,surface)
-    view.frame,view.surface = f,surface
-    roots[f]=host.buttonStyle
+local function windowRoot(f)
     f:Hide()
     f:SetFrameStrata("DIALOG")
     f:SetToplevel(true)
@@ -2057,17 +2129,25 @@ local function windowFrame(host,view)
     f:SetScript("OnShow",raiseWindow)
     f:SetClampedToScreen(true)
     f:SetMovable(true)
-    f:SetResizable(true)
-    f:SetResizeBounds(340,270)
     f:SetPoint("CENTER")
-    f:SetSize(math.max(340,math.min(host.width or 940,UIParent:GetWidth()-32)),
-        math.max(270,math.min(host.height or 620,UIParent:GetHeight()-32)))
     f:EnableMouse(true)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel",function() end)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart",function() raiseWindow(f); f:StartMoving() end)
     f:SetScript("OnDragStop",f.StopMovingOrSizing)
+end
+
+local function windowFrame(host,view)
+    local f,surface = lib.NewPanel(host.parent or UIParent,host.rgb)
+    assert(f,surface)
+    view.frame,view.surface = f,surface
+    roots[f]=host.buttonStyle
+    windowRoot(f)
+    f:SetResizable(true)
+    f:SetResizeBounds(340,270)
+    f:SetSize(math.max(340,math.min(host.width or 940,UIParent:GetWidth()-32)),
+        math.max(270,math.min(host.height or 620,UIParent:GetHeight()-32)))
     local grip = CreateFrame("Button",nil,f)
     grip:SetPoint("BOTTOMRIGHT",-2,2)
     grip:SetSize(18,18)
@@ -2086,8 +2166,42 @@ local function profileRoute(id,path)
     end
 end
 
+-- A hidden receiver can retain the Escape it consumed. Keep it mouse-only
+-- through lockdown, when changing keyboard propagation is restricted.
+local function keyboardFrame(f,keyDown,release)
+    local function arm()
+        if InCombatLockdown() then return end
+        f:SetPropagateKeyboardInput(true)
+        f:EnableKeyboard(true)
+    end
+    f:SetScript("OnKeyDown",function(self,key)
+        if not InCombatLockdown() and self:IsKeyboardEnabled() then keyDown(self,key) end
+    end)
+    f:EnableKeyboard(false)
+    f:HookScript("OnShow",function()
+        f:RegisterEvent("PLAYER_REGEN_DISABLED")
+        f:RegisterEvent("PLAYER_REGEN_ENABLED")
+        arm()
+    end)
+    f:HookScript("OnHide",function()
+        if f:IsVisible() then return end -- a cancellation callback reopened the frame
+        f:EnableKeyboard(false)
+        f:UnregisterEvent("PLAYER_REGEN_DISABLED")
+        f:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    end)
+    f:HookScript("OnEvent",function(_,event)
+        if event=="PLAYER_REGEN_DISABLED" then
+            if not InCombatLockdown() then f:SetPropagateKeyboardInput(true) end
+            f:EnableKeyboard(false)
+            if release then release() end
+        elseif event=="PLAYER_REGEN_ENABLED" and f:IsVisible() then arm() end
+    end)
+end
+
+local activeLayer,canFocus,escapeFrame
 local function buildWindow(host, gui, registry, dialog, view, navigation, firstAddon, addonTitle)
-    registerPane(gui)
+    if gui then registerPane(gui) end
+    local recover=host.recovery or (not gui and {})
     local f,surface=windowFrame(host,view)
     local icon = f:CreateTexture(nil,"ARTWORK")
     icon:SetTexture(host.icon or "Interface\\Buttons\\UI-GroupLoot-Coin-Up")
@@ -2130,6 +2244,7 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         links[id] = b
     end
     local pane,picker,current,watching,pending
+    function view.HasPage(id) return pages[id]~=nil and not pages[id].legacy end
     local back
     local function unmark()
         if view.highlight then
@@ -2139,7 +2254,7 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         end
     end
     local bodies = {}
-    local recovery,failedPage
+    local recovery,failedPage,leaving
     local disposers={}
     function view.OnLeave(fn,key)
         assert(type(fn)=="function")
@@ -2156,7 +2271,9 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         unmark()
         local oldCallbacks=disposers
         disposers={}
+        leaving=true
         for _,fn in pairs(oldCallbacks) do pcall(fn) end
+        leaving=nil
         failedPage=nil
         if recovery then recovery.frame:Hide(); view.status=nil end
         if pane then
@@ -2173,20 +2290,28 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         release()
         if picker then picker.Clear() end
     end
-    f:SetScript("OnHide",function() forgetWindow(f); cleanup() end)
-    function view.Close()
-        f:Hide()
+    f:SetScript("OnHide",function()
+        if f:IsShown() then f:Hide() end -- parent disappeared while the root was shown
+        forgetWindow(f)
         cleanup()
+    end)
+    function view.Close()
+        if leaving then return nil,"busy" end
+        local visible=f:IsVisible()
+        f:Hide()
+        if not visible then cleanup() end
     end
-    f:EnableKeyboard(true)
-    f:SetPropagateKeyboardInput(true)
-    f:SetScript("OnKeyDown",function(_,key)
-        if InCombatLockdown() then return end
+    keyboardFrame(f,function(_,key)
+        local inspector=view.collection and view.collection.inspector
+        local child=picker and picker.menu.frame:IsShown() and picker.menu
+            or inspector and inspector.frame:IsShown() and inspector
+        if not activeLayer(f,key=="ESCAPE") and not (key=="ESCAPE" and child and activeLayer(child.frame)) then
+            f:SetPropagateKeyboardInput(true)
+            return
+        end
         local move = IsAltKeyDown() and (key=="UP" or key=="DOWN")
         f:SetPropagateKeyboardInput(key~="ESCAPE" and not move)
-        if key=="ESCAPE" and picker and picker.menu.frame:IsShown() then picker.menu.Close()
-        elseif key=="ESCAPE" and view.collection and view.collection.inspector
-            and view.collection.inspector.frame:IsShown() then view.collection.inspector.Close()
+        if key=="ESCAPE" and child then child.Close()
         elseif key=="ESCAPE" and back then view.Back()
         elseif key=="ESCAPE" then view.Close()
         elseif move then
@@ -2217,7 +2342,10 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         end
         title:SetWidth(math.max(60,w-right-56))
         scope:SetWidth(math.max(60,w-right-56))
-        updateHeader()
+        if failedPage then
+            scope:SetText("")
+            for _,a in ipairs(actions) do a.button:Update(false,true) end
+        else updateHeader() end
         divider:SetWidth(w-2)
         nav:SetShown(not compact)
         if compact then
@@ -2305,23 +2433,23 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
     local function failed(id,reason)
         if profileRoute(id,pages[id] and pages[id].path) then return nil,"NewProfilesPage required" end
         view.Close()
-        if host.fallback then host.fallback(id,reason) end
+        if gui and host.fallback then host.fallback(id,reason) end
         return nil,reason
     end
-    local function showFailure(page)
+    local function showFailure(page,reason)
         local w=layout(page)
         recovery=recovery or assert(lib.NewStatus(area))
         recovery.frame:Hide()
         recovery.frame:SetPoint("TOPLEFT")
-        local opts=host.recovery
-        local text=opts.message and opts.message(page.id,page.title) or
+        local opts=recover
+        local text=opts.message and opts.message(page.id,page.title,reason) or
             "Could not load "..page.title..". Try again or select another page."
         assert(recovery.Render(w,"error",host.title,text,opts.retry or "Retry",view.Retry))
         recovery.frame:Show()
         view.status=recovery
     end
     local function diagnose(page,phase,reason)
-        if host.recovery.report then pcall(host.recovery.report,page.id,phase,reason) end
+        if recover.report then pcall(recover.report,page.id,phase,reason) end
     end
     local function present(page,phase)
         if failedPage then
@@ -2332,14 +2460,14 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         if failedPage then ok,reason=pcall(showFailure,page)
         else ok,reason=pcall(render,page,phase=="resize") end
         if ok then return true end
-        if not host.recovery then error(reason,0) end
+        if not recover then error(reason,0) end
         pending=nil
         local recovering=failedPage
         pcall(release)
         failedPage=page
         diagnose(page,phase,reason)
         if not recovering then
-            ok,reason=pcall(showFailure,page)
+            ok,reason=pcall(showFailure,page,reason)
             if ok then return true end
             diagnose(page,"recovery",reason)
         end
@@ -2355,7 +2483,7 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         if not InCombatLockdown() then f:SetPropagateKeyboardInput(true) end
         view.id = id
         f:Show()
-        if not watching then
+        if registry and not watching then
             registry.RegisterCallback(view,"ConfigTableChange",function(_,app)
                 if app~=host.app or pending or failedPage then return end
                 local token = {}
@@ -2367,16 +2495,18 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         return present(page,phase)
     end
     function view.Select(id,phase)
+        if leaving then return nil,"busy" end
         local page = pages[id]
         if not page or page.legacy then return failed(id,"legacy page") end
         local ok,result,reason = pcall(selectPage,id,page,phase or (f:IsShown() and "select" or "open"))
         if not ok then
-            if host.recovery then diagnose(page,"shell",result); return nil,result end
+            if recover then diagnose(page,"shell",result); return nil,result end
             return failed(id,result)
         end
         return result,reason
     end
     function view.Open(id)
+        if leaving then return nil,"busy" end
         if f:IsVisible() then raiseWindow(f) end
         return view.Select(id or view.id or order[1])
     end
@@ -2537,7 +2667,7 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         if f:IsShown() and view.id then
             local ok,reason=pcall(present,pages[view.id],"resize")
             if not ok then
-                if host.recovery then diagnose(pages[view.id],"resize",reason)
+                if recover then diagnose(pages[view.id],"resize",reason)
                 else failed(view.id,reason) end
             end
         end
@@ -2565,11 +2695,15 @@ function lib.NewSettingsWindow(host)
         return nil,"recovery"
     end
     if host.fallback and type(host.fallback)~="function" then return nil,"fallback" end
-    local gui = stub:GetLibrary("AceGUI-3.0",true)
-    local registry = stub:GetLibrary("AceConfigRegistry-3.0",true)
-    local dialog = stub:GetLibrary("AceConfigDialog-3.0",true)
-    if not gui or not gui.RegisterAsContainer or not registry or not registry.GetOptionsTable or not registry.RegisterCallback
-        or not registry.UnregisterCallback or not dialog or not dialog.Open then return nil,"Ace3" end
+    if host.native~=nil and type(host.native)~="boolean" then return nil,"native" end
+    local gui,registry,dialog
+    if not host.native then
+        gui = stub:GetLibrary("AceGUI-3.0",true)
+        registry = stub:GetLibrary("AceConfigRegistry-3.0",true)
+        dialog = stub:GetLibrary("AceConfigDialog-3.0",true)
+        if not gui or not gui.RegisterAsContainer or not registry or not registry.GetOptionsTable or not registry.RegisterCallback
+            or not registry.UnregisterCallback or not dialog or not dialog.Open then return nil,"Ace3" end
+    end
     for i,page in ipairs(navigation) do
         if page.path and type(page.path)~="table" then return nil,"path" end
         for _,key in ipairs(page.path or {}) do if not validText(key) then return nil,"path" end end
@@ -2590,6 +2724,7 @@ function lib.NewSettingsWindow(host)
             end
         end
         if page.render and type(page.render)~="function" then return nil,"render" end
+        if host.native and (not page.render or page.legacy) then return nil,"renderer",page.id end
         if page.cards and not entriesValid(page.cards,"description") then return nil,"cards" end
         if not page.render and not page.legacy and not registry:GetOptionsTable(host.app) then
             return nil,"unregistered app"
@@ -2602,6 +2737,403 @@ function lib.NewSettingsWindow(host)
         return nil,reason
     end
     return view
+end
+
+do
+    -- Blizzard keeps published categories for the session. Keep one native
+    -- canvas per key, dropping the window and router when the host releases.
+    local launchers={}
+    local function publish(s,api)
+        local root
+        for _,item in ipairs(s.rows) do
+            local frame=CreateFrame("Frame")
+            frame:Hide()
+            local function run()
+                if s.view then s.view.Activate(item.key) end
+            end
+            local button=assert(lib.NewControl(frame,{kind="button",title=item.action,width=240,run=run}))
+            item.button=button
+            button.frame:Hide()
+            button.frame:SetPoint("TOPLEFT",16,-16)
+            if root then
+                assert(api.RegisterCanvasLayoutSubcategory(root,frame,item.title))
+            else
+                root=assert(api.RegisterCanvasLayoutCategory(frame,item.title))
+            end
+        end
+        -- Publishing can throw after the category is visible. Never retry
+        -- that final step and accidentally leave two roots in Game Settings.
+        s.publishing=true
+        return api.RegisterAddOnCategory(root)
+    end
+
+    function lib.NewSettingsLauncher(window,o)
+        if type(window)~="table" or type(window.Open)~="function" or type(window.HasPage)~="function"
+            or type(o)~="table" or not validText(o.app) or not validText(o.title) or not validText(o.action)
+            or (o.open~=nil and type(o.open)~="function") then return nil,"launcher" end
+        local categories=o.categories
+        if categories==nil then categories={{id="home",title=o.title}} end
+        if not entriesValid(categories) then return nil,"categories" end
+        local ordered=orderedPages(categories)
+        for i in pairs(categories) do if not ordered[i] then return nil,"categories" end end
+        if not ordered[1] or ordered[1].id~="home" then return nil,"home" end
+        local s=launchers[o.app]
+        if s then
+            if s.busy then return nil,"busy" end
+            if s.publishing then return nil,"publish" end
+            if (s.window and s.window~=window) or #ordered~=#s.rows then return nil,"conflict" end
+        end
+        local rows,keys={},{}
+        for i,page in ipairs(ordered) do
+            local key=page.key or page.id
+            if (page.key~=nil and not validText(page.key)) or keys[key] or not window.HasPage(page.id)
+                or (page.action~=nil and not validText(page.action)) then return nil,"category",page.id end
+            local title=i==1 and o.title or page.title
+            local caption=page.action or o.action
+            if s then
+                local prior=s.rows[i]
+                if prior.key~=key or prior.id~=page.id or prior.title~=title or prior.action~=caption then
+                    return nil,"conflict"
+                end
+            end
+            rows[i]={key=key,id=page.id,title=title,action=caption}
+            keys[key]=rows[i]
+        end
+        if not s then
+            local api=_G.Settings
+            if type(api)~="table" or type(api.RegisterCanvasLayoutCategory)~="function"
+                or (#rows>1 and type(api.RegisterCanvasLayoutSubcategory)~="function")
+                or type(api.RegisterAddOnCategory)~="function" then return nil,"unavailable" end
+            if InCombatLockdown() then return nil,"combat" end
+            s={rows=rows,keys=keys,busy=true}
+            launchers[o.app]=s
+            local ok,result=pcall(publish,s,api)
+            s.busy=nil
+            if not ok or result==false then
+                if not s.publishing then launchers[o.app]=nil end
+                return nil,"publish"
+            end
+            s.publishing=nil
+        end
+        s.window,s.open=window,o.open or window.Open
+        if s.view then return s.view end
+        local view={}
+        s.view=view
+        local function activate(item)
+            local game=_G.SettingsPanel
+            if game and game:IsShown() then
+                game:Close(true)
+                if game:IsShown() then return nil,"pending" end
+            end
+            if s.view~=view or InCombatLockdown() then return nil,"unavailable" end
+            local ok,reason=s.open(item.id)
+            if ok==nil and not reason then return true end
+            return ok,reason
+        end
+        function view.Activate(key)
+            if s.busy then return nil,"busy" end
+            if InCombatLockdown() then return nil,"combat" end
+            local item=s.keys[key]
+            if s.view~=view or not item or not item.button.frame:IsVisible() then return nil,"unavailable" end
+            s.busy=true
+            local ok,opened,reason=pcall(activate,item)
+            s.busy=nil
+            if not ok then return nil,opened end
+            return opened,reason
+        end
+        function view.Focus(key)
+            local item=s.keys[key]
+            if s.view~=view or not item or s.busy then return nil,"unavailable" end
+            return item.button.Focus()
+        end
+        function view.Release()
+            if s.view~=view then return end
+            s.view,s.open,s.window=nil,nil,nil
+            for _,item in ipairs(s.rows) do item.button.frame:Hide() end
+        end
+        for _,item in ipairs(s.rows) do item.button.frame:Show() end
+        return view
+    end
+
+end
+
+do
+    -- Ace has no public unregister. Reattach only to the exact getter and source
+    -- we previously registered. Never replace another addon's registration.
+    local claims=setmetatable({},{__mode="k"})
+    local event="ConfigTableChange"
+    local ui="LibThatThat-1.0"
+    local inherited={"get","set","func","confirm","hidden","disabled","validate"}
+    local named={"get","set","func","confirm","hidden","disabled","validate","values","sorting","hasAlpha"}
+    local readable={get=true,name=true,desc=true,disabled=true,hidden=true,values=true,sorting=true,
+        confirm=true,confirmText=true,validate=true,hasAlpha=true}
+    local fields={toggle=true,multiselect=true,select=true,input=true,range=true,color=true}
+
+    -- Follow only an explicitly requested path. Matching plugin keys across
+    -- multiple plugins are ambiguous, so never choose one by iteration order.
+    local function describe(tree,path)
+        local option=tree
+        local d={}
+        for index=0,#path do
+            if index>0 then
+                if option.type~="group" then return nil,"path" end
+                local key=path[index]
+                local child
+                if option.plugins then
+                    for _,plugin in pairs(option.plugins) do
+                        if plugin[key] then
+                            if child then return nil,"ambiguous" end
+                            child=plugin[key]
+                        end
+                    end
+                end
+                option=child or option.args[key]
+            end
+            if type(option)~="table" then return nil,"missing" end
+            if option.type=="group" and type(option.name)=="string" and option.name:lower()=="profiles" then
+                return nil,"profiles"
+            end
+            d.handler=option.handler or d.handler
+            for _,key in ipairs(inherited) do if option[key]~=nil then d[key]=option[key] end end
+        end
+        local kind=option.type
+        if fields[kind] then
+            if option.tristate then return nil,"unsupported" end
+            if d.confirm then return nil,"confirm" end
+            d.func=nil
+        else
+            d.get,d.set=nil,nil
+            if kind=="execute" then
+                d.validate=option.validate
+            elseif kind=="description" or kind=="header" or kind=="group" then
+                d.func,d.validate,d.confirm=nil,nil,nil
+            else return nil,"unsupported" end
+        end
+        d.option,d.arg,d.type=option,option.arg,kind
+        d.name,d.desc,d.confirmText=option.name,option.desc,option.confirmText
+        d.values,d.sorting,d.hasAlpha=option.values,option.sorting,option.hasAlpha
+        d.pattern,d.min,d.max=option.pattern,option.min,option.max
+        if option.dialogHidden~=nil then d.hidden=option.dialogHidden
+        elseif option.guiHidden~=nil then d.hidden=option.guiHidden end
+        for _,key in ipairs(named) do
+            if type(d[key])=="string" then
+                local method=d.handler and d.handler[d[key]]
+                if type(method)~="function" then return nil,"handler" end
+                d[key.."Method"],d[key]=d[key],method
+            end
+        end
+        if fields[kind] then
+            if type(d.get)~="function" then return nil,"get" end
+            if type(d.set)~="function" then return nil,"set" end
+        elseif kind=="execute" and type(d.func)~="function" then return nil,"func" end
+        return d
+    end
+
+    function lib.NewSettingsRegistry()
+        local ace=stub:GetLibrary("AceConfigRegistry-3.0",true)
+        for _,method in ipairs({"GetOptionsTable","RegisterOptionsTable","NotifyChange","RegisterCallback","UnregisterCallback"}) do
+            if not ace or type(ace[method])~="function" then return nil,"AceConfigRegistry-3.0" end
+        end
+        local view,apps={},{}
+        local function current(app)
+            if not apps then return nil,"released" end
+            if not validText(app) then return nil,"app" end
+            local state=apps[app]
+            if not state then return nil,"unregistered" end
+            if ace:GetOptionsTable(app)~=state.getter then return nil,"conflict" end
+            return state
+        end
+        local function changed(_,app)
+            local state=current(app)
+            if not state or state.delivering then return end
+            state.delivering=true
+            state.revision=state.revision+1
+            state.tree=nil
+            local pending={}
+            for callback,stop in pairs(state.listeners) do pending[callback]=stop end
+            for callback,stop in pairs(pending) do
+                if current(app)==state and state.listeners[callback]==stop then
+                    local ok,err=pcall(callback,app)
+                    if not ok then geterrorhandler()(err) end
+                end
+            end
+            state.delivering=nil
+        end
+        function view.Register(app,source)
+            if not apps then return nil,"released" end
+            if not validText(app) then return nil,"app" end
+            if type(source)~="function" and (type(source)~="table" or source.type~="group"
+                or type(source.args)~="table") then return nil,"options" end
+            local getter=ace:GetOptionsTable(app)
+            local claim=claims[getter]
+            if getter then
+                if not claim or not rawequal(claim.source,source) then return nil,"conflict" end
+                if claim.active then
+                    if apps[app] and apps[app].getter==getter then return true end
+                    return nil,"conflict"
+                end
+            else
+                local ok,err=pcall(ace.RegisterOptionsTable,ace,app,source)
+                if not ok then return nil,err end
+                getter=ace:GetOptionsTable(app)
+                if not getter then return nil,"unregistered" end
+                claim={source=source}
+                claims[getter]=claim
+            end
+            if not next(apps) then ace.RegisterCallback(view,event,changed) end
+            claim.active=true
+            apps[app]={getter=getter,revision=0,listeners={}}
+            return true
+        end
+        function view.Subscribe(app,callback)
+            local state,why=current(app)
+            if not state then return nil,why end
+            if type(callback)~="function" then return nil,"callback" end
+            local listeners=state.listeners
+            if listeners[callback] then return listeners[callback] end
+            local function stop()
+                if listeners[callback]==stop then listeners[callback]=nil end
+            end
+            listeners[callback]=stop
+            return stop
+        end
+        function view.Notify(app)
+            local state,why=current(app)
+            if not state then return nil,why end
+            if state.sending or state.delivering then return true end
+            state.sending=true
+            local ok,err=pcall(ace.NotifyChange,ace,app)
+            state.sending=nil
+            if not ok then return nil,err end
+            return true
+        end
+        function view.Resolve(app,path)
+            local state,why=current(app)
+            if not state then return nil,why end
+            if type(path)~="table" or #path==0 then return nil,"path" end
+            local keys={}
+            for i,key in pairs(path) do
+                if type(i)~="number" or i<1 or i>#path or i%1~=0
+                    or not validText(key) or key:find("%c") then return nil,"path" end
+                if key:lower()=="profiles" then return nil,"profiles" end
+                keys[i]=key
+            end
+            for i=1,#path do if not keys[i] then return nil,"path" end end
+            local revision=state.revision
+            local function active()
+                return current(app)==state and state.revision==revision
+            end
+            if not state.tree then
+                if state.loading then return nil,"busy" end
+                state.loading=true
+                local ok,tree=pcall(state.getter,"dialog",ui)
+                state.loading=nil
+                if not ok or type(tree)~="table" or tree.type~="group" then return nil,"options" end
+                if not active() then return nil,"stale" end
+                state.tree=tree
+            end
+            local tree=state.tree
+            local ok,d,reason=pcall(describe,tree,keys)
+            if not ok then return nil,"options" end
+            if not d then return nil,reason end
+            local function info()
+                local t={[0]=app,appName=app,options=tree,option=d.option,handler=d.handler,
+                    arg=d.arg,type=d.type,uiType="dialog",uiName=ui}
+                for i,key in ipairs(keys) do t[i]=key end
+                return t
+            end
+            local binding={info=info(),option=d.option}
+            local parent
+            if #keys>1 then
+                local path={unpack(keys,1,#keys-1)}
+                parent,reason=view.Resolve(app,path)
+                if not parent then return nil,reason end
+            end
+            local function call(key,...)
+                if parent and key=="hidden" then
+                    local ok,hidden=parent.Read(key)
+                    if not ok or hidden then return true end
+                end
+                local value=d[key]
+                if type(value)~="function" then return value end
+                if d[key.."Method"] then return value(d.handler,info(),...) end
+                return value(info(),...)
+            end
+            local function validate(...)
+                if d.pattern and not string.match(...,d.pattern) then return false end
+                if not d.validate then return true end
+                return call("validate",...)
+            end
+            function binding.Read(key,...)
+                if not readable[key] then return nil,"member" end
+                if not active() then return nil,"stale" end
+                local ok,a,b,c,e
+                if key=="validate" then ok,a=pcall(validate,...)
+                else ok,a,b,c,e=pcall(call,key,...) end
+                if not ok then return nil,key end
+                if not active() then return nil,"stale" end
+                return true,a,b,c,e
+            end
+            local function unchanged()
+                if not active() or parent and not parent.Current() then return false end
+                local latest=describe(tree,keys)
+                if not latest then return false end
+                for k,v in pairs(d) do if not rawequal(latest[k],v) then return false end end
+                for k,v in pairs(latest) do if not rawequal(d[k],v) then return false end end
+                return true
+            end
+            binding.Current=unchanged
+            local function commit(guard,key,...)
+                if not active() then return nil,"stale" end
+                if (key~="set" and key~="func") or not d[key] then return nil,"member" end
+                if not unchanged() then return nil,"stale" end
+                if call("hidden") then return nil,"hidden" end
+                if call("disabled") then return nil,"disabled" end
+                local value,on,b,a=...
+                if d.type=="select" or d.type=="multiselect" then
+                    local values=call("values")
+                    if type(values)~="table" or values[value]==nil then return nil,"choice" end
+                end
+                if d.type=="toggle" and type(value)~="boolean"
+                    or d.type=="multiselect" and type(on)~="boolean"
+                    or d.type=="input" and type(value)~="string"
+                    or d.type=="range" and (not finite(value) or d.min and value<d.min or d.max and value>d.max)
+                    or d.type=="color" and (not level(value) or not level(on) or not level(b)
+                        or a~=nil and not level(a))
+                    then return nil,"value" end
+                local valid=validate(...)
+                if type(valid)=="string" then return nil,valid end
+                if not valid then return nil,"validate" end
+                if d.validate and (call("hidden") or call("disabled")) then return nil,"disabled" end
+                if guard and not guard() then return nil,"stale" end
+                if not unchanged() then return nil,"stale" end
+                if call(key,...)==false then return nil,"rejected" end
+                if active() then return view.Notify(app) end
+                return true
+            end
+            function binding.CommitIf(guard,key,...)
+                if state.committing or state.delivering then return nil,"busy" end
+                state.committing=true
+                local ok,result,why=pcall(commit,guard,key,...)
+                state.committing=nil
+                if not ok then return nil,"callback" end
+                return result,why
+            end
+            function binding.Commit(key,...) return binding.CommitIf(nil,key,...) end
+            return binding
+        end
+        function view.Release()
+            if not apps then return end
+            if next(apps) then ace.UnregisterCallback(view,event) end
+            for _,state in pairs(apps) do
+                claims[state.getter].active=nil
+                wipe(state.listeners)
+                state.tree=nil
+            end
+            apps=nil
+        end
+        return view
+    end
 end
 
 -- Collection state belongs to one host. Providers own the data and localization.
@@ -2622,6 +3154,27 @@ local function showRowTip(self)
         GameTooltip:SetText(self.reason or self.tip,1,.94,.81,1,true)
         GameTooltip:Show()
     end
+end
+
+local function rowOpacity(b,background,text,icon,edge)
+    local fill=b.edges and 1 or b.mark:IsShown() and 1 or .32
+    if b.buttonStyle=="gold" and b.lightInk~=(background<.7) then
+        b.lightInk=background<.7
+        paintCommand(b,b.buttonStyle,b.blocked)
+    end
+    b.fill:SetAlpha(background*fill)
+    if b.edges then
+        for _,line in ipairs(b.edges) do line:SetAlpha(edge or background) end
+    elseif edge or b.rim then
+        if not b.rim then
+            b.rim=borderLines(b)
+            for _,line in ipairs(b.rim) do line:SetColorTexture(.53,.41,.24,.85) end
+        end
+        for _,line in ipairs(b.rim) do line:SetAlpha(edge or 0) end
+    end
+    b.title:SetAlpha(text)
+    b.info:SetAlpha(text)
+    b.icon:SetAlpha(icon)
 end
 
 local function collectionRow(parent,command)
@@ -2743,42 +3296,29 @@ end
 
 local function collectionInspector(owner,source)
     local f=collectionPanel(UIParent,source)
-    f:Hide()
+    windowRoot(f)
     f:SetSize(math.max(300,math.min(430,UIParent:GetWidth()-28)),
         math.max(220,math.min(530,UIParent:GetHeight()-28)))
-    f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
-    f:SetClampedToScreen(true)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart",f.StartMoving)
-    f:SetScript("OnDragStop",f.StopMovingOrSizing)
     label(f,"GameFontNormalLarge",collectionText(source,"inspect","Inspect"),14,12,f:GetWidth()-60)
     local pane=newDetail(f,owner,source)
     place(pane,f,6,42,f:GetWidth()-12,f:GetHeight()-48)
     local view={frame=f,pane=pane}
-    function view.Close()
-        f:Hide()
-        if view.refocus and owner.search:IsVisible() then owner.search:SetFocus() end
+    f:SetScript("OnHide",function()
+        local focus=view.refocus and windows[#windows]==f
         view.refocus=nil
-    end
-    view.close=closeButton(f,view,4)
-    f:EnableKeyboard(true)
-    f:SetPropagateKeyboardInput(true)
-    f:SetScript("OnKeyDown",function(_,key)
-        if InCombatLockdown() then return end
-        f:SetPropagateKeyboardInput(key~="ESCAPE")
-        if key=="ESCAPE" then view.Close() end
+        forgetWindow(f)
+        f:StopMovingOrSizing()
+        if focus and canFocus(owner.search) then owner.search:SetFocus() end
     end)
+    function view.Close() f:Hide() end
+    view.close=closeButton(f,view,4)
+    escapeFrame(f,view.Close)
     function view.Show(group,item,detail)
         if not f:IsShown() then
             view.refocus=owner.search:HasFocus()
             owner.search:ClearFocus()
-            if not InCombatLockdown() then f:SetPropagateKeyboardInput(true) end
         end
         f:Show()
-        f:Raise()
         pane.Render(pane:GetWidth(),pane:GetHeight(),group,item,detail)
     end
     return view
@@ -2790,6 +3330,16 @@ local function validMode(mode)
 end
 
 local gallery={}
+function gallery.covered(f)
+    return gallery.question and gallery.question:IsVisible() and not activeLayer(f)
+end
+function gallery.edit(box)
+    box.lttEditor=true
+    box:SetAutoFocus(false)
+    box:HookScript("OnEditFocusGained",function()
+        if gallery.covered(box) then box:ClearFocus() end
+    end)
+end
 
 -- Only delayed fields allocate timers. A retired timer cannot write to a reused view.
 function gallery.delay(view,box,options,commit,revert)
@@ -2855,7 +3405,7 @@ function lib.NewCollectionBrowser(parent,source)
     v.detail=pane
     local searchPanel=collectionPanel(f,source)
     local search=CreateFrame("EditBox",nil,searchPanel)
-    search:SetAutoFocus(false)
+    gallery.edit(search)
     search:SetFontObject("GameFontHighlight")
     search:SetMaxLetters(120)
     v.search=search
@@ -2935,6 +3485,7 @@ function lib.NewCollectionBrowser(parent,source)
     local function bind(b,r)
         local w,h=r.w,r.h-2
         place(b,body,r.x,r.y,w,h)
+        gallery.scopeClick(b,r)
         b:Bind(r.text,r.run,r.selected or focusIndex==r.index,r.reason)
         b.tip=r.text
         local x=10
@@ -3131,12 +3682,20 @@ function lib.NewCollectionBrowser(parent,source)
             if not group then break end
             local b=tabs[i] or collectionRow(f)
             tabs[i]=b
+            gallery.scopeClick(b,group.id)
             b:Bind(group.title,function() v.SetGroup(group.id) end,group.id==v.group)
             b.tip=group.title
             b.title:SetPoint("LEFT",8,0)
             b.title:SetWidth(w-15)
             place(b,f,pad+(i-1)*w,68,w-3,28)
         end
+    end
+    local function readDetail()
+        local scope=source.scope and source.scope()
+        local group,item,selected=activeGroup,activeItem,v.selected
+        local detail=source.detail(group,item)
+        if group==activeGroup and item==activeItem and selected==v.selected
+            and (not source.scope or rawequal(scope,source.scope())) then return detail end
     end
     local function redraw(reveal)
         if not width then return end
@@ -3215,7 +3774,12 @@ function lib.NewCollectionBrowser(parent,source)
             paint()
         end
         if showDetail or (v.inspector and v.inspector.frame:IsShown() and activeItem) then
-            local detail=source.detail(activeGroup,activeItem)
+            local detail=readDetail()
+            if not detail then
+                if v.inspector then v.inspector.Close() end
+                pane:Hide()
+                return
+            end
             if showDetail then
                 local x=compact and 0 or left+8
                 local w=width-x
@@ -3307,25 +3871,67 @@ function lib.NewCollectionBrowser(parent,source)
         if compact then search:ClearFocus() end
         redraw(true)
         if not activeItem then return false end
-        if v.mode=="gallery" and not (v.inspector and v.inspector.frame:IsShown()) then return v.Inspect() end
+        if v.mode=="gallery" then
+            if not (v.inspector and v.inspector.frame:IsShown()) then return v.Inspect() end
+            raiseWindow(v.inspector.frame)
+        end
         return true
     end
     function v.Back()
         v.drill=false
         redraw()
-        if v.refocus then search:SetFocus() end
+        if v.refocus and canFocus(search) then search:SetFocus() end
+        v.refocus=nil
     end
+    local suspended
     function v.Inspect()
-        if not activeItem then return false end
+        if suspended or not activeItem or not f:IsVisible() then return false end
+        local detail=readDetail()
+        if not detail or suspended or not f:IsVisible() then return false end
         v.inspector=v.inspector or collectionInspector(v,source)
-        v.inspector.Show(activeGroup,activeItem,source.detail(activeGroup,activeItem))
+        v.inspector.Show(activeGroup,activeItem,detail)
+        raiseWindow(v.inspector.frame)
         return true
+    end
+    -- Hand this one-shot return to NewDrawer.Open. A page hide, newer
+    -- suspension or changed scope retires it without reviving a previous item.
+    function v.Suspend()
+        if v.CancelSearch then v.CancelSearch() end
+        local scope=source.scope and source.scope()
+        local selected,mode=v.selected,v.mode
+        local inspect=v.inspector and v.inspector.frame:IsShown()
+        local focus=search:HasFocus() or (inspect and v.inspector.refocus)
+        search:ClearFocus()
+        if inspect then
+            v.inspector.refocus=nil
+            v.inspector.Close()
+        end
+        local function resume()
+            if suspended~=resume then return end
+            local function current()
+                return suspended==resume and f:IsVisible() and activeLayer(f)
+                    and (not source.scope or rawequal(scope,source.scope()))
+            end
+            if current() then
+                save()
+                redraw(inspect and selected==v.selected and mode==v.mode)
+            end
+            local valid=current()
+            if suspended==resume then suspended=nil end
+            if not valid then return end
+            if inspect and selected==v.selected and mode==v.mode and selection then
+                if v.Inspect() then v.inspector.refocus=focus end
+            elseif focus and canFocus(search) then search:SetFocus() end
+        end
+        suspended=resume
+        return resume
     end
     function v.Close()
         save()
         f:Hide()
     end
     f:SetScript("OnHide",function()
+        suspended=nil
         if v.inspector then v.inspector.Close() end
         search:ClearFocus()
     end)
@@ -3377,6 +3983,7 @@ function lib.NewCollectionPage(source)
             browsers[body]=browser
         end
         view.collection=browser
+        if view.OnLeave then view.OnLeave(browser.Close) end
         return browser.Layout(width,height)
     end
 end
@@ -3412,7 +4019,7 @@ local function inputBox(parent,framed)
         box:SetScript("OnEditFocusGained",function() edge:SetColorTexture(1,.81,.42,1) end)
         box:SetScript("OnEditFocusLost",function() edge:SetColorTexture(.34,.44,.52,1) end)
     end
-    box:SetAutoFocus(false)
+    gallery.edit(box)
     box:SetFontObject("GameFontHighlight")
     return box
 end
@@ -3434,42 +4041,52 @@ local function popLayer(f)
     end
 end
 local function pushLayer(f)
-    clearFocus()
+    if f:GetFrameStrata()=="FULLSCREEN_DIALOG"
+        or (not f.split and windowOwner(f)==windows[#windows] and activeLayer(f)) then clearFocus() end
     popLayer(f)
     popups[#popups+1]=f
+    if f==gallery.question then
+        local edit=_G.GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+        if edit and not edit:IsForbidden() and (edit.lttEditor or windowOwner(edit)) then edit:ClearFocus() end
+    end
 end
-local function activeLayer(f)
+-- Releasing an editor can synchronously close the host before the question shows.
+function gallery.pushDecision(f)
+    local ok=pcall(pushLayer,f)
+    if ok and f:GetParent():IsVisible() then return true end
+    popLayer(f)
+    gallery.question=nil
+    return nil,ok and "hidden" or "failed"
+end
+activeLayer=function(f,escape)
+    local layer
     local front=windows[#windows]
     local owner=windowOwner(f)
     for i=#popups,1,-1 do
         local popup=popups[i]
         local root=windowOwner(popup)
-        if not root or root==front or popup:GetFrameStrata()=="FULLSCREEN_DIALOG" then
-            while f and f~=UIParent do
-                if f==popup then return true end
-                f=f:GetParent()
+        if popup:IsVisible() then
+            -- Fullscreen questions and menus outrank ordinary drawers even
+            -- when a background refresh opens a drawer more recently.
+            if popup:GetFrameStrata()=="FULLSCREEN_DIALOG" then
+                layer=popup
+                break
             end
-            return false
+            if escape and f==popup and root~=front then return false end
+            if not layer and (escape or not popup.split) and
+                (root==front or not root and not owner and not escape) then layer=popup end
         end
     end
-    return not owner or owner==front
+    if not layer then return not owner or owner==front end
+    while f and f~=UIParent do
+        if f==layer then return true end
+        f=f:GetParent()
+    end
+    return false
 end
-local function canFocus(f)
+canFocus=function(f)
     return not InCombatLockdown() and f:IsVisible() and activeLayer(f)
         and not (_G.GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())
-end
-
--- Release the last consumed key before lockdown prevents propagation changes.
-local function combatRelease(f,release)
-    f:SetScript("OnEvent",function()
-        if not InCombatLockdown() then f:SetPropagateKeyboardInput(true) end
-        release()
-    end)
-    f:HookScript("OnShow",function()
-        if not InCombatLockdown() then f:SetPropagateKeyboardInput(true) end
-        f:RegisterEvent("PLAYER_REGEN_DISABLED")
-    end)
-    f:HookScript("OnHide",function() f:UnregisterEvent("PLAYER_REGEN_DISABLED") end)
 end
 
 -- Menus use host IDs, never display text, for dispatch.
@@ -3481,19 +4098,35 @@ end
 function lib.NewActionMenu(parent)
     if not parent then return nil,"parent" end
     -- Keep popups outside nested scroll clips. Dismiss with the owning control.
-    local f=lib.NewPanel(UIParent)
+    local f,surface=lib.NewPanel(UIParent)
     if parent~=UIParent then parent:HookScript("OnHide",function() f:Hide() end) end
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:Hide()
     f:EnableMouse(true)
     local scroll,body=viewport(f)
     local view={frame=f,buttons={},scroll=scroll}
-    local current,items,choose,keep,width
+    local current,items,choose,keep,width,resume,opening
     function view.Close() f:Hide() end
+    local hidden
+    local repaint=bindOpacity(view,function(background,text,icon,edge)
+        hidden=text==0
+        if hidden then view.Close() end
+        lib.ApplySurface(surface,background,text,icon,edge)
+        for _,b in ipairs(view.buttons) do
+            rowOpacity(b,background,text,icon,edge)
+            if b.heading then b.heading:SetAlpha(text) end
+        end
+    end)
+    local function clearItem()
+        if not current then return end
+        local b=view.buttons[current]
+        ring(b,false)
+        if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    end
     f:SetScript("OnHide",function()
         popLayer(f)
-        if current then ring(view.buttons[current],false) end
-        items,choose,current=nil,nil,nil
+        clearItem()
+        items,choose,current,resume=nil,nil,nil,nil
         f:Hide()
         for _,b in ipairs(view.buttons) do b.run=nil end
     end)
@@ -3512,29 +4145,30 @@ function lib.NewActionMenu(parent)
         end
     end
     local function focus(i)
-        if current then ring(view.buttons[current],false) end
+        clearItem()
         current=(i-1)%#items+1
         local b=view.buttons[current]
         ring(b,true)
+        if resume and b.reason then showRowTip(b) end
         local offset=scroll:GetVerticalScroll()
         if b.top<offset then scroll:SetVerticalScroll(b.top)
         elseif b.bottom>offset+scroll:GetHeight() then
             scroll:SetVerticalScroll(b.bottom-scroll:GetHeight())
         end
     end
-    f:EnableKeyboard(true)
-    f:SetPropagateKeyboardInput(true)
-    combatRelease(f,view.Close)
-    f:SetScript("OnKeyDown",function(_,key)
-        if InCombatLockdown() or not items then return end
+    keyboardFrame(f,function(_,key)
+        if not items then return end
         if not activeLayer(f) then f:SetPropagateKeyboardInput(true); return end
         local activate=key=="ENTER" or (keep and key=="SPACE")
         f:SetPropagateKeyboardInput(key~="ESCAPE" and key~="UP" and key~="DOWN" and not activate)
-        if key=="ESCAPE" then view.Close()
+        if key=="ESCAPE" then
+            local restore=resume
+            view.Close()
+            if restore then restore() end
         elseif activate then selectItem(current)
         elseif key=="UP" then focus(current-1)
         elseif key=="DOWN" then focus(current+1) end
-    end)
+    end,view.Close)
     render=function(offset)
         local y=0
         for i,item in ipairs(items) do
@@ -3553,6 +4187,7 @@ function lib.NewActionMenu(parent)
             local prefix=item.mark=="radio" and (on and "(•) " or "( ) ")
                 or item.mark=="check" and (on and "[x] " or "[ ] ") or ""
             local reason=gallery.value(item.disabledReason,item.id) or nil
+            gallery.scopeClick(b,opening,item.id)
             b:Bind(prefix..item.title,function() selectItem(i) end,on,reason)
             b.title:SetPoint("LEFT",10,0)
             b.title:SetWidth(width-56)
@@ -3573,21 +4208,31 @@ function lib.NewActionMenu(parent)
         place(scroll,f,5,5,width-36,height)
         f:SetSize(width,height+10)
         setOffset(scroll,offset,y)
+        repaint()
     end
-    function view.Open(anchor,entries,callback,w,keepOpen)
+    function view.Open(anchor,entries,callback,w,keepOpen,restore)
+        if hidden then return nil,"hidden" end
+        if restore~=nil and type(restore)~="function" then return nil,"restore" end
         if not anchor or not anchor:IsVisible() or not entriesValid(entries) or type(callback)~="function"
             or (w and not atLeast(w,1)) or (keepOpen~=nil and type(keepOpen)~="boolean") then return nil,"menu" end
         for _,item in ipairs(entries) do
             if item.section~=nil and not validText(item.section) then return nil,"section" end
         end
         width=math.min(UIParent:GetWidth()-12,math.max(160,w or 220))
-        items,choose,keep=entries,callback,keepOpen
+        opening={}
+        items,choose,keep,resume=entries,callback,keepOpen,restore
         f:ClearAllPoints()
         f:SetPoint("TOPRIGHT",anchor,"BOTTOMRIGHT",0,-2)
         f:SetClampedToScreen(true)
         render(0)
         pushLayer(f)
-        focus(1)
+        local first=1
+        if resume then
+            for i,b in ipairs(view.buttons) do
+                if items[i] and b.mark:IsShown() then first=i;break end
+            end
+        end
+        focus(first)
         if not InCombatLockdown() then f:SetPropagateKeyboardInput(true) end
         f:Show()
         f:Raise()
@@ -3671,6 +4316,7 @@ end
 
 local function field(parent,o,inline)
     if not widgetHost(parent,o) or (not inline and not validText(o.title)) then return nil,"field" end
+    if o.escape~=nil and type(o.escape)~="function" then return nil,"escape" end
     local kind=o.kind or "text"
     local money=kind=="money"
     local editable=money or kind=="number" or kind=="text"
@@ -3718,11 +4364,15 @@ local function field(parent,o,inline)
         return nil,why
     end
     local function stale()
-        return o.scope and scope~=o.scope()
+        return o.scope and not rawequal(scope,o.scope())
     end
-    local function write(value,reset)
-        if busy or rendering or (o.visible and not o.visible()) then return false end
-        if disabled(o) or stale() then view.Refresh(true); return false end
+    local function apply(value,reset)
+        local owner,editing=scope,dirty
+        if gallery.covered(f) or o.visible and not o.visible() then return false end
+        if disabled(o) or stale() or not rawequal(owner,scope) or (editing and not dirty) then
+            view.Refresh(true)
+            return false
+        end
         if not reset then
             if kind=="choice" then
                 local allowed=false
@@ -3733,27 +4383,38 @@ local function field(parent,o,inline)
             end
             if type(value)=="number" and (value~=value or math.abs(value)==math.huge
                 or (o.min and value<o.min) or (o.max and value>o.max)) then return fail(o.invalid) end
-            if o.validate then
-                local ok,why=o.validate(value)
-                if not ok then return fail(why) end
+            -- A host read can rebind or release this field before the write.
+            local ok,why=true
+            if o.validate then ok,why=o.validate(value) end
+            local same=ok and o.get()==value
+            if disabled(o) or (o.visible and not o.visible()) or stale()
+                or not rawequal(owner,scope) or (editing and not dirty) then
+                view.Refresh(true)
+                return false
             end
-            if o.get()==value then view.Refresh(true); return true end
+            if not ok then return fail(why) end
+            if same then view.Refresh(true); return true end
         end
-        busy=true
         local hadError=validText(err:GetText())
-        local ok,accepted,why
-        if reset then ok,accepted,why=pcall(o.reset)
-        else ok,accepted,why=pcall(o.set,value) end
-        busy=false
-        if not ok then error(accepted,0) end
+        local accepted,why
+        if reset then accepted,why=o.reset()
+        else accepted,why=o.set(value) end
         if accepted==false then return fail(why) end
         view.Refresh(true)
         if hadError and o.reflow then o.reflow() end
         return true
     end
+    local function write(value,reset)
+        if busy or rendering then return false end
+        busy=true
+        local ok,accepted,why=pcall(apply,value,reset)
+        busy=false
+        if not ok then error(accepted,0) end
+        return accepted,why
+    end
     if inline then view.Submit=write end
     local function commit(coin,delta)
-        if not dirty and not coin then return false end
+        if not dirty and not coin then return false,"clean" end
         if view.slider then
             local n=tonumber(view.inputs.value:GetText())
             if not n then return fail(o.invalid) end
@@ -3787,17 +4448,44 @@ local function field(parent,o,inline)
         end
         return write(value)
     end
-    function view.Commit()return commit()end
+    function view.Commit()
+        if not f:IsVisible() or not activeLayer(f) then return false end
+        return commit()
+    end
     if money and o.arrows then view.arrows={} end
     local keys=money and {"gold","silver","copper"} or {"value"}
     local captions={}
     if editable or (kind=="range" and o.exact) then
+        local function available(box)
+            return box and box:IsVisible() and activeLayer(box) and (not o.visible or o.visible())
+                and not disabled(o) and not stale() and not busy and not rendering
+        end
         function view.Focus(key)
             local box=view.inputs[key or keys[1]]
-            if not box or disabled(o) or not box:IsVisible() or stale() then return nil,"focus" end
+            if not available(box) then return nil,"focus" end
             box:SetFocus()
             box:HighlightText()
             return true
+        end
+        function view.Blur()
+            for _,box in pairs(view.inputs) do
+                if box:HasFocus() then box:ClearFocus(); return true end
+            end
+            return false
+        end
+        function view.leaveDraft()
+            view.Blur()
+            dirty=nil
+        end
+        if kind=="text" then
+            function view.InsertLink(link)
+                local box=view.inputs.value
+                if not validText(link) or link:find("%c") or not available(box) or not box:HasFocus() then return false end
+                if view.CancelSearch then view.CancelSearch() end
+                box:SetText(link)
+                dirty=true
+                return true
+            end
         end
         for i,key in ipairs(keys) do
             local box=inputBox(controls,view.arrows)
@@ -3825,9 +4513,11 @@ local function field(parent,o,inline)
             box:SetScript("OnTextChanged",function() if not rendering then dirty=true end end)
             box:SetScript("OnEnterPressed",function(self) if view.Commit() then self:ClearFocus() end end)
             box:SetScript("OnEscapePressed",function(self)
+                local cancel=o.escape and available(self) and self:HasFocus()
                 view.Refresh(true)
                 self:ClearFocus()
                 if o.reflow then o.reflow() end
+                if cancel then o.escape() end
             end)
             box:SetScript("OnTabPressed",function(self)
                 if dirty and not view.Commit() then return end
@@ -3846,6 +4536,7 @@ local function field(parent,o,inline)
         end
         view.control=CreateFrame("CheckButton",nil,controls,"UICheckButtonTemplate")
         view.labelButton=CreateFrame("Button",nil,f)
+        view.control.restoreCheck=function()view.control:SetChecked(not not o.get())end
         view.control:SetScript("OnClick",toggle)
         view.labelButton:SetScript("OnClick",toggle)
     elseif kind=="range" then
@@ -3980,16 +4671,22 @@ local function field(parent,o,inline)
     end
     function view.Refresh(discard)
         local reason,changed=disabled(o),stale()
+        if not inline then title:SetText(o.title) end
         if changed or reason or (discard and o.pick==true) then stopPicker() end
         if discard or changed or reason then
             dirty=nil
             if view.menu then view.menu.Close() end
         end
         scope=o.scope and o.scope()
+        if o.scope or o.bind then
+            if view.control then gallery.scopeClick(view.control,scope,nil,o) end
+            if view.labelButton then gallery.scopeClick(view.labelButton,scope,nil,o) end
+            if view.reset then gallery.scopeClick(view.reset,scope) end
+        end
         local value=o.get()
         rendering=true
         help:SetText(type(reason)=="string" and reason or o.help or "")
-        if not dirty and (not view.slider or discard or changed or reason) then err:SetText("") end
+        if not dirty and (not (view.slider or o.bind) or discard or changed or reason) then err:SetText("") end
         if view.reset then view.reset:Update(false,reason) end
         if editable then
             local parts=money and {lib.MoneyParts(value)} or {value}
@@ -3998,11 +4695,15 @@ local function field(parent,o,inline)
                 local box=view.inputs[key]
                 if view.arrows then
                     local pair=view.arrows[key]
+                    if o.scope then
+                        gallery.scopeClick(pair.up,scope)
+                        gallery.scopeClick(pair.down,scope)
+                    end
                     pair.up:SetEnabled(not reason)
                     pair.down:SetEnabled(not reason)
                 end
                 box:EnableMouse(not reason)
-                if reason then box:ClearFocus() end
+                if reason or changed then box:ClearFocus() end
                 box:SetAlpha(reason and .48 or 1)
                 local text=tostring(parts[i] or "")
                 if not dirty and box:GetText()~=text then box:SetText(text) end
@@ -4013,10 +4714,14 @@ local function field(parent,o,inline)
             view.labelButton:SetEnabled(not reason)
             title:SetAlpha(reason and .5 or 1)
         elseif view.slider then
+            if o.bind then
+                view.slider:SetMinMaxValues(o.min,o.max)
+                view.slider:SetValueStep(o.step or 1)
+            end
             view.slider:SetEnabled(not reason)
             if o.exact then
                 view.inputs.value:EnableMouse(not reason)
-                if reason then view.inputs.value:ClearFocus() end
+                if reason or changed then view.inputs.value:ClearFocus() end
             end
             rangeValue(value)
         else
@@ -4066,16 +4771,13 @@ function lib.IntegrationPages(title,providers)
     return pages
 end
 
-local function escapeFrame(f,close,handle)
-    f:EnableKeyboard(true)
-    f:SetPropagateKeyboardInput(true)
-    f:SetScript("OnKeyDown",function(_,key)
-        if InCombatLockdown() then return end
-        if not activeLayer(f) then f:SetPropagateKeyboardInput(true); return end
+escapeFrame=function(f,close,handle,release)
+    keyboardFrame(f,function(_,key)
+        if not activeLayer(f,key=="ESCAPE") then f:SetPropagateKeyboardInput(true); return end
         if handle and handle(key) then return end
         f:SetPropagateKeyboardInput(key~="ESCAPE")
         if key=="ESCAPE" then close() end
-    end)
+    end,release)
 end
 
 local function windowHeading(f,surface,text)
@@ -4127,7 +4829,6 @@ local function copyContainer(gui)
     function widget:OnAcquire()
         f:ClearAllPoints()
         f:SetPoint("CENTER")
-        f:SetPropagateKeyboardInput(true)
     end
     function widget:SetTitle(value) heading:SetText(value) end
     function widget:SetStatusText(value) hint:SetText(value) end
@@ -4157,8 +4858,9 @@ end
 acquireCopyFrame=function(gui)
     -- Retain the original Create/Release contract for non-registering adapters.
     if not gui.RegisterWidgetType then return gui:Create("Frame") end
-    if not gui:GetWidgetVersion(copyType) then
-        gui:RegisterWidgetType(copyType,function() return copyContainer(gui) end,1)
+    -- Version 1 pooled the older keyboard receiver across LibStub upgrades.
+    if (gui:GetWidgetVersion(copyType) or 0)<2 then
+        gui:RegisterWidgetType(copyType,function() return copyContainer(gui) end,2)
     end
     return gui:Create(copyType)
 end
@@ -4176,15 +4878,22 @@ function lib.NewProgress(parent)
     track:SetColorTexture(.19,.24,.29,1)
     fill:SetColorTexture(.51,.9,.68,1)
     local view={frame=f,label=title,track=track,fill=fill}
-    local width,alpha,height
+    local width,alpha,height,fraction,background
+    local function paintBars()
+        local a=background or alpha or 1
+        local known=a>0 and fraction~=nil
+        track:SetAlpha(a)
+        fill:SetAlpha(a)
+        track:SetShown(known)
+        fill:SetShown(known and fraction>0)
+        if known and fraction>0 then fill:SetWidth(width*fraction) end
+    end
     function view.Update(text,current,total)
         if not width or not validText(text) or not finite(current)
             or (total~=nil and not finite(total)) then return nil,"progress" end
         title:SetText(text)
-        local known=alpha>0 and total~=nil and total>0
-        track:SetShown(known)
-        fill:SetShown(known and current>0)
-        if known and current>0 then fill:SetWidth(width*math.min(1,current/total)) end
+        fraction=total and total>0 and math.min(1,current/total) or nil
+        paintBars()
         return true
     end
     function view.Render(w,text,current,total,opacity)
@@ -4200,16 +4909,19 @@ function lib.NewProgress(parent)
         fill:ClearAllPoints()
         fill:SetPoint("TOPLEFT",track,"TOPLEFT")
         fill:SetHeight(6)
-        track:SetAlpha(alpha)
-        fill:SetAlpha(alpha)
         f:Show()
         return height
     end
     function view.Clear()
         f:Hide()
-        width=nil
+        width,fraction=nil,nil
     end
     view.Clear()
+    bindOpacity(view,function(bg,text,_,_,reset)
+        background=not reset and bg or nil
+        title:SetAlpha(text)
+        paintBars()
+    end)
     return view
 end
 
@@ -4243,6 +4955,35 @@ function lib.NewStatus(parent)
     return view
 end
 
+-- Keep a release tied to the action it pressed, including pooled controls.
+function gallery.bindClick(b,run)
+    local id={run=run}
+    b.binding=id
+    b:SetScript("OnMouseDown",function()
+        local field=id.field
+        b.pressed=id
+        id.source=field and field.binding
+        id.target=field and field.target and field.target()
+    end)
+    b:SetScript("OnClick",function(...)
+        if b.binding~=id then return end
+        local down,field=b.pressed,id.field
+        b.pressed=nil
+        if (not down or down==id and (not id.source or id.source.Current())
+                and (not field or not field.target or rawequal(id.target,field.target())))
+            and (not field or not field.scope or rawequal(id.owner,field.scope()))
+            and b.binding==id and b:IsVisible() then return run(...) end
+        if b.restoreCheck then b.restoreCheck() end
+    end)
+end
+
+function gallery.scopeClick(b,owner,key,field)
+    local old=b.binding
+    if old and rawequal(old.owner,owner) and rawequal(old.key,key) then return end
+    gallery.bindClick(b,old and old.run or b:GetScript("OnClick"))
+    b.binding.owner,b.binding.key,b.binding.field=owner,key,field
+end
+
 function lib.NewWindow(host)
     if type(host)=="table" and host.buttonStyle~=nil and not palettes[host.buttonStyle] then return nil,"buttonStyle" end
     if type(host)~="table" or not validText(host.title) or type(host.render)~="function" then return nil,"window" end
@@ -4253,13 +4994,17 @@ function lib.NewWindow(host)
             return nil,"action"
         end
         if item.primary~=nil and type(item.primary)~="boolean" then return nil,"primary" end
+        if item.emphasis~=nil and (item.primary or item.emphasis~="secondary") then return nil,"emphasis" end
         if item.primary then
             if primary then return nil,"primary" end
             primary=item
         end
     end
+    local decision=host.decision
+    if decision~=nil and type(decision)~="boolean" then return nil,"decision" end
     local view={buttons={}}
     local f,surface=windowFrame(host,view)
+    if decision then f:SetFrameStrata("FULLSCREEN_DIALOG") end
     local focus
     local title=windowHeading(f,surface,host.title)
     local scroll,body=viewport(f)
@@ -4280,7 +5025,7 @@ function lib.NewWindow(host)
         focused=index
         return true
     end
-    escapeFrame(f,view.Close,function(key)
+    local function actionKey(key)
         if not canFocus(f) then
             view.BlurAction()
             f:SetPropagateKeyboardInput(true)
@@ -4301,14 +5046,14 @@ function lib.NewWindow(host)
         view.BlurAction()
         if submit and b:IsVisible() and b:IsEnabled() then b:Click() end
         return true
-    end)
+    end
     for i,item in ipairs(host.actions or {}) do
-        local b=action(f,item.title,function()
-            view.BlurAction()
-            if not disabled(item) then item.run(view) end
-        end)
+        local b=action(f,item.title)
         view.buttons[i]=b
-        if item.primary then
+        if item.emphasis then
+            b.emphasis=item.emphasis
+            paintCommand(b,b.buttonStyle)
+        elseif item.primary then
             local mark=b:CreateTexture(nil,"ARTWORK")
             mark:SetPoint("TOPLEFT",5,-6)
             mark:SetPoint("BOTTOMLEFT",5,6)
@@ -4329,6 +5074,7 @@ function lib.NewWindow(host)
     end
     function view.Refresh()
         local w,h=f:GetWidth(),f:GetHeight()
+        title:SetText(host.title)
         title:SetWidth(w-62)
         surface.accent:SetWidth(w-2)
         local bottom=h-12
@@ -4373,28 +5119,155 @@ function lib.NewWindow(host)
         end
         place(scroll,f,14,50,w-50,math.max(1,bottom-54))
         body:SetWidth(w-50)
-        local extent=math.max(1,host.render(body,w-50,view))
+        local extent=math.max(1,host.render(body,w-50,view,scroll:GetHeight()))
         body:SetHeight(extent)
         setOffset(scroll,scroll:GetVerticalScroll(),extent)
     end
+    if decision then
+        local render=view.Refresh
+        function view.Refresh()
+            if pcall(render) then return true end
+            view.Close()
+            return nil,"failed"
+        end
+    end
     f:SetScript("OnSizeChanged",function() if f:IsShown() then view.Refresh() end end)
     f:SetScript("OnHide",function()
+        if f:IsShown() then f:Hide() end -- do not resurrect a cleared window after Alt-Z
+        if decision then
+            popLayer(f)
+            if gallery.question==f then gallery.question=nil end
+        end
         view.BlurAction()
         local foreground=windows[#windows]==f
         forgetWindow(f)
         f:StopMovingOrSizing()
-        if host.closed then host.closed(view) end
-        if foreground and focus and focus:IsVisible() then focus:SetFocus() end
+        local restore,previous=focus,windows[#windows]
         focus=nil
+        if host.closed then host.closed(view) end
+        -- A player may already be typing elsewhere, or closed may open another window.
+        if foreground and restore and previous==windows[#windows] and restore:IsVisible()
+            and not (_G.GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) then
+            restore:SetFocus()
+        end
     end)
-    combatRelease(f,view.BlurAction)
+    escapeFrame(f,view.Close,actionKey,view.BlurAction)
+    local opening=0
     function view.Open(restoreFocus)
+        if decision then
+            if gallery.question then return nil,"busy" end
+            if not f:GetParent():IsVisible() then return nil,"hidden" end
+            gallery.question=f
+        end
         if not f:IsShown() then focus=restoreFocus end
-        view.Refresh()
+        opening=opening+1
+        local generation=opening
+        for index,b in ipairs(view.buttons) do
+            local item=host.actions[index]
+            local function run()
+                if generation~=opening or not b:IsVisible() or not activeLayer(b) then return end
+                view.BlurAction()
+                if not disabled(item) and generation==opening and b:IsVisible() and activeLayer(b) then
+                    item.run(view)
+                end
+            end
+            gallery.bindClick(b,run)
+        end
+        if decision then
+            if not view.Refresh() then gallery.question=nil; return nil,"failed" end
+            local shown,why=gallery.pushDecision(f)
+            if not shown then return nil,why end
+        else view.Refresh() end
         f:Show()
         raiseWindow(f)
+        if decision then return true end
     end
     return view
+end
+
+-- A snapshot leases one reusable LTT window per host. Closing removes the
+-- text from both the editor and its measurement region before notifying.
+nativeCopy=function(style,closed,selectTitle)
+    local controller,host={}, {buttonStyle=style}
+    local window,field,content,hint,width,busy,active,failed
+    local function read() return content or "" end
+    function controller.IsOpen() return active~=nil end
+    function controller.SelectAll()
+        if not active then return nil,"closed" end
+        return field.SelectAll()
+    end
+    if selectTitle then host.actions={{title=selectTitle,run=controller.SelectAll}} end
+    function controller.Close()
+        if busy then return nil,"busy" end
+        failed=nil
+        if active then window.Close() end
+        if failed then return nil,"closed" end
+        return true
+    end
+    function host.status() return hint or "" end
+    function host.render(body,w)
+        if not field then
+            field=assert(lib.NewMultiline(body,{mode="history",get=read}))
+            field.frame:SetPoint("TOPLEFT")
+        end
+        width=w
+        return assert(field.Refresh(w))
+    end
+    local function clear()
+        content,hint,active,host.title=nil,nil,nil,""
+        if field then
+            field.edit:SetScript("OnEscapePressed",nil)
+            field.edit:SetScript("OnEnterPressed",nil)
+            field.edit:ClearFocus()
+            field.Refresh(width)
+        end
+        if window then
+            window.surface.text:SetText("")
+            window.status:SetText("")
+            window.scroll:SetVerticalScroll(0)
+        end
+    end
+    function host.closed()
+        local notify=active and not busy
+        clear()
+        if notify and closed then
+            busy=true
+            failed=not pcall(closed)
+            busy=nil
+        end
+    end
+    local function show(k,title,text,help)
+        host.title,content,hint=title,text,help
+        if not window then
+            host.width,host.height=k=="quick" and 440 or 640,k=="quick" and 270 or 460
+            window=assert(lib.NewWindow(host))
+        end
+        window.Open(_G.GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())
+        local function dismiss()
+            if active==dismiss then controller.Close() end
+        end
+        active=dismiss
+        field.edit:SetScript("OnEscapePressed",dismiss)
+        if k=="quick" then field.edit:SetScript("OnEnterPressed",dismiss) end
+        assert(field.SelectAll())
+    end
+    function controller.Show(k,title,text,help)
+        if busy or gallery.question then return nil,"busy" end
+        local ok,why=copyContent(k,title,text,help)
+        if not ok then return nil,why end
+        ok,why=controller.Close()
+        if not ok then return nil,why end
+        busy=true
+        ok,why=pcall(show,k,title,text,help)
+        if not ok then
+            if window then window.Close() end
+            clear()
+        end
+        busy=nil
+        if not ok then return nil,why or "open" end
+        return true
+    end
+    return controller
 end
 
 function lib.NewConfirmation(parent)
@@ -4412,32 +5285,64 @@ function lib.NewConfirmation(parent)
     local title=label(body,"GameFontNormalLarge","",0,0,100)
     local detail=label(body,"GameFontHighlight","",0,0,100)
     local status=lib.NewStatus(body)
-    local view={frame=f,status=status,scroll=scroll}
-    local pending
+    local total=label(f,"GameFontHighlight","",16,0,100)
+    total:SetTextColor(unpack(cream))
+    local view={frame=f,status=status,scroll=scroll,total=total,
+        cancel=action(f,""),confirm=action(f,"")}
+    local pending,pressed
+    view.confirm:SetScript("OnMouseDown",function()pressed=pending and pending.id end)
     function view.Close() f:Hide() end
-    escapeFrame(f,view.Close)
     parent:HookScript("OnHide",view.Close)
     f:RegisterEvent("DISPLAY_SIZE_CHANGED")
     f:RegisterEvent("UI_SCALE_CHANGED")
-    f:SetScript("OnEvent",function() if pending then view.Refresh() end end)
+    f:SetScript("OnEvent",function(_,event)
+        if pending and (event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED") then view.Refresh() end
+    end)
     f:SetScript("OnHide",function()
         popLayer(f)
         ring(view.cancel,false)
-        local request=pending
+        view.cancel:SetScript("OnClick",nil)
+        view.confirm:SetScript("OnClick",nil)
+        local ticket=pending
         pending=nil
         f:Hide()
-        if request and request.cancel then request.cancel() end
+        if ticket then
+            gallery.question=nil
+            if ticket.opened and ticket.cancel then ticket.cancel() end
+        end
     end)
-    view.cancel=action(f,"",view.Close)
-    function view.Refresh()
-        local r=pending
-        if not r then return end
+    escapeFrame(f,view.Close)
+    local function validate(r,ticket)
+        for _,field in ipairs({"title","summary","label","reason","confirmTitle","total","cancelTitle"}) do
+            local value=r[field]
+            if not ((field=="total" or field=="cancelTitle") and value==nil)
+                and not validText(value) then return field end
+            if ticket and ticket[field]~=value then ticket.id={};ticket[field]=value end
+        end
+    end
+    local function layout(ticket)
+        local r=ticket.request
         local ready,why=true
-        if r.canConfirm then ready,why=r.canConfirm() end
-        if pending~=r then return end
-        if ready then why=nil end
+        if ticket.check then ready,why=ticket.check() end
+        if pending~=ticket then return end
+        if ready==true then why=nil end
+        -- A change during validation or between press and release needs a fresh review.
+        local invalid=validate(r,ticket)
+        if invalid then return nil,invalid end
         local w=math.max(1,math.min(420,UIParent:GetWidth()-56))
-        local available=math.max(1,UIParent:GetHeight()-102)
+        local bw=w/2-4
+        local function caption(b,text)
+            b.title:SetText(text)
+            b:SetWidth(bw)
+            return b.title:GetStringHeight()+10
+        end
+        local buttons=math.max(32,caption(view.cancel,r.cancelTitle or CANCEL),caption(view.confirm,r.confirmTitle))
+        total:SetText(r.total or "")
+        total:SetWidth(w)
+        total:SetShown(r.total~=nil)
+        local fixed=r.total and total:GetStringHeight()+10 or 0
+        local available=UIParent:GetHeight()-70-buttons-fixed
+        if available<24 or bw<48 then return nil,"size" end
         local function measure(width)
             body:SetWidth(width)
             title:SetWidth(width)
@@ -4450,65 +5355,86 @@ function lib.NewConfirmation(parent)
             y=y+detail:GetStringHeight()+12
             status.frame:ClearAllPoints()
             status.frame:SetPoint("TOPLEFT",0,-y)
-            return y+status.Render(width,ready and "warning" or "error",r.label,why or r.reason)
+            return y+status.Render(width,ready==true and "warning" or "error",r.label,why or r.reason)
         end
         local extent=measure(w)
-        if extent>available then extent=measure(math.max(1,w-28)) end
+        if extent>available then extent=measure(w-28) end
         body:SetHeight(extent)
         local h=math.min(available,extent)
         place(scroll,f,16,16,body:GetWidth(),h)
         setOffset(scroll,scroll:GetVerticalScroll(),extent)
         local y=h+30
-        view.cancel.title:SetText(r.cancelTitle or CANCEL)
-        view.confirm.title:SetText(r.confirmTitle)
-        view.confirm:Update(false,not ready)
-        place(view.cancel,f,16,y,w/2-4,32)
-        place(view.confirm,f,20+w/2,y,w/2-4,32)
-        f:SetSize(w+32,y+48)
+        total:ClearAllPoints()
+        total:SetPoint("TOPLEFT",16,-y)
+        y=y+fixed
+        view.confirm:Update(false,ready~=true)
+        place(view.cancel,f,16,y,bw,buttons)
+        place(view.confirm,f,20+w/2,y,bw,buttons)
+        f:SetSize(w+32,y+buttons+16)
+        return ready==true
+    end
+    function view.Refresh()
+        local ticket=pending
+        if not ticket or ticket.checking then return end
+        ticket.checking=true
+        local ok,ready,why=pcall(layout,ticket)
+        ticket.checking=nil
+        if pending~=ticket then return nil,"cancelled" end
+        if not ok or why then
+            view.Close()
+            return nil,ok and why or "failed"
+        end
         return ready
     end
-    view.confirm=action(f,"",function()
-        local r=pending
-        if not r or not view.Refresh() then return end
-        pending=nil
-        f:Hide()
-        r.confirm()
-    end)
     function view.Open(r)
-        if pending then return nil,"busy" end
+        if gallery.question then return nil,"busy" end
         if not parent:IsVisible() then return nil,"hidden" end
-        if type(r)~="table" or type(r.confirm)~="function" then return nil,"request" end
-        for _,k in ipairs({"title","summary","label","reason","confirmTitle"}) do
-            if not validText(r[k]) then return nil,k end
-        end
-        pushLayer(f)
+        if type(r)~="table" or type(r.confirm)~="function"
+            or (r.cancel~=nil and type(r.cancel)~="function")
+            or (r.canConfirm~=nil and type(r.canConfirm)~="function") then return nil,"request" end
+        local invalid=validate(r)
+        if invalid then return nil,invalid end
+        -- A new opening always has a new identity, even when the host reuses r.
+        local ticket={id={},request=r,check=r.canConfirm,confirm=r.confirm,cancel=r.cancel}
+        gallery.question=f
+        local shown,reason=gallery.pushDecision(f)
+        if not shown then return nil,reason end
+        pending=ticket
         ring(view.cancel,true)
-        pending=r
+        gallery.bindClick(view.cancel,function()
+            if pending==ticket then view.Close() end
+        end)
+        view.confirm:SetScript("OnClick",function()
+            if pending~=ticket or not f:IsVisible() or not activeLayer(f) then return end
+            local down=pressed
+            pressed=nil
+            if down and down~=ticket.id then return end
+            local reviewed=ticket.id
+            if not view.Refresh() or pending~=ticket or ticket.id~=reviewed or not activeLayer(f) then return end
+            pending=nil
+            f:Hide()
+            -- Do not promote a second approval underneath the same click.
+            local ok,err=pcall(ticket.confirm)
+            gallery.question=nil
+            if not ok then error(err,0) end
+        end)
         scroll:SetVerticalScroll(0)
         f:Show()
-        view.Refresh()
+        local _,why=view.Refresh()
+        if why then return nil,why end
+        ticket.opened=true
         f:Raise()
         return true
     end
     return view
 end
 
--- A filtered snapshot never changes the host's selection or executes its action.
-function lib.NewTracker(parent,o)
-    if not parent or type(o)~="table" or type(o.items)~="function" then return nil,"tracker" end
-    if o.searchDelay~=nil and not atLeast(o.searchDelay,0) then return nil,"searchDelay" end
-    local f=CreateFrame("Frame",nil,parent)
-    local scroll,body=viewport(f)
-    local empty=label(body,"GameFontHighlight","",8,10,100)
-    local view={frame=f,scroll=scroll,rows={},query="",filtered={}}
-    local compact=o.rowHeight~=nil
-    local height=o.rowHeight or 46
-    if not atLeast(height,16) or (o.secondary and type(o.secondary)~="function") then return nil,"row" end
-    local measure=label(body,"GameFontHighlightSmall","",0,0,100)
-    measure:Hide()
-    local tops,focus={}
+-- Attach a keyboard receiver only for a deliberate, visible row focus.
+function gallery.rowFocus(f)
+    local focus
     local function blur()
         if not focus then return end
+        if GameTooltip:IsOwned(focus) then GameTooltip:Hide() end
         dropFocus(focus,blur)
         focus=nil
         f:SetScript("OnKeyDown",nil)
@@ -4527,20 +5453,178 @@ function lib.NewTracker(parent,o)
         elseif key=="ESCAPE" then blur() end
     end
     f:EnableKeyboard(false)
-    f:SetScript("OnHide",blur)
-    function view.Focus(index,secondary)
-        local b=view.rows[index]
-        if secondary and b then b=b.secondary end
-        if not b or not canFocus(b) or b.reason then return nil,"focus" end
+    local function acquire(b)
+        if not b or not canFocus(b) then return nil,"focus" end
+        if b.reason then return nil,b.reason,b.tip end
         takeFocus(b,blur)
         focus=b
         f:SetScript("OnKeyDown",keyDown)
         f:EnableKeyboard(true)
         f:SetPropagateKeyboardInput(true)
+        showRowTip(b)
+        return true,b.tip
+    end
+    return acquire,blur
+end
+
+-- The same pooled action can show text, a picker arrow or a menu on its next bind.
+function gallery.disclosure(b,style,open)
+    local ink=b.reason and blockedFace.ink or open and {.56,.90,.78} or recessedFace.ink
+    local n=0
+    local function stroke(x,y,u,v,w,c)
+        n=n+1
+        local t=b.swatches[n] or b:CreateLine(nil,"ARTWORK",nil,math.min(n,7))
+        b.swatches[n]=t
+        c=c or ink
+        t:SetThickness(w)
+        t:SetColorTexture(c[1],c[2],c[3],1)
+        t:SetStartPoint("CENTER",b,x,y)
+        t:SetEndPoint("CENTER",b,u,v)
+        t:Show()
+    end
+    if style=="chevron" then
+        -- Overlap by half a stroke along the diagonal to keep the tip closed.
+        for sign=-1,1,2 do
+            if open then stroke(-5*sign,2.5,.85*sign,-3.35,2.4)
+            else stroke(-2.5,-5*sign,3.35,.85*sign,2.4) end
+        end
+    elseif style=="more" then
+        for x=-5,5,5 do
+            stroke(x-1.5,0,x+1.5,0,2.2)
+            stroke(x,1.5,x,-1.5,2.2)
+        end
+    elseif style=="folder" then
+        local edge=b.reason and ink or {1,.82,.47}
+        local face=b.reason and {.44,.47,.52} or open and {1,.85,.52} or {.85,.57,.21}
+        local paper=b.reason and ink or {1,.94,.77}
+        stroke(-7,-1,6,-1,9,edge)
+        stroke(-7,4,-2,4,3,edge)
+        stroke(-6,-1,5,-1,7,b.reason and blockedFace.top or {.56,.31,.13})
+        stroke(-4,1,4,1,2,paper)
+        local lip=open and -4 or -7
+        stroke(lip,-2,6,-2,6,face)
+        if open then stroke(-6,-5,-4,1,2,face) end
+        stroke(lip,1,6,1,1,paper)
+    else
+        for i=-6,6,12 do
+            stroke(-6,i,6,i,1.5)
+            stroke(i,-6,i,6,1.5)
+        end
+        stroke(-3,0,3,0,1.8)
+        if not open then stroke(0,-3,0,3,1.8) end
+    end
+end
+
+-- A filtered snapshot never changes the host's selection or executes its action.
+function lib.NewTracker(parent,o)
+    if not parent or type(o)~="table" or type(o.items)~="function" then return nil,"tracker" end
+    if o.searchDelay~=nil and not atLeast(o.searchDelay,0) then return nil,"searchDelay" end
+    local icon=o.expandIcon
+    if icon==nil then icon="box" end
+    if icon~="box" and icon~="chevron" and icon~="folder" then return nil,"expandIcon" end
+    for _,key in ipairs({"expand","page","onQuery"}) do
+        if o[key]~=nil and type(o[key])~="function" then return nil,key end
+    end
+    if o.fit~=nil and type(o.fit)~="boolean" then return nil,"fit" end
+    if o.outline~=nil and type(o.outline)~="boolean" then return nil,"outline" end
+    local outlined=o.outline==true
+    local compact=o.rowHeight~=nil
+    local height=o.rowHeight or 46
+    if not atLeast(height,16) or (o.secondary and type(o.secondary)~="function") then return nil,"row" end
+    local f=CreateFrame("Frame",nil,parent)
+    local scroll,body=viewport(f)
+    scroll.page=o.page
+    local overflow
+    if o.fit and scroll.ScrollBar then
+        -- A delayed template range update can show the bar after layout.
+        scroll.ScrollBar:HookScript("OnShow",function(bar)if not overflow then bar:Hide() end end)
+    end
+    local empty=label(body,"GameFontHighlight","",8,10,100)
+    local view={frame=f,scroll=scroll,rows={},query="",filtered={}}
+    local measure=label(body,"GameFontHighlightSmall","",0,0,100)
+    measure:Hide()
+    local tops,releaseAnchor,cap={}
+    local acquire,blur=gallery.rowFocus(f)
+    local function release()
+        blur()
+        local close=releaseAnchor
+        releaseAnchor=nil
+        if close then close() end
+    end
+    f:SetScript("OnHide",release)
+    local function target(index,part)
+        local b=view.rows[index]
+        if not b or not b:IsVisible() then return end
+        local y=scroll:GetVerticalScroll()
+        if b.bottom<=y or b.top>=y+scroll:GetHeight() then return end
+        if part==true then part="secondary" end
+        if part and part~="primary" then
+            if part~="expand" and part~="secondary" then return end
+            b=b[part]
+        end
+        if b and b:IsVisible() then return b end
+    end
+    function view.Anchor(id,part,close)
+        if close~=nil and type(close)~="function" then return nil,"close" end
+        for i,row in ipairs(view.rows) do
+            if row.key==id then
+                local b=target(i,part)
+                if b and close then
+                    if releaseAnchor then releaseAnchor() end
+                    releaseAnchor=close
+                end
+                return b
+            end
+        end
+    end
+    function view.Focus(index,part)
+        return acquire(target(index,part))
+    end
+    local function gutters(item)
+        return o.expand and item.expand and 27 or 0,
+            o.secondary and item.secondary and (o.expand and 27 or 22) or 0
+    end
+    local function hide(b)
+        if b then b.run=nil;b:Hide() end
+    end
+    local function edges(side)
+        if side then for _,edge in ipairs(side.edges) do edge:SetShown(outlined) end end
+    end
+    function view.SetOutline(enabled)
+        if type(enabled)~="boolean" then return nil,"outline" end
+        outlined=enabled
+        for _,b in ipairs(view.rows) do edges(b.expand);edges(b.secondary) end
         return true
     end
+    local function bindSide(b,part,item,x,y,w,h)
+        local extra=item[part]
+        local side=b[part]
+        if w==0 then hide(side);return end
+        if not side then
+            side=collectionRow(body,true)
+            b[part]=side
+            side.emphasis="secondary"
+            paintCommand(side,side.buttonStyle)
+            side.fill:Hide()
+            edges(side)
+        end
+        if GameTooltip:IsOwned(side) then GameTooltip:Hide() end
+        local mark=part=="expand" and icon or extra.icon
+        gallery.scopeClick(side,item.id,part=="expand" and extra.expanded or mark)
+        side:Bind(mark and "" or extra.title,function()
+            if side:IsVisible() then o[part](item.id) end
+        end,false,extra.disabledReason)
+        side.tip=extra.tip or extra.title
+        if mark then gallery.disclosure(side,mark,part=="expand" and extra.expanded)
+        else
+            side.title:SetPoint("CENTER")
+            side.title:SetWidth(w-2)
+            side.title:SetJustifyH("CENTER")
+        end
+        place(side,body,x,y,w-1,h)
+    end
     local function paint()
-        blur()
+        release()
         local w=body:GetWidth()
         local offset=scroll:GetVerticalScroll()
         local start=math.floor(offset/height)
@@ -4554,7 +5638,11 @@ function lib.NewTracker(parent,o)
             local item=view.filtered[index]
             local b=view.rows[i] or collectionRow(body)
             view.rows[i]=b
+            b.key=item.id
+            gallery.scopeClick(b,item.id)
+            if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
             b:Bind(item.title,function()
+                if not b:IsVisible() then return end
                 view.selected=item.id
                 view.current=item
                 paint()
@@ -4562,19 +5650,12 @@ function lib.NewTracker(parent,o)
             end,item.id==view.selected,item.disabledReason)
             local top=compact and tops[index] or (index-1)*height
             local rh=compact and tops[index+1]-top or height-2
-            local extra=o.secondary and item.secondary
-            local main=w-(extra and 22 or 0)
-            place(b,body,0,top,main,rh)
-            if extra then
-                local button=b.secondary or collectionRow(body,true)
-                b.secondary=button
-                button:Bind(extra.title,function()o.secondary(item.id)end,false,extra.disabledReason)
-                button.title:SetPoint("CENTER")
-                button.title:SetWidth(20)
-                button.title:SetJustifyH("CENTER")
-                button.tip=extra.tip or extra.title
-                place(button,body,main+1,top,21,rh)
-            elseif b.secondary then b.secondary.run=nil;b.secondary:Hide() end
+            b.top,b.bottom=top,top+rh
+            local left,right=gutters(item)
+            local main=w-left-right
+            place(b,body,left,top,main,rh)
+            bindSide(b,"expand",item,0,top,left,rh)
+            bindSide(b,"secondary",item,w-right+1,top,right,rh)
             b.tip=item.tip or item.title..(item.detail and ("\n"..item.detail) or "")
             local tw=main-(compact and 8 or 20)
             if item.trailing then
@@ -4604,15 +5685,27 @@ function lib.NewTracker(parent,o)
         end
         for i=math.max(count,0)+1,#view.rows do
             local b=view.rows[i]
-            b.run=nil
-            b:Hide()
-            if b.secondary then b.secondary.run=nil;b.secondary:Hide() end
+            b.key=nil
+            hide(b)
+            hide(b.expand)
+            hide(b.secondary)
         end
         if view.action then
             view.action:Update(false,not view.current or view.current.disabledReason)
         end
     end
     scroll:HookScript("OnVerticalScroll",paint)
+    local function measureRows(matches,w)
+        if not compact then return math.max(1,#matches)*height end
+        tops={0}
+        for i,item in ipairs(matches) do
+            local left,right=gutters(item)
+            measure:SetWidth(w-8-left-right-(item.trailing and w*.3 or 0))
+            measure:SetText(item.title..(item.detail and ("\n"..item.detail) or ""))
+            tops[i+1]=tops[i]+math.max(height,measure:GetStringHeight()+2)
+        end
+        return math.max(height,tops[#matches+1])
+    end
     local function filter(offset)
         local matches={}
         view.current=nil
@@ -4628,19 +5721,25 @@ function lib.NewTracker(parent,o)
         view.filtered=matches
         empty:SetShown(#matches==0)
         empty:SetText(o.empty or "No matches")
-        local extent=math.max(1,#matches)*height
-        if compact then
-            tops={0}
-            local w=body:GetWidth()
-            for i,item in ipairs(matches) do
-                local tw=w-8-(o.secondary and item.secondary and 22 or 0)-(item.trailing and w*.3 or 0)
-                measure:SetWidth(tw)
-                measure:SetText(item.title..(item.detail and ("\n"..item.detail) or ""))
-                tops[i+1]=tops[i]+math.max(height,measure:GetStringHeight()+2)
-            end
-            extent=math.max(height,tops[#matches+1])
+        if not cap then return end
+        local w=f:GetWidth()
+        local top,bottom=view.search and 32 or 0,view.action and 34 or 0
+        local width=o.fit and w or w-28
+        local extent=measureRows(matches,width)
+        local h=cap
+        if o.fit then
+            if extent+top+bottom>cap then
+                width=w-28
+                extent=measureRows(matches,width)
+            else h=extent+top+bottom end
+            overflow=extent>h-top-bottom
+            scroll:EnableMouseWheel(overflow or scroll.page~=nil)
         end
-        body:SetHeight(extent)
+        f:SetHeight(h)
+        if view.action then place(view.action,f,0,h-30,w,30) end
+        place(scroll,f,0,top,width,h-top-bottom)
+        body:SetSize(width,extent)
+        empty:SetWidth(width-16)
         setOffset(scroll,offset,extent)
         paint()
     end
@@ -4650,12 +5749,13 @@ function lib.NewTracker(parent,o)
             if item and not item.disabledReason then o.run(item.id) end
         end)
     end
+    local restoring
     if o.search~=false then
         view.search=inputBox(f)
-        local restoring
         local function commit()
             view.query=view.search:GetText()
             filter(0)
+            if o.onQuery then o.onQuery(view.query,view.current and view.current.id) end
         end
         local change=commit
         if (o.searchDelay or 0)>0 then
@@ -4676,28 +5776,55 @@ function lib.NewTracker(parent,o)
             box:ClearFocus()
         end)
     end
-    function view.Refresh(w,h)
+    function view.FocusSearch()
+        if not view.search or not canFocus(view.search) then return nil,"focus" end
+        blur()
+        view.search:SetFocus()
+        return true
+    end
+    function view.Reset()
+        if view.CancelSearch then view.CancelSearch() end
+        if view.search then
+            restoring=true
+            view.search:SetText("")
+            restoring=nil
+            view.search:ClearFocus()
+        end
+        view.query,view.selected="",nil
+        filter(0)
+    end
+    -- A failed rebind must not leave the previous owner's actions live.
+    local function reject(why)
+        if view.CancelSearch then view.CancelSearch() end
+        if view.search then view.search:ClearFocus() end
+        view.items,view.filtered,view.current={},{},nil
+        paint()
+        return nil,why
+    end
+    function view.Refresh(w,h,fromTop)
         local items=o.items()
-        if type(items)~="table" or (#items>0 and not entriesValid(items)) then return nil,"items" end
+        if type(items)~="table" or (#items>0 and not entriesValid(items)) then return reject("items") end
         for _,item in ipairs(items) do
-            if item.secondary and (type(item.secondary)~="table" or not validText(item.secondary.title)) then
-                return nil,"secondary"
+            local s=item.secondary
+            if s and (type(s)~="table" or not validText(s.title)
+                or s.icon~=nil and s.icon~="more" and s.icon~="chevron") then
+                return reject("secondary")
+            end
+            local a=item.expand
+            if o.expand and a~=nil and (type(a)~="table" or not validText(a.title)
+                or type(a.expanded)~="boolean" or (a.disabledReason~=nil and not validText(a.disabledReason))) then
+                return reject("expand")
             end
         end
-        view.items=items
-        if o.selected then view.selected=o.selected() end
-        w,h=w or f:GetWidth(),h or f:GetHeight()
+        w,h=w or f:GetWidth(),h or (o.fit and cap) or f:GetHeight()
         local minimum=height+(view.search and 32 or 0)+(view.action and 34 or 0)
-        if w<(compact and 130 or 160) or h<(compact and minimum or 120) then return nil,"size" end
-        f:SetSize(w,h)
-        local top,bottom=0,h
-        if view.search then place(view.search,f,6,0,w-12,26); top=32 end
-        if view.action then bottom=h-34; place(view.action,f,0,bottom+4,w,30) end
-        place(scroll,f,0,top,w-28,bottom-top)
-        body:SetWidth(w-28)
-        empty:SetWidth(w-44)
-        filter(scroll:GetVerticalScroll())
-        return true
+        if not atLeast(w,compact and 130 or 160) or not atLeast(h,compact and minimum or 120) then return reject("size") end
+        view.items,cap=items,h
+        if o.selected then view.selected=o.selected() end
+        f:SetWidth(w)
+        if view.search then place(view.search,f,6,0,w-12,26) end
+        filter(fromTop and 0 or scroll:GetVerticalScroll())
+        return true,f:GetHeight()
     end
     return view
 end
@@ -4749,6 +5876,12 @@ function gallery.drop(view,frame,o,target)
     return clear
 end
 
+function gallery.validDecoration(o)
+    return type(o)=="table" and rgb(o.color) and level(o.opacity)
+        and (not o.blend or o.blend=="ADD" or o.blend=="BLEND" or o.blend=="MOD")
+        and (not o.badge or validText(o.badge))
+end
+
 function lib.NewItemCue(parent,o)
     if not parent or type(o)~="table" then return nil,"cue" end
     if o.itemDrop~=nil and not gallery.validDrop(o.itemDrop) then return nil,"itemDrop" end
@@ -4757,7 +5890,11 @@ function lib.NewItemCue(parent,o)
     place(icon,f,6,5,34,34)
     local badge=label(f,"GameFontNormalSmall","",48,24,100)
     local view={frame=f,badge=badge,menu=lib.NewActionMenu(f)}
-    local item,shift
+    local item,shift,mark
+    local function decorate()
+        if item and item.overlay then mark.Update(item.overlay)
+        elseif mark then mark.Clear() end
+    end
     local function tooltip()
         shift=IsShiftKeyDown()
         GameTooltip:SetOwner(f,"ANCHOR_RIGHT")
@@ -4792,7 +5929,7 @@ function lib.NewItemCue(parent,o)
     end
     f:RegisterForClicks("LeftButtonUp","RightButtonUp")
     f:SetScript("OnClick",function(_,button)
-        if not item then return end
+        if not item or item.disabledReason or not f:IsVisible() then return end
         if button=="LeftButton" and view.AcceptDrop then
             local _,cursor=view.AcceptDrop()
             if cursor then return end
@@ -4807,11 +5944,23 @@ function lib.NewItemCue(parent,o)
         if not entriesValid({data},"badge") or (data.actions and not entriesValid(data.actions)) then
             return nil,"item"
         end
+        if data.overlay~=nil then
+            if not (validText(data.icon) or atLeast(data.icon,1)) or not gallery.validDecoration(data.overlay) then
+                return nil,"decoration"
+            end
+            if not mark then
+                local overlay,why=lib.NewIconOverlay(icon,{parent=f,tintLayer="ARTWORK"})
+                if not overlay then return nil,why end
+                mark=overlay
+                f:HookScript("OnShow",decorate)
+            end
+        end
         leave()
         if clearDrop then clearDrop() end
         view.menu.Close()
         item=data
         icon:SetTexture(item.icon)
+        decorate()
         badge:SetText(item.badge)
         badge:SetTextColor(unpack(item.accent or gold))
         badge:SetWidth(w-54)
@@ -5120,6 +6269,12 @@ local function selectionControl(parent,o)
     local menu=kind=="dropdown" or kind=="multi"
     local command=kind=="button" or kind=="icon" or kind=="row"
     if not (grouped or menu or command or kind=="toggle" or kind=="disclosure") then return nil,"kind" end
+    local trigger=kind=="button" or menu
+    if o.emphasis~=nil and (not trigger or o.emphasis~="secondary") then return nil,"emphasis" end
+    if o.align~=nil and (not trigger or (o.align~="left" and o.align~="right" and o.align~="center")) then
+        return nil,"align"
+    end
+    if o.indicator~=nil and (not menu or type(o.indicator)~="boolean") then return nil,"indicator" end
     if (grouped or menu) and not entriesValid(o.choices) then return nil,"choices" end
     if o.minWidth and not atLeast(o.minWidth,24) then return nil,"minWidth" end
     if command and type(o.run)~="function" then return nil,"run" end
@@ -5147,8 +6302,23 @@ local function selectionControl(parent,o)
         end
     end
     if menu then v.menu=lib.NewActionMenu(f) end
-    local function activate(id)
-        if blocked or disabled(o) or (o.scope and o.scope()~=scope) then return end
+    local repaint=bindOpacity(v,function(background,text,icon,edge,reset)
+        if menu then
+            if reset then v.menu.SetOpacity() else v.menu.SetOpacity(background,text,icon,edge) end
+            if v.arrow then v.arrow:SetAlpha(text) end
+        end
+        for _,b in ipairs(v.buttons) do
+            if b.run then
+                rowOpacity(b,background,text,icon,edge)
+                local hasIcon=b.icon:IsShown() and icon>0
+                local visible=(kind~="icon" and text>0 and validText(b.title:GetText())) or (command and hasIcon)
+                b:SetShown(visible)
+            end
+        end
+    end)
+    local function activate(id,keyboard)
+        local expected=scope
+        if blocked or disabled(o) or (o.scope and (o.scope()~=expected or scope~=expected)) then return end
         if command then return o.run(o.id) end
         if id then
             local found
@@ -5167,7 +6337,8 @@ local function selectionControl(parent,o)
                     checked=kind=="multi" and o.get or o.get()==item.id,
                     disabledReason=function(id)return gallery.value(item.disabledReason,id)end}
             end
-            return v.menu.Open(v.buttons[1],entries,activate,width,kind=="multi" and o.keepOpen)
+            local restore=keyboard and o.emphasis=="secondary" and v.Focus or nil
+            return v.menu.Open(v.buttons[1],entries,activate,width,kind=="multi" and o.keepOpen,restore)
         else o.set(not o.get()) end
         v.Refresh()
     end
@@ -5181,10 +6352,11 @@ local function selectionControl(parent,o)
     function v.Focus(index)
         local count=grouped and #o.choices or 1
         index=index or 1
-        if not whole(index) or index<1 or index>count or not canFocus(v.buttons[index])
-            or blocked or disabled(o) or v.buttons[index].reason then
+        if not whole(index) or index<1 or index>count or not canFocus(v.buttons[index]) then
             return nil,"focus"
         end
+        local reason=blocked or disabled(o) or v.buttons[index].reason
+        if reason then return nil,o.emphasis=="secondary" and validText(reason) and reason or "focus" end
         takeFocus(v.buttons[index],v.Blur)
         focused=index
         f:EnableKeyboard(true)
@@ -5195,6 +6367,11 @@ local function selectionControl(parent,o)
     f:SetScript("OnKeyDown",function(_,key)
         if not focused or InCombatLockdown() then return end
         if not canFocus(v.buttons[focused]) then v.Blur(); return end
+        if key=="TAB" and v.nextField then
+            f:SetPropagateKeyboardInput(false)
+            v.Blur()
+            return v.nextField(IsShiftKeyDown() and -1 or 1)
+        end
         local count=grouped and #o.choices or 1
         local delta=({LEFT=-1,RIGHT=1,UP=-1,DOWN=1})[key]
         if delta then v.Focus((focused-1+delta)%count+1) end
@@ -5203,7 +6380,7 @@ local function selectionControl(parent,o)
         if submit then
             local b=v.buttons[focused]
             v.Blur()
-            if b.run and not b.reason then b.run() end
+            if b.run and not b.reason then b.run(true) end
         elseif key=="ESCAPE" then v.Blur() end
     end)
     f:EnableKeyboard(false)
@@ -5216,7 +6393,7 @@ local function selectionControl(parent,o)
         scope=o.scope and o.scope()
         if menu and (kind~="multi" or not o.keepOpen or previous~=scope or disabled(o)) then v.menu.Close() end
         local count=grouped and #o.choices or 1
-        if focused and focused>count then v.Blur() end
+        if focused and (focused>count or previous~=scope) then v.Blur() end
         local cols=math.max(1,math.min(count,math.floor((width+4)/(o.minWidth or 94))))
         local bw=(width+4)/cols-4
         local h=28
@@ -5226,6 +6403,10 @@ local function selectionControl(parent,o)
                 b=collectionRow(f,kind=="button" or kind=="icon" or menu)
                 if not b.buttonStyle then b:SetPushedTexture("Interface\\Buttons\\UI-Listbox-Highlight2") end
                 v.buttons[i]=b
+            end
+            if trigger and b.emphasis~=o.emphasis then
+                b.emphasis=o.emphasis
+                paintCommand(b,b.buttonStyle,b.blocked)
             end
             local item=grouped and o.choices[i] or o
             local reason=blocked or disabled(o) or item.disabledReason or nil
@@ -5254,10 +6435,10 @@ local function selectionControl(parent,o)
                     end
                     b.indicator=arrow
                     -- A legacy host may supply its own indicator after construction.
-                    b:HookScript("OnShow",function() arrow:SetShown(b.indicator==arrow) end)
+                    b:HookScript("OnShow",function() arrow:SetShown(o.indicator~=false and b.indicator==arrow) end)
                     v.arrow=arrow
                 end
-                v.arrow:SetShown(b.indicator==v.arrow)
+                v.arrow:SetShown(o.indicator~=false and b.indicator==v.arrow)
                 b.title:SetMaxLines(1)
                 b.title:SetWordWrap(false)
             elseif command then on=o.selected and o.selected() or false
@@ -5266,7 +6447,8 @@ local function selectionControl(parent,o)
                 text=(kind=="toggle" and (on and "[x] " or "[ ] ") or (on and "− " or "+ "))..text
             end
             local key=grouped and item.id or nil
-            b:Bind(text,function() activate(key) end,on,reason)
+            b:Bind(text,function(keyboard) if b:IsVisible() then activate(key,keyboard) end end,on,reason)
+            if o.scope or grouped then gallery.scopeClick(b,scope,key) end
             b.tip=item.tip or text
             local x=8
             if item.icon then
@@ -5277,13 +6459,14 @@ local function selectionControl(parent,o)
             end
             b.title:SetShown(kind~="icon")
             b.title:SetPoint("LEFT",x,0)
-            b.title:SetWidth(math.max(1,bw-x-(menu and 26 or 6)))
+            b.title:SetWidth(math.max(1,bw-x-(menu and o.indicator~=false and 26 or 6)))
             if kind=="button" and not item.icon then b.title:SetJustifyH("CENTER") end
             if buttonHeight then
                 b.title:SetJustifyH("CENTER")
                 b.title:SetMaxLines(1)
                 h=buttonHeight
             elseif kind~="icon" then h=math.max(h,b.title:GetStringHeight()+10) end
+            if trigger and o.align then b.title:SetJustifyH(o.align:upper()) end
         end
         for i,b in ipairs(v.buttons) do
             if i>count then b.run=nil; b:Hide()
@@ -5291,6 +6474,7 @@ local function selectionControl(parent,o)
         end
         local height=math.ceil(count/cols)*(h+4)-4
         f:SetSize(width,height)
+        repaint()
         return height
     end
     return v
@@ -5469,6 +6653,8 @@ end
 local mint,violet={.42,.86,.75},{.74,.67,1}
 function lib.NewChart(parent,o)
     if not parent or type(o)~="table" or not entriesValid(o.series) then return nil,"chart" end
+    if o.selected~=nil and type(o.selected)~="function" then return nil,"selected" end
+    if o.inspectGap~=nil and type(o.inspectGap)~="function" then return nil,"inspectGap" end
     local bars,spark=o.kind=="bars",o.kind=="spark"
     if not bars and not spark and o.kind~="line" then return nil,"kind" end
     local colors={}
@@ -5527,13 +6713,19 @@ function lib.NewChart(parent,o)
             b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
             hint(b,function()
                 if not b.row then return end
-                local tip=b.gap and o.gapTip or o.tip
+                local tip=o.tip
+                if b.gap then tip=o.gapTip end
                 if tip then return tip(b.row.id,b.row) end
             end)
             b:SetScript("OnClick",function()
-                if b.row and not b.gap and o.select and not disabled(o) then o.select(b.row.id,b.row) end
+                local row=b.row
+                if not row or disabled(o) or row~=b.row or not b:IsVisible() then return end
+                if b.gap then
+                    if o.inspectGap then o.inspectGap(row.id,row) end
+                elseif o.select then o.select(row.id,row) end
             end)
         end
+        gallery.scopeClick(b,row.id,gap)
         b.row,b.gap=row,gap
         place(b,f,x,0,w,h)
         b:Show()
@@ -5586,12 +6778,14 @@ function lib.NewChart(parent,o)
         if layout.zero and not spark then mark(inset,bottom+layout.zero,w-inset,1,cream,.5*a) end
         local lastTick=-math.huge
         local canHit=not spark and not o.passive and not disabled(o)
+        local selected=not spark and o.selected and o.selected()
         for i,row in ipairs(rows) do
             local x=inset+layout[i]
             local left=i==1 and inset or (inset+layout[i-1]+x)/2
             local right=i==#rows and w or (inset+layout[i+1]+x)/2
             local gap=not next(layout.points[i])
             if gap and not spark then mark(left,bottom,right-left,ph,cream,.08*a) end
+            if selected==row.id then mark(left,h-top,right-left,2,gold,a) end
             if bottom>2 then
                 local tw=math.min(w,62)
                 local tx=math.max(0,math.min(w-tw,x-tw/2))
@@ -5623,7 +6817,7 @@ function lib.NewChart(parent,o)
                     end
                 end
             end
-            if canHit and ((gap and o.gapTip) or (not gap and (o.select or o.tip))) then
+            if canHit and ((gap and (o.gapTip or o.inspectGap)) or (not gap and (o.select or o.tip))) then
                 hit(row,left,right-left,h,gap)
             end
         end
@@ -5639,11 +6833,22 @@ function lib.NewSummaryCard(parent,o)
     local v={frame=b}
     v.spark=lib.NewChart(b,{kind="spark",series={{id=o.id,title=o.title,color=o.color}}})
     if not v.spark then b:Hide(); return nil,"series" end
+    local hidden
+    local repaint=bindOpacity(v,function(background,text,icon,edge)
+        rowOpacity(b,background,text,icon,edge)
+        amount:SetAlpha(text)
+        local identified=b.icon:IsShown() and b.icon:GetAlpha()>0 and validText(b.tip)
+            and (validText(o.icon) or atLeast(o.icon,1))
+        hidden=b.title:GetAlpha()==0 and not identified
+        b:EnableMouse(not hidden)
+        b:SetEnabled(not hidden and not b.reason)
+        if hidden and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    end)
     function v.Render(w,text,detail,rows,opacity)
         if not atLeast(w,120) or not validText(text) then return nil,"summary" end
         local selected=o.selected and o.selected()==o.id
         b:Bind((selected and "[x] " or "")..o.title,function()
-            if disabled(o) then return end
+            if hidden or disabled(o) then return end
             if o.selected and o.selected()==o.id then o.select(nil) else o.select(o.id) end
         end,selected,disabled(o))
         b.tip=o.tip or (o.title.." · "..text)
@@ -5652,6 +6857,7 @@ function lib.NewSummaryCard(parent,o)
             place(b.icon,b,10,7,20,20)
             b.icon:Show()
         end
+        repaint()
         local x=o.icon and 36 or 12
         b.title:SetPoint("TOPLEFT",x,-9)
         b.title:SetWidth(w-x-8)
@@ -5688,12 +6894,21 @@ end
 -- for visible keys. A queued callback must never touch a recycled button.
 local function rowPool(v,body,o,draw)
     local visible,pending,generation={},nil,0
+    local acquire,blur=gallery.rowFocus(v.frame)
+    function v.Focus(id)
+        local b=visible[id]
+        if not o.select or not b or not b.boundRow or b.boundRow.id~=id or b.unreadable then return nil,"focus" end
+        return acquire(b)
+    end
+    v.Blur=blur
     local function bind(b,row,width,height)
         local hovered=GameTooltip:IsOwned(b)
         if hovered then GameTooltip:Hide() end
         local reason=row.disabledReason or disabled(o) or nil
+        gallery.scopeClick(b,row.id)
         b:Bind("",function()
-            if o.select and not disabled(o) and not row.disabledReason then o.select(row.id,row) end
+            if o.select and b.boundRow==row and not disabled(o) and not row.disabledReason
+                and b.boundRow==row and not b.unreadable and b:IsVisible() then o.select(row.id,row) end
         end,o.selected and o.selected()==row.id or false,reason)
         b.tip=row.tip
         draw(b,row,width,height)
@@ -5719,6 +6934,7 @@ local function rowPool(v,body,o,draw)
         end
     end
     local function cancel()
+        blur()
         pending=nil
         generation=generation+1
     end
@@ -5875,18 +7091,90 @@ end
 
 -- Measure on render only. Binary search the first intersecting row on scroll.
 function lib.NewList(parent,o)
-    if not parent or type(o)~="table" or type(o.measure)~="function"
-        or (o.bind~=nil and type(o.bind)~="function") then return nil,"list" end
+    if not parent or type(o)~="table" or (o.measure~=nil and type(o.measure)~="function")
+        or (o.bind~=nil and (not o.measure or type(o.bind)~="function")) then return nil,"list" end
     local f=CreateFrame("Frame",nil,parent)
     local scroll,body=viewport(f)
     local empty=label(f,"GameFontHighlight",o.empty or "",8,8,100)
     local v={frame=f,scroll=scroll,buttons={}}
     local rows,tops,keys,width={},{0},{},0
+    local bg,ink,glyph,rim
+    local function tint(b)
+        if not bg then return end
+        rowOpacity(b,bg,ink,glyph,rim)
+        if b.extra then b.extra:SetAlpha(ink) end
+        b.unreadable=ink==0
+        b:EnableMouse(not b.unreadable)
+        if b.unreadable then
+            if focusTarget==b then clearFocus() end
+            if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+        end
+    end
+    bindOpacity(v,function(background,text,icon,edge)
+        bg,ink,glyph,rim=background,text,icon,edge
+        empty:SetAlpha(ink)
+        for _,b in ipairs(v.buttons) do if b.boundRow then tint(b) end end
+    end)
+    local probe
+    if not o.measure then
+        probe=label(f,"GameFontHighlight","",0,0,100)
+        probe:Hide()
+    end
+    -- The same layout measures offscreen text and paints the visible slice.
+    local function layout(row,w,b,h)
+        local x,right=8,w-8
+        if row.icon and w>=156 then
+            if b then
+                b.icon:SetTexture(row.icon)
+                place(b.icon,b,x,(h-30)/2,30,30)
+                b.icon:Show()
+            end
+            x=x+36
+        end
+        local tallest=0
+        local function column(value,t)
+            local cell=math.min(132,math.floor(w*.4))
+            right=right-cell
+            if b then
+                t:SetJustifyH("RIGHT")
+                t:SetText(value)
+                place(t,b,right,0,cell,h-1)
+                t:Show()
+            else
+                probe:SetWidth(cell)
+                probe:SetText(value)
+                tallest=math.max(tallest,probe:GetStringHeight())
+            end
+            right=right-8
+        end
+        if row.trailing and w>=200 then column(row.trailing,b and b.info) end
+        if b and b.extra then b.extra:Hide() end
+        if row.extra and w>=460 then
+            if b and not b.extra then b.extra=label(b,"GameFontHighlightSmall","",0,0,100) end
+            column(row.extra,b and b.extra)
+        end
+        local text=row.title
+        if row.detail then text=text.."\n"..row.detail end
+        if row.trailing and w<200 then text=text.."\n"..row.trailing end
+        if b then
+            b.title:SetText(text)
+            place(b.title,b,x,0,right-x,h-1)
+            b.tip=row.tip or text
+        else
+            probe:SetWidth(right-x)
+            probe:SetText(text)
+            return math.max(row.icon and 42 or 30,math.max(tallest,probe:GetStringHeight())+12)
+        end
+    end
     local reset,show,trim=rowPool(v,body,o,function(b,row,w,h)
-        b.title:SetText(row.title or "")
         b.title:SetMaxLines(0)
         b.title:Show()
-        place(b.title,b,8,0,w-16,h-1)
+        if probe then layout(row,w,b,h)
+        else
+            b.title:SetText(row.title or "")
+            place(b.title,b,8,0,w-16,h-1)
+        end
+        tint(b)
     end)
     local function firstAt(offset)
         local lo,hi=1,#rows
@@ -5939,7 +7227,13 @@ function lib.NewList(parent,o)
         for i,row in ipairs(data) do
             if type(row)~="table" or not validRowID(row.id) or map[row.id] then return nil,"id" end
             if row.title~=nil and type(row.title)~="string" then return nil,"title" end
-            local ok,height=pcall(o.measure,row,w-28)
+            if probe then
+                if not validText(row.title) or (row.detail~=nil and not validText(row.detail))
+                    or (row.extra~=nil and not validText(row.extra))
+                    or (row.trailing~=nil and not validText(row.trailing))
+                    or (row.icon~=nil and not validText(row.icon) and not atLeast(row.icon,1)) then return nil,"row" end
+            end
+            local ok,height=pcall(o.measure or layout,row,w-28)
             if not ok or not atLeast(height,16) or not finite(heights[i]+height) then return nil,"height" end
             map[row.id],heights[i+1],items[i]=i,heights[i]+height,row
         end
@@ -5967,9 +7261,12 @@ function lib.NewDrawer(parent,o)
     if not parent or type(o)~="table" or not validText(o.back) or type(o.render)~="function" then
         return nil,"drawer"
     end
+    if (o.sideWidth~=nil and not atLeast(o.sideWidth,200))
+        or (o.minListWidth~=nil and not atLeast(o.minListWidth,100))
+        or (o.minHeight~=nil and not atLeast(o.minHeight,100)) then return nil,"size" end
     local f=lib.NewPanel(parent)
     f:Hide()
-    f:SetAllPoints(parent)
+    if o.sideWidth then f:SetPoint("TOPRIGHT") else f:SetAllPoints(parent) end
     f:SetFrameLevel(parent:GetFrameLevel()+20)
     f:EnableMouse(true)
     f:EnableMouseWheel(true)
@@ -5979,11 +7276,30 @@ function lib.NewDrawer(parent,o)
     local v={frame=f,scroll=scroll,body=body}
     local key,restore
     function v.Close() f:Hide() end
+    function v.AvailableWidth()
+        local w=parent:GetWidth()
+        if key~=nil and o.sideWidth and w>=o.sideWidth+8+(o.minListWidth or 360)
+            and parent:GetHeight()>=(o.minHeight or 300) then return w-o.sideWidth-8,true end
+        return w,false
+    end
     v.back=action(f,o.back,v.Close)
-    escapeFrame(f,v.Close)
     function v.Refresh()
         if key==nil then return end
         local w,h=parent:GetWidth(),parent:GetHeight()
+        if o.sideWidth then
+            local _,beside=v.AvailableWidth()
+            if beside then w=o.sideWidth
+            elseif f.split then
+                -- A resize behind another addon must never clear its focus.
+                local target=focusTarget
+                while target and target~=f do
+                    if target==parent then clearFocus(); break end
+                    target=target:GetParent()
+                end
+            end
+            f.split=beside
+            f:SetSize(w,h)
+        end
         local bw=math.min(w*.4,math.max(72,v.back.title:GetStringWidth()+26))
         place(v.back,f,8,6,bw,28)
         title:ClearAllPoints()
@@ -6016,7 +7332,9 @@ function lib.NewDrawer(parent,o)
         f:Show()
         return true
     end
-    f:SetScript("OnSizeChanged",function() if f:IsVisible() then v.Refresh() end end)
+    if not o.sideWidth then
+        f:SetScript("OnSizeChanged",function() if f:IsVisible() then v.Refresh() end end)
+    end
     f:SetScript("OnHide",function()
         popLayer(f)
         local focus,old=restore,key
@@ -6025,14 +7343,39 @@ function lib.NewDrawer(parent,o)
         if parent:IsVisible() and focus then focus() end
         if o.closed and old~=nil then o.closed(old) end
     end)
+    escapeFrame(f,v.Close)
     return v
 end
 
 -- Ordered, persistent rows. A widget factory returns {frame, Refresh(width)}.
+function gallery.fieldKeys(items)
+    local keys={}
+    for i,item in ipairs(items) do
+        if type(item)=="table" and item.fieldKey~=nil then
+            local key=item.fieldKey
+            if not validText(key) or keys[key] or item.actions or item.heading or item.description then return nil end
+            keys[key]=i
+        end
+    end
+    return keys
+end
+
 function lib.NewForm(parent,items,changed)
     if not parent or type(items)~="table" then return nil,"form" end
+    local keys=gallery.fieldKeys(items)
+    if not keys then return nil,"fieldKey" end
     local f=CreateFrame("Frame",nil,parent)
     local view={frame=f,rows={}}
+    function view.Field(key)
+        local row=view.rows[keys[key]]
+        if row and row.Focus and row.Commit and row.frame:IsVisible() then return row end
+    end
+    function view.Release()
+        for _,row in ipairs(view.rows) do
+            if row.leaveDraft then row.leaveDraft() end
+        end
+    end
+    f:SetScript("OnHide",view.Release)
     local width,busy
     local function reflow()
         if not busy and width then
@@ -6057,11 +7400,11 @@ function lib.NewForm(parent,items,changed)
     end
     for i,item in ipairs(items) do
         local row
-        if item.heading then
-            local title=label(f,"GameFontNormalLarge","",0,0,100)
+        if item.heading or item.description then
+            local title=label(f,item.heading and "GameFontNormalLarge" or "GameFontHighlightSmall","",0,0,100)
             row={frame=title,Refresh=function(w)
                 title:SetWidth(w)
-                title:SetText(item.heading)
+                title:SetText(item.heading or item.description)
                 return title:GetStringHeight()+4
             end}
         elseif item.actions then
@@ -6069,7 +7412,7 @@ function lib.NewForm(parent,items,changed)
             row={frame=group,buttons={}}
             for j,a in ipairs(item.actions) do
                 row.buttons[j]=action(group,a.title,function()
-                    if not disabled(item) and not disabled(a) then a.run() end
+                    if not gallery.covered(group) and not disabled(item) and not disabled(a) then a.run() end
                 end)
                 hint(row.buttons[j],function() return disabled(item) or disabled(a) end)
             end
@@ -6078,6 +7421,7 @@ function lib.NewForm(parent,items,changed)
                 if count==0 then return 0 end
                 local cell=(w+6)/count-6
                 for j,b in ipairs(row.buttons) do
+                    if item.scope or item.bind then gallery.scopeClick(b,item.scope and item.scope(),nil,item) end
                     b.title:SetText(item.actions[j].title)
                     b:Update(false,disabled(item) or disabled(item.actions[j]))
                     if b.title:GetStringWidth()+28>cell or cell<90 then cell=w end
@@ -6093,7 +7437,7 @@ function lib.NewForm(parent,items,changed)
                 return cell==w and count*(h+6)-6 or h
             end
         elseif item.create then
-            row=item.create(f,reflow)
+            row=item.create(f,reflow,function(step) advance(i,step) end)
         else
             local opts={}
             for k,v in pairs(item) do opts[k]=v end
@@ -6101,6 +7445,12 @@ function lib.NewForm(parent,items,changed)
             opts.reflow=function() if item.reflow then item.reflow() end; reflow() end
             row=assert(lib.NewFieldRow(f,opts))
             row.measure=function(w)
+                if item.bind then
+                    if row.menu and item.choices~=opts.choices then row.menu.Close() end
+                    opts.binding=item.binding
+                    opts.title,opts.help,opts.choices=item.title,item.help,item.choices
+                    opts.min,opts.max,opts.step=item.min,item.max,item.step
+                end
                 local height=row.Refresh()
                 if row.frame:GetWidth()==w and height then return height end
                 return row.Layout(w)
@@ -6374,9 +7724,7 @@ function lib.NewIconOverlay(target,options)
         if slot.owner~=v then return nil,"released" end
         v.Clear()
         if protected() then return nil,"combat" end
-        if type(o)~="table" or not rgb(o.color) or not level(o.opacity)
-            or (o.blend and o.blend~="ADD" and o.blend~="BLEND" and o.blend~="MOD")
-            or (o.badge and not validText(o.badge)) then return nil,"decoration" end
+        if not gallery.validDecoration(o) then return nil,"decoration" end
         if o.opacity==0 or not target:IsShown() or (target.GetTexture and not target:GetTexture()) then return true end
         local function draw(i,point,other,w,h)
             local t=slot[i]
@@ -6637,12 +7985,12 @@ do
         local height=o.height or (paste and 112)
         if height and not atLeast(height,48) then return nil,"height" end
         local f=CreateFrame("Frame",nil,parent)
-        local panel=lib.NewPanel(f)
+        local panel,surface=lib.NewPanel(f)
         panel:SetPoint("TOPLEFT")
         local scroll,body
         if height then scroll,body=viewport(panel) end
         local edit=CreateFrame("EditBox",nil,body or panel)
-        edit:SetAutoFocus(false)
+        gallery.edit(edit)
         edit:SetMultiLine(true)
         edit:SetFontObject("ChatFontNormal")
         edit:SetJustifyV("TOP")
@@ -6716,9 +8064,23 @@ do
             v.submit:Update(false,not ready)
             return ready
         end
+        local override
+        local function appearance(alpha)
+            edit:SetAlpha(alpha)
+            local hidden=not paste and edit:GetAlpha()==0
+            if hidden then edit:ClearFocus() end
+            if not paste then
+                edit:EnableMouse(not hidden)
+                if scroll then
+                    scroll:EnableMouseWheel(not hidden)
+                    scroll:SetShown(not hidden)
+                end
+            end
+            edit:SetEnabled(not (hidden or blocked or disabled(o)))
+        end
         function v.Refresh(w,reason)
             if not atLeast(w,120) then return nil,"width" end
-            local alpha=o.textAlpha and o.textAlpha() or 1
+            local alpha=override or (o.textAlpha and o.textAlpha() or 1)
             if not level(alpha) then return nil,"alpha" end
             width,blocked=w,reason
             if paste then validate()
@@ -6727,12 +8089,12 @@ do
                 if type(value)~="string" or value:find("%z") then return nil,"text" end
                 if not write(value) then return nil,"text" end
             end
-            edit:SetAlpha(alpha)
-            edit:SetEnabled(not (blocked or disabled(o)))
+            appearance(alpha)
             return layout()
         end
         function v.Focus()
-            if blocked or disabled(o) or not edit:IsVisible() then return nil,"focus" end
+            if blocked or disabled(o) or not edit:IsVisible() or gallery.covered(edit)
+                    or (not paste and edit:GetAlpha()==0) then return nil,"focus" end
             edit:SetFocus()
             return true
         end
@@ -6765,7 +8127,7 @@ do
                 return true
             end
             function v.Submit()
-                if busy or validating or not f:IsVisible() then return nil,"invalid" end
+                if busy or validating or not f:IsVisible() or gallery.covered(f) then return nil,"invalid" end
                 busy=true
                 local draft=text
                 if not validate() or not f:IsVisible() or draft~=text or edit:GetText()~=draft then
@@ -6809,6 +8171,14 @@ do
             edit:ClearFocus()
             if paste and text~="" then v.SetDraft("") end
         end)
+        if not paste then
+            bindOpacity(v,function(background,ink,icon,edge,reset)
+                override=not reset and ink or nil
+                local alpha=override or (o.textAlpha and o.textAlpha() or 1)
+                appearance(level(alpha) and alpha or 1)
+                lib.ApplySurface(surface,background,ink,icon,edge)
+            end)
+        end
         return v
     end
 end
@@ -6927,7 +8297,7 @@ do
             return true
         end
         local function request(op,key)
-            if busy or not state or prompt.frame:IsShown() then return end
+            if busy or not state or prompt.frame:IsShown() or gallery.covered(body) then return end
             local origin=state
             local function check()return allowed(op,key,origin)end
             local function perform()
@@ -7124,5 +8494,404 @@ do
         end
         profiles.renderers[render]=true
         return profiles.mount({id="profiles",render=render})
+    end
+end
+
+do
+    -- Use the same button and keyboard owner for the disclosure and each choice.
+    local function checks(parent,item,reflow,advance)
+        local frame=lib.NewPanel(parent,{.14,.18,.21})
+        local row={frame=frame,buttons={}}
+        local heading=label(frame,"GameFontHighlight",item.title,10,10,100)
+        local count=label(frame,"GameFontHighlight","",0,0,60)
+        count:ClearAllPoints()
+        count:SetPoint("TOPRIGHT",-10,-10)
+        count:SetJustifyH("RIGHT")
+        count:SetTextColor(unpack(mint))
+        local help=label(frame,"GameFontHighlightSmall","",10,0,100)
+        local summary=label(frame,"GameFontHighlight","",10,0,100)
+        row.summary=summary
+        local expanded=item.layout~="expand"
+        local controls,scope,reason={},nil,nil
+        local function move(index,step)
+            while index>=0 and index<=#item.choices do
+                if controls[index] and controls[index].Focus() then return true end
+                index=index+step
+            end
+        end
+        function row.Focus() return move(0,1) end
+        local function create(index)
+            local options={kind="button",emphasis="secondary",align="left",title=item.title}
+            local controller
+            function options.run()
+                if gallery.covered(frame) or disabled(item) or (item.scope and not rawequal(scope,item.scope())) then return end
+                if index==0 then
+                    expanded=not expanded
+                else
+                    local choice=item.choices[index]
+                    if not choice or gallery.value(choice.disabledReason,choice.id) then return end
+                    local ok,why=item.set(choice.id,not item.get(choice.id))
+                    reason=ok==false and (why or item.invalid or "Invalid value") or nil
+                end
+                reflow()
+            end
+            controller=assert(lib.NewControl(frame,options))
+            controls[index]=controller
+            controller.nextField=function(step)
+                if not move(index+step,step) then advance(step) end
+            end
+            local b=controller.buttons[1]
+            if index==0 then row.toggle=b
+            else
+                row.buttons[index]=b
+                b.check=CreateFrame("CheckButton",nil,b,"UICheckButtonTemplate")
+                b.check:SetSize(24,24)
+                b.check:SetPoint("LEFT",3,0)
+                b.check:EnableMouse(false)
+            end
+            controller.options=options
+            return controller
+        end
+        local function button(i,title,on,blocked,width)
+            local c=controls[i] or create(i)
+            local b=c.buttons[1]
+            local key=i>0 and item.choices[i].id
+            if key~=c.key or not rawequal(c.owner,scope) then c.Blur() end
+            c.key,c.owner=key,scope
+            gallery.scopeClick(b,scope,key,item)
+            c.options.title=title
+            c.options.disabled=function()return blocked end
+            c.frame:Show()
+            c.Refresh(width)
+            if b.check then
+                b.check:SetChecked(on)
+                b.check:SetEnabled(not blocked)
+                if not blocked then
+                    if on then b.title:SetTextColor(.702,.957,.875)
+                    else b.title:SetTextColor(unpack(recessedFace.ink)) end
+                    for i,edge in ipairs(b.edges) do
+                        if on then edge:SetColorTexture(.486,.816,.718,1)
+                        else edge:SetColorTexture(unpack(i==1 and recessedFace.rim or recessedFace.edge)) end
+                    end
+                end
+                b.title:SetPoint("LEFT",29,0)
+                b.title:SetWidth(width-35)
+            end
+            b.title:SetMaxLines(0)
+            local h=math.max(34,b.title:GetStringHeight()+12)
+            b:SetHeight(h)
+            c.frame:SetHeight(h)
+            return h
+        end
+        function row.Refresh(w,blocked)
+            local owner=item.scope and item.scope()
+            if scope~=owner or blocked then reason=nil end
+            scope=owner
+            local selected,marks={},{}
+            for i,c in ipairs(item.choices) do
+                marks[i]=not not item.get(c.id)
+                if marks[i] then selected[#selected+1]=c.title end
+            end
+            local n=#item.choices
+            count:SetText(#selected.." / "..n)
+            heading:SetWidth(w-82)
+            heading:SetText(item.title)
+            local y=math.max(heading:GetStringHeight(),count:GetStringHeight())+16
+            local function line(font,text)
+                font:SetShown(validText(text) and true or false)
+                if not validText(text) then return end
+                font:SetPoint("TOPLEFT",10,-y)
+                font:SetWidth(w-20)
+                font:SetText(text)
+                y=y+font:GetStringHeight()+8
+            end
+            line(help,reason or type(blocked)=="string" and blocked or item.help)
+            line(summary,not expanded and table.concat(selected," · "))
+            if item.layout=="expand" then
+                local h=button(0,(item.choose or "Choose")..(expanded and " -" or " +"),nil,blocked,w-20)
+                place(controls[0].frame,frame,10,y,w-20,h)
+                y=y+h+6
+            end
+            local cols=math.max(1,math.min(n,math.floor((w-14)/128)))
+            local cell=(w-14)/cols-6
+            local h=0
+            for i,c in ipairs(item.choices) do
+                h=math.max(h,button(i,c.title,marks[i],blocked or gallery.value(c.disabledReason,c.id),cell))
+            end
+            for i=1,#row.buttons do
+                local c=controls[i]
+                c.frame:SetShown(expanded and i<=n)
+                if i<=n and expanded then
+                    row.buttons[i]:SetHeight(h)
+                    place(c.frame,frame,10+(i-1)%cols*(cell+6),y+math.floor((i-1)/cols)*(h+6),cell,h)
+                end
+            end
+            return y+(expanded and math.ceil(n/cols)*(h+6) or 0)+4
+        end
+        return row
+    end
+
+    local function multiselect(item)
+        item.create=function(parent,reflow,advance) return checks(parent,item,reflow,advance) end
+    end
+
+    local fieldKinds={toggle="check",multiselect="multi",input="text",select="choice",range="range",color="color"}
+    local function choices(item,values,sorting,none)
+        local list,used,ids={},{},{}
+        local function add(key)
+            if values[key]==nil or used[key] then return end
+            local id=tostring(key)
+            if ids[id]~=nil or not validText(values[key]) then error("values") end
+            list[#list+1]={id=id,title=values[key]}
+            ids[id],used[key]=key,true
+        end
+        for _,key in ipairs(item.order or sorting or {}) do add(key) end
+        local keys={}
+        for key in pairs(values) do if not used[key] then keys[#keys+1]=key end end
+        table.sort(keys,function(a,b)return tostring(a)<tostring(b) end)
+        for _,key in ipairs(keys) do add(key) end
+        if #list==0 then
+            item.blocked=none
+            list[1]={id="empty",title=none,disabledReason=none}
+        end
+        item.choices,item.ids=list,ids
+    end
+
+    local function deciding(state)
+        return state.busy or state.form.prompt and state.form.prompt.frame:IsShown()
+    end
+    local function dispatch(state,item)
+        local entry=item.binding
+        local scope=item.scope and item.scope()
+        local target=item.target and item.target()
+        local strings=state.strings
+        local active=state.active
+        local function current()
+            return active and state.active==active and rawequal(state.owner,scope)
+                and (not item.scope or rawequal(item.scope(),scope))
+                and (not item.target or target~=nil and rawequal(item.target(),target))
+        end
+        local function ready()
+            if not current() then return false end
+            local ok,value=entry.Read("hidden")
+            if not ok or value then return false end
+            ok,value=entry.Read("disabled")
+            return ok and not value and current()
+        end
+        local function run()
+            if ready() then
+                local busy=state.busy
+                state.busy=true
+                local ok,why=entry.CommitIf(current,"func")
+                state.busy=busy
+                if not ok then state.fail(why) end
+            end
+        end
+        if not ready() then return state.fail("stale") end
+        local ok,question=entry.Read("confirm")
+        if not ok then return state.fail(question) end
+        if not question then return run() end
+        if not item.target or scope==nil then return state.fail("target") end
+        if question==true then
+            ok,question=entry.Read("confirmText")
+            if not ok then return state.fail(question) end
+        end
+        if not validText(question) then return state.fail("confirmText") end
+        if not ready() then return state.fail("stale") end
+        local form=state.form
+        form.prompt=form.prompt or assert(lib.NewConfirmation(form.frame))
+        return form.prompt.Open({title=item.title,summary=question,confirmTitle=item.confirmTitle or item.title,
+            label=strings.unavailable or "Unavailable",reason=strings.stale or "Selection changed. Try again.",
+            canConfirm=ready,confirm=run})
+    end
+
+    local function bind(state,item)
+        local binding,why=state.registry.Resolve(state.app,item.bind)
+        if not binding then error(why,0) end
+        local function read(key,...)
+            local ok,value,b,c=binding.Read(key,...)
+            if not ok then error(value,0) end
+            return value,b,c
+        end
+        local kind=binding.option.type
+        if item.type and item.type~=kind then error("type",0) end
+        item.type,item.binding=kind,binding
+        item.hidden=read("hidden")
+        item.title=item.hidden and item.bind[#item.bind] or read("name")
+        if not validText(item.title) then error("name",0) end
+        item.blocked=not item.hidden and read("disabled") and (item.reason or state.strings.disabled or "Unavailable") or nil
+        if kind=="group" or kind=="header" then item.heading=item.title
+        elseif kind=="description" then item.description=item.title
+        elseif kind=="execute" then
+            if not item.actions then
+                item.actions={{run=function()
+                    if not state.active or item.hidden or deciding(state) then return end
+                    if state.feedback then state.feedback:Hide() end
+                    state.busy=true
+                    local ok,why=pcall(dispatch,state,item)
+                    state.busy=nil
+                    if not ok then state.fail(why) end
+                end}}
+            end
+            item.actions[1].title=item.title
+        else
+            item.kind=fieldKinds[kind]
+            item.help=not item.hidden and read("desc") or nil
+            if kind=="multiselect" or kind=="select" then
+                local values=item.hidden and {} or read("values")
+                if type(values)~="table" then error("values",0) end
+                choices(item,values,not item.hidden and read("sorting"),state.strings.empty or "No choices")
+            end
+            if kind=="multiselect" then
+                local selected={}
+                if not item.hidden then
+                    for _,choice in ipairs(item.choices) do
+                        local key=item.ids[choice.id]
+                        if key~=nil then selected[choice.id]=read("get",key) end
+                    end
+                end
+                item.value=selected
+                multiselect(item)
+            elseif kind=="color" then
+                if not item.hidden and read("hasAlpha") then error("alpha",0) end
+                item.pick=true
+                item.value=item.hidden and {0,0,0} or {read("get")}
+                for i=1,3 do if not level(item.value[i]) then error("color",0) end end
+            else
+                if kind=="range" then
+                    local o=binding.option
+                    if not finite(o.min) or not finite(o.max) or o.max<=o.min
+                        or not atLeast(o.step or 1,.000001) then error("range",0) end
+                    item.min,item.max,item.step=o.min,o.max,o.step
+                end
+                if not item.hidden then
+                    item.value=read("get")
+                    if kind=="range" and not finite(item.value) then error("value",0) end
+                    if kind=="select" and item.value~=nil then item.value=tostring(item.value) end
+                elseif kind=="range" then item.value=item.min end
+            end
+        end
+    end
+
+    local function prepare(state,item)
+        function item.visible()return not item.hidden end
+        function item.disabled()return item.blocked end
+        function item.get(key)
+            if key then return item.value[key] end
+            return item.value
+        end
+        function item.set(value,on)
+            local owner,active=state.owner,state.active
+            local function current()
+                return active and state.active==active and not deciding(state) and rawequal(state.owner,owner)
+                    and (not item.scope or rawequal(item.scope(),owner))
+            end
+            if not current() then return false,state.strings.stale end
+            local ok,why
+            local commit=item.binding.CommitIf
+            if item.type=="multiselect" then ok,why=commit(current,"set",item.ids[value],on)
+            elseif item.type=="select" then ok,why=commit(current,"set",item.ids[value])
+            elseif item.type=="color" then ok,why=commit(current,"set",unpack(value))
+            else ok,why=commit(current,"set",value) end
+            if not ok then return false,why end
+            if item.type=="multiselect" then item.value[value]=on else item.value=value end
+            return true
+        end
+    end
+
+    function lib.NewFormPage(host)
+        if type(host)~="table" or not validText(host.id) or profileRoute(host.id) or not validText(host.title)
+            or type(host.items)~="table" or #host.items==0 or host.scope and type(host.scope)~="function" then
+            return nil,"page"
+        end
+        if not gallery.fieldKeys(host.items) then return nil,"fieldKey" end
+        for i,item in ipairs(host.items) do
+            if type(item)~="table" then return nil,"item",i end
+            if item.layout and item.layout~="wrap" and item.layout~="expand" then return nil,"layout",i end
+            if item.bind then
+                if not validText(host.app) or type(host.registry)~="table" or type(host.registry.Resolve)~="function"
+                    or type(host.registry.Subscribe)~="function" then return nil,"registry",i end
+                if type(item.bind)~="table" or #item.bind==0 then return nil,"path",i end
+                for _,key in ipairs(item.bind) do if not validText(key) then return nil,"path",i end end
+                if profileRoute(nil,item.bind) or item.target and type(item.target)~="function"
+                    or item.create or item.actions or item.get or item.set or item.heading or item.description
+                    or item.scope then return nil,"binding",i end
+            elseif item.kind=="multi" and (not entriesValid(item.choices) or not validText(item.title)
+                or not widgetHost(true,item)) then return nil,"multi",i end
+        end
+        local pages={}
+        local function render(body,width,window)
+            local state=pages[body]
+            if not state then
+                state={items={},app=host.app,registry=host.registry,strings=host.strings or {}}
+                for i,source in ipairs(host.items) do
+                    local item={}
+                    for k,v in pairs(source) do item[k]=v end
+                    item.scope=item.scope or host.scope
+                    if item.bind then prepare(state,item)
+                    elseif item.kind=="multi" then multiselect(item) end
+                    state.items[i]=item
+                end
+                function state.leave()
+                    state.active,state.pending,window.form=nil,nil,nil
+                    if state.form then state.form.Release() end
+                    if state.feedback then state.feedback:Hide() end
+                    if state.stop then state.stop();state.stop=nil end
+                    if state.form and state.form.prompt then state.form.prompt.Close() end
+                end
+                function state.fail(why)
+                    if host.onError then host.onError(why) end
+                    if not state.active then return end
+                    local feedback=state.feedback or label(body,"GameFontHighlight","",0,0,width)
+                    state.feedback=feedback
+                    feedback:SetTextColor(1,.58,.48)
+                    feedback:SetText(state.strings.failed or "Action unavailable. Review your selection.")
+                    feedback:Show()
+                    window.Refresh()
+                end
+                pages[body]=state
+            end
+            window.OnLeave(state.leave)
+            local owner=host.scope and host.scope()
+            for _,item in ipairs(state.items) do
+                if item.bind then
+                    local ok,reason=pcall(bind,state,item)
+                    if not ok then error(table.concat(item.bind,".").." · "..tostring(reason),0) end
+                end
+            end
+            if not state.form then
+                state.form=assert(lib.NewForm(body,state.items,function(h)
+                    body:SetHeight(math.max(1,h+(state.offset or 0)))
+                end))
+                state.form.frame:SetPoint("TOPLEFT")
+            end
+            if state.registry and not state.stop then
+                state.stop=assert(state.registry.Subscribe(state.app,function()
+                    if state.pending then return end
+                    local token={}
+                    state.pending=token
+                    C_Timer.After(0,window.Guard(function()
+                        if state.pending==token then window.Refresh() end
+                    end))
+                end))
+            end
+            if not state.active or not rawequal(state.owner,owner) then
+                state.active={}
+                if state.form.prompt then state.form.prompt.Close() end
+                if state.feedback then state.feedback:Hide() end
+            end
+            state.pending,state.owner=nil,owner
+            window.form=state.form
+            if state.form.prompt then state.form.prompt.Refresh() end
+            local y=0
+            if state.feedback and state.feedback:IsShown() then
+                state.feedback:SetWidth(width)
+                y=state.feedback:GetStringHeight()+8
+            end
+            state.form.frame:SetPoint("TOPLEFT",0,-y)
+            state.offset=y
+            return y+state.form.Refresh(width)
+        end
+        return {id=host.id,title=host.title,group=host.group,targets=host.targets,render=render}
     end
 end

@@ -2,7 +2,7 @@
 -- Raising a budget in tests/budgets.json is a reviewed change.
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 
-local st = H.stubClient({ client = "era" })
+local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 
 -- Track real CreateFrame calls, event registrations, and OnUpdate scripts on frames created by CheckThat + its libs.
 local created = {}
@@ -12,17 +12,17 @@ _G.CreateFrame = function(...)
     created[#created + 1] = f
     local reg = {}
     f._budgetEvents = reg
-    local origReg = rawget(f, "RegisterEvent")
+    local origReg = f.RegisterEvent
     f.RegisterEvent = function(self, ev, ...)
         if type(ev) == "string" then reg[ev] = true end
         if type(origReg) == "function" then return origReg(self, ev, ...) end
     end
-    local origUnreg = rawget(f, "UnregisterEvent")
+    local origUnreg = f.UnregisterEvent
     f.UnregisterEvent = function(self, ev, ...)
         if type(ev) == "string" then reg[ev] = nil end
         if type(origUnreg) == "function" then return origUnreg(self, ev, ...) end
     end
-    local origUnregAll = rawget(f, "UnregisterAllEvents")
+    local origUnregAll = f.UnregisterAllEvents
     f.UnregisterAllEvents = function(self, ...)
         for k in pairs(reg) do reg[k] = nil end
         if type(origUnregAll) == "function" then return origUnregAll(self, ...) end
@@ -37,8 +37,7 @@ local function countWork()
         if type(reg) == "table" then
             for _, on in pairs(reg) do if on then events = events + 1 end end
         end
-        local sc = rawget(f, "scripts")
-        if type(sc) == "table" and type(sc.OnUpdate) == "function" then
+        if type(f:GetScript("OnUpdate")) == "function" then
             onUpdate = onUpdate + 1
         end
     end

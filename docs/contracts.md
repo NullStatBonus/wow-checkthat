@@ -387,9 +387,39 @@ Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical A
 
 ### Player presentation and diagnostic records
 
-CheckThat 1.6.0 embeds [LibThatThat 1.0.16](https://github.com/NullStatBonus/wow-libthatthat/tree/617f688f80f56a14695883863dc699a361852948). The addon resolves the active LibStub provider at use time. If two providers have the same minor, the first one loaded wins. The package hash identifies the shipped file only. About and the diagnostic report distinguish the active minor from embedded provenance.
+CheckThat 1.7.0 embeds [LibThatThat 1.0.17](https://github.com/NullStatBonus/wow-libthatthat/commit/58845a4b0d892063c194d34bf17003528eb77146), LibStub minor **17**. The pin is `58845a4b0d892063c194d34bf17003528eb77146`. The 374,810-byte runtime has SHA-256 `1577cefe53ea1a07acdc72530846dde81cce25e82397be6767f6e24465030d83`. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor.
 
-Both pinned copies of `Blizzard_Settings_Shared/Blizzard_Settings.lua` expose `Settings.GetCategory` and `Settings.RegisterCanvasLayoutSubcategory`. CheckThat uses them to register the Profiles launcher directly under its Settings category. In simulation, the first open can queue a hide callback while Blizzard changes categories. The launcher waits one frame and checks that the selected page is still visible. The Profiles route opened the shared widget without opening an AceConfigDialog pane on either client.
+| Entry point | Shared presentation | CheckThat or game responsibility |
+| --- | --- | --- |
+| `/ct import`, `/ct export`, `/ct log` | `NewWindow`, `NewMultiline` in paste mode and native `NewCopyWindow` | Validate the full input before trimming. Preserve the draft on rejection. Prepare the export and diagnostic text locally. |
+| Card, note and Results | `NewPanel`, `NewCloseButton`, `NewForm`, `NewActions`, `NewProgress`, `NewList` and `NewDataTable` | Save the note on its own attempt. CheckThat owns verdicts and the secure Run button. Its parent and anchor remain on UIParent. |
+| Categories and Choose categories | `NewTracker`, `NewActionMenu`, `NewScrollArea` and `NewControl` | Track selections by ID. Expand and More keep the selected step. Retry rebuilds presentation only. |
+| Settings and Profiles | `NewSettingsRegistry`, `NewSettingsLauncher`, `NewSettingsWindow`, `NewFormPage` and `NewProfilesPage` | Blizzard provides the category entry. AceConfigRegistry holds option definitions. AceDB stores profiles. CheckThat applies accepted changes once. |
+
+Both TOCs load the same dependencies. AceAddon, AceEvent, CallbackHandler and AceConsole still handle startup, events and commands. LibDeflate handles encoded data. The package omits AceGUI, AceConfigDialog and AceDBOptions. A failed control cannot open a second renderer.
+
+#### Release comparison
+
+The baseline is the reviewed 1.6.0 tree at `d91cd26e1c`. Both simulated clients loaded the actual minor 16 and 17 files in each order at the TOC's library entry. The settings and tracker suites (`tests/test_options_ltt.lua` and `tests/test_tracker_cvn.lua`) passed all eight combinations. Each kept minor 17 active. These cases covered profile confirmation and category focus across reload. They do not test every installed addon.
+
+| Same inputs and counters | 1.6.0 | 1.7.0 candidate |
+| --- | ---: | ---: |
+| Files in `CheckThat/` | 92 | 60 |
+| Installed source bytes | 1,435,360 | 1,161,900 |
+| ZIP bytes, addon directory only | 421,435 | 340,433 |
+| Embedded LTT Lua bytes | 296,261 | 374,810 |
+| Host Lua lines outside `Libs/` | 11,187 | 10,448 |
+| Import and copy module lines | 243 | 84 |
+| Tracker and picker module lines | 863 | 526 |
+| Frames after login | 25 | 36 |
+| Frames after each of two 50-step runs | 78 | 112 |
+| Registered events, idle and active | 10 | 10 |
+
+The size comparison used sorted `CheckThat/` files with identical ZIP deflate settings. It excludes the packager's license and changelog. Verify the distribution archive separately. The frame comparison ran both trees through the same level 9 `tests/test_budgets.lua` instrumentation with `CT_PRINT_BUDGETS=1`, swapping the TOC and simulated client for Forever. The new controls cost 11 more frames at login and 34 more after the first run. Neither tree allocated further frames on the second run. The candidate had zero OnUpdate handlers on both clients. The baseline had zero on Era and two on Forever, above the single-handler idle budget there.
+
+[Repeat the player checks](test-plan.md#30-shared-player-windows) on both clients. The simulator supplied bounds for the secure button's command. Only the game can confirm final placement, combat restrictions, focus release, font fit and overlapping layers. Native refresh latency and retained memory remain unmeasured. Compare matched live sessions if available and investigate a 95th-percentile refresh above 110% of baseline or retained memory above 105%.
+
+#### Diagnostic compatibility
 
 On both simulated clients, one optional diagnostic writer keeps up to 300 entries in `CheckThatDB.global.log.entries`. New entries keep `msg` for existing log assertions and numeric `t` for timing. The optional `display` field adds the formatted local time, severity and area for review. Earlier readers can still match `msg`. Plain historical strings remain readable. A formatted time cannot establish an event interval. See [Debug logging](debug-logging.md) for the integration contract.
 

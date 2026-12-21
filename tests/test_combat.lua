@@ -1,38 +1,12 @@
-local ns, test, T, finish, H = dofile("tests/harness.lua")()
+local _, report, T, finish, H = dofile("tests/harness.lua")()
 -- Combat rules, played through the real addon and the real /ct handler against the stub client's model of
 -- protected frames: no change to a protected frame in combat, a state driver that hides the Run button for
 -- the whole of combat, and OnShow and OnHide that run on every real change.
-local st = H.stubClient({ client = "era" })
-H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
-local addon = ns.addon
-CheckThatDB = nil
-addon:OnInitialize(); addon:OnEnable()
-local slash = assert(_G.SlashCmdList["ACECONSOLE_CT"], "AceConsole registers the /ct handler")
-local function importKeepThat()
-    local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
-    assert(ns.App.ImportPlan(s))
-end
--- The client leaves combat: the state driver runs, then PLAYER_REGEN_ENABLED reaches the addon.
-local function combatEnds() st.setCombat(false); LibStub("AceEvent-3.0").events:Fire("PLAYER_REGEN_ENABLED") end
-local function macroOf() local _, ctx, step = ns.App.Current(); return step and ns.App.MacroText(step, ctx.plan) end
-local function toStepWithCommands()
-    for _ = 1, 30 do
-        if macroOf() then return true end
-        slash("skip")
-    end
-end
-
-test("combat: the census resumes even if the card module is unavailable", function()
-    local resumed, errors = 0, #st.errors
-    H.stub(ns.Census, "Resume", function() resumed = resumed + 1 end)
-    H.stub(ns, "Card", nil)
-    st.setCombat(true)
-    combatEnds()
-    T.eq(resumed, 1)
-    T.eq(#st.errors, errors, "leaving combat must not call a missing card")
-end)
-
-test("combat: the harness refuses protected changes in combat and anchors to the screen only", function()
+-- Keep the stricter level 7 negative control. Level 9 permits relative frame
+-- anchors, so the dual-client exercises check the actual Run button below.
+report("combat: the harness refuses protected changes in combat and anchors to the screen only", function()
+    T.finally(H.snapshot())
+    local st = H.stubClient({client = "era"})
     local b = CreateFrame("Button", "TestSecure", UIParent, "SecureActionButtonTemplate,UIPanelButtonTemplate")
     local plain = CreateFrame("Frame", "TestPlain", UIParent)
     b:SetPoint("LEFT", UIParent, "LEFT", 0, 0)
@@ -49,16 +23,62 @@ test("combat: the harness refuses protected changes in combat and anchors to the
     T.ok(pcall(b.Show, b))
 end)
 
+local cases = {}
+local function test(name, fn) cases[#cases + 1] = {name = name, run = fn} end
+local ns, st, addon, slash
+local function importKeepThat()
+    local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
+    assert(ns.App.ImportPlan(s))
+end
+-- The client leaves combat: the state driver runs, then PLAYER_REGEN_ENABLED reaches the addon.
+local function setCombat(on)
+    st.setCombat(on)
+    st.resolveDrivers()
+end
+local function combatEnds() setCombat(false); LibStub("AceEvent-3.0").events:Fire("PLAYER_REGEN_ENABLED") end
+local function macroOf() local _, ctx, step = ns.App.Current(); return step and ns.App.MacroText(step, ctx.plan) end
+local function toStepWithCommands()
+    for _ = 1, 30 do
+        if macroOf() then return true end
+        slash("skip")
+    end
+end
+
+test("combat: the census resumes even if the card module is unavailable", function()
+    local resumed, errors = 0, #st.errors
+    H.stub(ns.Census, "Resume", function() resumed = resumed + 1 end)
+    H.stub(ns, "Card", nil)
+    setCombat(true)
+    combatEnds()
+    T.eq(resumed, 1)
+    T.eq(#st.errors, errors, "leaving combat must not call a missing card")
+end)
+
 test("combat: the first open in combat builds nothing protected, and the Run button appears after combat", function()
     importKeepThat()
-    st.setCombat(true)
+    setCombat(true)
     slash("start KeepThat")
     local card = _G.CheckThatCard
     T.ok(card and card:IsShown(), "the card opens in combat")
     T.ok(card.secure == false, "no protected button is built in combat")
     combatEnds()
     T.ok(card.secure, "built once combat ends")
+    T.eq(card.secure:GetParent(), UIParent)
+    T.ok(card.paint, "the unprotected card uses a shared panel")
 end)
+
+-- CheckThat cannot measure the copy control in the simulated viewport.
+-- Supply only native bounds. The host still positions and owns Run.
+local function visibleCommand(card)
+    local anchor = assert(card.secureAnchor)
+    local function top() return (card.viewport.frame:GetTop() or 300) - 12 end
+    H.stub(anchor, "GetRight", function() return 300 end)
+    H.stub(anchor, "GetTop", top)
+    H.stub(anchor, "GetBottom", function() return top() - 20 end)
+    ns.Card.PlaceSecure()
+    T.eq(card.secure.calls.SetPoint[2], UIParent, "Run is screen-anchored")
+    return anchor
+end
 
 test("combat: a step change in combat never runs a stale macro", function()
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
@@ -66,18 +86,22 @@ test("combat: a step change in combat never runs a stale macro", function()
     T.ok(toStepWithCommands(), "a step with commands")
     ns.Card.Refresh()
     local card, old = _G.CheckThatCard, macroOf()
+    visibleCommand(card)
     T.eq(st.click(card.secure), old, "the button runs the step's macro out of combat")
-    st.setCombat(true)
+    local blocked = #(st.blockedActions or {})
+    setCombat(true)
     T.ok(not card.secure:IsShown(), "the state driver hides the button for combat")
     T.eq(st.click(card.secure), nil, "nothing to click in combat")
     slash("skip")
     T.eq(st.click(card.secure), nil, "still nothing to click after the step changed in combat")
     T.eq(card.secure.attrs.macrotext, old, "the protected button is not touched in combat")
     T.ok(card.pendingMacro, "the new macro waits for the end of combat")
+    T.eq(#(st.blockedActions or {}), blocked, "no protected writes in combat")
     combatEnds()
     local new = macroOf()
     if new then
         T.ok(new ~= old, "the next step has its own macro")
+        visibleCommand(card)
         T.eq(st.click(card.secure), new, "after combat the button runs the new step's macro")
     else
         T.eq(st.click(card.secure), nil, "after combat a step without commands has no Run button")
@@ -90,8 +114,9 @@ test("combat: closing the card in combat leaves no Run button after combat", fun
     T.ok(toStepWithCommands(), "a step with commands")
     ns.Card.Refresh()
     local card = _G.CheckThatCard
+    visibleCommand(card)
     T.ok(st.click(card.secure), "the button is live before combat")
-    st.setCombat(true)
+    setCombat(true)
     T.ok(pcall(card.Hide, card), "closing the card in combat does not raise")
     T.eq(st.click(card.secure), nil, "no click in combat")
     combatEnds()
@@ -100,11 +125,13 @@ test("combat: closing the card in combat leaves no Run button after combat", fun
     st.tick()
     T.ok(not card.secure:IsShown(), "and the game's state driver does not bring it back")
     slash("")  -- opens the card again
+    visibleCommand(card)
     T.ok(card:IsShown() and st.click(card.secure) == macroOf(), "opening the card brings the button back")
 end)
 test("combat: closing the card out of combat releases the state driver", function()
     ns.Card.Refresh()
     local card = _G.CheckThatCard
+    visibleCommand(card)
     T.ok(card:IsShown() and st.click(card.secure), "the button is live with the card open")
     card:Hide()
     st.tick()
@@ -112,8 +139,35 @@ test("combat: closing the card out of combat releases the state driver", functio
     st.tick(); st.tick()
     T.ok(not card.secure:IsShown(), "and the driver does not bring it back")
     slash("")  -- opens the card again
+    visibleCommand(card)
     T.ok(card:IsShown() and st.click(card.secure) == macroOf(), "opening the card brings the button back")
 end)
+test("combat: Run stays hidden with missing or clipped geometry, then returns on valid placement", function()
+    ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
+    slash("start KeepThat")
+    T.ok(toStepWithCommands())
+    local card, command = _G.CheckThatCard, macroOf()
+    local anchor = visibleCommand(card)
+    local function invalid(frame, method, value)
+        local original = frame[method]
+        H.stub(frame, method, value)
+        ns.Card.PlaceSecure()
+        st.resolveDrivers()
+        T.ok(card.clipped and not card.secure:IsShown(), method .. " must retire the old anchor")
+        T.eq(st.click(card.secure), nil)
+        frame[method] = original
+        ns.Card.PlaceSecure()
+        T.ok(not card.clipped)
+        T.eq(st.click(card.secure), command)
+    end
+    invalid(anchor, "GetRight", function() end)
+    invalid(anchor, "GetTop", function() return card.viewport.frame:GetTop() + 4 end)
+    invalid(anchor, "GetBottom", function() return anchor:GetTop() end)
+    invalid(card.viewport.frame, "GetTop", function() end)
+    invalid(card.viewport.frame, "GetBottom", function() return card.viewport.frame:GetTop() end)
+    invalid(card.secure, "SetPoint", function() error("no geometry") end)
+end)
+
 test("combat: a collapsed card still opens the attempt of the step it shows", function()
     ns.Card.Refresh()
     addon.db.profile.card.collapsed = true
@@ -127,10 +181,10 @@ test("combat: a collapsed card still opens the attempt of the step it shows", fu
 end)
 test("combat: category commands in combat raise nothing and the Run button follows the step shown", function()
     importKeepThat()
-    st.setCombat(false)
+    setCombat(false)
     slash("start KeepThat")
     local run = ns.App.Current()
-    st.setCombat(true)
+    setCombat(true)
     local ok = true
     for _, cmd in ipairs({ "categories", "run " .. run.categories[2].id, "rerun " .. run.categories[1].id }) do
         ok = pcall(slash, cmd) and ok
@@ -150,7 +204,7 @@ end
 -- The CT macro body: the marker for the step on the card, then the commands.
 local function marked(text) local _, _, step = ns.App.Current(); return "/ct macrorun " .. step.id .. "\n" .. text end
 local function resetFollow(on)
-    st.setCombat(false)
+    setCombat(false)
     st.macros, st.macroBody = {}, nil
     ns.App.db.ui.macroName, ns.App.db.ui.macroBody = nil, nil
     addon.db.profile.debug = true
@@ -201,7 +255,7 @@ test("follow: steps changed in combat wait; one rewrite after combat", function(
     resetFollow(true)
     local before = st.macroBody
     local n = logHas("macro set")
-    st.setCombat(true)
+    setCombat(true)
     slash("skip"); slash("skip")
     T.eq(st.macroBody, before, "no macro edit in combat")
     T.eq(logHas("macro set"), n, "no log line in combat")
@@ -324,7 +378,7 @@ test("follow: a collapsed card and the end of combat still move the macro", func
     step.action = { kind = "manual", text = "x", commands = { "/kt log" } }
     ns.Card.Refresh()
     T.eq(st.macroBody, marked("/kt log"), "collapsed")
-    st.setCombat(true)
+    setCombat(true)
     step.action = { kind = "manual", text = "x", commands = { "/kt log", "/reload" } }
     combatEnds()
     T.eq(st.macroBody, marked("/kt log\n/reload"), "after combat while collapsed")
@@ -377,7 +431,7 @@ end)
 test("follow: a press after the step moved in combat logs macro stale", function()
     resetFollow(true)
     local _, _, old = ns.App.Current()
-    st.setCombat(true)
+    setCombat(true)
     slash("skip")
     local _, _, cur = ns.App.Current()
     local said = {}
@@ -407,6 +461,7 @@ test("follow: the Run button never logs macro run", function()
     local card = _G.CheckThatCard
     toStepWithCommands(); ns.Card.Refresh()
     ns.Log.Clear()
+    visibleCommand(card)
     local run = st.click(card.secure)
     T.ok(run and not run:find("macrorun"), "Run holds the commands only")
     T.eq(logHas("macro run"), 0)
@@ -451,4 +506,18 @@ test("follow: the setting is in the debug report", function()
     T.ok(ns.Log.Report():find("macroFollow = true", 1, true))
 end)
 
+for _, client in ipairs({"era", "forever"}) do
+    local restore = H.snapshot()
+    ns = {}
+    st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
+        level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+    H.loadToc(ns, "CheckThat/CheckThat_" .. (client == "era" and "Vanilla" or "Camelot") .. ".toc")
+    assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewTracker"))
+    addon = ns.addon
+    CheckThatDB = nil
+    addon:OnInitialize(); addon:OnEnable()
+    slash = assert(_G.SlashCmdList["ACECONSOLE_CT"], "AceConsole registers the /ct handler")
+    for _, case in ipairs(cases) do report(client .. " " .. case.name, case.run) end
+    restore()
+end
 finish()
