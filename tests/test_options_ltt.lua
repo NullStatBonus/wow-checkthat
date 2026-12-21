@@ -304,8 +304,10 @@ for _, client in ipairs({ "era", "forever" }) do
         end
         T.same(ids, {"home", "plans", "appearance", "advanced", "profiles", "about"})
         local factory = lib.NewProfilesPage
+        local originalLauncher = launch
         H.stub(lib, "NewProfilesPage", nil)
         ns.Options.Open("profiles")
+        T.ok(launch ~= originalLauncher, "the old settings launcher is released on a provider change")
         T.ok(not view.profiles, "no substitute profile form")
         T.ok(ns.Options.Open("home"))
         lib.NewProfilesPage = factory

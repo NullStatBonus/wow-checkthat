@@ -129,8 +129,10 @@ test("removing a plan clears its Start screen, refreshes the card and logs it (#
 end)
 test("home start button needs an imported plan", function()
     local g = ns.Options.Home(1)
-    ns.Options.state.pick = nil
+    H.stub(ns.Options.state, "pick", nil)
     T.ok(g.args.start.disabled())
+    g.args.pick.set(nil, "RemovedPlan")
+    T.ok(g.args.start.disabled(), "a stale selection is not an imported plan")
 end)
 test("home lists past runs with open, export and delete; hidden when there are none", function()
     local App, Options = ns.App, ns.Options
@@ -181,6 +183,16 @@ test("home lists past runs with open, export and delete; hidden when there are n
     H.stub(App, "Character", function() return "Someone-Else" end)
     T.ok(g.args.runOpen.disabled(), "an unfinished run of another character cannot open")
     T.ok(not g.args.runExport.disabled() and not g.args.runDelete.disabled())
+end)
+test("advanced macro follow saves both choices in the active profile", function()
+    local toggle = ns.Options.Advanced(4).args.macroFollow
+    H.stub(ns.Card, "FollowMacro", function() end)
+    H.stub(ns.Card, "Refresh", function() end)
+    H.stub(ns.addon.db.profile, "macroFollow", false)
+    toggle.set(nil, true)
+    T.eq(toggle.get(), true)
+    toggle.set(nil, false)
+    T.eq(toggle.get(), false)
 end)
 test("advanced run limit sets and prunes; default is 20", function()
     local App = ns.App
@@ -256,9 +268,12 @@ test("home lists one checkbox per category in plan order, all checked, hidden fo
     T.eq(g.args.cat1.hidden(), true, "one category needs no choice")
 end)
 test("home pages more than 24 categories and picks each of them", function()
-    importCats(30)
     ns.Options.state.catPage = nil
     local g = ns.Options.Home(1)
+    importCats(24)
+    T.ok(g.args.pickNext.hidden(), "one full page has no next button")
+    importCats(30)
+    T.eq(g.args.pickNext.hidden(), false, "more categories reveal the next button")
     T.eq(g.args.pickPage.hidden(), false); T.eq(g.args.pickPage.name():find("Showing 1 to 24 of 30", 1, true) ~= nil, true)
     T.eq(g.args.cat24.name(), "Cat 24: 2 steps"); T.eq(g.args.cat1.name(), "Cat 1: 2 steps")
     T.eq(g.args.pickPrev.disabled(), true); T.eq(g.args.pickNext.disabled(), false)
